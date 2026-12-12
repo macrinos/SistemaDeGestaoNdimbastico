@@ -154,8 +154,10 @@
 
   async function forgotPassword() {
     if (!client) { showError('A ligação ao Supabase ainda não está pronta.'); return; }
-    const email = (document.getElementById('login-email')?.value || '').trim();
+    const email = (document.getElementById('login-email')?.value || '').trim().toLowerCase();
     if (!email) { showError('Introduza primeiro o seu e-mail no campo de login.'); return; }
+    const { data: teacherProfile } = await client.from('profiles').select('teacher_id').eq('email', email).maybeSingle();
+    if (teacherProfile && teacherProfile.teacher_id) { showError('Esta conta foi criada com um endereço de acesso gerado pelo sistema e não recebe mensagens de recuperação. Contacte o Administrador para redefinir a palavra-passe.'); return; }
     const { error } = await client.auth.resetPasswordForEmail(email, {
       redirectTo: window.location.origin + window.location.pathname
     });
