@@ -533,7 +533,8 @@
       const teacher = configuredTeacherFor(users, classCode, group, discipline);
       setCellValue(doc, cols.teacher + row, teacher, 'text');
       setCellValue(doc, cols.discipline + row, discipline, 'text');
-      setCellValue(doc, cols.class + row, classCode, 'text');
+      const classLabel = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+      setCellValue(doc, cols.class + row, classLabel, 'text');
       setCellValue(doc, cols.groups + row, group, 'text');
     });
   }
@@ -547,7 +548,7 @@
   async function resolveTeachers(pkg, map, classCode, group, disciplines) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\\d+)$/.exec(cols[0].split('!').pop());
+    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
     const users = await loadConfiguredTeachers();
