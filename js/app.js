@@ -717,48 +717,14 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
 }
 
 async function saveCfg() {
-  // A insígnia é enviada para Storage; no registo de configuração fica apenas o URL.
-  const insigniaOriginal=S.insignia;
+  // A insígnia só é considerada guardada quando o upload para o Storage termina.
+  // Nunca confirmar sucesso mantendo apenas uma imagem base64 neste dispositivo.
   if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\/\//i.test(S.insignia)){
     const uploaded=await _sgeUploadSchoolInsigniaIfNeeded();
-    if(!uploaded)S.insignia=insigniaOriginal;
+    if(!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique a ligação, o formato, o tamanho (máx. 5 MB) e as permissões de administrador.');
   }
   const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};
-  await dbPut('cfg', cfgObj);
-  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc)
-  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
-  const SforFB = Object.assign({}, S);
-  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.
-  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
-  if (!SforFB.insignia) delete SforFB.insignia;
-  // Garantir que docTipografias é um objecto simples sem undefined
-  if (SforFB.docTipografias) {
-    const safeTypo = {};
-    Object.keys(SforFB.docTipografias).forEach(k => {
-      const t = SforFB.docTipografias[k];
-      if (t && typeof t === 'object') {
-        safeTypo[k] = {
-          fontFamily:    t.fontFamily    || 'Arial, sans-serif',
-          fontSize:      t.fontSize      || '10px',
-          fontSizeTable: t.fontSizeTable || '9px',
-          fontSizeTitle: t.fontSizeTitle || '12px',
-          fontSizeNotas: t.fontSizeNotas || '10px',
-        };
-      }
-    });
-    SforFB.docTipografias = safeTypo;
-  }
-  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos
-  if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {
-    const safeTextos = {};
-    Object.keys(SforFB.certTextos).forEach(k => {
-      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);
-    });
-    SforFB.certTextos = safeTextos;
-  }
-  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};
-  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI
-  scheduleAutoSync();
+  // A insígnia é enviada para Storage; no registo de configuração fica apenas o URL.,  },  const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};,  await dbPut('cfg', cfgObj);,  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc),  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase,  const SforFB = Object.assign({}, S);,  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.,  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;,  if (!SforFB.insignia) delete SforFB.insignia;,  // Garantir que docTipografias é um objecto simples sem undefined,  if (SforFB.docTipografias) {,    const safeTypo = {};,    Object.keys(SforFB.docTipografias).forEach(k => {,      const t = SforFB.docTipografias[k];,      if (t && typeof t === 'object') {,        safeTypo[k] = {,          fontFamily:    t.fontFamily    || 'Arial, sans-serif',,          fontSize:      t.fontSize      || '10px',,          fontSizeTable: t.fontSizeTable || '9px',,          fontSizeTitle: t.fontSizeTitle || '12px',,          fontSizeNotas: t.fontSizeNotas || '10px',,        };,      },    });,    SforFB.docTipografias = safeTypo;,  },  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos,  if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {,    const safeTextos = {};,    Object.keys(SforFB.certTextos).forEach(k => {,      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);,    });,    SforFB.certTextos = safeTextos;,  },  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};,  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI,  scheduleAutoSync();
 }
 
 // ========== SUPABASE ==========
@@ -5024,13 +4990,29 @@ function loadFoto(inputId,areaId,dataId){
 }
 
 function loadSig(input){
-  if(!input||!input.files[0]) return;
+  if(!input||!input.files||!input.files[0]) return;
+  const file=input.files[0];
+  const tiposPermitidos=['image/png','image/jpeg','image/webp','image/gif','image/svg+xml'];
+  if(!tiposPermitidos.includes(file.type)){
+    toast('Formato não suportado. Utilize PNG, JPG, WEBP, GIF ou SVG.','error');
+    input.value='';
+    return;
+  }
+  if(file.size>5*1024*1024){
+    toast('A insígnia excede o limite de 5 MB. Reduza o tamanho da imagem.','error');
+    input.value='';
+    return;
+  }
   const r=new FileReader();
-  r.onload=e=>{ S.insignia=e.target.result; updateSig(); saveCfg(); toast('Insígnia carregada!','success'); };
-  r.readAsDataURL(input.files[0]);
+  r.onload=e=>{
+    S.insignia=e.target.result;
+    updateSig();
+    toast('Pré-visualização carregada. Pressione «Guardar Definições» para publicar a insígnia para todos os utilizadores.','info',6000);
+  };
+  r.onerror=()=>toast('Não foi possível ler o ficheiro da insígnia.','error');
+  r.readAsDataURL(file);
   input.value='';
 }
-
 async function verificarRepetente(processo, classeAtual) {
   if(!processo) return false;
   const todos = await getAllAlunosAno(); // OPT-1
