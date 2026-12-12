@@ -1,0 +1,439 @@
+{
+  "id": "eja2-exame",
+  "template": "2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm",
+  "classes": [
+    "EJA2"
+  ],
+  "sheets": {
+    "metadata": "Início",
+    "students": "Lista",
+    "miniGrades": "Mini-Pautas",
+    "finalGrade": "Pauta Final",
+    "teacherPlan": null
+  },
+  "metadata": {
+    "school": "Início!C4",
+    "municipality": "Início!L2",
+    "schoolYear": "Início!C7",
+    "class": "Início!F7",
+    "classCode": "EJA2",
+    "group": "Início!H7",
+    "room": "Início!J7",
+    "shift": "Início!L7",
+    "honourThreshold": "Início!L8",
+    "subjectNames": "Início!C11:C22",
+    "teacherNames": "Início!E11:E22",
+    "foreignLanguageSlot": "Início!C12",
+    "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language",
+    "studentCountCell": "Início!F8",
+    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula."
+  },
+  "students": {
+    "firstRow": 16,
+    "lastPreparedRow": 115,
+    "columns": {
+      "ordinal": "A",
+      "processNumber": "B",
+      "fullName": "C",
+      "age": "D",
+      "sex": "E",
+      "languageOption": "F",
+      "attempt": "G",
+      "observation": "H",
+      "disability": "I",
+      "guardian": "L",
+      "guardianContact": "M"
+    },
+    "confirmedApplicationFields": {
+      "processNumber": "aluno.processo",
+      "fullName": "aluno.nome",
+      "sex": "aluno.sexo",
+      "birthDate": "aluno.dnasc",
+      "class": "aluno.classe",
+      "group": "aluno.turma",
+      "language": "aluno.lingua",
+      "status": "aluno.situacao"
+    },
+    "notes": "Age is derived from dnasc; optional administrative fields must only be populated if present in the source record."
+  },
+  "miniGrades": {
+    "firstStudentRow": 15,
+    "subjectBlockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "studentNameColumn": "B",
+    "studentOrdinalColumn": "A",
+    "quarter1": {
+      "mac": "C",
+      "npt": "D",
+      "mt": "E"
+    },
+    "quarter2": {
+      "mac": "F",
+      "npt": "G",
+      "mt": "H"
+    },
+    "quarter3": {
+      "mac": "I",
+      "npt": null,
+      "mt": "J"
+    },
+    "annual": {
+      "mfd": "K",
+      "exam": "L",
+      "finalWithExam": "M",
+      "recovery": "N"
+    },
+    "writeOnlyInputColumns": [
+      "C",
+      "D",
+      "F",
+      "G",
+      "I",
+      "L",
+      "N"
+    ],
+    "preserveFormulaColumns": [
+      "E",
+      "H",
+      "J",
+      "K",
+      "M"
+    ],
+    "applicationToTemplate": {
+      "mac1": "C",
+      "npt1": "D",
+      "mac2": "F",
+      "npt2": "G",
+      "mac3": "I",
+      "ne": "L",
+      "rec": "N"
+    }
+  },
+  "finalGrade": {
+    "firstStudentRow": 16,
+    "subjectStartColumns": [
+      "D",
+      "I",
+      "N",
+      "S",
+      "X",
+      "AC",
+      "AH",
+      "AM",
+      "AR",
+      "AW",
+      "BB",
+      "BG"
+    ],
+    "subjectStride": 5,
+    "perSubjectColumns": [
+      "MFD",
+      "NE/MEC",
+      "MFED",
+      "RECURSO",
+      "NOTA"
+    ],
+    "sourceMiniGradeColumns": {
+      "MFD": "K",
+      "NE/MEC": "L",
+      "MFED": "M"
+    },
+    "blockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "formulaDrivenSummaryColumns": [
+      "BM",
+      "BN",
+      "BO",
+      "BP",
+      "BQ",
+      "BR",
+      "BS",
+      "BT",
+      "BV",
+      "BW",
+      "BX"
+    ],
+    "preserveFormulas": true,
+    "resourceColumns": [
+      "G",
+      "L",
+      "Q",
+      "V",
+      "AA",
+      "AF",
+      "AK",
+      "AP",
+      "AU",
+      "AZ",
+      "BE",
+      "BJ"
+    ],
+    "resourceSource": "notas.rec",
+    "examSource": "notas.ne"
+  },
+  "teacherResolution": {
+    "primary": "Início!E11:E22 for the selected class/group",
+    "requireConfirmationWhenMissingOrAmbiguous": true
+  },
+  "expansion": {
+    "studentRowsMustExpandFrom": 16,
+    "preserveRowStylesAndFormulas": true,
+    "updateFormulaReferencesAndPrintArea": true,
+    "miniGradeExpansion": {
+      "firstStudentRow": 15,
+      "subjectBlockStarts": [
+        15,
+        123,
+        232,
+        341,
+        450,
+        559,
+        668,
+        777,
+        886,
+        995,
+        1104,
+        1213
+      ],
+      "insertionRule": "When the roster exceeds the prepared student rows, insert the additional rows inside each subject block, shift following blocks and downstream references, and extend formulas/styles. Never append all extra rows only at the bottom of Mini-Pautas.",
+      "preserveSectionSeparators": true
+    }
+  },
+  "specialRules": [
+    "This template has no Planificação Docente sheet.",
+    "Replace the foreign-language label in Início!C12 with LÍNGUA INGLESA for English classes.",
+    "Students with a minority language option remain in the majority-language class block; do not create an extra language block."
+  ],
+  "applicationNotes": {
+    "store": "notas",
+    "keyFields": [
+      "id",
+      "alunoId",
+      "disciplina",
+      "anoLectivo"
+    ],
+    "trimesterFields": {
+      "1": {
+        "mac": "mac1",
+        "npt": "npt1"
+      },
+      "2": {
+        "mac": "mac2",
+        "npt": "npt2"
+      },
+      "3": {
+        "mac": "mac3"
+      }
+    },
+    "examFields": {
+      "exam": "ne",
+      "recovery": "rec"
+    },
+    "noteFields": {
+      "mac1": "mac1",
+      "npt1": "npt1",
+      "mt1": "mt1",
+      "mac2": "mac2",
+      "npt2": "npt2",
+      "mt2": "mt2",
+      "mac3": "mac3",
+      "npt3": "npt3",
+      "mt3": "mt3",
+      "exam": "ne",
+      "recovery": "rec"
+    },
+    "keyFormat": "alunoId + '__' + disciplinaNormalizada + '__' + anoLectivo com '/' substituído por '_'"
+  },
+  "subjectOrder": [
+    "Língua Portuguesa",
+    "Língua Estrangeira",
+    "Matemática",
+    "Biologia",
+    "Física",
+    "Química",
+    "Geografia",
+    "História",
+    "Ed. Física",
+    "E.M.C",
+    "E.V.P",
+    "Ed. Laboral"
+  ],
+  "subjectSlots": [
+    {
+      "slot": 1,
+      "sourceDiscipline": "Língua Portuguesa",
+      "templateSubjectCell": "Início!C11",
+      "teacherCell": "Início!E11",
+      "miniGradeBlockIndex": 0,
+      "finalGradeBlockIndex": 0
+    },
+    {
+      "slot": 2,
+      "sourceDiscipline": "Língua Estrangeira",
+      "templateSubjectCell": "Início!C12",
+      "teacherCell": "Início!E12",
+      "miniGradeBlockIndex": 1,
+      "finalGradeBlockIndex": 1,
+      "languageSlot": true,
+      "templateLabelMayBeReplaced": true
+    },
+    {
+      "slot": 3,
+      "sourceDiscipline": "Matemática",
+      "templateSubjectCell": "Início!C13",
+      "teacherCell": "Início!E13",
+      "miniGradeBlockIndex": 2,
+      "finalGradeBlockIndex": 2
+    },
+    {
+      "slot": 4,
+      "sourceDiscipline": "Biologia",
+      "templateSubjectCell": "Início!C14",
+      "teacherCell": "Início!E14",
+      "miniGradeBlockIndex": 3,
+      "finalGradeBlockIndex": 3
+    },
+    {
+      "slot": 5,
+      "sourceDiscipline": "Física",
+      "templateSubjectCell": "Início!C15",
+      "teacherCell": "Início!E15",
+      "miniGradeBlockIndex": 4,
+      "finalGradeBlockIndex": 4
+    },
+    {
+      "slot": 6,
+      "sourceDiscipline": "Química",
+      "templateSubjectCell": "Início!C16",
+      "teacherCell": "Início!E16",
+      "miniGradeBlockIndex": 5,
+      "finalGradeBlockIndex": 5
+    },
+    {
+      "slot": 7,
+      "sourceDiscipline": "Geografia",
+      "templateSubjectCell": "Início!C17",
+      "teacherCell": "Início!E17",
+      "miniGradeBlockIndex": 6,
+      "finalGradeBlockIndex": 6
+    },
+    {
+      "slot": 8,
+      "sourceDiscipline": "História",
+      "templateSubjectCell": "Início!C18",
+      "teacherCell": "Início!E18",
+      "miniGradeBlockIndex": 7,
+      "finalGradeBlockIndex": 7
+    },
+    {
+      "slot": 9,
+      "sourceDiscipline": "Ed. Física",
+      "templateSubjectCell": "Início!C19",
+      "teacherCell": "Início!E19",
+      "miniGradeBlockIndex": 8,
+      "finalGradeBlockIndex": 8
+    },
+    {
+      "slot": 10,
+      "sourceDiscipline": "E.M.C",
+      "templateSubjectCell": "Início!C20",
+      "teacherCell": "Início!E20",
+      "miniGradeBlockIndex": 9,
+      "finalGradeBlockIndex": 9
+    },
+    {
+      "slot": 11,
+      "sourceDiscipline": "E.V.P",
+      "templateSubjectCell": "Início!C21",
+      "teacherCell": "Início!E21",
+      "miniGradeBlockIndex": 10,
+      "finalGradeBlockIndex": 10
+    },
+    {
+      "slot": 12,
+      "sourceDiscipline": "Ed. Laboral",
+      "templateSubjectCell": "Início!C22",
+      "teacherCell": "Início!E22",
+      "miniGradeBlockIndex": 11,
+      "finalGradeBlockIndex": 11
+    }
+  ],
+  "sheetDimensions": {
+    "inicio": "B1:L27",
+    "lista": "A1:AB119",
+    "mini": "A2:AC1317",
+    "final": "A1:BX74"
+  },
+  "quarterSummarySheets": {
+    "names": [
+      "MT1",
+      "MT2",
+      "MT3"
+    ],
+    "firstStudentRow": 14,
+    "studentOrdinalColumn": "A",
+    "processNumberColumn": "B",
+    "studentNameColumn": "C",
+    "subjectColumns": [
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
+      "M",
+      "N",
+      "O"
+    ],
+    "sourceMiniGradesSheet": "Mini-Pautas",
+    "sourceMiniGradeColumns": {
+      "MT1": "E",
+      "MT2": "H",
+      "MT3": "J"
+    },
+    "sourceBlockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "preserveAllExistingFormulas": true,
+    "directWritesAllowed": false,
+    "note": "These sheets are formula-driven rollups from Mini-Pautas; preserve their formulas. The transition Pauta Final reads MT1/MT2/MT3 from these sheets."
+  }
+}

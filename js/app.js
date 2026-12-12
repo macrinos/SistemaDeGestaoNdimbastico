@@ -18,6 +18,7 @@ const ALL_BTNS = [
   {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
   {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
   {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
+  {id:'btn-gerar-pauta-xlsm',label:'Gerar Pauta XLSM (modelo oficial)'},
   {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
   {id:'btn-limpar-lista',   label:'Limpar Lista'},
   {id:'btn-apagar-todas-listas', label:'Apagar Todas as Listas'},

@@ -1,0 +1,793 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * SGE — Motor de integração Pauta Geral → modelos XLSM
+ *
+ * Estratégia: editar apenas XML de folhas dentro do pacote ZIP original.
+ * Não usa SheetJS/openpyxl para regravar o livro. Os binários VBA e os
+ * restantes componentes do pacote são transportados sem alteração.
+ * ═══════════════════════════════════════════════════════════════════════ */
+(function () {
+  'use strict';
+
+  const ROOT = '/';
+  const MAP_DIR = '/docs/pauta-geral/maps/';
+  const MAIN_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const DOC_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+  const MAPS = {
+    'EJA2': { file: 'eja2-exame.json', template: '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm' },
+    '9':    { file: '9a-exame.json', template: '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm' },
+    'EJA1': { file: 'eja1-transicao.json', template: 'Pauta_do_1º_Ano_-_EJA (4).xlsm' },
+    '7':    { file: '7a-transicao.json', template: 'Pautas_da_7ª Classe - A.xlsm' },
+    '8':    { file: '8a-transicao.json', template: 'Pautas_da_8ª Classe - A - Cópia.xlsm' }
+  };
+  const INPUT_LIST_COLS = ['A','B','C','D','E','F','G','H','I','L','M'];
+  let busy = false;
+
+  function toast(message, type) {
+    if (typeof window.toast === 'function') window.toast(message, type || 'info');
+    else window.alert(message);
+  }
+  function xmlDoc(text) {
+    const d = new DOMParser().parseFromString(text, 'application/xml');
+    const err = d.getElementsByTagName('parsererror')[0];
+    if (err) throw new Error('XML inválido no modelo XLSM: ' + err.textContent);
+    return d;
+  }
+  function serialize(d) { return new XMLSerializer().serializeToString(d); }
+  function childrenByName(node, localName) {
+    return Array.from(node.getElementsByTagNameNS(MAIN_NS, localName));
+  }
+  function firstByName(node, localName) {
+    return node.getElementsByTagNameNS(MAIN_NS, localName)[0] || null;
+  }
+  function colNumber(col) {
+    let n = 0;
+    for (const ch of col) n = n * 26 + ch.charCodeAt(0) - 64;
+    return n;
+  }
+  function splitCellRef(ref) {
+    const m = /^(\$?[A-Z]{1,3})(\$?)(\d+)$/.exec(ref || '');
+    if (!m) return null;
+    return { col: m[1], absRow: m[2], row: Number(m[3]) };
+  }
+  function replaceRefRows(value, at, count) {
+    if (!value || !/[A-Z]\$?\d/.test(value)) return value;
+    return value.replace(/(\$?[A-Z]{1,3})(\$?)(\d+)/g, (all, col, abs, rowText) => {
+      const row = Number(rowText);
+      return row >= at ? col + abs + String(row + count) : all;
+    });
+  }
+  function protectFormulaStrings(formula, transform) {
+    const pieces = [];
+    let out = '';
+    let last = 0;
+    const re = /"(?:""|[^"])*"/g;
+    let m;
+    while ((m = re.exec(formula)) !== null) {
+      out += transform(formula.slice(last, m.index));
+      out += m[0];
+      last = m.index + m[0].length;
+    }
+    out += transform(formula.slice(last));
+    return out;
+  }
+  function shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count) {
+    if (!formula) return formula;
+    return protectFormulaStrings(formula, segment => segment.replace(
+      /(?:(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. -]*))!)?(\$?[A-Z]{1,3})(\$?)(\d+)/g,
+      (all, quotedName, plainName, col, absRow, rowText) => {
+        const hasSheet = quotedName !== undefined || plainName !== undefined;
+        const sheetName = quotedName !== undefined ? quotedName.replace(/''/g, "'") : plainName;
+        const applies = hasSheet ? sheetName === targetSheet : currentSheet === targetSheet;
+        if (!applies) return all;
+        const row = Number(rowText);
+        return row >= at ? col + absRow + String(row + count) : all;
+      }
+    ));
+  }
+  function translateCopiedFormula(formula, rowDelta) {
+    if (!formula || !rowDelta) return formula;
+    return protectFormulaStrings(formula, segment => segment.replace(
+      /(\$?[A-Z]{1,3})(\$?)(\d+)/g,
+      (all, col, absRow, rowText) => absRow ? all : col + absRow + String(Number(rowText) + rowDelta)
+    ));
+  }
+  function getRows(sheetData) {
+    return Array.from(sheetData.children).filter(n => n.localName === 'row');
+  }
+  function findRow(sheetData, rowNum) {
+    return getRows(sheetData).find(r => Number(r.getAttribute('r')) === rowNum) || null;
+  }
+  function findCell(row, ref) {
+    if (!row) return null;
+    return Array.from(row.children).find(c => c.localName === 'c' && c.getAttribute('r') === ref) || null;
+  }
+  function getCell(doc, ref) {
+    const p = splitCellRef(ref);
+    if (!p) return null;
+    const data = firstByName(doc, 'sheetData');
+    const row = findRow(data, p.row);
+    return findCell(row, ref);
+  }
+  function nodeText(cell) {
+    if (!cell) return '';
+    const inline = firstByName(cell, 't');
+    if (cell.getAttribute('t') === 'inlineStr' && inline) return inline.textContent || '';
+    const v = firstByName(cell, 'v');
+    return v ? (v.textContent || '') : '';
+  }
+  function cellFormula(cell) { return !!(cell && firstByName(cell, 'f')); }
+  function setCellValue(doc, ref, value, kind) {
+    const p = splitCellRef(ref);
+    if (!p) throw new Error('Referência de célula inválida: ' + ref);
+    const data = firstByName(doc, 'sheetData');
+    let row = findRow(data, p.row);
+    if (!row) {
+      row = doc.createElementNS(MAIN_NS, 'row');
+      row.setAttribute('r', String(p.row));
+      const next = getRows(data).find(r => Number(r.getAttribute('r')) > p.row);
+      data.insertBefore(row, next || null);
+    }
+    let cell = findCell(row, ref);
+    if (!cell) {
+      cell = doc.createElementNS(MAIN_NS, 'c');
+      cell.setAttribute('r', ref);
+      const next = Array.from(row.children).find(c => c.localName === 'c' && colNumber(splitCellRef(c.getAttribute('r')).col.replace('$','')) > colNumber(p.col.replace('$','')));
+      row.insertBefore(cell, next || null);
+    }
+    if (cellFormula(cell)) return false;
+    for (const child of Array.from(cell.children)) {
+      if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+    }
+    cell.removeAttribute('t');
+    if (value === null || value === undefined || value === '') return true;
+    if (kind === 'number' && Number.isFinite(Number(value))) {
+      const v = doc.createElementNS(MAIN_NS, 'v');
+      v.textContent = String(Number(value));
+      cell.appendChild(v);
+    } else {
+      cell.setAttribute('t', 'inlineStr');
+      const is = doc.createElementNS(MAIN_NS, 'is');
+      const t = doc.createElementNS(MAIN_NS, 't');
+      t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
+      t.textContent = String(value);
+      is.appendChild(t);
+      cell.appendChild(is);
+    }
+    return true;
+  }
+  function clearCellValue(doc, ref) {
+    const p = splitCellRef(ref);
+    const data = firstByName(doc, 'sheetData');
+    const row = findRow(data, p.row);
+    const cell = findCell(row, ref);
+    if (!cell || cellFormula(cell)) return;
+    for (const child of Array.from(cell.children)) {
+      if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
+    }
+    cell.removeAttribute('t');
+  }
+  function cellText(doc, ref, sharedStrings) {
+    const cell = getCell(doc, ref);
+    if (!cell) return '';
+    const type = cell.getAttribute('t');
+    if (type === 's') {
+      const index = Number(nodeText(cell));
+      return sharedStrings[index] || '';
+    }
+    if (type === 'inlineStr') return nodeText(cell);
+    return nodeText(cell);
+  }
+    async function loadSharedStrings(zip) {
+    const f = zip.file('xl/sharedStrings.xml');
+    if (!f) return [];
+    const d = xmlDoc(await f.async('text'));
+    return childrenByName(d, 'si').map(si => childrenByName(si, 't').map(t => t.textContent || '').join(''));
+  }
+  function getSheetPaths(zip) {
+    const wb = xmlDoc(zip.file('xl/workbook.xml').__sgeText);
+    const rels = xmlDoc(zip.file('xl/_rels/workbook.xml.rels').__sgeText);
+    const relMap = new Map();
+    for (const rel of Array.from(rels.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))) {
+      relMap.set(rel.getAttribute('Id'), rel.getAttribute('Target'));
+    }
+    const result = {};
+    for (const sheet of childrenByName(wb, 'sheet')) {
+      const name = sheet.getAttribute('name');
+      const rid = sheet.getAttributeNS(DOC_REL_NS, 'id') || sheet.getAttribute('r:id');
+      const target = relMap.get(rid);
+      if (!target) continue;
+      const path = target.startsWith('/') ? target.slice(1) : ('xl/' + target.replace(/^\/+/, ''));
+      result[name] = path.replace(/^xl\/\.\//, 'xl/');
+    }
+    return result;
+  }
+  async function loadWorkbookPackage(templateUrl) {
+    if (!window.JSZip) throw new Error('A biblioteca JSZip não está carregada. Actualize a página e tente novamente.');
+    const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
+    if (!response.ok) throw new Error('Não foi possível obter o modelo XLSM (' + response.status + '). Confirme se o ficheiro está publicado na raiz do site.');
+    const source = await response.arrayBuffer();
+    const zip = await JSZip.loadAsync(source, { checkCRC32: true });
+    const vbaFile = zip.file('xl/vbaProject.bin');
+    if (!vbaFile) throw new Error('O modelo não contém xl/vbaProject.bin; geração cancelada para não produzir um ficheiro sem macros.');
+    const vbaBefore = await vbaFile.async('uint8array');
+    const workbookFile = zip.file('xl/workbook.xml');
+    const relFile = zip.file('xl/_rels/workbook.xml.rels');
+    if (!workbookFile || !relFile) throw new Error('Pacote XLSM incompleto: faltam workbook.xml ou workbook.xml.rels.');
+    workbookFile.__sgeText = await workbookFile.async('text');
+    relFile.__sgeText = await relFile.async('text');
+    const contentTypesFile = zip.file('[Content_Types].xml');
+    if (!contentTypesFile) throw new Error('Pacote XLSM incompleto: falta [Content_Types].xml.');
+    const contentTypesDoc = xmlDoc(await contentTypesFile.async('text'));
+    const packageRelsDoc = xmlDoc(relFile.__sgeText);
+    const paths = getSheetPaths(zip);
+    const docs = {};
+    for (const [name, path] of Object.entries(paths)) {
+      const f = zip.file(path);
+      if (!f) throw new Error('A folha "' + name + '" não existe fisicamente no pacote.');
+      docs[name] = xmlDoc(await f.async('text'));
+    }
+    const sharedStrings = await loadSharedStrings(zip);
+    return { zip, docs, paths, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc };
+  }
+  function getCellRaw(doc, ref) {
+    const c = getCell(doc, ref);
+    return { cell: c, formula: cellFormula(c), value: nodeText(c) };
+  }
+  function getColumnCell(doc, col, row, sharedStrings) {
+    return cellText(doc, col + row, sharedStrings);
+  }
+  function rowFormulaCapacity(doc, col, firstRow, hardLimit) {
+    let count = 0;
+    for (let r = firstRow; r < firstRow + hardLimit; r++) {
+      const c = getCell(doc, col + r);
+      if (!cellFormula(c)) break;
+      count++;
+    }
+    return count;
+  }
+  function cloneRowForInsertion(doc, sheetData, sourceRow, targetRow) {
+    const source = findRow(sheetData, sourceRow);
+    if (!source) throw new Error('Não foi possível clonar a linha modelo ' + sourceRow + '.');
+    const clone = source.cloneNode(true);
+    clone.setAttribute('r', String(targetRow));
+    for (const cell of Array.from(clone.children).filter(n => n.localName === 'c')) {
+      const p = splitCellRef(cell.getAttribute('r'));
+      if (!p) continue;
+      const newRef = p.col + targetRow;
+      cell.setAttribute('r', newRef);
+      const f = firstByName(cell, 'f');
+      if (f) {
+        if (f.getAttribute('t') === 'array') {
+          throw new Error('Foi encontrada uma fórmula matricial na linha ' + sourceRow + '. A expansão automática desta folha foi interrompida para não corromper a matriz.');
+        }
+        if (f.getAttribute('t') === 'shared') {
+          if (!f.textContent) {
+            throw new Error('O modelo usa uma fórmula partilhada sem fórmula local na linha ' + sourceRow + '. A expansão foi interrompida para preservar a integridade.');
+          }
+          // A cópia recebe fórmula normal independente; não pode reutilizar o
+          // identificador/ref da fórmula partilhada da linha original.
+          f.removeAttribute('t');
+          f.removeAttribute('si');
+          f.removeAttribute('ref');
+        }
+        f.textContent = translateCopiedFormula(f.textContent || '', targetRow - sourceRow);
+      }
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
+      }
+      if (!f) cell.removeAttribute('t');
+    }
+    return clone;
+  }
+  function insertRowsInSheet(doc, insertions, sheetName) {
+    if (!insertions.length) return;
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Folha sem sheetData; não é seguro expandi-la.');
+    const ops = [...insertions].sort((a,b) => b.at - a.at);
+    const cloneOwners = new Map();
+    for (const op of ops) {
+      const sourceRow = op.copyFrom || (op.at - 1);
+      const clones = [];
+      for (let i = 0; i < op.count; i++) {
+        const clone = cloneRowForInsertion(doc, data, sourceRow, op.at + i);
+        clones.push(clone);
+        cloneOwners.set(clone, op.at);
+      }
+      const rows = getRows(data).sort((a,b) => Number(a.getAttribute('r')) - Number(b.getAttribute('r')));
+      for (const row of rows) {
+        const oldRow = Number(row.getAttribute('r'));
+        if (oldRow >= op.at) {
+          const newRow = oldRow + op.count;
+          row.setAttribute('r', String(newRow));
+          for (const cell of Array.from(row.children).filter(n => n.localName === 'c')) {
+            const p = splitCellRef(cell.getAttribute('r'));
+            if (p && p.row >= op.at) {
+              cell.setAttribute('r', p.col + (p.absRow || '') + String(p.row + op.count));
+            }
+          }
+        }
+      }
+      for (const clone of clones) {
+        const next = getRows(data).find(r => Number(r.getAttribute('r')) > Number(clone.getAttribute('r')));
+        data.insertBefore(clone, next || null);
+      }
+    }
+    // Ajustar referências estruturais da própria folha.
+    const opsAsc = [...ops].sort((a,b) => b.at - a.at);
+    for (const el of Array.from(doc.getElementsByTagName('*'))) {
+      for (const attr of Array.from(el.attributes || [])) {
+        if (attr.name === 'r' && el.localName === 'row') continue;
+        if (attr.name === 'r' && el.localName === 'c') continue;
+        if (/[A-Z]\$?\d/.test(attr.value)) {
+          let value = attr.value;
+          for (const op of opsAsc) value = replaceRefRows(value, op.at, op.count);
+          el.setAttribute(attr.name, value);
+        }
+      }
+      if (el.localName === 'f' && el.textContent) {
+        let formula = el.textContent;
+        let rowNode = el.parentNode;
+        while (rowNode && rowNode.localName !== 'row') rowNode = rowNode.parentNode;
+        const ownInsertion = rowNode ? cloneOwners.get(rowNode) : undefined;
+        for (const op of opsAsc) {
+          // As fórmulas das linhas clonadas já foram transladadas para a sua
+          // nova linha; não podem receber novamente o deslocamento da inserção
+          // que criou essa mesma cópia.
+          if (ownInsertion === op.at) continue;
+          formula = shiftFormulaForSheet(formula, sheetName, sheetName, op.at, op.count);
+        }
+        el.textContent = formula;
+      }
+    }
+  }
+  function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
+    for (const f of childrenByName(doc, 'f')) {
+      if (f.textContent) f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
+      const ref = f.getAttribute('ref');
+      if (ref) {
+        // Shared formula/array formula ranges belong to the current sheet.
+        if (currentSheet === targetSheet) f.setAttribute('ref', replaceRefRows(ref, at, count));
+      }
+    }
+  }
+  function shiftDefinedNames(workbookDoc, targetSheet, at, count) {
+    const names = childrenByName(workbookDoc, 'definedName');
+    for (const n of names) {
+      if (n.textContent) n.textContent = shiftFormulaForSheet(n.textContent, targetSheet, '', at, count);
+    }
+  }
+  function expandSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
+    const extra = rosterCount - capacity;
+    if (extra <= 0) return 0;
+    const targetDoc = pkg.docs[sheetName];
+    if (!targetDoc) throw new Error('A folha necessária "' + sheetName + '" não existe no modelo.');
+    const at = firstRow + capacity;
+    const ops = [{ at, count: extra, copyFrom: at - 1 }];
+    insertRowsInSheet(targetDoc, ops, sheetName);
+    // Corrigir referências explícitas ao nome da folha em todas as restantes folhas.
+    for (const [name, doc] of Object.entries(pkg.docs)) {
+      if (name !== sheetName) shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
+    }
+    shiftDefinedNames(pkg.workbookDoc, sheetName, at, extra);
+    return extra;
+  }
+  function expandMiniPauta(pkg, map, rosterCount) {
+    const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+    const sheetName = map.sheets.miniGrades;
+    const doc = pkg.docs[sheetName];
+    if (!doc) throw new Error('A folha Mini-Pautas não existe.');
+    const extra = rosterCount - capacity;
+    if (extra <= 0) return 0;
+    const starts = [...map.miniGrades.subjectBlockRows].sort((a,b) => b-a);
+    const ops = starts.map(at => ({ at: at + capacity, count: extra, copyFrom: at + capacity - 1 }));
+    insertRowsInSheet(doc, ops, sheetName);
+    // Referências à Mini-Pautas noutras folhas e nomes definidos.
+    for (const [name, otherDoc] of Object.entries(pkg.docs)) {
+      if (name !== sheetName) {
+        for (const op of ops) shiftFormulaInWorkbook(otherDoc, sheetName, name, op.at, op.count);
+      }
+    }
+    for (const op of ops) shiftDefinedNames(pkg.workbookDoc, sheetName, op.at, op.count);
+    return extra;
+  }
+  function extendListRanges(pkg, map, lastStudentRow) {
+    const listName = map.sheets.students;
+    const listDoc = pkg.docs[listName];
+    if (!listDoc) return;
+    for (const f of childrenByName(listDoc, 'f')) {
+      if (!f.textContent) continue;
+      f.textContent = f.textContent.replace(/(:\$?[A-Z]{1,3}\$?)\d+/g, (all, prefix) => prefix + String(lastStudentRow));
+    }
+    // Fórmula de contagem da ficha Início: mantém a fórmula, alarga apenas a origem.
+    const inicio = pkg.docs[map.sheets.metadata];
+    const countRef = String(map.metadata.studentCountCell || '').split('!').pop();
+    const countCell = getCell(inicio, countRef);
+    const countFormula = countCell && firstByName(countCell, 'f');
+    if (countFormula && countFormula.textContent) {
+      countFormula.textContent = countFormula.textContent.replace(
+        /((?:'Lista'|Lista)!\$?[A-Z]{1,3}\$?16:\$?[A-Z]{1,3}\$?)\d+/g,
+        (all, prefix) => prefix + String(lastStudentRow)
+      );
+    }
+  }
+  function getFormulaValue(doc, ref, sharedStrings) {
+    const c = getCell(doc, ref);
+    if (!c) return '';
+    const type = c.getAttribute('t');
+    if (type === 's') return sharedStrings[Number(nodeText(c))] || '';
+    if (type === 'inlineStr') return nodeText(c);
+    return nodeText(c);
+  }
+  function norm(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+  function normDiscipline(value) {
+    let s = norm(value);
+    s = s.replace(/^lingua/, '').replace(/^l/, '');
+    const aliases = {
+      'portuguesa':'portuguesa','linguaportuguesa':'portuguesa','lportuguesa':'portuguesa',
+      'inglesa':'inglesa','linguainglesa':'inglesa','linglesa':'inglesa',
+      'francesa':'francesa','linguafrancesa':'francesa','lfrancesa':'francesa',
+      'matematica':'matematica','biologia':'biologia','fisica':'fisica','quimica':'quimica',
+      'geografia':'geografia','historia':'historia','edfisica':'edfisica','educacaofisica':'edfisica',
+      'emc':'emc','educacaomoralecivica':'emc','evp':'evp','educacaovisualplastica':'evp',
+      'edlaboral':'edlaboral','educacaolaboral':'edlaboral'
+    };
+    return aliases[s] || s;
+  }
+  function classAliases(classCode) {
+    if (classCode === 'EJA1') return ['eja1','1anoeja','1ano','1e2anoeja'];
+    if (classCode === 'EJA2') return ['eja2','2anoeja','2ano'];
+    const n = String(classCode);
+    return [n, n + 'a', n + 'classe'];
+  }
+  function classMatches(value, classCode) {
+    const v = norm(value);
+    return classAliases(classCode).some(a => v === a || v.includes(a));
+  }
+  function groupMatches(value, group) {
+    const raw = String(value || '').trim();
+    if (!raw) return true;
+    const g = norm(group);
+    const tokens = raw.split(/[,;/]+|\s+e\s+|\s+ou\s+/i)
+      .map(x => norm(x).replace(/^turma/, '')).filter(Boolean);
+    return tokens.includes(g) || norm(raw).replace(/^turma/, '') === g;
+  }
+  function planCandidates(pkg, map, classCode, group, discipline) {
+    const planName = map.sheets.teacherPlan;
+    const doc = planName && pkg.docs[planName];
+    if (!doc) return [];
+    const cfg = map.teacherResolution || {};
+    const cols = cfg.columns || {
+      teacher: cfg.teacherPlanColumns && cfg.teacherPlanColumns.teacher || 'B',
+      discipline: cfg.teacherPlanColumns && cfg.teacherPlanColumns.discipline || 'C',
+      class: cfg.teacherPlanColumns && cfg.teacherPlanColumns.class || 'D',
+      groups: cfg.teacherPlanColumns && cfg.teacherPlanColumns.groups || 'E'
+    };
+    const first = cfg.teacherPlanFirstDataRow || 2;
+    const last = cfg.teacherPlanLastDataRow || (planName === 'Planificação Docente' ? 200 : 100);
+    const result = [];
+    for (let r = first; r <= last; r++) {
+      const teacher = getFormulaValue(doc, cols.teacher + r, pkg.sharedStrings).trim();
+      const disc = getFormulaValue(doc, cols.discipline + r, pkg.sharedStrings);
+      const cls = getFormulaValue(doc, cols.class + r, pkg.sharedStrings);
+      const groups = cols.groups ? getFormulaValue(doc, cols.groups + r, pkg.sharedStrings) : '';
+      if (!teacher || !disc || !classMatches(cls, classCode)) continue;
+      if (normDiscipline(disc) !== normDiscipline(discipline)) continue;
+      if (groups && !groupMatches(groups, group)) continue;
+      if (!result.includes(teacher)) result.push(teacher);
+    }
+    return result;
+  }
+  function promptTeacher(discipline, candidates) {
+    const options = candidates.length ? candidates.map((n,i) => (i+1) + '. ' + n).join('\n') : 'Não existem professores correspondentes na Planificação Docente.';
+    const answer = window.prompt(
+      'Professor da disciplina ' + discipline + ' — indique o número de uma opção ou escreva o nome.\n\n' + options,
+      candidates.length === 1 ? '1' : ''
+    );
+    if (answer === null || !answer.trim()) return '';
+    const n = Number(answer.trim());
+    if (Number.isInteger(n) && n >= 1 && n <= candidates.length) return candidates[n-1];
+    return answer.trim();
+  }
+  function resolveTeachers(pkg, map, classCode, group, disciplines) {
+    const inicio = pkg.docs[map.sheets.metadata];
+    const cols = map.metadata.teacherNames.split(':');
+    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
+    const startRow = Number(col[2]);
+    const teacherCol = col[1];
+    const resolved = [];
+    for (let i = 0; i < disciplines.length; i++) {
+      const ref = teacherCol + (startRow + i);
+      const current = getFormulaValue(inicio, ref, pkg.sharedStrings).trim();
+      const raw = getCellRaw(inicio, ref);
+      const candidates = planCandidates(pkg, map, classCode, group, disciplines[i]);
+      let teacher = current || (candidates.length === 1 ? candidates[0] : '');
+
+      if (raw.formula) {
+        // Não substituir fórmulas de associação do modelo. Se a fórmula não
+        // tiver resultado em cache, só se aceita uma correspondência inequívoca.
+        if (current && candidates.length && !candidates.some(name => norm(name) === norm(current))) {
+          throw new Error('O professor calculado em ' + ref + ' (' + current + ') não coincide com a Planificação Docente para ' + disciplines[i] + '. Corrija a associação no modelo antes de gerar.');
+        }
+        if (!current && candidates.length !== 1) {
+          throw new Error('Não existe uma associação inequívoca para ' + disciplines[i] + ' em ' + ref + '. A célula contém uma fórmula que deve ser preservada; corrija classe/turma/professor na Planificação Docente e volte a gerar.');
+        }
+        teacher = current || candidates[0];
+      } else {
+        const currentMatchesPlan = !current || !candidates.length ||
+          candidates.some(name => norm(name) === norm(current));
+        if (!currentMatchesPlan || (!teacher && candidates.length > 1) || !teacher) {
+          teacher = promptTeacher(disciplines[i], candidates);
+        }
+        if (!teacher) throw new Error('Não foi possível confirmar o professor de ' + disciplines[i] + '. Geração cancelada.');
+        if (!current || norm(current) !== norm(teacher)) setCellValue(inicio, ref, teacher, 'text');
+      }
+
+      if (!teacher) throw new Error('Professor não identificado para ' + disciplines[i] + '.');
+      resolved.push({ discipline: disciplines[i], teacher, sourceCell: ref });
+    }
+    if (!window.confirm('Confirme a associação dos professores antes de gerar a pauta:\n\n' +
+      resolved.map(x => x.discipline + ' — ' + x.teacher).join('\n') +
+      '\n\nAs fórmulas existentes serão preservadas. Continuar?')) {
+      throw new Error('Geração cancelada pelo utilizador na confirmação dos professores.');
+    }
+    return resolved;
+  }
+  function ageYears(dateValue) {
+    if (!dateValue) return '';
+    const d = new Date(dateValue);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    let age = now.getFullYear() - d.getFullYear();
+    if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) age--;
+    return age >= 0 && age < 120 ? age : '';
+  }
+  function validMark(value, label) {
+    if (value === null || value === undefined || value === '') return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('Nota inválida (' + label + '): ' + value + '. As notas têm de estar entre 0 e 20.');
+    return n;
+  }
+  function writeList(pkg, map, students) {
+    const doc = pkg.docs[map.sheets.students];
+    const first = map.students.firstRow;
+    const capacity = map.students.lastPreparedRow - first + 1;
+    const last = first + capacity - 1;
+    // Limpar apenas células de entrada; fórmulas auxiliares e estilos ficam intactos.
+    for (let r = first; r <= last; r++) {
+      for (const c of INPUT_LIST_COLS) clearCellValue(doc, c + r);
+    }
+    students.forEach((a, i) => {
+      const r = first + i;
+      const values = {
+        A: {v: i + 1, k: 'number'},
+        B: {v: a.processo || '', k: 'text'},
+        C: {v: a.nome || '', k: 'text'},
+        D: {v: ageYears(a.dnasc), k: 'number'},
+        E: {v: a.sexo || '', k: 'text'},
+        F: {v: a.lingua || '', k: 'text'},
+        G: {v: a.tentativa || a.repetencia || '', k: 'text'},
+        H: {v: a.observacao || '', k: 'text'},
+        I: {v: a.deficiencia || '', k: 'text'},
+        L: {v: a.enc || '', k: 'text'},
+        M: {v: a.tel || '', k: 'text'}
+      };
+      for (const [col, item] of Object.entries(values)) {
+        if (item.v !== '' && item.v !== null && item.v !== undefined) {
+          if (setCellValue(doc, col + r, item.v, item.k) === false) throw new Error('O mapa tenta escrever numa célula calculada: Lista!' + col + r + '.');
+        }
+      }
+    });
+  }
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock) {
+    const doc = pkg.docs[map.sheets.miniGrades];
+    const mg = map.miniGrades;
+    extraPerBlock = extraPerBlock || 0;
+    const starts = mg.subjectBlockRows;
+    for (let d = 0; d < disciplines.length; d++) {
+      const start = starts[d] + d * extraPerBlock;
+      const disc = disciplines[d];
+      const inputCols = mg.writeOnlyInputColumns || [];
+      const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+      for (let j = 0; j < capacity; j++) for (const col of inputCols) clearCellValue(doc, col + (start + j));
+      for (let i = 0; i < students.length; i++) {
+        const a = students[i];
+        const row = start + i;
+        const n = window.getN_map(notasMap, a.id, disc, year);
+        const writes = [
+          [mg.quarter1.mac, n.mac1, 'MAC1'],
+          [mg.quarter1.npt, n.npt1, 'NPT1'],
+          [mg.quarter2.mac, n.mac2, 'MAC2'],
+          [mg.quarter2.npt, n.npt2, 'NPT2'],
+          [mg.quarter3.mac, n.mac3, 'MAC3']
+        ];
+        if (mg.quarter3.npt) writes.push([mg.quarter3.npt, n.npt3, 'NPT3']);
+        if (mg.annual.exam) writes.push([mg.annual.exam, n.ne, 'NE']);
+        if (mg.annual.recovery) writes.push([mg.annual.recovery, n.rec, 'RECURSO']);
+        for (const [col, value, label] of writes) {
+          if (!col) continue;
+          const v = validMark(value, a.nome + ' · ' + disc + ' · ' + label);
+          if (setCellValue(doc, col + row, v, 'number') === false) throw new Error('O mapa tenta escrever numa célula calculada: Mini-Pautas!' + col + row + '.');
+        }
+      }
+    }
+  }
+  function setMeta(pkg, map, classCode, group, students, disciplines) {
+    const doc = pkg.docs[map.sheets.metadata];
+    const meta = map.metadata;
+    const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    const addr = value => String(value || '').split('!').pop();
+    const dt = (window.S && Array.isArray(window.S.directores) ? window.S.directores : [])
+      .find(x => x.classe === classCode && x.turma === group) || {};
+    const shift = dt.periodo || dt.turno || (students[0] && students[0].periodo) || '';
+    const room = dt.sala || dt.salaNumero || dt.numeroSala || '';
+    if (window.S && window.S.ano) setCellValue(doc, addr(meta.schoolYear), window.S.ano, 'text');
+    setCellValue(doc, addr(meta.class), classText, 'text');
+    setCellValue(doc, addr(meta.group), group, 'text');
+    if (room) setCellValue(doc, addr(meta.room), room, 'text');
+    if (shift) setCellValue(doc, addr(meta.shift), String(shift).toUpperCase(), 'text');
+    disciplines.forEach((d, i) => {
+      const subjectCell = 'C' + (11 + i);
+      const label = d.toUpperCase();
+      setCellValue(doc, subjectCell, label, 'text');
+    });
+  }
+  function sanitizeFilePart(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Turma';
+  }
+  function applyCalculationSettings(pkg) {
+    // A cadeia de cálculo fica obsoleta depois de inserir linhas e traduzir fórmulas.
+    // Removê-la permite ao Excel reconstruí-la a partir das fórmulas originais.
+    pkg.zip.remove('xl/calcChain.xml');
+    for (const rel of Array.from(pkg.packageRelsDoc.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))) {
+      if ((rel.getAttribute('Type') || '').endsWith('/calcChain')) rel.parentNode.removeChild(rel);
+    }
+    for (const override of Array.from(pkg.contentTypesDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/package/2006/content-types', 'Override'))) {
+      if (override.getAttribute('PartName') === '/xl/calcChain.xml') override.parentNode.removeChild(override);
+    }
+    const calcPr = firstByName(pkg.workbookDoc, 'calcPr');
+    const node = calcPr || pkg.workbookDoc.createElementNS(MAIN_NS, 'calcPr');
+    node.setAttribute('calcMode', 'auto');
+    node.setAttribute('fullCalcOnLoad', '1');
+    node.setAttribute('forceFullCalc', '1');
+    if (!calcPr) {
+      const wb = firstByName(pkg.workbookDoc, 'workbook');
+      wb.appendChild(node);
+    }
+  }
+  function expandForRoster(pkg, map, rosterCount) {
+    const listCapacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+    if (rosterCount > listCapacity) {
+      expandSheet(pkg, map.sheets.students, map.students.firstRow, listCapacity, rosterCount);
+    }
+    // Actualizar contagens e intervalos estatísticos para o número real de alunos,
+    // inclusive nos modelos de 7.ª/8.ª que têm fórmulas com limite original de 60.
+    extendListRanges(pkg, map, map.students.firstRow + rosterCount - 1);
+    const miniExtra = expandMiniPauta(pkg, map, rosterCount);
+
+    // Expandir primeiro as folhas trimestrais. As fórmulas que forem copiadas
+    // depois para novas linhas da Pauta Final passam a apontar para as linhas
+    // recém-criadas de MT1/MT2/MT3, e não para o rodapé deslocado.
+    const summary = map.quarterSummarySheets;
+    let summaryExtra = 0;
+    if (summary && Array.isArray(summary.names)) {
+      for (const name of summary.names) {
+        const doc = pkg.docs[name];
+        const cap = rowFormulaCapacity(doc, 'A', summary.firstStudentRow, 300);
+        if (cap) summaryExtra = Math.max(summaryExtra, expandSheet(pkg, name, summary.firstStudentRow, cap, rosterCount));
+      }
+    }
+
+    // A Pauta Final é expandida por último, depois das folhas auxiliares.
+    const finalDoc = pkg.docs[map.sheets.finalGrade];
+    const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
+    if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
+    const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
+    return { listCapacity, miniExtra, finalExtra, summaryExtra };
+  }
+  async function verifyAndGenerate(pkg, filename) {
+    applyCalculationSettings(pkg);
+    for (const [name, path] of Object.entries(pkg.paths)) {
+      pkg.zip.file(path, serialize(pkg.docs[name]));
+    }
+    pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
+    pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
+    pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
+    const output = await pkg.zip.generateAsync({
+      type: 'blob',
+      mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 }
+    });
+    // Reabrir o pacote gerado e comparar o binário VBA byte a byte.
+    const checkZip = await JSZip.loadAsync(output, { checkCRC32: true });
+    const vbaAfterFile = checkZip.file('xl/vbaProject.bin');
+    if (!vbaAfterFile) throw new Error('Validação falhou: xl/vbaProject.bin desapareceu durante a geração.');
+    const vbaAfter = await vbaAfterFile.async('uint8array');
+    if (vbaAfter.length !== pkg.vbaBefore.length) throw new Error('Validação falhou: o tamanho do projecto VBA foi alterado.');
+    for (let i = 0; i < vbaAfter.length; i++) {
+      if (vbaAfter[i] !== pkg.vbaBefore[i]) throw new Error('Validação falhou: o conteúdo do projecto VBA foi alterado.');
+    }
+    const blob = output;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return { bytes: blob.size, vbaBytes: vbaAfter.length };
+  }
+  async function generateSelectedPauta() {
+    if (busy) return;
+    busy = true;
+    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    const oldText = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = '⏳ A gerar XLSM…'; }
+    try {
+      const classCode = document.getElementById('pg-cls')?.value || '';
+      const group = document.getElementById('pg-trm')?.value || '';
+      if (!classCode || !group) throw new Error('Seleccione primeiro a classe e a turma na Pauta Geral.');
+      const cfg = MAPS[classCode];
+      if (!cfg) throw new Error('Não existe modelo XLSM associado à classe ' + classCode + '.');
+      if (!window.S || !window.S.ano) throw new Error('O ano lectivo activo não está definido.');
+      if (typeof window.ensureDB === 'function') await window.ensureDB();
+      const [allStudents, allNotes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
+      const students = allStudents.filter(a => a.classe === classCode && a.turma === group)
+        .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
+      if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
+      const disciplines = window.discs(students[0]);
+      if (!Array.isArray(disciplines) || disciplines.length !== 12) {
+        throw new Error('A turma tem ' + (disciplines ? disciplines.length : 0) + ' disciplinas; o modelo XLSM exige exactamente 12 posições. Corrija a configuração de disciplinas antes de gerar.');
+      }
+      const mapResponse = await fetch(MAP_DIR + cfg.file, { cache: 'no-store' });
+      if (!mapResponse.ok) throw new Error('Não foi possível carregar o mapa de integração ' + cfg.file + '.');
+      const map = await mapResponse.json();
+      if (!map.subjectSlots || map.subjectSlots.length !== 12 || !map.miniGrades || !map.finalGrade) {
+        throw new Error('O mapa de integração está incompleto ou não contém os 12 slots de disciplina.');
+      }
+      const templateUrl = ROOT + encodeURIComponent(cfg.template);
+      const pkg = await loadWorkbookPackage(templateUrl);
+      for (const sheetName of Object.values(map.sheets)) {
+        if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
+      }
+      const teachers = resolveTeachers(pkg, map, classCode, group, disciplines);
+      setMeta(pkg, map, classCode, group, students, disciplines);
+      const growth = expandForRoster(pkg, map, students.length);
+      writeList(pkg, map, students);
+      const notesMap = window._buildNotasMap(allNotes);
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra);
+      const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
+        sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
+      const result = await verifyAndGenerate(pkg, filename);
+      if (typeof window.logAction === 'function') {
+        window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
+          classe: classCode, turma: group, anoLectivo: window.S.ano,
+          alunos: students.length, professores: teachers.length, vbaBytes: result.vbaBytes
+        });
+      }
+      toast('Pauta XLSM gerada. ' + students.length + ' alunos; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes).', 'success');
+    } catch (err) {
+      console.error('[Pauta XLSM] Falha na geração:', err);
+      toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
+    } finally {
+      busy = false;
+      if (button) { button.disabled = false; button.textContent = oldText || '📥 Gerar Pauta XLSM'; }
+    }
+  }
+  function init() {
+    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    if (!button || button.dataset.sgeBound === '1') return;
+    button.dataset.sgeBound = '1';
+    button.addEventListener('click', generateSelectedPauta);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
+  window.SGEPautaXLSM = { gerar: generateSelectedPauta };
+})();
