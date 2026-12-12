@@ -183,7 +183,7 @@ window._writeCfgAllLayers = function(cfgObj) {
 // ══════════════════════════════════════════════════════════════════
 
 let _supabaseClient  = null;
-let _supabaseWrite   = null; // cliente com service_role para escritas
+let _supabaseWrite   = null; // todas as operações usam a sessão autenticada do utilizador
 let _channels        = {};   // canais legados
 let _tableMux        = {};   // multiplexador de canais Realtime
 let _muxSeq          = 0;
@@ -780,22 +780,8 @@ window.cleanForFirestore = cleanForFirestore;
     return;
   }
 
-  // 3. Criar cliente de escrita (com service_role se disponível)
-  if (supabaseConfig.supabaseServiceRoleKey) {
-    try {
-      _supabaseWrite = window.supabase.createClient(
-        supabaseConfig.supabaseUrl,
-        supabaseConfig.supabaseServiceRoleKey,
-        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
-      );
-      console.log('[SGE-v6] ✅ Cliente de escrita com service_role criado');
-    } catch(e) {
-      console.warn('[SGE-v6] service_role inválido — a usar anon key para escritas:', e.message);
-      _supabaseWrite = _supabaseClient;
-    }
-  } else {
-    _supabaseWrite = _supabaseClient;
-  }
+  // 3. Escritas usam o mesmo cliente autenticado; nunca existe service_role no browser.
+  _supabaseWrite = _supabaseClient;
 
   // 4. Testar ligação à BD da escola
   try {
