@@ -41,7 +41,7 @@
   }
 
   // ── Helpers de acesso ao ambiente SGE ───────────────────────────
-  function _FB()           { return window._FB; }
+  function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
   function _dbPut(s, obj)  { return typeof window.dbPut === 'function'  ? window.dbPut(s, obj) : Promise.resolve(); }
   function _dbDel(s, id)   { return typeof window.dbDel === 'function'  ? window.dbDel(s, id)  : Promise.resolve(); }
@@ -165,7 +165,7 @@
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
       return;
     }
-    const fb = _FB();
+    const fb = _SB();
     if (!fb || !_isOnline()) return;
     if (_syncEmCurso) return;
     _syncEmCurso = true;
@@ -184,7 +184,7 @@
 
       // QUOTA FIX: usar getDocs em vez de getDocsFromServer.
       // getDocsFromServer forçava leituras de rede em CADA chamada, ignorando
-      // completamente o cache local do Firebase SDK.
+      // completamente o cache local do Supabase SDK.
       // getDocs serve do cache quando os dados ainda são recentes e só vai
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
@@ -435,7 +435,7 @@
 
   // ── Listener: ALUNOS ─────────────────────────────────────────────
   function _iniciarListenerAlunos() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('alunos');
     const { db, collection, query, where, onSnapshot } = fb;
@@ -468,7 +468,7 @@
 
   // ── Listener: NOTAS ──────────────────────────────────────────────
   function _iniciarListenerNotas() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('notas');
     const { db, collection, query, where, onSnapshot } = fb;
@@ -503,7 +503,7 @@
 
   // ── Listener: USERS ──────────────────────────────────────────────
   function _iniciarListenerUsers() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('users');
     _pararListener('users_pendentes'); // garantir que não há listener duplicado activo
@@ -596,7 +596,7 @@
   // Qualquer alteração (título, insignia, assinaturas, directores,
   // datas, etc.) propaga-se IMEDIATAMENTE a TODOS os dispositivos.
   function _iniciarListenerCfg() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('cfg');
     const { db, collection, onSnapshot } = fb;
@@ -663,7 +663,7 @@
 
   // ── Listener: CONFIG/PERMISSÕES ───────────────────────────────────
   function _iniciarListenerPermissoes() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('config_permissoes');
     const { db, doc, collection, onSnapshot } = fb;
@@ -686,7 +686,7 @@
 
   // ── Listener: COMUNICADOS ────────────────────────────────────────
   function _iniciarListenerComunicados() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     _pararListener('comunicados_store');
     const { db, collection, onSnapshot } = fb;
@@ -710,7 +710,7 @@
   let _msgsGlobalListener = null;
 
   function _iniciarListenerConversasPrivadas() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     if (_convGlobalListener) try { _convGlobalListener(); } catch(e) {}
     try {
@@ -735,7 +735,7 @@
   }
 
   function _iniciarListenerMensagensGlobais() {
-    const fb = _FB();
+    const fb = _SB();
     if (!fb) return;
     if (_msgsGlobalListener) try { _msgsGlobalListener(); } catch(e) {}
     try {
@@ -767,8 +767,8 @@
   // ════════════════════════════════════════════════════════════════
 
   function _iniciarTodosListeners() {
-    if (!_FB()) {
-      console.warn('[SGE-SYNC] Firebase não disponível — listeners não iniciados.');
+    if (!_SB()) {
+      console.warn('[SGE-SYNC] Supabase não disponível — listeners não iniciados.');
       return;
     }
     console.log('[SGE-SYNC] 🚀 A iniciar listeners em tempo real...');
@@ -846,7 +846,7 @@
       await _origSave();
 
       // 2. Transmitir para o Supabase → activar listener em todos os dispositivos
-      const fb = _FB();
+      const fb = _SB();
       if (!fb || !_isOnline() || !window.S) return;
 
       try {
@@ -898,7 +898,7 @@
       _origSalvar();
       // Re-ler do servidor e propagar após 1s (garante que a escrita foi confirmada)
       setTimeout(async () => {
-        const fb = _FB();
+        const fb = _SB();
         if (!fb || !_isOnline()) return;
         try {
           const { db, doc, collection, getDoc } = fb;
@@ -954,7 +954,7 @@
 
   async function _arrancar() {
     if (_inicializado) return;
-    if (!_FB())           { window.addEventListener('firebase-ready', _arrancar, { once: true }); return; }
+    if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
     _inicializado = true;
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
@@ -1048,7 +1048,7 @@
     console.log('[SGE-SYNC] Modo online apenas:', _modoOnlineApenas ? 'ACTIVO' : 'OFF');
   };
 
-  // ── Iniciar após DOM + Firebase + Login ──────────────────────────
+  // ── Iniciar após DOM + Supabase + Login ──────────────────────────
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', _arrancar);
   } else {
