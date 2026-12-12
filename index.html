@@ -4,6 +4,30 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
+<script>
+  // Bloquear a apresentação do login até o Supabase restaurar a sessão.
+  document.documentElement.classList.add('sge-auth-pending');
+</script>
+<style>
+  html.sge-auth-pending #login-screen,
+  html.sge-auth-pending #main-system { display:none !important; }
+  #sge-auth-boot-screen {
+    position:fixed; inset:0; z-index:20000; display:flex; align-items:center;
+    justify-content:center; flex-direction:column; gap:14px;
+    background:#f4f7fb; color:#263449; font:500 14px system-ui,sans-serif;
+  }
+  #sge-auth-boot-screen .sge-auth-spinner {
+    width:34px; height:34px; border:3px solid #d6deea;
+    border-top-color:#3b82f6; border-radius:50%;
+    animation:sge-auth-spin .8s linear infinite;
+  }
+  @keyframes sge-auth-spin { to { transform:rotate(360deg); } }
+  @media(prefers-color-scheme:dark) {
+    #sge-auth-boot-screen { background:#111827; color:#e5e7eb; }
+    #sge-auth-boot-screen .sge-auth-spinner { border-color:#374151; border-top-color:#60a5fa; }
+  }
+</style>
+
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <!-- PWA & MOBILE CONFIGURATION                                      -->
 <!-- ═══════════════════════════════════════════════════════════════ -->
@@ -99,6 +123,10 @@
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body class="t-blue">
+<div id="sge-auth-boot-screen" role="status" aria-live="polite">
+  <div class="sge-auth-spinner" aria-hidden="true"></div>
+  <div>A verificar sessão…</div>
+</div>
 
 <!-- LOGIN SCREEN -->
 <div id="login-screen" style="display:flex">
