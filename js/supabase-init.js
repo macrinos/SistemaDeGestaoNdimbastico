@@ -133,119 +133,25 @@ function _schoolStorageKey(projectId) {
  *   4. Config genérica sge_supabase_config (retrocompatibilidade)
  */
 async function _masterBoot() {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const cParam  = (params.get('c')   || '').trim();
-    const licParam = (params.get('lic') || '').trim();
-
-    // ────────────────────────────────────────────────────────────────
-    // PRIORIDADE 1: ?c= na URL
-    // ────────────────────────────────────────────────────────────────
-    if (cParam) {
-      console.log('[SGE-v6] 🔑 Config via URL (?c=) — processando...');
-      try {
-        const decoded = JSON.parse(atob(decodeURIComponent(cParam)));
-        const cfg     = _extrairCfgSupabase(decoded);
-
-        if (cfg) {
-          // Guardar ?c= e ?lic= em cookies para visitas futuras (mesmo domínio)
-          _setCookie('sge_c_param',   cParam,   365);
-          _setCookie('sge_lic_param', licParam, 365);
-
-          // Guardar config por escola (chave com projectId)
-          const schoolKey = _schoolStorageKey(cfg.projectId);
-          _writeAllLayers(schoolKey, cfg);
-          _writeAllLayers(_CFG_KEY, cfg);
-
-          // Registar escola activa
-          try { localStorage.setItem(_SCHOOL_KEY, cfg.projectId); } catch(e) {}
-
-          console.log('[SGE-v6] ✅ Config da escola carregada via URL:', cfg.supabaseUrl);
-          window._SGE_NOT_ACTIVATED = false;
-          window._SGE_ACTIVE_CFG    = cfg;
-          return;
-        } else {
-          console.warn('[SGE-v6] ⚠️ ?c= presente mas config inválida — ignorado');
-        }
-      } catch(eDec) {
-        console.warn('[SGE-v6] ⚠️ Erro ao decodificar ?c=:', eDec.message);
-      }
-    }
-
-    // ────────────────────────────────────────────────────────────────
-    // PRIORIDADE 2: Cookie sge_c_param (última URL válida visitada)
-    // ────────────────────────────────────────────────────────────────
-    const savedCParam = _getCookie('sge_c_param');
-    if (savedCParam && savedCParam !== cParam) {
-      console.log('[SGE-v6] 🍪 Config via cookie sge_c_param — processando...');
-      try {
-        const decoded = JSON.parse(atob(decodeURIComponent(savedCParam)));
-        const cfg     = _extrairCfgSupabase(decoded);
-
-        if (cfg) {
-          const schoolKey = _schoolStorageKey(cfg.projectId);
-          _writeAllLayers(schoolKey, cfg);
-          _writeAllLayers(_CFG_KEY, cfg);
-          try { localStorage.setItem(_SCHOOL_KEY, cfg.projectId); } catch(e) {}
-
-          console.log('[SGE-v6] ✅ Config restaurada via cookie:', cfg.supabaseUrl);
-          window._SGE_NOT_ACTIVATED = false;
-          window._SGE_ACTIVE_CFG    = cfg;
-          return;
-        }
-      } catch(e) {
-        console.warn('[SGE-v6] ⚠️ Cookie sge_c_param inválido:', e.message);
-        _clearKey('sge_c_param');
-      }
-    }
-
-    // ────────────────────────────────────────────────────────────────
-    // PRIORIDADE 3: Config da escola activa (via sge_school_id)
-    // ────────────────────────────────────────────────────────────────
-    try {
-      const activeSchoolId = localStorage.getItem(_SCHOOL_KEY);
-      if (activeSchoolId) {
-        const schoolCfg = _readLayer(_schoolStorageKey(activeSchoolId));
-        if (_cfgValida(schoolCfg)) {
-          console.log('[SGE-v6] 🏫 Config da escola guardada localmente:', schoolCfg.supabaseUrl);
-          _writeAllLayers(_CFG_KEY, schoolCfg);
-          window._SGE_NOT_ACTIVATED = false;
-          window._SGE_ACTIVE_CFG    = schoolCfg;
-          return;
-        }
-      }
-    } catch(e) {}
-
-    // ────────────────────────────────────────────────────────────────
-    // PRIORIDADE 4: Config genérica (retrocompatibilidade)
-    // ────────────────────────────────────────────────────────────────
-    const genericCfg = _readLayer(_CFG_KEY) || _readLayer('sge_active_fb_config');
-    if (_cfgValida(genericCfg)) {
-      console.log('[SGE-v6] 📦 Config genérica encontrada (retrocompat):', genericCfg.supabaseUrl);
-      // Migrar para formato por escola
-      if (genericCfg.projectId) {
-        const schoolKey = _schoolStorageKey(genericCfg.projectId);
-        _writeAllLayers(schoolKey, genericCfg);
-        try { localStorage.setItem(_SCHOOL_KEY, genericCfg.projectId); } catch(e) {}
-      }
-      window._SGE_NOT_ACTIVATED = false;
-      window._SGE_ACTIVE_CFG    = genericCfg;
-      return;
-    }
-
-    // ────────────────────────────────────────────────────────────────
-    // Sem config encontrada — sistema não activado
-    // ────────────────────────────────────────────────────────────────
-    console.warn('[SGE-v6] ⚠️ Nenhuma config Supabase encontrada — sistema não activado');
-    window._SGE_NOT_ACTIVATED = true;
-    window._SGE_TRY_RESTORE   = false; // v6: não tentar Firebase REST (legado)
-
-  } catch(eGlobal) {
-    console.error('[SGE-v6] Erro crítico no master boot:', eGlobal);
-    window._SGE_NOT_ACTIVATED = true;
-  }
+  // Instalação dedicada a uma única escola: sem parâmetros de activação,
+  // cookies de escolas, Firebase ou chaves privilegiadas no navegador.
+  const cfg = {
+    supabaseUrl: 'https://fffnlfuaivihjyychffy.supabase.co',
+    supabaseAnonKey: 'sb_publishable_Lj-4lWArbWn4v-1yo4jWtQ_6xS8lvVl',
+    supabaseServiceRoleKey: '',
+    label: 'SGE Escolar',
+    projectId: 'fffnlfuaivihjyychffy'
+  };
+  [
+    'sge_active_fb_config','sge_firebase_config','sge_lic_state',
+    'sge_firebase_active_label','sge_firebase_saved_dbs','sge_last_project_id',
+    'sge_adm_session_id','sge_c_param','sge_lic_param'
+  ].forEach(k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch(e) {} });
+  try { document.cookie = 'sge_c_param=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; } catch(e) {}
+  window._SGE_NOT_ACTIVATED = false;
+  window._SGE_ACTIVE_CFG = cfg;
+  _writeAllLayers(_CFG_KEY, cfg);
 }
-
 // API pública para leitura/escrita de config (usada por módulos externos)
 window._readStoredCfg = function() {
   // Prioridade: config activa em memória → storage por escola → storage genérico
@@ -855,7 +761,7 @@ window.cleanForFirestore = cleanForFirestore;
       supabaseConfig.supabaseUrl,
       supabaseConfig.supabaseAnonKey,
       {
-        auth: { persistSession: false },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
         realtime: {
           params: {
             eventsPerSecond:    40,
@@ -880,7 +786,7 @@ window.cleanForFirestore = cleanForFirestore;
       _supabaseWrite = window.supabase.createClient(
         supabaseConfig.supabaseUrl,
         supabaseConfig.supabaseServiceRoleKey,
-        { auth: { persistSession: false } }
+        { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }
       );
       console.log('[SGE-v6] ✅ Cliente de escrita com service_role criado');
     } catch(e) {
