@@ -2433,6 +2433,7 @@ async function iniciarSessaoUI(user) {
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
     popDiscs('mp-dis');
+    await _sgePopulateMiniPautaTeacherFilters();
   }
 
   // Buscar os dados permitidos pela sessão e pelas políticas RLS
@@ -5612,6 +5613,70 @@ async function _sgeLoadTeacherRoster(force){
  _sgeTeacherRosterCache=result.data&&result.data.roster&&Array.isArray(result.data.roster.profs)?result.data.roster:null;
  _sgeTeacherRosterCacheAt=Date.now();
  return _sgeTeacherRosterCache;
+}
+async function _sgeGetOwnMiniPautaAssignments(force){
+ const user=currentUser;
+ if(!user||user.role!=='teacher')return [];
+ let assignments=Array.isArray(user.teacherAssignments)?user.teacherAssignments:[];
+ const client=window._SB&&window._SB._client;
+ if(client){
+  const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',user.id).maybeSingle();
+  if(error)throw error;
+  const payload=data&&data.data?data.data:{};
+  if(Array.isArray(payload.assignments))assignments=payload.assignments;
+  user.teacherAssignments=assignments;
+  user.classes=Array.isArray(payload.classes)?payload.classes:[];
+  user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
+  if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
+ }else if(!assignments.length&&Array.isArray(user.hor)){
+  assignments=_sgeAssignmentsForTeacher(user);
+  user.teacherAssignments=assignments;
+ }
+ return assignments.filter(x=>x&&_sgeNormalizeClass(x.classe)&&String(x.turma||'').trim()&&_sgeCanonicalDisc(x.disciplina));
+}
+async function _sgePopulateMiniPautaTeacherFilters(){
+ if(!currentUser||currentUser.role!=='teacher')return;
+ const clsEl=document.getElementById('mp-cls'),trmEl=document.getElementById('mp-trm'),discEl=document.getElementById('mp-dis');
+ if(!clsEl||!trmEl||!discEl)return;
+ try{
+  const assignments=await _sgeGetOwnMiniPautaAssignments();
+  const classes=[...new Set(assignments.map(x=>_sgeNormalizeClass(x.classe)))];
+  const classOrder=CLASSES_LIST.filter(x=>classes.includes(_sgeNormalizeClass(x)));
+  const oldClass=clsEl.value,oldTurma=trmEl.value,oldDisc=discEl.value;
+  clsEl.innerHTML='<option value="">-- Classe atribuída --</option>'+classOrder.map(x=>'<option value="'+x+'">'+(CLASSES_MAP[x]||cls(x))+'</option>').join('');
+  clsEl.value=classOrder.includes(oldClass)?oldClass:(classOrder[0]||'');
+  const refreshTurmas=()=>{
+   const selectedClass=_sgeNormalizeClass(clsEl.value);
+   const ts=[...new Set(assignments.filter(x=>_sgeNormalizeClass(x.classe)===selectedClass).map(x=>String(x.turma).trim().toUpperCase()))].sort();
+   trmEl.innerHTML='<option value="">-- Turma atribuída --</option>'+ts.map(x=>'<option value="'+x+'">Turma '+x+'</option>').join('');
+   trmEl.value=ts.includes(String(oldTurma).toUpperCase())?String(oldTurma).toUpperCase():(ts[0]||'');
+   refreshDiscs();
+  };
+  const refreshDiscs=()=>{
+   const selectedClass=_sgeNormalizeClass(clsEl.value),selectedTurma=String(trmEl.value||'').trim().toUpperCase();
+   const ds=[...new Set(assignments.filter(x=>_sgeNormalizeClass(x.classe)===selectedClass&&String(x.turma).trim().toUpperCase()===selectedTurma).map(x=>_sgeCanonicalDisc(x.disciplina)))];
+   discEl.innerHTML='<option value="">-- Disciplina atribuída --</option>'+ds.map(x=>'<option value="'+x+'">'+x+'</option>').join('');
+   discEl.value=ds.includes(_sgeCanonicalDisc(oldDisc))?ds.find(x=>_sgeCanonicalDisc(x)===_sgeCanonicalDisc(oldDisc)):(ds[0]||'');
+  };
+  if(!clsEl.dataset.sgeAssignmentFilter){
+   clsEl.addEventListener('change',()=>{oldTurma='';oldDisc='';refreshTurmas();loadMP();});
+   trmEl.addEventListener('change',()=>{oldDisc='';refreshDiscs();loadMP();});
+   discEl.addEventListener('change',()=>loadMP());
+   clsEl.dataset.sgeAssignmentFilter='1';
+  }
+  refreshTurmas();
+  if(!assignments.length){
+   clsEl.innerHTML='<option value="">Sem atribuições no horário</option>';
+   trmEl.innerHTML='<option value="">—</option>';
+   discEl.innerHTML='<option value="">—</option>';
+   const box=document.getElementById('mp-container');
+   if(box)box.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Sem turmas atribuídas</h3><p>Não existem atribuições de classe, turma e disciplina associadas ao seu horário.</p></div>';
+  }
+ }catch(error){
+  console.error('[SGE] Não foi possível carregar as atribuições da Mini-Pauta:',error);
+  const box=document.getElementById('mp-container');
+  if(box)box.innerHTML='<div class="empty"><div class="empty-ico">⚠️</div><h3>Não foi possível validar as suas turmas</h3><p>'+escHTML(error.message||String(error))+'</p></div>';
+ }
 }
 async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  const isTeacher=!!(currentUser&&currentUser.role==='teacher');
@@ -10846,7 +10911,18 @@ ${riscoHTML}
   if (notasInput) notasInput.addEventListener('change',e=>{ if(e.target.files[0]) importarNotasExcel(e.target.files[0]); e.target.value=''; });
   
   const btnPrintMp = document.getElementById('btn-print-mp');
-  if (btnPrintMp) btnPrintMp.addEventListener('click',()=>printArea('mp-print-area'));
+  if (btnPrintMp) btnPrintMp.addEventListener('click', async ()=>{
+    if(currentUser&&currentUser.role==='teacher'){
+      try{
+        const c=gv('mp-cls'),t=gv('mp-trm'),d=gv('mp-dis');
+        const atribuicoes=await _sgeGetMiniPautaTeachers(c,t,d);
+        if(!atribuicoes.length){(window.toast||function(){})('Impressão bloqueada: esta classe, turma e disciplina não constam das suas atribuições.', 'error');return;}
+      }catch(error){
+        (window.toast||function(){})('Não foi possível confirmar a sua atribuição. Impressão bloqueada.', 'error');return;
+      }
+    }
+    printArea('mp-print-area');
+  });
 
   // ══════════════════════════════════════════════════════════════════════
   // BLOQUEIO DE DESISTIDOS — botão manual, tempo real, admin + professores
@@ -11481,80 +11557,74 @@ async function _guardarJuriProf(uid) {
 
 // Salvar todas as permissões
 async function salvarControlo() {
-  if (!currentUser || currentUser.role !== 'admin') {
-    (window.toast||function(){})('Apenas o administrador pode alterar o controlo de acessos.', 'error');
-    return false;
-  }
-
-  const tabsAcesso = ALL_TABS.filter(t => {
-    const el = document.querySelector(`.tab-acesso-cb[data-tab="${t}"]`);
-    return !['users','definicoes'].includes(t) && el && el.checked && !el.disabled;
-  });
-  const tabsEdicao = ALL_TABS.filter(t => {
-    const el = document.querySelector(`.tab-edicao-cb[data-tab="${t}"]`);
-    return el && el.checked && !el.disabled;
-  });
-  const btns = ALL_BTNS.map(b => b.id).filter(id => {
-    const el = document.querySelector(`.btn-cb[data-btn="${id}"]`);
-    return el && el.checked;
-  });
-
-  // O painel principal é obrigatório; edição só pode existir em abas acessíveis.
-  if (!tabsAcesso.includes('dashboard')) tabsAcesso.unshift('dashboard');
-  const tabsEdicaoFiltrado = tabsEdicao.filter(t => tabsAcesso.includes(t));
-  const permissoes = {
-    id: 'permissoes_professores',
-    tabsAcesso,
-    tabsEdicao: tabsEdicaoFiltrado,
-    btns,
-    updatedAt: new Date().toISOString(),
-    _updatedAt: Date.now(),
-    updatedBy: currentUser.id
-  };
-
-  // Aplicação imediata no dispositivo do administrador.
-  setPermTabsAcesso(tabsAcesso);
-  setPermTabsEdicao(tabsEdicaoFiltrado);
-  setPermBtns(btns);
-  aplicarPermissoesParaProfessor();
-  loadControlTab();
-
-  // A fila persistente permite guardar sem rede e enviar ao Supabase quando reconectar.
-  if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
-    const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
-    if (!aceite) {
-      (window.toast||function(){})('As permissões foram aplicadas localmente, mas não foi possível colocá-las na fila de sincronização.', 'warning');
+  const btn = document.getElementById('btn-salvar-controlo');
+  if (btn) { btn.disabled = true; btn.dataset.oldText = btn.textContent; btn.textContent = '⏳ A guardar...'; }
+  try {
+    if (!currentUser || currentUser.role !== 'admin') {
+      (window.toast||function(){})('Apenas o administrador pode alterar o controlo de acessos.', 'error');
       return false;
     }
-    if (typeof window.SGESync.flushPendentes === 'function' && navigator.onLine && !window.__SGE_OFFLINE_MODE) {
-      try {
-        await window.SGESync.flushPendentes(true);
-        (window.toast||function(){})('✅ Controlo de acessos guardado. A sincronização com os outros utilizadores foi solicitada.', 'success');
-      } catch (error) {
-        console.warn('[SGE] Permissões mantidas na fila para sincronização:', error);
-        (window.toast||function(){})('Permissões guardadas neste dispositivo. A sincronização será repetida quando houver ligação.', 'warning');
-      }
-    } else {
-      (window.toast||function(){})('Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
-    }
-    return true;
-  }
 
-  // Fallback para instalações sem o módulo SGESync.
-  if (SB && isOnline && SB.setDoc) {
-    try {
+    const tabsAcesso = ALL_TABS.filter(t => {
+      const el = document.querySelector(`.tab-acesso-cb[data-tab="${t}"]`);
+      return !['users','definicoes'].includes(t) && el && el.checked && !el.disabled;
+    });
+    const tabsEdicao = ALL_TABS.filter(t => {
+      const el = document.querySelector(`.tab-edicao-cb[data-tab="${t}"]`);
+      return el && el.checked && !el.disabled;
+    });
+    const btns = ALL_BTNS.map(b => b.id).filter(id => {
+      const el = document.querySelector(`.btn-cb[data-btn="${id}"]`);
+      return el && el.checked;
+    });
+    if (!tabsAcesso.includes('dashboard')) tabsAcesso.unshift('dashboard');
+
+    const permissoes = {
+      id: 'permissoes_professores',
+      tabsAcesso,
+      tabsEdicao: tabsEdicao.filter(t => tabsAcesso.includes(t)),
+      btns,
+      updatedAt: new Date().toISOString(),
+      _updatedAt: Date.now(),
+      updatedBy: currentUser.id
+    };
+
+    // Confirmar primeiro no Supabase quando há ligação.
+    if (!SB && window._SB) SB = window._SB;
+    const online = navigator.onLine !== false && isOnline !== false;
+    if (online && SB && typeof SB.setDoc === 'function') {
       const ref = SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores');
       await SB.setDoc(ref, permissoes);
-      (window.toast||function(){})('✅ Controlo de acessos guardado no Supabase.', 'success');
+      setPermTabsAcesso(permissoes.tabsAcesso);
+      setPermTabsEdicao(permissoes.tabsEdicao);
+      setPermBtns(permissoes.btns);
+      aplicarPermissoesParaProfessor();
+      loadControlTab();
+      (window.toast||function(){})('✅ Permissões confirmadas e guardadas no Supabase.', 'success');
       return true;
-    } catch (error) {
-      console.error('[SGE] Erro ao guardar controlo de acessos:', error);
     }
-  }
-  (window.toast||function(){})('Permissões aplicadas localmente. Aguardarão ligação para sincronizar.', 'warning');
-  return false;
-}
 
+    // Sem rede: persistir localmente e colocar na fila durável.
+    if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
+      const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
+      if (!aceite) throw new Error('Não foi possível guardar as permissões na fila local.');
+      setPermTabsAcesso(permissoes.tabsAcesso);
+      setPermTabsEdicao(permissoes.tabsEdicao);
+      setPermBtns(permissoes.btns);
+      aplicarPermissoesParaProfessor();
+      loadControlTab();
+      (window.toast||function(){})('💾 Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
+      return true;
+    }
+    throw new Error('Cliente Supabase indisponível e não existe fila de sincronização.');
+  } catch (error) {
+    console.error('[SGE] Falha ao guardar controlo de acessos:', error);
+    (window.toast||function(){})('❌ Não foi possível guardar as permissões: ' + (error.message || error), 'error', 7000);
+    return false;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.oldText || '💾 Guardar Permissões'; delete btn.dataset.oldText; }
+  }
+}
 // Configurar listener em tempo real
 let _unsubPermissoesListener = null;
 function setupPermissoesListener() {
@@ -12400,7 +12470,15 @@ function bindAnosAnteriores() {
 
 function bindControlTab() {
   const btnSalvarCtrl = document.getElementById('btn-salvar-controlo');
-  if (btnSalvarCtrl) btnSalvarCtrl.addEventListener('click', salvarControlo);
+  if (!btnSalvarCtrl) return;
+  // onclick substitui qualquer handler anterior e evita listeners duplicados.
+  btnSalvarCtrl.onclick = function(event) {
+    event.preventDefault();
+    salvarControlo().catch(error => {
+      console.error('[SGE] Erro no botão Guardar Permissões:', error);
+      (window.toast||function(){})('Erro ao guardar permissões: ' + (error.message || error), 'error');
+    });
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
