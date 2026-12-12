@@ -217,6 +217,10 @@
     if (!workbookFile || !relFile) throw new Error('Pacote XLSM incompleto: faltam workbook.xml ou workbook.xml.rels.');
     workbookFile.__sgeText = await workbookFile.async('text');
     relFile.__sgeText = await relFile.async('text');
+    const contentTypesFile = zip.file('[Content_Types].xml');
+    if (!contentTypesFile) throw new Error('Pacote XLSM incompleto: falta [Content_Types].xml.');
+    const contentTypesDoc = xmlDoc(await contentTypesFile.async('text'));
+    const packageRelsDoc = xmlDoc(relFile.__sgeText);
     const paths = getSheetPaths(zip);
     const docs = {};
     for (const [name, path] of Object.entries(paths)) {
@@ -225,7 +229,7 @@
       docs[name] = xmlDoc(await f.async('text'));
     }
     const sharedStrings = await loadSharedStrings(zip);
-    return { zip, docs, paths, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText) };
+    return { zip, docs, paths, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc };
   }
   function getCellRaw(doc, ref) {
     const c = getCell(doc, ref);
@@ -629,6 +633,15 @@
       .replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Turma';
   }
   function applyCalculationSettings(pkg) {
+    // A cadeia de cálculo fica obsoleta depois de inserir linhas e traduzir fórmulas.
+    // Removê-la permite ao Excel reconstruí-la a partir das fórmulas originais.
+    pkg.zip.remove('xl/calcChain.xml');
+    for (const rel of Array.from(pkg.packageRelsDoc.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))) {
+      if ((rel.getAttribute('Type') || '').endsWith('/calcChain')) rel.parentNode.removeChild(rel);
+    }
+    for (const override of Array.from(pkg.contentTypesDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/package/2006/content-types', 'Override'))) {
+      if (override.getAttribute('PartName') === '/xl/calcChain.xml') override.parentNode.removeChild(override);
+    }
     const calcPr = firstByName(pkg.workbookDoc, 'calcPr');
     const node = calcPr || pkg.workbookDoc.createElementNS(MAIN_NS, 'calcPr');
     node.setAttribute('calcMode', 'auto');
@@ -675,6 +688,8 @@
       pkg.zip.file(path, serialize(pkg.docs[name]));
     }
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
+    pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
+    pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
     const output = await pkg.zip.generateAsync({
       type: 'blob',
       mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
