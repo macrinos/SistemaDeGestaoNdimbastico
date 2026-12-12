@@ -117,7 +117,15 @@
       "H",
       "K",
       "L"
-    ]
+    ],
+    "applicationToTemplate": {
+      "mac1": "C",
+      "npt1": "D",
+      "mac2": "F",
+      "npt2": "G",
+      "mac3": "I",
+      "npt3": "J"
+    }
   },
   "finalGrade": {
     "firstStudentRow": 16,
@@ -185,5 +193,27 @@
     "Planificação Docente includes helper formulas in G:H; never overwrite those helper columns.",
     "Preserve the existing array formulas in Início!E11:E22.",
     "This is a transition template, not an exam template; do not create NE/MEC or recovery values."
-  ]
+  ],
+  "applicationNotes": {
+    "store": "notas",
+    "keyFields": [
+      "alunoId",
+      "disciplina",
+      "anoLectivo"
+    ],
+    "trimesterFields": {
+      "1": {
+        "mac": "mac1",
+        "npt": "npt1"
+      },
+      "2": {
+        "mac": "mac2",
+        "npt": "npt2"
+      },
+      "3": {
+        "mac": "mac3",
+        "npt": "npt3"
+      }
+    }
+  }
 }
