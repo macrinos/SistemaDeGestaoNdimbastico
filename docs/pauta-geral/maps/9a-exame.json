@@ -24,7 +24,9 @@
     "subjectNames": "Início!C11:C22",
     "teacherNames": "Início!E11:E22",
     "foreignLanguageSlot": "Início!C12",
-    "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language"
+    "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language",
+    "studentCountCell": "Início!F8",
+    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula."
   },
   "students": {
     "firstRow": 16,
@@ -206,7 +208,26 @@
   "expansion": {
     "studentRowsMustExpandFrom": 16,
     "preserveRowStylesAndFormulas": true,
-    "updateFormulaReferencesAndPrintArea": true
+    "updateFormulaReferencesAndPrintArea": true,
+    "miniGradeExpansion": {
+      "firstStudentRow": 15,
+      "subjectBlockStarts": [
+        15,
+        123,
+        232,
+        341,
+        450,
+        559,
+        668,
+        777,
+        886,
+        995,
+        1104,
+        1213
+      ],
+      "insertionRule": "When the roster exceeds the prepared student rows, insert the additional rows inside each subject block, shift following blocks and downstream references, and extend formulas/styles. Never append all extra rows only at the bottom of Mini-Pautas.",
+      "preserveSectionSeparators": true
+    }
   },
   "specialRules": [
     "Exam template: populate NE/MEC in Mini-Pautas column L; preserve MFED formula in M and recovery field N.",
@@ -366,5 +387,11 @@
       "miniGradeBlockIndex": 11,
       "finalGradeBlockIndex": 11
     }
-  ]
+  ],
+  "sheetDimensions": {
+    "inicio": "B1:Z53",
+    "lista": "A1:AB119",
+    "mini": "A2:AC1317",
+    "final": "A1:BX67"
+  }
 }
