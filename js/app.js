@@ -5375,14 +5375,15 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  const isTeacher=!!(currentUser&&currentUser.role==='teacher');
  if(isTeacher){
   let assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
-  if(!assignments.length){
-   const client=window._SB&&window._SB._client;
-   if(client){
-    const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',currentUser.id).maybeSingle();
-    if(error)throw error;
-    assignments=data&&data.data&&Array.isArray(data.data.assignments)?data.data.assignments:[];
-    currentUser.teacherAssignments=assignments;
-   }
+  const client=window._SB&&window._SB._client;
+  if(client){
+   const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',currentUser.id).maybeSingle();
+   if(error)throw error;
+   assignments=data&&data.data&&Array.isArray(data.data.assignments)?data.data.assignments:[];
+   currentUser.teacherAssignments=assignments;
+   currentUser.classes=data&&data.data&&Array.isArray(data.data.classes)?data.data.classes:[];
+   currentUser.turmas=data&&data.data&&Array.isArray(data.data.turmas)?data.data.turmas:[];
+   currentUser.disciplinas=data&&data.data&&Array.isArray(data.data.disciplinas)?data.data.disciplinas:currentUser.disciplinas;
   }
   return assignments.filter(x=>String(x.classe)===String(classe)&&String(x.turma).toUpperCase()===String(turma).toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).map(x=>({nome:currentUser.nome||'Professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
  }
