@@ -2841,9 +2841,18 @@ function showLoginTab(tab) {
 }
 
 // ========== LIMPAR LISTA ==========
+// A conectividade é validada através de uma operação real no Supabase,
+// pois o estado do navegador pode estar desactualizado em dispositivos móveis.
+function _clienteSupabaseParaEliminacao() {
+  if (!SB && window._SB) SB = window._SB;
+  if (!SB || !SB.getDocs || !SB.deleteDoc) {
+    throw new Error('O cliente Supabase ainda não foi inicializado. Actualize a página e tente novamente.');
+  }
+  return SB;
+}
 async function _obterRegistosNuvem(col) {
-  if (!SB || !isOnline) throw new Error('É necessária uma ligação activa ao Supabase para executar esta eliminação.');
-  const snap = await SB.getDocs(SB.collection(SB.db, col));
+  const cliente = _clienteSupabaseParaEliminacao();
+  const snap = await cliente.getDocs(cliente.collection(cliente.db, col));
   return (snap.docs || []).map(d => {
     const data = typeof d.data === 'function' ? d.data() : d;
     return { ...data, id: data.id || d.id };
@@ -2852,21 +2861,22 @@ async function _obterRegistosNuvem(col) {
 
 async function _apagarRegistosNuvem(col, ids) {
   if (!ids.length) return;
-  const ref = SB.collection(SB.db, col);
+  const cliente = _clienteSupabaseParaEliminacao();
+  const ref = cliente.collection(cliente.db, col);
   for (let i = 0; i < ids.length; i += 100) {
     const lote = ids.slice(i, i + 100);
-    if (typeof SB.writeBatch === 'function') {
-      const batch = SB.writeBatch();
+    if (typeof cliente.writeBatch === 'function') {
+      const batch = cliente.writeBatch();
       lote.forEach(id => batch.delete(SB.doc(ref, id)));
       await batch.commit();
     } else {
-      for (const id of lote) await SB.deleteDoc(SB.doc(ref, id));
+      for (const id of lote) await cliente.deleteDoc(cliente.doc(ref, id));
     }
   }
 }
 
 async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
-  if (!SB || !isOnline) throw new Error('Sem ligação ao Supabase. Nenhum registo foi apagado; volte a tentar quando estiver online.');
+  _clienteSupabaseParaEliminacao();
   const idsAlunos = [...new Set(alunos.map(a => String(a.id)))];
   const idSet = new Set(idsAlunos);
   const [notasLocais, notasNuvem] = await Promise.all([
@@ -2906,10 +2916,6 @@ async function limparLista() {
     toast('Seleccione uma classe e uma turma específicas antes de limpar a lista.', 'warning');
     return;
   }
-  if (!SB || !isOnline) {
-    toast('Sem ligação ao Supabase. A lista não foi alterada.', 'error');
-    return;
-  }
   try {
     const [locais, remotos] = await Promise.all([dbAll('alunos'), _obterRegistosNuvem('alunos')]);
     const todos = new Map();
@@ -2932,10 +2938,6 @@ async function limparLista() {
 async function apagarTodasListas() {
   if (!currentUser || currentUser.role !== 'admin') {
     toast('Apenas o Administrador pode apagar todas as listas.', 'error');
-    return;
-  }
-  if (!SB || !isOnline) {
-    toast('Sem ligação ao Supabase. Nenhuma lista foi alterada.', 'error');
     return;
   }
   try {
