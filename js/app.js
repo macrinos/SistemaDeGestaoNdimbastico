@@ -13463,4 +13463,16 @@ async function _injectResetSenhaSection() {
   DB = newDB;
 })().catch(e => console.warn('[stores] Erro ao criar stores:', e));
 
+
+
+// Gestão de utilizadores: substituir os handlers legados por operações server-side
+// protegidas pela Edge Function manage-users (Supabase Auth Admin API).
+window._sgeInstallUserAdmin = function(api) {
+  if (!api) return;
+  if (typeof api.loadUsers === 'function') { loadUsers = api.loadUsers; window.loadUsers = api.loadUsers; }
+  if (typeof api.approveUser === 'function') approveUser = api.approveUser;
+  if (typeof api.rejectUser === 'function') rejectUser = api.rejectUser;
+  if (typeof api.deleteUser === 'function') deleteUser = api.deleteUser;
+};
+
 })();
