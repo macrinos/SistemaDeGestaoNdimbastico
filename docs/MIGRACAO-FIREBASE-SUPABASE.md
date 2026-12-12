@@ -13,7 +13,7 @@
 
 ## Isolamento da alteração
 
-A implementação decorre na branch `migration/firebase-to-supabase`, criada a partir de `main`. A branch de produção não foi alterada.
+A implementação foi integrada na branch `main`. O frontend já aponta para o projecto Supabase dedicado `fffnlfuaivihjyychffy`, e a base de dados recebeu as migrações de esquema, RLS, perfil do Administrador, privilégios e Realtime.
 
 ## Inventário técnico confirmado
 
@@ -62,11 +62,11 @@ A lista é um inventário inicial de nomes encontrados; não constitui ainda um 
 ## Sequência de execução
 
 1. Auditoria de todos os campos, consultas, mutações, permissões e dependências de cada colecção.
-2. Definição do esquema PostgreSQL, índices, chaves estrangeiras, políticas RLS e testes SQL.
-3. Implementação da Edge Function de convite/bootstrap do primeiro administrador.
-4. Substituição do login, registo, recuperação de palavra-passe e logout por Supabase Auth.
-5. Conversão dos módulos de dados e sincronização para consultas Supabase nativas.
-6. Conversão de comunicados, mensagens e Realtime.
+2. Definição inicial do esquema PostgreSQL, chaves estrangeiras, políticas RLS e testes SQL — aplicada; normalização e políticas pedagógicas finas continuam pendentes.
+3. Bootstrap do primeiro Administrador através de trigger controlado e convite Auth — perfil criado e conta confirmada; gestão de convites adicionais continua pendente.
+4. Substituição do login, recuperação de palavra-passe e logout por Supabase Auth — aplicada; registo público removido.
+5. Ligação dos módulos de dados e sincronização ao projecto novo através do cliente Supabase/PostgREST — operacional através de adaptador transitório; conversão nativa módulo a módulo continua pendente.
+6. Ligação dos comunicados, mensagens e Realtime — tabelas publicadas em `supabase_realtime`; validação funcional ponta a ponta continua pendente.
 7. Reimplementação ou remoção do painel Master/licenciamento, sem dependência do projecto antigo.
 8. Remoção de SDKs, wrappers, nomes, configurações e fallbacks Firebase.
 9. Revisão de IndexedDB, PWA, service worker, cache e deploy preview.
