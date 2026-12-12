@@ -9577,144 +9577,77 @@ async function exportarExcel(){
 
 // ========== EXPORTAR EXCEL — PAUTA TRIMESTRAL ==========
 async function exportarExcelPT(){
-  const c=gv('pt-cls'), t=gv('pt-trm'), tri=gv('pt-tri')||'1';
-  if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
-  let alunos = await dbByIdx('alunos','ano',S.ano);
-  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
-  if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
-  const notas = await getAllNotasAno(); // OPT-5
-  const dd = discs(alunos[0]);
-  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
-  const dtN=dt?dt.nome:'';
-
-  const wb = XLSX.utils.book_new();
-  // Cabeçalho da escola
-  const aoa = [];
-  aoa.push([S.cab1||'']);
-  aoa.push([S.cab2||'']);
-  aoa.push([S.cab3||'']);
-  aoa.push([S.cab5||'']);
+  const c=gv('pt-cls'),t=gv('pt-trm'),tri=Number(gv('pt-tri')||1);
+  if(!c||!t){(window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning');return;}
+  const alunos=(await dbByIdx('alunos','ano',S.ano)).filter(a=>String(a.classe)===String(c)&&String(a.turma)===String(t)).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
+  if(!alunos.length){(window.toast||function(){})('Nenhum aluno encontrado.','warning');return;}
+  const notas=await getAllNotasAno(),dd=discs(alunos[0]),dt=(S.directores||[]).find(x=>String(x.classe)===String(c)&&String(x.turma)===String(t))||{};
+  const wb=XLSX.utils.book_new(),aoa=[],merges=[],last=dd.length+3;
+  aoa.push([S.cab1||'REPÚBLICA DE ANGOLA']);aoa.push([S.cab2||'']);aoa.push([S.cab3||'']);aoa.push([S.cab4||'']);aoa.push([S.cab5||'']);aoa.push(['PAUTA DO '+['I','II','III'][tri-1]+' TRIMESTRE - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL']);
+  aoa.push(['ANO LECTIVO: '+(S.ano||'')+' | '+cls(c)+' | TURMA: '+t+' | PERÍODO: '+(dt.periodo||'')+' | SALA Nº '+(dt.sala||'')]);
   aoa.push([]);
-  aoa.push(['PAUTA TRIMESTRAL — '+tri+'º Trimestre']);
-  aoa.push([cls(c)+' · Turma '+t+(dtN?' · Dir. Turma: '+dtN:'')]);
-  aoa.push([]);
-  // Cabeçalho das colunas
-  aoa.push(['#','Nome do Aluno',...dd.map(d=>d+' (MT'+tri+')'),'Situação']);
-  // Linhas de alunos
-  for(let i=0;i<alunos.length;i++){
-    const a=alunos[i];
-    let negD=0, semN=0;
-    const cells=dd.map(d=>{
-      const n=getN(notas,a.id,d,S.ano);
-      const mt=n['mt'+tri];
-      if(mt===null){ semN++; return '--'; }
-      if(mt<10) negD++;
-      return parseFloat(mt).toFixed(2);
-    });
-    let sit;
-    if(semN>=5) sit='Desistido/a';
-    else if(negD>0) sit=(a.classe==='9'||a.classe==='EJA2')?'Não Apto/a':'Não Transita';
-    else sit=(a.classe==='9'||a.classe==='EJA2')?'Apto/a':'Transita';
-    aoa.push([i+1, a.nome, ...cells, sit]);
-  }
-  // Assinaturas
-  aoa.push([]);
-  (S.signatarios||[]).forEach(s=>aoa.push([s.cargo+': '+s.nome]));
-
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  // Larguras de coluna
-  ws['!cols'] = [{wch:4},{wch:30},...dd.map(()=>({wch:12})),{wch:14}];
-  // Estilos de cabeçalho (xls não suporta styles no xlsx.full.min.js gratuito, mas aplicamos merges)
-  ws['!merges'] = [
-    {s:{r:0,c:0},e:{r:0,c:dd.length+2}},
-    {s:{r:1,c:0},e:{r:1,c:dd.length+2}},
-    {s:{r:2,c:0},e:{r:2,c:dd.length+2}},
-    {s:{r:3,c:0},e:{r:3,c:dd.length+2}},
-    {s:{r:5,c:0},e:{r:5,c:dd.length+2}},
-    {s:{r:6,c:0},e:{r:6,c:dd.length+2}},
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, 'Pauta T'+tri);
-  XLSX.writeFile(wb, 'pauta_trimestral_T'+tri+'_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
-  (window.toast||function(){})('Pauta Trimestral exportada!','success');
+  const nuc=dd.filter(d=>/portuguesa|matemática/i.test(d)),non=dd.filter(d=>!nuc.includes(d)),groups=[];
+  dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const lastG=groups[groups.length-1];if(lastG&&lastG.label===label)lastG.count++;else groups.push({label,count:1});});
+  const top=['Nº Ord.','Nº de Proc.','Nome'];groups.forEach(g=>top.push(g.label,...Array(g.count-1).fill('')));top.push('OBSERVAÇÃO');
+  const sub=['','','',...dd.map(d=>d),''];
+  aoa.push(top);aoa.push(sub);
+  const headerRow=8,subRow=9;
+  for(let i=0;i<3;i++)merges.push({s:{r:i,c:0},e:{r:i,c:last}});
+  merges.push({s:{r:5,c:0},e:{r:5,c:last}},{s:{r:6,c:0},e:{r:6,c:last}});
+  merges.push({s:{r:headerRow,c:0},e:{r:subRow,c:0}},{s:{r:headerRow,c:1},e:{r:subRow,c:1}},{s:{r:headerRow,c:2},e:{r:subRow,c:2}});
+  let gc=3;groups.forEach(g=>{merges.push({s:{r:headerRow,c:gc},e:{r:headerRow,c:gc+g.count-1}});gc+=g.count;});
+  merges.push({s:{r:headerRow,c:last},e:{r:subRow,c:last}});
+  alunos.forEach((al,i)=>{
+    const vals=dd.map(d=>{const n=getN(notas,al.id,d,S.ano);const v=n['mt'+tri];return v==null?'':Number(v).toFixed(0);});
+    const st=typeof window.calcSit==='function'?String(window.calcSit(al,notas,S.ano)).toUpperCase():(vals.filter(v=>v===''||Number(v)<10).length?'NÃO TRANSITA':'TRANSITA');
+    aoa.push([i+1,al.processo||'',al.nome,...vals,st]);
+  });
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges']=merges;ws['!cols']=[{wch:7},{wch:12},{wch:34},...dd.map(()=>({wch:9})),{wch:22}];
+  ws['!rows']=aoa.map((_,i)=>({hpt:i<5?18:i===5?26:i===6?20:i>=8&&i<=9?28:20}));
+  XLSX.utils.book_append_sheet(wb,ws,'Pauta Trimestral');
+  XLSX.writeFile(wb,'pauta_trimestral_'+tri+'_'+cls(c)+'_'+t+'_'+String(S.ano||'').replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Pauta Trimestral exportada com a estrutura da pauta impressa.','success');
 }
 
 // ========== EXPORTAR EXCEL — PAUTA GERAL ==========
 async function exportarExcelPG(){
-  const c=gv('pg-cls'), t=gv('pg-trm');
-  if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
-  let alunos = await dbByIdx('alunos','ano',S.ano);
-  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
-  if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
-  const notas = await getAllNotasAno(); // OPT-5
-  const dd = discs(alunos[0]);
-  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
-  const dtN=dt?dt.nome:'';
-  // Mapa pré-construído para lookups O(1) em turmas grandes
-  const notasMap = _buildNotasMap(notas);
-  aoa.push(['Classe: '+cls(c)+'   Turma: '+t+'   Ano Lectivo: '+S.ano+'   Total Alunos: '+alunos.length+(dtN?'   Dir. Turma: '+dtN:'')]);
+  const c=gv('pg-cls'),t=gv('pg-trm');
+  if(!c||!t){(window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning');return;}
+  const alunos=(await dbByIdx('alunos','ano',S.ano)).filter(a=>String(a.classe)===String(c)&&String(a.turma)===String(t)).sort((x,y)=>String(x.nome||'').localeCompare(String(y.nome||''),'pt'));
+  if(!alunos.length){(window.toast||function(){})('Nenhum aluno encontrado.','warning');return;}
+  const notas=await getAllNotasAno(),dd=discs(alunos[0]),dt=(S.directores||[]).find(x=>String(x.classe)===String(c)&&String(x.turma)===String(t))||{};
+  const wb=XLSX.utils.book_new(),aoa=[],merges=[],last=dd.length*4+3;
+  aoa.push([S.cab1||'REPÚBLICA DE ANGOLA']);aoa.push([S.cab2||'']);aoa.push([S.cab3||'']);aoa.push([S.cab4||'']);aoa.push([S.cab5||'']);aoa.push(['PAUTA FINAL - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL']);
+  aoa.push(['ANO LECTIVO: '+(S.ano||'')+' | '+cls(c)+' | TURMA: '+t+' | PERÍODO: '+(dt.periodo||'')+' | SALA Nº '+(dt.sala||'')]);
   aoa.push([]);
-  // Cabeçalho — linha 1: disciplinas
-  const hRow1=['#','Nome do Aluno'];
-  dd.forEach(d=>{ hRow1.push(d,'','',''); });
-  hRow1.push('Média','Situação');
-  aoa.push(hRow1);
-  // Cabeçalho — linha 2: MT1/MT2/MT3/MFD
-  const hRow2=['',''];
-  dd.forEach(()=>{ hRow2.push('MT1','MT2','MT3','MFD'); });
-  hRow2.push('','');
-  aoa.push(hRow2);
-  // Merges para disciplinas no cabeçalho
-  const merges=[
-    {s:{r:0,c:0},e:{r:0,c:dd.length*4+3}},
-    {s:{r:1,c:0},e:{r:1,c:dd.length*4+3}},
-    {s:{r:2,c:0},e:{r:2,c:dd.length*4+3}},
-    {s:{r:3,c:0},e:{r:3,c:dd.length*4+3}},
-    {s:{r:5,c:0},e:{r:5,c:dd.length*4+3}},
-    {s:{r:6,c:0},e:{r:6,c:dd.length*4+3}},
-    {s:{r:8,c:0},e:{r:9,c:0}}, // # rowspan
-    {s:{r:8,c:1},e:{r:9,c:1}}, // Nome rowspan
-  ];
-  dd.forEach((d,i)=>{
-    const col=2+i*4;
-    merges.push({s:{r:8,c:col},e:{r:8,c:col+3}});
+  const r0=8,r1=9,r2=10,r3=11,r4=12;
+  const categoryGroups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const g=categoryGroups[categoryGroups.length-1];if(g&&g.label===label)g.count++;else categoryGroups.push({label,count:1});});
+  const h1=['Nº Ord.','Nº de Proc.','Nome'];categoryGroups.forEach(g=>h1.push(g.label,...Array(g.count*4-1).fill('')));h1.push('OBSERVAÇÃO');
+  const h2=['','',''];dd.forEach(d=>h2.push(d,'','',''));h2.push('');
+  const h3=['','',''];dd.forEach(d=>h3.push(d,'','',''));h3.push('');
+  const h4=['','',''];dd.forEach(()=>h4.push('MT1','MT2','MT3','MFD'));h4.push('');
+  aoa.push(h1);aoa.push(h2);aoa.push(h3);aoa.push(h4);
+  for(let i=0;i<3;i++)merges.push({s:{r:i,c:0},e:{r:i,c:last}});
+  merges.push({s:{r:5,c:0},e:{r:5,c:last}},{s:{r:6,c:0},e:{r:6,c:last}});
+  for(let c0=0;c0<3;c0++)merges.push({s:{r:r0,c:c0},e:{r:r4,c:c0}});
+  let categoryCol=3;categoryGroups.forEach(g=>{merges.push({s:{r:r0,c:categoryCol},e:{r:r0,c:categoryCol+g.count*4-1}});categoryCol+=g.count*4;});
+  dd.forEach((d,i)=>{const c0=3+i*4;merges.push({s:{r:r1,c:c0},e:{r:r1,c:c0+3}},{s:{r:r2,c:c0},e:{r:r2,c:c0+3}});});
+  merges.push({s:{r:r0,c:last},e:{r:r4,c:last}});
+  alunos.forEach((al,i)=>{
+    const ns=dd.map(d=>getN(notas,al.id,d,S.ano));
+    const finals=ns.map(n=>{const v=calcMFD(n.mt1,n.mt2,n.mt3);return v==null?'':String(Math.round(v));});
+    const obsAluno=al.observacao||al['observação']||al.obs||al.situacao||al['situação']||'';
+    const st=obsAluno?String(obsAluno).toUpperCase():(typeof window.calcSit==='function'?String(window.calcSit(al,notas,S.ano)).toUpperCase():(finals.filter(v=>v===''||Number(v)<10).length?'NÃO TRANSITA':'TRANSITA'));
+    const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,calcMFD(n.mt1,n.mt2,n.mt3)]).map(v=>v==null?'':Number(v).toFixed(0));
+    aoa.push([i+1,al.processo||'',al.nome,...cells,st]);
   });
-  merges.push({s:{r:8,c:dd.length*4+2},e:{r:9,c:dd.length*4+2}});
-  merges.push({s:{r:8,c:dd.length*4+3},e:{r:9,c:dd.length*4+3}});
-
-  // Linhas de alunos
-  for(let i=0;i<alunos.length;i++){
-    const a=alunos[i];
-    let neg=0, sem=0;
-    const cells=[];
-    dd.forEach(d=>{
-      const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-      if(mfd===null) sem++; else if(mfd<10) neg++;
-      cells.push(
-        n.mt1!=null?parseFloat(n.mt1).toFixed(2):'',
-        n.mt2!=null?parseFloat(n.mt2).toFixed(2):'',
-        n.mt3!=null?parseFloat(n.mt3).toFixed(2):'',
-        mfd!=null?parseFloat(mfd).toFixed(2):''
-      );
-    });
-    let sit;
-    if(sem>=5) sit='Desistido/a';
-    else{ const term=a.classe==='9'||a.classe==='EJA2'; sit=neg>0?(term?'Não Apto/a':'Não Transita'):(term?'Apto/a':'Transita'); }
-    const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
-    aoa.push([i+1, a.nome, ...cells, media, sit]);
-  }
-  // Assinaturas
-  aoa.push([]);
-  (S.signatarios||[]).forEach(s=>aoa.push([s.cargo+': '+s.nome]));
-
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols']=[{wch:4},{wch:30},...dd.flatMap(()=>[{wch:7},{wch:7},{wch:7},{wch:8}]),{wch:8},{wch:12}];
-  ws['!merges']=merges;
-  XLSX.utils.book_append_sheet(wb, ws, 'Pauta Geral');
-  XLSX.writeFile(wb, 'pauta_geral_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
-  (window.toast||function(){})('Pauta Geral exportada!','success');
+  const ws=XLSX.utils.aoa_to_sheet(aoa);
+  ws['!merges']=merges;ws['!cols']=[{wch:7},{wch:12},{wch:34},...dd.flatMap(()=>[{wch:7},{wch:7},{wch:7},{wch:8}]),{wch:24}];
+  ws['!rows']=aoa.map((_,i)=>({hpt:i<5?18:i===5?26:i===6?20:i>=8&&i<=12?26:18}));
+  XLSX.utils.book_append_sheet(wb,ws,'Pauta Geral');
+  XLSX.writeFile(wb,'pauta_geral_'+cls(c)+'_'+t+'_'+String(S.ano||'').replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Pauta Geral exportada com a estrutura da pauta impressa.','success');
 }
 
 // ========== EXPORTAR EXCEL — TERMO DE FREQUÊNCIA ==========
