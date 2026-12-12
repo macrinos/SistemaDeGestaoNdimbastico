@@ -1,8 +1,8 @@
 # Auditoria aprofundada — modelo de dados e segurança
 
-## Estado do projecto Supabase novo
+## Estado actual do projecto Supabase novo — verificado em 12/12/2026
 
-Projecto `fffnlfuaivihjyychffy`: schema public sem tabelas; histórico de migrações vazio; sem Edge Functions. A base de dados não foi alterada.
+Projecto `fffnlfuaivihjyychffy`: 14 tabelas públicas, sete migrações aplicadas, conta Auth do Administrador confirmada e perfil `admin` activo. Todas as tabelas têm RLS activa. As 14 tabelas estão na publicação `supabase_realtime`. O papel `anon` não tem privilégios directos nas tabelas públicas; o papel `authenticated` tem SELECT/INSERT/UPDATE/DELETE sujeitos a RLS. O teste sob a identidade autenticada do Administrador confirmou `private.is_admin() = true` e acesso ao seu perfil e ao espelho em `users`. A base de dados não foi alterada.
 
 ## Persistência actual
 
@@ -52,7 +52,7 @@ Tabelas encontradas: `databases`, `pendings`, `master_logs`, `master_settings`, 
 
 **Acção urgente fora do repositório:** considerar a chave privilegiada do projecto Master antigo comprometida e rodá-la/revogá-la no dashboard desse projecto. A migração não pode invalidar uma chave do projecto antigo em nome do utilizador. Nunca reutilizar essa chave no projecto novo.
 
-## Modelo de destino proposto (ainda não aplicado)
+## Modelo de destino aplicado parcialmente
 
 - `profiles`: UUID igual a `auth.users.id`, nome, cargo, disciplinas, estado e timestamps; sem senha.
 - Tabelas próprias para `alunos`, `notas`, `historico`, `comunicados`, `chat_comunicados`, `conversas_privadas`, `mensagens_conversa`, `typing_indicators`, `school_settings` e `teacher_permissions`.
@@ -69,4 +69,4 @@ Tabelas encontradas: `databases`, `pendings`, `master_logs`, `master_settings`, 
 4. Fechar se o projecto novo será dedicado a uma única escola ou se manterá multi-escola. O código actual usa configuração por escola e links de activação; o novo projecto indicado é um projecto único.
 5. Definir se licenciamento será removido ou refeito. Não transportar dados Master, códigos, hashes ou licenças antigos.
 
-Nenhuma tabela, utilizador, função ou política foi criada. Nenhum ficheiro funcional foi alterado nesta auditoria.
+**Pendências reais:** normalizar as tabelas operacionais actualmente em formato transitório `id + data jsonb`; fechar políticas pedagógicas por turma/disciplina; concluir gestão de utilizadores por Auth/Edge Functions; activar protecção contra palavras-passe comprometidas; concluir testes de ponta a ponta no Netlify. O código usa Supabase Auth e PostgREST, mas vários módulos ainda chamam a camada de compatibilidade para preservar a lógica existente.
