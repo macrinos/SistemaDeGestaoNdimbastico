@@ -22,7 +22,12 @@ function status(a,vals,tri){
 }
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
- const alunos=d.alunos.filter(a=>CL.has(String(a.classe)));if(!alunos.length)return null;
+ const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
+ if(selectedClass&&!CL.has(String(selectedClass)))return null;
+ let alunos=d.alunos.filter(a=>CL.has(String(a.classe)));
+ if(selectedClass)alunos=alunos.filter(a=>String(a.classe)===String(selectedClass));
+ if(selectedTurma)alunos=alunos.filter(a=>String(a.turma)===String(selectedTurma));
+ if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
  const classes=new Set(alunos.map(a=>String(a.classe)+'_'+String(a.turma)));
  const ages=Array.from({length:19},(_,i)=>i+5),ageStats={};
