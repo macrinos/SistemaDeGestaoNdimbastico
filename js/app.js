@@ -754,7 +754,9 @@ async function saveCfg() {
   const cfgLocal = { k:'main', v:S, _updatedAt:timestamp, _syncPending:false };
   const cfgCloud = { k:'main', v:SforFB, _updatedAt:timestamp };
   const cliente = SB || window._SB;
-  const podeGravarNaNuvem = !!(cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db && isOnline);
+  // Em PWA/mobile, isOnline pode ficar desactualizado. Tentar a escrita real;
+  // o próprio Supabase confirma a ligação e, em caso de falha, mantemos a fila local.
+  const podeGravarNaNuvem = !!(cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db);
 
   if (podeGravarNaNuvem) {
     const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
@@ -768,6 +770,7 @@ async function saveCfg() {
     try {
       await cliente.setDoc(cliente.doc(cliente.collection(cliente.db, 'cfg'), 'main'), cfgCloud);
       console.log('[SGE] Definições confirmadas no Supabase.');
+      return true;
     } catch (error) {
       await dbPut('cfg', { ...cfgLocal, _syncPending:true }).catch(() => {});
       scheduleAutoSync();
@@ -776,6 +779,7 @@ async function saveCfg() {
   } else {
     await dbPut('cfg', cfgLocal);
     scheduleAutoSync();
+    return false;
   }
 }
  
@@ -13373,9 +13377,10 @@ async function saveSettings() {
     applySettings();
     
     // Guardar no IndexedDB
+    let definicoesSincronizadas = false;
     if (typeof saveCfg === 'function') {
-      await saveCfg();
-      console.log('✅ Configurações guardadas no IndexedDB');
+      definicoesSincronizadas = await saveCfg();
+      console.log(definicoesSincronizadas ? '✅ Definições confirmadas no Supabase' : '✅ Configurações guardadas localmente; sincronização pendente');
       if (anoAnterior !== S.ano) {
         _invalidarCache('alunos');
         _invalidarCache('notas');
@@ -13401,9 +13406,9 @@ async function saveSettings() {
     }
     // Mostrar mensagem de sucesso
     logAction('edicao','sistema','Definições do sistema guardadas.');
-    const msg = (typeof SB !== 'undefined' && SB && typeof isOnline !== 'undefined' && isOnline) 
-      ? 'Definições guardadas e sincronizadas! ☁️' 
-      : 'Definições guardadas localmente.';
+    const msg = definicoesSincronizadas
+      ? 'Definições guardadas e sincronizadas! ☁️'
+      : 'Definições guardadas neste dispositivo. Serão sincronizadas quando a ligação ao Supabase estiver disponível.';
     (window.toast||function(){})(msg, 'success');
     
     // Registrar no histórico se disponível
