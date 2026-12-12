@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v5.6-isolate-device-theme-profile-20261212';
+const SW_VERSION = 'sge-v5.7-show-profile-emoji-with-photo-20261212';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
