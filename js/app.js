@@ -3635,6 +3635,7 @@ function _exposeGlobals() {
   window._iniciarListenerNotasTempoReal = typeof _iniciarListenerNotasTempoReal !== 'undefined' ? _iniciarListenerNotasTempoReal : null;
   window.printArea      = printArea;
   window.saveCfg        = saveCfg;
+  window.salvarControlo = salvarControlo;
   window.TURMAS         = TURMAS;
   // showTab, loadDash, flushSyncQueue definidos mais adiante — expor via proxy lazy
   window._sgeInternal   = window._sgeInternal || {};
@@ -11595,26 +11596,33 @@ async function salvarControlo() {
       updatedBy: currentUser.id
     };
 
-    // Confirmar a gravação através do cliente Supabase nativo.
-    // A tabela config armazena cada documento em { id, data } (JSONB).
-    const sbClient = window._SB && window._SB._client;
-    const online = navigator.onLine !== false && isOnline !== false && !window.__SGE_OFFLINE_MODE;
-    if (online && sbClient) {
-      const { data, error } = await sbClient
-        .from('config')
-        .upsert({ id: 'permissoes_professores', data: permissoes }, { onConflict: 'id' })
-        .select('id')
-        .single();
-      if (error) throw new Error('Supabase recusou a gravação das permissões: ' + error.message);
-      if (!data || data.id !== 'permissoes_professores') {
-        throw new Error('O Supabase não confirmou a gravação das permissões.');
+    // Usar o adaptador oficial do projecto (supabase-init.js), tal como
+    // as restantes gravações do SGE. O adaptador converte o documento em
+    // { id, data } e utiliza a sessão autenticada, respeitando o RLS.
+    const sb = SB || window._SB;
+    const online = navigator.onLine !== false && !window.__SGE_OFFLINE_MODE;
+    if (online && sb && sb.setDoc && sb.getDoc && sb.doc && sb.collection) {
+      const ref = sb.doc(sb.collection(sb.db, 'config'), 'permissoes_professores');
+      await sb.setDoc(ref, permissoes);
+
+      // Ler novamente do servidor: só considerar guardado quando os dados
+      // devolvidos coincidem com os que o administrador acabou de seleccionar.
+      const confirmacao = await sb.getDoc(ref);
+      if (!confirmacao || !confirmacao.exists || !confirmacao.exists()) {
+        throw new Error('O Supabase não devolveu o registo de permissões depois da gravação.');
       }
+      const gravado = confirmacao.data();
+      const iguais = JSON.stringify(gravado.tabsAcesso || []) === JSON.stringify(permissoes.tabsAcesso) &&
+        JSON.stringify(gravado.tabsEdicao || []) === JSON.stringify(permissoes.tabsEdicao) &&
+        JSON.stringify(gravado.btns || []) === JSON.stringify(permissoes.btns || []);
+      if (!iguais) throw new Error('A confirmação do Supabase não corresponde às permissões seleccionadas.');
+
       setPermTabsAcesso(permissoes.tabsAcesso);
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
       aplicarPermissoesParaProfessor();
       loadControlTab();
-      (window.toast||function(){})('✅ Permissões guardadas e confirmadas no Supabase.', 'success');
+      (window.toast||function(){})('✅ Permissões guardadas e verificadas no Supabase.', 'success');
       return true;
     }
 
@@ -12486,12 +12494,16 @@ function bindControlTab() {
   const btnSalvarCtrl = document.getElementById('btn-salvar-controlo');
   if (!btnSalvarCtrl) return;
   // onclick substitui qualquer handler anterior e evita listeners duplicados.
-  btnSalvarCtrl.onclick = function(event) {
+  btnSalvarCtrl.onclick = async function(event) {
     event.preventDefault();
-    salvarControlo().catch(error => {
+    const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
+    try {
+      const resultado = await guardar();
+      if (resultado !== true) console.warn('[SGE] A gravação das permissões não foi confirmada.');
+    } catch(error) {
       console.error('[SGE] Erro no botão Guardar Permissões:', error);
       (window.toast||function(){})('Erro ao guardar permissões: ' + (error.message || error), 'error');
-    });
+    }
   };
 }
 
