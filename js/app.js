@@ -708,10 +708,11 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
   const {data}=client.storage.from('school-assets').getPublicUrl(path);
   if(!data||!data.publicUrl)throw new Error('O Supabase não devolveu o endereço público da insígnia.');
   S.insignia=data.publicUrl+'?v='+Date.now();
+  if(typeof updateSig==='function')updateSig();
   return S.insignia;
  }catch(error){
   console.error('[SGE] Falha ao enviar insígnia para o Supabase:',error);
-  if(typeof toast==='function')toast('⚠️ A insígnia ficou guardada neste dispositivo, mas não foi enviada ao Supabase: '+(error.message||error),'error',9000);
+  if(typeof toast==='function')toast('⚠️ Não foi possível publicar a insígnia no Supabase: '+(error.message||error),'error',9000);
   return null;
  }
 }
