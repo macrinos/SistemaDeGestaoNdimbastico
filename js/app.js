@@ -727,11 +727,6 @@ function _iniciarListenerUsersPendentes() {
   document.head.appendChild(style);
 })();
 
-// Listener onSnapshot no documento cfg/licence_status da BD da escola.
-// Listener de licenciamento externo removido.
-let _licencaUnsubscribe = null;
-// Licenciamento Master removido: a instalação pertence a uma única escola.
-function _iniciarListenerLicenca() { return; }
 // [v10] Carregar dados do Supabase (primário) para IndexedDB (cache)
 async function _sincronizarDoSupabase() {
   if (!SB || !isOnline) return;
@@ -12704,7 +12699,7 @@ async function init(){
             '#ef4444', '🔒'
           );
         }
-        // O listener de licença (_iniciarListenerLicenca) vai limpar esta flag se a licença for reactivada
+        // A flag local será limpa após a próxima autenticação válida.
       }
     } catch(_) {}
     // Detectar IP para auditoria (assíncrono, não bloqueia)
