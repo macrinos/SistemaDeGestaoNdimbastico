@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v3.0';
+const SW_VERSION = 'sge-v4.0-supabase-auth';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -21,7 +21,6 @@ const PRECACHE_ASSETS = [
   '/sge-sync.js',
   '/sge-comunicados.js',
   '/sge-app-patch.js',
-  '/sge-config.js',
   '/melhorias.js',
   '/mobile.js',
   '/certificados.js',
@@ -44,10 +43,6 @@ const BYPASS_DOMAINS = [
   'supabase.in',
   'netlify.com',
   'netlify.app',
-  'googleapis.com',
-  'gstatic.com',
-  'firebaseio.com',
-  'firebase.google.com',
   'jsdelivr.net',
   'cdn.jsdelivr.net',
   'cdnjs.cloudflare.com',
@@ -378,7 +373,7 @@ async function subscribeToPush() {
     let subscription = await self.registration.pushManager.getSubscription();
     
     if (!subscription) {
-      // Chave pública do VAPID (gerar no Netlify / Firebase Console)
+      // Chave pública VAPID configurada no servidor de notificações
       // IMPORTANTE: Substituir pela sua chave VAPID real
       const applicationServerKey = urlBase64ToUint8Array(
         'YOUR_VAPID_PUBLIC_KEY_HERE' // Será substituído pela chave real
