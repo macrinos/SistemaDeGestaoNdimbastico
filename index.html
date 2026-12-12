@@ -105,10 +105,7 @@
       
     </div>
     
-    <div class="login-tabs">
-      <button class="login-tab active" data-login="login">Entrar</button>
-      <button class="login-tab" data-login="register">Registar</button>
-    </div>
+    
     
     <!-- Login Form -->
     <div class="login-form active" id="login-form">
@@ -145,52 +142,7 @@
     </div>
     
     <!-- Register Form -->
-    <div class="login-form" id="register-form">
-      <div class="login-field">
-        <label>Nome Completo</label>
-        <input type="text" id="reg-nome" placeholder="Nome completo">
-      </div>
-      <div class="login-field">
-        <label>Email</label>
-        <input type="email" id="reg-email" placeholder="seu@email.com">
-      </div>
-      <div class="login-field">
-        <label>Senha (mínimo 4 caracteres)</label>
-        <input type="password" id="reg-password" placeholder="••••••">
-      </div>
-      <div class="login-field">
-        <label>Função/Cargo</label>
-        <select id="reg-cargo" class="fc">
-          <option value="">-- Selecione --</option>
-          <option value="Director">Director</option>
-          <option value="Subdirector Pedagógico">Subdirector Pedagógico</option>
-          <option value="Subdirector Administrativo">Subdirector Administrativo</option>
-          <option value="Chefe de Secretaria">Chefe de Secretaria</option>
-          <option value="Secretário Administrativo">Secretário Administrativo</option>
-          <option value="Secretário Pedagógico">Secretário Pedagógico</option>
-          <option value="Professor">Professor(a)</option>
-        </select>
-      </div>
-      <div id="professor-disciplinas" style="display:none;" class="disciplinas-select">
-        <label style="font-size:12px;font-weight:600;color:var(--tx2);margin-bottom:8px;display:block">Selecione até 2 disciplinas:</label>
-        <div class="disciplina-check"><input type="checkbox" value="Língua Portuguesa"> Língua Portuguesa</div>
-        <div class="disciplina-check"><input type="checkbox" value="Língua Inglesa"> Língua Inglesa</div>
-        <div class="disciplina-check"><input type="checkbox" value="Língua Francesa"> Língua Francesa</div>
-        <div class="disciplina-check"><input type="checkbox" value="Matemática"> Matemática</div>
-        <div class="disciplina-check"><input type="checkbox" value="Biologia"> Biologia</div>
-        <div class="disciplina-check"><input type="checkbox" value="Física"> Física</div>
-        <div class="disciplina-check"><input type="checkbox" value="Química"> Química</div>
-        <div class="disciplina-check"><input type="checkbox" value="Geografia"> Geografia</div>
-        <div class="disciplina-check"><input type="checkbox" value="História"> História</div>
-        <div class="disciplina-check"><input type="checkbox" value="Ed. Física"> Ed. Física</div>
-        <div class="disciplina-check"><input type="checkbox" value="E.M.C"> E.M.C</div>
-        <div class="disciplina-check"><input type="checkbox" value="E.V.P"> E.V.P</div>
-        <div class="disciplina-check"><input type="checkbox" value="Ed. Laboral"> Ed. Laboral</div>
-      </div>
-      <button class="login-btn" id="btn-register">Registar</button>
-      <div class="login-info">Após registro, aguarde aprovação do administrador.</div>
-      <div class="login-error" id="register-error"></div>
-    </div>
+    
   </div>
 </div>
 
@@ -859,21 +811,6 @@
         <button class="itab active" data-defsub="escola">🏫 Definições da Escola</button>
         <button class="itab admin-only" data-defsub="sistema">⚙️ Definições do Sistema</button>
       </div>
-      <!-- CARD LICENÇA — visível em ambas as sub-abas -->
-      <div id="def-lic-card" style="margin-bottom:14px;border-radius:14px;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;border:1px solid rgba(25,227,138,.25);background:rgba(25,227,138,.06)">
-        <div style="display:flex;align-items:center;gap:14px">
-          <span id="def-lic-icon" style="font-size:28px">✅</span>
-          <div>
-            <div id="def-lic-title" style="font-size:13px;font-weight:700;color:var(--green);margin-bottom:2px">Licença válida</div>
-            <div id="def-lic-sub" style="font-size:11px;color:var(--tx2)">A carregar informação da licença...</div>
-          </div>
-        </div>
-        <div style="text-align:right">
-          <div id="def-lic-check" style="font-size:11px;color:var(--tx3)"></div>
-          <div id="def-lic-code" style="font-size:10px;color:var(--tx3);font-family:monospace;margin-top:2px"></div>
-        </div>
-      </div>
-
       <!-- SUB-ABA: ESCOLA -->
       <div id="def-sub-escola">
       <div class="g2" style="gap:14px">
@@ -1811,74 +1748,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
         <div id="autosync-status" style="font-size:11px;color:var(--tx3);margin-top:8px"></div>
       </div>
 
-      <!-- FIREBASE / SYNC — visível a todos admins -->
-      <div class="card mt" style="border:1px solid rgba(34,197,94,.4)" id="section-firebase-sync">
-        <div class="card-title mb" style="margin-bottom:12px;color:#22c55e">☁️ Sincronização Firebase</div>
-        <!-- Controlo de Pausa Manual da Quota — MELHORADO -->
-        <div id="firebase-pause-panel" style="background:var(--bg2);border-radius:10px;padding:14px 16px;margin-bottom:12px;border:1px solid var(--br2)">
-          <!-- Linha principal: estado + botões -->
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <div>
-              <div style="font-size:12px;font-weight:700;color:var(--tx2);margin-bottom:3px">🔌 Ligação Firebase</div>
-              <div id="fb-pause-status-label" style="font-size:11px;color:var(--tx3)">A verificar...</div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button class="btn btn-d" id="btn-fb-pause" onclick="_pausarFirebaseManual()" style="font-size:11px;padding:5px 12px">⏸️ Pausar Firebase</button>
-              <button class="btn btn-g" id="btn-fb-resume" onclick="_retomarFirebaseManual()" style="font-size:11px;padding:5px 12px;display:none">▶️ Retomar Firebase</button>
-            </div>
-          </div>
-          <!-- Painel de métricas em tempo real -->
-          <div style="margin-top:12px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
-            <div style="background:var(--bg1);border-radius:7px;padding:8px 10px;border:1px solid var(--br);text-align:center">
-              <div style="font-size:18px;font-weight:800;color:var(--ac2);line-height:1" id="quota-real-ops">0</div>
-              <div style="font-size:9px;color:var(--tx3);margin-top:3px;text-transform:uppercase;letter-spacing:.3px">Ops. enviadas</div>
-            </div>
-            <div style="background:var(--bg1);border-radius:7px;padding:8px 10px;border:1px solid var(--br);text-align:center">
-              <div style="font-size:18px;font-weight:800;color:#f59e0b;line-height:1" id="quota-blocked-ops">0</div>
-              <div style="font-size:9px;color:var(--tx3);margin-top:3px;text-transform:uppercase;letter-spacing:.3px">Na fila (pendentes)</div>
-            </div>
-            <div style="background:var(--bg1);border-radius:7px;padding:8px 10px;border:1px solid var(--br);text-align:center">
-              <div style="font-size:18px;font-weight:800;color:#22c55e;line-height:1" id="quota-saved-ops">0</div>
-              <div style="font-size:9px;color:var(--tx3);margin-top:3px;text-transform:uppercase;letter-spacing:.3px">Quota poupada</div>
-            </div>
-          </div>
-          <!-- Barra de estado de pausa -->
-          <div id="quota-pause-bar-wrap" style="margin-top:10px;display:none">
-            <div style="height:4px;border-radius:4px;background:var(--bg1);overflow:hidden">
-              <div id="quota-pause-bar-inner" style="height:100%;width:100%;background:linear-gradient(90deg,#f59e0b,#f97316);animation:pulse 2s infinite"></div>
-            </div>
-            <div style="font-size:9px;color:#f59e0b;margin-top:4px;text-align:center" id="quota-pause-bar-label">⏸ Firebase pausado — quota a zero</div>
-          </div>
-          <div style="margin-top:10px;font-size:10px;color:var(--tx3);border-top:1px solid var(--br);padding-top:8px">
-            ⚠️ <strong>Quando pausado</strong>, NENHUMA operação é enviada ao Firebase. Dados guardados localmente e sincronizados ao retomar.
-          </div>
-        </div>
-        <div class="flex gap wrap" style="gap:8px;margin-bottom:10px">
-          <button class="btn btn-g" id="btn-sync-up">☁️ Enviar p/ base de dados</button>
-          <button class="btn btn-s" id="btn-sync-down">📥 Receber da base de dados</button>
-        </div>
-        <div id="sync-status" style="font-size:12px;color:var(--tx3)"></div>
-      </div>
-
-      <!-- FIREBASE BD — apenas VIP -->
-<div class="card mt" style="border:1px solid rgba(59,130,246,.4)" id="section-firebase-bd">
-  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:8px">
-    <div class="card-title" style="color:var(--ac2);margin:0">☁️ Base de Dados Firebase <span style="font-size:10px;background:#3b82f6;color:#fff;padding:2px 8px;border-radius:10px;margin-left:6px">VIP</span></div>
-<!-- [SGE-MASTER] btn-trocar-bd removido -->
-  </div>
-  <!-- BD Activa -->
-  <div style="display:flex;align-items:center;gap:12px;background:var(--bg2);border-radius:10px;padding:12px 16px;margin-bottom:10px;flex-wrap:wrap;border:1px solid rgba(59,130,246,.2)">
-    <span style="font-size:22px">☁️</span>
-    <div style="flex:1;min-width:0">
-      <div style="font-size:10px;color:var(--tx3);margin-bottom:2px;text-transform:uppercase;letter-spacing:.4px;font-weight:700">BD Activa</div>
-      <span id="bd-activa-label" style="font-size:14px;color:var(--ac2);font-weight:700;display:block">A carregar...</span>
-      <span id="bd-activa-project" style="font-size:11px;color:var(--tx3)"></span>
-    </div>
-<!-- [SGE-MASTER] btn-trocar-bd-mini removido -->
-  </div>
-  <!-- resto do conteúdo... -->
-</div>
-        <div style="font-size:10px;color:var(--tx3);padding:7px 10px;background:rgba(59,130,246,.06);border-radius:6px;margin-bottom:14px;border:1px solid rgba(59,130,246,.15)">
+      <div style="font-size:10px;color:var(--tx3);padding:7px 10px;background:rgba(59,130,246,.06);border-radius:6px;margin-bottom:14px;border:1px solid rgba(59,130,246,.15)">
           💾 Configuração guardada localmente — persiste enquanto não apagar os dados do site.
         </div>
         <!-- Barra de Quota Diária -->
