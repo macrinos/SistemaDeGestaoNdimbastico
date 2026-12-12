@@ -10102,7 +10102,7 @@ function printArea(id){
         
         win.document.write(`<!DOCTYPE html><html><head>
             <meta charset="UTF-8">
-            <title>Pauta Trimestral - ${S.ano || ''}</title>
+            <title></title>
             <style>
                 @page { 
                     margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; 
@@ -10178,10 +10178,10 @@ function printArea(id){
     
     iframeDoc.write(`<!DOCTYPE html><html><head>
         <meta charset="UTF-8">
-        <title>SGE Escolar - Impressão</title>
+        <title></title>
         <style>
-            @page { margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; size: A4; }
-            body { margin: 0; padding: 5mm; font-family: Arial, sans-serif; background: white; color: #111; }
+            @page { margin: 0; size: A4; }
+            body { margin: 0; padding: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; font-family: Arial, sans-serif; background: white; color: #111; }
             * { color: #111 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .no-print, .btn, button { display: none !important; }
             table { border-collapse: collapse; width: 100%; }
@@ -11166,7 +11166,7 @@ ${riscoHTML}
   if (btnPrintPt) btnPrintPt.addEventListener('click',()=>printArea('pt-print-area'));
   
   const btnExpExcelPt = document.getElementById('btn-exp-excel-pt');
-  if (btnExpExcelPt) btnExpExcelPt.addEventListener('click', exportarExcelPT);
+  if (btnExpExcelPt) btnExpExcelPt.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('pt-print-area'); else exportarExcelPT(); });
   
   const pgCls = document.getElementById('pg-cls');
   if (pgCls) pgCls.addEventListener('change',()=>{ popTurmas('pg-trm',false); loadPG(); });
@@ -11197,7 +11197,7 @@ ${riscoHTML}
   if (btnPrintConselho) btnPrintConselho.addEventListener('click',()=>printArea('cn-print-area'));
 
   const btnExpExcelPg = document.getElementById('btn-exp-excel-pg');
-  if (btnExpExcelPg) btnExpExcelPg.addEventListener('click', exportarExcelPG);
+  if (btnExpExcelPg) btnExpExcelPg.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('pg-print-area'); else exportarExcelPG(); });
 
   // Boletim
   const bolCls = document.getElementById('bol-cls');
@@ -11231,7 +11231,7 @@ ${riscoHTML}
   if (btnPrintTer) btnPrintTer.addEventListener('click',()=>printArea('ter-print-area'));
 
   const btnExpExcelTer = document.getElementById('btn-exp-excel-ter');
-  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', exportarExcelTermo);
+  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('ter-print-area'); else exportarExcelTermo(); });
 
   // Cartão (custom print)
   const cartSearch = document.getElementById('cart-search');
