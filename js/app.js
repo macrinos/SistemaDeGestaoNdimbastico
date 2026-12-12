@@ -2461,6 +2461,16 @@ window._sgeStartSession = async function(user) {
   // Garantir que os eventos da interface são instalados mesmo se uma etapa
   // secundária do arranque (por exemplo, IndexedDB) tiver falhado.
   bindEvents();
+
+  // O módulo principal pode executar o arranque antes de existir uma sessão
+  // autenticada. Nesse momento, o botão e os eventos de controlo de acessos
+  // não devem depender de uma ligação antecipada. Reinstalar aqui, depois de
+  // definir currentUser, garante que o admin recebe sempre os handlers.
+  if (user.role === 'admin' && typeof bindControlTab === 'function') {
+    bindControlTab();
+    console.info('[SGE] Controlos de permissões ligados à sessão do administrador.');
+  }
+
   await iniciarSessaoUI(user);
 };
 
