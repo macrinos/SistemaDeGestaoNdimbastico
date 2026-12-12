@@ -168,7 +168,10 @@ function handles(id){
  if(id==='ter-print-area'){const b=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active');return !!b&&special(b.dataset.classe);}
  return false;
 }
-function exportExcel(id){if(!handles(id)){toast('A exportação com o modelo de impressão está disponível para a 7.ª e 8.ª Classes.','warning');return false;}\n exportingExcel=true;\n const run=id==='mp-print-area'?printMini(null):id==='pt-print-area'?printPT(null):id==='pg-print-area'?printFinal(null):printTerm(null);\n Promise.resolve(run).catch(e=>{console.error(e);toast('Falha ao exportar: '+(e.message||e));}).finally(()=>{exportingExcel=false;});return true;\n}\nfunction print(id){
+function exportExcel(id){if(!handles(id)){toast('A exportação com o modelo de impressão está disponível para a 7.ª e 8.ª Classes.','warning');return false;}
+ exportingExcel=true;
+ const run=id==='mp-print-area'?printMini(null):id==='pt-print-area'?printPT(null):id==='pg-print-area'?printFinal(null):printTerm(null);\n Promise.resolve(run).catch(e=>{console.error(e);toast('Falha ao exportar: '+(e.message||e));}).finally(()=>{exportingExcel=false;});return true;
+}\nfunction print(id){
  const w=window.open('','_blank','width=1280,height=900');
  if(!w){toast('Permita janelas pop-up para imprimir.');return true;}
  if(id==='mp-print-area'){printMini(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar a Mini-Pauta: '+(e.message||e));});return true;}
