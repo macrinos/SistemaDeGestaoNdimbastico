@@ -132,7 +132,7 @@ function _schoolStorageKey(projectId) {
  *   3. Config guardada para a escola activa (sge_school_id → sge_cfg_school_{id})
  *   4. Config genérica sge_supabase_config (retrocompatibilidade)
  */
-async function _masterBoot() {
+async function _singleSchoolBoot() {
   // Instalação dedicada a uma única escola: sem parâmetros de activação,
   // cookies de escolas, Supabase ou chaves privilegiadas no navegador.
   const cfg = {
@@ -143,8 +143,8 @@ async function _masterBoot() {
     projectId: 'fffnlfuaivihjyychffy'
   };
   [
-    'sge_active_fb_config','sge_supabase_config','sge_lic_state',
-    'sge_supabase_active_label','sge_supabase_saved_dbs','sge_last_project_id',
+    'sge_active_fb_config','sge_firebase_config','sge_supabase_config','sge_lic_state',
+    'sge_firebase_active_label','sge_firebase_saved_dbs','sge_supabase_active_label','sge_supabase_saved_dbs','sge_last_project_id',
     'sge_adm_session_id','sge_c_param','sge_lic_param'
   ].forEach(k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch(e) {} });
   try { document.cookie = 'sge_c_param=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; } catch(e) {}
@@ -179,7 +179,7 @@ window._writeCfgAllLayers = function(cfgObj) {
 };
 
 // ══════════════════════════════════════════════════════════════════
-// SUPABASE CLIENT E API COMPATÍVEL COM FIRESTORE
+// CLIENTE SUPABASE E ADAPTADOR TEMPORÁRIO DE COMPATIBILIDADE
 // ══════════════════════════════════════════════════════════════════
 
 let _supabaseClient  = null;
@@ -741,7 +741,7 @@ window.cleanSupabaseData = cleanSupabaseData;
 (async function _sgeSupabaseMain() {
 
   // 1. Determinar config activa
-  await _masterBoot();
+  await _singleSchoolBoot();
 
   const supabaseConfig = window._SGE_ACTIVE_CFG || window._readStoredCfg();
 
