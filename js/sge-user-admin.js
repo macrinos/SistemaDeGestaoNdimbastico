@@ -11,7 +11,7 @@
   const DISC = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
   const CLASSES = [['7','7ª Classe'],['8','8ª Classe'],['9','9ª Classe'],['EJA1','1º Ano EJA'],['EJA2','2º Ano EJA']];
   const TURMAS = 'ABCDEFGHIJKLMNOPQR'.split('');
-  let cache = [], loading = false;
+  let cache = [], loading = false, credentialMap = [];
   const sb = () => window._SB && window._SB._client;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = (m,t) => (window.toast || console.log)(m,t || 'info');
@@ -144,6 +144,53 @@
   async function deleteUser(id){if(!confirm('Eliminar definitivamente esta conta e o respectivo acesso?'))return;await invoke('delete',{id:id});toast('Conta eliminada do Supabase Auth.','success');await loadUsers();}
   async function blockUser(id,blocked){await invoke('update',{id:id,status:blocked?'blocked':'active'});toast(blocked?'Conta bloqueada.':'Conta desbloqueada.','success');await loadUsers();}
 
+
+  async function generateTeacherAccounts(){
+    if(!isAdmin())throw new Error('Apenas o Administrador pode gerar contas de professores.');
+    const button=document.getElementById('btn-gerar-contas-professores');
+    const status=document.getElementById('teacher-accounts-status');
+    if(button){button.disabled=true;button.textContent='⏳ A gerar contas…';}
+    if(status)status.innerHTML='<div class="alert a-in">A verificar a lista partilhada e a criar as contas no Supabase Auth…</div>';
+    try{
+      const result=await invoke('generate_teacher_accounts');
+      credentialMap=Array.isArray(result.credentials)?result.credentials:[];
+      if(status){
+        const errors=(result.conflicts||[]).map(x=>'<li>'+esc(x.name||'Professor')+': '+esc(x.reason||x.error||'Não foi possível criar a conta.')+'</li>').join('');
+        status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+'. Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
+      }
+      const exportButton=document.getElementById('btn-mapa-credenciais-professores');
+      if(exportButton)exportButton.disabled=!credentialMap.length;
+      toast('Contas criadas: '+Number(result.created||0)+'. Já existentes: '+Number(result.alreadyExisted||0)+'.','success');
+      await loadUsers();
+      return result;
+    }catch(e){
+      if(status)status.innerHTML='<div class="alert a-wa">Erro ao gerar contas: '+esc(e.message)+'</div>';
+      toast(e.message,'error');throw e;
+    }finally{
+      if(button){button.disabled=false;button.textContent='🔐 Gerar contas/credenciais dos professores';}
+    }
+  }
+  async function exportCredentialsDocx(){
+    if(!credentialMap.length)throw new Error('Não existem credenciais recém-geradas para exportar. Gere as contas primeiro.');
+    if(!window.JSZip)throw new Error('A biblioteca DOCX não está disponível. Actualize a página e tente novamente.');
+    const xml=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+    const para=(value,bold)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xml(value)+'</w:t></w:r></w:p>';
+    const cell=value=>'<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'+para(value,false)+'</w:tc>';
+    const rows=[['N.º','Nome do Professor','E-mail de acesso','Palavra-passe inicial'],...credentialMap.map((x,i)=>[String(i+1),x.name,x.email,x.password])];
+    const tr=rows.map((r,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+([700,3600,3900,2600][j])+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="DCE6F1"/>':'')+'</w:tcPr>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('');
+    const borders='<w:tblBorders><w:top w:val="single" w:sz="6" w:color="777777"/><w:left w:val="single" w:sz="6" w:color="777777"/><w:bottom w:val="single" w:sz="6" w:color="777777"/><w:right w:val="single" w:sz="6" w:color="777777"/><w:insideH w:val="single" w:sz="4" w:color="AAAAAA"/><w:insideV w:val="single" w:sz="4" w:color="AAAAAA"/></w:tblBorders>';
+    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+para('MAPA DE CREDENCIAIS DOS PROFESSORES',true)+para('Sistema de Gestão Escolar — Credenciais iniciais geradas em '+new Date().toLocaleDateString('pt-AO'),false)+para('Por segurança, cada professor deverá alterar a palavra-passe no primeiro acesso. Guarde este documento em local reservado.',false)+'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="700"/><w:gridCol w:w="3600"/><w:gridCol w:w="3900"/><w:gridCol w:w="2600"/></w:tblGrid>'+tr+'</w:tbl><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
+    const zip=new JSZip();
+    zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+    zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+    zip.file('word/document.xml',documentXml);
+    zip.file('word/_rels/document.xml.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
+    const blob=await zip.generateAsync({type:'blob'});
+    const url=URL.createObjectURL(new Blob([blob],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));
+    const a=document.createElement('a');a.href=url;a.download='Mapa_Credenciais_Professores.docx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+    toast('Mapa DOCX gerado. Guarde-o em local seguro.','success');
+  }
+
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
     document.addEventListener('click',async function(e){
@@ -160,6 +207,21 @@
         else if(b.dataset.userReject)await rejectUser(id);
       } catch(err){toast(err.message,'error');b.disabled=false;}
     });
+
+    document.addEventListener('click',async function(e){
+      const open=e.target.closest('#btn-gerir-professores');
+      if(open){
+        e.preventDefault();
+        if(!isAdmin()){toast('Apenas o Administrador pode gerir professores.','error');return;}
+        window.open('Sistema_Gestao_Professores%20%2811%29.html','_blank','noopener');
+        return;
+      }
+      const gen=e.target.closest('#btn-gerar-contas-professores');
+      if(gen){e.preventDefault();try{await generateTeacherAccounts();}catch(_){}return;}
+      const docx=e.target.closest('#btn-mapa-credenciais-professores');
+      if(docx){e.preventDefault();try{await exportCredentialsDocx();}catch(err){toast(err.message,'error');}return;}
+    });
+
     // O botão actualizar já tem um handler legado que chama loadUsers;
     // a pesquisa usa o oninput existente e chama a função global substituída.
   }
@@ -172,7 +234,8 @@
     p.innerHTML=pend.length?pend.map(u=>card(u,true)).join(''):'<div class="empty"><h3>Não existem utilizadores pendentes</h3></div>';
     a.innerHTML=active.length?active.map(u=>card(u,false)).join(''):'<div class="empty"><h3>Não existem outros utilizadores</h3></div>';
   }
-  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,search:renderCached};
+  window.loadUsers=loadUsers;
+  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,search:renderCached,generateTeacherAccounts:generateTeacherAccounts,exportCredentialsDocx:exportCredentialsDocx};
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
