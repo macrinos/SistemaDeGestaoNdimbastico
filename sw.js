@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v4.3-supabase-realtime';
+const SW_VERSION = 'sge-v4.4-user-admin';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -29,6 +29,7 @@ const PRECACHE_ASSETS = [
   '/js/sge-app-patch.js',
   '/js/sge-perf2.js',
   '/js/sge-auth.js',
+  '/js/sge-user-admin.js',
   '/manifest.json',
   '/favicon.svg',
   '/icons/icon-72.png',
