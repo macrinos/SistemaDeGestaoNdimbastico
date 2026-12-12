@@ -4976,7 +4976,7 @@ async function importarPasteSTLista() {
     if (!masterId) masterId = uid();
     const _aST = {
       id: uid(), processo: proc, nome, sexo: sx, dnasc,
-      pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '',
+      pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', deficiencia:'Não tem',
       bi: '', biLoc: '', biDat: '', classe: c, turma: '', periodo: p, lingua: l,
       foto: '', anoLectivo: S.ano, masterId, criadoEm: new Date().toISOString(), _updatedAt: Date.now()
     };
@@ -5001,6 +5001,7 @@ function autoEnc(){
 
 function limparMat(){
   ['m-nome','m-proc','m-pai','m-mae','m-enc','m-tel','m-email','m-nat','m-mun','m-prov','m-bi','m-biloc'].forEach(id=>sv(id,''));
+  sv('m-deficiencia','Não tem');
   sv('m-sexo',''); sv('m-cls',''); sv('m-dnasc',''); sv('m-bidat','');
   sv('m-per','Manhã'); sv('m-lng','Inglês'); sv('m-foto-data','');
   const a=$('m-foto-area'); if(a) a.innerHTML='<span style="font-size:28px">📷</span><span style="font-size:10px;color:var(--tx3);margin-top:3px">Clique</span>';
@@ -5166,7 +5167,7 @@ async function matricular(){
   const a = {
     id:uid(), processo:proc, nome, sexo, dnasc, masterId,
     pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
-    nat:gv('m-nat'), mun:gv('m-mun'), prov:gv('m-prov'),
+    nat:gv('m-nat'), mun:gv('m-mun'), prov:gv('m-prov'), deficiencia:gv('m-deficiencia')||'Não tem',
     bi:gv('m-bi'), biLoc:gv('m-biloc'), biDat:gv('m-bidat'),
     classe, turma:'', periodo:gv('m-per')||'Manhã', lingua:gv('m-lng')||'Inglês',
     foto:gv('m-foto-data'), anoLectivo:S.ano, criadoEm:new Date().toISOString(),
@@ -5425,6 +5426,8 @@ async function editarAluno(id){
   editId=id;
   const tOpts = TURMAS.map(t=>'<option value="'+t+'" '+(a.turma===t?'selected':'')+'>'+t+'</option>').join('');
   const cOpts = CLASSES_LIST.map(c=>'<option value="'+c+'" '+(a.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('');
+  const defVals=['Não tem','Auditiva','Visual','Motora','Transtorno de Espetro Autista','Altas Habilidades','Intelectuais'];
+  const defOpts=defVals.map(v=>'<option value="'+v+'" '+((a.deficiencia||'Não tem')===v?'selected':'')+'>'+v+'</option>').join('');
   $('mo-edit-body').innerHTML=
     '<div class="g2">'
     +'<div class="fg"><label class="fl">Nome *</label><input type="text" class="fc" id="ed-nome" value="'+escAttr(a.nome)+'"></div>'
@@ -5439,6 +5442,7 @@ async function editarAluno(id){
     +'<div class="fg"><label class="fl">Naturalidade</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.nat||'')+'"></div>'
     +'<div class="fg"><label class="fl">Município</label><input type="text" class="fc" id="ed-mun" value="'+escAttr(a.mun||'')+'"></div>'
     +'<div class="fg"><label class="fl">Província</label><input type="text" class="fc" id="ed-prov" value="'+escAttr(a.prov||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Necessidades Educativas Especiais / Deficiência</label><select class="fc" id="ed-deficiencia">'+defOpts+'</select></div>'
     +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
     +'<div class="fg"><label class="fl">Local Emissão BI</label><input type="text" class="fc" id="ed-biloc" value="'+escAttr(a.biLoc||'')+'"></div>'
     +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
@@ -5462,7 +5466,7 @@ async function salvarEdit(){
   const a = await dbGet('alunos',editId); if(!a) return;
   a.nome=gv('ed-nome'); a.processo=gv('ed-proc'); a.sexo=gv('ed-sexo'); a.dnasc=gv('ed-dnasc');
   a.pai=gv('ed-pai'); a.mae=gv('ed-mae'); a.enc=gv('ed-enc'); a.tel=gv('ed-tel'); a.email=gv('ed-email');
-  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
+  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
   a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
@@ -5762,6 +5766,7 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  });
  return found;
 }
+window._sgeGetMiniPautaTeachers = _sgeGetMiniPautaTeachers;
 async function _sgeLoadTeacherDashboardStats(){
  const roster=await _sgeLoadTeacherRoster(true);
  const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
@@ -7236,7 +7241,7 @@ async function loadTermos(){
   if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
   let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
   alunos.forEach(a=>{
-    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'">📜 '+a.nome.split(' ')[0]+'</button>';
+    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+a.nome.split(' ')[0]+'</button>';
   });
   h+='</div></div>';
   lista.innerHTML=h;
@@ -9388,7 +9393,7 @@ async function processarMigracaoXlsm(file) {
 
           const novoAluno = {
             id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: proc, nome: nomeLimpo, sexo, dnasc,
-            pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+            pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', deficiencia:'Não tem',
             bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: trm_dest,
             periodo: per_dest, lingua: lng_dest, foto:'',
             anoLectivo: anoAtual, masterId,
@@ -9488,7 +9493,7 @@ async function processarMigracaoXlsm(file) {
               const sexoNovo = (window._detectarSexo||function(){return "M"})(nomeXlsm.trim()) || 'M';
               const novoAlunoMig = {
                 id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: procNovo, nome: nomeXlsm.trim(), sexo: sexoNovo, dnasc: '',
-                pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+                pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', deficiencia:'Não tem',
                 bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: 'A',
                 periodo: per_dest, lingua: lng_dest, foto:'',
                 anoLectivo: anoAtual, masterId: masterIdNovo,
@@ -10065,8 +10070,12 @@ function _gerarSigsPautaTrim(sigs) {
 // ════════════════════════════════════════════════════════════════
 
 function printArea(id){
-    if (currentUser && currentUser.role !== 'admin') {
+    if (currentUser && currentUser.role !== 'admin' && !(currentUser.role === 'teacher' && id === 'mp-print-area' && window._sgePrintMpAuthorized === true)) {
         if (typeof toast === 'function') toast('Apenas administradores podem imprimir.', 'error');
+        return;
+    }
+    if (window.SGEPrint78 && window.SGEPrint78.handles(id)) {
+        window.SGEPrint78.print(id);
         return;
     }
     const el = $(id); 
@@ -11014,7 +11023,8 @@ ${riscoHTML}
     if (!area || !area.innerHTML.trim()) {
       (window.toast||function(){})('Não há mini-pauta carregada para imprimir. Seleccione a turma e a disciplina e aguarde o carregamento.', 'warning'); return;
     }
-    printArea('mp-print-area');
+    window._sgePrintMpAuthorized = true;
+    try { printArea('mp-print-area'); } finally { window._sgePrintMpAuthorized = false; }
   });
 
   // ══════════════════════════════════════════════════════════════════════
