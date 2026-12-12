@@ -503,7 +503,9 @@
       const raw = getCellRaw(inicio, ref);
       const candidates = planCandidates(pkg, map, classCode, group, disciplines[i]);
       let teacher = current || (candidates.length === 1 ? candidates[0] : '');
-      if (candidates.length > 1 && (!teacher || !candidates.includes(teacher))) {
+      const currentMatchesPlan = !current || !candidates.length ||
+        candidates.some(name => norm(name) === norm(current));
+      if (!currentMatchesPlan || (candidates.length > 1 && !teacher)) {
         teacher = promptTeacher(disciplines[i], candidates);
       } else if (!teacher) {
         teacher = promptTeacher(disciplines[i], candidates);
