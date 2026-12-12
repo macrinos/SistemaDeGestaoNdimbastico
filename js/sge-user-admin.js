@@ -166,7 +166,7 @@
     p.innerHTML=pend.length?pend.map(u=>card(u,true)).join(''):'<div class="empty"><h3>Não existem utilizadores pendentes</h3></div>';
     a.innerHTML=active.length?active.map(u=>card(u,false)).join(''):'<div class="empty"><h3>Não existem outros utilizadores</h3></div>';
   }
-  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser};
+  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,search:renderCached};
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
