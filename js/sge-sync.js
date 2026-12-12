@@ -1066,7 +1066,10 @@
     for (const [table, map] of grouped) {
       const batchItems = [...map.values()];
       for (let offset = 0; offset < batchItems.length; offset += 80) {
-        if (_isSyncPaused() || _isQuotaBlocked()) break;
+        if (_isSyncPaused() || _isQuotaBlocked()) {
+          falhas.push({ table, count: batchItems.length - offset, error: new Error(_isSyncPaused() ? 'Sincronização pausada pelo utilizador.' : 'Limite de quota atingido.') });
+          break;
+        }
         const lote = batchItems.slice(offset, offset + 80);
         try {
           if (typeof fb.writeBatch === 'function') {
