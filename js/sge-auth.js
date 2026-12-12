@@ -66,6 +66,15 @@
 
   async function enterWithSession(session) {
     if (!session || !session.user) return false;
+    // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
+    // metadados antigos depois de o Administrador restaurar o primeiro acesso.
+    const { data: authData, error: authError } = await client.auth.getUser();
+    if (authError || !authData || !authData.user) {
+      await client.auth.signOut();
+      showError('Não foi possível validar a sessão actual. Inicie sessão novamente.');
+      return false;
+    }
+    session = Object.assign({}, session, { user: authData.user });
     const { data, error } = await client.from('profiles')
       .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url')
       .eq('id', session.user.id).single();
