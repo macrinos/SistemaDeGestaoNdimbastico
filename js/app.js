@@ -9576,7 +9576,7 @@ async function exportarExcel(){
 }
 
 // ========== EXPORTAR EXCEL — PAUTA TRIMESTRAL ==========
-async async function exportarExcelPT(){
+async function exportarExcelPT(){
   const c=gv('pt-cls'),t=gv('pt-trm'),tri=Number(gv('pt-tri')||1);
   if(!c||!t){(window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning');return;}
   const alunos=(await dbByIdx('alunos','ano',S.ano)).filter(a=>String(a.classe)===String(c)&&String(a.turma)===String(t)).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
@@ -9589,7 +9589,7 @@ async async function exportarExcelPT(){
   const nuc=dd.filter(d=>/portuguesa|matemática/i.test(d)),non=dd.filter(d=>!nuc.includes(d)),groups=[];
   dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const lastG=groups[groups.length-1];if(lastG&&lastG.label===label)lastG.count++;else groups.push({label,count:1});});
   const top=['Nº Ord.','Nº de Proc.','Nome'];groups.forEach(g=>top.push(g.label,...Array(g.count-1).fill('')));top.push('OBSERVAÇÃO');
-  const sub=['','','',...dd.map(d=>abbr(d)),''];
+  const sub=['','','',...dd.map(d=>d),''];
   aoa.push(top);aoa.push(sub);
   const headerRow=8,subRow=9;
   for(let i=0;i<3;i++)merges.push({s:{r:i,c:0},e:{r:i,c:last}});
@@ -9623,7 +9623,7 @@ async function exportarExcelPG(){
   aoa.push([]);
   const r0=8,r1=9,r2=10,r3=11;
   const h1=['Nº Ord.','Nº de Proc.','Nome'];
-  dd.forEach(d=>h1.push(/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR','','',''));
+  let lastGroup='';let groupStart=3;dd.forEach((d,i)=>{const g=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';if(g!==lastGroup){h1.push(g);lastGroup=g;}else h1.push('');});
   h1.push('OBSERVAÇÃO');
   const h2=['','',''];dd.forEach(d=>h2.push(d,'','',''));h2.push('');
   const h3=['','',''];dd.forEach(()=>h3.push('MT1','MT2','MT3','MFD'));h3.push('');
@@ -9636,7 +9636,8 @@ async function exportarExcelPG(){
   alunos.forEach((al,i)=>{
     const ns=dd.map(d=>getN(notas,al.id,d,S.ano));
     const finals=ns.map(n=>{const v=calcMFD(n.mt1,n.mt2,n.mt3);return v==null?'':String(Math.round(v));});
-    const st=obs(al)?String(obs(al)).toUpperCase():(typeof window.calcSit==='function'?String(window.calcSit(al,notas,S.ano)).toUpperCase():(finals.filter(v=>v===''||Number(v)<10).length?'NÃO TRANSITA':'TRANSITA'));
+    const obsAluno=al.observacao||al['observação']||al.obs||al.situacao||al['situação']||'';
+    const st=obsAluno?String(obsAluno).toUpperCase():(typeof window.calcSit==='function'?String(window.calcSit(al,notas,S.ano)).toUpperCase():(finals.filter(v=>v===''||Number(v)<10).length?'NÃO TRANSITA':'TRANSITA'));
     const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,calcMFD(n.mt1,n.mt2,n.mt3)]).map(v=>v==null?'':Number(v).toFixed(0));
     aoa.push([i+1,al.processo||'',al.nome,...cells,st]);
   });
