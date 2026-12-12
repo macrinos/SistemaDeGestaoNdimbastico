@@ -5637,12 +5637,14 @@ async function _sgeGetOwnMiniPautaAssignments(force){
   try{localStorage.setItem(cacheKey,JSON.stringify(assignments));}catch(e){}
  }else{
   // Offline: usar apenas a última lista confirmada/cacheada para esta conta.
+  let cacheConfirmado=false;
   try{
    const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
-   if(Array.isArray(cached))assignments=cached;
+   if(Array.isArray(cached)){assignments=cached;cacheConfirmado=true;}
   }catch(e){}
-  if(!assignments.length&&Array.isArray(user.teacherAssignments))assignments=user.teacherAssignments;
-  if(!assignments.length&&Array.isArray(user.hor))assignments=_sgeAssignmentsForTeacher(user);
+  // Uma lista vazia também é um resultado válido: não a substituir por dados antigos.
+  if(!cacheConfirmado&&Array.isArray(user.teacherAssignments))assignments=user.teacherAssignments;
+  if(!cacheConfirmado&&!assignments.length&&Array.isArray(user.hor))assignments=_sgeAssignmentsForTeacher(user);
   if(!client&&online)throw new Error('Cliente Supabase indisponível; não é possível validar as suas atribuições.');
  }
 
