@@ -8,7 +8,7 @@
  *   2. Chat de comunicados (mensagens em tempo real por comunicado)
  *   3. Conversas privadas entre utilizadores
  *   4. Notificações de mensagens não lidas (badges que desaparecem ao abrir)
- *   5. Sincronização em tempo real com Firebase/Supabase
+ *   5. Sincronização em tempo real com Supabase/Supabase
  *   6. Fila offline — mensagens guardadas e enviadas ao retomar ligação
  *
  * COMO CARREGAR:
@@ -16,10 +16,10 @@
  *   Carregar DEPOIS de supabase-init.js, sge-sync.js e app.js.
  *
  * DEPENDÊNCIAS GLOBAIS (fornecidas pelo app.js / sge-sync.js):
- *   window.currentUser, window.FB, window.isOnline, window.DB
+ *   window.currentUser, window.SB, window.isOnline, window.DB
  *   window.dbGet, window.dbPut, window.dbDel, window.dbAll
  *   window.openMo, window.closeMo, window.toast, window.logAction
- *   window.query, window.collection, window.where (via FB ou globais)
+ *   window.query, window.collection, window.where (via SB ou globais)
  *
  * ══════════════════════════════════════════════════════════════════
  */
@@ -28,9 +28,9 @@
   'use strict';
 
   // ── Atalhos para o ambiente SGE ─────────────────────────────────
-  // CORRECÇÃO: usar _FB primeiro (supabase-init.js), depois FB (legado)
-  function _FB()          { return global._FB || global.FB || null; }
-  function _db()          { return _FB() && _FB().db; }
+  // CORRECÇÃO: usar _SB primeiro (supabase-init.js), depois SB (legado)
+  function _SB()          { return global._SB || global.SB || null; }
+  function _db()          { return _SB() && _SB().db; }
   function _user()        { return global.currentUser || null; }
   // CORRECÇÃO: verificar também navigator.onLine para evitar falso "offline"
   function _online()      { return global.isOnline !== false && (navigator.onLine !== false); }
@@ -97,8 +97,8 @@
   }
 
   async function _flushOfflineQueue() {
-    if (!_FB() || !_online()) return;
-    const { db, doc: _doc, collection: _col, setDoc, updateDoc } = _FB();
+    if (!_SB() || !_online()) return;
+    const { db, doc: _doc, collection: _col, setDoc, updateDoc } = _SB();
     // Chat de comunicados
     while (_offlineQueue.chat.length) {
       const msg = _offlineQueue.chat[0];
@@ -137,9 +137,9 @@
   }
 
   function _doSetTyping(type, convOrComId) {
-    if (!_FB() || !_online() || !_user()) return;
+    if (!_SB() || !_online() || !_user()) return;
     try {
-      const { db, doc: _doc, collection: _col, setDoc, deleteDoc } = _FB();
+      const { db, doc: _doc, collection: _col, setDoc, deleteDoc } = _SB();
       const typingId = `typing_${type}_${convOrComId}_${_user().id}`;
       setDoc(_doc(_col(db, 'typing_indicators'), typingId), {
         userId: _user().id, nome: _user().nome,
@@ -154,9 +154,9 @@
   }
 
   function _listenTyping(type, contextId, indicatorEl) {
-    if (!_FB() || !_online() || !indicatorEl) return;
+    if (!_SB() || !_online() || !indicatorEl) return;
     try {
-      const { db, collection, onSnapshot, query, where } = _FB();
+      const { db, collection, onSnapshot, query, where } = _SB();
       const unsub = onSnapshot(
         query(collection(db, 'typing_indicators'), where('context', '==', contextId), where('type', '==', type)),
         snap => {
@@ -352,12 +352,12 @@
 
 function _iniciarWatchersComunicados() {
     if (_watchersAtivos) return;
-    if (!_FB() || !_user()) return;
+    if (!_SB() || !_user()) return;
     _watchersAtivos = true;
     
     _pedirPermissaoNotifBrowser();
     
-    const { db, collection, onSnapshot, query, where } = _FB();
+    const { db, collection, onSnapshot, query, where } = _SB();
     const me = _user();
     
     // ── Watcher: novos comunicados oficiais ───────────────────────
@@ -449,8 +449,8 @@ function _iniciarWatchersComunicados() {
                     }
                     
                     // Marcar como lida automaticamente
-                    if (m.autorId !== me.id && FB && _online()) {
-                        FB.updateDoc(FB.doc(FB.db, 'msgs_conversas', m.id), {
+                    if (m.autorId !== me.id && SB && _online()) {
+                        SB.updateDoc(SB.doc(SB.db, 'msgs_conversas', m.id), {
                             [`lidoPor.${me.id}`]: Date.now()
                         }).catch(() => {});
                     }
@@ -624,9 +624,9 @@ function _iniciarWatchersComunicados() {
         if (!_currentConvId) return;
         const novoNome = convNameInput.value.trim();
         if (!novoNome) return;
-        if (_FB() && _online()) {
+        if (_SB() && _online()) {
           try {
-            const { db, doc: _doc, collection: _col, updateDoc } = _FB();
+            const { db, doc: _doc, collection: _col, updateDoc } = _SB();
             await updateDoc(_doc(_col(db, 'conversas_privadas'), _currentConvId), { nomeCustom: novoNome });
           } catch(e) {}
         }
@@ -711,19 +711,19 @@ function _iniciarWatchersComunicados() {
     // Guardar localmente primeiro (instantâneo)
     await _dbPut('comunicados_store', com).catch(() => {});
 
-    // Enviar ao Firebase
-    if (_FB() && _online()) {
+    // Enviar ao Supabase
+    if (_SB() && _online()) {
       try {
         const comFB = {...com};
         if (comFB.anexo?.data && comFB.anexo.data.length > 500000) {
           _toast('⚠️ Ficheiro demasiado grande para sincronizar na nuvem. Outros utilizadores verão um aviso.', 'warning', 7000);
           comFB.anexo = { nome: com.anexo.nome, tipo: com.anexo.tipo, tamanho: com.anexo.tamanho, data: null, aviso: '⚠️ Ficheiro demasiado grande — disponível apenas no dispositivo de origem.' };
         }
-        const { db, doc: _doc, collection: _col, setDoc } = _FB();
+        const { db, doc: _doc, collection: _col, setDoc } = _SB();
         await setDoc(_doc(_col(db, 'comunicados_store'), comId), comFB);
       } catch(e) {
         const isPerm = e.code === 'permission-denied' || (e.message||'').includes('permission');
-        if (isPerm) _toast('⚠️ Comunicado guardado localmente. Actualize as Regras Firestore.', 'warning');
+        if (isPerm) _toast('⚠️ Comunicado guardado localmente. Actualize as Regras Supabase.', 'warning');
       }
     }
 
@@ -743,7 +743,7 @@ function _iniciarWatchersComunicados() {
     container.innerHTML = '<div style="color:var(--tx3);font-size:13px;padding:20px;text-align:center">A carregar comunicados...</div>';
 
     let coms = [];
-    const fbClient = _FB();
+    const fbClient = _SB();
     const onlineAgora = _online() && navigator.onLine !== false;
 
     if (fbClient && onlineAgora) {
@@ -845,9 +845,9 @@ function _iniciarWatchersComunicados() {
 
   async function removerComunicado(comId) {
     if (!confirm('Remover este comunicado de todos os utilizadores?')) return;
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, doc: _doc, collection: _col, deleteDoc } = _FB();
+        const { db, doc: _doc, collection: _col, deleteDoc } = _SB();
         await deleteDoc(_doc(_col(db, 'comunicados_store'), comId));
       } catch(e) {}
     }
@@ -887,9 +887,9 @@ function _iniciarWatchersComunicados() {
   }
 
   async function _getComunicado(comId) {
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, doc: _doc, collection: _col, getDoc } = _FB();
+        const { db, doc: _doc, collection: _col, getDoc } = _SB();
         const snap = await getDoc(_doc(_col(db, 'comunicados_store'), comId));
         if (snap.exists()) return snap.data ? snap.data() : snap;
       } catch(e) {}
@@ -903,9 +903,9 @@ function _iniciarWatchersComunicados() {
     com = updateFn(com);
     com._updatedAt = Date.now();
     await _dbPut('comunicados_store', com).catch(() => {});
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, doc: _doc, collection: _col, setDoc } = _FB();
+        const { db, doc: _doc, collection: _col, setDoc } = _SB();
         await setDoc(_doc(_col(db, 'comunicados_store'), comId), com);
       } catch(e) {}
     }
@@ -935,9 +935,9 @@ function _iniciarWatchersComunicados() {
 
     if (_chatListener) { try { _chatListener(); } catch(e) {} _chatListener = null; }
 
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, collection, onSnapshot, query, where } = _FB();
+        const { db, collection, onSnapshot, query, where } = _SB();
         _chatListener = onSnapshot(
           query(collection(db, 'chat_comunicados'), where('comId', '==', comId)),
           snap => {
@@ -958,9 +958,9 @@ function _iniciarWatchersComunicados() {
   }
 
   async function _carregarMensagensChat(comId) {
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, collection, getDocs, query, where } = _FB();
+        const { db, collection, getDocs, query, where } = _SB();
         const snap = await getDocs(query(collection(db, 'chat_comunicados'), where('comId', '==', comId)));
         _chatComAllMsgs = snap.docs.map(d => d.data ? d.data() : d).sort((a,b) => (a.ts||0)-(b.ts||0));
       } catch(e) {}
@@ -1062,7 +1062,7 @@ function _iniciarWatchersComunicados() {
     }
     msg._pendingLocal = false;
 
-    const fbClient = _FB();
+    const fbClient = _SB();
     const onlineAgora = _online() && navigator.onLine !== false;
 
     if (fbClient && onlineAgora) {
@@ -1083,7 +1083,7 @@ function _iniciarWatchersComunicados() {
         }
       } catch(e) {
         if ((e.code === 'permission-denied' || (e.message||'').toLowerCase().includes('permission'))) {
-          _toast('❌ Sem permissão para enviar mensagem. Actualize as Regras do Supabase/Firestore.', 'error');
+          _toast('❌ Sem permissão para enviar mensagem. Actualize as Regras do Supabase/Supabase.', 'error');
         } else {
           _offlineQueue.chat.push(msg);
           _renderOfflineNotice('chat');
@@ -1106,7 +1106,7 @@ function _iniciarWatchersComunicados() {
     lista.innerHTML = '<div style="color:var(--tx3);font-size:13px;padding:20px;text-align:center">A carregar conversas...</div>';
 
     let convs = [];
-    const fbClient2 = _FB();
+    const fbClient2 = _SB();
     const online2   = _online() && navigator.onLine !== false;
     if (fbClient2 && online2) {
       try {
@@ -1212,9 +1212,9 @@ async function abrirConversa(convId, convs) {
     const bodyEl = document.getElementById('conv-priv-body');
     if (bodyEl) bodyEl.innerHTML = '<div style="color:var(--tx3);font-size:12px;text-align:center;padding:28px">⏳ A carregar mensagens...</div>';
     
-    if (FB && _online()) {
+    if (SB && _online()) {
         try {
-            const { db, collection, getDocs, query, where } = FB;
+            const { db, collection, getDocs, query, where } = SB;
             const q = query(collection(db, 'msgs_conversas'), where('convId', '==', convId));
             const snap = await getDocs(q);
             
@@ -1242,9 +1242,9 @@ async function abrirConversa(convId, convs) {
     _renderMensagensConversa(0);
 
     // Marcar como lida
-    if (FB && _online() && _convAllMsgs.length > 0) {
+    if (SB && _online() && _convAllMsgs.length > 0) {
         try {
-            const { db, doc: _doc, collection: _col, updateDoc } = FB;
+            const { db, doc: _doc, collection: _col, updateDoc } = SB;
             await updateDoc(_doc(_col(db, 'conversas_privadas'), convId), { [`lidoPor.${_user().id}`]: Date.now() });
         } catch(e) {}
     }
@@ -1252,9 +1252,9 @@ async function abrirConversa(convId, convs) {
     // Iniciar listener em tempo real
     if (_convListener) { try { _convListener(); } catch(e) {} }
     
-    if (FB && _online()) {
+    if (SB && _online()) {
         try {
-            const { db, collection, onSnapshot, query, where } = FB;
+            const { db, collection, onSnapshot, query, where } = SB;
             _convListener = onSnapshot(
                 query(collection(db, 'msgs_conversas'), where('convId', '==', convId)),
                 (snap) => {
@@ -1342,7 +1342,7 @@ function _renderMensagensConversa(prevCount) {
 // ════════════════════════════════════════════════════════════════
 
 async function _carregarMensagensConversa(convId) {
-    if (!FB || !_online()) {
+    if (!SB || !_online()) {
         // Fallback para IDB
         const localMsgs = await _dbAll('conv_msgs_store');
         _convAllMsgs = (localMsgs || []).filter(m => m.convId === convId).sort((a, b) => (a.ts || 0) - (b.ts || 0));
@@ -1351,7 +1351,7 @@ async function _carregarMensagensConversa(convId) {
     }
     
     try {
-        const { db, collection, getDocs, query, where } = FB;
+        const { db, collection, getDocs, query, where } = SB;
         const q = query(collection(db, 'msgs_conversas'), where('convId', '==', convId));
         const snap = await getDocs(q);
         
@@ -1376,7 +1376,7 @@ async function _carregarMensagensConversa(convId) {
 // ════════════════════════════════════════════════════════════════
 
 async function _carregarMensagensConversaDireto(convId) {
-    if (!FB || !_online()) {
+    if (!SB || !_online()) {
         // Fallback para IDB se offline
         const localMsgs = await _dbAll('conv_msgs_store');
         _convAllMsgs = (localMsgs || []).filter(m => m.convId === convId).sort((a,b) => (a.ts||0)-(b.ts||0));
@@ -1385,7 +1385,7 @@ async function _carregarMensagensConversaDireto(convId) {
     }
     
     try {
-        const { db, collection, query, where, getDocs } = FB;
+        const { db, collection, query, where, getDocs } = SB;
         const q = query(collection(db, 'msgs_conversas'), where('convId', '==', convId));
         const snap = await getDocs(q);
         
@@ -1414,10 +1414,10 @@ let _msgListenerUnsub = null;
 function _iniciarListenerMensagensConversa(convId) {
     if (_msgListenerUnsub) { try { _msgListenerUnsub(); } catch(e) {} _msgListenerUnsub = null; }
     
-    if (!FB || !_online()) return;
+    if (!SB || !_online()) return;
     
     try {
-        const { db, collection, query, where, onSnapshot } = FB;
+        const { db, collection, query, where, onSnapshot } = SB;
         const q = query(collection(db, 'msgs_conversas'), where('convId', '==', convId));
         
         _msgListenerUnsub = onSnapshot(q, (snap) => {
@@ -1460,9 +1460,9 @@ async function loadConversas() {
     let convs = [];
     
     // ══ CARREGAR DIRECTO DO SUPABASE ══
-    if (FB && _online()) {
+    if (SB && _online()) {
         try {
-            const { db, collection, getDocs, query, where } = FB;
+            const { db, collection, getDocs, query, where } = SB;
             const snap = await getDocs(query(collection(db, 'conversas_privadas'), where('membros', 'array-contains', _user().id)));
             convs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
             
@@ -1578,7 +1578,7 @@ async function _enviarMsgConversa() {
         _renderMensagensConversa(_convAllMsgs.length - 1);
     }
 
-    const fbClient = _FB();
+    const fbClient = _SB();
     
     if (fbClient && _online()) {
         try {
@@ -1673,9 +1673,9 @@ async function _enviarMsgConversa() {
     const membros = [_user().id, ..._convSelectedUsers];
     membros.sort();
     let convExistente = null;
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, collection, getDocs } = _FB();
+        const { db, collection, getDocs } = _SB();
         const snap = await getDocs(collection(db, 'conversas_privadas'));
         convExistente = snap.docs.map(d => d.data ? d.data() : d).find(c => {
           const cm = [...(c.membros || [])].sort();
@@ -1688,8 +1688,8 @@ async function _enviarMsgConversa() {
       _switchToConversas();
       await loadConversas();
       const allConvs = [];
-      if (_FB() && _online()) {
-        try { const { db, collection, getDocs } = _FB(); const snap = await getDocs(collection(db, 'conversas_privadas')); allConvs.push(...snap.docs.map(d => d.data ? d.data() : d)); } catch(e) {}
+      if (_SB() && _online()) {
+        try { const { db, collection, getDocs } = _SB(); const snap = await getDocs(collection(db, 'conversas_privadas')); allConvs.push(...snap.docs.map(d => d.data ? d.data() : d)); } catch(e) {}
       }
       abrirConversa(convExistente.id, allConvs);
       return;
@@ -1698,13 +1698,13 @@ async function _enviarMsgConversa() {
     const allUsers = await _dbAll('users');
     const nomesMembros = membros.map(id => { const u = allUsers.find(x => x.id === id); return u ? u.nome : id; });
     const conv = { id: convId, membros, nomesMembros, nomeCustom: '', criadoPor: _user().id, criadoEm: new Date().toISOString(), ultimaMsg: Date.now(), ultimaMsgTexto: '', ultimaMsgAutor: '', lidoPor: { [_user().id]: Date.now() } };
-    if (_FB() && _online()) {
+    if (_SB() && _online()) {
       try {
-        const { db, doc: _doc, collection: _col, setDoc } = _FB();
+        const { db, doc: _doc, collection: _col, setDoc } = _SB();
         await setDoc(_doc(_col(db, 'conversas_privadas'), convId), conv);
       } catch(e) {
         if ((e.code === 'permission-denied' || (e.message||'').includes('permission'))) {
-          _toast('⚠️ Conversa guardada localmente. Actualize as Regras Firestore.', 'warning');
+          _toast('⚠️ Conversa guardada localmente. Actualize as Regras Supabase.', 'warning');
         }
       }
     }
@@ -1736,7 +1736,7 @@ async function _enviarMsgConversa() {
     if (!global.DB) return;
     ['comunicados_store','conversas_store','chat_store','conv_msgs_store'].forEach(s => {
       if (!global.DB.objectStoreNames.contains(s)) {
-        console.info('[sge-comunicados] Store "' + s + '" não existe no IDB — usando Firebase como primário.');
+        console.info('[sge-comunicados] Store "' + s + '" não existe no IDB — usando Supabase como primário.');
       }
     });
   }
