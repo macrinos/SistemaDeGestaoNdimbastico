@@ -11391,294 +11391,37 @@ async function limparIDBStore(store) {
   });
 }
 
-// Limpeza de dados — gerida exclusivamente pelo Painel Master SGE
-// Funções removidas do SGE Escolar por segurança
-async function abrirModalLimpeza() { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
-async function acaoClearLocal()    { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
-async function acaoClearFirebase() { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
-
-// ── RESET SISTEMA COMPLETO ────────────────────────────────────────────────
-
-const _RESET_SENHA = ''; // [SGE-MASTER] senha removida — operação bloqueada
-
-// [SGE-MASTER] Lista de projectos e chaves BD removida por segurança.
-// A configuração Supabase é injectada pelo Painel Master via localStorage('sge_active_fb_config').
-const _FIREBASE_PROJECTS = []; // gerido exclusivamente pelo Painel Master
-const _FIREBASE_DBS = [];
-
-function _criarModalReset() {
-  const existing = document.getElementById('mo-reset-sistema');
-  if (existing) existing.remove();
-  const m = document.createElement('div');
-  m.id = 'mo-reset-sistema';
-  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
-  document.body.appendChild(m);
-  return m;
+// Gestão de base de dados e limpeza central: instalação dedicada a uma escola.
+// Mantêm-se apenas stubs compatíveis com chamadas antigas; não há troca de projectos.
+async function abrirModalLimpeza() {
+  if (typeof window.toast === 'function') window.toast('A limpeza de dados deve ser feita por um administrador autorizado.', 'info');
 }
-
+async function acaoClearLocal() { return; }
+async function acaoClearFirebase() { return; }
 function abrirResetSistema() {
-  // [SGE-MASTER] Reset bloqueado — apenas Painel Master pode resetar.
-  const m = _criarModalReset();
-  m.innerHTML = `
-    <div style="background:var(--bg1);border:2px solid rgba(245,158,11,.5);border-radius:14px;padding:30px;max-width:400px;width:100%;text-align:center">
-      <div style="font-size:48px;margin-bottom:12px">🔒</div>
-      <div style="font-size:17px;font-weight:700;color:#f59e0b;margin-bottom:8px">Acção restrita</div>
-      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px;line-height:1.6">
-        O reset do sistema só pode ser efectuado pelo<br>
-        <strong style="color:var(--tx)">Painel Master SGE</strong>.<br><br>
-        Contacte o administrador do sistema.
-      </div>
-      <button onclick="document.getElementById('mo-reset-sistema').remove()"
-        style="padding:10px 28px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">OK</button>
-    </div>`;
+  if (typeof window.toast === 'function') window.toast('A base de dados desta escola é fixa; a opção de reset foi removida.', 'info');
 }
-
-function _resetConfirmacao() {
-  // [SGE-MASTER] Bloqueado.
-  abrirResetSistema();
-}
-
-async function _executarResetTotal() {
-  // [SGE-MASTER] Bloqueado — apenas Painel Master pode apagar dados.
-  (window.toast||function(){})('Operação bloqueada. Esta acção só está disponível no Painel Master SGE.', 'error', 5000);
-}
-
-function _perguntarRecomecar() {
-  const m = _criarModalReset();
-  m.innerHTML = `
-    <div style="background:var(--bg1);border:2px solid var(--ac);border-radius:14px;padding:28px;max-width:420px;width:100%;text-align:center">
-      <div style="font-size:32px;margin-bottom:12px">✅</div>
-      <div style="font-size:16px;font-weight:600;color:var(--tx);margin-bottom:8px">Sistema resetado com sucesso!</div>
-      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px">Deseja recomeçar com uma nova base de dados do Supabase?</div>
-      <div style="display:flex;gap:10px">
-        <button id="reset-nao-recomecar"
-          style="flex:1;padding:10px;border-radius:8px;border:1px solid var(--br2);background:var(--bg2);color:var(--tx);cursor:pointer;font-size:13px">Não, recarregar</button>
-        <button id="reset-sim-recomecar"
-          style="flex:1;padding:10px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">Sim, escolher BD</button>
-      </div>
-    </div>`;
-  m.querySelector('#reset-nao-recomecar').addEventListener('click', () => { m.remove(); location.reload(); });
-  m.querySelector('#reset-sim-recomecar').addEventListener('click', () => { m.remove(); _escolherBaseDados(); });
-}
-
-
-// ── Gestão de BDs personalizadas guardadas ────────────────────────────────
-const _SAVED_DBS_KEY = 'sge_firebase_saved_dbs';
-
-function _getSavedDbs() {
-  // Ler das 3 camadas (multi-layer, resistente a limpeza de cache)
-  if (window._readSavedDbsAllLayers) return window._readSavedDbsAllLayers();
-  try { const v = localStorage.getItem(_SAVED_DBS_KEY); return v ? JSON.parse(v) : []; } catch(_) { return []; }
-}
-
-function _saveSavedDb(bd) {
-  const list = _getSavedDbs();
-  const idx = list.findIndex(x => x.config.appId === bd.config.appId);
-  if (idx >= 0) list[idx] = bd; else list.push(bd);
-  // Guardar nas 3 camadas
-  if (window._writeSavedDbsAllLayers) window._writeSavedDbsAllLayers(list);
-  else try { localStorage.setItem(_SAVED_DBS_KEY, JSON.stringify(list)); } catch(_) {}
-}
-
-function _deleteSavedDb(appId) {
-  const list = _getSavedDbs().filter(x => x.config.appId !== appId);
-  if (window._writeSavedDbsAllLayers) window._writeSavedDbsAllLayers(list);
-  else try { localStorage.setItem(_SAVED_DBS_KEY, JSON.stringify(list)); } catch(_) {}
-}
-
-// Parser inteligente — aceita qualquer formato de configuração Supabase/SDK legado
-function _parseFirebaseSnippet(raw) {
-  if (!raw || !raw.trim()) return null;
-  const text = raw.trim();
-
-  // Extrair campos com regex robusta (aceita: "key", 'key', key: "val", key: 'val', key: `val`)
-  const extract = (key) => {
-    const patterns = [
-      new RegExp(key + `\\s*:\\s*["'\`]([^"'\`]+)["'\`]`),          // key: "val"
-      new RegExp(`["']${key}["']\\s*:\\s*["'\`]([^"'\`]+)["'\`]`),  // "key": "val"
-    ];
-    for (const re of patterns) {
-      const m = text.match(re);
-      if (m) return m[1].trim();
-    }
-    return '';
-  };
-
-  const config = {
-    apiKey:            extract('apiKey'),
-    authDomain:        extract('authDomain'),
-    projectId:         extract('projectId'),
-    storageBucket:     extract('storageBucket'),
-    messagingSenderId: extract('messagingSenderId'),
-    appId:             extract('appId'),
-    measurementId:     extract('measurementId'), // ignorado mas extraído se presente
-  };
-
-  // Contar campos preenchidos (obrigatórios)
-  const required = ['apiKey','authDomain','projectId','appId'];
-  const found = Object.entries(config).filter(([k,v]) => v).length;
-  const missingRequired = required.filter(k => !config[k]);
-
-  return { config, found, missingRequired };
-}
-// ─────────────────────────────────────────────────────────────────────────────
-
-
-// ── Quota tracking (por base de dados) ────────────────────────────────────────
-const _QUOTA_DAILY_MAX = 50000;                // Limite de leituras/dia (configurável)
-
-// Obter o appId da BD activa (para separar quotas por BD)
-function _getActiveBdAppId() {
-  try {
-    const v = localStorage.getItem('sge_firebase_config');
-    if (v) { const c = JSON.parse(v); return c.appId ? c.appId.replace(/[^a-zA-Z0-9]/g, '_') : 'default'; }
-  } catch(_) {}
-  return 'default';
-}
-
-// Chave de quota dinâmica por BD
-function _quotaKey() {
-  return 'sge_quota_ops__' + _getActiveBdAppId();
-}
-
-function _quotaOpsToday() {
-  try {
-    const raw = localStorage.getItem(_quotaKey());
-    if (!raw) return 0;
-    const d = JSON.parse(raw);
-    const today = new Date().toISOString().slice(0,10);
-    return d.date === today ? (d.ops || 0) : 0;
-  } catch(_) { return 0; }
-}
-
-function _quotaAddOps(n) {
-  try {
-    const today = new Date().toISOString().slice(0,10);
-    const key = _quotaKey();
-    const raw = localStorage.getItem(key);
-    let d = raw ? JSON.parse(raw) : { date: today, ops: 0 };
-    if (d.date !== today) d = { date: today, ops: 0 };
-    d.ops = (d.ops || 0) + n;
-    localStorage.setItem(key, JSON.stringify(d));
-    _actualizarBarraQuota();
-  } catch(_) {}
-}
-
-// Timer de actualização da barra de quota (arranca uma vez)
-let _quotaBarTimer = null;
-function _iniciarTimerQuota() {
-  if (_quotaBarTimer) return; // já a correr
-  _quotaBarTimer = setInterval(() => {
-    _actualizarBarraQuota();
-    // parar quando não há backoff activo e o painel não está visível
-    const sec = document.getElementById('section-firebase-bd');
-    if (sec && sec.style.display === 'none') return; // nada visível
-  }, 1000);
-}
-
-function _actualizarBarraQuota() {
-  const bar     = document.getElementById('quota-bar');
-  const pctLbl  = document.getElementById('quota-pct-label');
-  const opsLbl  = document.getElementById('quota-ops-label');
-  const alertEl = document.getElementById('quota-alert');
-  const backLbl = document.getElementById('quota-backoff-label');
-  const backBar = document.getElementById('quota-backoff-bar');
-  const backSec = document.getElementById('quota-backoff-section');
-  if (!bar) return;
-
-  const ops = _quotaOpsToday();
-  const pct = Math.min(100, Math.round(ops / _QUOTA_DAILY_MAX * 100));
-
-  bar.style.width = pct + '%';
-  if (pct < 50)      bar.style.background = 'linear-gradient(90deg,#22c55e,#3b82f6)';
-  else if (pct < 75) bar.style.background = 'linear-gradient(90deg,#f59e0b,#f97316)';
-  else if (pct < 90) bar.style.background = 'linear-gradient(90deg,#f97316,#ef4444)';
-  else               bar.style.background = '#ef4444';
-
-  if (pctLbl) pctLbl.textContent = pct + '%';
-  // Mostrar qual BD está a ser monitorizada
-  const bdId = _getActiveBdAppId();
-  if (opsLbl) opsLbl.textContent = ops.toLocaleString('pt-AO') + ' operações hoje (máx. ' + (_QUOTA_DAILY_MAX/1000).toFixed(0) + 'k) · BD: ...' + bdId.slice(-8);
-  if (alertEl) alertEl.style.display = (pct >= 90 || Date.now() < _quotaBackoffUntil) ? '' : 'none';
-
-  // Secção de backoff com barra de progresso de countdown
-  const backoffAtivo = Date.now() < _quotaBackoffUntil;
-  if (backSec) backSec.style.display = backoffAtivo ? '' : 'none';
-  if (backoffAtivo) {
-    const totalMs  = 30 * 60 * 1000; // 30 min (backoff base)
-    const restaMs  = Math.max(0, _quotaBackoffUntil - Date.now());
-    const restaSeg = Math.ceil(restaMs / 1000);
-    const mins = Math.floor(restaSeg / 60), secs = restaSeg % 60;
-    const pctBack = Math.round((restaMs / totalMs) * 100);
-    if (backLbl) backLbl.textContent = '⏳ Backoff activo — aguarde ' + mins + 'm ' + (secs < 10 ? '0' : '') + secs + 's';
-    if (backBar) {
-      backBar.style.width = pctBack + '%';
-      backBar.style.background = pctBack > 50 ? '#ef4444' : pctBack > 25 ? '#f97316' : '#f59e0b';
-    }
-  }
-
-  _iniciarTimerQuota(); // garantir que o timer está a correr
-}
-// ─────────────────────────────────────────────────────────────────────────────
-
+function _resetConfirmacao() { abrirResetSistema(); }
+async function _executarResetTotal() { abrirResetSistema(); }
+function _perguntarRecomecar() { abrirResetSistema(); }
 function _escolherBaseDados() {
-  // [SGE-MASTER] Troca de BD bloqueada — configuração vem do Painel Master.
-  const m = _criarModalReset();
-  m.innerHTML = `
-    <div style="background:var(--bg1);border:2px solid rgba(245,158,11,.5);border-radius:14px;padding:30px;max-width:400px;width:100%;text-align:center">
-      <div style="font-size:48px;margin-bottom:12px">🔒</div>
-      <div style="font-size:17px;font-weight:700;color:#f59e0b;margin-bottom:8px">Acção restrita</div>
-      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px;line-height:1.6">
-        A base de dados é configurada pelo<br>
-        <strong style="color:var(--tx)">Painel Master SGE</strong>.
-      </div>
-      <button onclick="document.getElementById('mo-reset-sistema').remove()"
-        style="padding:10px 28px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">OK</button>
-    </div>`;
+  if (typeof window.toast === 'function') window.toast('Esta instalação utiliza uma única base de dados Supabase.', 'info');
 }
-
-function _inserirBaseDadosPersonalizada(prefillBd, preselProjectId) {
-  // [SGE-MASTER] Bloqueado.
-  _escolherBaseDados();
-}
-
-function _aplicarBaseDados(bd) {
-  // [SGE-MASTER] Aplicação de BD bloqueada — BD vem do Painel Master.
-  (window.toast||function(){})('A base de dados é gerida pelo Painel Master SGE.', 'info', 3000);
-}
-
+function _inserirBaseDadosPersonalizada() { _escolherBaseDados(); }
+function _aplicarBaseDados() { _escolherBaseDados(); }
 function _actualizarLabelBDActiva() {
-  var el = document.getElementById('bd-activa-label');
-  var elProject = document.getElementById('bd-activa-project');
-  if (!el) return;
-  try {
-    var cfg = null;
-    try { var v = localStorage.getItem('sge_firebase_config'); if (v) cfg = JSON.parse(v); } catch(_e) {}
-    if (!cfg) { try { var v2 = sessionStorage.getItem('sge_firebase_config'); if (v2) cfg = JSON.parse(v2); } catch(_e) {} }
-    if (!cfg || !cfg.appId) {
-      el.textContent = 'BD não configurada — contacte o administrador'; el.style.color = '#f59e0b';
-      if (elProject) elProject.textContent = 'Activação via Painel Master SGE';
-      return;
-    }
-    var storedLabel = localStorage.getItem('sge_firebase_active_label');
-    el.textContent = storedLabel || cfg.projectId || ('BD ...'+cfg.appId.slice(-10)); el.style.color = '';
-    if (elProject) elProject.textContent = cfg.projectId || '';
-  } catch(_e) { el.textContent = 'Erro ao ler config'; }
+  const el = document.getElementById('bd-activa-label');
+  const project = document.getElementById('bd-activa-project');
+  if (el) el.textContent = 'Supabase — base de dados exclusiva da escola';
+  if (project) project.textContent = 'fffnlfuaivihjyychffy';
 }
-
+function _quotaOpsToday() { return 0; }
+function _actualizarBarraQuota() { return; }
 function bindClearButtons() {
-  // Limpeza de dados removida — gerida exclusivamente pelo Painel Master SGE
-  const secFirebaseBd = document.getElementById('section-firebase-bd');
-  if (secFirebaseBd) secFirebaseBd.style.display = isVip ? '' : 'none';
-  // Actualizar barra de quota e label BD
-  _actualizarBarraQuota();
-  _actualizarLabelBDActiva();
-  _atualizarStatusAutoSync();
-  // Resetar Sistema — protegido por senha com escolha de base de dados
-  const btnReset = document.getElementById('btn-reset-sistema');
-  if (btnReset) btnReset.addEventListener('click', () => abrirResetSistema());
+  const reset = document.getElementById('btn-reset-sistema');
+  if (reset) reset.remove();
+  _actualizarStatusAutoSync();
 }
-
 // ── ANOS LECTIVOS ANTERIORES (EDIÇÃO VIP) ────────────────────────────────
 
 let _anoDetalheAtual = null;
