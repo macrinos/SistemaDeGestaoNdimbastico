@@ -334,7 +334,17 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPut = (store, obj) => tx(store, 'readwrite', objectStore => objectStore.put(obj));
+const dbPut = async (store, obj) => {
+  const syncApi = window.SGESync;
+  const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
+  const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
+    ? syncApi.prepararGravacaoLocal(store, obj) : obj;
+  const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
+  if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
+    syncApi.registarAlteracao(store, preparado);
+  }
+  return result;
+};
 const dbDel = (store, key) => tx(store, 'readwrite', objectStore => objectStore.delete(key));
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
@@ -1736,9 +1746,17 @@ async function syncToSupabase(silent) {
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
     // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
-    await _syncAllUnsyncedDocs(true, true);
-    // 2. Receber dados novos do servidor (com dedup — só importa o que não existe localmente)
-    await syncFromSupabase(true);
+    if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+      const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
+      if (resultadoEnvio && resultadoEnvio.falhas) throw new Error('Alguns lotes não foram enviados; permanecem pendentes para nova tentativa.');
+    } else {
+      await _syncAllUnsyncedDocs(true, true);
+    }
+    // 2. Receber dados novos sem os voltar a colocar na fila de saída.
+    const anteriorSupressao = window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC = true;
+    try { await syncFromSupabase(true); }
+    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anteriorSupressao || false; }
     if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
   } catch(e) {
