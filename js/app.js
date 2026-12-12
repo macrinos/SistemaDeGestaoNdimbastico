@@ -11282,9 +11282,10 @@ function loadControlTab() {
   const gAcesso = document.getElementById('controlo-tabs-acesso-grid');
   if (gAcesso) {
     gAcesso.innerHTML = ALL_TABS.map(tab => {
-      const checked = permTabsAcesso.includes(tab) ? 'checked' : '';
-      return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:pointer;user-select:none">
-        <input type="checkbox" class="tab-acesso-cb" data-tab="${tab}" ${checked} style="width:16px;height:16px;cursor:pointer">
+      const restritaAdmin = ['users','definicoes'].includes(tab);
+      const checked = !restritaAdmin && permTabsAcesso.includes(tab) ? 'checked' : '';
+      return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:${restritaAdmin ? 'not-allowed' : 'pointer'};user-select:none;opacity:${restritaAdmin ? '0.5' : '1'}">
+        <input type="checkbox" class="tab-acesso-cb" data-tab="${tab}" ${checked} ${restritaAdmin ? 'disabled' : ''} style="width:16px;height:16px;cursor:${restritaAdmin ? 'not-allowed' : 'pointer'}">
         <span style="font-size:13px">${TAB_LABELS[tab]||tab}</span>
       </label>`;
     }).join('');
@@ -11474,7 +11475,7 @@ async function salvarControlo() {
 
   const tabsAcesso = ALL_TABS.filter(t => {
     const el = document.querySelector(`.tab-acesso-cb[data-tab="${t}"]`);
-    return el && el.checked;
+    return !['users','definicoes'].includes(t) && el && el.checked && !el.disabled;
   });
   const tabsEdicao = ALL_TABS.filter(t => {
     const el = document.querySelector(`.tab-edicao-cb[data-tab="${t}"]`);
@@ -11614,13 +11615,17 @@ function aplicarPermissoesParaProfessor() {
   // 1. Esconder/mostrar abas na navegação lateral.
   document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
     const tab = btn.dataset.tab;
-    const permitido = tab !== 'controlo' && tab !== 'historico' && permTabs.includes(tab);
+    const permitido = !['controlo','historico','users','definicoes'].includes(tab) && permTabs.includes(tab);
     btn.style.display = permitido ? '' : 'none';
     btn.classList.toggle('disabled', !permitido);
   });
 
   // Esconder secções da navegação que ficaram sem qualquer aba acessível.
   document.querySelectorAll('.nav-section').forEach(section => {
+    if (section.classList.contains('admin-only')) {
+      section.style.display = 'none';
+      return;
+    }
     const children = [...section.querySelectorAll('.nav-btn[data-tab]')];
     section.style.display = children.some(btn => btn.style.display !== 'none') ? '' : 'none';
   });
