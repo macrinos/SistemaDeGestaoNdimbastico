@@ -1790,7 +1790,7 @@ async function syncFromSupabase(silent) {
   const _syncSuppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
   window.__SGE_SUPPRESS_AUTO_SYNC = true;
   if (!SB || !isOnline) {
-    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
   if (_isQuotaExcedida()) {
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
