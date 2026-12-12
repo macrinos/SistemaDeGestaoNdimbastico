@@ -13928,10 +13928,20 @@ async function guardarEmojiPerfil(emoji) {
   }
 }
 function _applySidebarProfileAvatar(foto, emoji) {
+  const avatar = document.getElementById('sidebar-avatar');
   const avatarEmoji = document.getElementById('sidebar-avatar-emoji');
   const avatarImg = document.getElementById('sidebar-avatar-img');
-  if (foto && avatarImg) { avatarImg.src = foto; avatarImg.style.display = 'block'; if (avatarEmoji) avatarEmoji.style.display = 'none'; }
-  else { if (avatarImg) { avatarImg.removeAttribute('src'); avatarImg.style.display = 'none'; } if (avatarEmoji) { avatarEmoji.textContent = emoji || '👤'; avatarEmoji.style.display = 'block'; } }
+  if (avatar) avatar.style.position = 'relative';
+  if (foto && avatarImg) {
+    avatarImg.src = foto; avatarImg.style.display = 'block';
+    if (avatarEmoji && emoji && emoji !== '👤') {
+      avatarEmoji.textContent = emoji; avatarEmoji.style.display = 'block';
+      avatarEmoji.style.cssText = 'position:absolute;right:0;bottom:0;z-index:2;font-size:12px;line-height:1;background:var(--bg0);border-radius:10px;padding:1px;box-shadow:0 0 0 1px var(--ac)';
+    } else if (avatarEmoji) avatarEmoji.style.display = 'none';
+  } else {
+    if (avatarImg) { avatarImg.removeAttribute('src'); avatarImg.style.display = 'none'; }
+    if (avatarEmoji) { avatarEmoji.textContent = emoji || '👤'; avatarEmoji.style.cssText = 'display:block;font-size:16px;'; }
+  }
 }
 
 function _applySidebarAvatar(foto) {
@@ -13939,9 +13949,8 @@ function _applySidebarAvatar(foto) {
   const avatarImg = document.getElementById('sidebar-avatar-img');
   if (!avatarImg) return;
   if (foto) {
-    avatarImg.src = foto;
-    avatarImg.style.display = 'block';
-    if (avatarEmoji) avatarEmoji.style.display = 'none';
+    _applySidebarProfileAvatar(foto, currentUser && currentUser.emojiPerfil);
+    return;
   } else {
     avatarImg.style.display = 'none';
     if (avatarEmoji) { avatarEmoji.textContent = (currentUser && currentUser.emojiPerfil) || '👤'; avatarEmoji.style.display = 'block'; }
