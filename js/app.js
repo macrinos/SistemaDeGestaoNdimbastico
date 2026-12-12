@@ -1792,6 +1792,7 @@ async function syncFromSupabase(silent) {
   if (!SB || !isOnline) {
     window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
   if (_isQuotaExcedida()) {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
   }
