@@ -35,6 +35,7 @@ function teacherIdentity(name:string){
 }
 function teacherAssignments(t:any){
  const man=t&&t.man&&typeof t.man==="object"?t.man:{};
+ const canonicalDisc=(value:any)=>{const raw=str(value,100),n=normalizedNamePart(raw);if(n.includes("port"))return "Língua Portuguesa";if(n.includes("ingl"))return "Língua Inglesa";if(n.includes("franc"))return "Língua Francesa";if(n.includes("mat"))return "Matemática";if(n.includes("biolog"))return "Biologia";if(n.includes("quim"))return "Química";if(n.includes("fis"))return "Física";if(n.includes("geo"))return "Geografia";if(n.includes("hist"))return "História";if(n.includes("laboral"))return "Ed. Laboral";if(n.includes("evp")||n.includes("visual"))return "E.V.P";if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";if(n.includes("educacaofisica")||n==="edf")return "Ed. Física";return raw;};
  const cls=str(man.classe,40).toLowerCase(),classes:string[]=[];
  if(/7/.test(cls))classes.push("7");
  if(/8/.test(cls))classes.push("8");
@@ -42,7 +43,7 @@ function teacherAssignments(t:any){
  if(/1º|1o|1\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA1");
  if(/2º|2o|2\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA2");
  const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
- return {disciplinas:arr(t.ds),classes:arr(classes),turmas:arr(turmas)};
+ return {disciplinas:arr((Array.isArray(t.ds)?t.ds:[]).map(canonicalDisc)),classes:arr(classes),turmas:arr(turmas)};
 }
 async function upsertTeacherProfile(t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
