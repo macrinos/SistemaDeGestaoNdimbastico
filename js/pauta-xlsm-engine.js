@@ -438,7 +438,7 @@
     return aliases[s] || s;
   }
   function classAliases(classCode) {
-    if (classCode === 'EJA1') return ['eja1','1anoeja','1ano'];
+    if (classCode === 'EJA1') return ['eja1','1anoeja','1ano','1e2anoeja'];
     if (classCode === 'EJA2') return ['eja2','2anoeja','2ano'];
     const n = String(classCode);
     return [n, n + 'a', n + 'classe'];
@@ -448,10 +448,12 @@
     return classAliases(classCode).some(a => v === a || v.includes(a));
   }
   function groupMatches(value, group) {
-    const v = norm(value).replace(/^turma/, '');
-    if (!v) return true;
+    const raw = String(value || '').trim();
+    if (!raw) return true;
     const g = norm(group);
-    return v.split(/[,;/]+|e|ou/).some(x => norm(x).replace(/^turma/, '') === g) || v === g;
+    const tokens = raw.split(/[,;/]+|\\s+e\\s+|\\s+ou\\s+/i)
+      .map(x => norm(x).replace(/^turma/, '')).filter(Boolean);
+    return tokens.includes(g) || norm(raw).replace(/^turma/, '') === g;
   }
   function planCandidates(pkg, map, classCode, group, discipline) {
     const planName = map.sheets.teacherPlan;
