@@ -153,10 +153,10 @@ function handles(id){
 function print(id){
  const w=window.open('','_blank','width=1280,height=900');
  if(!w){toast('Permita janelas pop-up para imprimir.');return true;}
- if(id==='mp-print-area'){printMini(w);return true;}
- if(id==='pt-print-area'){printPT(w);return true;}
- if(id==='pg-print-area'){printFinal(w);return true;}
- if(id==='ter-print-area'){printTerm(w);return true;}
+ if(id==='mp-print-area'){printMini(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar a Mini-Pauta: '+(e.message||e));});return true;}
+ if(id==='pt-print-area'){printPT(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar a Pauta Trimestral: '+(e.message||e));});return true;}
+ if(id==='pg-print-area'){printFinal(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar a Pauta Final: '+(e.message||e));});return true;}
+ if(id==='ter-print-area'){printTerm(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar o Termo de Frequência: '+(e.message||e));});return true;}
  w.close();return false;
 }
 window.SGEPrint78={handles:handles,print:print};
