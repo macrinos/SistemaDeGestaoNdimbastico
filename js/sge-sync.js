@@ -1135,7 +1135,20 @@
       if (!item || !item.id || !item.table || !item.recordId) continue;
       if (!_canSyncStore(item.store, { id: item.recordId })) continue;
       try {
-        await fb.deleteDoc(fb.doc(fb.collection(fb.db, item.table), String(item.recordId)));
+        const ref = fb.doc(fb.collection(fb.db, item.table), String(item.recordId));
+        const remoteSnap = await fb.getDoc(ref);
+        const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists() ? remoteSnap.data() : null;
+        const remoteTsRaw = remote && (remote._updatedAt || remote.updatedAt || remote.updated_at);
+        const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw || '') || 0);
+        if (remote && remoteTs > (item.deletedAt || 0)) {
+          const restored = { ...remote, id: String(item.recordId) };
+          if (item.store === 'cfg') restored.k = String(item.recordId);
+          await _dbPut(item.store, restored);
+          await _dbDel('sync_deletions', item.id);
+          console.warn('[SGE-SYNC] Eliminação cancelada: o servidor tem uma versão mais recente de ' + item.table + '/' + item.recordId);
+          continue;
+        }
+        await fb.deleteDoc(ref);
         await _dbDel('sync_deletions', item.id);
         enviados++;
       } catch (error) {
