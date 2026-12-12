@@ -1116,6 +1116,10 @@
       }
     }
     if (enviados) console.log('[SGE-SYNC] Eliminações offline sincronizadas:', enviados);
+    if (falhas && _isOnline()) {
+      clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
+    }
     return { enviados, falhas };
   }
 
@@ -1271,7 +1275,11 @@
     registarAlteracao: _registerLocalWrite,
     registarConfigPendente,
     registarEliminacao,
-    flushPendentes: _flushLocalWriteQueue,
+    flushPendentes: async function (silent) {
+      const eliminacoes = await _flushPendingDeletes();
+      const alteracoes = await _flushLocalWriteQueue(silent);
+      return { eliminacoes, alteracoes };
+    },
     flushEliminacoes: _flushPendingDeletes,
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
