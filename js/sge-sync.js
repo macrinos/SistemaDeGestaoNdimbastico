@@ -1093,9 +1093,12 @@
       const items = [..._localWriteQueue.values()];
       const result = await _sendLocalRecords(items);
       if (result.falhas.length) {
-        console.warn('[SGE-SYNC] Algumas alterações continuam pendentes; nova tentativa em 20 segundos.');
-        clearTimeout(_localWriteTimer);
-        _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 20000);
+        const transitiva = result.falhas.some(item => /fetch|network|timeout|offline|unavailable|temporar|502|503|429|resource/i.test((item.error && item.error.message) || ''));
+        console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
+        if (transitiva) {
+          clearTimeout(_localWriteTimer);
+          _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 20000);
+        }
       }
       if (result.enviados && !silent) _toast('☁️ ' + result.enviados + ' alteração(ões) guardada(s) no Supabase.', 'success', 3500);
       return result;
