@@ -25,12 +25,13 @@ function makeData(){
  const alunos=d.alunos.filter(a=>CL.has(String(a.classe)));if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
  const classes=new Set(alunos.map(a=>String(a.classe)+'_'+String(a.turma)));
- const ages=Array.from({length:20},(_,i)=>i+5),ageStats={};
+ const ages=Array.from({length:19},(_,i)=>i+5),ageStats={};
  ages.forEach(n=>ageStats[n]={M:0,F:0});ageStats['24+']={M:0,F:0};
  alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k)ageStats[k][sex(a)]++;});
  const disabilityCats=['Auditiva','Visual','Motora','Transtorno de Espetro Autista','Altas Habilidades','Intelectuais'];
  const disStats=disabilityCats.map(label=>{let M=0,F=0;alunos.forEach(a=>{const v=disability(a).toLowerCase();if(v.includes(label.toLowerCase()))sex(a)==='F'?F++:M++;});return {label,M,F};});
  const hasDisabilityField=alunos.some(a=>['deficiencia','deficiência','nee','necessidadeEducativaEspecial','necessidade_educativa_especial','tipoDeficiencia','tipo_deficiencia'].some(k=>a[k]!=null));
+ const neeCount=alunos.filter(a=>!!disability(a)).length;
  const triStats=[1,2,3].map(tri=>{
   const totals={APROVADO:{M:0,F:0},REPROVADO:{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
   alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const st=status(a,vals,tri);if(totals[st])totals[st][sex(a)]++;});
@@ -47,7 +48,7 @@ function makeData(){
   alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;vals.push(v);evals[sex(a)]++;if(v>=10)pos[sex(a)]++;else neg[sex(a)]++;});
   return {disc,pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
  }));
- return {alunos,notas,dd,classes,ages,ageStats,disStats,hasDisabilityField,triStats,byTri};
+ return {alunos,notas,dd,classes,ages,ageStats,disStats,hasDisabilityField,neeCount,triStats,byTri};
 }
 const pct=n=>Math.round(n*100)+'%';
 function buildHtml(d){
@@ -55,7 +56,7 @@ function buildHtml(d){
  const ageHeads=d.ages.concat(['24+']).map(n=>'<th colspan="2">'+n+(n==='24+'?' anos ou mais':' anos')+'</th>').join('');
  const ageSub=d.ages.concat(['24+']).map(()=>'<th>M</th><th>F</th>').join('');
  const ageRow=d.ages.concat(['24+']).map(n=>'<td>'+d.ageStats[n].M+'</td><td>'+d.ageStats[n].F+'</td>').join('');
- const ageTable='<table><thead><tr><th rowspan="2">MATRÍCULA INICIAL</th><th rowspan="2">Nº TURMAS</th><th rowspan="2">ALUNOS COM NEE</th>'+ageHeads+'</tr><tr>'+ageSub+'</tr></thead><tbody><tr><td>Alunos matriculados</td><td>'+d.classes.size+'</td><td>'+d.disStats.reduce((s,x)=>s+x.M+x.F,0)+'</td>'+ageRow+'</tr></tbody></table>';
+ const ageTable='<table><thead><tr><th rowspan="2">MATRÍCULA INICIAL</th><th rowspan="2">Nº TURMAS</th><th rowspan="2">ALUNOS COM NEE</th>'+ageHeads+'</tr><tr>'+ageSub+'</tr></thead><tbody><tr><td>Alunos matriculados</td><td>'+d.classes.size+'</td><td>'+d.neeCount+'</td>'+ageRow+'</tr></tbody></table>';
  const disTable='<table><thead><tr><th colspan="4">NÚMERO DE ALUNOS COM DEFICIÊNCIA</th></tr><tr><th>ALUNOS COM DEFICIÊNCIA</th><th>MASCULINO</th><th>FEMININO</th><th>TOTAL</th></tr></thead><tbody>'+d.disStats.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.M+'</td><td>'+x.F+'</td><td>'+(x.M+x.F)+'</td></tr>').join('')+'</tbody></table>'+
   (!d.hasDisabilityField?'<p class="note">O cadastro actual de alunos não disponibiliza um campo de deficiência/NEE reconhecido. Os indicadores foram mantidos no modelo, mas não são inventados nem preenchidos com estimativas.</p>':'');
  const rows=d.triStats.map(x=>{
@@ -123,7 +124,7 @@ function clickHandler(e){
  if(btn.id==='btn-exp-excel-est')exportExcel();else printReport();
 }
 function init(){
- const tbody=$('est-tbody');if(tbody&&window.MutationObserver){const mo=new MutationObserver(()=>setTimeout(render,30));mo.observe(tbody,{childList:true,subtree:true,characterData:true});}
+ const tbody=$('est-tbody');if(tbody&&window.MutationObserver){const mo=new MutationObserver(()=>{setTimeout(render,250);setTimeout(render,800);setTimeout(render,1500);});mo.observe(tbody,{childList:true,subtree:true,characterData:true});}
  document.addEventListener('click',clickHandler,true);
  document.querySelectorAll('#est-cls,#est-trm,#est-tri').forEach(el=>el.addEventListener('change',()=>setTimeout(render,300)));
  setTimeout(render,500);
