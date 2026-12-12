@@ -719,7 +719,7 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
 async function saveCfg() {
   // A insígnia é enviada para Storage; no registo de configuração fica apenas o URL.
   const insigniaOriginal=S.insignia;
-  if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\\/\\//i.test(S.insignia)){
+  if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\/\//i.test(S.insignia)){
     const uploaded=await _sgeUploadSchoolInsigniaIfNeeded();
     if(!uploaded)S.insignia=insigniaOriginal;
   }
@@ -729,7 +729,7 @@ async function saveCfg() {
   // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
   const SforFB = Object.assign({}, S);
   // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.
-  if (SforFB.insignia && !/^https?:\\/\\//i.test(SforFB.insignia)) delete SforFB.insignia;
+  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
   if (!SforFB.insignia) delete SforFB.insignia;
   // Garantir que docTipografias é um objecto simples sem undefined
   if (SforFB.docTipografias) {
