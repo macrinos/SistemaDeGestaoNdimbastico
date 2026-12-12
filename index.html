@@ -2538,11 +2538,21 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 <!-- SERVICE WORKER & PWA INIT                                       -->
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <script>
-  // Service Worker com suporte a Push Notifications
+  // Service Worker com actualização forçada da versão e cache.
   if ('serviceWorker' in navigator) {
+    let _sgeReloadingForSW = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function() {
+      if (_sgeReloadingForSW) return;
+      _sgeReloadingForSW = true;
+      window.location.reload();
+    });
     window.addEventListener('load', function() {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then(function(reg) {
+          // Forçar verificação da versão publicada, inclusive em PWA instalado.
+          reg.update().catch(function(e) {
+            console.warn('[SGE] Não foi possível verificar actualização do SW:', e.message);
+          });
           console.log('[SGE] ✅ SW registado com sucesso:', reg.scope);
           
           // Detectar nova versão
