@@ -53,11 +53,11 @@ function miniPage(c,t,d,students,notes,dt,offset){
  const title='MINI-PAUTA - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO';
  const meta='<div class="mini-meta"><span>ANO LECTIVO: <b>'+esc(S().ano||'')+'</b></span><span>CLASSE: <b>'+esc(cls(c))+'</b></span><span>TURMA: <b>'+esc(t)+'</b></span><span>TURNO: <b>'+esc(dt.periodo||'')+'</b></span><span>DISCIPLINA: <b>'+esc(d)+'</b></span></div>';
  const th='<thead><tr><th rowspan="2" style="width:7mm">N.º<br>Ord.</th><th rowspan="2" style="width:48mm">NOME COMPLETO</th><th colspan="3">I TRIMESTRE</th><th colspan="3">II TRIMESTRE</th><th colspan="3">III TRIMESTRE</th><th rowspan="2">MFD</th><th rowspan="2">OBS</th></tr><tr><th>MAC</th><th>NPT</th><th>MT1</th><th>MAC</th><th>NPT</th><th>MT2</th><th>MAC</th><th>NPT</th><th>MT3</th></tr></thead>';
- const rows=await Promise.all(students.map(async (a,i)=>{
+ const rows=students.map((a,i)=>{
   const n=note(notes,a,d,S().ano),cells=[];
   [1,2,3].forEach(k=>cells.push(n['mac'+k],n['npt'+k],n['mt'+k]));
   const final=mfd(n);
-  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.nome)+'</td>'+cells.map((v,j)=>'<td class="center">'+(v==null?'':(j%3===2?num(v):dec(v)))+'</td>').join('')+'<td class="center">'+(final==null?'':num(final))+'</td><td>'+esc(obs(a))+'</td></tr>';
+  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.nome)+'</td>'+cells.map((v,j)=>'<td class="center">'+(v==null?'':(j%3===2?num(v):dec(v)))+'</td>').join('')+'<td class="center">'+(final==null?'':num(final))+'</td><td></td></tr>';
  }).join('');
  return '<section class="page">'+header(title,meta,true)+'<table class="mini-table">'+th+'<tbody>'+rows+'</tbody></table>'+(dt.nome?'<div class="small" style="margin-top:2mm">Director(a) de Turma: '+esc(dt.nome)+'</div>':'')+'</section>';
 }
@@ -118,14 +118,15 @@ async function finalPage(c,t,students,notes,dd,dt,offset){
  const th3='<tr>'+dd.map(d=>'<th colspan="4">'+esc(d)+'</th>').join('')+'</tr>';
  const th4='<tr>'+dd.map(()=>'<th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th>').join('')+'</tr>';
  const rows=await Promise.all(students.map(async (a,i)=>{
-  const ns=dd.map(d=>note(notes,a,d,S().ano)),finals=ns.map(n=>{const v=mfd(n);return v==null?null:Math.round(v);}),neg7=finals.filter(v=>v==null||v<7).length;
-  const negN=dd.reduce((n,d,j)=>n+(/portuguesa|matemática/i.test(d)&&(finals[j]==null||finals[j]<9.5)?1:0),0);
-  const negNN=dd.reduce((n,d,j)=>n+(!/portuguesa|matemática/i.test(d)&&(finals[j]==null||finals[j]<9.5)?1:0),0);
-  const av=Math.round(finals.reduce((sum,v)=>sum+(v==null?0:v),0)/Math.max(1,dd.length));let calculated=status(a,finals,3);if(!obs(a)&&window.calcSit){try{calculated=await window.calcSit(a,notes,S().ano);}catch(e){console.error('[Pauta Geral] Falha ao calcular situação',a.id,e);}}const st=obs(a)?status(a,finals,3):String(calculated||status(a,finals,3)).toUpperCase(),hon=!obs(a)&&av>=Number(S().mediaMinimaQuadro||S().quadroHonraMin||15)?'QUADRO DE HONRA':'';
+  const ns=dd.map(d=>note(notes,a,d,S().ano)),finals=ns.map(n=>{const v=mfd(n);return v==null?null:Math.round(v);});
+  const av=Math.round(finals.reduce((sum,v)=>sum+(v==null?0:v),0)/Math.max(1,dd.length));
+  let calculated=status(a,finals,3);
+  if(!obs(a)&&window.calcSit){try{calculated=await window.calcSit(a,notes,S().ano);}catch(e){console.error('[Pauta Geral] Falha ao calcular situação',a.id,e);}}
+  const st=obs(a)?status(a,finals,3):String(calculated||status(a,finals,3)).toUpperCase();
   const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,mfd(n)]).map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('');
   return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+cells+'<td class="center observation-cell">'+esc(st)+'</td></tr>';
  }));
- return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+th4+'</thead><tbody>'+rowsHtml+'</tbody></table>'+signatures('final')+'</section>';
+ return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+th4+'</thead><tbody>'+rows.join('')+'</tbody></table>'+signatures('final')+'</section>';
 }
 async function printFinal(win){
  const c=window.gv('pg-cls'),t=window.gv('pg-trm');if(!special(c))return false;
