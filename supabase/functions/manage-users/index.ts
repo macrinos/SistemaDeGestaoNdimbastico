@@ -25,11 +25,101 @@ async function protectLastAdmin(id:string,role?:string,status?:string){
 }
 async function saveMirror(p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
 
+function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
+function teacherIdentity(name:string){
+ const parts=str(name,160).split(/\\s+/).filter(Boolean);
+ if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
+ const first=normalizedNamePart(parts[0]),last=normalizedNamePart(parts[parts.length-1]);
+ if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
+ return {first,email:first+last+"@gmail.com",password:first+"12345"};
+}
+function teacherAssignments(t:any){
+ const man=t&&t.man&&typeof t.man==="object"?t.man:{};
+ const cls=str(man.classe,40).toLowerCase(),classes:string[]=[];
+ if(/7/.test(cls))classes.push("7");
+ if(/8/.test(cls))classes.push("8");
+ if(/9/.test(cls))classes.push("9");
+ if(/1º|1o|1\\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA1");
+ if(/2º|2o|2\\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA2");
+ const turmas=str(man.turma,300).split(/[,;\\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+ return {disciplinas:arr(t.ds),classes:arr(classes),turmas:arr(turmas)};
+}
+async function upsertTeacherProfile(t:any,id:string,email:string){
+ const a=teacherAssignments(t),name=str(t.nome,160);
+ const {data:p,error:pe}=await db.from("profiles").upsert({
+  id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:"active",disciplinas:a.disciplinas,updated_at:new Date().toISOString()
+ },{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+ if(pe)throw pe;
+ const extra={disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas};
+ const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+ await saveMirror(p,extra);
+ return {profile:p,extra};
+}
+
+
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return response(405,{error:"Método não permitido."});
  try{
   const actor=await requireAdmin(req), b=await req.json(), action=str(b.action,30);
+
+  if(action==="sync_teachers"){
+   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
+   if(!row?.data||!Array.isArray(row.data.profs))return response(200,{synced:0,message:"Ainda não existe uma lista partilhada de professores."});
+   let synced=0,failed:any[]=[];
+   for(const t of row.data.profs){
+    if(!t||!t.authUserId)continue;
+    try{
+     const {data:existing,error:xe}=await db.from("profiles").select("id,role,email").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
+     if(!existing||existing.role!=="teacher")continue;
+     const email=str(t.email||existing.email,254).toLowerCase();
+     await upsertTeacherProfile(t,String(t.authUserId),email);synced++;
+    }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
+   }
+   return response(200,{synced,failed});
+  }
+  if(action==="generate_teacher_accounts"){
+   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
+   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista de professores ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
+   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const {data:authData,error:authError}=await db.auth.admin.listUsers({page:1,perPage:1000});if(authError)throw authError;
+   const authByEmail=new Map((authData.users||[]).map((u:any)=>[String(u.email||"").toLowerCase(),u]));
+   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
+   for(const t of teachers){
+    const name=str(t.nome,160),teacherId=String(t.id);
+    try{
+     const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
+     let authUserId=str(t.authUserId,80);
+     let authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;
+     if(!authUser)authUser=authByEmail.get(email)||null;
+     if(authUser){
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      if(profile&&profile.role!=="teacher"){conflicts.push({name,email,reason:"Este e-mail já pertence a uma conta que não é de professor."});continue;}
+      if(profile?.teacher_id&&String(profile.teacher_id)!==teacherId){conflicts.push({name,email,reason:"A conta já está associada a outro professor."});continue;}
+      authUserId=authUser.id;
+      await upsertTeacherProfile(t,authUserId,email);
+      t.authUserId=authUserId;t.email=email;
+      skipped.push({name,email,reason:"A conta já existia; a palavra-passe não foi alterada."});
+      continue;
+     }
+     const {data:created,error:ce}=await db.auth.admin.createUser({
+      email,password:identity.password,email_confirm:true,
+      user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}
+     });
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");
+     authUserId=created.user.id;
+     try{
+      await upsertTeacherProfile(t,authUserId,email);
+     }catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();
+     credentials.push({name,email,password:identity.password,teacherId});
+     authByEmail.set(email,created.user);
+    }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
+   }
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
+   return response(200,{created:credentials.length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
+  }
+
   if(action==="list"){
    const {data:profiles,error}=await db.from("profiles").select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").order("created_at",{ascending:true});if(error)throw error;
    const ids=(profiles||[]).map((p:any)=>p.id);
