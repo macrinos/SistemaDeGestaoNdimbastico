@@ -11643,7 +11643,8 @@ function aplicarPermissoesParaProfessor() {
   // regressar ao painel principal sem deixar o conteúdo restrito visível.
   const activePane = document.querySelector('.tab-pane.active');
   const activeTab = activePane ? activePane.id.replace('tab-', '') : '';
-  if (activeTab && activeTab !== 'dashboard' && !permTabs.includes(activeTab)) {
+  if (activeTab && activeTab !== 'dashboard' &&
+      (!permTabs.includes(activeTab) || ['controlo','historico','users','definicoes'].includes(activeTab))) {
     if (typeof showTab === 'function') showTab('dashboard');
   }
   
