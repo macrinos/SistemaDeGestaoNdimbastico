@@ -4976,7 +4976,7 @@ async function importarPasteSTLista() {
     if (!masterId) masterId = uid();
     const _aST = {
       id: uid(), processo: proc, nome, sexo: sx, dnasc,
-      pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '',
+      pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', deficiencia:'Não tem',
       bi: '', biLoc: '', biDat: '', classe: c, turma: '', periodo: p, lingua: l,
       foto: '', anoLectivo: S.ano, masterId, criadoEm: new Date().toISOString(), _updatedAt: Date.now()
     };
@@ -9392,7 +9392,7 @@ async function processarMigracaoXlsm(file) {
 
           const novoAluno = {
             id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: proc, nome: nomeLimpo, sexo, dnasc,
-            pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+            pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', deficiencia:'Não tem',
             bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: trm_dest,
             periodo: per_dest, lingua: lng_dest, foto:'',
             anoLectivo: anoAtual, masterId,
@@ -9492,7 +9492,7 @@ async function processarMigracaoXlsm(file) {
               const sexoNovo = (window._detectarSexo||function(){return "M"})(nomeXlsm.trim()) || 'M';
               const novoAlunoMig = {
                 id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: procNovo, nome: nomeXlsm.trim(), sexo: sexoNovo, dnasc: '',
-                pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+                pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', deficiencia:'Não tem',
                 bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: 'A',
                 periodo: per_dest, lingua: lng_dest, foto:'',
                 anoLectivo: anoAtual, masterId: masterIdNovo,
