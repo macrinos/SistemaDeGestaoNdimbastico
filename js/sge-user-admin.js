@@ -106,7 +106,7 @@
       buttons+='<button class="btn btn-d btn-xs" data-user-reject="'+esc(user.id)+'">Rejeitar</button>';
     } else {
       buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
-      if(role==='teacher') buttons+='<button class="btn btn-yl btn-xs" data-user-restore="'+esc(user.id)+'">↺ Restaurar 1.º acesso</button>';
+      if(role==='teacher' && status==='active') buttons+='<button class="btn btn-yl btn-xs" data-user-restore="'+esc(user.id)+'">↺ Restaurar 1.º acesso</button>';
       if(status==='blocked') buttons+='<button class="btn btn-g btn-xs" data-user-unblock="'+esc(user.id)+'">Desbloquear</button>';
       else buttons+='<button class="btn btn-s btn-xs" data-user-block="'+esc(user.id)+'">Bloquear</button>';
       buttons+='<button class="btn btn-d btn-xs" data-user-delete="'+esc(user.id)+'">Eliminar</button>';
