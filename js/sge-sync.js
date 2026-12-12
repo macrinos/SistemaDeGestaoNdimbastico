@@ -1174,20 +1174,13 @@
   }
 
   function _hookDbPutOffline() {
-    const _origDbPut = window.dbPut;
-    if (!_origDbPut || _origDbPut._offlinePatched) {
-      if (!_origDbPut) setTimeout(_hookDbPutOffline, 300);
+    // O dbPut lexical do app.js já chama prepararGravacaoLocal/registarAlteracao.
+    // Não o envolver novamente: isso duplicaria timestamps e itens na fila.
+    if (typeof window.dbPut !== 'function') {
+      setTimeout(_hookDbPutOffline, 300);
       return;
     }
-    window.dbPut = async function(store, obj) {
-      const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
-      const preparado = remoto ? obj : _prepareLocalWrite(store, obj);
-      const result = await _origDbPut(store, preparado);
-      if (!remoto && preparado !== obj) _registerLocalWrite(store, preparado);
-      return result;
-    };
-    window.dbPut._offlinePatched = true;
-    console.log('[SGE-SYNC] ✅ Gravações locais passam a ser enfileiradas para o Supabase em segundo plano.');
+    console.log('[SGE-SYNC] ✅ dbPut integrado com a fila universal do Supabase.');
   }
 
   function _hookInboundDownload() {
