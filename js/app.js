@@ -26,7 +26,7 @@ const TAB_TITLES = {
 };
 
 let DB = null;
-let FB = null;
+let SB = null;
 let _terAidAtivo = null; // Guarda o aid do aluno activo no Termo de Frequência
 // No mobile/PWA standalone navigator.onLine pode ser falso mesmo com internet.
 // Começar sempre com true e corrigir após verificação real em _onBDReady.
@@ -87,10 +87,10 @@ let S = {
 };
 
 // Adicione esta função após a função calcIsVip (por volta da linha 3000)
-function mostrarSecoesFirebase() {
-  const secFirebaseBd = document.getElementById('section-firebase-bd');
-  if (secFirebaseBd) {
-    secFirebaseBd.style.display = isVip ? 'block' : 'none';
+function mostrarSecoesSupabase() {
+  const secSupabaseBd = document.getElementById('section-supabase-bd');
+  if (secSupabaseBd) {
+    secSupabaseBd.style.display = isVip ? 'block' : 'none';
   }
   
   // Também mostrar/esconder outras secções VIP
@@ -99,14 +99,14 @@ function mostrarSecoesFirebase() {
   if (btnSistema) btnSistema.style.display = (currentUser && currentUser.role === 'admin' && isVip) ? '' : 'none';
 }
 
-function cleanForFirestore(obj) {
+function cleanSupabaseData(obj) {
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(cleanForFirestore);
+  if (Array.isArray(obj)) return obj.map(cleanSupabaseData);
   const clean = {};
   for (const k of Object.keys(obj)) {
     if (typeof obj[k] !== 'function' && obj[k] !== undefined) {
-      clean[k] = cleanForFirestore(obj[k]);
+      clean[k] = cleanSupabaseData(obj[k]);
     }
   }
   return clean;
@@ -125,13 +125,13 @@ function fbWrite(col, id, data) {
     console.warn('[fbWrite] Ignorado: data é array para ' + col + '/' + id);
     return;
   }
-  const clean = cleanForFirestore(data);
+  const clean = cleanSupabaseData(data);
   if (Array.isArray(clean) || !clean || typeof clean !== 'object') {
     console.warn('[fbWrite] Ignorado após clean:', col + '/' + id);
     return;
   }
   _queueDoc(col, id, clean);
-  if (!FB) return;
+  if (!SB) return;
   if (_isQuotaExcedida()) return;
   if (col === 'historico') return; // histórico: só sync manual
   // CORRECÇÃO BUG5: fbWrite apenas enfileira o doc localmente.
@@ -614,8 +614,8 @@ async function saveCfg() {
 }
 
 // ========== FIREBASE ==========
-function _onFirebaseReady() {
-  FB = window._FB;
+function _onSupabaseReady() {
+  SB = window._SB;
 
   // Começar sempre online=true — o Supabase detecta a rede internamente.
   isOnline = true;
@@ -627,8 +627,8 @@ function _onFirebaseReady() {
   }).catch(() => { window._mpDesistidosBloqueados = false; });
 
   // Testar se a BD está acessível antes de iniciar listeners
-  if (FB && isOnline) {
-    const { db, doc, getDoc } = FB;
+  if (SB && isOnline) {
+    const { db, doc, getDoc } = SB;
     getDoc(doc(db, 'cfg', 'main')).then(() => {
       _iniciarListeners();
     }).catch((e) => {
@@ -651,7 +651,7 @@ function _onFirebaseReady() {
 function _iniciarListeners() {
   // O listener de licença arranca sempre (necessário para revogação imediata).
   _iniciarListenerLicenca();
-  if (_fbManualPaused) {
+  if (_sbManualPaused) {
     console.log('[SGE] BD pausada manualmente — listeners de dados não iniciados.');
     _atualizarBotaoPausa();
     return;
@@ -675,7 +675,7 @@ function _iniciarListeners() {
     setTimeout(async () => {
       // Só sincronizar do Supabase se sge-sync.js não fez já a sync inicial
       if (!window.SGESync || !window.SGESync.estaActivo()) {
-        await _sincronizarDoFirebase();
+        await _sincronizarDoSupabase();
       }
       flushSyncQueue(true);
     }, 500);
@@ -733,11 +733,11 @@ let _licencaUnsubscribe = null;
 // Licenciamento Master removido: a instalação pertence a uma única escola.
 function _iniciarListenerLicenca() { return; }
 // [v10] Carregar dados do Supabase (primário) para IndexedDB (cache)
-async function _sincronizarDoFirebase() {
-  if (!FB || !isOnline) return;
+async function _sincronizarDoSupabase() {
+  if (!SB || !isOnline) return;
   const ss = document.getElementById('sync-status');
   try {
-    const { db, collection: _col, getDocs, getDocsFromServer } = FB;
+    const { db, collection: _col, getDocs, getDocsFromServer } = SB;
     if (ss) ss.textContent = '🔄 A carregar dados do servidor...';
 
     // Sempre forçar leitura do servidor (nunca usar cache local do SDK)
@@ -855,17 +855,17 @@ async function _sincronizarDoFirebase() {
   }
 }
 
-function initFirebase() {
-  if (window._FB) {
-    _onFirebaseReady();
+function initSupabase() {
+  if (window._SB) {
+    _onSupabaseReady();
   } else {
-    window.addEventListener('firebase-ready', _onFirebaseReady, { once: true });
+    window.addEventListener('supabase-ready', _onSupabaseReady, { once: true });
   }
   window.addEventListener('online', () => {
     isOnline = true;
     updateFBStatus('online');
     // Ao voltar online, enviar tudo que ficou pendente
-    if (FB) {
+    if (SB) {
     // Recuperar notas pendentes de sessões anteriores antes do primeiro flush
     setTimeout(async () => {
       await _marcarDocsPendentes();
@@ -1029,8 +1029,8 @@ function _mostrarEcraConfiguracaoBD() {
   clearTimeout(autoSyncTimer);
 
   // Desligar a rede — impede reconexões automáticas do WebSocket
-  if (FB && FB.db && FB.disableNetwork) {
-    FB.disableNetwork(FB.db).catch(() => {});
+  if (SB && SB.db && SB.disableNetwork) {
+    SB.disableNetwork(SB.db).catch(() => {});
   }
 
   // ── Reset automático à meia-noite (quota renova a 00:00 UTC) ────
@@ -1045,8 +1045,8 @@ function _mostrarEcraConfiguracaoBD() {
       console.log('[quota] A tentar reset automático de quota (meia-noite UTC)...');
       _quotaExcedida = false;
       _quotaBackoffUntil = 0;
-      if (FB && FB.enableNetwork) {
-        try { await FB.enableNetwork(FB.db); } catch(_) {}
+      if (SB && SB.enableNetwork) {
+        try { await SB.enableNetwork(SB.db); } catch(_) {}
       }
       // Testar ligação antes de reactivar listeners
       try {
@@ -1080,12 +1080,12 @@ function _mostrarEcraConfiguracaoBD() {
 }
 
 // ─── Forçar reconexão Supabase (útil quando o cliente fica em estado inconsistente) ─
-async function _reconectarFirebase() {
-  if (!FB || !FB.enableNetwork || !FB.disableNetwork) return;
+async function _reconectarSupabase() {
+  if (!SB || !SB.enableNetwork || !SB.disableNetwork) return;
   try {
-    await FB.disableNetwork(FB.db);
+    await SB.disableNetwork(SB.db);
     await new Promise(r => setTimeout(r, 300));
-    await FB.enableNetwork(FB.db);
+    await SB.enableNetwork(SB.db);
     console.log('[SGE-BD] Reconectado');
     _fbReallyOnline = null; // reset probe cache
   } catch(e) {
@@ -1094,15 +1094,15 @@ async function _reconectarFirebase() {
 }
 
 async function _tentarReactivarListeners() {
-  if (!FB || !isOnline) { toast('Sem ligação à internet.', 'warning'); return; }
+  if (!SB || !isOnline) { toast('Sem ligação à internet.', 'warning'); return; }
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A tentar reconectar...';
   try {
     // 1. Reactivar a rede do SDK antes de qualquer pedido
-    if (FB.enableNetwork) await FB.enableNetwork(FB.db);
+    if (SB.enableNetwork) await SB.enableNetwork(SB.db);
 
     // 2. Teste rápido: ler cfg do servidor
-    const { db, collection, getDocsFromServer } = FB;
+    const { db, collection, getDocsFromServer } = SB;
     await getDocsFromServer(collection(db, 'cfg'));
 
     // 3. Sucesso — limpar flags e reactivar
@@ -1120,7 +1120,7 @@ async function _tentarReactivarListeners() {
   } catch(e) {
     if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
       // Quota ainda excedida — voltar a desligar rede
-      if (FB.disableNetwork) FB.disableNetwork(FB.db).catch(() => {});
+      if (SB.disableNetwork) SB.disableNetwork(SB.db).catch(() => {});
       _quotaExcedida = true;
       _quotaBackoffUntil = Date.now() + 30 * 60 * 1000;
       if (ss) ss.innerHTML = '⚠️ <strong>Quota ainda excedida.</strong> Aguarde alguns minutos. '
@@ -1137,11 +1137,11 @@ async function _tentarReactivarListeners() {
 // ══════════════════════════════════════════════════════════════════════════════
 // CONTROLO MANUAL DE PAUSA/RETOMA DO FIREBASE (poupança de quota)
 // ══════════════════════════════════════════════════════════════════════════════
-let _fbManualPaused = false; // true = utilizador pausou manualmente
+let _sbManualPaused = false; // true = utilizador pausou manualmente
 
-function _pausarFirebaseManual() {
-  _fbManualPaused = true;
-  try { localStorage.setItem('sge_fb_manual_paused', '1'); } catch(_) {}
+function _pausarSupabaseManual() {
+  _sbManualPaused = true;
+  try { localStorage.setItem('sge_sb_manual_paused', '1'); } catch(_) {}
 
   // 1. Parar todos os listeners onSnapshot
   if (_histListenerUnsubscribe)   { try { _histListenerUnsubscribe();   } catch(_) {} _histListenerUnsubscribe   = null; }
@@ -1165,8 +1165,8 @@ function _pausarFirebaseManual() {
   if (autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null; }
 
   // 4. Desligar rede do Supabase — fecha o WebSocket → zero leituras passivas
-  if (FB && FB.db && FB.disableNetwork) {
-    FB.disableNetwork(FB.db).catch(() => {});
+  if (SB && SB.db && SB.disableNetwork) {
+    SB.disableNetwork(SB.db).catch(() => {});
   }
 
   console.log('[SGE] BD PAUSADA manualmente pelo utilizador — quota preservada.');
@@ -1175,20 +1175,20 @@ function _pausarFirebaseManual() {
 
   const ss = document.getElementById('sync-status');
   if (ss) ss.innerHTML = '⏸️ <strong>BD pausada manualmente.</strong> Os dados estão seguros localmente. '
-    + '<button onclick="_retomarFirebaseManual()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">▶️ Retomar</button>';
+    + '<button onclick="_retomarSupabaseManual()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">▶️ Retomar</button>';
 }
 
-async function _retomarFirebaseManual() {
-  if (!FB || !isOnline) { toast('Sem ligação à internet. Verifique a sua rede.', 'warning'); return; }
-  _fbManualPaused = false;
-  try { localStorage.removeItem('sge_fb_manual_paused'); } catch(_) {}
+async function _retomarSupabaseManual() {
+  if (!SB || !isOnline) { toast('Sem ligação à internet. Verifique a sua rede.', 'warning'); return; }
+  _sbManualPaused = false;
+  try { localStorage.removeItem('sge_sb_manual_paused'); } catch(_) {}
 
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A reconectar à BD...';
 
   try {
     // 1. Reactivar rede do SDK
-    if (FB.enableNetwork) await FB.enableNetwork(FB.db);
+    if (SB.enableNetwork) await SB.enableNetwork(SB.db);
 
     // 2. Limpar flags de quota excedida (utilizador pediu retoma explícita)
     _quotaExcedida = false;
@@ -1218,11 +1218,11 @@ function _atualizarBotaoPausa() {
   const label     = document.getElementById('fb-pause-status-label');
   const pauseBar  = document.getElementById('quota-pause-bar-wrap');
   const pauseBarLbl = document.getElementById('quota-pause-bar-label');
-  const paused = _fbManualPaused || _quotaExcedida;
+  const paused = _sbManualPaused || _quotaExcedida;
   if (btnPause)  btnPause.style.display  = paused ? 'none' : '';
   if (btnResume) btnResume.style.display = paused ? ''     : 'none';
   if (label) {
-    if (_fbManualPaused) {
+    if (_sbManualPaused) {
       label.innerHTML = '⏸️ <strong style="color:#f59e0b">Pausado manualmente</strong> — sem consumo de quota.';
     } else if (_quotaExcedida) {
       label.innerHTML = '🔴 <strong style="color:#ef4444">Pausado (quota excedida)</strong> — aguarde ou retome manualmente.';
@@ -1233,7 +1233,7 @@ function _atualizarBotaoPausa() {
   // Barra de pausa animada
   if (pauseBar) pauseBar.style.display = paused ? '' : 'none';
   if (pauseBarLbl) {
-    if (_fbManualPaused) pauseBarLbl.textContent = '⏸ BD pausada — quota protegida a 100%';
+    if (_sbManualPaused) pauseBarLbl.textContent = '⏸ BD pausada — quota protegida a 100%';
     else if (_quotaExcedida) pauseBarLbl.textContent = '🔴 Quota excedida — BD bloqueada automaticamente';
   }
   // Actualizar contador de operações na fila
@@ -1277,7 +1277,7 @@ let _histPollingInterval = 5 * 60 * 1000; // verificar histórico de professores
 
 function _iniciarListenerHistoricoProfessores() {
   // Substituir onSnapshot (consome quota por cada doc recebido) por polling espaçado
-  if (!FB || _isQuotaExcedida()) return;
+  if (!SB || _isQuotaExcedida()) return;
   // Cancelar polling anterior se existir
   if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
   // Primeira verificação após 1 minuto (não imediatamente ao iniciar)
@@ -1286,9 +1286,9 @@ function _iniciarListenerHistoricoProfessores() {
 }
 
 async function _pollHistoricoProfessores() {
-  if (!FB || !isOnline || _isQuotaExcedida()) return;
+  if (!SB || !isOnline || _isQuotaExcedida()) return;
   try {
-    const { db, collection, getDocs, query, where } = FB;
+    const { db, collection, getDocs, query, where } = SB;
     // Usar getDocs com cache — só vai ao servidor se o cache estiver desactualizado
     const q = query(collection(db, 'historico'), where('origem', '==', 'professor'));
     const snap = await getDocs(q); // usa cache — NÃO consome quota de leitura de servidor
@@ -1325,10 +1325,10 @@ function _iniciarListenerNotasTempoReal() {
   if (window.SGESync && window.SGESync.estaActivo()) return;
 }
 async function _pollNotasTempoReal() {
-  if (!FB || !isOnline || _isQuotaExcedida()) return;
+  if (!SB || !isOnline || _isQuotaExcedida()) return;
   if (!S.ano) return;
   try {
-    const { db, collection, getDocs, query, where } = FB;
+    const { db, collection, getDocs, query, where } = SB;
     const q = query(collection(db, 'notas'), where('anoLectivo', '==', S.ano));
     const snap = await getDocs(q);
     let atualizadas = 0;
@@ -1375,7 +1375,7 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateFBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && FB) setTimeout(() => flushSyncQueue(true), 500);
+  if (isOnline && SB) setTimeout(() => flushSyncQueue(true), 500);
 }
 
 function updateFBStatus(status) {
@@ -1422,10 +1422,10 @@ let _fbReallyOnline = null;   // null=desconhecido, true=ok, false=sem server
 let _fbProbeTimer   = null;
 
 async function _probeFbConnectivity() {
-  if (!FB) return false;
+  if (!SB) return false;
   clearTimeout(_fbProbeTimer);
   try {
-    const { db, doc: _doc, collection: _col, getDocsFromServer } = FB;
+    const { db, doc: _doc, collection: _col, getDocsFromServer } = SB;
     const probe = getDocsFromServer(_col(db, 'cfg'));
     const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('probe-timeout')), 5000));
     await Promise.race([probe, timeout]);
@@ -1442,19 +1442,19 @@ async function _probeFbConnectivity() {
 // CONTROLO DE QUOTA: se pausado ou quota excedida, NÃO envia ao servidor.
 // ─── Semáforo de concorrência para escritas no Supabase ──────────────────────
 // Limita o nº de pedidos HTTP simultâneos para evitar ERR_INSUFFICIENT_RESOURCES
-const _FB_MAX_CONCURRENT = 4; // máximo de setDoc em paralelo
+const _SB_MAX_CONCURRENT = 4; // máximo de setDoc em paralelo
 let _fbConcurrentCount = 0;
 const _fbWriteQueue = []; // fila de espera: [{col,id,data}]
 
 function _fbDrainWriteQueue() {
-  while (_fbWriteQueue.length > 0 && _fbConcurrentCount < _FB_MAX_CONCURRENT) {
+  while (_fbWriteQueue.length > 0 && _fbConcurrentCount < _SB_MAX_CONCURRENT) {
     const next = _fbWriteQueue.shift();
     _fbDoWrite(next.col, next.id, next.data);
   }
 }
 
 function _fbDoWrite(col, id, data) {
-  const { db, doc: _doc, collection: _col, setDoc } = FB;
+  const { db, doc: _doc, collection: _col, setDoc } = SB;
   _fbConcurrentCount++;
   setDoc(_doc(_col(db, col), id), data).catch(err => {
     if (err && (err.code === 'resource-exhausted' || (err.message || '').includes('Quota'))) {
@@ -1472,21 +1472,21 @@ function _fbDoWrite(col, id, data) {
 }
 
 function _fbWriteLocal(col, id, data) {
-  if (!FB) return;
+  if (!SB) return;
   // ── BLOQUEIO DE QUOTA: nunca gastar quota se pausado ou quota excedida ──
-  if (_fbManualPaused || _isQuotaExcedida()) {
+  if (_sbManualPaused || _isQuotaExcedida()) {
     _syncQueue.set(col + '/' + id, { col, id, data });
     if (typeof _quotaOpsBlockedTotal !== 'undefined') _quotaOpsBlockedTotal++;
     console.log('[fbWrite] BLOQUEADO (pausa/quota) — enfileirado localmente:', col + '/' + id);
     return;
   }
-  const clean = cleanForFirestore(data);
+  const clean = cleanSupabaseData(data);
   if (Array.isArray(clean) || !clean || typeof clean !== 'object') {
     console.warn('[fbWrite] Dado inválido ignorado:', col + '/' + id);
     return;
   }
   // Usar fila de concorrência limitada para evitar ERR_INSUFFICIENT_RESOURCES
-  if (_fbConcurrentCount < _FB_MAX_CONCURRENT) {
+  if (_fbConcurrentCount < _SB_MAX_CONCURRENT) {
     _fbDoWrite(col, id, clean);
   } else {
     _fbWriteQueue.push({ col, id, data: clean });
@@ -1500,7 +1500,7 @@ function _fbWriteLocal(col, id, data) {
 // Exemplo: 40 alunos + 40 notas → 2 requests em paralelo em vez de 80 sequenciais.
 let _flushInProgress = false;
 async function flushSyncQueue(silent, incluirHistorico) {
-  if (!FB) return;
+  if (!SB) return;
   if (_isQuotaExcedida()) return;
   if (_flushInProgress) return;
   if (_syncQueue.size === 0) {
@@ -1522,15 +1522,15 @@ async function flushSyncQueue(silent, incluirHistorico) {
 
   try {
     // ── writeBatch: 1 upsert por colecção em vez de 1 setDoc por doc ─────────
-    // FB.writeBatch() disponível via supabase-init.js — agrupa por colecção
+    // SB.writeBatch() disponível via supabase-init.js — agrupa por colecção
     // e executa em paralelo (Promise.all internamente no commit()).
-    const useBatch = typeof FB.writeBatch === 'function';
+    const useBatch = typeof SB.writeBatch === 'function';
 
     if (useBatch) {
-      const batch = FB.writeBatch();
+      const batch = SB.writeBatch();
       for (const item of paraEnviar) {
         if (_isQuotaExcedida()) break;
-        const clean = cleanForFirestore(item.data);
+        const clean = cleanSupabaseData(item.data);
         if (!clean || typeof clean !== 'object' || Array.isArray(clean)) continue;
         batch.set(
           { col: item.col, id: item.id, _isDocRef: true },
@@ -1588,7 +1588,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
 // Chamado pelo botão manual ☁️ e startup.
 // NÃO chamado pelo autoSync para evitar varrer centenas de docs desnecessariamente.
 async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
-  if (!FB || !isOnline) return;
+  if (!SB || !isOnline) return;
   if (_isQuotaExcedida()) return;
   const ss = document.getElementById('sync-status');
   try {
@@ -1638,8 +1638,8 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
         // Verificar se já existe no servidor antes de enviar (dedup silencioso)
         let jaExisteNoBD = false;
         try {
-          if (FB.getDoc && FB.doc && FB.collection && FB.db) {
-            const snap = await FB.getDoc(FB.doc(FB.collection(FB.db, item.col), item.id));
+          if (SB.getDoc && SB.doc && SB.collection && SB.db) {
+            const snap = await SB.getDoc(SB.doc(SB.collection(SB.db, item.col), item.id));
             jaExisteNoBD = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.exists);
           }
         } catch(_e) { jaExisteNoBD = false; }
@@ -1688,7 +1688,7 @@ function scheduleAutoSync() {
   const interval = _getAutoSyncInterval(); // respeita config do utilizador
   if (!interval) return; // autoSync desactivado
   autoSyncTimer = setTimeout(() => {
-    if (FB && isOnline) flushSyncQueue(true); // rápido: só a queue
+    if (SB && isOnline) flushSyncQueue(true); // rápido: só a queue
   }, interval);
 }
 
@@ -1702,7 +1702,7 @@ function iniciarAutoSyncPeriodico() {
     return;
   }
   autoSyncInterval = setInterval(() => {
-    if (FB && isOnline && !_isQuotaExcedida()) {
+    if (SB && isOnline && !_isQuotaExcedida()) {
       console.log('🔄 Sincronização automática — intervalo: ' + (interval/1000) + 's');
       flushSyncQueue(true);
     }
@@ -1759,9 +1759,9 @@ async function _marcarDocsPendentes() {
   }
 }
 
-// syncToFirebase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
-async function syncToFirebase(silent) {
-  if (!FB || !isOnline) {
+// syncToSupabase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
+async function syncToSupabase(silent) {
+  if (!SB || !isOnline) {
     if (!silent) toast('Sem ligação à internet.', 'warning');
     return;
   }
@@ -1776,11 +1776,11 @@ async function syncToFirebase(silent) {
     // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
     await _syncAllUnsyncedDocs(true, true);
     // 2. Receber dados novos do servidor (com dedup — só importa o que não existe localmente)
-    await syncFromFirebase(true);
+    await syncFromSupabase(true);
     if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
   } catch(e) {
-    console.error('[syncToFirebase] Erro:', e);
+    console.error('[syncToSupabase] Erro:', e);
     if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
     if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
   } finally {
@@ -1806,8 +1806,8 @@ async function dbPutSafe(store, obj) {
 }
 
 // ── Download da BD — com dedup (não importa o que já existe localmente) ──
-async function syncFromFirebase(silent) {
-  if (!FB || !isOnline) { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+async function syncFromSupabase(silent) {
+  if (!SB || !isOnline) { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
   if (_isQuotaExcedida()) {
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
@@ -1816,7 +1816,7 @@ async function syncFromFirebase(silent) {
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A receber dados da base de dados...';
   try {
-    const { db, collection, getDocs, getDocsFromServer } = FB;
+    const { db, collection, getDocs, getDocsFromServer } = SB;
     const _fetch = async (col) => {
       try {
         return await (getDocsFromServer || getDocs)(collection(db, col));
@@ -1894,7 +1894,7 @@ async function syncFromFirebase(silent) {
   } catch(e) {
     console.error('BD download error:', e);
     if (e && (e.code === 'resource-exhausted' || e.message?.includes('Quota'))) {
-      _marcarQuotaExcedida('syncFromFirebase');
+      _marcarQuotaExcedida('syncFromSupabase');
     } else {
       if (!silent) updateFBStatus(isOnline ? 'online' : 'offline');
       if (ss) ss.textContent = '❌ Erro: ' + e.message;
@@ -1982,9 +1982,9 @@ function _clearRateLimit(email) {
 // ========== AUTH SYSTEM ==========
 async function checkFirstUser() {
   // BD é a fonte primária — usar query limitada (1 doc) para não gastar quota
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, collection, query, limit, getDocs } = FB;
+      const { db, collection, query, limit, getDocs } = SB;
       const snap = await getDocs(query(collection(db, 'users'), limit(1)));
       if (!snap.empty) {
         // Sincronizar esse utilizador localmente
@@ -2024,10 +2024,10 @@ async function registerUser() {
     let emailExists = false;
     let nomeExists = false;
 
-    if (FB && FB._isSupabase && FB._client) {
+    if (SB && SB._isSupabase && SB._client) {
       try {
         // Buscar todos os utilizadores e filtrar em memória (mais fiável que filtro JSONB)
-        const { db, collection: _col, getDocs } = FB;
+        const { db, collection: _col, getDocs } = SB;
         const snapAll = await getDocs(_col(db, 'users'));
         if (!snapAll.empty) {
           const allUsers = snapAll.docs.map(d => d.data ? d.data() : d);
@@ -2075,10 +2075,10 @@ async function registerUser() {
 
     // 4. Guardar no Supabase PRIMEIRO
     let savedToSupabase = false;
-    if (FB && FB._isSupabase && FB._client) {
+    if (SB && SB._isSupabase && SB._client) {
       try {
         const row = { id: user.id, data: user };
-        const { error } = await FB._client.from('users').upsert(row, { onConflict: 'id' });
+        const { error } = await SB._client.from('users').upsert(row, { onConflict: 'id' });
         if (!error) {
           savedToSupabase = true;
           console.log('[registerUser] Utilizador guardado no Supabase');
@@ -2126,18 +2126,18 @@ async function login() {
   if (!email || !senha) { errorEl.textContent = 'Preencha email e senha.'; return; }
 
   // ── 0. Verificar se a BD da escola está inicializada ──
-  if (!FB || !window._FB) {
+  if (!SB || !window._SB) {
     // Tentar recarregar a config da escola a partir do cookie
     const _gc = (n) => { try { const m = document.cookie.match('(?:^|;)\\s*' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e) { return ''; } };
     const savedC = _gc('sge_c_param');
     if (savedC) {
       errorEl.innerHTML = '⚠️ A ligar à base de dados da escola...<br><small>Se demorar, recarregue a página.</small>';
-      // Aguardar até 5s por firebase-ready
+      // Aguardar até 5s por supabase-ready
       await new Promise(resolve => {
         const t = setTimeout(resolve, 5000);
-        window.addEventListener('firebase-ready', () => { clearTimeout(t); resolve(); }, { once: true });
+        window.addEventListener('supabase-ready', () => { clearTimeout(t); resolve(); }, { once: true });
       });
-      if (!FB || !window._FB) {
+      if (!SB || !window._SB) {
         errorEl.textContent = '⚠️ Não foi possível ligar à base de dados. Recarregue a página e tente novamente.';
         return;
       }
@@ -2168,9 +2168,9 @@ async function login() {
   let user = null;
   let bdInacessivel = false;
 
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, collection: _col, query: _q, where: _w, getDocs } = FB;
+      const { db, collection: _col, query: _q, where: _w, getDocs } = SB;
 
       // Tentativa 1: query filtrada por email
       const snap = await getDocs(_q(_col(db, 'users'), _w('email', '==', email)));
@@ -2314,15 +2314,15 @@ async function iniciarSessaoUI(user) {
 
   // For teachers: load permissions from BD first
   if (user.role === 'teacher') {
-    await carregarPermissoesDoFirebase();
+    await carregarPermissoesDoSupabase();
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
     popDiscs('mp-dis');
   }
 
   // Buscar TODOS os dados da BD imediatamente após login
-  if (FB && isOnline) {
-    await syncFromFirebase();
+  if (SB && isOnline) {
+    await syncFromSupabase();
   }
   // Tab já foi definida para dashboard antes de mostrar o sistema (sem piscadela)
   // Apenas actualizar o título e carregar os dados do dashboard
@@ -2568,9 +2568,9 @@ async function limparHistorico() {
   if (!confirm('Apagar TODO o histórico? Esta acção não pode ser desfeita.')) return;
   const all = await dbAll('historico');
   await Promise.all(all.map(h => dbDel('historico', h.id)));
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, collection, getDocs, deleteDoc, doc } = FB;
+      const { db, collection, getDocs, deleteDoc, doc } = SB;
       const snap = await getDocs(collection(db, 'historico'));
       await Promise.all(snap.docs.map(d => deleteDoc(doc(collection(db,'historico'), d.id))));
     } catch(e) { console.warn('Erro ao limpar histórico BD:', e); }
@@ -2732,8 +2732,8 @@ function applyPermissions() {
   }
   // section-limpeza removido — painel master
 
-  const secFirebaseBd = document.getElementById('section-firebase-bd');
-  if (secFirebaseBd) secFirebaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
+  const secSupabaseBd = document.getElementById('section-supabase-bd');
+  if (secSupabaseBd) secSupabaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
 
   // def-sub-sistema: o CSS garante que só é visível dentro de #tab-definicoes.active
   // Limpar a classe 'visible' ao mudar de role para garantir estado correto
@@ -2786,15 +2786,15 @@ async function limparLista() {
   let deleted = 0;
   for (const a of toDelete) {
     // BD primeiro (igual a apagarAluno)
-    if (FB && isOnline) {
-      try { await FB.deleteDoc(FB.doc(FB.db, 'alunos', a.id)); } catch(e) { scheduleAutoSync(); }
+    if (SB && isOnline) {
+      try { await SB.deleteDoc(SB.doc(SB.db, 'alunos', a.id)); } catch(e) { scheduleAutoSync(); }
     } else { scheduleAutoSync(); }
     await dbDel('alunos', a.id);
     // Também remover notas do aluno
     try {
       const notasAluno = (await dbByIdx('notas', 'aid', a.id)); // OPT-5: índice aid
       for (const n of notasAluno) {
-        if (FB && isOnline) { try { await FB.deleteDoc(FB.doc(FB.db, 'notas', n.id)); } catch(e){} }
+        if (SB && isOnline) { try { await SB.deleteDoc(SB.doc(SB.db, 'notas', n.id)); } catch(e){} }
         await dbDel('notas', n.id);
       }
     } catch(e) {}
@@ -2935,9 +2935,9 @@ async function loadUsers() {
   // O listener _iniciarListenerUsersPendentes já mantém o IndexedDB sincronizado.
   // Ao abrir a aba manualmente, fazer apenas uma leitura pontual da BD
   // se os dados locais puderem estar desactualizados (ex: primeiro carregamento da aba).
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, collection, query, where, getDocs } = FB;
+      const { db, collection, query, where, getDocs } = SB;
       // Buscar apenas pendentes e aprovados em duas queries separadas — evitar getDocs completo
       const [snapPend, snapAprov] = await Promise.all([
         getDocs(query(collection(db, 'users'), where('status', '==', 'pending'))),
@@ -3040,7 +3040,7 @@ async function loadUsers() {
   document.querySelectorAll('.btn-notif-user').forEach(btn => {
     btn.addEventListener('click', async () => {
       const _uid = btn.dataset.uid;
-      if (!FB || !isOnline) { toast('Sem ligação. Não é possível notificar.','error'); return; }
+      if (!SB || !isOnline) { toast('Sem ligação. Não é possível notificar.','error'); return; }
       try {
         const _uObj = await dbGet('users', _uid);
         if (_uObj) { _uObj.pendingNotif=true; _uObj.notifTs=Date.now(); await fbWrite('users',_uid,_uObj); await dbPut('users',_uObj); }
@@ -3130,9 +3130,9 @@ async function salvarDisciplinasProfessor(uid, disciplinas, classes, turmas) {
 async function approveUser(id) {
   // Buscar da BD para ter a versão mais actual
   let user = null;
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, doc, getDoc, collection } = FB;
+      const { db, doc, getDoc, collection } = SB;
       const snap = await getDoc(doc(collection(db, 'users'), id));
       if (snap.exists()) user = snap.data();
     } catch(e) {}
@@ -3151,9 +3151,9 @@ async function approveUser(id) {
 
   // Guardar na BD PRIMEIRO (fonte primária) — utilizador pode fazer login imediatamente
   let savedFB = false;
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, doc, setDoc, collection } = FB;
+      const { db, doc, setDoc, collection } = SB;
       await setDoc(doc(collection(db, 'users'), user.id), user);
       savedFB = true;
     } catch(e) { console.warn('approveUser BD:', e); }
@@ -3168,9 +3168,9 @@ async function approveUser(id) {
 
 async function rejectUser(id) {
   await dbDel('users', id);
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, doc, collection, deleteDoc } = FB;
+      const { db, doc, collection, deleteDoc } = SB;
       await deleteDoc(doc(collection(db, 'users'), id));
     } catch(e) { console.warn('Erro BD rejectUser:', e); }
   } else {
@@ -3185,9 +3185,9 @@ async function deleteUser(id) {
   if (!confirm('Tem certeza que deseja eliminar este utilizador?')) return;
   
   // 1. Apagar da BD PRIMEIRO (fonte de verdade)
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, doc, collection, deleteDoc } = FB;
+      const { db, doc, collection, deleteDoc } = SB;
       await deleteDoc(doc(collection(db, 'users'), id));
     } catch(e) {
       toast('Erro ao apagar da nuvem: ' + e.message, 'error');
@@ -3426,8 +3426,8 @@ function _exposeGlobals() {
   window._sgeInternal.getDbAll          = () => dbAll;
 
   // ── Controlo de quota BD — expor globalmente (necessário para onclick no HTML) ──
-  window._pausarFirebaseManual    = _pausarFirebaseManual;
-  window._retomarFirebaseManual   = _retomarFirebaseManual;
+  window._pausarSupabaseManual    = _pausarSupabaseManual;
+  window._retomarSupabaseManual   = _retomarSupabaseManual;
   window._atualizarBotaoPausa     = _atualizarBotaoPausa;
   window._tentarReactivarListeners = _tentarReactivarListeners;
   window._actualizarBarraQuota    = _actualizarBarraQuota;
@@ -3686,7 +3686,7 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   }
   n._updatedAt = Date.now();
   n._syncPending = true;
-  if (typeof FB !== 'undefined' && FB && navigator.onLine) {
+  if (typeof SB !== 'undefined' && SB && navigator.onLine) {
     fbWrite('notas', n.id, n);
   } else if (typeof _queueDoc === 'function') {
     _queueDoc('notas', n.id, n);
@@ -3880,7 +3880,7 @@ function onLoad(n) {
   
   // Sync automático para tabs que precisam de notas actualizadas dos professores
   const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
-  if (tabsComNotas.includes(n) && isOnline && FB) {
+  if (tabsComNotas.includes(n) && isOnline && SB) {
     // Throttle: só sincronizar se passaram >30s desde o último sync desta tab
     const _tabSyncKey = '_tabSyncAt_' + n;
     const _lastSync = window[_tabSyncKey] || 0;
@@ -3888,7 +3888,7 @@ function onLoad(n) {
     if (_needSync) {
       window[_tabSyncKey] = Date.now();
       _lastNotasSyncAt = 0; // Forçar nova sincronização ao mudar de tab
-      sincronizarNotasDoFirebase().then(() => {
+      sincronizarNotasDoSupabase().then(() => {
         _carregarTab(n);
       });
       return;
@@ -3897,13 +3897,13 @@ function onLoad(n) {
   _carregarTab(n);
 }
 
-async function sincronizarNotasDoFirebase() {
+async function sincronizarNotasDoSupabase() {
   // Throttle: não sincronizar mais do que 1x a cada NOTAS_SYNC_INTERVAL ms
   const now = Date.now();
   if (now - _lastNotasSyncAt < NOTAS_SYNC_INTERVAL) return;
   _lastNotasSyncAt = now;
   try {
-    const { db, collection, query, where, getDocs } = FB;
+    const { db, collection, query, where, getDocs } = SB;
     // Apenas notas do ano lectivo activo
     let snap;
     try {
@@ -4222,7 +4222,7 @@ async function renderDT(){
 
       // Actualizar também o registo do professor na BD
       // para que o link do professor saiba que é director desta turma
-      await sincronizarDirectorAoFirebase(S.directores[i]);
+      await sincronizarDirectorAoSupabase(S.directores[i]);
     });
   });
 
@@ -4235,13 +4235,13 @@ async function renderDT(){
   });
 }
 
-async function sincronizarDirectorAoFirebase(dt) {
-  if (!FB || !isOnline || !dt.professorId) return;
+async function sincronizarDirectorAoSupabase(dt) {
+  if (!SB || !isOnline || !dt.professorId) return;
   try {
-    const { db, doc, collection, setDoc } = FB;
+    const { db, doc, collection, setDoc } = SB;
     // Guardar as definições completas na BD
     // (o professor vai ler isto quando fizer login)
-    await setDoc(doc(collection(db, 'cfg'), 'main'), cleanForFirestore({k:'main', v:S}));
+    await setDoc(doc(collection(db, 'cfg'), 'main'), cleanSupabaseData({k:'main', v:S}));
   } catch(e) {
     console.warn('Erro ao sincronizar director:', e);
   }
@@ -5068,8 +5068,8 @@ function escAttr(s){return(s||'').replace(/"/g,'&quot;');}
 async function apagarAluno(id,nome){
   if(!confirm('Apagar o aluno "'+nome+'"?')) return;
   // BD primeiro (primário), depois local
-  if (FB && isOnline) {
-    try { const {db,doc,collection,deleteDoc}=FB; await deleteDoc(doc(collection(db,'alunos'),id)); } catch(e){ scheduleAutoSync(); }
+  if (SB && isOnline) {
+    try { const {db,doc,collection,deleteDoc}=SB; await deleteDoc(doc(collection(db,'alunos'),id)); } catch(e){ scheduleAutoSync(); }
   } else { scheduleAutoSync(); }
   await dbDel('alunos',id);
   _invalidarCache('alunos'); // OPT-2
@@ -5525,7 +5525,7 @@ async function loadMP(){
         btnSalvar.disabled = true;
         btnSalvar.textContent = '⏳ A sincronizar...';
         
-        if (!FB || !isOnline) {
+        if (!SB || !isOnline) {
           toast('⚠️ Offline. Notas guardadas localmente. Serão sincronizadas automaticamente quando online.', 'warning');
           btnSalvar.disabled = false;
           btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync pendente...';
@@ -7988,13 +7988,13 @@ async function limparDadosNavegacao() {
   // Garantem que a escola não precisa de reactivar após limpeza de cache.
   // Só são removidas em caso de revogação/expiração de licença pelo servidor.
   const _CHAVES_PROTEGIDAS = new Set([
-    'sge_firebase_config', 'sge_active_fb_config', 'sge_lic_state',
-    'sge_firebase_active_label', 'sge_cfg_k', 'sge_cfg_p',
+    'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
     'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
   ]);
   const _cookiesProtegidos = new Set([
-    'sge_firebase_config', 'sge_active_fb_config', 'sge_lic_state',
-    'sge_firebase_active_label', 'sge_cfg_k', 'sge_cfg_p',
+    'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
     'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
   ]);
 
@@ -8027,8 +8027,8 @@ async function limparDadosNavegacao() {
     });
 
     // 5. Terminar cliente Supabase (limpa canais Realtime)
-    if (window._FB && typeof window._FB.terminate === 'function') {
-      try { await window._FB.terminate(); log('✅ Cache BD terminado'); } catch(e) {}
+    if (window._SB && typeof window._SB.terminate === 'function') {
+      try { await window._SB.terminate(); log('✅ Cache BD terminado'); } catch(e) {}
     }
 
     log('✅ Cache limpo! A recarregar...');
@@ -10047,13 +10047,13 @@ document.getElementById('reg-cargo').addEventListener('change', e => {
 
   // BD sync buttons
   const btnSyncCloud = document.getElementById('btn-sync-cloud');
-  if (btnSyncCloud) btnSyncCloud.addEventListener('click',()=>syncToFirebase(false));
+  if (btnSyncCloud) btnSyncCloud.addEventListener('click',()=>syncToSupabase(false));
   
   const btnSyncUp = document.getElementById('btn-sync-up');
-  if (btnSyncUp) btnSyncUp.addEventListener('click',()=>syncToFirebase(false));
+  if (btnSyncUp) btnSyncUp.addEventListener('click',()=>syncToSupabase(false));
   
   const btnSyncDown = document.getElementById('btn-sync-down');
-  if (btnSyncDown) btnSyncDown.addEventListener('click', syncFromFirebase);
+  if (btnSyncDown) btnSyncDown.addEventListener('click', syncFromSupabase);
 
   // Mudar Base de Dados — botão principal e mini-botão
   const _abrirMudarBD = () => {
@@ -10534,9 +10534,9 @@ ${riscoHTML}
       // IDB local
       try { await dbPut('cfg', cfgObj); } catch(e) {}
       // Supabase Realtime
-      if (FB && isOnline) {
+      if (SB && isOnline) {
         try {
-          const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = FB;
+          const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = SB;
           await _setDoc(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), cfgObj);
         } catch(e) {
           console.warn('[SGE] Erro ao persistir bloqueio desistidos:', e.message || e);
@@ -10558,15 +10558,15 @@ ${riscoHTML}
     }
 
     // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
-    // Aguarda até FB estar disponível (pode ser assíncrono)
+    // Aguarda até SB estar disponível (pode ser assíncrono)
     function _iniciarListener() {
-      if (!FB || typeof FB.onSnapshot !== 'function') {
+      if (!SB || typeof SB.onSnapshot !== 'function') {
         // Tentar novamente em 2 segundos
         setTimeout(_iniciarListener, 2000);
         return;
       }
       try {
-        const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = FB;
+        const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
         _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
           try {
             let cfgData = null;
@@ -10716,9 +10716,9 @@ ${riscoHTML}
   // Users management
   const btnRefreshUsers = document.getElementById('btn-refresh-users');
   if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', async () => {
-    if (FB && isOnline) {
+    if (SB && isOnline) {
       (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
-      await syncFromFirebase();
+      await syncFromSupabase();
     }
     loadUsers();
   });
@@ -10923,10 +10923,10 @@ function setPermBtns(arr) {
 }
 
 // Carregar permissões da BD
-async function carregarPermissoesDoFirebase() {
-  if (!FB || !isOnline) return;
+async function carregarPermissoesDoSupabase() {
+  if (!SB || !isOnline) return;
   try {
-    const { db, doc, collection, getDoc } = FB;
+    const { db, doc, collection, getDoc } = SB;
     const permRef = doc(collection(db, 'config'), 'permissoes_professores');
     const snap = await getDoc(permRef);
     if (snap.exists()) {
@@ -11124,9 +11124,9 @@ async function _guardarJuriProf(uid) {
   user._updatedAt = Date.now();
 
   // Guardar imediatamente na BD (tempo real)
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     try {
-      const { db, doc: _doc, setDoc, collection: _col } = FB;
+      const { db, doc: _doc, setDoc, collection: _col } = SB;
       await setDoc(_doc(_col(db, 'users'), uid), user);
     } catch(e) {
       fbWrite('users', uid, user);
@@ -11177,7 +11177,7 @@ function salvarControlo() {
   setPermBtns(btns);
   
   // Guardar na BD
-  if (FB && isOnline) {
+  if (SB && isOnline) {
     const permissoes = {
       tabsAcesso: tabsAcesso,
       tabsEdicao: tabsEdicaoFiltrado,
@@ -11186,8 +11186,8 @@ function salvarControlo() {
       updatedBy: currentUser ? currentUser.id : 'unknown'
     };
     
-    FB.setDoc(
-      FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores'),
+    SB.setDoc(
+      SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores'),
       permissoes
     ).then(() => {
       (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success');
@@ -11207,8 +11207,8 @@ let _unsubPermissoesListener = null;
 function setupPermissoesListener() {
   // O sge-sync.js já gere o listener de permissões com broadcast completo.
   // Esta função mantém o listener local como fallback caso o sge-sync.js não esteja carregado.
-  if (!FB || !FB.db) return;
-  if (_fbManualPaused || _isQuotaExcedida()) return;
+  if (!SB || !SB.db) return;
+  if (_sbManualPaused || _isQuotaExcedida()) return;
   // Se sge-sync.js já está activo, não criar listener duplicado
   if (window.SGESync && window.SGESync.estaActivo()) {
     console.log('[SGE] setupPermissoesListener: delegado ao sge-sync.js');
@@ -11218,7 +11218,7 @@ function setupPermissoesListener() {
   if (_unsubPermissoesListener) { try { _unsubPermissoesListener(); } catch(e) {} _unsubPermissoesListener = null; }
   
   try {
-    const { db, doc, collection, onSnapshot } = FB;
+    const { db, doc, collection, onSnapshot } = SB;
     const permRef = doc(collection(db, 'config'), 'permissoes_professores');
     
     _unsubPermissoesListener = onSnapshot(permRef, (snapshot) => {
@@ -11397,7 +11397,7 @@ async function abrirModalLimpeza() {
   if (typeof window.toast === 'function') window.toast('A limpeza de dados deve ser feita por um administrador autorizado.', 'info');
 }
 async function acaoClearLocal() { return; }
-async function acaoClearFirebase() { return; }
+async function acaoClearSupabase() { return; }
 function abrirResetSistema() {
   if (typeof window.toast === 'function') window.toast('A base de dados desta escola é fixa; a opção de reset foi removida.', 'info');
 }
@@ -12190,15 +12190,15 @@ async function _aplicarBloqueioMiniPautasPorPrazo() {
     const novasTabsAcesso = permTabsAcesso.filter(t => t !== 'minipautas');
     setPermTabsAcesso(novasTabsAcesso);
     // Também guardar na BD
-    if (FB && isOnline) {
+    if (SB && isOnline) {
       try {
-        const permRef = FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores');
-        const snap = await FB.getDoc(permRef);
+        const permRef = SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores');
+        const snap = await SB.getDoc(permRef);
         const data = snap.exists() ? snap.data() : {};
         data.tabsAcesso = novasTabsAcesso;
         data.miniPautasBloqueadasPorPrazo = true;
         data.lastUpdated = new Date().toISOString();
-        await FB.setDoc(permRef, data);
+        await SB.setDoc(permRef, data);
       } catch(e) { console.warn('[prazo] Erro ao bloquear Mini-Pautas:', e); }
     }
     logAction('edicao', 'sistema', 'Mini-Pautas bloqueadas automaticamente — prazo de lançamento expirado');
@@ -12267,14 +12267,14 @@ function bindPrazoButtons() {
     const tabs = getPermTabsAcesso();
     if (!tabs.includes('minipautas')) tabs.push('minipautas');
     setPermTabsAcesso(tabs);
-    if (FB && isOnline) {
+    if (SB && isOnline) {
       try {
-        const permRef = FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores');
-        const snap = await FB.getDoc(permRef);
+        const permRef = SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores');
+        const snap = await SB.getDoc(permRef);
         const data = snap.exists() ? snap.data() : {};
         data.tabsAcesso = tabs;
         data.miniPautasBloqueadasPorPrazo = false;
-        await FB.setDoc(permRef, data);
+        await SB.setDoc(permRef, data);
       } catch(e) {}
     }
     await saveCfg();
@@ -12548,7 +12548,7 @@ function renderNotifPanel() {
 async function verificarNotificacoes() {
   if (!currentUser) return;
   // Não fazer fetch à BD se pausada ou offline — evita consumo de quota silencioso
-  if (_fbManualPaused || _isQuotaExcedida() || !isOnline) {
+  if (_sbManualPaused || _isQuotaExcedida() || !isOnline) {
     renderNotifPanel();
     atualizarBadgeNotif();
     return;
@@ -12891,14 +12891,14 @@ async function init(){
     await initDB();
     await _flushLogQueue(); // Processar histórico pendente
     await loadCfg();
-    initFirebase();
+    initSupabase();
     setupPermissoesListener(); // única chamada — duplicata removida (causava 2 listeners na BD)
     bindEvents();
     bindClearButtons();
     bindAnosAnteriores();
     bindControlTab();
     startClock();
-    await carregarPermissoesDoFirebase();
+    await carregarPermissoesDoSupabase();
 
     // INICIAR SINCRONIZAÇÃO AUTOMÁTICA A CADA 2 MINUTOS
     if (typeof iniciarAutoSyncPeriodico === 'function') {
@@ -12912,10 +12912,10 @@ async function init(){
     if (savedSessionId) {
       try {
         let user = null;
-        if (FB && isOnline) {
+        if (SB && isOnline) {
           // Verificar SEMPRE no Supabase primeiro
           try {
-            const { db, doc: _docRef, getDoc: _getDoc } = FB;
+            const { db, doc: _docRef, getDoc: _getDoc } = SB;
             const snap = await _getDoc(_docRef(db, 'users', savedSessionId));
             const fbUser = (snap && snap.exists && snap.exists()) ? (snap.data ? snap.data() : snap) : null;
             if (fbUser && fbUser.id) {
@@ -12939,7 +12939,7 @@ async function init(){
           await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor
           if (currentUser.role === 'teacher') {
-            await carregarPermissoesDoFirebase();
+            await carregarPermissoesDoSupabase();
             aplicarPermissoesParaProfessor();
           }
           return; // Sessao restaurada, nao mostrar ecra de login
@@ -12956,7 +12956,7 @@ async function init(){
     // ────────────────────────────────────────────────────────────────────
 
     // Controlo de acesso: sistema só acessível após activação via Janela de Licença
-    if (window._SGE_NOT_ACTIVATED || window._FB_CONFIG_MISSING) {
+    if (window._SGE_NOT_ACTIVATED || window._SB_CONFIG_MISSING) {
       // v6: o supabase-init já tentou todas as fontes (URL, cookie, localStorage).
       // Se chegou aqui, não há config válida — mostrar ecrã de activação.
       // Verificar uma última vez via cookie sge_c_param (pode ter sido escrito
@@ -12993,11 +12993,11 @@ async function init(){
   }
 }
 
-// Após initFirebase, adicionar:
+// Após initSupabase, adicionar:
 // Restaurar estado de pausa manual se o utilizador a tinha activa
 try {
-  if (localStorage.getItem('sge_fb_manual_paused') === '1') {
-    _fbManualPaused = true;
+  if (localStorage.getItem('sge_sb_manual_paused') === '1') {
+    _sbManualPaused = true;
     console.log('[SGE] BD estava pausada manualmente — mantendo pausada.');
   }
 } catch(_) {}
@@ -13103,7 +13103,7 @@ async function saveSettings() {
     
     // Mostrar mensagem de sucesso
     logAction('edicao','sistema','Definições do sistema guardadas.');
-    const msg = (typeof FB !== 'undefined' && FB && typeof isOnline !== 'undefined' && isOnline) 
+    const msg = (typeof SB !== 'undefined' && SB && typeof isOnline !== 'undefined' && isOnline) 
       ? 'Definições guardadas e sincronizadas! ☁️' 
       : 'Definições guardadas localmente.';
     (window.toast||function(){})(msg, 'success');
@@ -13188,8 +13188,8 @@ function initForgotPassword() {
       const localUsers = await dbAll('users');
       user = localUsers.find(u => u.email && u.email.toLowerCase() === email) || null;
 
-      if (!user && FB && isOnline) {
-        const { db, collection, getDocs } = FB;
+      if (!user && SB && isOnline) {
+        const { db, collection, getDocs } = SB;
         const snap = await getDocs(collection(db, 'users'));
         const fbUser = snap.docs.map(d => d.data()).find(u => u.email && u.email.toLowerCase() === email);
         if (fbUser) {
