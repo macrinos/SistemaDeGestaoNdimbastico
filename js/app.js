@@ -9624,7 +9624,7 @@ async function exportarExcelPG(){
   const r0=8,r1=9,r2=10,r3=11,r4=12;
   const categoryGroups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const g=categoryGroups[categoryGroups.length-1];if(g&&g.label===label)g.count++;else categoryGroups.push({label,count:1});});
   const h1=['Nº Ord.','Nº de Proc.','Nome'];categoryGroups.forEach(g=>h1.push(g.label,...Array(g.count*4-1).fill('')));h1.push('OBSERVAÇÃO');
-  const h2=['','',''];dd.forEach(d=>h2.push(abbr(d),'','',''));h2.push('');
+  const h2=['','',''];dd.forEach(d=>h2.push(d,'','',''));h2.push('');
   const h3=['','',''];dd.forEach(d=>h3.push(d,'','',''));h3.push('');
   const h4=['','',''];dd.forEach(()=>h4.push('MT1','MT2','MT3','MFD'));h4.push('');
   aoa.push(h1);aoa.push(h2);aoa.push(h3);aoa.push(h4);
