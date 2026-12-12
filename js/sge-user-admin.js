@@ -147,6 +147,7 @@
 
   async function generateTeacherAccounts(){
     if(!isAdmin())throw new Error('Apenas o Administrador pode gerar contas de professores.');
+    if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas?'))return null;
     const button=document.getElementById('btn-gerar-contas-professores');
     const status=document.getElementById('teacher-accounts-status');
     if(button){button.disabled=true;button.textContent='⏳ A gerar contas…';}
