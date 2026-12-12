@@ -32,7 +32,7 @@
     modal.className = 'mo open';
     modal.style.zIndex = '10060';
     modal.innerHTML = '<div class="mo-box sm"><div class="mo-hd"><div class="mo-title">🔐 Definir palavra-passe</div></div>' +
-      '<p style="font-size:13px;color:var(--tx2);margin:8px 0 14px">O convite foi validado. Defina agora a sua palavra-passe. A conta ficará pendente até à aprovação do Administrador.</p>' +
+      '<p style="font-size:13px;color:var(--tx2);margin:8px 0 14px">Esta conta tem uma palavra-passe inicial. Por segurança, crie agora uma palavra-passe pessoal antes de entrar no sistema.</p>' +
       '<div class="fg"><label class="fl">Nova palavra-passe</label><input class="fc" id="sge-invite-pw" type="password" minlength="8" autocomplete="new-password"></div>' +
       '<div class="fg"><label class="fl">Confirmar palavra-passe</label><input class="fc" id="sge-invite-pw2" type="password" minlength="8" autocomplete="new-password"></div>' +
       '<div id="sge-invite-pw-error" style="font-size:12px;color:#ef4444;min-height:18px"></div>' +
@@ -56,7 +56,7 @@
         if (updateError) throw updateError;
         modal.remove();
         await client.auth.signOut();
-        showError('Palavra-passe definida. Aguarde a aprovação do Administrador antes de iniciar sessão.');
+        showError('Palavra-passe actualizada. Inicie sessão com a nova palavra-passe.');
       } catch (e) {
         error.textContent = e.message || 'Não foi possível definir a palavra-passe.';
         button.disabled = false; button.textContent = 'Definir palavra-passe';
@@ -72,6 +72,10 @@
     if (error || !data) {
       await client.auth.signOut();
       showError('Não foi possível carregar o perfil desta conta.');
+      return false;
+    }
+    if (session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+      showInvitePasswordSetup(session);
       return false;
     }
     if (data.status !== 'active' || data.role === 'pending') {
