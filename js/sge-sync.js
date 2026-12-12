@@ -313,10 +313,14 @@
 
         // Definições principais
         if (id === 'main' && data.v) {
-          window.S = { ...(window.S || {}), ...data.v };
-          if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
-          if (window.S.insignia) _aplicarInsignia(window.S.insignia);
-          if (typeof window.applySettings === 'function') try { window.applySettings(); } catch(e) {}
+          if (typeof window._sgeApplyRemoteSettings === 'function') {
+            window._sgeApplyRemoteSettings(data.v);
+          } else {
+            window.S = { ...(window.S || {}), ...data.v };
+            if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+            if (window.S.insignia) _aplicarInsignia(window.S.insignia);
+            if (typeof window.applySettings === 'function') try { window.applySettings(); } catch(e) {}
+          }
         }
         // Insignia em documento separado
         if (id === 'main_insignia' && data.insignia) {
@@ -595,18 +599,26 @@
           // ── cfg/main: todas as definições excepto insignia ────────
           if (id === 'main') {
             const novoS = data.v || data;
-            window.S = { ...(window.S || {}), ...novoS };
-            if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
-            if (window.S.insignia) _aplicarInsignia(window.S.insignia);
+            if (typeof window._sgeApplyRemoteSettings === 'function') {
+              window._sgeApplyRemoteSettings(novoS);
+            } else {
+              window.S = { ...(window.S || {}), ...novoS };
+              if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+              if (window.S.insignia) _aplicarInsignia(window.S.insignia);
+            }
             settingsActualizadas = true;
           }
 
           // ── cfg/main_insignia: insignia em documento separado ─────
           // (permite imagens grandes sem afectar o documento principal)
           if (id === 'main_insignia' && data.insignia) {
-            window.S = window.S || {};
-            window.S.insignia = data.insignia;
-            _aplicarInsignia(data.insignia);
+            if (typeof window._sgeApplyRemoteSettings === 'function') {
+              window._sgeApplyRemoteSettings({ insignia: data.insignia });
+            } else {
+              window.S = window.S || {};
+              window.S.insignia = data.insignia;
+              _aplicarInsignia(data.insignia);
+            }
             // Actualizar IDB local com a nova insignia
             await _dbPut('cfg', { k:'main', id:'main', v: window.S, _updatedAt: Date.now() }).catch(() => {});
             console.log('[SGE-SYNC] 🖼️ Insignia recebida em tempo real e aplicada.');
