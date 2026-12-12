@@ -94,7 +94,7 @@ function mostrarSecoesSupabase() {
   }
   
   // Também mostrar/esconder outras secções VIP
-  // section-limpeza removido — painel master
+  // secção de limpeza central removida
     const btnSistema = document.querySelector('[data-defsub="sistema"]');
   if (btnSistema) btnSistema.style.display = (currentUser && currentUser.role === 'admin' && isVip) ? '' : 'none';
 }
@@ -613,13 +613,13 @@ async function saveCfg() {
   scheduleAutoSync();
 }
 
-// ========== FIREBASE ==========
+// ========== SUPABASE ==========
 function _onSupabaseReady() {
   SB = window._SB;
 
   // Começar sempre online=true — o Supabase detecta a rede internamente.
   isOnline = true;
-  updateFBStatus('online');
+  updateSBStatus('online');
 
   // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
   dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
@@ -650,7 +650,7 @@ function _onSupabaseReady() {
 
 function _iniciarListeners() {
   // O listener de licença arranca sempre (necessário para revogação imediata).
-  _iniciarListenerLicenca();
+  // Sem licenças externas ou painel central.
   if (_sbManualPaused) {
     console.log('[SGE] BD pausada manualmente — listeners de dados não iniciados.');
     _atualizarBotaoPausa();
@@ -863,7 +863,7 @@ function initSupabase() {
   }
   window.addEventListener('online', () => {
     isOnline = true;
-    updateFBStatus('online');
+    updateSBStatus('online');
     // Ao voltar online, enviar tudo que ficou pendente
     if (SB) {
     // Recuperar notas pendentes de sessões anteriores antes do primeiro flush
@@ -875,7 +875,7 @@ function initSupabase() {
   });
   window.addEventListener('offline', () => {
     // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
-    setTimeout(() => { if (!navigator.onLine) { isOnline = false; updateFBStatus('offline'); } }, 2000);
+    setTimeout(() => { if (!navigator.onLine) { isOnline = false; updateSBStatus('offline'); } }, 2000);
   });
 }
 
@@ -1054,7 +1054,7 @@ function _mostrarEcraConfiguracaoBD() {
         if (_fbReallyOnline) {
           _iniciarListeners && _iniciarListeners();
           typeof iniciarAutoSyncPeriodico === 'function' && iniciarAutoSyncPeriodico();
-          updateFBStatus('online');
+          updateSBStatus('online');
           const ss = document.getElementById('sync-status');
           if (ss) ss.textContent = '✅ BD reactivada automaticamente (nova quota diária).';
           toast('✅ Sincronização reactivada (nova quota disponível).', 'success', 5000);
@@ -1071,7 +1071,7 @@ function _mostrarEcraConfiguracaoBD() {
   })();
 
   // Mostrar aviso persistente na UI
-  updateFBStatus('offline');
+  updateSBStatus('offline');
   const ss = document.getElementById('sync-status');
   if (ss) ss.innerHTML = '⚠️ <strong>Limite da BD excedido.</strong> Todos os dados locais estão seguros. '
     + '<button onclick="_tentarReactivarListeners()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">🔄 Tentar novamente</button>';
@@ -1108,7 +1108,7 @@ async function _tentarReactivarListeners() {
     // 3. Sucesso — limpar flags e reactivar
     _quotaExcedida = false;
     _quotaBackoffUntil = 0;
-    updateFBStatus('online');
+    updateSBStatus('online');
     if (ss) ss.textContent = '✅ Reconectado! A reactivar sincronização...';
     _iniciarListenerHistoricoProfessores();
     _iniciarListenerNotasTempoReal();
@@ -1135,7 +1135,7 @@ async function _tentarReactivarListeners() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ══════════════════════════════════════════════════════════════════════════════
-// CONTROLO MANUAL DE PAUSA/RETOMA DO FIREBASE (poupança de quota)
+// CONTROLO MANUAL DE PAUSA/RETOMA DO SUPABASE (poupança de quota)
 // ══════════════════════════════════════════════════════════════════════════════
 let _sbManualPaused = false; // true = utilizador pausou manualmente
 
@@ -1201,7 +1201,7 @@ async function _retomarSupabaseManual() {
     // 3b. Reactivar watchers de notificação e polling
     iniciarVerificacaoNotificacoes();
 
-    updateFBStatus('online');
+    updateSBStatus('online');
     console.log('[SGE] BD RETOMADA manualmente pelo utilizador.');
     _atualizarBotaoPausa();
     toast('▶️ BD retomada. Sincronização automática reactivada.', 'success');
@@ -1374,14 +1374,14 @@ function updateOnlineStatus() {
   // Usar navigator.onLine mas conservadoramente (nunca marcar offline se houver dúvida).
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
-  if (isOnline !== wasOnline) updateFBStatus(isOnline ? 'online' : 'offline');
+  if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
   if (isOnline && SB) setTimeout(() => flushSyncQueue(true), 500);
 }
 
-function updateFBStatus(status) {
-  const el = document.getElementById('fb-status');
-  const txt = document.getElementById('fb-status-text');
-  const dot = el ? el.querySelector('.fb-dot') : null;
+function updateSBStatus(status) {
+  const el = document.getElementById('sb-status');
+  const txt = document.getElementById('sb-status-text');
+  const dot = el ? el.querySelector('.sb-dot') : null;
   if (!el) return;
   el.className = 'offline';
   if (status === 'online') {
@@ -1516,7 +1516,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
   if (paraEnviar.length === 0) {
     _flushInProgress = false;
     if (ss) ss.textContent = '✅ Tudo actualizado – ' + new Date().toLocaleTimeString('pt-AO');
-    updateFBStatus(isOnline ? 'online' : 'offline');
+    updateSBStatus(isOnline ? 'online' : 'offline');
     return;
   }
 
@@ -1579,7 +1579,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
     if (!silent) toast('Erro interno no sync: ' + (e.message || e), 'error');
   } finally {
     _flushInProgress = false;
-    updateFBStatus(isOnline ? 'online' : 'offline');
+    updateSBStatus(isOnline ? 'online' : 'offline');
   }
 }
 
@@ -1621,13 +1621,13 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
 
     if (changed.length === 0) {
       if (ss) ss.textContent = '✅ Tudo actualizado – ' + new Date().toLocaleTimeString('pt-AO');
-      updateFBStatus('online');
+      updateSBStatus('online');
       if (!silent) toast('Tudo sincronizado — sem alterações pendentes.', 'success');
       return;
     }
 
     if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
-    updateFBStatus('syncing');
+    updateSBStatus('syncing');
 
     let total = 0;
     for (let i = 0; i < changed.length; i++) {
@@ -1676,7 +1676,7 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
     }
   } finally {
-    updateFBStatus(isOnline ? 'online' : 'offline');
+    updateSBStatus(isOnline ? 'online' : 'offline');
   }
 }
 
@@ -1770,7 +1770,7 @@ async function syncToSupabase(silent) {
     return;
   }
   const ss = document.getElementById('sync-status');
-  updateFBStatus('syncing');
+  updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
     // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
@@ -1784,7 +1784,7 @@ async function syncToSupabase(silent) {
     if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
     if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
   } finally {
-    updateFBStatus(isOnline ? 'online' : 'offline');
+    updateSBStatus(isOnline ? 'online' : 'offline');
   }
 }
 
@@ -1812,7 +1812,7 @@ async function syncFromSupabase(silent) {
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
   }
-  if (!silent) updateFBStatus('syncing');
+  if (!silent) updateSBStatus('syncing');
   const ss = document.getElementById('sync-status');
   if (ss) ss.textContent = '🔄 A receber dados da base de dados...';
   try {
@@ -1865,7 +1865,7 @@ async function syncFromSupabase(silent) {
     await loadCfg();
 
     if (!silent) {
-      updateFBStatus('online');
+      updateSBStatus('online');
       if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
       toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
       loadDash();
@@ -1896,7 +1896,7 @@ async function syncFromSupabase(silent) {
     if (e && (e.code === 'resource-exhausted' || e.message?.includes('Quota'))) {
       _marcarQuotaExcedida('syncFromSupabase');
     } else {
-      if (!silent) updateFBStatus(isOnline ? 'online' : 'offline');
+      if (!silent) updateSBStatus(isOnline ? 'online' : 'offline');
       if (ss) ss.textContent = '❌ Erro: ' + e.message;
       if (!silent) toast('Erro ao receber dados: ' + e.message, 'error');
     }
@@ -2730,7 +2730,7 @@ function applyPermissions() {
       btn.style.pointerEvents = 'none';
     });
   }
-  // section-limpeza removido — painel master
+  // secção de limpeza central removida
 
   const secSupabaseBd = document.getElementById('section-supabase-bd');
   if (secSupabaseBd) secSupabaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
