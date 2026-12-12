@@ -2209,7 +2209,16 @@ async function iniciarSessaoUI(user) {
     _iniciarCheckerPrazo();
   }, 800);
 }
-window._sgeStartSession = function(user) { return iniciarSessaoUI(user); };
+window._sgeStartSession = async function(user) {
+  if (!user) throw new Error('Utilizador autenticado não fornecido.');
+  currentUser = user;
+  isVip = user.role === 'admin';
+  window.currentUser = user;
+  // Garantir que os eventos da interface são instalados mesmo se uma etapa
+  // secundária do arranque (por exemplo, IndexedDB) tiver falhado.
+  bindEvents();
+  await iniciarSessaoUI(user);
+};
 
 
 // ═══════════════════════════════════════════════════════════
@@ -9829,6 +9838,9 @@ function printCart(){
 
 // ========== BIND EVENTS ==========
 function bindEvents(){
+  // Instalação idempotente: pode ser chamada pelo arranque normal ou como fallback após Auth.
+  if (window._sgeEventsBound) return;
+  window._sgeEventsBound = true;
   // Autenticação e atalho Enter são geridos exclusivamente por js/sge-auth.js.
   // O registo público foi removido; não instalar handlers antigos de login.
 
