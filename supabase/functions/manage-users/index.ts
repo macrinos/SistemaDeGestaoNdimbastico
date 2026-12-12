@@ -151,9 +151,10 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
+   const updatedAt=new Date().toISOString();
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    const result=await syncTeacherRoster(roster);
-   return response(result.failed.length?207:200,{saved:true,teachers:roster.profs.length,...result});
+   return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
   }
   if(action==="sync_teachers"){
    const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
