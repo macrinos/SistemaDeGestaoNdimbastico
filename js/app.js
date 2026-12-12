@@ -5321,8 +5321,13 @@ async function loadAlunos(){
   // Gerador de row reutilizado pelo paginador
   window._alGerarRow = function(a, i) {
     const sit = _calcSitRapido(a);
-    const _vezImp = (a.vez && a.vez !== '1ª') ? a.vez : '';
-    const rep = _vezImp ? 'repetente' : _repStatus(a.processo, a.classe);
+    const _vezRaw = String(a.vez || '').trim().toLowerCase();
+    const _vezNum = _vezRaw.match(/[2-4]/);
+    const _vezImp = (_vezNum && /^(?:[2-4])\s*(?:ª|a|º)?/.test(_vezRaw)) || /repetente|repetição/.test(_vezRaw) ? (_vezRaw || 'repetente') : '';
+    const _primeiraVez = /^(?:1\s*(?:ª|a|º)?\s*(?:vez)?|primeira(?:\s+vez)?)$/.test(_vezRaw);
+    // "1.ª Vez" nunca é repetência; só considerar explicitamente 2.ª/3.ª/4.ª
+    // ou um registo da classe anterior que confirme a permanência na mesma classe.
+    const rep = _vezImp ? 'repetente' : (_primeiraVez ? false : _repStatus(a.processo, a.classe));
     return '<tr class="'+(rep==='repetente'?'rep':'')+'" data-id="'+a.id+'">'
       +'<td>'+(i+1)+'</td>'
       +'<td><span style="color:var(--ac2);font-weight:700">'+(a.processo||'--')+'</span></td>'
