@@ -99,7 +99,8 @@
       "F",
       "G",
       "I",
-      "L"
+      "L",
+      "N"
     ],
     "preserveFormulaColumns": [
       "E",
@@ -107,7 +108,16 @@
       "J",
       "K",
       "M"
-    ]
+    ],
+    "applicationToTemplate": {
+      "mac1": "C",
+      "npt1": "D",
+      "mac2": "F",
+      "npt2": "G",
+      "mac3": "I",
+      "ne": "L",
+      "rec": "N"
+    }
   },
   "finalGrade": {
     "firstStudentRow": 16,
@@ -165,7 +175,23 @@
       "BW",
       "BX"
     ],
-    "preserveFormulas": true
+    "preserveFormulas": true,
+    "resourceColumns": [
+      "G",
+      "L",
+      "Q",
+      "V",
+      "AA",
+      "AF",
+      "AK",
+      "AP",
+      "AU",
+      "AZ",
+      "BE",
+      "BJ"
+    ],
+    "resourceSource": "notas.rec",
+    "examSource": "notas.ne"
   },
   "teacherResolution": {
     "primary": "Início!E11:E22 for the selected class/group",
@@ -180,5 +206,30 @@
     "This template has no Planificação Docente sheet.",
     "Replace the foreign-language label in Início!C12 with LÍNGUA INGLESA for English classes.",
     "Students with a minority language option remain in the majority-language class block; do not create an extra language block."
-  ]
+  ],
+  "applicationNotes": {
+    "store": "notas",
+    "keyFields": [
+      "alunoId",
+      "disciplina",
+      "anoLectivo"
+    ],
+    "trimesterFields": {
+      "1": {
+        "mac": "mac1",
+        "npt": "npt1"
+      },
+      "2": {
+        "mac": "mac2",
+        "npt": "npt2"
+      },
+      "3": {
+        "mac": "mac3"
+      }
+    },
+    "examFields": {
+      "exam": "ne",
+      "recovery": "rec"
+    }
+  }
 }
