@@ -56,6 +56,8 @@
   function _isAdmin()      { const u = _currentUser(); return u && u.role === 'admin'; }
   function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
   function _isOnline()     { return window.isOnline !== false; }
+  function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
+  function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
   function _setLastSyncAt(ts) {
     window._lastSyncAt = ts;
@@ -1062,6 +1064,7 @@
     for (const [table, map] of grouped) {
       const batchItems = [...map.values()];
       for (let offset = 0; offset < batchItems.length; offset += 80) {
+        if (_isSyncPaused() || _isQuotaBlocked()) break;
         const lote = batchItems.slice(offset, offset + 80);
         try {
           if (typeof fb.writeBatch === 'function') {
@@ -1077,6 +1080,7 @@
             }
           }
           enviados += lote.length;
+          if (typeof window._quotaAddOps === 'function') window._quotaAddOps(lote.length);
           for (const item of lote) {
             _localWriteQueue.delete(table + '/' + item.id);
             await _clearLocalPending(item);
@@ -1099,7 +1103,7 @@
       _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1800);
       return { enviados: 0, falhas: [] };
     }
-    if (!_SB() || !_isOnline() || !_currentUser() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
+    if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
       const result = await _sendLocalRecords(items);
@@ -1132,7 +1136,7 @@
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
     const fb = _SB();
-    if (!fb || !_isOnline() || !_currentUser()) {
+    if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
       if (!opts.silent) _toast('Sem ligação ou sessão autenticada. A sincronização ficou pendente.', 'warning');
       return { enviados: 0, falhas: 0, offline: true };
     }
@@ -1241,6 +1245,7 @@
     setTimeout(async () => {
       await sincronizacaoInicial();
       _iniciarTodosListeners();
+      await sincronizarTudo({ silent: true });
     }, 1500);
   });
 
