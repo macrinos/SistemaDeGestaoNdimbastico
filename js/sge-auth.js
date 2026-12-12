@@ -193,7 +193,7 @@
         if (permissionError) throw permissionError;
         teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
       } catch (error) {
-        const cached = isNetworkFailure(permissionError) ? readOfflineProfile(session.user.id) : null;
+        const cached = isNetworkFailure(error) ? readOfflineProfile(session.user.id) : null;
         if (cached) teacherExtra = cached.teacherExtra || {};
         else console.warn('[SGE-AUTH] Não foi possível carregar as atribuições do professor:', error.message);
       }
