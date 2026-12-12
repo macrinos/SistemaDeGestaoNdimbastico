@@ -5620,14 +5620,20 @@ async function _sgeGetOwnMiniPautaAssignments(force){
  let assignments=Array.isArray(user.teacherAssignments)?user.teacherAssignments:[];
  const client=window._SB&&window._SB._client;
  if(client){
-  const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',user.id).maybeSingle();
-  if(error)throw error;
-  const payload=data&&data.data?data.data:{};
-  if(Array.isArray(payload.assignments))assignments=payload.assignments;
-  user.teacherAssignments=assignments;
-  user.classes=Array.isArray(payload.classes)?payload.classes:[];
-  user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
-  if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
+  try{
+   const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',user.id).maybeSingle();
+   if(error)throw error;
+   const payload=data&&data.data?data.data:{};
+   if(Array.isArray(payload.assignments))assignments=payload.assignments;
+   user.teacherAssignments=assignments;
+   user.classes=Array.isArray(payload.classes)?payload.classes:[];
+   user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
+   if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
+  }catch(error){
+   if(!assignments.length&&Array.isArray(user.hor))assignments=_sgeAssignmentsForTeacher(user);
+   if(!assignments.length)throw error;
+   console.warn('[SGE] A usar atribuições em cache durante indisponibilidade do Supabase:',error.message||error);
+  }
  }else if(!assignments.length&&Array.isArray(user.hor)){
   assignments=_sgeAssignmentsForTeacher(user);
   user.teacherAssignments=assignments;
@@ -5681,17 +5687,7 @@ async function _sgePopulateMiniPautaTeacherFilters(){
 async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  const isTeacher=!!(currentUser&&currentUser.role==='teacher');
  if(isTeacher){
-  let assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
-  const client=window._SB&&window._SB._client;
-  if(client){
-   const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',currentUser.id).maybeSingle();
-   if(error)throw error;
-   assignments=data&&data.data&&Array.isArray(data.data.assignments)?data.data.assignments:[];
-   currentUser.teacherAssignments=assignments;
-   currentUser.classes=data&&data.data&&Array.isArray(data.data.classes)?data.data.classes:[];
-   currentUser.turmas=data&&data.data&&Array.isArray(data.data.turmas)?data.data.turmas:[];
-   currentUser.disciplinas=data&&data.data&&Array.isArray(data.data.disciplinas)?data.data.disciplinas:currentUser.disciplinas;
-  }
+  const assignments=await _sgeGetOwnMiniPautaAssignments();
   return assignments.filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).map(x=>({nome:currentUser.nome||'Professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
  }
  const roster=await _sgeLoadTeacherRoster(false);
