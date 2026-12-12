@@ -61,7 +61,20 @@
     if (login) login.style.display = 'none';
     if (main) main.style.display = 'flex';
     if (typeof window._sgeStartSession === 'function') {
+      // Espelho temporário do perfil do administrador para compatibilidade
+      // com os ecrãs legados de gestão de utilizadores.
+      if (data.role === 'admin') {
+        const legacyUser = {
+          id: data.id, nome: user.nome, email: user.email, cargo: user.cargo,
+          role: 'admin', status: 'approved', disciplinas: user.disciplinas,
+          createdAt: new Date().toISOString()
+        };
+        const { error: mirrorError } = await client.from('users')
+          .upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' });
+        if (mirrorError) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorError.message);
+      }
       await window._sgeStartSession(user);
+      window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user } }));
     } else {
       showError('A interface principal não foi inicializada. Actualize a página.');
       if (login) login.style.display = '';
