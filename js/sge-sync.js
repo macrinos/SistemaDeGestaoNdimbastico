@@ -964,6 +964,8 @@
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
     await sincronizacaoInicial();
     _iniciarTodosListeners();
+    // Recuperar registos locais antigos sem _syncPending depois do arranque.
+    setTimeout(() => sincronizarTudo({ silent: true }), 2500);
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1153,6 +1155,7 @@
         const table = _STORE_TO_TABLE[store];
         const local = (await _dbAll(store).catch(() => [])) || [];
         totalLocal += local.length;
+        if (ss) ss.textContent = '☁️ A verificar ' + store + ' (' + local.length + ' registo(s))...';
         if (!local.length) continue;
 
         // Uma leitura por tabela. Se falhar, não assumir que a tabela está vazia.
@@ -1210,21 +1213,6 @@
       return;
     }
     console.log('[SGE-SYNC] ✅ dbPut integrado com a fila universal do Supabase.');
-  }
-
-  function _hookInboundDownload() {
-    if (typeof window.syncFromSupabase !== 'function' || window.syncFromSupabase._remotePatched) {
-      if (typeof window.syncFromSupabase !== 'function') setTimeout(_hookInboundDownload, 300);
-      return;
-    }
-    const original = window.syncFromSupabase;
-    window.syncFromSupabase = async function(...args) {
-      const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-      window.__SGE_SUPPRESS_AUTO_SYNC = true;
-      try { return await original.apply(this, args); }
-      finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
-    };
-    window.syncFromSupabase._remotePatched = true;
   }
 
   // Reconexão automática ao recuperar rede
@@ -1305,7 +1293,6 @@
       _hookSalvarControlo();
       _hookSaveSettings();
       _hookDbPutOffline();
-      _hookInboundDownload();
       _iniciarVisibilityHandler();
     }, 800); };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _iniciarHooksSync, { once: true });
