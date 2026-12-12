@@ -47,7 +47,7 @@
       nome: data.full_name || session.user.email,
       email: data.email || session.user.email,
       cargo: cargoLabel(data.role),
-      role: data.role === 'teacher' ? 'teacher' : 'admin',
+      role: data.role === 'admin' ? 'admin' : 'teacher',
       profileRole: data.role,
       status: 'approved',
       disciplinas: Array.isArray(data.disciplinas) ? data.disciplinas : [],
