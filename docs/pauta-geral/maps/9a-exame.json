@@ -216,6 +216,7 @@
   "applicationNotes": {
     "store": "notas",
     "keyFields": [
+      "id",
       "alunoId",
       "disciplina",
       "anoLectivo"
@@ -234,6 +235,19 @@
       }
     },
     "examFields": {
+      "exam": "ne",
+      "recovery": "rec"
+    },
+    "noteFields": {
+      "mac1": "mac1",
+      "npt1": "npt1",
+      "mt1": "mt1",
+      "mac2": "mac2",
+      "npt2": "npt2",
+      "mt2": "mt2",
+      "mac3": "mac3",
+      "npt3": "npt3",
+      "mt3": "mt3",
       "exam": "ne",
       "recovery": "rec"
     }
