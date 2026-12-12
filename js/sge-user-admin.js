@@ -239,5 +239,6 @@
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
+  if(window.currentUser&&window.currentUser.profileRole==='admin')loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
   console.info('[SGE-USER-ADMIN] Gestão integrada com Supabase Auth.');
 })();
