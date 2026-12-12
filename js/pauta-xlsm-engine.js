@@ -255,12 +255,20 @@
       cell.setAttribute('r', newRef);
       const f = firstByName(cell, 'f');
       if (f) {
-        if (f.getAttribute('t') === 'shared' && !f.textContent) {
-          throw new Error('O modelo usa uma fórmula partilhada sem fórmula local na linha ' + sourceRow + '. A expansão foi interrompida para preservar a integridade.');
+        if (f.getAttribute('t') === 'array') {
+          throw new Error('Foi encontrada uma fórmula matricial na linha ' + sourceRow + '. A expansão automática desta folha foi interrompida para não corromper a matriz.');
+        }
+        if (f.getAttribute('t') === 'shared') {
+          if (!f.textContent) {
+            throw new Error('O modelo usa uma fórmula partilhada sem fórmula local na linha ' + sourceRow + '. A expansão foi interrompida para preservar a integridade.');
+          }
+          // A cópia recebe fórmula normal independente; não pode reutilizar o
+          // identificador/ref da fórmula partilhada da linha original.
+          f.removeAttribute('t');
+          f.removeAttribute('si');
+          f.removeAttribute('ref');
         }
         f.textContent = translateCopiedFormula(f.textContent || '', targetRow - sourceRow);
-        const fRef = f.getAttribute('ref');
-        if (fRef) f.setAttribute('ref', replaceRefRows(fRef, sourceRow + 1, targetRow - sourceRow));
       }
       for (const child of Array.from(cell.children)) {
         if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
