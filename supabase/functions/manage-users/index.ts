@@ -64,7 +64,7 @@ function teacherAssignments(t:any){
   if(!Array.isArray(line))continue;
   for(const cell of line){
    if(typeof cell!=="string"||!cell.trim())continue;
-   const parts=cell.split(/\\r?\\n/),match=str(parts[0],100).match(/^(.+?)\\s*-\\s*([A-R])\\s*$/i);
+   const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
    if(!match)continue;
    const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
    if(!classe||!disciplina)continue;
@@ -75,7 +75,7 @@ function teacherAssignments(t:any){
  if(!assignments.length){
   const man=t?.man&&typeof t.man==="object"?t.man:{};
   const classe=normalizeTeacherClass(man.classe);
-  const turmas=str(man.turma,300).split(/[,;\\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+  const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
   for(const turma of turmas)for(const d of arr(t.ds).map(canonicalTeacherDisc)){
    if(classe&&d)assignments.push({classe,turma,disciplina:d});
   }
