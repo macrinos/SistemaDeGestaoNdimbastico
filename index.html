@@ -734,7 +734,7 @@
       <div class="sh">
         <div class="sh-title">👤 Gestão de Utilizadores</div>
         <div class="sh-actions" style="flex-wrap:wrap;gap:6px">
-          <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="window.SGEUserAdmin && window.SGEUserAdmin.loadUsers()">
+          <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="window.SGEUserAdmin && window.SGEUserAdmin.search()">
           <button class="btn btn-g btn-sm" id="btn-refresh-users">🔄 Actualizar</button>
         </div>
       </div>
@@ -743,7 +743,7 @@
         <div id="users-pending"></div>
       </div>
       <div class="card mt">
-        <div class="card-title mb">Utilizadores Aprovados</div>
+        <div class="card-title mb">Utilizadores Activos e Bloqueados</div>
         <div id="users-approved"></div>
       </div>
     </div>
