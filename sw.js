@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v4.9-background-sync-all-saves-20261212';
+const SW_VERSION = 'sge-v5.0-offline-first-20261212';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -30,6 +30,11 @@ const PRECACHE_ASSETS = [
   '/js/sge-import-modelo.js',
   '/js/sge-perf2.js',
   '/js/sge-auth.js',
+  // Bibliotecas externas essenciais: ficam disponíveis no cache para arranque offline.
+  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js',
+  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
   '/manifest.json',
   '/favicon.svg',
   '/icons/icon-72.png',
@@ -48,9 +53,6 @@ const BYPASS_DOMAINS = [
   'supabase.in',
   'netlify.com',
   'netlify.app',
-  'jsdelivr.net',
-  'cdn.jsdelivr.net',
-  'cdnjs.cloudflare.com',
   'github.io'
 ];
 
