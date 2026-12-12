@@ -157,9 +157,7 @@ function _applyUpgrades(db, e) {
     n.createIndex('aid','alunoId');
     n.createIndex('ano','anoLectivo');
   }
-  if (!db.objectStoreNames.contains('cfg')) {
-    db.createObjectStore('cfg', {keyPath:'k'});
-  }
+  if (!db.objectStoreNames.contains('cfg')) db.createObjectStore('cfg', {keyPath:'k'});
   if (!db.objectStoreNames.contains('users')) {
     const u = db.createObjectStore('users', {keyPath:'id'});
     u.createIndex('email','email', {unique:true});
@@ -167,12 +165,10 @@ function _applyUpgrades(db, e) {
   }
   if (e && e.oldVersion < 4 && db.objectStoreNames.contains('alunos')) {
     try {
-      const t = e.target.transaction;
-      const s = t.objectStore('alunos');
+      const s = e.target.transaction.objectStore('alunos');
       if (!s.indexNames.contains('masterId')) s.createIndex('masterId','masterId');
     } catch(ex) {}
   }
-  // v5: historico store
   if (!db.objectStoreNames.contains('historico')) {
     const h = db.createObjectStore('historico', {keyPath:'id'});
     h.createIndex('tipo','tipo');
@@ -180,7 +176,12 @@ function _applyUpgrades(db, e) {
     h.createIndex('timestamp','timestamp');
     h.createIndex('area','area');
   }
+  // Stores usados pelos módulos de comunicados/conversas: criados no mesmo upgrade.
+  ['comunicados_store','conversas_store','chat_store','conv_msgs_store'].forEach(name => {
+    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, {keyPath:'id'});
+  });
 }
+
 
 function _openDB(version) {
   return new Promise((res, rej) => {
@@ -191,109 +192,121 @@ function _openDB(version) {
   });
 }
 
+const _SGE_REQUIRED_STORES = [
+  'alunos','notas','cfg','users','historico',
+  'comunicados_store','conversas_store','chat_store','conv_msgs_store'
+];
+
+function _dbHasRequiredStores(db) {
+  return !!db && _SGE_REQUIRED_STORES.every(name => db.objectStoreNames.contains(name));
+}
+
+function _openDB(version) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('SGEv4', version);
+    req.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
+    req.onsuccess = event => resolve(event.target.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('A base de dados está bloqueada por outro separador. Feche as outras janelas do SGE.'));
+  });
+}
+
 async function initDB() {
-  // Evita duas inicializações concorrentes quando a autenticação abre a interface
-  // antes de o arranque principal terminar.
-  if (DB && DB.objectStoreNames &&
-      DB.objectStoreNames.contains('alunos') &&
-      DB.objectStoreNames.contains('users') &&
-      DB.objectStoreNames.contains('historico')) return DB;
+  if (_dbHasRequiredStores(DB)) return DB;
   if (_dbInitPromise) return _dbInitPromise;
 
   _dbInitPromise = (async () => {
-    // Descobrir versão actual antes de abrir, para nunca tentar uma versão inferior.
-    const currentVersion = await new Promise(res => {
+    // A sonda identifica a versão e os stores sem fechar a ligação principal.
+    const info = await new Promise((resolve, reject) => {
       const probe = indexedDB.open('SGEv4');
-      probe.onsuccess = e => { const v = e.target.result.version; e.target.result.close(); res(v); };
-      probe.onupgradeneeded = e => { e.target.result.close(); res(0); };
-      probe.onerror = () => res(0);
+      probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
+      probe.onsuccess = event => {
+        const db = event.target.result;
+        const result = {
+          version: db.version,
+          missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name))
+        };
+        db.close();
+        resolve(result);
+      };
+      probe.onerror = () => reject(probe.error || new Error('Não foi possível verificar a base de dados local.'));
+      probe.onblocked = () => reject(new Error('A base de dados está bloqueada por outro separador.'));
     });
-    const targetVersion = Math.max(currentVersion, 8);
-    let db = await _openDB(targetVersion);
 
-    // Fallback de segurança: se historico ainda não existe criar com versão seguinte.
-    if (!db.objectStoreNames.contains('historico')) {
+    // Se faltar algum store, força upgrade antes de permitir leituras/escritas.
+    const targetVersion = Math.max(8, info.version + (info.missing.length ? 1 : 0));
+    const db = await _openDB(targetVersion);
+    const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
+    if (missing.length) {
       db.close();
-      db = await _openDB(targetVersion + 1);
+      throw new Error('Não foi possível criar os stores locais: ' + missing.join(', '));
     }
-
-    // Se outra aba actualizar a estrutura, descartar a ligação antiga.
     db.onversionchange = () => {
       try { db.close(); } catch (_) {}
       if (DB === db) DB = null;
     };
-
     DB = db;
     return DB;
   })().catch(error => {
     DB = null;
     throw error;
-  }).finally(() => {
-    _dbInitPromise = null;
-  });
+  }).finally(() => { _dbInitPromise = null; });
 
   return _dbInitPromise;
 }
 
 async function ensureDB() {
-  if (!DB || !DB.objectStoreNames ||
-      !DB.objectStoreNames.contains('alunos') ||
-      !DB.objectStoreNames.contains('users') ||
-      !DB.objectStoreNames.contains('historico')) {
-    await initDB();
-  }
-  if (!DB) throw new Error('IndexedDB não ficou disponível.');
+  if (!_dbHasRequiredStores(DB)) await initDB();
+  if (!_dbHasRequiredStores(DB)) throw new Error('A base de dados local não ficou totalmente inicializada.');
   return DB;
 }
 
 function tx(store, mode, fn) {
-  return new Promise((res, rej) => {
+  // Cada operação espera pela ligação e pelo esquema completo.
+  return ensureDB().then(() => new Promise((resolve, reject) => {
     try {
-      if (!DB) { rej(new Error('DB não inicializado')); return; }
-      if (!DB.objectStoreNames.contains(store)) {
-        // Para stores críticos como historico, lançar erro para que logAction possa capturar
-        if (store === 'historico') {
-          rej(new Error('Store historico não existe'));
-          return;
-        }
-        // Para outros stores — retornar defaults seguros
-        res(mode === 'readonly' ? (fn.length === 0 ? [] : null) : undefined);
+      const activeDB = DB;
+      if (!activeDB || !activeDB.objectStoreNames.contains(store)) {
+        if (store === 'historico') { reject(new Error('Store historico não existe')); return; }
+        resolve(mode === 'readonly' ? (fn.length === 0 ? [] : null) : undefined);
         return;
       }
-      const t = DB.transaction(store, mode);
-      const s = t.objectStore(store);
-      const r = fn(s);
-      r.onsuccess = () => res(r.result ?? (mode === 'readonly' ? [] : undefined));
-      r.onerror = () => rej(r.error);
-      t.onerror = () => rej(t.error);
-    } catch(e) { rej(e); }
-  });
+      const transaction = activeDB.transaction(store, mode);
+      const request = fn(transaction.objectStore(store));
+      request.onsuccess = () => resolve(request.result ?? (mode === 'readonly' ? [] : undefined));
+      request.onerror = () => reject(request.error);
+      transaction.onerror = () => reject(transaction.error);
+    } catch(error) { reject(error); }
+  }));
 }
 
-// dbGet: devolve null se a chave não existir (nunca devolve [])
-const dbGet = (st, k) => new Promise((res) => {
+// dbGet: devolve null se a chave não existir.
+const dbGet = async (store, key) => {
   try {
-    if (!DB || !DB.objectStoreNames.contains(st)) { res(null); return; }
-    const t = DB.transaction(st, 'readonly');
-    const r = t.objectStore(st).get(k);
-    r.onsuccess = () => res(r.result !== undefined ? r.result : null);
-    r.onerror  = () => res(null);
-  } catch(e) { res(null); }
-});
-const dbPut = (st, o) => tx(st, 'readwrite', s => s.put(o));
-const dbDel = (st, k) => tx(st, 'readwrite', s => s.delete(k));
-const dbAll = (st) => tx(st, 'readonly', s => s.getAll()).then(r => Array.isArray(r) ? r : []).catch(() => []);
-  // Expor para módulos externos (melhorias v3.3)
-  window.dbAll = dbAll;
+    await ensureDB();
+    if (!DB.objectStoreNames.contains(store)) return null;
+    const request = DB.transaction(store, 'readonly').objectStore(store).get(key);
+    return await new Promise(resolve => {
+      request.onsuccess = () => resolve(request.result !== undefined ? request.result : null);
+      request.onerror = () => resolve(null);
+    });
+  } catch(error) { return null; }
+};
+const dbPut = (store, obj) => tx(store, 'readwrite', objectStore => objectStore.put(obj));
+const dbDel = (store, key) => tx(store, 'readwrite', objectStore => objectStore.delete(key));
+const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
+  .then(result => Array.isArray(result) ? result : []).catch(() => []);
+window.dbAll = dbAll;
 
-function dbByIdx(store, idx, val) {
-  return new Promise((res, rej) => {
-    const t = DB.transaction(store, 'readonly');
-    const r = t.objectStore(store).index(idx).getAll(val);
-    r.onsuccess = () => res(r.result || []);
-    r.onerror = () => rej(r.error);
+async function dbByIdx(store, index, value) {
+  await ensureDB();
+  const request = DB.transaction(store, 'readonly').objectStore(store).index(index).getAll(value);
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
   });
 }
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 // OPT-1/2/3/4/5 — Cache em memória + helpers indexados (10 000 alunos)
@@ -3301,6 +3314,8 @@ function _exposeGlobals() {
   window.DISC_BASE      = DISC_BASE;
   window.dbAll          = dbAll;
   window.dbGet          = dbGet;
+  window.ensureDB       = ensureDB;
+  window.initDB         = initDB;
   window.toast          = toast;
   window.fmtDate        = fmtDate;
   window.gerarCab       = gerarCab;
@@ -5214,6 +5229,8 @@ function _mostrarErroNota(inputEl, titulo, mensagemHtml) {
 }
 
 async function loadMP(){
+  await ensureDB();
+  _invalidarCache('alunos');
   const _tMP=(typeof getDocTypo==='function')?getDocTypo('minipauta'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'11px'};
   const cont=$('mp-container');
   // Re-popular selector de disciplinas filtrando pelas disciplinas do professor
@@ -5236,9 +5253,21 @@ async function loadMP(){
   cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
   // Carregar dados em paralelo para mais velocidade
   const [alunosTodoMP, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
-  let alunos = alunosTodoMP.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
-  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
+  let alunos = alunosTodoMP.filter(a =>
+    String(a.classe || '').trim() === String(c || '').trim() &&
+    String(a.turma || '').trim() === String(t || '').trim()
+  );
+  alunos.sort((a,b)=>String(a.nome || '').localeCompare(String(b.nome || ''), 'pt'));
+  if(!alunos.length){
+    const semTurma = alunosTodoMP.filter(a =>
+      String(a.classe || '').trim() === String(c || '').trim() &&
+      !String(a.turma || '').trim()
+    );
+    cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno nesta turma</h3>' +
+      (semTurma.length ? '<p>Existem '+semTurma.length+' aluno(s) matriculado(s) nesta classe, mas ainda sem turma atribuída. Atribua-lhes uma turma na área Alunos para aparecerem na Mini-Pauta correcta.</p>' : '') +
+      '</div>';
+    return;
+  }
   let rows='';
   const disabledAttr = podeEditar ? '' : 'disabled title="Apenas visualização"';
   const niClass = podeEditar ? 'ni' : 'ni calc';
@@ -13122,42 +13151,37 @@ function initForgotPassword() {
   });
 }
 
-// Alterar palavra-passe através do Supabase Auth (nunca na tabela local users).
+// Alteração da palavra-passe pelo Supabase Auth.
 function initChangePw() {
-  if (window.__sgeChangePwHandlerInstalled) return;
-  window.__sgeChangePwHandlerInstalled = true;
-
-  document.addEventListener('click', async function(event) {
-    const target = event.target;
-    const openBtn = target && target.closest ? target.closest('#btn-change-pw-sidebar') : null;
-    if (openBtn) {
-      event.preventDefault();
-      openMo('mo-change-pw');
+  window.sgeOpenChangePw = function() {
+    const modal = document.getElementById('mo-change-pw');
+    if (!modal) {
+      console.error('[SGE-AUTH] Modal mo-change-pw não existe no HTML.');
+      toast('Não foi possível abrir a janela de alteração da palavra-passe.', 'error');
       return;
     }
+    modal.classList.add('open');
+    const error = document.getElementById('cp-error');
+    if (error) error.textContent = '';
+  };
 
-    const saveBtn = target && target.closest ? target.closest('#btn-change-pw-save') : null;
-    if (!saveBtn) return;
-    event.preventDefault();
-
+  window.sgeSaveChangePw = async function() {
     const oldEl = document.getElementById('cp-old');
     const newEl = document.getElementById('cp-new');
     const confEl = document.getElementById('cp-conf');
     const errEl = document.getElementById('cp-error');
-    if (!oldEl || !newEl || !confEl || !errEl) return;
+    const saveBtn = document.getElementById('btn-change-pw-save');
+    if (!oldEl || !newEl || !confEl || !errEl || !saveBtn) return;
 
-    const oldPw = oldEl.value;
-    const newPw = newEl.value;
-    const conf = confEl.value;
+    const oldPw = oldEl.value, newPw = newEl.value, conf = confEl.value;
     errEl.textContent = '';
-
     if (!oldPw || !newPw || !conf) { errEl.textContent = 'Preencha todos os campos.'; return; }
     if (newPw.length < 8) { errEl.textContent = 'A palavra-passe deve ter no mínimo 8 caracteres.'; return; }
     if (newPw !== conf) { errEl.textContent = 'As palavras-passe não coincidem.'; return; }
 
     const client = window._SB && window._SB._client;
     if (!client || !client.auth) {
-      errEl.textContent = 'A ligação ao Supabase Auth não está disponível. Actualize a página.';
+      errEl.textContent = 'A ligação ao Supabase Auth não está disponível. Actualize a página e tente novamente.';
       return;
     }
 
@@ -13169,11 +13193,10 @@ function initChangePw() {
       if (authError) throw authError;
       const authUser = authData && authData.user;
       if (!authUser) throw new Error('A sessão expirou. Inicie sessão novamente.');
-      if (currentUser && currentUser.id && currentUser.id !== authUser.id) {
+      if (currentUser && currentUser.id && String(currentUser.id) !== String(authUser.id)) {
         throw new Error('A sessão autenticada não corresponde ao utilizador activo. Volte a iniciar sessão.');
       }
 
-      // currentPassword é a propriedade do SDK JS (v2.102.0+).
       const { error: updateError } = await client.auth.updateUser({
         password: newPw,
         currentPassword: oldPw
@@ -13185,18 +13208,16 @@ function initChangePw() {
         if (el) el.value = '';
       });
       closeMo('mo-change-pw');
-      (window.toast || function(){})('Palavra-passe alterada com sucesso.', 'success');
-    } catch (error) {
+      toast('Palavra-passe alterada com sucesso.', 'success');
+    } catch(error) {
       console.error('[SGE-AUTH] Erro ao alterar palavra-passe:', error);
       errEl.textContent = error.message || 'Não foi possível alterar a palavra-passe.';
     } finally {
       saveBtn.disabled = false;
       saveBtn.textContent = originalText;
     }
-  });
+  };
 }
-
-// Instalar o listener delegado antes de o utilizador entrar na sessão.
 initChangePw();
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -13528,25 +13549,5 @@ async function _injectResetSenhaSection() {
   });
 }
 
-// Add comunicados_store, chat_store, conv_msgs_store to IndexedDB if missing
-(async () => {
-  if (!DB) return;
-  const needed = ['comunicados_store','conversas_store','chat_store','conv_msgs_store'];
-  const missing = needed.filter(s => !DB.objectStoreNames.contains(s));
-  if (!missing.length) return;
-  const v = DB.version;
-  DB.close();
-  DB = null;
-  const newDB = await new Promise((res, rej) => {
-    const r = indexedDB.open('SGEv4', v + 1);
-    r.onupgradeneeded = e => {
-      const d = e.target.result;
-      needed.forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); });
-    };
-    r.onsuccess = e => res(e.target.result);
-    r.onerror = () => rej(r.error);
-  });
-  DB = newDB;
-})().catch(e => console.warn('[stores] Erro ao criar stores:', e));
 
 })();
