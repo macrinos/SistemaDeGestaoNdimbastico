@@ -9053,31 +9053,268 @@ async function importarPasteNotas(){
   closeMo('mo-paste-notas'); loadMP();
 }
 
-async function importarNotasExcel(file){
-  const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
-  if(!c||!t||!d){ (window.toast||function(){})('Seleccione classe, turma e disciplina.','error'); return; }
-  const r=new FileReader();
-  r.onload=async e=>{
-    try{
-      const wb = XLSX.read(e.target.result,{type:'array'});
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws,{header:1});
-      let alunos = await dbByIdx('alunos','ano',S.ano);
-      alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-      let cnt=0;
-      for(let i=1;i<rows.length;i++){
-        const row=rows[i]; if(!row||!row[0]) continue;
-        const nm=String(row[0]).trim().toLowerCase();
-        const mac=parseFloat(row[1])||null;
-        const npt=parseFloat(row[2])||null;
-        const al = alunos.find(a=>a.nome.toLowerCase().includes(nm));
-        if(al){ await saveNota(al.id, d, S.ano, 'mac'+tri, mac); await saveNota(al.id, d, S.ano, 'npt'+tri, npt); cnt++; }
-      }
-      (window.toast||function(){})(cnt+' notas importadas!','success'); loadMP();
-    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
-  };
-  r.readAsArrayBuffer(file);
+let _pendingNotasImportConfig = null;
+let _importNotasAssignments = [];
+
+function _sgeImportNormText(value){
+  return String(value==null?'':value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 }
+function _sgeImportProcessKey(value){
+  return String(value==null?'':value).trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+}
+function _sgeImportNameScore(a,b){
+  const aa=_sgeImportNormText(a),bb=_sgeImportNormText(b);
+  if(!aa||!bb)return 0;
+  if(aa===bb)return 1;
+  const ta=aa.match(/[a-z0-9]+/g)||[],tb=bb.match(/[a-z0-9]+/g)||[];
+  const ca=new Map(),cb=new Map();
+  ta.forEach(x=>ca.set(x,(ca.get(x)||0)+1));
+  tb.forEach(x=>cb.set(x,(cb.get(x)||0)+1));
+  let common=0;
+  ca.forEach((n,k)=>common+=Math.min(n,cb.get(k)||0));
+  const tokenScore=(2*common)/(ta.length+tb.length||1);
+  const grams=x=>{const out=new Set();for(let i=0;i<x.length-1;i++)out.add(x.slice(i,i+2));return out;};
+  const ga=grams(aa),gb=grams(bb);let same=0;
+  ga.forEach(x=>{if(gb.has(x))same++;});
+  const bigramScore=ga.size+gb.size?2*same/(ga.size+gb.size):0;
+  return Math.max(tokenScore,bigramScore);
+}
+function _sgeMatchImportAluno(row,alunos,byProcess,byName){
+  const nome=String(row.nome||'').trim(),proc=_sgeImportProcessKey(row.processo);
+  if(!nome)return {status:'missing'};
+  if(proc&&byProcess.has(proc)){
+    const candidates=byProcess.get(proc);
+    const scored=candidates.map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((x,y)=>y.score-x.score);
+    if(scored.length===1&&scored[0].score>=0.48)return {status:'matched',aluno:scored[0].a,method:'processo'};
+    if(scored.length>1&&scored[0].score>=0.58&&scored[0].score-scored[1].score>=0.12)return {status:'matched',aluno:scored[0].a,method:'processo+nome'};
+  }
+  const exact=byName.get(_sgeImportNormText(nome))||[];
+  if(exact.length===1)return {status:'matched',aluno:exact[0],method:'nome exacto'};
+  if(exact.length>1)return {status:'ambiguous'};
+  const scored=alunos.map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((x,y)=>y.score-x.score);
+  if(scored.length&&scored[0].score>=0.88&&(!scored[1]||scored[0].score-scored[1].score>=0.08)){
+    return {status:'matched',aluno:scored[0].a,method:'nome aproximado'};
+  }
+  if(scored.length&&scored[0].score>=0.82)return {status:'ambiguous'};
+  return {status:'notfound'};
+}
+function _sgeImportReadScore(value){
+  if(value===null||value===undefined||String(value).trim()==='')return null;
+  if(typeof value==='string'&&value.trim().startsWith('='))return null;
+  const n=typeof value==='number'?value:Number(String(value).trim().replace(',','.'));
+  return Number.isFinite(n)&&n>=0&&n<=20?n:null;
+}
+function _sgeImportTurmasDaClasse(alunos,classe){
+  return [...new Set(alunos.filter(a=>_sgeNormalizeClass(a.classe)===_sgeNormalizeClass(classe)&&a.turma).map(a=>String(a.turma).trim().toUpperCase()))].sort();
+}
+
+async function _sgeRenderImportNotasDisciplinas(){
+  window._sgeImportAlunosClasse=await dbByIdx('alunos','ano',S.ano);
+  const classeEl=$('imp-notas-cls'),box=$('imp-notas-disc-config'),info=$('imp-notas-info');
+  if(!classeEl||!box)return;
+  const classe=classeEl.value;
+  const alunos=await dbByIdx('alunos','ano',S.ano);
+  const turmaDisc={};
+  let turmas=[];
+  let disciplinas=[];
+  const isTeacher=!!(currentUser&&currentUser.role==='teacher');
+  if(isTeacher){
+    const rows=_importNotasAssignments.filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe));
+    rows.forEach(x=>{
+      const turma=String(x.turma||'').trim().toUpperCase();
+      const disc=_sgeCanonicalDisc(x.disciplina);
+      if(!turma||!disc)return;
+      if(!turmaDisc[turma])turmaDisc[turma]=[];
+      if(!turmaDisc[turma].includes(disc))turmaDisc[turma].push(disc);
+    });
+    turmas=Object.keys(turmaDisc).sort();
+    disciplinas=[...new Set(turmas.flatMap(t=>turmaDisc[t]))].sort((a,b)=>a.localeCompare(b,'pt'));
+  }else{
+    turmas=_sgeImportTurmasDaClasse(alunos,classe);
+    disciplinas=(S.discsPorClasse&&S.discsPorClasse[classe]&&S.discsPorClasse[classe].length)
+      ?S.discsPorClasse[classe].map(_sgeCanonicalDisc)
+      :['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
+  }
+  if(!turmas.length){
+    box.innerHTML='<div class="alert a-in">Não existem turmas/atribuições disponíveis para esta classe.</div>';
+    if(info)info.textContent='Seleccione outra classe ou confirme as atribuições do professor.';
+    return;
+  }
+  if(!isTeacher||disciplinas.length<=1){
+    const selected=disciplinas[0]||'';
+    box.innerHTML='<div class="fg"><label class="fl">Disciplina a importar</label><select class="fc" id="imp-notas-disc-single">'+
+      disciplinas.map(d=>'<option value="'+escHTML(d)+'">'+escHTML(d)+'</option>').join('')+
+      '</select></div><div class="alert a-in">As notas serão distribuídas automaticamente pelas turmas através da identificação dos alunos no sistema.</div>';
+  }else{
+    let rowsHtml='';
+    turmas.forEach(t=>{
+      const opts=(turmaDisc[t]||disciplinas).map(d=>'<option value="'+escHTML(d)+'">'+escHTML(d)+'</option>').join('');
+      const needsChoice=(turmaDisc[t]||disciplinas).length>1;
+      rowsHtml+='<div style="display:grid;grid-template-columns:minmax(90px,1fr) minmax(180px,2fr);gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--br)">'+
+        '<strong>Turma '+escHTML(t)+'</strong><select class="fc imp-notas-disc-turma" data-turma="'+escHTML(t)+'">'+
+        (needsChoice?'<option value="">— Escolher disciplina —</option>':'')+opts+'</select></div>';
+    });
+    box.innerHTML='<div class="alert a-in">Este professor tem mais de uma disciplina atribuída nesta classe. Defina a disciplina de cada turma antes de seleccionar o ficheiro.</div>'+
+      '<div style="max-height:300px;overflow:auto">'+rowsHtml+'</div>';
+  }
+  if(info)info.textContent=turmas.length+' turma(s) disponíveis. As turmas sem alunos ou sem correspondência no ficheiro não receberão notas.';
+}
+
+async function abrirConfiguracaoImportacaoNotas(){
+  try{
+    const clsEl=$('imp-notas-cls'),triEl=$('imp-notas-tri'),info=$('imp-notas-info');
+    if(!clsEl||!triEl){toast('A configuração de importação não está disponível.','error');return;}
+    _importNotasAssignments=[];
+    let classes=[];
+    if(currentUser&&currentUser.role==='teacher'){
+      _importNotasAssignments=await _sgeGetOwnMiniPautaAssignments();
+      classes=[...new Set(_importNotasAssignments.map(x=>_sgeNormalizeClass(x.classe)))];
+      if(!classes.length){toast('Não existem turmas e disciplinas atribuídas ao seu utilizador.','error');return;}
+    }else{
+      classes=CLASSES_LIST.slice();
+    }
+    clsEl.innerHTML=classes.map(c=>'<option value="'+escHTML(c)+'">'+escHTML(cls(c))+'</option>').join('');
+    const preferred=gv('mp-cls');
+    if(preferred&&classes.includes(preferred))clsEl.value=preferred;
+    triEl.value=gv('mp-tri')||'1';
+    clsEl.onchange=()=>_sgeRenderImportNotasDisciplinas().catch(e=>toast('Erro ao preparar disciplinas: '+e.message,'error'));
+    await _sgeRenderImportNotasDisciplinas();
+    openMo('mo-import-notas');
+  }catch(error){
+    console.error('[Importar Notas] Falha ao preparar configuração:',error);
+    toast('Não foi possível preparar a importação: '+(error.message||error),'error');
+  }
+}
+
+function _sgeGetImportNotasConfig(){
+  const classe=$('imp-notas-cls')?.value||'',tri=$('imp-notas-tri')?.value||'';
+  if(!classe||!['1','2','3'].includes(tri))return null;
+  const turmaDisciplina={};
+  const isTeacher=!!(currentUser&&currentUser.role==='teacher');
+  if(isTeacher){
+    const rows=_importNotasAssignments.filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe));
+    const turmas=[...new Set(rows.map(x=>String(x.turma||'').trim().toUpperCase()).filter(Boolean))];
+    const disciplinas=[...new Set(rows.map(x=>_sgeCanonicalDisc(x.disciplina)).filter(Boolean))];
+    if(!turmas.length||!disciplinas.length)return null;
+    if(disciplinas.length===1){
+      turmas.forEach(t=>turmaDisciplina[t]=disciplinas[0]);
+    }else{
+      const selects=[...document.querySelectorAll('.imp-notas-disc-turma')];
+      for(const t of turmas){
+        const el=selects.find(x=>String(x.dataset.turma||'').toUpperCase()===t);
+        if(!el||!el.value)return null;
+        const permitted=rows.filter(x=>String(x.turma||'').trim().toUpperCase()===t).map(x=>_sgeCanonicalDisc(x.disciplina));
+        if(!permitted.includes(_sgeCanonicalDisc(el.value)))return null;
+        turmaDisciplina[t]=_sgeCanonicalDisc(el.value);
+      }
+    }
+  }else{
+    const disc=$('imp-notas-disc-single')?.value||'';
+    if(!disc)return null;
+    const alunos=window._sgeImportAlunosClasse||[];
+    _sgeImportTurmasDaClasse(alunos,classe).forEach(t=>turmaDisciplina[t]=_sgeCanonicalDisc(disc));
+  }
+  return {classe,tri,turmaDisciplina,ano:S.ano};
+}
+
+window.iniciarSeleccaoFicheiroNotas=iniciarSeleccaoFicheiroNotas;
+function iniciarSeleccaoFicheiroNotas(){
+  const cfg=_sgeGetImportNotasConfig();
+  if(!cfg||!Object.keys(cfg.turmaDisciplina).length){
+    toast('Complete a disciplina de todas as turmas antes de seleccionar o ficheiro.','warning');
+    return;
+  }
+  _pendingNotasImportConfig=cfg;
+  closeMo('mo-import-notas');
+  const input=$('notas-input');
+  if(input)input.click();
+}
+
+async function importarNotasExcel(file,config){
+  if(!file||!config)return;
+  if(typeof XLSX==='undefined'){toast('Biblioteca de leitura Excel indisponível.','error');return;}
+  try{
+    const buffer=await file.arrayBuffer();
+    const wb=XLSX.read(buffer,{type:'array',cellDates:false});
+    const allRows=[];
+    const triCols={'1':[3,4],'2':[6,7],'3':[9,10]};
+    for(const sheetName of wb.SheetNames){
+      const ws=wb.Sheets[sheetName];
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null});
+      let inTable=false;
+      for(let i=0;i<rows.length;i++){
+        const row=rows[i]||[];
+        const first=_sgeImportNormText(row[0]);
+        const second=_sgeImportNormText(row[1]);
+        if(first.startsWith('ord')&&second.includes('matr')){
+          inTable=true;
+          continue;
+        }
+        if(!inTable)continue;
+        const ordinal=Number(row[0]);
+        const nome=String(row[2]||'').trim();
+        if(!Number.isFinite(ordinal)||ordinal<=0||!nome)continue;
+        const cols=triCols[String(config.tri)];
+        const mac=_sgeImportReadScore(row[cols[0]]);
+        const npt=_sgeImportReadScore(row[cols[1]]);
+        if(mac===null&&npt===null)continue;
+        allRows.push({sheet:sheetName,row:i+1,nome,processo:row[1],mac,npt});
+      }
+    }
+    if(!allRows.length){
+      toast('O ficheiro foi lido, mas não contém notas MAC/NPT preenchidas no trimestre seleccionado. Nenhuma nota foi alterada.','warning',6500);
+      return;
+    }
+    const alunos=(await dbByIdx('alunos','ano',config.ano)).filter(a=>_sgeNormalizeClass(a.classe)===_sgeNormalizeClass(config.classe));
+    if(!alunos.length){toast('Não existem alunos registados nesta classe no ano lectivo '+config.ano+'.','error');return;}
+    const byProcess=new Map(),byName=new Map();
+    alunos.forEach(a=>{
+      const p=_sgeImportProcessKey(a.processo),n=_sgeImportNormText(a.nome);
+      if(p){if(!byProcess.has(p))byProcess.set(p,[]);byProcess.get(p).push(a);}
+      if(n){if(!byName.has(n))byName.set(n,[]);byName.get(n).push(a);}
+    });
+    let matched=0,fieldsSaved=0,notFound=0,ambiguous=0,noTurma=0,invalid=0;
+    const processed=new Set(),updatedStudents=new Set();
+    for(const row of allRows){
+      const match=_sgeMatchImportAluno(row,alunos,byProcess,byName);
+      if(match.status==='notfound'||match.status==='missing'){notFound++;continue;}
+      if(match.status==='ambiguous'){ambiguous++;continue;}
+      const aluno=match.aluno;
+      const turma=String(aluno.turma||'').trim().toUpperCase();
+      const disc=config.turmaDisciplina[turma];
+      if(!disc){noTurma++;continue;}
+      const key=aluno.id+'|'+disc;
+      if(processed.has(key)){continue;}
+      processed.add(key);
+      let savedForStudent=0;
+      if(row.mac!==null){
+        const result=await saveNota(aluno.id,disc,config.ano,'mac'+config.tri,row.mac);
+        if(result){fieldsSaved++;savedForStudent++;}
+      }
+      if(row.npt!==null){
+        const result=await saveNota(aluno.id,disc,config.ano,'npt'+config.tri,row.npt);
+        if(result){fieldsSaved++;savedForStudent++;}
+      }
+      if(savedForStudent){matched++;updatedStudents.add(aluno.id);}
+      else invalid++;
+    }
+    const msg='Importação concluída: '+updatedStudents.size+' aluno(s) actualizado(s), '+fieldsSaved+' campo(s) de nota gravado(s).'+
+      (notFound?' '+notFound+' aluno(s) não encontrado(s).':'')+
+      (ambiguous?' '+ambiguous+' correspondência(s) ambígua(s) ignorada(s).':'')+
+      (noTurma?' '+noTurma+' aluno(s) sem disciplina configurada para a turma.':'')+
+      (invalid?' '+invalid+' registo(s) não gravado(s) por validação/permissão.':'');
+    toast(msg,fieldsSaved?'success':'warning',8000);
+    if(gv('mp-cls')===config.classe){
+      _lastNotasSyncAt=0;
+      loadMP();
+    }
+    logAction('importacao','notas','Importação Excel de notas: '+updatedStudents.size+' aluno(s), '+fieldsSaved+' campo(s), classe '+config.classe+', trimestre '+config.tri+'.');
+  }catch(error){
+    console.error('[Importar Notas Excel]',error);
+    toast('Erro ao importar o ficheiro: '+(error.message||error),'error',7000);
+  }
+}
+
 
 
 // ── Detecção automática de sexo pelo primeiro nome ─────────────────────────
@@ -10976,13 +11213,13 @@ ${riscoHTML}
   if (mpTri) mpTri.addEventListener('change', ()=>{ _lastNotasSyncAt=0; loadMP(); });
   
   const btnImpNotas = document.getElementById('btn-imp-notas');
-  if (btnImpNotas) btnImpNotas.addEventListener('click',()=>$('notas-input').click());
+  if (btnImpNotas) btnImpNotas.addEventListener('click',abrirConfiguracaoImportacaoNotas);
   
   const btnPasteNotas = document.getElementById('btn-paste-notas');
   if (btnPasteNotas) btnPasteNotas.addEventListener('click', abrirPasteNotas);
   
   const notasInput = document.getElementById('notas-input');
-  if (notasInput) notasInput.addEventListener('change',e=>{ if(e.target.files[0]) importarNotasExcel(e.target.files[0]); e.target.value=''; });
+  if (notasInput) notasInput.addEventListener('change',e=>{ const file=e.target.files&&e.target.files[0]; const cfg=_pendingNotasImportConfig; _pendingNotasImportConfig=null; if(file&&cfg) importarNotasExcel(file,cfg); e.target.value=''; });
   
   const btnPrintMp = document.getElementById('btn-print-mp');
   if (btnPrintMp) btnPrintMp.addEventListener('click', async (event)=>{
