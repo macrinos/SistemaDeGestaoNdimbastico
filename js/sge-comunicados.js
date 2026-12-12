@@ -379,7 +379,7 @@ function _iniciarWatchersComunicados() {
             const notificarNovos = !_primeiraCargaCom;
             _primeiraCargaCom = false;
             snap.docChanges().forEach(ch => {
-                if (ch.type === 'removed') return;
+                if (ch.type !== 'added') return;
                 const c = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!c || !c.ts) return;
                 
@@ -410,7 +410,7 @@ function _iniciarWatchersComunicados() {
             const notificarNovos = !_primeiraCargaChat;
             _primeiraCargaChat = false;
             snap.docChanges().forEach(ch => {
-                if (ch.type === 'removed') return;
+                if (ch.type !== 'added') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!m || !m.ts || !(String(m.texto || '').trim() || (m.anexo && m.anexo.nome))) return;
                 
@@ -440,7 +440,7 @@ function _iniciarWatchersComunicados() {
             const notificarNovos = !_primeiraCargaConv;
             _primeiraCargaConv = false;
             snap.docChanges().forEach(ch => {
-                if (ch.type === 'removed') return;
+                if (ch.type !== 'added') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!m || !m.ts || !String(m.texto || '').trim()) return;
                 
