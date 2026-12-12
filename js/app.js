@@ -4013,11 +4013,19 @@ window.openMo = openMo;
 window.closeMo = closeMo;
 
 function setTheme(t){
+  const temasPermitidos = ['t-blue','t-green','t-purple','t-orange','t-light'];
+  if (!temasPermitidos.includes(t)) return;
   const deviceKey = currentUser && currentUser.id ? 'sge_device_theme_' + currentUser.id : null;
-  if (deviceKey) { try { localStorage.setItem(deviceKey, t); } catch(e) {} }
-  document.body.className=t;
+  if (deviceKey) {
+    try { localStorage.setItem(deviceKey, t); }
+    catch(e) { console.warn('[SGE] Não foi possível guardar o tema neste dispositivo:', e); }
+  }
+  document.body.className = t;
   document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===t));
-  // Preferência pessoal: não gravar em saveCfg nem alterar o tema dos restantes utilizadores.
+  const selector = document.getElementById('sge-device-theme');
+  if (selector && selector.value !== t) selector.value = t;
+  // Esta preferência fica exclusivamente no armazenamento local deste dispositivo.
+  // Nunca é enviada para S.tema nem para a configuração partilhada da escola.
 }
 
 function startClock(){setInterval(()=>{const e=$('clock');if(e)e.textContent=new Date().toLocaleTimeString('pt-AO');},1000);}
@@ -13897,10 +13905,11 @@ function initProfilePersonalization() {
   let panel = document.getElementById('sge-personal-profile-controls');
   if (!panel) { panel = document.createElement('div'); panel.id = 'sge-personal-profile-controls'; panel.style.cssText = 'display:grid;gap:7px;margin-top:8px'; host.appendChild(panel); }
   const activeTheme = (() => { try { return localStorage.getItem('sge_device_theme_' + currentUser.id) || S.tema || 't-blue'; } catch(e) { return S.tema || 't-blue'; } })();
-  if (['t-blue','t-green','t-purple','t-orange','t-light'].includes(activeTheme)) document.body.className = activeTheme;
-  panel.innerHTML = '<div style="display:flex;gap:5px;align-items:center"><button type="button" id="sge-profile-emoji-btn" style="flex:1;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">😀 Emoji do perfil</button><select id="sge-device-theme" aria-label="Tema deste dispositivo" style="flex:1;min-width:0;padding:5px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px"><option value="t-blue">🔵 Azul</option><option value="t-green">🟢 Verde</option><option value="t-purple">🟣 Roxo</option><option value="t-orange">🟠 Laranja</option><option value="t-light">⚪ Claro</option></select></div><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
+  const safeTheme = ['t-blue','t-green','t-purple','t-orange','t-light'].includes(activeTheme) ? activeTheme : 't-blue';
+  document.body.className = safeTheme;
+  panel.innerHTML = '<div style="display:flex;gap:5px;align-items:center"><button type="button" id="sge-profile-emoji-btn" style="flex:1;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">' + (currentUser.emojiPerfil || '😀') + ' Emoji do perfil</button><select id="sge-device-theme" aria-label="Tema deste dispositivo" title="Tema apenas neste dispositivo" style="flex:1;min-width:0;padding:5px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px"><option value="t-blue">🔵 Azul</option><option value="t-green">🟢 Verde</option><option value="t-purple">🟣 Roxo</option><option value="t-orange">🟠 Laranja</option><option value="t-light">⚪ Claro</option></select></div><div style="font-size:9px;color:var(--tx3)">O tema é guardado apenas neste dispositivo.</div><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
   const theme = document.getElementById('sge-device-theme');
-  if (theme) { theme.value = activeTheme; theme.onchange = () => setTheme(theme.value); }
+  if (theme) { theme.value = safeTheme; theme.onchange = () => setTheme(theme.value); }
   const picker = document.getElementById('sge-profile-emoji-picker');
   if (picker) {
     picker.style.display = 'none';
@@ -13910,21 +13919,40 @@ function initProfilePersonalization() {
   const trigger = document.getElementById('sge-profile-emoji-btn');
   if (trigger) trigger.onclick = () => { if (picker) picker.style.display = picker.style.display === 'grid' ? 'none' : 'grid'; };
   _applySidebarProfileAvatar(currentUser.fotoPerfil || '', currentUser.emojiPerfil || '👤');
+  const emojiTrigger = document.getElementById('sge-profile-emoji-btn');
+  if (emojiTrigger) emojiTrigger.textContent = (currentUser.emojiPerfil || '😀') + ' Emoji do perfil';
 }
 async function guardarEmojiPerfil(emoji) {
   if (!currentUser || !SGE_PROFILE_EMOJIS.includes(emoji)) return;
   try {
-    const user = await dbGet('users', currentUser.id);
-    if (!user) throw new Error('Perfil do utilizador não encontrado.');
-    user.emojiPerfil = emoji; user._updatedAt = Date.now();
-    fbWrite('users', user.id, user); await dbPut('users', user);
-    currentUser = { ...currentUser, ...user }; window.currentUser = currentUser;
+    const uid = currentUser.id;
+    const user = await dbGet('users', uid);
+    if (!user) throw new Error('Perfil do utilizador não encontrado na base de dados local.');
+    const actualizado = { ...user, emojiPerfil: emoji, _updatedAt: Date.now() };
+    const online = navigator.onLine !== false && !window.__SGE_OFFLINE_MODE;
+    const sb = window._SB;
+
+    // Quando há ligação, confirmar primeiro a gravação no Supabase.
+    // Se estiver offline, dbPut mantém a alteração na fila durável de sincronização.
+    if (online && sb && sb.setDoc && sb.doc && sb.collection) {
+      await sb.setDoc(sb.doc(sb.collection(sb.db, 'users'), uid), actualizado);
+    }
+    await dbPut('users', actualizado);
+
+    currentUser = { ...currentUser, ...actualizado };
+    window.currentUser = currentUser;
     _applySidebarProfileAvatar(currentUser.fotoPerfil || '', emoji);
-    const picker = document.getElementById('sge-profile-emoji-picker'); if (picker) picker.style.display = 'none';
-    (window.toast || function(){})('Emoji do perfil actualizado.', 'success');
+    const trigger = document.getElementById('sge-profile-emoji-btn');
+    if (trigger) trigger.textContent = emoji + ' Emoji do perfil';
+    const picker = document.getElementById('sge-profile-emoji-picker');
+    if (picker) picker.style.display = 'none';
+    (window.toast || function(){})(
+      online ? 'Emoji do perfil guardado no Supabase.' : 'Emoji guardado neste dispositivo; será sincronizado quando a ligação voltar.',
+      'success'
+    );
   } catch(error) {
     console.error('[SGE] Erro ao guardar emoji do perfil:', error);
-    (window.toast || function(){})('Não foi possível guardar o emoji: ' + (error.message || error), 'error');
+    (window.toast || function(){})('Não foi possível guardar o emoji: ' + (error.message || error), 'error', 7000);
   }
 }
 function _applySidebarProfileAvatar(foto, emoji) {
