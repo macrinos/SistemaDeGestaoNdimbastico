@@ -5361,7 +5361,7 @@ function _sgeCanonicalDisc(value){
  if(n.includes('mat'))return 'Matemática';
  if(n.includes('biolog'))return 'Biologia';
  if(n.includes('quim'))return 'Química';
- if(n.startsWith('edf')||n==='educacaofisica')return 'Ed. Física';
+ if(n.startsWith('edf')||n==='educacaofisica'||n.includes('fismot'))return 'Ed. Física';
  if(n.includes('fis'))return 'Física';
  if(n.includes('geo'))return 'Geografia';
  if(n.includes('hist'))return 'História';
