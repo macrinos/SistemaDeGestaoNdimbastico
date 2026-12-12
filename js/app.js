@@ -690,7 +690,7 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
   if(value.startsWith('data:')){
    const match=value.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
    if(!match)throw new Error('Formato da insígnia inválido.');
-   mime=match[1]||'image/png';ext=(mime.split('/')[1]||'png').replace('jpeg','jpg');
+   mime=match[1]||'image/png';ext=({ 'image/jpeg':'jpg','image/svg+xml':'svg','image/png':'png','image/webp':'webp','image/gif':'gif' })[mime]||'png';
    if(match[2]){
     const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
@@ -707,7 +707,7 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
   if(error)throw error;
   const {data}=client.storage.from('school-assets').getPublicUrl(path);
   if(!data||!data.publicUrl)throw new Error('O Supabase não devolveu o endereço público da insígnia.');
-  S.insignia=data.publicUrl;
+  S.insignia=data.publicUrl+'?v='+Date.now();
   return S.insignia;
  }catch(error){
   console.error('[SGE] Falha ao enviar insígnia para o Supabase:',error);
@@ -13269,7 +13269,7 @@ async function saveSettings() {
       // Confirmar a persistência central antes de apresentar sucesso.
       if (SB && SB.setDoc && SB.doc && SB.collection) {
         const cfgCloud = { k: 'main', v: Object.assign({}, S), _updatedAt: Date.now() };
-        if (cfgCloud.v.insignia && typeof cfgCloud.v.insignia === 'string' && cfgCloud.v.insignia.length > 700000) delete cfgCloud.v.insignia;
+        if (cfgCloud.v.insignia && (typeof cfgCloud.v.insignia !== 'string' || !/^https?:\/\//i.test(cfgCloud.v.insignia))) delete cfgCloud.v.insignia;
         await SB.setDoc(SB.doc(SB.collection(SB.db, 'cfg'), 'main'), cfgCloud);
       }
       if (anoAnterior !== S.ano) {
