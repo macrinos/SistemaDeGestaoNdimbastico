@@ -13199,7 +13199,7 @@ function initChangePw() {
     const saveBtn = document.getElementById('btn-change-pw-save');
     if (!oldEl || !newEl || !confEl || !errEl || !saveBtn) return;
 
-    const oldPw = oldEl.value.trim(), newPw = newEl.value, conf = confEl.value;
+    const oldPw = oldEl.value, newPw = newEl.value, conf = confEl.value;
     errEl.textContent = '';
     if (!newPw || !conf) { errEl.textContent = 'Preencha a nova palavra-passe e a confirmação.'; return; }
     if (newPw.length < 8) { errEl.textContent = 'A palavra-passe deve ter no mínimo 8 caracteres.'; return; }
