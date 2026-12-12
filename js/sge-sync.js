@@ -1260,6 +1260,7 @@
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
     registarConfigPendente,
+    flushPendentes: _flushLocalWriteQueue,
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
