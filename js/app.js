@@ -13918,9 +13918,22 @@ function initProfilePhoto() {
 }
 
 const SGE_PROFILE_EMOJIS = ['👤','😀','😎','🤓','🧑‍🏫','👨‍🏫','👩‍🏫','🎓','📚','✏️','🖊️','🧠','🌟','⭐','🔥','💡','🏆','⚽','🎨','🎵','🌍','🦁','🐘','🦅','🌻','🌈','🚀','💻','❤️','🙏'];
-function initProfilePersonalization() {
+async function initProfilePersonalization() {
+  if (!currentUser) return;
+  // Recuperar a personalização persistida do próprio utilizador antes de desenhar o perfil.
+  // O objecto de sessão Auth pode não incluir campos personalizados da tabela users.
+  try {
+    const perfilGuardado = await dbGet('users', currentUser.id);
+    if (perfilGuardado) {
+      currentUser = { ...perfilGuardado, ...currentUser,
+        emojiPerfil: perfilGuardado.emojiPerfil || currentUser.emojiPerfil || '👤',
+        fotoPerfil: perfilGuardado.fotoPerfil || currentUser.fotoPerfil || ''
+      };
+      window.currentUser = currentUser;
+    }
+  } catch(error) { console.warn('[SGE] Não foi possível recuperar a personalização do perfil:', error); }
   const host = document.querySelector('#sidebar .user-info');
-  if (!host || !currentUser) return;
+  if (!host) return;
   let panel = document.getElementById('sge-personal-profile-controls');
   if (!panel) { panel = document.createElement('div'); panel.id = 'sge-personal-profile-controls'; panel.style.cssText = 'display:grid;gap:7px;margin-top:8px'; host.appendChild(panel); }
   const activeTheme = (() => { try { return localStorage.getItem('sge_device_theme_' + currentUser.id) || S.tema || 't-blue'; } catch(e) { return S.tema || 't-blue'; } })();
