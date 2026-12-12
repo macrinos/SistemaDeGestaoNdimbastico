@@ -34,11 +34,11 @@ function teacherIdentity(name:string){
  return {first,email:first+last+"@gmail.com",password:first+"12345"};
 }
 function normalizeTeacherClass(value:any){
- const n=normalizedNamePart(str(value,80));
+ const n=str(value,80).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
  if(n.includes("eja")&&/^1/.test(n))return "EJA1";
  if(n.includes("eja")&&/^2/.test(n))return "EJA2";
- const m=n.match(/(?:^|[^0-9])([789])(?:$|[^0-9])/);
- return m?m[1]:"";
+ const m=n.match(/[789]/);
+ return m?m[0]:"";
 }
 function canonicalTeacherDisc(value:any){
  const raw=str(value,100),n=normalizedNamePart(raw);
