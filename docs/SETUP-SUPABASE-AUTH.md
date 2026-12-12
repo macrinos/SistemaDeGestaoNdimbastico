@@ -87,9 +87,10 @@ A antiga chave privilegiada do projecto Supabase Master foi exposta no repositó
 - A função valida o utilizador chamador contra `profiles` e só permite operações a um perfil `admin` com estado `active`.
 - As operações de convite, listagem, alteração de cargo/estado/permissões e eliminação são executadas no servidor com a Admin API do Supabase Auth. A chave `service_role` nunca é exposta no frontend.
 - O frontend `js/sge-user-admin.js` substitui a gestão legada e permite convidar por e-mail, aprovar, editar, bloquear/desbloquear e eliminar contas.
-- O convite não define uma palavra-passe: o próprio utilizador define-a através do e-mail de convite.
+- O convite não define uma palavra-passe: o próprio utilizador define-a através do e-mail de convite. O metadata `sge_password_setup_required` activa o formulário de primeira palavra-passe no ecrã de login; depois de a definir, a conta termina sessão e aguarda aprovação.
 - As permissões de professor (disciplinas, classes e turmas) são guardadas em `profiles.disciplinas` e `teacher_permissions.data`.
 - A função protege a última conta Administrador activa contra rebaixamento, bloqueio ou eliminação e impede o Administrador de bloquear/eliminar a própria conta.
 - A trigger `private.protect_profile_privileges` foi ajustada para permitir alterações privilegiadas apenas quando a chamada vem com o papel JWT `service_role`; a Edge Function valida o Administrador antes de usar esse cliente privilegiado.
 - A conta própria do Administrador não é apresentada na lista de outros utilizadores.
-- Limitação actual: ainda é necessário testar os fluxos com uma sessão real no domínio Netlify, incluindo o envio/recepção do convite por e-mail e a definição de palavra-passe.
+- O bloqueio actualiza o estado do perfil para `blocked` (o que retira imediatamente o acesso às tabelas protegidas por `private.is_active_staff()`) e aplica também um ban de longa duração no Supabase Auth; desbloquear remove o ban.
+- Limitação actual: ainda é necessário testar os fluxos com uma sessão real no domínio Netlify, incluindo o envio/recepção do convite por e-mail, a definição de palavra-passe e a aprovação posterior.
