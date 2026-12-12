@@ -11146,6 +11146,9 @@ function salvarControlo() {
   // Guardar primeiro numa fila persistente local e enviar em segundo plano.
   if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
     const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
+    if (aceite && typeof window.SGESync.flushPendentes === 'function') {
+      window.SGESync.flushPendentes(true).catch(err => console.warn('[SGE] Permissões pendentes:', err));
+    }
     (window.toast||function(){})(
       aceite ? '💾 Permissões guardadas. A enviar para o Supabase em segundo plano.' : '⚠️ Não foi possível colocar as permissões na fila de sincronização.',
       aceite ? 'success' : 'warning'
