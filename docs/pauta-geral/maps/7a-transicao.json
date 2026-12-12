@@ -113,7 +113,15 @@
       "H",
       "K",
       "L"
-    ]
+    ],
+    "applicationToTemplate": {
+      "mac1": "C",
+      "npt1": "D",
+      "mac2": "F",
+      "npt2": "G",
+      "mac3": "I",
+      "npt3": "J"
+    }
   },
   "finalGrade": {
     "firstStudentRow": 16,
@@ -180,5 +188,27 @@
     "The original template's foreign-language label is LÍNGUA FRANCESA; replace with LÍNGUA INGLESA for English classes.",
     "The template has 12 fixed subject positions.",
     "Do not merge or rewrite the separate VBA projects across the 7th and 8th grade templates."
-  ]
+  ],
+  "applicationNotes": {
+    "store": "notas",
+    "keyFields": [
+      "alunoId",
+      "disciplina",
+      "anoLectivo"
+    ],
+    "trimesterFields": {
+      "1": {
+        "mac": "mac1",
+        "npt": "npt1"
+      },
+      "2": {
+        "mac": "mac2",
+        "npt": "npt2"
+      },
+      "3": {
+        "mac": "mac3",
+        "npt": "npt3"
+      }
+    }
+  }
 }
