@@ -11460,58 +11460,79 @@ async function _guardarJuriProf(uid) {
 }
 
 // Salvar todas as permissões
-function salvarControlo() {
-  // Recolher abas de ACESSO
+async function salvarControlo() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    (window.toast||function(){})('Apenas o administrador pode alterar o controlo de acessos.', 'error');
+    return false;
+  }
+
   const tabsAcesso = ALL_TABS.filter(t => {
     const el = document.querySelector(`.tab-acesso-cb[data-tab="${t}"]`);
     return el && el.checked;
   });
-  
-  // Recolher abas de EDIÇÃO (apenas as que são acessíveis)
   const tabsEdicao = ALL_TABS.filter(t => {
     const el = document.querySelector(`.tab-edicao-cb[data-tab="${t}"]`);
     return el && el.checked && !el.disabled;
   });
-  
-  // Recolher botões
-  const btns = ALL_BTNS.map(b=>b.id).filter(id => {
+  const btns = ALL_BTNS.map(b => b.id).filter(id => {
     const el = document.querySelector(`.btn-cb[data-btn="${id}"]`);
     return el && el.checked;
   });
-  
-  // Garantir que dashboard sempre está acessível
+
+  // O painel principal é obrigatório; edição só pode existir em abas acessíveis.
   if (!tabsAcesso.includes('dashboard')) tabsAcesso.unshift('dashboard');
-  
-  // Garantir que abas de edição são um subconjunto das de acesso
   const tabsEdicaoFiltrado = tabsEdicao.filter(t => tabsAcesso.includes(t));
-  
-  // Guardar localmente
+  const permissoes = {
+    id: 'permissoes_professores',
+    tabsAcesso,
+    tabsEdicao: tabsEdicaoFiltrado,
+    btns,
+    updatedAt: new Date().toISOString(),
+    _updatedAt: Date.now(),
+    updatedBy: currentUser.id
+  };
+
+  // Aplicação imediata no dispositivo do administrador.
   setPermTabsAcesso(tabsAcesso);
   setPermTabsEdicao(tabsEdicaoFiltrado);
   setPermBtns(btns);
-  
-  // Guardar primeiro numa fila persistente local e enviar em segundo plano.
+  aplicarPermissoesParaProfessor();
+  loadControlTab();
+
+  // A fila persistente permite guardar sem rede e enviar ao Supabase quando reconectar.
   if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
     const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
-    if (aceite && typeof window.SGESync.flushPendentes === 'function') {
-      window.SGESync.flushPendentes(true).catch(err => console.warn('[SGE] Permissões pendentes:', err));
+    if (!aceite) {
+      (window.toast||function(){})('As permissões foram aplicadas localmente, mas não foi possível colocá-las na fila de sincronização.', 'warning');
+      return false;
     }
-    (window.toast||function(){})(
-      aceite ? '💾 Permissões guardadas. A enviar para o Supabase em segundo plano.' : '⚠️ Não foi possível colocar as permissões na fila de sincronização.',
-      aceite ? 'success' : 'warning'
-    );
-  } else if (SB && isOnline) {
-    SB.setDoc(
-      SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores'),
-      permissoes
-    ).then(() => (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success'))
-     .catch(err => {
-       console.error('Erro ao guardar na BD:', err);
-       (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
-     });
-  } else {
-    (window.toast||function(){})('Permissões guardadas localmente. Sem ligação.', 'warning');
+    if (typeof window.SGESync.flushPendentes === 'function' && navigator.onLine && !window.__SGE_OFFLINE_MODE) {
+      try {
+        await window.SGESync.flushPendentes(true);
+        (window.toast||function(){})('✅ Controlo de acessos guardado. A sincronização com os outros utilizadores foi solicitada.', 'success');
+      } catch (error) {
+        console.warn('[SGE] Permissões mantidas na fila para sincronização:', error);
+        (window.toast||function(){})('Permissões guardadas neste dispositivo. A sincronização será repetida quando houver ligação.', 'warning');
+      }
+    } else {
+      (window.toast||function(){})('Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
+    }
+    return true;
   }
+
+  // Fallback para instalações sem o módulo SGESync.
+  if (SB && isOnline && SB.setDoc) {
+    try {
+      const ref = SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores');
+      await SB.setDoc(ref, permissoes);
+      (window.toast||function(){})('✅ Controlo de acessos guardado no Supabase.', 'success');
+      return true;
+    } catch (error) {
+      console.error('[SGE] Erro ao guardar controlo de acessos:', error);
+    }
+  }
+  (window.toast||function(){})('Permissões aplicadas localmente. Aguardarão ligação para sincronizar.', 'warning');
+  return false;
 }
 
 // Configurar listener em tempo real
@@ -11584,25 +11605,36 @@ function aplicarPermissoesParaProfessor() {
   
   console.log('Aplicando permissões para professor:', { permTabs, permBtns });
   
-  // 1. Esconder/mostrar nav-btns
+  // 1. Esconder/mostrar abas na navegação lateral.
   document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
     const tab = btn.dataset.tab;
-    
-    // Controlo nunca é mostrado para professores
-    if (tab === 'controlo') { 
-      btn.style.display = 'none'; 
-      return; 
-    }
-    
-    // Mostrar apenas tabs permitidas
-    if (permTabs.includes(tab)) {
-      btn.style.display = '';
-      btn.classList.remove('disabled');
-    } else {
-      btn.style.display = 'none'; // Esconder completamente
-      btn.classList.add('disabled');
-    }
+    const permitido = tab !== 'controlo' && tab !== 'historico' && permTabs.includes(tab);
+    btn.style.display = permitido ? '' : 'none';
+    btn.classList.toggle('disabled', !permitido);
   });
+
+  // Esconder secções da navegação que ficaram sem qualquer aba acessível.
+  document.querySelectorAll('.nav-section').forEach(section => {
+    const children = [...section.querySelectorAll('.nav-btn[data-tab]')];
+    section.style.display = children.some(btn => btn.style.display !== 'none') ? '' : 'none';
+  });
+
+  // Aplicar exactamente as mesmas permissões à barra inferior do telemóvel.
+  document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn[data-mob-tab]').forEach(btn => {
+    const tab = btn.dataset.mobTab;
+    if (tab === '__menu__') { btn.style.display = ''; return; }
+    const permitido = permTabs.includes(tab);
+    btn.style.display = permitido ? '' : 'none';
+    btn.disabled = !permitido;
+  });
+
+  // Se a permissão foi retirada enquanto o professor estava nessa aba,
+  // regressar ao painel principal sem deixar o conteúdo restrito visível.
+  const activePane = document.querySelector('.tab-pane.active');
+  const activeTab = activePane ? activePane.id.replace('tab-', '') : '';
+  if (activeTab && activeTab !== 'dashboard' && !permTabs.includes(activeTab)) {
+    if (typeof showTab === 'function') showTab('dashboard');
+  }
   
   // 2. Desabilitar botões não permitidos
   ALL_BTNS.forEach(b => {
