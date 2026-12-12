@@ -250,6 +250,121 @@
       "mt3": "mt3",
       "exam": "ne",
       "recovery": "rec"
+    },
+    "keyFormat": "alunoId + '__' + disciplinaNormalizada + '__' + anoLectivo com '/' substituído por '_'"
+  },
+  "subjectOrder": [
+    "Língua Portuguesa",
+    "Língua Estrangeira",
+    "Matemática",
+    "Biologia",
+    "Física",
+    "Química",
+    "Geografia",
+    "História",
+    "Ed. Física",
+    "E.M.C",
+    "E.V.P",
+    "Ed. Laboral"
+  ],
+  "subjectSlots": [
+    {
+      "slot": 1,
+      "sourceDiscipline": "Língua Portuguesa",
+      "templateSubjectCell": "Início!C11",
+      "teacherCell": "Início!E11",
+      "miniGradeBlockIndex": 0,
+      "finalGradeBlockIndex": 0
+    },
+    {
+      "slot": 2,
+      "sourceDiscipline": "Língua Estrangeira",
+      "templateSubjectCell": "Início!C12",
+      "teacherCell": "Início!E12",
+      "miniGradeBlockIndex": 1,
+      "finalGradeBlockIndex": 1,
+      "languageSlot": true,
+      "templateLabelMayBeReplaced": true
+    },
+    {
+      "slot": 3,
+      "sourceDiscipline": "Matemática",
+      "templateSubjectCell": "Início!C13",
+      "teacherCell": "Início!E13",
+      "miniGradeBlockIndex": 2,
+      "finalGradeBlockIndex": 2
+    },
+    {
+      "slot": 4,
+      "sourceDiscipline": "Biologia",
+      "templateSubjectCell": "Início!C14",
+      "teacherCell": "Início!E14",
+      "miniGradeBlockIndex": 3,
+      "finalGradeBlockIndex": 3
+    },
+    {
+      "slot": 5,
+      "sourceDiscipline": "Física",
+      "templateSubjectCell": "Início!C15",
+      "teacherCell": "Início!E15",
+      "miniGradeBlockIndex": 4,
+      "finalGradeBlockIndex": 4
+    },
+    {
+      "slot": 6,
+      "sourceDiscipline": "Química",
+      "templateSubjectCell": "Início!C16",
+      "teacherCell": "Início!E16",
+      "miniGradeBlockIndex": 5,
+      "finalGradeBlockIndex": 5
+    },
+    {
+      "slot": 7,
+      "sourceDiscipline": "Geografia",
+      "templateSubjectCell": "Início!C17",
+      "teacherCell": "Início!E17",
+      "miniGradeBlockIndex": 6,
+      "finalGradeBlockIndex": 6
+    },
+    {
+      "slot": 8,
+      "sourceDiscipline": "História",
+      "templateSubjectCell": "Início!C18",
+      "teacherCell": "Início!E18",
+      "miniGradeBlockIndex": 7,
+      "finalGradeBlockIndex": 7
+    },
+    {
+      "slot": 9,
+      "sourceDiscipline": "Ed. Física",
+      "templateSubjectCell": "Início!C19",
+      "teacherCell": "Início!E19",
+      "miniGradeBlockIndex": 8,
+      "finalGradeBlockIndex": 8
+    },
+    {
+      "slot": 10,
+      "sourceDiscipline": "E.M.C",
+      "templateSubjectCell": "Início!C20",
+      "teacherCell": "Início!E20",
+      "miniGradeBlockIndex": 9,
+      "finalGradeBlockIndex": 9
+    },
+    {
+      "slot": 11,
+      "sourceDiscipline": "E.V.P",
+      "templateSubjectCell": "Início!C21",
+      "teacherCell": "Início!E21",
+      "miniGradeBlockIndex": 10,
+      "finalGradeBlockIndex": 10
+    },
+    {
+      "slot": 12,
+      "sourceDiscipline": "Ed. Laboral",
+      "templateSubjectCell": "Início!C22",
+      "teacherCell": "Início!E22",
+      "miniGradeBlockIndex": 11,
+      "finalGradeBlockIndex": 11
     }
-  }
+  ]
 }
