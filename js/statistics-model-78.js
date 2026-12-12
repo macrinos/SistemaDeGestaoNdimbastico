@@ -110,8 +110,9 @@ function exportExcel(){
  const rows5=[['RESUMO COMPARATIVO POR DISCIPLINA'],['Disciplina','T1 Positivas','T1 Negativas','T2 Positivas','T2 Negativas','T3 Positivas','T3 Negativas']];
  d.dd.forEach((disc,i)=>rows5.push([disc,...d.byTri.flatMap(arr=>[arr[i].pos.M+arr[i].pos.F,arr[i].neg.M+arr[i].neg.F])]));
  X.utils.book_append_sheet(wb,aoaSheet(X,rows5,[28,15,15,15,15,15,15]),'Estat. Resumo');
- const rows6=[['DADOS PARA GRÁFICOS'],['Indicador','T1','T2','T3'],['Aprovados',...d.triStats.map(x=>x.totals.APROVADO.M+x.totals.APROVADO.F)],['Reprovados',...d.triStats.map(x=>x.totals.REPROVADO.M+x.totals.REPROVADO.F)],['Desistidos',...d.triStats.map(x=>x.totals.DESISTIDO.M+x.totals.DESISTIDO.F)],['Falecidos',...d.triStats.map(x=>x.totals.FALECIDO.M+x.totals.FALECIDO.F)],['Transferidos',...d.triStats.map(x=>x.totals.TRANSFERIDO.M+x.totals.TRANSFERIDO.F)]];
- X.utils.book_append_sheet(wb,aoaSheet(X,rows6,[22,12,12,12]),'Dados Gráficos');
+ const rows6=[['DADOS PARA GRÁFICOS'],['Indicador','T1','T2','T3'],['Aprovados',...d.triStats.map(x=>x.totals.APROVADO.M+x.totals.APROVADO.F)],['Reprovados',...d.triStats.map(x=>x.totals.REPROVADO.M+x.totals.REPROVADO.F)],['Desistidos',...d.triStats.map(x=>x.totals.DESISTIDO.M+x.totals.DESISTIDO.F)],['Falecidos',...d.triStats.map(x=>x.totals.FALECIDO.M+x.totals.FALECIDO.F)],['Transferidos',...d.triStats.map(x=>x.totals.TRANSFERIDO.M+x.totals.TRANSFERIDO.F)],[],['MÉDIAS POR DISCIPLINA'],['Disciplina','T1','T2','T3']];
+ d.dd.forEach((disc,i)=>rows6.push([disc,...d.byTri.map(arr=>arr[i].average)]));
+ X.utils.book_append_sheet(wb,aoaSheet(X,rows6,[28,14,14,14]),'Dados Gráficos');
  X.writeFile(wb,'estatistica_7a_8a_'+String(st.ano||'sge').replace('/','_')+'.xlsx');
  toast('Estatística exportada com '+wb.SheetNames.length+' folhas.','success');return true;
 }
