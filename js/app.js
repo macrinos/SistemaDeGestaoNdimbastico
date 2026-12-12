@@ -13142,6 +13142,9 @@ function initChangePw() {
   }, true);
 }
 
+// Instalar os eventos logo que app.js é carregado, sem depender do fluxo de login.
+initChangePw();
+
 // ═══════════════════════════════════════════════════════════════════════════
 // MÓDULO: FOTO DE PERFIL
 // ═══════════════════════════════════════════════════════════════════════════
