@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.0-profile-emoji-system-theme-print-20261212';
+const SW_VERSION = 'sge-v6.1-official-print-templates-78-20261212';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -21,6 +21,8 @@ const PRECACHE_ASSETS = [
   '/js/certificados.js',
   '/js/app.js',
   '/js/documents-models.js',
+  '/js/print-templates-78.js',
+  '/js/statistics-model-78.js',
   '/js/sge-migration-patch.js',
   '/js/melhorias.js',
   '/js/mobile.js',
