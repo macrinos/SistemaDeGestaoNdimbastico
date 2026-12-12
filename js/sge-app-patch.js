@@ -67,7 +67,7 @@
   // ══════════════════════════════════════════════════════════════════
   //
   // Problema: quando o professor tenta fazer login, o app.js verifica
-  // o Firebase mas pode estar a ler dados em cache do IndexedDB local,
+  // o Supabase mas pode estar a ler dados em cache do IndexedDB local,
   // ignorando que o admin já aprovou a conta remotamente.
   //
   // Solução: Interceptar a função login() e garantir que, antes de
@@ -85,8 +85,8 @@
       const email    = emailRaw.toLowerCase();
       const errorEl  = document.getElementById('login-error');
 
-      // Verificar se está online e _FB está pronto antes de tentar
-      const fb = window._FB || window.FB;
+      // Verificar se está online e _SB está pronto antes de tentar
+      const fb = window._SB || window.SB;
       const online = window.isOnline !== false && navigator.onLine;
 
       if (fb && online && email) {
@@ -121,7 +121,7 @@
     document.addEventListener('DOMContentLoaded', function () {
       setTimeout(function () {
         if (!_patchLogin()) {
-          window.addEventListener('firebase-ready', function () {
+          window.addEventListener('supabase-ready', function () {
             setTimeout(_patchLogin, 300);
           }, { once: true });
         }
@@ -157,7 +157,7 @@
     document.addEventListener('DOMContentLoaded', function () {
       setTimeout(function () {
         if (!_patchIniciarSessaoUI()) {
-          window.addEventListener('firebase-ready', function () {
+          window.addEventListener('supabase-ready', function () {
             setTimeout(_patchIniciarSessaoUI, 200);
           }, { once: true });
         }
@@ -240,7 +240,7 @@
   // ══════════════════════════════════════════════════════════════════
   //
   // Problemas detectados:
-  //   A) "_FB" vs "FB": sge-comunicados.js usa window.FB mas app.js expõe _FB;
+  //   A) "_SB" vs "SB": sge-comunicados.js usa window.SB mas app.js expõe _SB;
   //      isto causa o falso "📴 Offline" porque _online() retorna false.
   //   B) Tabelas de mensagens privadas (msgs_conversas, conversas_privadas)
   //      e de chat de comunicados (chat_comunicados) podem não existir
@@ -248,22 +248,22 @@
   //   C) Indicadores de leitura (✔✔ lido, ✔ entregue) não existem.
   //   D) Comunicados publicados não chegam em tempo real a outros utilizadores.
 
-  // ── 5A. Sincronizar window.FB com window._FB ───────────────────────
-  // sge-comunicados.js verifica window.FB, mas supabase-init.js expõe window._FB.
+  // ── 5A. Sincronizar window.SB com window._SB ───────────────────────
+  // sge-comunicados.js verifica window.SB, mas supabase-init.js expõe window._SB.
   // Esta ponte garante que ambos apontam para o mesmo cliente.
 
   function _sincronizarFB() {
-    if (window._FB && !window.FB) {
-      window.FB = window._FB;
-      console.log('[SGE-PATCH] ✅ window.FB sincronizado com window._FB.');
+    if (window._SB && !window.SB) {
+      window.SB = window._SB;
+      console.log('[SGE-PATCH] ✅ window.SB sincronizado com window._SB.');
     }
-    if (window.FB && !window._FB) {
-      window._FB = window.FB;
+    if (window.SB && !window._SB) {
+      window._SB = window.SB;
     }
   }
 
   _sincronizarFB();
-  window.addEventListener('firebase-ready', function () {
+  window.addEventListener('supabase-ready', function () {
     _sincronizarFB();
     // Garantir que isOnline está correcto
     if (window.isOnline === undefined) {
@@ -271,8 +271,8 @@
     }
   });
 
-  // Manter window.FB actualizado sempre que _FB mudar
-  window.addEventListener('firebase-ready', function () {
+  // Manter window.SB actualizado sempre que _SB mudar
+  window.addEventListener('supabase-ready', function () {
     setTimeout(_sincronizarFB, 100);
     setTimeout(_sincronizarFB, 500);
     setTimeout(_sincronizarFB, 1500);
@@ -283,7 +283,7 @@
   // Interceptamos os erros e mostramos uma mensagem clara ao admin.
 
   function _verificarTabelasMensagens() {
-    const fb = window._FB || window.FB;
+    const fb = window._SB || window.SB;
     if (!fb || !fb._client) return;
 
     const tabelas = ['chat_comunicados', 'msgs_conversas', 'conversas_privadas', 'typing_indicators'];
@@ -475,8 +475,8 @@
   // ── 5E. PATCH DO ENVIO DE MENSAGENS — corrigir falso "📴 Offline" ──
   //
   // O problema central: sge-comunicados.js verifica `global.isOnline !== false`
-  // mas window.isOnline pode não estar definido (undefined), ou window.FB pode
-  // ser null mesmo com window._FB disponível.
+  // mas window.isOnline pode não estar definido (undefined), ou window.SB pode
+  // ser null mesmo com window._SB disponível.
   //
   // Esta função garante que esses valores estão sempre correcto antes de qualquer
   // operação de envio.
@@ -486,14 +486,14 @@
     if (window.isOnline === undefined || window.isOnline === null) {
       window.isOnline = navigator.onLine;
     }
-    // Corrigir window.FB
-    if (!window.FB && window._FB) {
-      window.FB = window._FB;
+    // Corrigir window.SB
+    if (!window.SB && window._SB) {
+      window.SB = window._SB;
     }
     // Listener para mudanças de rede
     window.addEventListener('online', function () {
       window.isOnline = true;
-      if (!window.FB && window._FB) window.FB = window._FB;
+      if (!window.SB && window._SB) window.SB = window._SB;
     });
     window.addEventListener('offline', function () {
       window.isOnline = false;
@@ -516,7 +516,7 @@
     // e forçar reload quando há novos comunicados (incluindo para o publicador).
     window.addEventListener('sge-login-ok', function () {
       setTimeout(function () {
-        const fb = window._FB || window.FB;
+        const fb = window._SB || window.SB;
         if (!fb) return;
 
         try {
@@ -562,7 +562,7 @@
   // os ticks ✔✔ azuis nas suas bolhas.
 
   window._sgeMarcarMensagensLidas = async function (convId, meId) {
-    const fb = window._FB || window.FB;
+    const fb = window._SB || window.SB;
     if (!fb || !convId || !meId) return;
     const online = window.isOnline !== false && navigator.onLine;
     if (!online) return;
@@ -628,10 +628,10 @@
   window.addEventListener('sge-login-ok', function () {
     setTimeout(function () {
       const origEnviarMsgConversa = window._sgePatchEnviarMsgConversa;
-      // Esta função não é exposta directamente — usamos um hook no envio via FB
+      // Esta função não é exposta directamente — usamos um hook no envio via SB
 
       // Interceptar setDoc para mensagens de conversas
-      const fb = window._FB || window.FB;
+      const fb = window._SB || window.SB;
       if (!fb) return;
 
       const origSetDoc = fb.setDoc;
@@ -659,9 +659,9 @@
         return result;
       };
 
-      // Sincronizar o setDoc também no window.FB
-      if (window.FB && window.FB !== fb) {
-        window.FB.setDoc = fb.setDoc;
+      // Sincronizar o setDoc também no window.SB
+      if (window.SB && window.SB !== fb) {
+        window.SB.setDoc = fb.setDoc;
       }
 
       console.log('[SGE-PATCH] ✅ setDoc patched — confirmação de entrega activa.');
@@ -675,7 +675,7 @@
   // e actualiza os ticks de ✔ cinzento → ✔✔ azul nas suas bolhas.
 
   function _iniciarWatcherLeituras() {
-    const fb = window._FB || window.FB;
+    const fb = window._SB || window.SB;
     const me = window.currentUser;
     if (!fb || !me) return;
 
@@ -773,14 +773,14 @@
   // 6. MONITORIZAR APROVAÇÃO DA PRÓPRIA CONTA EM TEMPO REAL
   // ══════════════════════════════════════════════════════════════════
 
-  window.addEventListener('firebase-ready', function () {
+  window.addEventListener('supabase-ready', function () {
     setTimeout(_monitorarAprovacaoPropriaContaBoot, 2000);
   }, { once: true });
 
   function _monitorarAprovacaoPropriaContaBoot() {
     const loginScreen = document.getElementById('login-screen');
     if (!loginScreen || loginScreen.style.display === 'none') return;
-    const fb = window._FB;
+    const fb = window._SB;
     if (!fb) return;
     const _pendingEmail = sessionStorage.getItem('sge_pending_email');
     if (!_pendingEmail) return;
