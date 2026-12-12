@@ -1,13 +1,13 @@
 /**
  * ══════════════════════════════════════════════════════════════════
- * SGE ESCOLAR — SERVICE WORKER v4.3 (Supabase Realtime)
+ * SGE ESCOLAR — SERVICE WORKER v3.0 (Push Notifications)
  * Estratégia: Cache-first para assets estáticos,
  *             Network-first para dados dinâmicos.
  * Suporte a notificações push multi-escola.
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v4.4-user-admin';
+const SW_VERSION = 'sge-v4.3-import-modelo';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -27,9 +27,9 @@ const PRECACHE_ASSETS = [
   '/js/utils.js',
   '/js/sge-comunicados.js',
   '/js/sge-app-patch.js',
+  '/js/sge-import-modelo.js',
   '/js/sge-perf2.js',
   '/js/sge-auth.js',
-  '/js/sge-user-admin.js',
   '/manifest.json',
   '/favicon.svg',
   '/icons/icon-72.png',
