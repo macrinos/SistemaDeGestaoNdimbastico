@@ -5365,9 +5365,10 @@ async function _sgeLoadTeacherRoster(force){
  const client=window._SB&&window._SB._client;
  if(!client)return null;
  if(!force&&_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<15000)return _sgeTeacherRosterCache;
- const {data,error}=await client.from('teachers').select('data,updated_at').eq('id','main').maybeSingle();
- if(error)throw error;
- _sgeTeacherRosterCache=data&&data.data&&Array.isArray(data.data.profs)?data.data:null;
+ const result=await client.functions.invoke('manage-users',{body:{action:'get_teacher_roster'}});
+ if(result.error)throw new Error(result.error.message||'Não foi possível consultar a lista central de professores.');
+ if(result.data&&result.data.error)throw new Error(result.data.error);
+ _sgeTeacherRosterCache=result.data&&result.data.roster&&Array.isArray(result.data.roster.profs)?result.data.roster:null;
  _sgeTeacherRosterCacheAt=Date.now();
  return _sgeTeacherRosterCache;
 }
