@@ -89,6 +89,13 @@
         : 'A conta ainda não foi activada pelo Administrador.');
       return false;
     }
+    let teacherExtra = {};
+    if (data.role === 'teacher') {
+      const { data: permissionRow, error: permissionError } = await client.from('teacher_permissions')
+        .select('data').eq('user_id', data.id).maybeSingle();
+      if (permissionError) console.warn('[SGE-AUTH] Não foi possível carregar as atribuições do professor:', permissionError.message);
+      teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
+    }
     const user = {
       id: data.id,
       nome: data.full_name || session.user.email,
@@ -97,7 +104,10 @@
       role: data.role === 'admin' ? 'admin' : 'teacher',
       profileRole: data.role,
       status: 'approved',
-      disciplinas: Array.isArray(data.disciplinas) ? data.disciplinas : [],
+      disciplinas: Array.isArray(teacherExtra.disciplinas) && teacherExtra.disciplinas.length ? teacherExtra.disciplinas : (Array.isArray(data.disciplinas) ? data.disciplinas : []),
+      classes: Array.isArray(teacherExtra.classes) ? teacherExtra.classes : [],
+      turmas: Array.isArray(teacherExtra.turmas) ? teacherExtra.turmas : [],
+      teacherAssignments: Array.isArray(teacherExtra.assignments) ? teacherExtra.assignments : [],
       permissions: data.permissions || {},
       avatar_url: data.avatar_url || null
     };
