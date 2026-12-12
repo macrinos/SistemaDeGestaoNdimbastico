@@ -31,7 +31,7 @@ function signatures(kind){
  return '<div class="sigs">'+entries.map(x=>'<div class="sig"><b>'+esc(x[0])+'</b><div class="sig-line"></div><span>'+esc(x[1])+'</span></div>').join('')+'</div>';
 }
 function openPrint(title,paper,orientation,body,extra,existingWindow){
- const w=existingWindow||window.open('','_blank','width=1280,height=900');if(!w){toast('Permita janelas pop-up para imprimir.');return false;}
+ const w=existingWindow||(exportingExcel?window:window.open('','_blank','width=1280,height=900'));if(!w){toast('Permita janelas pop-up para imprimir.');return false;}
  const st=S(),mg=st.margens||{},tf=st.docTipografias||{},docId=/Mini-Pauta/i.test(title)?'minipauta':/Trimestre/i.test(title)?'pautatrim':/Pauta Final/i.test(title)?'pautageral':'termo',docTf=tf[docId]||{},ff=docTf.fontFamily||'Arial,sans-serif',fs=docTf.fontSize||'8pt',fst=docTf.fontSizeTable||'6pt',fsh=docTf.fontSizeTitle||'10pt';
  let css='@page{size:'+paper+' '+orientation+';margin:0;}';
  css+='*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111;font-family:'+ff+';-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-size:'+fs+'}.page{width:100%;padding:'+(mg.top||'7mm')+' '+(mg.right||'7mm')+' '+(mg.bot||'7mm')+' '+(mg.left||'7mm')+';page-break-after:always;break-after:page;background:#fff}.page:last-child{page-break-after:auto;break-after:auto}';
@@ -39,7 +39,7 @@ function openPrint(title,paper,orientation,body,extra,existingWindow){
  css+='table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:.5px solid #333;padding:1mm .7mm;vertical-align:middle;overflow-wrap:anywhere}th{font-weight:700;text-align:center;background:#e8e8e8}.sigs{display:flex;justify-content:space-around;gap:8mm;margin-top:7mm;break-inside:avoid}.sig{flex:1;text-align:center;font-size:'+fst+'}.sig b{display:block;min-height:8mm}.sig-line{height:12mm}.sig span{display:block;border-top:.7px solid #222;padding-top:1mm;font-weight:600}.center{text-align:center}.small{font-size:'+fst+'}.red{color:#b91c1c;font-weight:700}.section-title{font-size:'+fsh+';font-weight:800;margin:3mm 0 1.5mm;border-bottom:1px solid #333;padding-bottom:1mm}';
  css+=(extra||'')+'@media screen{body{padding:8mm;background:#e5e7eb}.page{max-width:420mm;margin:0 auto 8mm;box-shadow:0 1px 8px #888}}@media print{body{padding:0}.page{margin:0;box-shadow:none}}';
  const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title></title><style>'+css+'</style></head><body>'+body+'</body></html>';
- if(exportingExcel){const blob=new Blob(['\ufeff',html],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),a=w.document.createElement('a');a.href=url;a.download=title.replace(/[^a-z0-9_-]+/gi,'_')+'.xls';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);w.close();return true;}
+ if(exportingExcel){const blob=new Blob(['\ufeff',html],{type:'application/vnd.ms-excel;charset=utf-8'}),url=URL.createObjectURL(blob),a=w.document.createElement('a');a.href=url;a.download=title.replace(/[^a-z0-9_-]+/gi,'_')+'.xls';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);return true;}
  w.document.open();w.document.write(html);w.document.close();
  let printed=false;const p=()=>{if(printed)return;printed=true;try{w.focus();w.print();}catch(e){console.error('[SGE print]',e);}};
  w.onload=()=>setTimeout(p,350);setTimeout(()=>{if(w.document.readyState==='complete')p();},900);w.onafterprint=()=>setTimeout(()=>{if(!w.closed)w.close();},120);return true;
