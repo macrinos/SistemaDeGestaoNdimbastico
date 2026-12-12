@@ -11340,27 +11340,45 @@ function setPermBtns(arr) {
 
 // Carregar permissões da BD
 async function carregarPermissoesDoSupabase() {
-  if (!SB || !isOnline) return;
+  const sb = window._SB; // usar sempre o cliente Supabase autenticado criado pelo adaptador oficial
+  if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return false;
+  if (!sb || !sb.db || !sb.doc || !sb.collection || !sb.getDoc) {
+    console.warn('[SGE] Cliente Supabase ainda não está pronto para ler as permissões.');
+    return false;
+  }
   try {
-    const { db, doc, collection, getDoc } = SB;
-    const permRef = doc(collection(db, 'config'), 'permissoes_professores');
-    const snap = await getDoc(permRef);
-    if (snap.exists()) {
-      const data = snap.data();
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
-      if (data.btns) localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+    const permRef = sb.doc(sb.collection(sb.db, 'config'), 'permissoes_professores');
+    const snap = await sb.getDoc(permRef);
+    if (!snap || !snap.exists || !snap.exists()) {
+      console.warn('[SGE] O registo permissoes_professores ainda não existe no Supabase.');
+      return false;
     }
-  } catch(e) {}
+    const data = snap.data ? snap.data() : {};
+    if (!Array.isArray(data.tabsAcesso) || !Array.isArray(data.tabsEdicao) || !Array.isArray(data.btns)) {
+      throw new Error('O registo de permissões existe, mas tem uma estrutura incompleta.');
+    }
+    localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
+    localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
+    localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+    return true;
+  } catch(e) {
+    console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
+    (window.toast||function(){})('Não foi possível carregar as permissões guardadas: ' + (e.message || e), 'error', 7000);
+    return false;
+  }
 }
 
 // Carregar aba de Controlo
-function loadControlTab() {
+async function loadControlTab() {
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem aceder ao Controlo de Acessos.','error');
     return;
   }
-  
+
+  // Recarregar sempre a fonte de verdade antes de desenhar as caixas.
+  // Assim, mudar de aba não repõe os valores predefinidos do armazenamento local.
+  await carregarPermissoesDoSupabase();
+
   const permTabsAcesso = getPermTabsAcesso();
   const permTabsEdicao = getPermTabsEdicao();
   const permBtns = getPermBtns();
@@ -11599,7 +11617,7 @@ async function salvarControlo() {
     // Usar o adaptador oficial do projecto (supabase-init.js), tal como
     // as restantes gravações do SGE. O adaptador converte o documento em
     // { id, data } e utiliza a sessão autenticada, respeitando o RLS.
-    const sb = SB || window._SB;
+    const sb = window._SB;
     const online = navigator.onLine !== false && !window.__SGE_OFFLINE_MODE;
     if (online && sb && sb.setDoc && sb.getDoc && sb.doc && sb.collection) {
       const ref = sb.doc(sb.collection(sb.db, 'config'), 'permissoes_professores');
