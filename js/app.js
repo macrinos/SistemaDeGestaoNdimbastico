@@ -1787,7 +1787,10 @@ async function dbPutSafe(store, obj) {
 
 // ── Download da BD — com dedup (não importa o que já existe localmente) ──
 async function syncFromSupabase(silent) {
-  if (!SB || !isOnline) { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+  const _syncSuppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC = true;
+  if (!SB || !isOnline) {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
   if (_isQuotaExcedida()) {
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
@@ -1880,6 +1883,8 @@ async function syncFromSupabase(silent) {
       if (ss) ss.textContent = '❌ Erro: ' + e.message;
       if (!silent) toast('Erro ao receber dados: ' + e.message, 'error');
     }
+  } finally {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
   }
 }
 
