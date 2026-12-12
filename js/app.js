@@ -4270,6 +4270,15 @@ async function loadDash(){
   sv_inner('ds-cls',clSet.size);
   sv_inner('ds-trm',trSet.size);
   sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
+  const _teacherStatsBox=document.getElementById('dash-professor-stats');
+  const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
+  const _showTeacherStats=!!(currentUser&&currentUser.role==='admin');
+  if(_teacherStatsBox)_teacherStatsBox.style.display=_showTeacherStats?'':'none';
+  if(_teacherBreakdown)_teacherBreakdown.style.display=_showTeacherStats?'':'none';
+  if(_showTeacherStats){
+    try{await _sgeLoadTeacherDashboardStats();}
+    catch(e){sv_inner('ds-prof-total','—');sv_inner('ds-prof-turmas','—');const box=document.getElementById('ds-prof-list');if(box)box.innerHTML='<div class="alert a-wa">Não foi possível carregar as estatísticas dos professores: '+escHTML(e.message||String(e))+'</div>';}
+  }
   // ── Cache local do dashboard (modo offline) ──────────────────────────────
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
   try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
