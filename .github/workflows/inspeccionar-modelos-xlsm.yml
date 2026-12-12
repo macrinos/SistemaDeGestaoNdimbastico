@@ -1,0 +1,38 @@
+name: Inspeccionar modelos XLSM
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/inspeccao-estrutural-modelos-xlsm
+    paths:
+      - ".github/workflows/inspeccionar-modelos-xlsm.yml"
+      - "scripts/inspect_xlsm_templates.py"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar dependência de leitura XLSM
+        run: python -m pip install --disable-pip-version-check openpyxl==3.1.5
+      - name: Inspeccionar os cinco modelos sem os alterar
+        run: python scripts/inspect_xlsm_templates.py
+      - name: Publicar relatório estrutural
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-estrutural-modelos-xlsm
+          path: |
+            reports/xlsm-structural-report.md
+            reports/xlsm-structural-report.json
+          if-no-files-found: error
+          retention-days: 14
