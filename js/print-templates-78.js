@@ -104,9 +104,11 @@ function finalPage(c,t,students,notes,dd,dt,offset){
  const title='PAUTA FINAL - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL';
  const meta='<span>PAUTA Nº __________ / '+esc(S().ano||'')+'</span><span>MUNICÍPIO DA '+esc(S().municipio||'________________')+'</span><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(c))+'</span><span>TURMA: '+esc(t)+'</span><span>PERÍODO: '+esc(dt.periodo||'')+'</span><span>SALA Nº '+esc(dt.sala||'')+'</span>';
  const h=header(title,meta,false);
- const th1='<tr><th rowspan="3">Nº<br>Ord.</th><th rowspan="3">Nº DE<br>PROC.</th><th rowspan="3">NOME</th>'+dd.map(d=>'<th colspan="4">'+esc(abbr(d))+'</th>').join('')+'<th rowspan="3">GÉN.</th><th rowspan="3">NEG.<br><7</th><th rowspan="3">NEG.<br>N.N.</th><th rowspan="3">NEG.<br>N.</th><th rowspan="3">TOTAL<br>NEG.</th><th rowspan="3">NÃO<br>NUCL.</th><th rowspan="3">OBS. 1</th><th rowspan="3">OBS. 2</th><th rowspan="3">OBS. 3</th><th rowspan="3">OBSERVAÇÃO</th><th rowspan="3">Nº<br>Ord.</th><th rowspan="3">MÉDIA</th><th rowspan="3">QUADRO DE HONRA</th></tr>';
- const th2='<tr>'+dd.map(d=>'<th colspan="4">'+(/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR')+'</th>').join('')+'</tr>';
- const th3='<tr>'+dd.map(()=>'<th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th>').join('')+'</tr>';
+ const extras='<th rowspan="4">GÉN.</th><th rowspan="4">NEG.<br><7</th><th rowspan="4">NEG.<br>N.N.</th><th rowspan="4">NEG.<br>N.</th><th rowspan="4">TOTAL<br>NEG.</th><th rowspan="4">NÃO<br>NUCLEARES</th><th rowspan="4">OBS. 1</th><th rowspan="4">OBS. 2</th><th rowspan="4">OBS. 3</th><th rowspan="4">OBSERVAÇÃO</th><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">MÉDIA</th><th rowspan="4">QUADRO DE HONRA</th>';
+ const th1='<tr><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">Nº DE<br>PROC.</th><th rowspan="4">NOME</th><th colspan="4">NUCLEAR</th><th colspan="4">NÃO NUCLEAR</th><th colspan="4">NUCLEAR</th><th colspan="'+((dd.length-3)*4)+'">NÃO NUCLEAR</th>'+extras+'</tr>';
+ const th2='<tr>'+dd.map(d=>'<th colspan="4">'+esc(abbr(d))+'</th>').join('')+'</tr>';
+ const th3='<tr>'+dd.map(d=>'<th colspan="4">'+esc(d)+'</th>').join('')+'</tr>';
+ const th4='<tr>'+dd.map(()=>'<th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th>').join('')+'</tr>';
  const rows=students.map((a,i)=>{
   const ns=dd.map(d=>note(notes,a,d,S().ano)),finals=ns.map(n=>{const v=mfd(n);return v==null?null:Math.round(v);}),neg7=finals.filter(v=>v==null||v<7).length;
   const negN=dd.reduce((n,d,j)=>n+(/portuguesa|matemática/i.test(d)&&(finals[j]==null||finals[j]<9.5)?1:0),0);
@@ -115,7 +117,7 @@ function finalPage(c,t,students,notes,dd,dt,offset){
   const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,mfd(n)]).map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('');
   return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+cells+'<td class="center">'+gender(a)+'</td><td class="center">'+neg7+'</td><td class="center">'+negNN+'</td><td class="center">'+negN+'</td><td class="center">'+allNeg+'</td><td class="center">'+negNN+'</td><td>'+esc(nonNucList)+'</td><td>'+esc(obs(a))+'</td><td class="center">'+esc(st)+'</td><td class="center">'+esc(st)+'</td><td>'+esc(obs(a)?String(obs(a)).toUpperCase():st)+'</td><td class="center">'+(offset+i+1)+'</td><td class="center">'+num(av)+'</td><td class="center">'+hon+'</td></tr>';
  }).join('');
- return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+'</thead><tbody>'+rows+'</tbody></table>'+signatures('final')+'</section>';
+ return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+th4+'</thead><tbody>'+rows+'</tbody></table>'+signatures('final')+'</section>';
 }
 async function printFinal(win){
  const c=window.gv('pg-cls'),t=window.gv('pg-trm');if(!special(c))return false;
