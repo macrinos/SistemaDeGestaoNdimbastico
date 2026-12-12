@@ -682,7 +682,7 @@ async function loadCfg() {
 
 async function _sgeUploadSchoolInsigniaIfNeeded(){
  const value=S&&S.insignia;
- if(!value||typeof value!=='string'||/^https?:\\/\\//i.test(value))return value||null;
+ if(!value||typeof value!=='string'||/^https?:\/\//i.test(value))return value||null;
  const client=window._SB&&window._SB._client;
  if(!client||!client.storage)return null;
  try{
@@ -697,7 +697,7 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
     blob=new Blob([bytes],{type:mime});
    }else blob=new Blob([decodeURIComponent(match[3])],{type:mime});
   }else{
-   const binary=atob(value.replace(/^data:image\\/[^;]+;base64,/,''));
+   const binary=atob(value.replace(/^data:image\/[^;]+;base64,/,''));
    const bytes=new Uint8Array(binary.length);
    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
    blob=new Blob([bytes],{type:mime});
@@ -5423,10 +5423,10 @@ function _sgeAssignmentsForTeacher(t){
    if(typeof cell!=='string'||!cell.trim())return;
    const parts=cell.split(/\r?\n/).map(x=>String(x||'').trim()).filter(Boolean);
    // Formato dos horários oficiais: "7ª - C" na primeira linha e disciplina na seguinte.
-   let m=String(parts[0]||'').match(/^(.+?)\\s*-\\s*([A-R])(?:\\s|$)/i);
+   let m=String(parts[0]||'').match(/^(.+?)\s*-\s*([A-R])(?:\s|$)/i);
    if(!m){
     // Compatibilidade com horários importados cujo texto esteja invertido ou com "Classe".
-    m=String(parts.join(' ')||'').match(/(1º?\\s*Ano\\s*EJA|2º?\\s*Ano\\s*EJA|[789]ª?\\s*(?:Classe)?)\\s*-\\s*([A-R])\\b/i);
+    m=String(parts.join(' ')||'').match(/(1º?\s*Ano\s*EJA|2º?\s*Ano\s*EJA|[789]ª?\s*(?:Classe)?)\s*-\s*([A-R])\b/i);
    }
    if(!m)return;
    const classeRaw=m[1],turma=m[2];
@@ -5442,7 +5442,7 @@ function _sgeAssignmentsForTeacher(t){
  // a disciplina no texto da célula; só se aplica às classes/turmas declaradas no mapa.
  if(!out.length){
   const man=t&&t.man||{},classe=_sgeNormalizeClass(man.classe);
-  String(man.turma||'').split(/[,;\\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
+  String(man.turma||'').split(/[,;\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
    (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>add(classe,turma,raw));
   });
  }
