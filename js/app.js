@@ -5617,33 +5617,35 @@ async function _sgeLoadTeacherRoster(force){
 async function _sgeGetOwnMiniPautaAssignments(force){
  const user=currentUser;
  if(!user||user.role!=='teacher')return [];
- let assignments=Array.isArray(user.teacherAssignments)?user.teacherAssignments:[];
  const cacheKey='sge_teacher_assignments_'+String(user.id||'');
- if(!assignments.length){
-  try{const cached=JSON.parse(localStorage.getItem(cacheKey)||'[]');if(Array.isArray(cached))assignments=cached;}catch(e){}
- }
  const client=window._SB&&window._SB._client;
- if(client){
-  try{
-   const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',user.id).maybeSingle();
-   if(error)throw error;
-   const payload=data&&data.data?data.data:{};
-   if(Array.isArray(payload.assignments))assignments=payload.assignments;
-   user.teacherAssignments=assignments;
-   try{localStorage.setItem(cacheKey,JSON.stringify(assignments));}catch(e){}
-   user.classes=Array.isArray(payload.classes)?payload.classes:[];
-   user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
-   if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
-  }catch(error){
-   if(!assignments.length&&Array.isArray(user.hor))assignments=_sgeAssignmentsForTeacher(user);
-   if(!assignments.length)throw error;
-   console.warn('[SGE] A usar atribuições em cache durante indisponibilidade do Supabase:',error.message||error);
-  }
- }else if(!assignments.length&&Array.isArray(user.hor)){
-  assignments=_sgeAssignmentsForTeacher(user);
+ const online=navigator.onLine!==false&&isOnline!==false&&!window.__SGE_OFFLINE_MODE;
+ let assignments=[];
+
+ // Online: a fonte de verdade é sempre a linha do próprio professor no Supabase.
+ // Uma resposta válida sem linha/atribuições significa acesso a zero mini-pautas;
+ // nunca reutilizar uma lista antiga que possa conceder acesso indevido.
+ if(online&&client){
+  const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',user.id).maybeSingle();
+  if(error)throw new Error('Não foi possível confirmar as turmas atribuídas no Supabase: '+error.message);
+  const payload=data&&data.data?data.data:{};
+  assignments=Array.isArray(payload.assignments)?payload.assignments:[];
   user.teacherAssignments=assignments;
+  user.classes=Array.isArray(payload.classes)?payload.classes:[];
+  user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
+  if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
   try{localStorage.setItem(cacheKey,JSON.stringify(assignments));}catch(e){}
+ }else{
+  // Offline: usar apenas a última lista confirmada/cacheada para esta conta.
+  try{
+   const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
+   if(Array.isArray(cached))assignments=cached;
+  }catch(e){}
+  if(!assignments.length&&Array.isArray(user.teacherAssignments))assignments=user.teacherAssignments;
+  if(!assignments.length&&Array.isArray(user.hor))assignments=_sgeAssignmentsForTeacher(user);
+  if(!client&&online)throw new Error('Cliente Supabase indisponível; não é possível validar as suas atribuições.');
  }
+
  return assignments.filter(x=>x&&_sgeNormalizeClass(x.classe)&&String(x.turma||'').trim()&&_sgeCanonicalDisc(x.disciplina));
 }
 async function _sgePopulateMiniPautaTeacherFilters(){
@@ -11591,22 +11593,30 @@ async function salvarControlo() {
       updatedBy: currentUser.id
     };
 
-    // Confirmar primeiro no Supabase quando há ligação.
-    if (!SB && window._SB) SB = window._SB;
-    const online = navigator.onLine !== false && isOnline !== false;
-    if (online && SB && typeof SB.setDoc === 'function') {
-      const ref = SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores');
-      await SB.setDoc(ref, permissoes);
+    // Confirmar a gravação através do cliente Supabase nativo.
+    // A tabela config armazena cada documento em { id, data } (JSONB).
+    const sbClient = window._SB && window._SB._client;
+    const online = navigator.onLine !== false && isOnline !== false && !window.__SGE_OFFLINE_MODE;
+    if (online && sbClient) {
+      const { data, error } = await sbClient
+        .from('config')
+        .upsert({ id: 'permissoes_professores', data: permissoes }, { onConflict: 'id' })
+        .select('id')
+        .single();
+      if (error) throw new Error('Supabase recusou a gravação das permissões: ' + error.message);
+      if (!data || data.id !== 'permissoes_professores') {
+        throw new Error('O Supabase não confirmou a gravação das permissões.');
+      }
       setPermTabsAcesso(permissoes.tabsAcesso);
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
       aplicarPermissoesParaProfessor();
       loadControlTab();
-      (window.toast||function(){})('✅ Permissões confirmadas e guardadas no Supabase.', 'success');
+      (window.toast||function(){})('✅ Permissões guardadas e confirmadas no Supabase.', 'success');
       return true;
     }
 
-    // Sem rede: persistir localmente e colocar na fila durável.
+    // Sem ligação: persistir localmente e colocar na fila durável.
     if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
       const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
       if (!aceite) throw new Error('Não foi possível guardar as permissões na fila local.');
@@ -11618,7 +11628,7 @@ async function salvarControlo() {
       (window.toast||function(){})('💾 Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
       return true;
     }
-    throw new Error('Cliente Supabase indisponível e não existe fila de sincronização.');
+    throw new Error('Sem ligação ao Supabase e a fila local de sincronização não está disponível.');
   } catch (error) {
     console.error('[SGE] Falha ao guardar controlo de acessos:', error);
     (window.toast||function(){})('❌ Não foi possível guardar as permissões: ' + (error.message || error), 'error', 7000);
