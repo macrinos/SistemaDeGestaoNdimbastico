@@ -2142,6 +2142,23 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
   </div>
 </div>
 
+<div class="mo" id="mo-import-notas">
+  <div class="mo-box" style="max-width:680px;max-height:88vh;overflow:auto">
+    <div class="mo-hd"><div class="mo-title">📥 Importar Notas de várias turmas</div><button class="mo-close" data-close="mo-import-notas">✕</button></div>
+    <div class="alert a-in">Configure a classe, o trimestre e a disciplina antes de escolher o ficheiro. O sistema identifica cada aluno e descobre a sua turma através dos dados já registados.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+      <div class="fg"><label class="fl">Classe</label><select class="fc" id="imp-notas-cls"></select></div>
+      <div class="fg"><label class="fl">Trimestre</label><select class="fc" id="imp-notas-tri"><option value="1">1.º Trimestre</option><option value="2">2.º Trimestre</option><option value="3">3.º Trimestre</option></select></div>
+    </div>
+    <div id="imp-notas-disc-config" class="fg" style="margin-top:10px"></div>
+    <div id="imp-notas-info" style="font-size:12px;color:var(--tx2);margin:8px 0"></div>
+    <div class="mo-ft">
+      <button class="btn btn-s" data-close="mo-import-notas">Cancelar</button>
+      <button class="btn btn-p" id="btn-imp-notas-escolher" onclick="iniciarSeleccaoFicheiroNotas()">📂 Escolher ficheiro e importar</button>
+    </div>
+  </div>
+</div>
+
 <div class="mo" id="mo-novo-ano">
   <div class="mo-box" style="max-width:560px">
     <div class="mo-hd"><div class="mo-title">🏁 Concluir Ano Lectivo</div><button class="mo-close" data-close="mo-novo-ano">✕</button></div>
