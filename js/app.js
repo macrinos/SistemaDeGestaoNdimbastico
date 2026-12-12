@@ -10944,25 +10944,44 @@ ${riscoHTML}
   if (notasInput) notasInput.addEventListener('change',e=>{ if(e.target.files[0]) importarNotasExcel(e.target.files[0]); e.target.value=''; });
   
   const btnPrintMp = document.getElementById('btn-print-mp');
-  if (btnPrintMp) btnPrintMp.addEventListener('click', async ()=>{
-    if(currentUser&&currentUser.role==='teacher'){
-      if (!getPermTabsAcesso().includes('minipautas') || !getPermBtns().includes('btn-print-mp')) {
-        (window.toast||function(){})('Impressão não autorizada: o administrador não concedeu acesso à Mini-Pauta e/ou à acção Imprimir Mini-Pauta.', 'error'); return;
+  if (btnPrintMp) btnPrintMp.addEventListener('click', async (event)=>{
+    if (event) event.preventDefault();
+    const utilizador = currentUser;
+    if (!utilizador) {
+      (window.toast||function(){})('Inicie sessão para imprimir a Mini-Pauta.', 'error'); return;
+    }
+    if (utilizador.role === 'teacher') {
+      // Dupla autorização: acesso à aba Mini-Pautas E permissão específica de impressão.
+      const temAcessoAba = getPermTabsAcesso().includes('minipautas');
+      const temPermissaoImpressao = getPermBtns().includes('btn-print-mp');
+      if (!temAcessoAba || !temPermissaoImpressao) {
+        (window.toast||function(){})('Impressão não autorizada. É necessário que o administrador conceda acesso às Mini-Pautas e à acção Imprimir Mini-Pauta.', 'error');
+        return;
       }
-      const c=gv('mp-cls'),t=gv('mp-trm'),d=gv('mp-dis');
-      if (!c || !t || !d) { (window.toast||function(){})('Seleccione a classe, a turma e a disciplina antes de imprimir.', 'warning'); return; }
+      const classe = gv('mp-cls'), turma = gv('mp-trm'), disciplina = gv('mp-dis');
+      if (!classe || !turma || !disciplina) {
+        (window.toast||function(){})('Seleccione a classe, a turma e a disciplina antes de imprimir.', 'warning'); return;
+      }
       try {
-        const atribuicoes=await _sgeGetMiniPautaTeachers(c,t,d);
-        if(!Array.isArray(atribuicoes) || !atribuicoes.length) {
+        // Não basta ter acesso à aba: a combinação exacta tem de constar
+        // das atribuições do professor no horário/mapa de planificação.
+        const atribuicoes = await _sgeGetMiniPautaTeachers(classe, turma, disciplina);
+        if (!Array.isArray(atribuicoes) || !atribuicoes.some(a =>
+          _sgeNormalizeClass(a.classe) === _sgeNormalizeClass(classe) &&
+          String(a.turma).trim().toUpperCase() === String(turma).trim().toUpperCase() &&
+          _sgeCanonicalDisc(a.disciplina) === _sgeCanonicalDisc(disciplina)
+        )) {
           (window.toast||function(){})('Impressão bloqueada: esta classe, turma e disciplina não constam das suas atribuições.', 'error'); return;
         }
       } catch(error) {
         console.error('[SGE] Falha ao validar atribuição para impressão:', error);
-        (window.toast||function(){})('Não foi possível confirmar a sua atribuição. Impressão bloqueada por segurança.', 'error'); return;
+        (window.toast||function(){})('Não foi possível confirmar a sua atribuição. Por segurança, a impressão foi bloqueada.', 'error'); return;
       }
     }
     const area = document.getElementById('mp-print-area');
-    if (!area || !area.innerHTML.trim()) { (window.toast||function(){})('Não há mini-pauta carregada para imprimir. Seleccione a turma e a disciplina e aguarde o carregamento.', 'warning'); return; }
+    if (!area || !area.innerHTML.trim()) {
+      (window.toast||function(){})('Não há mini-pauta carregada para imprimir. Seleccione a turma e a disciplina e aguarde o carregamento.', 'warning'); return;
+    }
     printArea('mp-print-area');
   });
 
