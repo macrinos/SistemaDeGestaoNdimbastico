@@ -315,6 +315,7 @@
         if (id === 'main' && data.v) {
           window.S = { ...(window.S || {}), ...data.v };
           if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+          if (window.S.insignia) _aplicarInsignia(window.S.insignia);
           if (typeof window.applySettings === 'function') try { window.applySettings(); } catch(e) {}
         }
         // Insignia em documento separado
@@ -596,6 +597,7 @@
             const novoS = data.v || data;
             window.S = { ...(window.S || {}), ...novoS };
             if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+            if (window.S.insignia) _aplicarInsignia(window.S.insignia);
             settingsActualizadas = true;
           }
 
