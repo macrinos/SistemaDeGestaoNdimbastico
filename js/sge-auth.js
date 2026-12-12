@@ -54,15 +54,14 @@
       permissions: data.permissions || {},
       avatar_url: data.avatar_url || null
     };
-    try { currentUser = user; } catch (_) {}
+    if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
-    try { isVip = data.role === 'admin'; } catch (_) {}
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
     if (login) login.style.display = 'none';
     if (main) main.style.display = 'flex';
-    if (typeof window.iniciarSessaoUI === 'function') {
-      await window.iniciarSessaoUI(user);
+    if (typeof window._sgeStartSession === 'function') {
+      await window._sgeStartSession(user);
     } else {
       showError('A interface principal não foi inicializada. Actualize a página.');
       if (login) login.style.display = '';
