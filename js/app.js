@@ -3430,6 +3430,7 @@ function _exposeGlobals() {
   window._actualizarBarraQuota    = _actualizarBarraQuota;
   window._actualizarContadoresPausa = _actualizarContadoresPausa;
   window._isQuotaExcedida         = _isQuotaExcedida;
+  window._isSupabaseManualPaused = () => _sbManualPaused;
   window._quotaOpsToday           = _quotaOpsToday;
   window._quotaAddOps             = _quotaAddOps;
 }
