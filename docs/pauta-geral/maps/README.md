@@ -47,3 +47,14 @@ Nos modelos de exame, `ne` é escrito em `Mini-Pautas!L` e `rec` em `Mini-Pautas
 Os cinco mapas guardam a dimensão real de cada folha e os 12 pontos de início dos blocos da Mini-Pauta. A expansão não pode consistir em acrescentar linhas apenas no fim da folha: deve inserir linhas dentro de cada bloco de disciplina, deslocar os blocos seguintes e actualizar as fórmulas que apontam para esses blocos. As linhas de separação, os estilos e as áreas de impressão têm de permanecer coerentes.
 
 A sequência canónica de 12 disciplinas é a mesma ordem da função `discs(aluno)` no sistema. O segundo slot é sempre a língua estrangeira escolhida para a turma; a língua individual minoritária não cria um slot adicional.
+
+
+## Folhas auxiliares MT1, MT2 e MT3
+
+As três folhas trimestrais são resumos calculados. A primeira linha de alunos começa na linha 14; as disciplinas ocupam D:O e cada uma aponta para a coluna calculada da respectiva disciplina na Mini-Pauta:
+
+- `MT1` lê a coluna E.
+- `MT2` lê a coluna H.
+- `MT3` lê a coluna J nos modelos de exame e K nos modelos de transição.
+
+Estas folhas não recebem notas directamente do sistema. A origem de entrada continua a ser a Mini-Pauta, nas células MAC/NPT (e NE/recurso nos modelos de exame). As fórmulas das folhas MT1/MT2/MT3 são preservadas; nos modelos de transição, a Pauta Final utiliza estas folhas como origem para MT1, MT2 e MT3.
