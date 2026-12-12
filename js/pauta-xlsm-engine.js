@@ -640,11 +640,10 @@
     // inclusive nos modelos de 7.ª/8.ª que têm fórmulas com limite original de 60.
     extendListRanges(pkg, map, map.students.firstRow + rosterCount - 1);
     const miniExtra = expandMiniPauta(pkg, map, rosterCount);
-    // Capacidade real é lida a partir das fórmulas da coluna A, específica de cada modelo.
-    const finalDoc = pkg.docs[map.sheets.finalGrade];
-    const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
-    if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
-    const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
+
+    // Expandir primeiro as folhas trimestrais. As fórmulas que forem copiadas
+    // depois para novas linhas da Pauta Final passam a apontar para as linhas
+    // recém-criadas de MT1/MT2/MT3, e não para o rodapé deslocado.
     const summary = map.quarterSummarySheets;
     let summaryExtra = 0;
     if (summary && Array.isArray(summary.names)) {
@@ -654,6 +653,12 @@
         if (cap) summaryExtra = Math.max(summaryExtra, expandSheet(pkg, name, summary.firstStudentRow, cap, rosterCount));
       }
     }
+
+    // A Pauta Final é expandida por último, depois das folhas auxiliares.
+    const finalDoc = pkg.docs[map.sheets.finalGrade];
+    const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
+    if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
+    const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
     return { listCapacity, miniExtra, finalExtra, summaryExtra };
   }
   async function verifyAndGenerate(pkg, filename) {
