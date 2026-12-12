@@ -720,37 +720,28 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
 
 async function saveCfg() {
   // A insígnia só é considerada guardada quando o upload para o Storage termina.
-  // Nunca confirmar sucesso mantendo apenas uma imagem base64 neste dispositivo.
   if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\/\//i.test(S.insignia)){
     const uploaded=await _sgeUploadSchoolInsigniaIfNeeded();
     if(!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique a ligação, o formato, o tamanho (máx. 5 MB) e as permissões de administrador.');
   }
-  const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};
-  await dbPut('cfg', cfgObj);
-  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc)
-  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
+
   const SforFB = Object.assign({}, S);
-  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.
   if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
   if (!SforFB.insignia) delete SforFB.insignia;
-  // Garantir que docTipografias é um objecto simples sem undefined
   if (SforFB.docTipografias) {
     const safeTypo = {};
     Object.keys(SforFB.docTipografias).forEach(k => {
       const t = SforFB.docTipografias[k];
-      if (t && typeof t === 'object') {
-        safeTypo[k] = {
-          fontFamily:    t.fontFamily    || 'Arial, sans-serif',
-          fontSize:      t.fontSize      || '10px',
-          fontSizeTable: t.fontSizeTable || '9px',
-          fontSizeTitle: t.fontSizeTitle || '12px',
-          fontSizeNotas: t.fontSizeNotas || '10px',
-        };
-      }
+      if (t && typeof t === 'object') safeTypo[k] = {
+        fontFamily: t.fontFamily || 'Arial, sans-serif',
+        fontSize: t.fontSize || '10px',
+        fontSizeTable: t.fontSizeTable || '9px',
+        fontSizeTitle: t.fontSizeTitle || '12px',
+        fontSizeNotas: t.fontSizeNotas || '10px'
+      };
     });
     SforFB.docTipografias = safeTypo;
   }
-  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos
   if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {
     const safeTextos = {};
     Object.keys(SforFB.certTextos).forEach(k => {
@@ -758,11 +749,36 @@ async function saveCfg() {
     });
     SforFB.certTextos = safeTextos;
   }
-  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};
-  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI
-  scheduleAutoSync();
-}
 
+  const timestamp = Date.now();
+  const cfgLocal = { k:'main', v:S, _updatedAt:timestamp, _syncPending:false };
+  const cfgCloud = { k:'main', v:SforFB, _updatedAt:timestamp };
+  const cliente = SB || window._SB;
+  const podeGravarNaNuvem = !!(cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db && isOnline);
+
+  if (podeGravarNaNuvem) {
+    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC = true;
+    try {
+      await dbPut('cfg', cfgLocal);
+    } finally {
+      window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
+    }
+
+    try {
+      await cliente.setDoc(cliente.doc(cliente.collection(cliente.db, 'cfg'), 'main'), cfgCloud);
+      console.log('[SGE] Definições confirmadas no Supabase.');
+    } catch (error) {
+      await dbPut('cfg', { ...cfgLocal, _syncPending:true }).catch(() => {});
+      scheduleAutoSync();
+      throw new Error('As definições foram mantidas neste dispositivo, mas o Supabase não confirmou a gravação: ' + (error.message || error));
+    }
+  } else {
+    await dbPut('cfg', cfgLocal);
+    scheduleAutoSync();
+  }
+}
+ 
 // ========== SUPABASE ==========
 function _onSupabaseReady() {
   SB = window._SB;
@@ -13360,12 +13376,6 @@ async function saveSettings() {
     if (typeof saveCfg === 'function') {
       await saveCfg();
       console.log('✅ Configurações guardadas no IndexedDB');
-      // Confirmar a persistência central antes de apresentar sucesso.
-      if (SB && SB.setDoc && SB.doc && SB.collection) {
-        const cfgCloud = { k: 'main', v: Object.assign({}, S), _updatedAt: Date.now() };
-        if (cfgCloud.v.insignia && (typeof cfgCloud.v.insignia !== 'string' || !/^https?:\/\//i.test(cfgCloud.v.insignia))) delete cfgCloud.v.insignia;
-        await SB.setDoc(SB.doc(SB.collection(SB.db, 'cfg'), 'main'), cfgCloud);
-      }
       if (anoAnterior !== S.ano) {
         _invalidarCache('alunos');
         _invalidarCache('notas');
