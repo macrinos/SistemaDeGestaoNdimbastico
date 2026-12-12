@@ -1013,7 +1013,11 @@
 
   async function _clearLocalPending(item) {
     if (item && item.store === '__custom_config__') {
-      try { localStorage.removeItem(_customConfigStorageKey(item.table, item.id)); } catch(e) {}
+      try {
+        const key = _customConfigStorageKey(item.table, item.id);
+        const raw = localStorage.getItem(key);
+        if (raw && JSON.stringify(JSON.parse(raw)) === JSON.stringify(item.data)) localStorage.removeItem(key);
+      } catch(e) {}
       return;
     }
     if (!item || !item.data || !item.data._syncPending) return;
@@ -1060,7 +1064,10 @@
           enviados += lote.length;
           if (typeof window._quotaAddOps === 'function') window._quotaAddOps(lote.length);
           for (const item of lote) {
-            _localWriteQueue.delete(table + '/' + item.id);
+            const key = table + '/' + item.id;
+            const queued = _localWriteQueue.get(key);
+            // Não remover uma alteração mais recente que tenha entrado na fila durante o envio.
+            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
             await _clearLocalPending(item);
           }
         } catch (error) {
