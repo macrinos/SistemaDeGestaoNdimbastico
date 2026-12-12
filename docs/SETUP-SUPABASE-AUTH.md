@@ -8,7 +8,7 @@
 - Dados escolares: instalação vazia; nenhum aluno, nota ou histórico antigo foi importado.
 
 ## Estado aplicado na base de dados
-Foram aplicadas quatro migrações no projecto Supabase:
+Foram aplicadas cinco migrações no projecto Supabase:
 1. `initial_single_school_schema`
 2. `tighten_single_school_rls`
 3. `protect_profile_role_fields`
