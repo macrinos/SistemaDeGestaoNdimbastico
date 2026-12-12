@@ -64,48 +64,19 @@
     });
   }
 
-  async function enterWithSession(session) {
-    if (!session || !session.user) return false;
-    // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
-    // metadados antigos depois de o Administrador restaurar o primeiro acesso.
-    const { data: authData, error: authError } = await client.auth.getUser();
-    if (authError || !authData || !authData.user) {
-      await client.auth.signOut();
-      showError('Não foi possível validar a sessão actual. Inicie sessão novamente.');
-      return false;
-    }
-    session = Object.assign({}, session, { user: authData.user });
-    const { data, error } = await client.from('profiles')
-      .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url')
-      .eq('id', session.user.id).single();
-    if (error || !data) {
-      await client.auth.signOut();
-      showError('Não foi possível carregar o perfil desta conta.');
-      return false;
-    }
-    if (session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
-      showInvitePasswordSetup(session);
-      return false;
-    }
-    if (data.status !== 'active' || data.role === 'pending') {
-      if (data.status === 'pending' && session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
-        showInvitePasswordSetup(session);
-        return false;
-      }
-      await client.auth.signOut();
-      showError(data.status === 'blocked'
-        ? 'Esta conta está bloqueada. Contacte o Administrador.'
-        : 'A conta ainda não foi activada pelo Administrador.');
-      return false;
-    }
-    let teacherExtra = {};
-    if (data.role === 'teacher') {
-      const { data: permissionRow, error: permissionError } = await client.from('teacher_permissions')
-        .select('data').eq('user_id', data.id).maybeSingle();
-      if (permissionError) console.warn('[SGE-AUTH] Não foi possível carregar as atribuições do professor:', permissionError.message);
-      teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
-    }
-    const user = {
+  function readOfflineProfile(userId) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      if (!cached || cached.userId !== userId || !cached.profile || !cached.cachedAt) return null;
+      // Limitar o acesso offline a sete dias desde a última validação online.
+      if (Date.now() - cached.cachedAt > 7 * 24 * 60 * 60 * 1000) return null;
+      if (cached.profile.status !== 'active') return null;
+      return cached;
+    } catch (_) { return null; }
+  }
+
+  function buildSessionUser(data, teacherExtra, session) {
+    return {
       id: data.id,
       nome: data.full_name || session.user.email,
       email: data.email || session.user.email,
@@ -120,6 +91,115 @@
       permissions: data.permissions || {},
       avatar_url: data.avatar_url || null
     };
+  }
+
+  async function enterOfflineSession(session, cached) {
+    if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
+    const user = buildSessionUser(cached.profile, cached.teacherExtra || {}, session);
+    window.__SGE_OFFLINE_MODE = true;
+    window.currentUser = user;
+    const login = document.getElementById('login-screen');
+    const main = document.getElementById('main-system');
+    if (login) login.style.display = 'none';
+    if (main) main.style.display = 'flex';
+    if (typeof window._sgeStartSession !== 'function') {
+      showError('A interface principal não foi inicializada. Actualize a página quando tiver ligação.');
+      return false;
+    }
+    await window._sgeStartSession(user);
+    window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user, offline: true } }));
+    showConnectionStatus();
+    console.warn('[SGE-AUTH] Sessão offline iniciada com o último perfil validado. A revogação de acesso só pode ser confirmada após reconexão.');
+    return true;
+  }
+
+  function showConnectionStatus() {
+    let el = document.getElementById('sge-connection-status');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'sge-connection-status';
+      el.style.cssText = 'position:fixed;z-index:10070;top:8px;left:50%;transform:translateX(-50%);padding:7px 13px;border-radius:20px;font:600 12px system-ui;box-shadow:0 2px 12px #0003;pointer-events:none;white-space:nowrap';
+      document.body.appendChild(el);
+    }
+    const offline = !navigator.onLine || !!window.__SGE_OFFLINE_MODE;
+    el.textContent = offline ? '● MODO OFFLINE — alterações guardadas neste dispositivo' : '● LIGAÇÃO RESTABELECIDA — a sincronizar';
+    el.style.background = offline ? '#92400e' : '#166534';
+    el.style.color = '#fff';
+    el.style.display = 'block';
+    if (!offline) setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 6000);
+  }
+
+  async function enterWithSession(session) {
+    if (!session || !session.user) return false;
+    // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
+    // metadados antigos depois de o Administrador restaurar o primeiro acesso.
+    let authData = null, authError = null;
+    try {
+      const result = await client.auth.getUser();
+      authData = result.data;
+      authError = result.error;
+    } catch (error) { authError = error; }
+    if (authError || !authData || !authData.user) {
+      const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+      if (cached) return enterOfflineSession(session, cached);
+      showError(!navigator.onLine
+        ? 'Não existe uma sessão offline válida neste dispositivo. Inicie sessão uma vez com Internet para activar o acesso offline.'
+        : 'Não foi possível validar a sessão actual. Verifique a ligação e tente novamente.');
+      return false;
+    }
+    session = Object.assign({}, session, { user: authData.user });
+    let data = null;
+    try {
+      const result = await client.from('profiles')
+        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url')
+        .eq('id', session.user.id).single();
+      if (result.error) throw result.error;
+      data = result.data;
+      if (!data) throw new Error('Perfil não encontrado.');
+    } catch (error) {
+      const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+      if (cached) return enterOfflineSession(session, cached);
+      showError(!navigator.onLine
+        ? 'Não foi possível carregar o perfil offline. Ligue-se à Internet e entre novamente.'
+        : 'Não foi possível carregar o perfil desta conta: ' + (error.message || error));
+      return false;
+    }
+    if (session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+      showInvitePasswordSetup(session);
+      return false;
+    }
+    if (data.status !== 'active' || data.role === 'pending') {
+      if (data.status === 'pending' && session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+        showInvitePasswordSetup(session);
+        return false;
+      }
+      try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
+      await client.auth.signOut();
+      showError(data.status === 'blocked'
+        ? 'Esta conta está bloqueada. Contacte o Administrador.'
+        : 'A conta ainda não foi activada pelo Administrador.');
+      return false;
+    }
+    let teacherExtra = {};
+    if (data.role === 'teacher') {
+      try {
+        const { data: permissionRow, error: permissionError } = await client.from('teacher_permissions')
+          .select('data').eq('user_id', data.id).maybeSingle();
+        if (permissionError) throw permissionError;
+        teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
+      } catch (error) {
+        const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+        if (cached) teacherExtra = cached.teacherExtra || {};
+        else console.warn('[SGE-AUTH] Não foi possível carregar as atribuições do professor:', error.message);
+      }
+    }
+    try {
+      localStorage.setItem('sge_offline_profile', JSON.stringify({
+        userId: data.id, profile: data, teacherExtra, cachedAt: Date.now()
+      }));
+    } catch (error) { console.warn('[SGE-AUTH] Não foi possível guardar perfil offline:', error); }
+    window.__SGE_OFFLINE_MODE = false;
+    const user = buildSessionUser(data, teacherExtra, session);
     if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
     const login = document.getElementById('login-screen');
@@ -221,7 +301,21 @@
         if (main) main.style.display = 'none';
       }
     });
-    console.info('[SGE-AUTH] Supabase Auth ligado; registo público desactivado.');
+    window.addEventListener('offline', showConnectionStatus);
+    window.addEventListener('online', async () => {
+      window.__SGE_OFFLINE_MODE = false;
+      showConnectionStatus();
+      // Revalidar no servidor assim que a rede regressar; contas bloqueadas
+      // ou removidas deixam de poder continuar a sessão.
+      try {
+        const { data } = await client.auth.getSession();
+        if (data && data.session) await enterWithSession(data.session);
+      } catch (error) {
+        console.warn('[SGE-AUTH] Revalidação após reconexão adiada:', error.message);
+      }
+    });
+    showConnectionStatus();
+    console.info('[SGE-AUTH] Supabase Auth ligado; registo público desactivado; cache de sessão offline activo.');
   }
 
   if (clientReady()) install();
