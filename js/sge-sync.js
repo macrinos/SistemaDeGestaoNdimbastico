@@ -204,60 +204,33 @@
       _syncLog('✅', 'Conectado. A verificar dados locais...', 'success');
 
       // ────────────────────────────────────────────────────────────
-      // ETAPA 2 — Enviar dados locais pendentes (_syncPending)
-      // BATCH: agrupa por colecção → 1 setDoc por documento mas em
-      // paralelo dentro de cada colecção (Promise.all por grupo).
-      // Muito mais rápido que setDoc sequencial para turmas grandes.
+      // ETAPA 2 — Enviar alterações pendentes em lotes controlados.
+      // _sendLocalRecords confirma cada lote e só remove _syncPending após sucesso.
       // ────────────────────────────────────────────────────────────
-      const STORES_UP  = ['alunos','notas','users','cfg','historico',
-                          'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
-      const STORE_COL  = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
-
-      // Recolher todos os pendentes de uma só vez (1 dbAll por store)
-      const pendentes  = [];
+      const STORES_UP = ['alunos','notas','users','cfg','historico',
+                         'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
+      const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
+      const pendentes = [];
       for (const store of STORES_UP) {
         const todos = await _dbAll(store).catch(() => []);
-        (todos || []).filter(o => o && (store === 'cfg' ? (o.k || o.id) : o.id) && o._syncPending)
-                     .forEach(o => pendentes.push({ store, obj: o, id: store === 'cfg' ? (o.k || o.id) : o.id }));
+        (todos || []).forEach(obj => {
+          const id = store === 'cfg' ? (obj && (obj.k || obj.id)) : (obj && obj.id);
+          if (obj && id && obj._syncPending) {
+            pendentes.push({ store, table: STORE_COL[store] || store, id: String(id), data: obj });
+          }
+        });
       }
 
       let enviados = 0;
-      if (pendentes.length > 0) {
-        _syncLog('📤', `A guardar ${pendentes.length} registo(s) local(is) no servidor...`, 'info');
-
-        // Agrupar por colecção Supabase
-        const porColeccao = new Map();
-        for (const { store, obj } of pendentes) {
-          const sbCol = STORE_COL[store] || store;
-          if (!porColeccao.has(sbCol)) porColeccao.set(sbCol, []);
-          porColeccao.get(sbCol).push({ store, obj, id: store === 'cfg' ? (obj.k || obj.id) : obj.id });
-        }
-
-        // Enviar cada colecção em paralelo (Promise.all dentro do grupo)
-        for (const [sbCol, items] of porColeccao) {
-          await Promise.all(items.map(async ({ store, obj }) => {
-            try {
-              const clean = { ...obj }; delete clean._syncPending;
-              // Upsert idempotente: também actualiza registos que já existem no servidor.
-              // Só limpar a flag local depois de o servidor confirmar a escrita.
-              if (!setDoc) throw new Error('O adaptador Supabase não disponibiliza setDoc.');
-              await setDoc(doc(collection(db, sbCol), (store === 'cfg' ? (obj.k || obj.id) : obj.id)), clean);
-              enviados++;
-              await _dbPut(store, clean);
-            } catch(e) {
-              console.error('[SGE-SYNC] Falha ao enviar registo pendente ' + sbCol + '/' + (store === 'cfg' ? (obj.k || obj.id) : obj.id) + ':', e.message || e);
-              // Manter _syncPending para nova tentativa; nunca descartar uma escrita falhada.
-            }
-          }));
-        }
-
-        if (enviados > 0) {
-          _syncLog('✅', `${enviados} registo(s) guardado(s) com sucesso.`, 'success');
+      if (pendentes.length) {
+        _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
+        const resultadoPendentes = await _sendLocalRecords(pendentes);
+        enviados = resultadoPendentes.enviados;
+        if (resultadoPendentes.falhas.length) {
+          _syncLog('⚠️', enviados + ' enviados; ' + resultadoPendentes.falhas.length + ' lote(s) continuam pendentes.', 'warning');
         } else {
-          _syncLog('ℹ️', 'Dados locais já sincronizados — nada para enviar.', 'info');
+          _syncLog('✅', enviados + ' registo(s) enviado(s) com confirmação.', 'success');
         }
-        // Pausa curta para o utilizador ler a mensagem
-        await new Promise(r => setTimeout(r, 400));
       }
 
       // ────────────────────────────────────────────────────────────
@@ -1163,13 +1136,22 @@
 
         // Uma leitura por tabela. Se falhar, não assumir que a tabela está vazia.
         const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
-        const idsServidor = new Set((snap.docs || []).map(d => d.id || (d.data && d.data().id)).filter(Boolean));
+        const remotoPorId = new Map((snap.docs || []).map(d => {
+          const data = d.data ? d.data() : d;
+          return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
+        }).filter(entry => entry[0]));
 
         for (const obj of local) {
           const id = _storeRecordId(store, obj);
           if (!id) continue;
+          const remoto = remotoPorId.get(String(id));
           const pendente = !!obj._syncPending || _localWriteQueue.has(table + '/' + id);
-          if (pendente || !idsServidor.has(String(id))) {
+          const localTsRaw = obj._updatedAt || obj.updatedAt || obj.updated_at || 0;
+          const remoteTsRaw = remoto && (remoto._updatedAt || remoto.updatedAt || remoto.updated_at || 0);
+          const localTs = typeof localTsRaw === 'number' ? localTsRaw : (Date.parse(localTsRaw) || 0);
+          const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw) || 0);
+          const localMaisRecente = !!remoto && localTs > remoteTs;
+          if (pendente || !remoto || localMaisRecente) {
             aEnviar.push({ store, table, id: String(id), data: obj });
           }
         }
