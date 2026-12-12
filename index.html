@@ -167,7 +167,7 @@
       <span id="user-status-text">A verificar...</span>
     </div>
     <div style="margin-top:6px;display:flex;gap:4px">
-      <button id="btn-change-pw-sidebar" style="flex:1;padding:4px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer;transition:.2s" title="Alterar senha">🔑 Alterar Senha</button>
+      <button type="button" id="btn-change-pw-sidebar" onclick="window.sgeOpenChangePw()" style="flex:1;padding:4px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer;transition:.2s" title="Alterar palavra-passe">🔑 Alterar Senha</button>
       <label for="sidebar-foto-input" style="flex:1;padding:4px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer;text-align:center;transition:.2s" title="Alterar foto">📷 Foto</label>
       <input type="file" id="sidebar-foto-input" accept="image/*" style="display:none">
     </div>
@@ -2234,7 +2234,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
     <div id="cp-error" style="color:#ef4444;font-size:12px;margin-top:6px"></div>
     <div class="mo-ft">
       <button class="btn btn-s" data-close="mo-change-pw">Cancelar</button>
-      <button class="btn btn-p" id="btn-change-pw-save">💾 Guardar</button>
+      <button type="button" class="btn btn-p" id="btn-change-pw-save" onclick="window.sgeSaveChangePw()">💾 Guardar</button>
     </div>
   </div>
 </div>
