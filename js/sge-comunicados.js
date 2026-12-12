@@ -225,8 +225,8 @@
     let total = 0;
     const comBadge  = document.getElementById('com-badge');
     const convBadge = document.getElementById('conv-badge');
-    if (comBadge  && comBadge.style.display  !== 'none') total += parseInt(comBadge.textContent)  || 0;
-    if (convBadge && convBadge.style.display !== 'none') total += parseInt(convBadge.textContent) || 0;
+    if (comBadge) total += Math.max(0, parseInt(comBadge.textContent, 10) || 0);
+    if (convBadge) total += Math.max(0, parseInt(convBadge.textContent, 10) || 0);
     if (total > 0) {
       if (!badge) {
         badge = document.createElement('span');
@@ -319,6 +319,10 @@
   let _unsubWatcherChat = null;
   let _unsubWatcherConv = null;
   let _browserNotifPermission = false;
+  // O primeiro snapshot contém o histórico existente; não é uma chegada nova.
+  let _primeiraCargaCom = true;
+  let _primeiraCargaChat = true;
+  let _primeiraCargaConv = true;
 
   async function _pedirPermissaoNotifBrowser() {
     if (!('Notification' in global)) return false;
@@ -354,6 +358,14 @@ function _iniciarWatchersComunicados() {
     if (_watchersAtivos) return;
     if (!_SB() || !_user()) return;
     _watchersAtivos = true;
+    _primeiraCargaCom = true;
+    _primeiraCargaChat = true;
+    _primeiraCargaConv = true;
+    ['com-badge','com-badge-sub','conv-badge'].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) { b.textContent = '0'; b.style.display = 'none'; }
+    });
+    _atualizarNavBadge();
     
     _pedirPermissaoNotifBrowser();
     
@@ -364,13 +376,15 @@ function _iniciarWatchersComunicados() {
     if (_unsubWatcherCom) try { _unsubWatcherCom(); } catch(e) {}
     try {
         _unsubWatcherCom = onSnapshot(collection(db, 'comunicados_store'), (snap) => {
+            const notificarNovos = !_primeiraCargaCom;
+            _primeiraCargaCom = false;
             snap.docChanges().forEach(ch => {
                 if (ch.type === 'removed') return;
                 const c = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!c || !c.ts) return;
                 
                 // Só notificar se NÃO fui eu que publiquei
-                if (c.autorId !== me.id && _comVisivelPara(c, me)) {
+                if (notificarNovos && c.autorId !== me.id && _comVisivelPara(c, me)) {
                     // Verificar se já foi visualizado
                     const jaVisto = c.visualizacoes && c.visualizacoes[me.id];
                     if (!jaVisto) {
@@ -393,13 +407,15 @@ function _iniciarWatchersComunicados() {
     if (_unsubWatcherChat) try { _unsubWatcherChat(); } catch(e) {}
     try {
         _unsubWatcherChat = onSnapshot(collection(db, 'chat_comunicados'), (snap) => {
+            const notificarNovos = !_primeiraCargaChat;
+            _primeiraCargaChat = false;
             snap.docChanges().forEach(ch => {
                 if (ch.type === 'removed') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
-                if (!m || !m.ts) return;
+                if (!m || !m.ts || !(String(m.texto || '').trim() || (m.anexo && m.anexo.nome))) return;
                 
-                // Só notificar se NÃO fui eu que enviei E o chat está fechado
-                if (m.autorId !== me.id && _currentChatComId !== m.comId) {
+                // Só notificar alterações posteriores ao snapshot inicial.
+                if (notificarNovos && m.autorId !== me.id && _currentChatComId !== m.comId) {
                     _incrementarBadgeComunicados();
                     _dispararNotifBrowser('💬 ' + (m.autorNome || '?'), 
                         m.texto ? m.texto.slice(0, 80) : '');
@@ -421,13 +437,15 @@ function _iniciarWatchersComunicados() {
     if (_unsubWatcherConv) try { _unsubWatcherConv(); } catch(e) {}
     try {
         _unsubWatcherConv = onSnapshot(collection(db, 'msgs_conversas'), (snap) => {
+            const notificarNovos = !_primeiraCargaConv;
+            _primeiraCargaConv = false;
             snap.docChanges().forEach(ch => {
                 if (ch.type === 'removed') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
-                if (!m || !m.ts) return;
+                if (!m || !m.ts || !String(m.texto || '').trim()) return;
                 
-                // Só notificar se NÃO fui eu que enviei E a conversa está fechada
-                if (m.autorId !== me.id && _currentConvId !== m.convId) {
+                // Só notificar alterações posteriores ao snapshot inicial.
+                if (notificarNovos && m.autorId !== me.id && _currentConvId !== m.convId) {
                     _incrementarBadgeComunicados();
                     const convBadge = document.getElementById('conv-badge');
                     if (convBadge) {
@@ -464,6 +482,7 @@ function _iniciarWatchersComunicados() {
 
   function _pararWatchersComunicados() {
     _watchersAtivos = false;
+    _primeiraCargaCom = _primeiraCargaChat = _primeiraCargaConv = true;
     [_unsubWatcherCom, _unsubWatcherChat, _unsubWatcherConv].forEach(u => {
       if (u) try { u(); } catch(e) {}
     });
