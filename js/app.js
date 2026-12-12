@@ -2281,6 +2281,35 @@ async function login() {
   await iniciarSessaoUI(user);
 }
 
+async function _sgeRestrictTeacherLocalCache(){
+ if(!currentUser||currentUser.role!=='teacher')return;
+ await ensureDB();
+ const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
+ const allowedPairs=new Set(assignments.map(x=>String(x.classe)+'_'+String(x.turma||'').toUpperCase()));
+ const students=await dbAll('alunos');
+ const studentById=new Map();
+ for(const a of students){
+  const pair=String(_sgeNormalizeClass(a.classe))+'_'+String(a.turma||'').toUpperCase();
+  if(allowedPairs.has(pair))studentById.set(String(a.id),a);
+  else await dbDel('alunos',a.id);
+ }
+ const notes=await dbAll('notas');
+ for(const n of notes){
+  const student=studentById.get(String(n.alunoId||''));
+  if(!student){
+   await dbDel('notas',n.id);
+   continue;
+  }
+  const allowed=assignments.some(x=>
+   String(x.classe)===String(_sgeNormalizeClass(student.classe)) &&
+   String(x.turma||'').toUpperCase()===String(student.turma||'').toUpperCase() &&
+   _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(n.disciplina)
+  );
+  if(!allowed)await dbDel('notas',n.id);
+ }
+ _invalidarCache();
+}
+
 async function iniciarSessaoUI(user) {
   // Não existe validação/licenciamento externo nesta instalação dedicada.
 
@@ -2312,12 +2341,13 @@ async function iniciarSessaoUI(user) {
   // For teachers: load permissions from BD first
   if (user.role === 'teacher') {
     await carregarPermissoesDoSupabase();
+    await _sgeRestrictTeacherLocalCache();
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
     popDiscs('mp-dis');
   }
 
-  // Buscar TODOS os dados da BD imediatamente após login
+  // Buscar os dados permitidos pela sessão e pelas políticas RLS
   if (SB && isOnline) {
     await syncFromSupabase();
   }
