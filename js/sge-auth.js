@@ -372,6 +372,7 @@
   }
 
   if (clientReady()) install();
+  else if (window._SB_CONFIG_MISSING) revealLoginIfAuthUnavailable();
   else window.addEventListener('supabase-ready', () => {
     if (clientReady()) install();
     else revealLoginIfAuthUnavailable();
