@@ -11166,7 +11166,7 @@ ${riscoHTML}
   if (btnPrintPt) btnPrintPt.addEventListener('click',()=>printArea('pt-print-area'));
   
   const btnExpExcelPt = document.getElementById('btn-exp-excel-pt');
-  if (btnExpExcelPt) btnExpExcelPt.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.handles('pt-print-area')) window.SGEPrint78.exportExcel('pt-print-area'); else exportarExcelPT(); });
+  if (btnExpExcelPt) btnExpExcelPt.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('pt-print-area'); else exportarExcelPT(); });
   
   const pgCls = document.getElementById('pg-cls');
   if (pgCls) pgCls.addEventListener('change',()=>{ popTurmas('pg-trm',false); loadPG(); });
@@ -11197,7 +11197,7 @@ ${riscoHTML}
   if (btnPrintConselho) btnPrintConselho.addEventListener('click',()=>printArea('cn-print-area'));
 
   const btnExpExcelPg = document.getElementById('btn-exp-excel-pg');
-  if (btnExpExcelPg) btnExpExcelPg.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.handles('pg-print-area')) window.SGEPrint78.exportExcel('pg-print-area'); else exportarExcelPG(); });
+  if (btnExpExcelPg) btnExpExcelPg.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('pg-print-area'); else exportarExcelPG(); });
 
   // Boletim
   const bolCls = document.getElementById('bol-cls');
@@ -11231,7 +11231,7 @@ ${riscoHTML}
   if (btnPrintTer) btnPrintTer.addEventListener('click',()=>printArea('ter-print-area'));
 
   const btnExpExcelTer = document.getElementById('btn-exp-excel-ter');
-  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.handles('ter-print-area')) window.SGEPrint78.exportExcel('ter-print-area'); else exportarExcelTermo(); });
+  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', ()=>{ if(window.SGEPrint78&&window.SGEPrint78.exportExcel) window.SGEPrint78.exportExcel('ter-print-area'); else exportarExcelTermo(); });
 
   // Cartão (custom print)
   const cartSearch = document.getElementById('cart-search');
