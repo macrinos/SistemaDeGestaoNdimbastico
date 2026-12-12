@@ -2751,6 +2751,12 @@ function applyPermissions() {
     btn.style.display = '';
     btn.classList.remove('disabled');
   });
+  // Limpar estados visuais deixados pela sessão anterior (professor/admin).
+  document.querySelectorAll('.nav-section').forEach(section => { section.style.display = ''; });
+  document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn').forEach(btn => {
+    btn.style.display = '';
+    btn.disabled = false;
+  });
   // Repor botões de topbar
   ['btn-backup','btn-sync-cloud'].forEach(id => {
     const el = document.getElementById(id);
