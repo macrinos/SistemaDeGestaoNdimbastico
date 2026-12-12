@@ -82,13 +82,20 @@
 <!-- Performance Patch v2: DocumentFragment, dirty-check, índices, separação dados/UI (ÚLTIMO) -->
 <script defer src="js/sge-perf2.js"></script>
 
+<!-- Supabase Auth: último módulo para substituir o login legado -->
+<script defer src="js/sge-auth.js"></script>
+
 <!-- Estilos -->
+<style>
+  #fb-status, #section-firebase-sync, #section-firebase-bd,
+  #def-lic-card, #sge-lic-statusbar, .login-tabs, #register-form { display:none !important; }
+</style>
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body class="t-blue">
 
 <!-- LOGIN SCREEN -->
-<div id="login-screen" style="display:none">
+<div id="login-screen" style="display:flex">
   <div class="login-box">
     <div class="login-logo">
       <div class="login-logo-img" id="login-logo">🏫</div>
