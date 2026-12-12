@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v4.0-supabase-auth';
+const SW_VERSION = 'sge-v4.1-supabase-auth-events';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -16,15 +16,19 @@ const CACHE_API = SW_VERSION + '-api';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
-  '/app.js',
-  '/supabase-init.js',
-  '/sge-sync.js',
-  '/sge-comunicados.js',
-  '/sge-app-patch.js',
-  '/melhorias.js',
-  '/mobile.js',
-  '/certificados.js',
-  '/utils.js',
+  '/js/supabase-init.js',
+  '/js/sge-sync.js',
+  '/js/certificados.js',
+  '/js/app.js',
+  '/js/documents-models.js',
+  '/js/sge-migration-patch.js',
+  '/js/melhorias.js',
+  '/js/mobile.js',
+  '/js/utils.js',
+  '/js/sge-comunicados.js',
+  '/js/sge-app-patch.js',
+  '/js/sge-perf2.js',
+  '/js/sge-auth.js',
   '/manifest.json',
   '/favicon.svg',
   '/icons/icon-72.png',
