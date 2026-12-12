@@ -1,0 +1,4 @@
+# O acesso à aplicação deve começar sempre pela tela de autenticação.
+# Redirecciona as antigas entradas administrativas para a página principal (login).
+/sge_painel_master_v9_supabase.html  /  302!
+/sge_janela_licenca_v4.html          /  302!
