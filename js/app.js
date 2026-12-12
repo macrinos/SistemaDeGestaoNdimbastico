@@ -5766,6 +5766,7 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  });
  return found;
 }
+window._sgeGetMiniPautaTeachers = _sgeGetMiniPautaTeachers;
 async function _sgeLoadTeacherDashboardStats(){
  const roster=await _sgeLoadTeacherRoster(true);
  const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
