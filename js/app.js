@@ -11131,29 +11131,24 @@ function salvarControlo() {
   setPermTabsEdicao(tabsEdicaoFiltrado);
   setPermBtns(btns);
   
-  // Guardar na BD
-  if (SB && isOnline) {
-    const permissoes = {
-      tabsAcesso: tabsAcesso,
-      tabsEdicao: tabsEdicaoFiltrado,
-      btns: btns,
-      lastUpdated: new Date().toISOString(),
-      updatedBy: currentUser ? currentUser.id : 'unknown'
-    };
-    
+  // Guardar primeiro numa fila persistente local e enviar em segundo plano.
+  if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
+    const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
+    (window.toast||function(){})(
+      aceite ? '💾 Permissões guardadas. A enviar para o Supabase em segundo plano.' : '⚠️ Não foi possível colocar as permissões na fila de sincronização.',
+      aceite ? 'success' : 'warning'
+    );
+  } else if (SB && isOnline) {
     SB.setDoc(
       SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores'),
       permissoes
-    ).then(() => {
-      (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success');
-    }).catch(err => {
-      console.error('Erro ao guardar na BD:', err);
-      (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
-      scheduleAutoSync();
-    });
+    ).then(() => (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success'))
+     .catch(err => {
+       console.error('Erro ao guardar na BD:', err);
+       (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
+     });
   } else {
     (window.toast||function(){})('Permissões guardadas localmente. Sem ligação.', 'warning');
-    scheduleAutoSync();
   }
 }
 
