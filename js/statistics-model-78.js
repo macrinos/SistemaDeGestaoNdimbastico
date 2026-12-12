@@ -62,12 +62,13 @@ async function getTeacherMap(d){
  const c=$('est-cls')?.value||'',t=$('est-trm')?.value||'';
  if(!c||!t||!window._sgeGetMiniPautaTeachers)return {};
  const cache=window._sgeStatsTeacherCache||{},key=String(S().ano||'')+'_'+c+'_'+t;
- if(cache[key])return cache[key];
- const pairs=await Promise.all(d.dd.map(async disc=>{
+ if(cache[key])return await cache[key];
+ const pending=Promise.all(d.dd.map(async disc=>{
   try{const list=await window._sgeGetMiniPautaTeachers(c,t,disc);return [disc,(list||[]).map(x=>x.nome).filter(Boolean).join('; ')||'Não identificado no horário'];}
   catch(e){return [disc,'Não identificado no horário'];}
- }));
- cache[key]=Object.fromEntries(pairs);window._sgeStatsTeacherCache=cache;return cache[key];
+ })).then(pairs=>Object.fromEntries(pairs));
+ cache[key]=pending;window._sgeStatsTeacherCache=cache;
+ const resolved=await pending;cache[key]=resolved;return resolved;
 }
 function disciplineTotal(d,tri){
  const vals=[],pos={M:0,F:0},neg={M:0,F:0},evals={M:0,F:0};
