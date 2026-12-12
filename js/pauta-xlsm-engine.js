@@ -75,7 +75,7 @@
   function shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count) {
     if (!formula) return formula;
     return protectFormulaStrings(formula, segment => segment.replace(
-      /(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. -]*))!?(\$?[A-Z]{1,3})(\$?)(\d+)/g,
+      /(?:(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_. -]*))!)?(\$?[A-Z]{1,3})(\$?)(\d+)/g,
       (all, quotedName, plainName, col, absRow, rowText) => {
         const hasSheet = quotedName !== undefined || plainName !== undefined;
         const sheetName = quotedName !== undefined ? quotedName.replace(/''/g, "'") : plainName;
