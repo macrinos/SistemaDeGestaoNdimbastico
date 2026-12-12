@@ -244,7 +244,7 @@ function _applyUpgrades(db, e) {
     h.createIndex('area','area');
   }
   // Stores usados pelos módulos de comunicados/conversas: criados no mesmo upgrade.
-  ['comunicados_store','conversas_store','chat_store','conv_msgs_store'].forEach(name => {
+  ['comunicados_store','conversas_store','chat_store','conv_msgs_store','sync_deletions'].forEach(name => {
     if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, {keyPath:'id'});
   });
 }
@@ -261,7 +261,7 @@ function _openDB(version) {
 
 const _SGE_REQUIRED_STORES = [
   'alunos','notas','cfg','users','historico',
-  'comunicados_store','conversas_store','chat_store','conv_msgs_store'
+  'comunicados_store','conversas_store','chat_store','conv_msgs_store','sync_deletions'
 ];
 
 function _dbHasRequiredStores(db) {
@@ -301,7 +301,7 @@ async function initDB() {
     });
 
     // Se faltar algum store, força upgrade antes de permitir leituras/escritas.
-    const targetVersion = Math.max(8, info.version + (info.missing.length ? 1 : 0));
+    const targetVersion = Math.max(9, info.version + (info.missing.length ? 1 : 0));
     const db = await _openDB(targetVersion);
     const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
     if (missing.length) {
@@ -370,7 +370,14 @@ const dbPut = async (store, obj) => {
   }
   return result;
 };
-const dbDel = (store, key) => tx(store, 'readwrite', objectStore => objectStore.delete(key));
+const dbDel = async (store, key) => {
+  const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
+  const syncApi = window.SGESync;
+  if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
+    syncApi.registarEliminacao(store, key);
+  }
+  return result;
+};
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
 window.dbAll = dbAll;
@@ -3586,6 +3593,7 @@ function _exposeGlobals() {
   window.idade          = idade;
   window.dbByIdx        = dbByIdx;
   window.dbPut          = dbPut;
+  window.dbDel          = dbDel;
   window.backup         = backup;
   window.saveCfg        = saveCfg;
   window.applySettings  = applySettings;
