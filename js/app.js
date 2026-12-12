@@ -9622,16 +9622,16 @@ async function exportarExcelPG(){
   aoa.push(['ANO LECTIVO: '+(S.ano||'')+' | '+cls(c)+' | TURMA: '+t+' | PERÍODO: '+(dt.periodo||'')+' | SALA Nº '+(dt.sala||'')]);
   aoa.push([]);
   const r0=8,r1=9,r2=10,r3=11;
-  const h1=['Nº Ord.','Nº de Proc.','Nome'];
-  let lastGroup='';let groupStart=3;dd.forEach((d,i)=>{const g=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';if(g!==lastGroup){h1.push(g);lastGroup=g;}else h1.push('');});
-  h1.push('OBSERVAÇÃO');
+  const categoryGroups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const g=categoryGroups[categoryGroups.length-1];if(g&&g.label===label)g.count++;else categoryGroups.push({label,count:1});});
+  const h1=['Nº Ord.','Nº de Proc.','Nome'];categoryGroups.forEach(g=>h1.push(g.label,...Array(g.count*4-1).fill('')));h1.push('OBSERVAÇÃO');
   const h2=['','',''];dd.forEach(d=>h2.push(d,'','',''));h2.push('');
   const h3=['','',''];dd.forEach(()=>h3.push('MT1','MT2','MT3','MFD'));h3.push('');
   aoa.push(h1);aoa.push(h2);aoa.push(h3);
   for(let i=0;i<3;i++)merges.push({s:{r:i,c:0},e:{r:i,c:last}});
   merges.push({s:{r:5,c:0},e:{r:5,c:last}},{s:{r:6,c:0},e:{r:6,c:last}});
   for(let c0=0;c0<3;c0++)merges.push({s:{r:r0,c:c0},e:{r:r3,c:c0}});
-  dd.forEach((d,i)=>{const c0=3+i*4;merges.push({s:{r:r0,c:c0},e:{r:r0,c:c0+3}},{s:{r:r1,c:c0},e:{r:r1,c:c0+3}});});
+  let categoryCol=3;categoryGroups.forEach(g=>{merges.push({s:{r:r0,c:categoryCol},e:{r:r0,c:categoryCol+g.count*4-1}});categoryCol+=g.count*4;});
+  dd.forEach((d,i)=>{const c0=3+i*4;merges.push({s:{r:r1,c:c0},e:{r:r1,c:c0+3}});});
   merges.push({s:{r:r0,c:last},e:{r:r3,c:last}});
   alunos.forEach((al,i)=>{
     const ns=dd.map(d=>getN(notas,al.id,d,S.ano));
