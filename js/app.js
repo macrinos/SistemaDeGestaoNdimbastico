@@ -9140,7 +9140,7 @@ async function _sgeRenderImportNotasDisciplinas(){
     if(info)info.textContent='Seleccione outra classe ou confirme as atribuições do professor.';
     return;
   }
-  if(disciplinas.length<=1){
+  if(!isTeacher||disciplinas.length<=1){
     const selected=disciplinas[0]||'';
     box.innerHTML='<div class="fg"><label class="fl">Disciplina a importar</label><select class="fc" id="imp-notas-disc-single">'+
       disciplinas.map(d=>'<option value="'+escHTML(d)+'">'+escHTML(d)+'</option>').join('')+
