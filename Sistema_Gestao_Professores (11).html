@@ -14,7 +14,7 @@ td input,td select,td textarea{width:100%;min-width:60px;border:1px solid #ccd;p
 body{display:flex;flex-direction:column;height:100vh}header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px}#colg{font-size:12px;font-weight:700;opacity:.95}header h1{margin:0;font-size:19px;text-align:center}.wrap{display:flex;flex:1;min-height:0}nav{flex-direction:column;flex-wrap:nowrap;width:235px;flex:none;overflow:auto;padding:8px;background:#1d4673;gap:3px}nav button{text-align:left;width:100%}.side{flex:1;min-width:0;overflow:auto}
 @media print{header,.bar,nav,#bk{display:none}.wrap,.side{display:block!important;overflow:visible!important}body{background:#fff}main{padding:0}td input,td select,td textarea{border:0;background:none;appearance:none}@page{size:landscape;margin:8mm}}
 </style></head><body>
-<header><div id="colg"></div><h1>Sistema de Gestão Pedagógica dos Professores</h1><div></div></header><div class=wrap><nav id="tabs"></nav><div class=side><div id="bk"></div><main id="view"></main></div></div>
+<header><div id="colg"></div><h1>Sistema de Gestão Pedagógica dos Professores</h1><div id="cloud-actions" style="display:flex;align-items:center;justify-content:flex-end;gap:8px"><button id="btn-cloud-sync" type="button" style="background:#198754;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-weight:700;cursor:pointer">☁️ Sync</button><span id="cloud-status" style="font-size:11px;max-width:180px;text-align:right;opacity:.9">A aguardar ligação…</span></div></header><div class=wrap><nav id="tabs"></nav><div class=side><div id="bk"></div><main id="view"></main></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
@@ -28,7 +28,7 @@ const DIAS=['2ª Feira','3ª Feira','4ª Feira','5ª Feira','6ª Feira'],LH=['RE
 let DB,tab=0,filtro='TODOS',hsel=1,E=[];
 try{DB=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
 DB=DB||{ano:'2026/2027',cfg:{dir:'Dr. Fernando César',sub:'Lic. Raúl Sapalo José',dp:'Colégio BG0016 Raúl David- Catumbela, aos  31  de Agosto de 2026',dc:'Colégio BG0016 Raúl David- Catumbela, aos  07  de Agosto de 2026',df:'Colégio BG0016 Raúl David- Catumbela, aos  22  de Agosto de 2025',dd:'Catumbela, aos  01  de Setembro de 2026'},...JSON.parse(JSON.stringify(D0))};
-let dirty=false;const save=c=>{try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){}if(!c){dirty=true;try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}}};
+let dirty=false;const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem('rh_prof_v2_pending','1')}catch(e){}if(!c)dirty=true;try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=DB.hs||JSON.parse(JSON.stringify(D0.hs||[]));
 const AL=()=>DB.ano.replace('/','-'),cl=(a,b)=>a.localeCompare(b,'pt',{numeric:true});
@@ -291,77 +291,115 @@ if((DB.ver||0)<4){DB.profs.forEach(p=>{if(!p.func&&!p.ds[1]&&p.adic&&p.adic!=='0
 show();
 (async()=>{try{const wb=new ExcelJS.Workbook(),bin=atob(TB64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);await wb.xlsx.load(u.buffer);window.TPLW=wb;show()}catch(e){console.warn('molde',e)}})();
 </script>
+ 
 <script>
 (function(){
  'use strict';
  const URL='https://fffnlfuaivihjyychffy.supabase.co';
  const KEY='sb_publishable_Lj-4lWArbWn4v-1yo4jWtQ_6xS8lvVl';
- const client=window.supabase.createClient(URL,KEY);
- let timer=null,booted=false,loading=false,lastRemoteAt=0;
+ const client=window.supabase.createClient(URL,KEY,{
+  auth:{storageKey:'sb-fffnlfuaivihjyychffy-auth-token',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+ });
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0;
+ const btn=()=>document.getElementById('btn-cloud-sync');
+ function status(message,error){
+  const el=document.getElementById('cloud-status');
+  if(el){el.textContent=message;el.style.color=error?'#ffd1d1':'#d9fbe5';}
+  const b=btn();if(b)b.title=message;
+  if(error)console.error('[SGE-TEACHERS]',message);
+ }
  function gate(message){
+  status(message,true);
   const v=document.getElementById('view');
   if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><button class="btn" onclick="location.href='index.html'">Voltar ao sistema principal</button></div>';
  }
- function status(message,error){
-  const el=document.getElementById('colg');
-  if(el){el.title=message;el.dataset.cloudStatus=error?'error':'ok';}
-  if(error)console.error('[SGE-TEACHERS]',message);
+ async function invoke(action,payload){
+  const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{})});
+  if(result.error)throw new Error(result.error.message||'Falha na comunicação com o servidor.');
+  if(result.data&&result.data.error)throw new Error(result.data.error);
+  if(result.data&&Array.isArray(result.data.failed)&&result.data.failed.length){
+   throw new Error('A lista foi enviada, mas '+result.data.failed.length+' conta(s) não foram sincronizadas: '+result.data.failed.map(x=>x.teacher||x.teacherId||'Professor').join(', '));
+  }
+  return result.data||{};
  }
  async function saveRemote(){
-  if(!booted)return;
-  const payload={id:'main',data:DB,updated_at:new Date().toISOString()};
-  const {error}=await client.from('teachers').upsert(payload,{onConflict:'id'});
-  if(error)throw error;
-  const result=await client.functions.invoke('manage-users',{body:{action:'sync_teachers'}});
-  if(result.error){
-   let msg=result.error.message||'Falha ao actualizar os perfis no sistema principal.';
-   try{if(result.error.context&&result.error.context.json){const b=await result.error.context.json();msg=b.error||msg;}}catch(_){}
-   throw new Error(msg);
+  if(!booted)throw new Error('A ligação ainda não foi autorizada.');
+  if(syncing)return;
+  syncing=true;
+  const b=btn();if(b){b.disabled=true;b.textContent='⏳ A sincronizar…';}
+  status('A enviar a lista de professores para o Supabase…');
+  try{
+   const result=await invoke('save_teacher_roster',{roster:DB});
+   try{localStorage.removeItem('rh_prof_v2_pending');}catch(_){}
+   DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();
+   try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(_){}
+   lastRemoteAt=Date.now();
+   status('✓ '+Number(result.teachers||DB.profs.length)+' registos sincronizados. Perfis actualizados: '+Number(result.synced||0)+'. Contas removidas: '+Number(result.removed||0)+'.');
+   return result;
+  }catch(e){
+   status('Falha na sincronização: '+(e.message||String(e)),true);
+   throw e;
+  }finally{
+   syncing=false;
+   if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
-  status('Lista de professores sincronizada com o Supabase e com o sistema principal.');
-  lastRemoteAt=Date.now();
  }
  async function refreshRemote(){
   if(!booted||loading)return;
   loading=true;
   try{
-   const {data:row,error}=await client.from('teachers').select('data,updated_at').eq('id','main').maybeSingle();
-   if(error)throw error;
-   if(row&&row.data&&Array.isArray(row.data.profs)){
-    DB=row.data;
-    try{localStorage.setItem('rh_prof_v2',JSON.stringify(DB));}catch(_){}
-    show();
-    status('Dados carregados da base de dados partilhada.');
-    lastRemoteAt=Date.now();
+   status('A consultar a lista central…');
+   const result=await invoke('get_teacher_roster');
+   const remote=result.roster;
+   let pending=false;try{pending=localStorage.getItem('rh_prof_v2_pending')==='1';}catch(_){}
+   if(remote&&Array.isArray(remote.profs)){
+    if(pending){
+     status('Foram encontradas alterações locais ainda não sincronizadas. A enviar…');
+     await saveRemote();
+    }else{
+     DB=remote;
+     DB._cloudUpdatedAt=result.updated_at||'';
+     DB._localUpdatedAt=result.updated_at||'';
+     try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.removeItem('rh_prof_v2_pending');}catch(_){}
+     show();
+     lastRemoteAt=Date.now();
+     status('✓ Lista central carregada ('+DB.profs.length+' registos).');
+    }
    }else{
     await saveRemote();
     show();
-    status('Lista inicial de professores enviada para a base de dados partilhada.');
+    status('✓ Primeira lista enviada para o Supabase ('+DB.profs.length+' registos).');
    }
-  }catch(e){status(e.message||String(e),true);gate('Não foi possível ligar à lista partilhada de professores: '+(e.message||String(e)));}
-  finally{loading=false;}
+  }catch(e){
+   gate((e.message||String(e))+' Se acabou de iniciar sessão no sistema principal, feche esta janela e abra novamente «Gerir Professores».');
+  }finally{loading=false;}
  }
  window.__SGE_TEACHERS_QUEUE_SYNC=function(){
   if(!booted)return;
   clearTimeout(timer);
-  timer=setTimeout(async function(){
-   try{await saveRemote();}
-   catch(e){status('Alteração guardada localmente, mas a sincronização falhou: '+(e.message||String(e)),true);alert('Atenção: a alteração ficou guardada neste dispositivo, mas não foi sincronizada com o servidor.\n\n'+(e.message||String(e)));}
-  },650);
+  timer=setTimeout(async function(){try{await saveRemote();}catch(e){console.error('[SGE-TEACHERS] Sincronização automática falhou:',e.message||e);}},900);
  };
  async function start(){
-  if(booted)return;
-  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca de ligação ao Supabase não carregou. Actualize a página.');return;}
+  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
+  status('A validar a sessão do Administrador…');
   const {data:{session},error:se}=await client.auth.getSession();
-  if(se||!session){gate('Não existe uma sessão autenticada.');return;}
-  const {data:profile,error:pe}=await client.from('profiles').select('role,status').eq('id',session.user.id).single();
-  if(pe||!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
+  if(se)throw se;
+  if(!session){gate('Não foi encontrada uma sessão Supabase nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
+  const {data:profile,error:pe}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
+  if(pe)throw pe;
+  if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
   booted=true;
   await refreshRemote();
  }
- window.addEventListener('focus',function(){if(booted&&Date.now()-lastRemoteAt>2500)refreshRemote();});
- document.addEventListener('visibilitychange',function(){if(!document.hidden&&booted&&Date.now()-lastRemoteAt>2500)refreshRemote();});
- start().catch(e=>{status(e.message||String(e),true);gate(e.message||String(e));});
+ const syncButton=btn();
+ if(syncButton)syncButton.addEventListener('click',async function(){
+  if(!booted){status('A ligação ainda não está autorizada.',true);return;}
+  try{await saveRemote();alert('Sincronização concluída com sucesso.');}
+  catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
+ });
+ window.addEventListener('focus',function(){if(booted&&Date.now()-lastRemoteAt>5000)refreshRemote();});
+ document.addEventListener('visibilitychange',function(){if(!document.hidden&&booted&&Date.now()-lastRemoteAt>5000)refreshRemote();});
+ start().catch(e=>gate(e.message||String(e)));
 })();
 </script>
 </body></html>
