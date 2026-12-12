@@ -9829,42 +9829,16 @@ function printCart(){
 
 // ========== BIND EVENTS ==========
 function bindEvents(){
-  // Login/Register tabs
-  document.querySelectorAll('.login-tab').forEach(tab => {
-    tab.addEventListener('click', () => showLoginTab(tab.dataset.login));
+  // Autenticação é gerida exclusivamente por js/sge-auth.js (Supabase Auth).
+  // O formulário de registo público e os respectivos controlos foram removidos.
+  // Manter apenas o atalho Enter no campo da palavra-passe.
+  const loginPassword = document.getElementById('login-password');
+  if (loginPassword) loginPassword.addEventListener('keypress', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (typeof window._sgeSignIn === 'function') window._sgeSignIn();
+    }
   });
-  
-  // Register button
-  document.getElementById('btn-register').addEventListener('click', registerUser);
-  
-  // Login button
-  document.getElementById('btn-login').addEventListener('click', login);
-  
-  // Enter key on password fields
-  document.getElementById('login-password').addEventListener('keypress', e => {
-    if (e.key === 'Enter') login();
-  });
-  
-  // Show/hide professor disciplines based on cargo selection — handled by full handler below
-  
-  // Adicione no final da função bindEvents(), dentro do evento change do cargo:
-document.getElementById('reg-cargo').addEventListener('change', e => {
-  const div = document.getElementById('professor-disciplinas');
-  const isProfessor = e.target.value === 'Professor';
-  div.style.display = isProfessor ? 'block' : 'none';
-  
-  // Se for professor, fazer scroll suave para mostrar o botão
-  if (isProfessor) {
-    setTimeout(() => {
-      const loginBox = document.querySelector('.login-box');
-      const btnRegister = document.getElementById('btn-register');
-      if (loginBox && btnRegister) {
-        // Scroll para que o botão fique visível
-        btnRegister.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }, 100);
-  }
-});
 
   // Logout
   // Botão actualizar professores nas definições (VIP)
