@@ -179,17 +179,7 @@
     if (type === 'inlineStr') return nodeText(cell);
     return nodeText(cell);
   }
-  function parseSharedStrings(zip) {
-    const file = zip.file('xl/sharedStrings.xml');
-    if (!file) return [];
-    const doc = xmlDoc(awaitableText(file));
-    return childrenByName(doc, 'si').map(si => childrenByName(si, 't').map(t => t.textContent || '').join(''));
-  }
-  function awaitableText(file) {
-    // parseSharedStrings is called only after its caller has loaded the string.
-    return file.__sgeText || '';
-  }
-  async function loadSharedStrings(zip) {
+    async function loadSharedStrings(zip) {
     const f = zip.file('xl/sharedStrings.xml');
     if (!f) return [];
     const d = xmlDoc(await f.async('text'));
@@ -279,7 +269,7 @@
     }
     return clone;
   }
-  function insertRowsInSheet(doc, insertions) {
+  function insertRowsInSheet(doc, insertions, sheetName) {
     if (!insertions.length) return;
     const data = firstByName(doc, 'sheetData');
     if (!data) throw new Error('Folha sem sheetData; não é seguro expandi-la.');
@@ -321,15 +311,9 @@
       }
       if (el.localName === 'f' && el.textContent) {
         let formula = el.textContent;
-        for (const op of opsAsc) formula = shiftFormulaForSheet(formula, '__SELF__', '__SELF__', op.at, op.count);
+        for (const op of opsAsc) formula = shiftFormulaForSheet(formula, sheetName, sheetName, op.at, op.count);
         el.textContent = formula;
       }
-    }
-    const dim = firstByName(doc, 'dimension');
-    if (dim && dim.getAttribute('ref')) {
-      let ref = dim.getAttribute('ref');
-      for (const op of opsAsc) ref = replaceRefRows(ref, op.at, op.count);
-      dim.setAttribute('ref', ref);
     }
   }
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
@@ -355,7 +339,7 @@
     if (!targetDoc) throw new Error('A folha necessária "' + sheetName + '" não existe no modelo.');
     const at = firstRow + capacity;
     const ops = [{ at, count: extra, copyFrom: at - 1 }];
-    insertRowsInSheet(targetDoc, ops);
+    insertRowsInSheet(targetDoc, ops, sheetName);
     // Corrigir referências explícitas ao nome da folha em todas as restantes folhas.
     for (const [name, doc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
@@ -372,7 +356,7 @@
     if (extra <= 0) return 0;
     const starts = [...map.miniGrades.subjectBlockRows].sort((a,b) => b-a);
     const ops = starts.map(at => ({ at: at + capacity, count: extra, copyFrom: at + capacity - 1 }));
-    insertRowsInSheet(doc, ops);
+    insertRowsInSheet(doc, ops, sheetName);
     // Referências à Mini-Pautas noutras folhas e nomes definidos.
     for (const [name, otherDoc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) {
@@ -388,10 +372,7 @@
     if (!listDoc) return;
     for (const f of childrenByName(listDoc, 'f')) {
       if (!f.textContent) continue;
-      f.textContent = f.textContent.replace(/(:\$?[A-Z]{1,3}\$?)\d+/g, (all, prefix) => {
-        const m = /(\d+)$/.exec(all);
-        return prefix + String(lastStudentRow);
-      });
+      f.textContent = f.textContent.replace(/(:\$?[A-Z]{1,3}\$?)\d+/g, (all, prefix) => prefix + String(lastStudentRow));
     }
     // Fórmula de contagem da ficha Início: mantém a fórmula, alarga apenas a origem.
     const inicio = pkg.docs[map.sheets.metadata];
@@ -401,7 +382,7 @@
     if (countFormula && countFormula.textContent) {
       countFormula.textContent = countFormula.textContent.replace(
         /((?:'Lista'|Lista)!\$?[A-Z]{1,3}\$?16:\$?[A-Z]{1,3}\$?)\d+/g,
-        '$1' + String(lastStudentRow)
+        (all, prefix) => prefix + String(lastStudentRow)
       );
     }
   }
@@ -424,7 +405,7 @@
       'inglesa':'inglesa','linguainglesa':'inglesa','linglesa':'inglesa',
       'francesa':'francesa','linguafrancesa':'francesa','lfrancesa':'francesa',
       'matematica':'matematica','biologia':'biologia','fisica':'fisica','quimica':'quimica',
-      'geografia':'geografia','historia':'historia','edfísica':'edfisica','educacaofisica':'edfisica',
+      'geografia':'geografia','historia':'historia','edfisica':'edfisica','educacaofisica':'edfisica',
       'emc':'emc','educacaomoralecivica':'emc','evp':'evp','educacaovisualplastica':'evp',
       'edlaboral':'edlaboral','educacaolaboral':'edlaboral'
     };
@@ -441,9 +422,10 @@
     return classAliases(classCode).some(a => v === a || v.includes(a));
   }
   function groupMatches(value, group) {
-    const v = norm(value);
+    const v = norm(value).replace(/^turma/, '');
     if (!v) return true;
-    return v.split(/[,;/]+/).some(x => norm(x) === norm(group)) || v === norm(group);
+    const g = norm(group);
+    return v.split(/[,;/]+|e|ou/).some(x => norm(x).replace(/^turma/, '') === g) || v === g;
   }
   function planCandidates(pkg, map, classCode, group, discipline) {
     const planName = map.sheets.teacherPlan;
@@ -485,7 +467,7 @@
   function resolveTeachers(pkg, map, classCode, group, disciplines) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\d+)$/.exec(cols[0]);
+    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
     const resolved = [];
@@ -506,7 +488,7 @@
         if (current && norm(current) !== norm(teacher)) {
           throw new Error('O professor escolhido para ' + disciplines[i] + ' não coincide com o resultado da fórmula existente em ' + ref + '. Corrija a Planificação Docente do modelo antes de gerar a pauta.');
         }
-        if (!current && candidates.length > 1) {
+        if (!current && (candidates.length > 1 || candidates.length === 0)) {
           throw new Error('A célula ' + ref + ' contém uma fórmula e existem vários professores possíveis para ' + disciplines[i] + '. Resolva a associação na Planificação Docente e volte a gerar.');
         }
       } else {
@@ -562,18 +544,22 @@
       };
       for (const [col, item] of Object.entries(values)) {
         if (item.v !== '' && item.v !== null && item.v !== undefined) {
-          setCellValue(doc, col + r, item.v, item.k);
+          if (setCellValue(doc, col + r, item.v, item.k) === false) throw new Error('O mapa tenta escrever numa célula calculada: Lista!' + col + r + '.');
         }
       }
     });
   }
-  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year) {
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock) {
     const doc = pkg.docs[map.sheets.miniGrades];
     const mg = map.miniGrades;
+    extraPerBlock = extraPerBlock || 0;
     const starts = mg.subjectBlockRows;
     for (let d = 0; d < disciplines.length; d++) {
-      const start = starts[d];
+      const start = starts[d] + d * extraPerBlock;
       const disc = disciplines[d];
+      const inputCols = mg.writeOnlyInputColumns || [];
+      const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+      for (let j = 0; j < capacity; j++) for (const col of inputCols) clearCellValue(doc, col + (start + j));
       for (let i = 0; i < students.length; i++) {
         const a = students[i];
         const row = start + i;
@@ -591,7 +577,7 @@
         for (const [col, value, label] of writes) {
           if (!col) continue;
           const v = validMark(value, a.nome + ' · ' + disc + ' · ' + label);
-          setCellValue(doc, col + row, v, 'number');
+          if (setCellValue(doc, col + row, v, 'number') === false) throw new Error('O mapa tenta escrever numa célula calculada: Mini-Pautas!' + col + row + '.');
         }
       }
     }
@@ -600,15 +586,16 @@
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
     const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    const addr = value => String(value || '').split('!').pop();
     const dt = (window.S && Array.isArray(window.S.directores) ? window.S.directores : [])
       .find(x => x.classe === classCode && x.turma === group) || {};
     const shift = dt.periodo || dt.turno || (students[0] && students[0].periodo) || '';
     const room = dt.sala || dt.salaNumero || dt.numeroSala || '';
-    if (window.S && window.S.ano) setCellValue(doc, meta.schoolYear, window.S.ano, 'text');
-    setCellValue(doc, meta.class, classText, 'text');
-    setCellValue(doc, meta.group, group, 'text');
-    if (room) setCellValue(doc, meta.room, room, 'text');
-    if (shift) setCellValue(doc, meta.shift, String(shift).toUpperCase(), 'text');
+    if (window.S && window.S.ano) setCellValue(doc, addr(meta.schoolYear), window.S.ano, 'text');
+    setCellValue(doc, addr(meta.class), classText, 'text');
+    setCellValue(doc, addr(meta.group), group, 'text');
+    if (room) setCellValue(doc, addr(meta.room), room, 'text');
+    if (shift) setCellValue(doc, addr(meta.shift), String(shift).toUpperCase(), 'text');
     disciplines.forEach((d, i) => {
       const subjectCell = 'C' + (11 + i);
       const label = d.toUpperCase();
@@ -725,7 +712,7 @@
       const growth = expandForRoster(pkg, map, students.length);
       writeList(pkg, map, students);
       const notesMap = window._buildNotasMap(allNotes);
-      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano);
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra);
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
       const result = await verifyAndGenerate(pkg, filename);
