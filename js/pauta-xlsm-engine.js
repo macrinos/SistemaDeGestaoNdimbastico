@@ -274,10 +274,15 @@
     const data = firstByName(doc, 'sheetData');
     if (!data) throw new Error('Folha sem sheetData; não é seguro expandi-la.');
     const ops = [...insertions].sort((a,b) => b.at - a.at);
+    const cloneOwners = new Map();
     for (const op of ops) {
       const sourceRow = op.copyFrom || (op.at - 1);
       const clones = [];
-      for (let i = 0; i < op.count; i++) clones.push(cloneRowForInsertion(doc, data, sourceRow, op.at + i));
+      for (let i = 0; i < op.count; i++) {
+        const clone = cloneRowForInsertion(doc, data, sourceRow, op.at + i);
+        clones.push(clone);
+        cloneOwners.set(clone, op.at);
+      }
       const rows = getRows(data).sort((a,b) => Number(a.getAttribute('r')) - Number(b.getAttribute('r')));
       for (const row of rows) {
         const oldRow = Number(row.getAttribute('r'));
@@ -311,7 +316,16 @@
       }
       if (el.localName === 'f' && el.textContent) {
         let formula = el.textContent;
-        for (const op of opsAsc) formula = shiftFormulaForSheet(formula, sheetName, sheetName, op.at, op.count);
+        let rowNode = el.parentNode;
+        while (rowNode && rowNode.localName !== 'row') rowNode = rowNode.parentNode;
+        const ownInsertion = rowNode ? cloneOwners.get(rowNode) : undefined;
+        for (const op of opsAsc) {
+          // As fórmulas das linhas clonadas já foram transladadas para a sua
+          // nova linha; não podem receber novamente o deslocamento da inserção
+          // que criou essa mesma cópia.
+          if (ownInsertion === op.at) continue;
+          formula = shiftFormulaForSheet(formula, sheetName, sheetName, op.at, op.count);
+        }
         el.textContent = formula;
       }
     }
