@@ -53,7 +53,7 @@ function miniPage(c,t,d,students,notes,dt,offset){
  const title='MINI-PAUTA - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO';
  const meta='<div class="mini-meta"><span>ANO LECTIVO: <b>'+esc(S().ano||'')+'</b></span><span>CLASSE: <b>'+esc(cls(c))+'</b></span><span>TURMA: <b>'+esc(t)+'</b></span><span>TURNO: <b>'+esc(dt.periodo||'')+'</b></span><span>DISCIPLINA: <b>'+esc(d)+'</b></span></div>';
  const th='<thead><tr><th rowspan="2" style="width:7mm">N.º<br>Ord.</th><th rowspan="2" style="width:48mm">NOME COMPLETO</th><th colspan="3">I TRIMESTRE</th><th colspan="3">II TRIMESTRE</th><th colspan="3">III TRIMESTRE</th><th rowspan="2">MFD</th><th rowspan="2">OBS</th></tr><tr><th>MAC</th><th>NPT</th><th>MT1</th><th>MAC</th><th>NPT</th><th>MT2</th><th>MAC</th><th>NPT</th><th>MT3</th></tr></thead>';
- const rows=students.map((a,i)=>{
+ const rows=await Promise.all(students.map(async (a,i)=>{
   const n=note(notes,a,d,S().ano),cells=[];
   [1,2,3].forEach(k=>cells.push(n['mac'+k],n['npt'+k],n['mt'+k]));
   const final=mfd(n);
@@ -124,7 +124,7 @@ async function finalPage(c,t,students,notes,dd,dt,offset){
   const av=Math.round(finals.reduce((sum,v)=>sum+(v==null?0:v),0)/Math.max(1,dd.length));let calculated=status(a,finals,3);if(!obs(a)&&window.calcSit){try{calculated=await window.calcSit(a,notes,S().ano);}catch(e){console.error('[Pauta Geral] Falha ao calcular situação',a.id,e);}}const st=obs(a)?status(a,finals,3):String(calculated||status(a,finals,3)).toUpperCase(),hon=!obs(a)&&av>=Number(S().mediaMinimaQuadro||S().quadroHonraMin||15)?'QUADRO DE HONRA':'';
   const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,mfd(n)]).map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('');
   return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+cells+'<td class="center observation-cell">'+esc(st)+'</td></tr>';
- }).join('');
+ }));
  return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+th4+'</thead><tbody>'+rows+'</tbody></table>'+signatures('final')+'</section>';
 }
 async function printFinal(win){
@@ -153,7 +153,8 @@ async function printTerm(win){
   return '<div class="term-panel '+(!h?'future':'')+'"><div class="term-panel-title">'+cl+'ª CLASSE · TURMA '+esc(h?h.turma:'--')+' · '+esc(hy||'---')+'</div><table><thead><tr><th rowspan="2">Disciplina</th><th colspan="4">CLASSIFICAÇÃO</th><th colspan="3">EXAME / RECURSO</th></tr><tr><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>NE</th><th>MFED</th><th>NER/NEO</th></tr></thead><tbody>'+rows+'</tbody></table><div class="director-sign"><b>Rúbrica do(a) Director(a) de Turma</b><div></div>'+esc(dt.nome||'')+'</div><div class="term-date">Data: ____ / ____ / ________</div></div>';
  }).join('');
  const title='TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO';
- const termTurn=dtInfo(a.classe,a.turma).periodo||a.periodo||'';\n const meta='<div class="term-meta"><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(a.classe))+' · TURMA '+esc(a.turma)+'</span><span>PERÍODO: '+esc(termTurn)+'</span></div>';
+ const termTurn=dtInfo(a.classe,a.turma).periodo||a.periodo||'';
+ const meta='<div class="term-meta"><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(a.classe))+' · TURMA '+esc(a.turma)+'</span><span>PERÍODO: '+esc(termTurn)+'</span></div>';
  const personal='<div class="personal-grid"><div class="processo"><b>Processo Nº</b><span>'+esc(a.processo||'________________')+'</span></div><div class="p-row"><b>Nome do aluno:</b><span class="nome">'+esc(a.nome)+'</span><b>natural de</b><span>'+esc(a.nat||a.mun||'____________')+'</span><b>província de</b><span>'+esc(a.prov||'____________')+'</span></div><div class="p-row"><b>Nascido aos</b><span>'+esc(a.dnasc||'____________')+'</span><b>filho de</b><span>'+esc(a.pai||'________________')+'</span><b>e de</b><span>'+esc(a.mae||'________________')+'</span></div><div class="p-row"><b>Portador do BI/Passaporte/Cédula Nº</b><span>'+esc(a.bi||'________________')+'</span><b>Emitido em</b><span>'+esc(a.biDat||'________')+'</span><b>aos</b><span>'+esc(a.biLoc||'____________')+'</span></div><div class="p-row p-guardian"><b>Encarregado de educação</b><span class="wide">'+esc(a.enc||'________________________________')+'</span><b>Local de trabalho</b><span>'+esc(a.localTrabalho||'________________')+'</span></div><div class="p-row p-contact"><b>Contactos</b><span class="wide">'+esc(a.tel||'________________')+'</span></div></div>';
  const finalMarks=disc(a).map(d=>{const n=note(allN,a,d,S().ano),v=mfd(n);return v==null?null:Math.round(v);});
  const finalStatus=obs(a)?status(a,finalMarks,3):(window.calcSit?String(window.calcSit(a,allN,S().ano)).toUpperCase():status(a,finalMarks,3));
