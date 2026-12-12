@@ -58,3 +58,22 @@ As três folhas trimestrais são resumos calculados. A primeira linha de alunos 
 - `MT3` lê a coluna J nos modelos de exame e K nos modelos de transição.
 
 Estas folhas não recebem notas directamente do sistema. A origem de entrada continua a ser a Mini-Pauta, nas células MAC/NPT (e NE/recurso nos modelos de exame). As fórmulas das folhas MT1/MT2/MT3 são preservadas; nos modelos de transição, a Pauta Final utiliza estas folhas como origem para MT1, MT2 e MT3.
+
+
+## Motor de geração
+
+O motor está em `js/pauta-xlsm-engine.js` e é carregado imediatamente depois de `js/app.js`. O botão `Gerar Pauta XLSM` da aba Pauta Geral usa a classe e a turma actualmente seleccionadas e escolhe o mapa/modelo correspondente.
+
+O motor:
+1. Lê os cinco mapas JSON e os registos locais de alunos/notas do ano activo.
+2. Resolve e confirma os professores antes de alterar a cópia do modelo.
+3. Preenche apenas os campos de entrada da folha `Lista` e das 12 secções da folha `Mini-Pautas`.
+4. Expande `Lista`, cada bloco de `Mini-Pautas`, as folhas MT1/MT2/MT3 e a `Pauta Final` quando a turma excede a capacidade original.
+5. Preserva as fórmulas de médias e resultados, pede recálculo ao Excel e remove a cadeia de cálculo antiga.
+6. Gera o ficheiro XLSM para descarregar e reabre o pacote gerado para comparar byte a byte o conteúdo de `xl/vbaProject.bin` com o original.
+
+A escrita é feita directamente nos XML das folhas dentro de uma cópia do pacote ZIP original. O motor não regrava o livro com SheetJS e não altera os modelos originais. Cada utilização do botão gera o ficheiro da classe/turma seleccionada; os cinco modelos estão suportados.
+
+## Validação
+
+O workflow `.github/workflows/validar-pautas-xlsm.yml` executa `node --check` e verifica os cinco mapas, os modelos, os 12 slots de disciplina, as colunas de entrada/fórmula e a ligação do botão. Esta validação estrutural não substitui o teste funcional final de abrir cada ficheiro gerado no Microsoft Excel, incluindo um caso com mais alunos do que a capacidade inicial.
