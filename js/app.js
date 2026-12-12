@@ -13994,6 +13994,7 @@ async function initProfilePersonalization() {
 async function guardarEmojiPerfil(emoji) {
   if (!currentUser || !currentUser.id || !SGE_PROFILE_EMOJIS.includes(emoji)) return;
   const uid = String(currentUser.id);
+  const emojiAnterior = currentUser.emojiPerfil || '👤';
   const online = navigator.onLine !== false && !window.__SGE_OFFLINE_MODE;
   try {
     currentUser = { ...currentUser, emojiPerfil: emoji };
@@ -14030,7 +14031,27 @@ async function guardarEmojiPerfil(emoji) {
     }
   } catch(error) {
     console.error('[SGE] Erro ao guardar emoji do perfil:', error);
-    (window.toast || function(){})('Não foi possível confirmar a gravação do emoji: ' + (error.message || error), 'error', 7000);
+    const mensagem = String(error && (error.message || error) || '');
+    const falhaRede = navigator.onLine === false || /fetch|network|timeout|offline|connection|load failed|failed to fetch/i.test(mensagem);
+    if (falhaRede) {
+      try { localStorage.setItem('sge_pending_profile_emoji_' + uid, emoji); } catch(e) {}
+      (window.toast || function(){})('Ligação interrompida. O emoji ficou guardado localmente e será sincronizado quando a ligação voltar.', 'warning', 7000);
+    } else {
+      currentUser = { ...currentUser, emojiPerfil: emojiAnterior };
+      window.currentUser = currentUser;
+      _applySidebarProfileAvatar(currentUser.fotoPerfil || '', emojiAnterior);
+      const trigger = document.getElementById('sge-profile-emoji-btn');
+      if (trigger) trigger.textContent = emojiAnterior + ' Emoji do perfil';
+      try {
+        const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+        if (cached && cached.userId === uid && cached.profile) {
+          cached.profile.avatar_emoji = emojiAnterior;
+          localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+        }
+        localStorage.removeItem('sge_pending_profile_emoji_' + uid);
+      } catch(e) {}
+      (window.toast || function(){})('Não foi possível guardar o emoji: ' + mensagem, 'error', 7000);
+    }
   }
 }
 async function sincronizarEmojiPerfilPendente() {
