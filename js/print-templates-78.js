@@ -15,7 +15,7 @@ const gender=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'
 const obs=a=>a.observacao||a['observação']||a.obs||a.situacao||a['situação']||'';
 const toast=(m,t)=>window.toast?window.toast(m,t||'warning'):alert(m);
 function abortPrint(win,msg){if(win&&!win.closed)win.close();toast(msg);}
-const special=c=>CL.has(String(c));
+const special=c=>CL.has(String(c));\nconst baseFont=id=>(S().docTipografias&&S().docTipografias[id]&&S().docTipografias[id].fontFamily)||'Arial,sans-serif';\nconst tableFont=id=>(S().docTipografias&&S().docTipografias[id]&&S().docTipografias[id].fontSizeTable)||'6pt';
 function dtInfo(c,t){return (S().directores||[]).find(x=>String(x.classe)===String(c)&&String(x.turma)===String(t))||{};}
 function header(title,meta,compact){
  const st=S();
@@ -60,7 +60,7 @@ async function printMini(win){
  if(!c||!t||!d){abortPrint(win,'Seleccione classe, turma e disciplina antes de imprimir.');return true;}
  const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=50)pages.push(miniPage(c,t,d,x.alunos.slice(i,i+50),x.notes,x.dt,i));
- openPrint('Mini-Pauta · '+cls(c)+' · Turma '+t,'A4','portrait',pages.join(),'.mini-table{font-size:6pt}.mini-table th{font-size:5.7pt;padding:.8mm .35mm}.mini-table td{font-size:5.8pt;height:5mm;padding:.4mm}.mini-table th:nth-child(2),.mini-table td:nth-child(2){text-align:left}.mini-table th:last-child,.mini-table td:last-child{font-size:5.2pt}',win);
+ openPrint('Mini-Pauta · '+cls(c)+' · Turma '+t,'A4','portrait',pages.join(),'.mini-table{font-family:'+baseFont('minipauta')+';font-size:'+tableFont('minipauta')+'}.mini-table th{font-size:'+tableFont('minipauta')+';padding:.8mm .35mm}.mini-table td{font-size:'+tableFont('minipauta')+';height:5mm;padding:.4mm}.mini-table th:nth-child(2),.mini-table td:nth-child(2){text-align:left}.mini-table th:last-child,.mini-table td:last-child{font-size:'+tableFont('minipauta')+'}',win);
  return true;
 }
 const abbr=d=>String(d).replace(/^Língua Portuguesa$/i,'L. PORT.').replace(/^Língua Inglesa$/i,'L. ING.').replace(/^Língua Francesa$/i,'L. FRAN.').replace(/^Matemática$/i,'MAT.').replace(/^Biologia$/i,'BIO.').replace(/^Física$/i,'FÍS.').replace(/^Química$/i,'QUÍM.').replace(/^Geografia$/i,'GEO.').replace(/^História$/i,'HIST.').replace(/^Ed. Física$/i,'ED. FÍS.').replace(/^E.M.C.*$/i,'E.M.C.').replace(/^E.V.P.*$/i,'E.V.P.').replace(/^Ed. Laboral$/i,'ED. LAB.');
