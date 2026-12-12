@@ -481,58 +481,92 @@
     }
     return result;
   }
-  function promptTeacher(discipline, candidates) {
-    const options = candidates.length ? candidates.map((n,i) => (i+1) + '. ' + n).join('\n') : 'Não existem professores correspondentes na Planificação Docente.';
-    const answer = window.prompt(
-      'Professor da disciplina ' + discipline + ' — indique o número de uma opção ou escreva o nome.\n\n' + options,
-      candidates.length === 1 ? '1' : ''
-    );
-    if (answer === null || !answer.trim()) return '';
-    const n = Number(answer.trim());
-    if (Number.isInteger(n) && n >= 1 && n <= candidates.length) return candidates[n-1];
-    return answer.trim();
+  function teacherMatchesAssignment(user, classCode, group, discipline) {
+    if (!user || user.role !== 'teacher' || user.status !== 'approved') return false;
+    const classes = Array.isArray(user.classes) ? user.classes : [];
+    const groups = Array.isArray(user.turmas) ? user.turmas : [];
+    const subjects = Array.isArray(user.disciplinas) ? user.disciplinas : [];
+    return classes.some(value => classMatches(value, classCode)) &&
+      groups.some(value => groupMatches(value, group)) &&
+      subjects.some(value => normDiscipline(value) === normDiscipline(discipline));
   }
-  function resolveTeachers(pkg, map, classCode, group, disciplines) {
+  function configuredTeacherFor(users, classCode, group, discipline) {
+    const matches = [];
+    for (const user of users) {
+      if (!teacherMatchesAssignment(user, classCode, group, discipline)) continue;
+      const name = String(user.nome || user.name || '').trim();
+      if (name && !matches.some(existing => norm(existing) === norm(name))) matches.push(name);
+    }
+    // Só associar automaticamente quando a correspondência for inequívoca.
+    return matches.length === 1 ? matches[0] : '';
+  }
+  async function loadConfiguredTeachers() {
+    if (typeof window.dbAll !== 'function') {
+      console.warn('[Pauta XLSM] dbAll indisponível; os campos de professor ficarão em branco.');
+      return [];
+    }
+    try {
+      const users = await window.dbAll('users');
+      return Array.isArray(users) ? users : [];
+    } catch (err) {
+      console.warn('[Pauta XLSM] Não foi possível consultar os professores configurados:', err);
+      return [];
+    }
+  }
+  function writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users) {
+    const planName = map.sheets.teacherPlan;
+    const doc = planName && pkg.docs[planName];
+    const cfg = map.teacherResolution || {};
+    const cols = cfg.columns;
+    // O modelo EJA1 usa fórmulas matriciais em Início!E11:E22 que consultam
+    // esta tabela. Actualizamos apenas as colunas de dados B:E; G:H são fórmulas.
+    if (!doc || !cols || !cols.groups || !cfg.preserveArrayFormulasInMetadataTeacherCells) return;
+    const first = cfg.teacherPlanFirstDataRow || 2;
+    const last = cfg.teacherPlanLastDataRow || 200;
+    for (let row = first; row <= last; row++) {
+      for (const col of [cols.teacher, cols.discipline, cols.class, cols.groups]) {
+        clearCellValue(doc, col + row);
+      }
+    }
+    disciplines.forEach((discipline, index) => {
+      const row = first + index;
+      const teacher = configuredTeacherFor(users, classCode, group, discipline);
+      setCellValue(doc, cols.teacher + row, teacher, 'text');
+      setCellValue(doc, cols.discipline + row, discipline, 'text');
+      setCellValue(doc, cols.class + row, classCode, 'text');
+      setCellValue(doc, cols.groups + row, group, 'text');
+    });
+  }
+  function clearFormulaCachedValue(doc, ref) {
+    const cell = getCell(doc, ref);
+    if (!cell || !cellFormula(cell)) return;
+    for (const child of Array.from(cell.children)) {
+      if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
+    }
+  }
+  async function resolveTeachers(pkg, map, classCode, group, disciplines) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
+    const col = /^([A-Z]+)(\\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
+    const users = await loadConfiguredTeachers();
+    writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users);
     const resolved = [];
     for (let i = 0; i < disciplines.length; i++) {
       const ref = teacherCol + (startRow + i);
-      const current = getFormulaValue(inicio, ref, pkg.sharedStrings).trim();
+      const teacher = configuredTeacherFor(users, classCode, group, disciplines[i]);
       const raw = getCellRaw(inicio, ref);
-      const candidates = planCandidates(pkg, map, classCode, group, disciplines[i]);
-      let teacher = current || (candidates.length === 1 ? candidates[0] : '');
-
       if (raw.formula) {
-        // Não substituir fórmulas de associação do modelo. Se a fórmula não
-        // tiver resultado em cache, só se aceita uma correspondência inequívoca.
-        if (current && candidates.length && !candidates.some(name => norm(name) === norm(current))) {
-          throw new Error('O professor calculado em ' + ref + ' (' + current + ') não coincide com a Planificação Docente para ' + disciplines[i] + '. Corrija a associação no modelo antes de gerar.');
-        }
-        if (!current && candidates.length !== 1) {
-          throw new Error('Não existe uma associação inequívoca para ' + disciplines[i] + ' em ' + ref + '. A célula contém uma fórmula que deve ser preservada; corrija classe/turma/professor na Planificação Docente e volte a gerar.');
-        }
-        teacher = current || candidates[0];
+        // Preservar integralmente as fórmulas originais. Sem cache, o Excel
+        // recalcula a associação ao abrir; sem correspondência, fica em branco.
+        clearFormulaCachedValue(inicio, ref);
       } else {
-        const currentMatchesPlan = !current || !candidates.length ||
-          candidates.some(name => norm(name) === norm(current));
-        if (!currentMatchesPlan || (!teacher && candidates.length > 1) || !teacher) {
-          teacher = promptTeacher(disciplines[i], candidates);
-        }
-        if (!teacher) throw new Error('Não foi possível confirmar o professor de ' + disciplines[i] + '. Geração cancelada.');
-        if (!current || norm(current) !== norm(teacher)) setCellValue(inicio, ref, teacher, 'text');
+        // Não solicitar preenchimento manual: sem correspondência inequívoca,
+        // a célula é limpa e permanece vazia.
+        setCellValue(inicio, ref, teacher, 'text');
       }
-
-      if (!teacher) throw new Error('Professor não identificado para ' + disciplines[i] + '.');
       resolved.push({ discipline: disciplines[i], teacher, sourceCell: ref });
-    }
-    if (!window.confirm('Confirme a associação dos professores antes de gerar a pauta:\n\n' +
-      resolved.map(x => x.discipline + ' — ' + x.teacher).join('\n') +
-      '\n\nAs fórmulas existentes serão preservadas. Continuar?')) {
-      throw new Error('Geração cancelada pelo utilizador na confirmação dos professores.');
     }
     return resolved;
   }
@@ -757,7 +791,7 @@
       for (const sheetName of Object.values(map.sheets)) {
         if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
       }
-      const teachers = resolveTeachers(pkg, map, classCode, group, disciplines);
+      const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines);
       setMeta(pkg, map, classCode, group, students, disciplines);
       const growth = expandForRoster(pkg, map, students.length);
       writeList(pkg, map, students);
