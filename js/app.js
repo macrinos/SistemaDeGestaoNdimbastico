@@ -173,6 +173,13 @@ function fbWrite(col, id, data) {
     console.warn('[fbWrite] Ignorado após clean:', col + '/' + id);
     return;
   }
+  // Estas colecções são persistidas através de dbPut, que agora mantém uma
+  // fila durável e envia lotes confirmados ao Supabase. Evitar uma segunda
+  // escrita fire-and-forget para o mesmo registo.
+  if (['alunos','notas','users','cfg','historico'].includes(col)) {
+    console.log('[fbWrite] ' + col + '/' + id + ' delegado à fila durável de dbPut.');
+    return;
+  }
   _queueDoc(col, id, clean);
   if (!SB) return;
   if (_isQuotaExcedida()) return;
