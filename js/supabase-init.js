@@ -1,15 +1,13 @@
 // js/supabase-init.js
 /**
  * ══════════════════════════════════════════════════════════════════
- * SGE ESCOLAR — SUPABASE INIT v6 (Isolamento por Escola)
+ * SGE ESCOLAR — SUPABASE INIT v7 (Escola única)
  *
- * CORRECÇÕES v6:
- * 1. O parâmetro ?c= tem PRIORIDADE ABSOLUTA sobre localStorage/cookies
- * 2. A configuração é sempre isolada por escola (chave inclui projectId)
- * 3. Ao aceder com ?c= de uma escola diferente, a config anterior é
- *    substituída — nunca mistura bases de dados
- * 4. Login SEMPRE consulta a BD da escola activa (nunca fallback de outra)
- * 5. Diagnóstico detalhado em consola para facilitar depuração
+ * CONFIGURAÇÃO v7:
+ * 1. URL e chave pública do projecto Supabase único são fixas.
+ * 2. Parâmetros de activação e configurações de outras escolas são ignorados.
+ * 3. A sessão e as operações de dados usam exclusivamente Supabase Auth/RLS.
+ * 4. Realtime usa a publicação supabase_realtime do projecto dedicado.
  * ══════════════════════════════════════════════════════════════════
  */
 
