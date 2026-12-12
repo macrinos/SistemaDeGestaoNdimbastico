@@ -1,0 +1,190 @@
+{
+  "id": "9a-exame",
+  "template": "9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm",
+  "classes": [
+    "9"
+  ],
+  "sheets": {
+    "metadata": "Início",
+    "students": "Lista",
+    "miniGrades": "Mini-Pautas",
+    "finalGrade": "Pauta Final",
+    "teacherPlan": "Planificação Docente"
+  },
+  "metadata": {
+    "school": "Início!C4",
+    "municipality": "Início!L2",
+    "schoolYear": "Início!C7",
+    "class": "Início!F7",
+    "classCode": "9",
+    "group": "Início!H7",
+    "room": "Início!J7",
+    "shift": "Início!L7",
+    "honourThreshold": "Início!L8",
+    "subjectNames": "Início!C11:C22",
+    "teacherNames": "Início!E11:E22",
+    "foreignLanguageSlot": "Início!C12",
+    "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language"
+  },
+  "students": {
+    "firstRow": 16,
+    "lastPreparedRow": 115,
+    "columns": {
+      "ordinal": "A",
+      "processNumber": "B",
+      "fullName": "C",
+      "age": "D",
+      "sex": "E",
+      "languageOption": "F",
+      "attempt": "G",
+      "observation": "H",
+      "disability": "I",
+      "guardian": "L",
+      "guardianContact": "M"
+    },
+    "confirmedApplicationFields": {
+      "processNumber": "aluno.processo",
+      "fullName": "aluno.nome",
+      "sex": "aluno.sexo",
+      "birthDate": "aluno.dnasc",
+      "class": "aluno.classe",
+      "group": "aluno.turma",
+      "language": "aluno.lingua",
+      "status": "aluno.situacao"
+    }
+  },
+  "miniGrades": {
+    "firstStudentRow": 15,
+    "subjectBlockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "studentNameColumn": "B",
+    "studentOrdinalColumn": "A",
+    "quarter1": {
+      "mac": "C",
+      "npt": "D",
+      "mt": "E"
+    },
+    "quarter2": {
+      "mac": "F",
+      "npt": "G",
+      "mt": "H"
+    },
+    "quarter3": {
+      "mac": "I",
+      "npt": "J",
+      "mt": "J"
+    },
+    "annual": {
+      "mfd": "K",
+      "exam": "L",
+      "finalWithExam": "M",
+      "recovery": "N"
+    },
+    "writeOnlyInputColumns": [
+      "C",
+      "D",
+      "F",
+      "G",
+      "I",
+      "L"
+    ],
+    "preserveFormulaColumns": [
+      "E",
+      "H",
+      "J",
+      "K",
+      "M"
+    ]
+  },
+  "finalGrade": {
+    "firstStudentRow": 16,
+    "subjectStartColumns": [
+      "D",
+      "I",
+      "N",
+      "S",
+      "X",
+      "AC",
+      "AH",
+      "AM",
+      "AR",
+      "AW",
+      "BB",
+      "BG"
+    ],
+    "subjectStride": 5,
+    "perSubjectColumns": [
+      "MFD",
+      "NE/MEC",
+      "MFED",
+      "RECURSO",
+      "NOTA"
+    ],
+    "sourceMiniGradeColumns": {
+      "MFD": "K",
+      "NE/MEC": "L",
+      "MFED": "M"
+    },
+    "blockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "formulaDrivenSummaryColumns": [
+      "BM",
+      "BN",
+      "BO",
+      "BP",
+      "BQ",
+      "BR",
+      "BS",
+      "BT",
+      "BV",
+      "BW",
+      "BX"
+    ],
+    "preserveFormulas": true
+  },
+  "teacherResolution": {
+    "primary": "Início!E11:E22 for the selected class/group",
+    "teacherPlanColumns": {
+      "teacher": "B",
+      "discipline": "C",
+      "class": "D"
+    },
+    "teacherPlanFirstDataRow": 2,
+    "usePlanForValidationOnly": true,
+    "requireConfirmationWhenMissingOrAmbiguous": true
+  },
+  "expansion": {
+    "studentRowsMustExpandFrom": 16,
+    "preserveRowStylesAndFormulas": true,
+    "updateFormulaReferencesAndPrintArea": true
+  },
+  "specialRules": [
+    "Exam template: populate NE/MEC in Mini-Pautas column L; preserve MFED formula in M and recovery field N.",
+    "Replace the foreign-language label in Início!C12 with LÍNGUA INGLESA for English classes.",
+    "Students with a minority language option remain in the majority-language class block."
+  ]
+}
