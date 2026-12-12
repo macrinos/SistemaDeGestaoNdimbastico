@@ -9829,16 +9829,8 @@ function printCart(){
 
 // ========== BIND EVENTS ==========
 function bindEvents(){
-  // Autenticação é gerida exclusivamente por js/sge-auth.js (Supabase Auth).
-  // O formulário de registo público e os respectivos controlos foram removidos.
-  // Manter apenas o atalho Enter no campo da palavra-passe.
-  const loginPassword = document.getElementById('login-password');
-  if (loginPassword) loginPassword.addEventListener('keypress', e => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      if (typeof window._sgeSignIn === 'function') window._sgeSignIn();
-    }
-  });
+  // Autenticação e atalho Enter são geridos exclusivamente por js/sge-auth.js.
+  // O registo público foi removido; não instalar handlers antigos de login.
 
   // Logout
   // Botão actualizar professores nas definições (VIP)
