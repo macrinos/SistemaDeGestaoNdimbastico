@@ -451,7 +451,7 @@
     const raw = String(value || '').trim();
     if (!raw) return true;
     const g = norm(group);
-    const tokens = raw.split(/[,;/]+|\\s+e\\s+|\\s+ou\\s+/i)
+    const tokens = raw.split(/[,;/]+|\s+e\s+|\s+ou\s+/i)
       .map(x => norm(x).replace(/^turma/, '')).filter(Boolean);
     return tokens.includes(g) || norm(raw).replace(/^turma/, '') === g;
   }
