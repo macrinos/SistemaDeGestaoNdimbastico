@@ -25,6 +25,45 @@
     return map[role] || 'Utilizador';
   }
 
+  function showInvitePasswordSetup(session) {
+    if (document.getElementById('sge-invite-password-setup')) return;
+    const modal = document.createElement('div');
+    modal.id = 'sge-invite-password-setup';
+    modal.className = 'mo open';
+    modal.style.zIndex = '10060';
+    modal.innerHTML = '<div class="mo-box sm"><div class="mo-hd"><div class="mo-title">🔐 Definir palavra-passe</div></div>' +
+      '<p style="font-size:13px;color:var(--tx2);margin:8px 0 14px">O convite foi validado. Defina agora a sua palavra-passe. A conta ficará pendente até à aprovação do Administrador.</p>' +
+      '<div class="fg"><label class="fl">Nova palavra-passe</label><input class="fc" id="sge-invite-pw" type="password" minlength="8" autocomplete="new-password"></div>' +
+      '<div class="fg"><label class="fl">Confirmar palavra-passe</label><input class="fc" id="sge-invite-pw2" type="password" minlength="8" autocomplete="new-password"></div>' +
+      '<div id="sge-invite-pw-error" style="font-size:12px;color:#ef4444;min-height:18px"></div>' +
+      '<div class="mo-ft"><button class="btn btn-s" id="sge-invite-cancel" type="button">Sair</button><button class="btn btn-p" id="sge-invite-save" type="button">Definir palavra-passe</button></div></div>';
+    document.body.appendChild(modal);
+    const error = modal.querySelector('#sge-invite-pw-error');
+    modal.querySelector('#sge-invite-cancel').addEventListener('click', async function () {
+      modal.remove();
+      await client.auth.signOut();
+      showError('Convite não concluído. Pode abrir novamente o link recebido por e-mail.');
+    });
+    modal.querySelector('#sge-invite-save').addEventListener('click', async function () {
+      const p1 = modal.querySelector('#sge-invite-pw').value;
+      const p2 = modal.querySelector('#sge-invite-pw2').value;
+      if (p1.length < 8) { error.textContent = 'A palavra-passe deve ter pelo menos 8 caracteres.'; return; }
+      if (p1 !== p2) { error.textContent = 'As palavras-passe não coincidem.'; return; }
+      const button = this; button.disabled = true; button.textContent = 'A guardar…';
+      try {
+        const metadata = Object.assign({}, session.user.user_metadata || {}, { sge_password_setup_required: false });
+        const { error: updateError } = await client.auth.updateUser({ password: p1, data: metadata });
+        if (updateError) throw updateError;
+        modal.remove();
+        await client.auth.signOut();
+        showError('Palavra-passe definida. Aguarde a aprovação do Administrador antes de iniciar sessão.');
+      } catch (e) {
+        error.textContent = e.message || 'Não foi possível definir a palavra-passe.';
+        button.disabled = false; button.textContent = 'Definir palavra-passe';
+      }
+    });
+  }
+
   async function enterWithSession(session) {
     if (!session || !session.user) return false;
     const { data, error } = await client.from('profiles')
@@ -36,6 +75,10 @@
       return false;
     }
     if (data.status !== 'active' || data.role === 'pending') {
+      if (data.status === 'pending' && session.user.user_metadata && session.user.user_metadata.sge_password_setup_required) {
+        showInvitePasswordSetup(session);
+        return false;
+      }
       await client.auth.signOut();
       showError(data.status === 'blocked'
         ? 'Esta conta está bloqueada. Contacte o Administrador.'
