@@ -154,8 +154,8 @@
         else if(b.dataset.userDelete)await deleteUser(id);
       } catch(err){toast(err.message,'error');b.disabled=false;}
     });
-    const refresh=document.getElementById('btn-refresh-users');if(refresh)refresh.addEventListener('click',loadUsers);
-    const search=document.getElementById('users-search');if(search)search.addEventListener('input',function(){renderCached();});
+    // O botão actualizar já tem um handler legado que chama loadUsers;
+    // a pesquisa usa o oninput existente e chama a função global substituída.
   }
   function renderCached(){
     const p=document.getElementById('users-pending'),a=document.getElementById('users-approved');if(!p||!a)return;
