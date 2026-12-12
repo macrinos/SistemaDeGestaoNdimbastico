@@ -9621,18 +9621,19 @@ async function exportarExcelPG(){
   aoa.push([S.cab1||'REPÚBLICA DE ANGOLA']);aoa.push([S.cab2||'']);aoa.push([S.cab3||'']);aoa.push([S.cab4||'']);aoa.push([S.cab5||'']);aoa.push(['PAUTA FINAL - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL']);
   aoa.push(['ANO LECTIVO: '+(S.ano||'')+' | '+cls(c)+' | TURMA: '+t+' | PERÍODO: '+(dt.periodo||'')+' | SALA Nº '+(dt.sala||'')]);
   aoa.push([]);
-  const r0=8,r1=9,r2=10,r3=11;
+  const r0=8,r1=9,r2=10,r3=11,r4=12;
   const categoryGroups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const g=categoryGroups[categoryGroups.length-1];if(g&&g.label===label)g.count++;else categoryGroups.push({label,count:1});});
   const h1=['Nº Ord.','Nº de Proc.','Nome'];categoryGroups.forEach(g=>h1.push(g.label,...Array(g.count*4-1).fill('')));h1.push('OBSERVAÇÃO');
-  const h2=['','',''];dd.forEach(d=>h2.push(d,'','',''));h2.push('');
-  const h3=['','',''];dd.forEach(()=>h3.push('MT1','MT2','MT3','MFD'));h3.push('');
-  aoa.push(h1);aoa.push(h2);aoa.push(h3);
+  const h2=['','',''];dd.forEach(d=>h2.push(abbr(d),'','',''));h2.push('');
+  const h3=['','',''];dd.forEach(d=>h3.push(d,'','',''));h3.push('');
+  const h4=['','',''];dd.forEach(()=>h4.push('MT1','MT2','MT3','MFD'));h4.push('');
+  aoa.push(h1);aoa.push(h2);aoa.push(h3);aoa.push(h4);
   for(let i=0;i<3;i++)merges.push({s:{r:i,c:0},e:{r:i,c:last}});
   merges.push({s:{r:5,c:0},e:{r:5,c:last}},{s:{r:6,c:0},e:{r:6,c:last}});
-  for(let c0=0;c0<3;c0++)merges.push({s:{r:r0,c:c0},e:{r:r3,c:c0}});
+  for(let c0=0;c0<3;c0++)merges.push({s:{r:r0,c:c0},e:{r:r4,c:c0}});
   let categoryCol=3;categoryGroups.forEach(g=>{merges.push({s:{r:r0,c:categoryCol},e:{r:r0,c:categoryCol+g.count*4-1}});categoryCol+=g.count*4;});
-  dd.forEach((d,i)=>{const c0=3+i*4;merges.push({s:{r:r1,c:c0},e:{r:r1,c:c0+3}});});
-  merges.push({s:{r:r0,c:last},e:{r:r3,c:last}});
+  dd.forEach((d,i)=>{const c0=3+i*4;merges.push({s:{r:r1,c:c0},e:{r:r1,c:c0+3}},{s:{r:r2,c:c0},e:{r:r2,c:c0+3}});});
+  merges.push({s:{r:r0,c:last},e:{r:r4,c:last}});
   alunos.forEach((al,i)=>{
     const ns=dd.map(d=>getN(notas,al.id,d,S.ano));
     const finals=ns.map(n=>{const v=calcMFD(n.mt1,n.mt2,n.mt3);return v==null?'':String(Math.round(v));});
@@ -9643,7 +9644,7 @@ async function exportarExcelPG(){
   });
   const ws=XLSX.utils.aoa_to_sheet(aoa);
   ws['!merges']=merges;ws['!cols']=[{wch:7},{wch:12},{wch:34},...dd.flatMap(()=>[{wch:7},{wch:7},{wch:7},{wch:8}]),{wch:24}];
-  ws['!rows']=aoa.map((_,i)=>({hpt:i<5?18:i===5?26:i===6?20:i>=8&&i<=11?26:18}));
+  ws['!rows']=aoa.map((_,i)=>({hpt:i<5?18:i===5?26:i===6?20:i>=8&&i<=12?26:18}));
   XLSX.utils.book_append_sheet(wb,ws,'Pauta Geral');
   XLSX.writeFile(wb,'pauta_geral_'+cls(c)+'_'+t+'_'+String(S.ano||'').replace('/','_')+'.xlsx');
   (window.toast||function(){})('Pauta Geral exportada com a estrutura da pauta impressa.','success');
