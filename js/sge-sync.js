@@ -49,7 +49,12 @@
     window.__SGE_SUPPRESS_AUTO_SYNC = true;
     return Promise.resolve(window.dbPut(s, obj)).finally(() => { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; });
   }
-  function _dbDel(s, id)   { return typeof window.dbDel === 'function'  ? window.dbDel(s, id)  : Promise.resolve(); }
+  function _dbDel(s, id) {
+    if (typeof window.dbDel !== 'function') return Promise.resolve();
+    const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
+    window.__SGE_SUPPRESS_REMOTE_APPLY = true;
+    return Promise.resolve(window.dbDel(s, id)).finally(() => { window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false; });
+  }
   function _dbAll(s)       { return typeof window.dbAll === 'function'  ? window.dbAll(s)       : Promise.resolve([]); }
   function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
   function _currentUser()  { return window.currentUser || null; }
@@ -1088,6 +1093,49 @@
     _queueLocalRecord(store, obj);
   }
 
+  // Eliminações offline: tombstones persistentes para não perder deletes
+  // quando a página fecha antes de recuperar a ligação.
+  let _deleteFlushTimer = null;
+  async function _flushPendingDeletes() {
+    const fb = _SB();
+    if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
+      return { enviados: 0, falhas: 0 };
+    }
+    const pendentes = await _dbAll('sync_deletions').catch(() => []);
+    let enviados = 0, falhas = 0;
+    for (const item of pendentes || []) {
+      if (!item || !item.id || !item.table || !item.recordId) continue;
+      if (!_canSyncStore(item.store, { id: item.recordId })) continue;
+      try {
+        await fb.deleteDoc(fb.doc(fb.collection(fb.db, item.table), String(item.recordId)));
+        await _dbDel('sync_deletions', item.id);
+        enviados++;
+      } catch (error) {
+        falhas++;
+        console.warn('[SGE-SYNC] Eliminação pendente não enviada:', item.table + '/' + item.recordId, error.message || error);
+      }
+    }
+    if (enviados) console.log('[SGE-SYNC] Eliminações offline sincronizadas:', enviados);
+    return { enviados, falhas };
+  }
+
+  function registarEliminacao(store, id) {
+    if (window.__SGE_SUPPRESS_REMOTE_APPLY || !store || id === undefined || id === null) return false;
+    const table = _STORE_TO_TABLE[store];
+    if (!table || !_canSyncStore(store, { id: String(id) })) return false;
+    const item = {
+      id: table + '/' + String(id),
+      store, table, recordId: String(id),
+      deletedAt: Date.now(),
+      deletedBy: (_currentUser() && _currentUser().id) || null
+    };
+    _dbPut('sync_deletions', item).then(() => {
+      clearTimeout(_deleteFlushTimer);
+      _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 1200);
+    }).catch(error => console.error('[SGE-SYNC] Não foi possível guardar eliminação offline:', error));
+    return true;
+  }
+
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
@@ -1100,6 +1148,7 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
+      await _flushPendingDeletes();
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
       const stores = Object.keys(_STORE_TO_TABLE).filter(store => _canSyncStore(store));
@@ -1185,8 +1234,10 @@
     console.log('[SGE-SYNC] Rede restaurada — a re-sincronizar…');
     clearTimeout(_tentativaReconexao);
     _tentativaReconexao = setTimeout(async () => {
+      await _flushPendingDeletes();
       await sincronizarTudo({ silent: true });
       await sincronizacaoInicial();
+      await _flushPendingDeletes();
       _iniciarTodosListeners();
     }, _RECONEXAO_DELAY);
   });
@@ -1219,7 +1270,9 @@
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
     registarConfigPendente,
+    registarEliminacao,
     flushPendentes: _flushLocalWriteQueue,
+    flushEliminacoes: _flushPendingDeletes,
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
