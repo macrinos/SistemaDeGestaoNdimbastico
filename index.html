@@ -87,6 +87,7 @@
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
 <script defer src="js/sge-auth.js"></script>
+<script defer src="js/sge-user-admin.js"></script>
 
 <!-- Estilos -->
 <style>
@@ -317,6 +318,7 @@
           <button class="btn btn-yl" id="btn-concluir-ano">🏁 Concluir Ano Lectivo</button>
           <button class="btn btn-p" id="btn-anos-ant">🕓 Anos Anteriores</button>
           <button class="btn btn-s" id="btn-goto-def">⚙️ Definições</button>
+          <button class="btn btn-p admin-only" id="btn-gerir-professores" style="display:none">👨‍🏫 Gerir Professores</button>
         </div>
       </div>
       <div id="year-banner-area"></div>
@@ -739,6 +741,8 @@
         <div class="sh-actions" style="flex-wrap:wrap;gap:6px">
           <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="loadUsers()">
           <button class="btn btn-g btn-sm" id="btn-refresh-users">🔄 Actualizar</button>
+          <button class="btn btn-p btn-sm" id="btn-gerar-contas-professores">🔐 Gerar contas/credenciais dos professores</button>
+          <button class="btn btn-s btn-sm" id="btn-mapa-credenciais-professores" disabled>📄 Mapa de credenciais (DOCX)</button>
         </div>
       </div>
       <div class="card">
