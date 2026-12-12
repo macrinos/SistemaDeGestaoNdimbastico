@@ -215,8 +215,8 @@
       const pendentes  = [];
       for (const store of STORES_UP) {
         const todos = await _dbAll(store).catch(() => []);
-        (todos || []).filter(o => o && o.id && o._syncPending)
-                     .forEach(o => pendentes.push({ store, obj: o }));
+        (todos || []).filter(o => o && (store === 'cfg' ? (o.k || o.id) : o.id) && o._syncPending)
+                     .forEach(o => pendentes.push({ store, obj: o, id: store === 'cfg' ? (o.k || o.id) : o.id }));
       }
 
       let enviados = 0;
@@ -228,7 +228,7 @@
         for (const { store, obj } of pendentes) {
           const sbCol = STORE_COL[store] || store;
           if (!porColeccao.has(sbCol)) porColeccao.set(sbCol, []);
-          porColeccao.get(sbCol).push({ store, obj });
+          porColeccao.get(sbCol).push({ store, obj, id: store === 'cfg' ? (obj.k || obj.id) : obj.id });
         }
 
         // Enviar cada colecção em paralelo (Promise.all dentro do grupo)
@@ -239,11 +239,11 @@
               // Upsert idempotente: também actualiza registos que já existem no servidor.
               // Só limpar a flag local depois de o servidor confirmar a escrita.
               if (!setDoc) throw new Error('O adaptador Supabase não disponibiliza setDoc.');
-              await setDoc(doc(collection(db, sbCol), obj.id), clean);
+              await setDoc(doc(collection(db, sbCol), (store === 'cfg' ? (obj.k || obj.id) : obj.id)), clean);
               enviados++;
               await _dbPut(store, clean);
             } catch(e) {
-              console.error('[SGE-SYNC] Falha ao enviar registo pendente ' + sbCol + '/' + obj.id + ':', e.message || e);
+              console.error('[SGE-SYNC] Falha ao enviar registo pendente ' + sbCol + '/' + (store === 'cfg' ? (obj.k || obj.id) : obj.id) + ':', e.message || e);
               // Manter _syncPending para nova tentativa; nunca descartar uma escrita falhada.
             }
           }));
@@ -1020,7 +1020,25 @@
     _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
   }
 
+  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
+
+  function registarConfigPendente(table, id, data) {
+    if (!_isAdmin() || !table || !id || !data) return false;
+    const key = _customConfigStorageKey(table, id);
+    try { localStorage.setItem(key, JSON.stringify(data)); }
+    catch (error) { console.error('[SGE-SYNC] Não foi possível persistir configuração pendente:', error); return false; }
+    const item = { store: '__custom_config__', table, id: String(id), data: { ...data } };
+    _localWriteQueue.set(table + '/' + id, item);
+    clearTimeout(_localWriteTimer);
+    _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
+    return true;
+  }
+
   async function _clearLocalPending(item) {
+    if (item && item.store === '__custom_config__') {
+      try { localStorage.removeItem(_customConfigStorageKey(item.table, item.id)); } catch(e) {}
+      return;
+    }
     if (!item || !item.data || !item.data._syncPending) return;
     const current = await _dbGet(item.store, item.id).catch(() => null);
     if (!current || current._updatedAt !== item.data._updatedAt) return;
@@ -1033,7 +1051,7 @@
     if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
     const grouped = new Map();
     for (const item of items) {
-      if (!_canSyncStore(item.store)) continue;
+      if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store)) continue;
       const key = item.table + '/' + item.id;
       if (!grouped.has(item.table)) grouped.set(item.table, new Map());
       grouped.get(item.table).set(key, item);
@@ -1148,6 +1166,13 @@
         await new Promise(resolve => setTimeout(resolve, 0));
       }
 
+      if (_isAdmin()) {
+        const customKey = _customConfigStorageKey('config', 'permissoes_professores');
+        try {
+          const raw = localStorage.getItem(customKey);
+          if (raw) aEnviar.push({ store: '__custom_config__', table: 'config', id: 'permissoes_professores', data: JSON.parse(raw) });
+        } catch(e) { console.warn('[SGE-SYNC] Configuração local pendente inválida:', e); }
+      }
       if (ss) ss.textContent = '☁️ A enviar ' + aEnviar.length + ' registo(s) local(is)...';
       const result = await _sendLocalRecords(aEnviar);
       const enviados = result.enviados;
@@ -1235,6 +1260,7 @@
     sincronizarTudo,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
+    registarConfigPendente,
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
