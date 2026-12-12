@@ -111,8 +111,10 @@ function finalPage(c,t,students,notes,dd,dt,offset){
  const title='PAUTA FINAL - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL';
  const meta='<div class="meta-row"><span>PAUTA Nº _____________ / '+esc(S().ano||'')+'</span><span>MUNICÍPIO DA '+esc(S().municipio||'________________')+'</span></div><div class="meta-row"><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(c))+'</span><span>TURMA: '+esc(t)+'</span><span>PERÍODO: '+esc(String(dt.periodo||'').toUpperCase())+'</span><span>SALA Nº '+esc(dt.sala||'')+'</span></div>';
  const h=header(title,meta,false);
+ const categoryGroups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const g=categoryGroups[categoryGroups.length-1];if(g&&g.label===label)g.count++;else categoryGroups.push({label,count:1});});
+ const groupHeads=categoryGroups.map(g=>'<th colspan="'+(g.count*4)+'">'+g.label+'</th>').join('');
  const extras='<th rowspan="4" class="obs-col">OBSERVAÇÃO</th>';
- const th1='<tr><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">Nº DE<br>PROC.</th><th rowspan="4">NOME</th><th colspan="4">NUCLEAR</th><th colspan="4">NÃO NUCLEAR</th><th colspan="4">NUCLEAR</th><th colspan="'+((dd.length-3)*4)+'">NÃO NUCLEAR</th>'+extras+'</tr>';
+ const th1='<tr><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">Nº DE<br>PROC.</th><th rowspan="4">NOME</th>'+groupHeads+extras+'</tr>';
  const th2='<tr>'+dd.map(d=>'<th colspan="4">'+esc(abbr(d))+'</th>').join('')+'</tr>';
  const th3='<tr>'+dd.map(d=>'<th colspan="4">'+esc(d)+'</th>').join('')+'</tr>';
  const th4='<tr>'+dd.map(()=>'<th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th>').join('')+'</tr>';
