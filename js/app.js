@@ -5642,7 +5642,7 @@ async function _sgePopulateMiniPautaTeacherFilters(){
   const assignments=await _sgeGetOwnMiniPautaAssignments();
   const classes=[...new Set(assignments.map(x=>_sgeNormalizeClass(x.classe)))];
   const classOrder=CLASSES_LIST.filter(x=>classes.includes(_sgeNormalizeClass(x)));
-  const oldClass=clsEl.value,oldTurma=trmEl.value,oldDisc=discEl.value;
+  let oldClass=clsEl.value,oldTurma=trmEl.value,oldDisc=discEl.value;
   clsEl.innerHTML='<option value="">-- Classe atribuída --</option>'+classOrder.map(x=>'<option value="'+x+'">'+(CLASSES_MAP[x]||cls(x))+'</option>').join('');
   clsEl.value=classOrder.includes(oldClass)?oldClass:(classOrder[0]||'');
   const refreshTurmas=()=>{
