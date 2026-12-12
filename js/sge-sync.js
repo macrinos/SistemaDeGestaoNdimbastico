@@ -977,18 +977,29 @@
   function _syncCleanRecord(obj) {
     const clean = { ...obj };
     delete clean._syncPending;
+    // Manter a política anterior de não enviar imagens de grande dimensão
+    // dentro do documento principal de definições.
+    if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
+        typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
+      clean.v = { ...clean.v };
+      delete clean.v.insignia;
+    }
     return clean;
   }
 
-  function _canSyncStore(store) {
+  function _canSyncStore(store, obj) {
     if (!_STORE_TO_TABLE[store]) return false;
-    // A política RLS da tabela users só permite escrita a administradores.
-    if (store === 'users' && !_isAdmin()) return false;
+    // A tabela users só permite escrita a administradores; admitir apenas
+    // a criação inicial do primeiro Administrador antes do primeiro login.
+    if (store === 'users' && !_isAdmin()) {
+      const bootstrapAdmin = !_currentUser() && obj && obj.role === 'admin' && obj.status === 'approved';
+      if (!bootstrapAdmin) return false;
+    }
     return true;
   }
 
   function _queueLocalRecord(store, obj) {
-    if (!_canSyncStore(store)) return;
+    if (!_canSyncStore(store, obj)) return;
     const id = _storeRecordId(store, obj);
     if (!id) return;
     const table = _STORE_TO_TABLE[store];
@@ -1032,7 +1043,7 @@
     if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
     const grouped = new Map();
     for (const item of items) {
-      if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store)) continue;
+      if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
       const key = item.table + '/' + item.id;
       if (!grouped.has(item.table)) grouped.set(item.table, new Map());
       grouped.get(item.table).set(key, item);
@@ -1107,14 +1118,14 @@
   }
 
   function _prepareLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store) || !obj || typeof obj !== 'object') return obj;
+    if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
     const id = _storeRecordId(store, obj);
     if (!id) return obj;
     return { ...obj, _syncPending: true, _updatedAt: Date.now() };
   }
 
   function _registerLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store)) return;
+    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return;
     _queueLocalRecord(store, obj);
   }
 
