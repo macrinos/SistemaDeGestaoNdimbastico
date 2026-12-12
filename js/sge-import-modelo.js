@@ -481,7 +481,7 @@
 
     var S = W.S, modo = $('im-exist').value, gerar = !!($('im-gerar') && $('im-gerar').checked);
     var total = ativos.reduce(function (n, b) { return n + b.alunos.length; }, 0), feito = 0;
-    var rel = { criados: 0, actualizados: 0, ignorados: 0, procGerados: 0, semProc: 0, porTurma: [] };
+    var rel = { criados: 0, actualizados: 0, ignorados: 0, sincronizados: 0, procGerados: 0, semProc: 0, porTurma: [] };
     var registosParaSupabase = [];
     try {
       if (typeof W.ensureDB !== 'function') throw new Error('A inicialização da base de dados não está disponível. Actualize a página.');
@@ -489,6 +489,10 @@
       // A IndexedDB é apenas a cópia local. Confirmar também o upsert na tabela
       // central public.alunos antes de declarar a importação concluída.
       if (registosParaSupabase.length) {
+        // Deduplicar por ID: um aluno repetido no ficheiro só pode surgir uma vez no mesmo upsert.
+        var mapaSupabase = new Map();
+        registosParaSupabase.forEach(function (aluno) { mapaSupabase.set(aluno.id, aluno); });
+        registosParaSupabase = Array.from(mapaSupabase.values());
         var cloud = W._SB;
         if (!cloud || !cloud.writeBatch || !cloud.doc || !cloud.collection) {
           throw new Error('Supabase indisponível. Os alunos ficaram guardados localmente; volte a sincronizar quando a ligação estiver activa.');
@@ -502,6 +506,7 @@
             });
             await batch.commit();
           }
+          rel.sincronizados = registosParaSupabase.length;
         } catch (cloudError) {
           // Preservar a fila de recuperação: nenhum registo local é descartado.
           for (var pi = 0; pi < registosParaSupabase.length; pi++) {
@@ -535,7 +540,7 @@
               ex._updatedAt = Date.now();
               await W.dbPut('alunos', ex); registosParaSupabase.push(ex);
               t.actualizados++; rel.actualizados++;
-            } else { t.ignorados++; rel.ignorados++; }
+            } else { registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++; }
           } else {
             if (!processo) {
               if (gerar) { processo = await W.gerarProc(); rel.procGerados++; } else rel.semProc++;
@@ -569,7 +574,7 @@
       if (W.document && W.document.querySelector('#tab-minipautas.active') && W.loadMP) await W.loadMP();
       A_IMPORTAR = false;
       mostrarRelatorio(rel);
-      toast('✅ ' + rel.criados + ' alunos importados em ' + ativos.length + ' turmas.', 'success', 6000);
+      toast('✅ ' + rel.criados + ' novos alunos; ' + (rel.sincronizados || 0) + ' registos confirmados no Supabase.', 'success', 7000);
     } catch (e) {
       A_IMPORTAR = false;
       console.error('[ImportModelo]', e);
@@ -580,7 +585,7 @@
   }
 
   function mostrarRelatorio(rel) {
-    var h = '<div class="alert a-in" style="margin-bottom:8px">✅ Importação concluída: <strong>' + rel.criados + '</strong> criados · ' + rel.actualizados + ' actualizados · ' + rel.ignorados + ' ignorados (já existiam)' +
+    var h = '<div class="alert a-in" style="margin-bottom:8px">✅ Importação concluída: <strong>' + rel.criados + '</strong> criados · ' + rel.actualizados + ' actualizados · ' + rel.ignorados + ' já existentes' + ' · ' + (rel.sincronizados || 0) + ' enviados/confirmados no Supabase' +
       (rel.procGerados ? ' · ' + rel.procGerados + ' processos gerados' : '') + (rel.semProc ? ' · ' + rel.semProc + ' sem nº de processo' : '') + '.</div>' +
       '<table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr style="text-align:left"><th>Classe</th><th>Turma</th><th>Criados</th><th>Actualizados</th><th>Ignorados</th></tr></thead><tbody>' +
       rel.porTurma.map(function (t) { return '<tr style="border-top:1px solid rgba(128,128,128,.25)"><td>' + esc(nomeClasse(t.classe)) + '</td><td>Turma ' + esc(t.turma) + '</td><td>' + t.criados + '</td><td>' + t.actualizados + '</td><td>' + t.ignorados + '</td></tr>'; }).join('') +
