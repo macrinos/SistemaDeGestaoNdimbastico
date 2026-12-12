@@ -8,12 +8,13 @@
 - Dados escolares: instalação vazia; nenhum aluno, nota ou histórico antigo foi importado.
 
 ## Estado aplicado na base de dados
-Foram aplicadas cinco migrações no projecto Supabase:
+Foram aplicadas seis migrações no projecto Supabase:
 1. `initial_single_school_schema`
 2. `tighten_single_school_rls`
 3. `protect_profile_role_fields`
 4. `bootstrap_first_admin_by_invite`
 5. `resolve_security_advisor_findings`
+6. `set_first_admin_profile_name`
 
 Tabelas criadas:
 - `profiles`: identidade e permissões ligadas a `auth.users`.
@@ -30,7 +31,7 @@ Todas as tabelas públicas têm RLS activa. As funções privilegiadas de autori
 - O registo público foi desactivado.
 - A recuperação de palavra-passe usa `resetPasswordForEmail`.
 - Cada utilizador autenticado recebe um perfil por trigger; o estado inicial é pendente.
-- O primeiro convite para `macrinondimba@gmail.com`, se ainda não existir administrador activo, recebe o papel `admin` e estado `active`.
+- O primeiro convite para `macrinondimba@gmail.com`, se ainda não existir administrador activo, recebe o papel `admin`, estado `active` e o nome `Macrino Gregório Ndimba Salvador`.
 
 ### Convite do primeiro administrador
 No Supabase Dashboard:
@@ -49,9 +50,9 @@ O trigger cria automaticamente o perfil de administrador apenas para esse endere
 - O Service Worker deixou de pré-carregar a configuração antiga e recebeu uma nova versão de cache.
 
 ## Trabalho ainda necessário antes da produção
-1. Converter todos os módulos de sincronização e comunicados para chamadas Supabase nativas, eliminando o adaptador de compatibilidade Firestore e os nomes/eventos legados.
-2. Remover do `app.js` os fluxos antigos de activação, licenças, Firebase REST e sincronização com nomes legados.
-3. Normalizar as tabelas e aplicar RLS de acordo com cargo, turma e disciplina. As políticas transitórias de dados escolares ainda não substituem a autorização pedagógica por turma.
+1. Converter os módulos de sincronização, histórico e comunicados do adaptador de compatibilidade para chamadas Supabase nativas. O adaptador actual já aponta exclusivamente para Supabase, mas mantém temporariamente a interface interna antiga.
+2. Normalizar as tabelas operacionais e aplicar RLS por cargo, turma e disciplina. As políticas transitórias actuais ainda não substituem a autorização pedagógica por turma.
+3. Ligar a gestão de utilizadores da aplicação ao Supabase Auth (convites, aprovação, bloqueio e alteração de cargos); o registo público está desactivado.
 4. Configurar no Supabase Auth o Site URL e Redirect URLs do domínio Netlify para convites e recuperação de palavra-passe.
 5. Testar login, logout, sessão persistente, recuperação, leitura/escrita, Realtime, comunicados e permissões de cada cargo.
 6. Confirmar o deploy e o funcionamento no domínio Netlify.
