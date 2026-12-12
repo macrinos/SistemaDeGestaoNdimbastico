@@ -2865,7 +2865,7 @@ async function _apagarRegistosNuvem(col, ids) {
   }
 }
 
-async function _eliminarListasAlunos(alunos, descricao) {
+async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
   if (!SB || !isOnline) throw new Error('Sem ligação ao Supabase. Nenhum registo foi apagado; volte a tentar quando estiver online.');
   const idsAlunos = [...new Set(alunos.map(a => String(a.id)))];
   const idSet = new Set(idsAlunos);
@@ -2878,10 +2878,12 @@ async function _eliminarListasAlunos(alunos, descricao) {
     if (n && n.id && idSet.has(String(n.aid))) notas.set(String(n.id), n);
   });
   const idsNotas = [...notas.keys()];
+  const remoteNotaIds = new Set((notasNuvem || []).map(n => String(n.id)));
+  remoteAlunoIds = remoteAlunoIds || new Set();
 
   // A nuvem é actualizada primeiro. Se falhar, os dados locais permanecem intactos.
-  await _apagarRegistosNuvem('notas', idsNotas.filter(id => notasNuvem.some(n => String(n.id) === id)));
-  await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => _eliminarListasAlunos.remoteAlunoIds.has(id)));
+  await _apagarRegistosNuvem('notas', idsNotas.filter(id => remoteNotaIds.has(id)));
+  await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => remoteAlunoIds.has(id)));
 
   for (const id of idsNotas) await dbDel('notas', id);
   for (const id of idsAlunos) await dbDel('alunos', id);
@@ -2916,13 +2918,10 @@ async function limparLista() {
       return;
     }
     if (!confirm('⚠️ Apagar definitivamente ' + toDelete.length + ' aluno(s) da ' + (CLASSES_MAP[classe] || classe) + ' — Turma ' + turma + ' (' + S.ano + '), incluindo as respectivas notas?\n\nA operação será aplicada no sistema e no Supabase e não pode ser desfeita.')) return;
-    _eliminarListasAlunos.remoteAlunoIds = new Set(remotos.map(a => String(a.id)));
-    await _eliminarListasAlunos(toDelete, 'Limpeza da ' + cls(classe) + ' Turma ' + turma);
+    await _eliminarListasAlunos(toDelete, 'Limpeza da ' + cls(classe) + ' Turma ' + turma, new Set(remotos.map(a => String(a.id))));
   } catch (e) {
     console.error('[SGE] Erro ao limpar lista:', e);
     toast('A lista não foi apagada por completo: ' + (e.message || e), 'error');
-  } finally {
-    delete _eliminarListasAlunos.remoteAlunoIds;
   }
 }
 
@@ -2949,13 +2948,10 @@ async function apagarTodasListas() {
       toast('Operação cancelada. Nenhum registo foi apagado.', 'info');
       return;
     }
-    _eliminarListasAlunos.remoteAlunoIds = new Set(remotos.map(a => String(a.id)));
-    await _eliminarListasAlunos(toDelete, 'Apagar todas as listas de alunos');
+    await _eliminarListasAlunos(toDelete, 'Apagar todas as listas de alunos', new Set(remotos.map(a => String(a.id))));
   } catch (e) {
     console.error('[SGE] Erro ao apagar todas as listas:', e);
     toast('Não foi possível concluir a eliminação: ' + (e.message || e), 'error');
-  } finally {
-    delete _eliminarListasAlunos.remoteAlunoIds;
   }
 }
 
