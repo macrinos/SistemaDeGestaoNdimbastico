@@ -50,6 +50,8 @@ let honraTri = '1';
 let charts = {};
 let currentUser = null;
 let isVip = false;
+// Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
+window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
 
@@ -728,139 +730,8 @@ function _iniciarListenerUsersPendentes() {
 // Listener onSnapshot no documento cfg/licence_status da BD da escola.
 // O Painel Master escreve neste doc ao revogar — o SGE reage IMEDIATAMENTE.
 let _licencaUnsubscribe = null;
-function _iniciarListenerLicenca() {
-  if (!FB || !FB.onSnapshot || !FB.db) return;
-  // Cancelar listener anterior se existir
-  if (_licencaUnsubscribe) { try { _licencaUnsubscribe(); } catch(e){} _licencaUnsubscribe = null; }
-  try {
-    const { db, doc, onSnapshot } = FB;
-
-    // ── Listener para comando de limpeza do IDB (do Painel Master) ──
-    const idbClearRef = doc(db, 'cfg', 'idb_clear_command');
-    onSnapshot(idbClearRef, async (snap) => {
-      if (!snap.exists()) return;
-      const cmd = snap.data();
-      if (!cmd || !cmd.active) return;
-      const age = Date.now() - (cmd.ts || 0);
-      if (age > 30000) return;
-      const lastCleared = localStorage.getItem('sge_last_idb_clear');
-      if (lastCleared === String(cmd.ts)) return;
-      localStorage.setItem('sge_last_idb_clear', String(cmd.ts));
-      console.warn('[SGE] Comando de limpeza do IDB recebido do Painel Master.');
-      const stores = cmd.stores || ['alunos','notas','users','cfg','historico'];
-      try {
-        const { limparIDBStore: _limparIDB } = window;
-        for (const store of stores) {
-          if (typeof _limparIDB === 'function') {
-            await _limparIDB(store).catch(()=>{});
-          } else if (typeof window.dbAll === 'function' && typeof window.dbDel === 'function') {
-            const items = await window.dbAll(store).catch(()=>[]);
-            for (const item of (items||[])) {
-              await window.dbDel(store, item.id || item.k).catch(()=>{});
-            }
-          }
-        }
-        if (typeof loadDash === 'function') loadDash();
-        if (typeof loadAlunos === 'function') loadAlunos();
-        if (typeof window.toast === 'function') toast('\u{1F5D1}\uFE0F Dados locais limpos pelo administrador do sistema.', 'warning');
-        console.log('[SGE] IDB limpo:', stores.join(','));
-      } catch(e) {
-        console.error('[SGE] Erro ao limpar IDB:', e);
-      }
-    }, () => {});
-
-    const licRef = doc(db, 'cfg', 'licence_status');
-    _licencaUnsubscribe = onSnapshot(licRef, (snap) => {
-      if (!snap.exists()) return;
-      const data = snap.data();
-
-      // Actualizar estado local com dados do servidor
-      try {
-        const stRaw = localStorage.getItem('sge_lic_state');
-        if (stRaw) {
-          const st = JSON.parse(stRaw);
-          if (st && st.dbConfig) {
-            st.dbConfig.revoked   = data.revoked   || false;
-            st.dbConfig.expiresAt = data.expiresAt || st.dbConfig.expiresAt;
-            st.lastServerCheck = Date.now();
-            localStorage.setItem('sge_lic_state', JSON.stringify(st));
-          }
-        }
-        const acRaw = localStorage.getItem('sge_active_fb_config');
-        if (acRaw) {
-          const ac = JSON.parse(acRaw);
-          ac.revoked   = data.revoked   || false;
-          ac.expiresAt = data.expiresAt || ac.expiresAt;
-          localStorage.setItem('sge_active_fb_config', JSON.stringify(ac));
-        }
-      } catch(e) {}
-
-      // ── Se licença ACTIVA: limpar flag de revogação e remover overlay se existir ──
-      if (!data.revoked && !(data.expiresAt && Date.now() > data.expiresAt)) {
-        try { localStorage.removeItem('sge_licence_revoked'); } catch(e) {}
-        const overlay = document.getElementById('sge-block-overlay');
-        if (overlay) {
-          // Só remover se foi mostrado por revogação (não por expiração com flag diferente)
-          overlay.remove();
-          const _ms = document.getElementById('main-system');
-          if (_ms) _ms.style.display = '';
-          const _sb = document.getElementById('sidebar');
-          if (_sb) _sb.style.display = '';
-        }
-      }
-
-      // ── REVOGACAO: sempre remover overlay antigo e forcar bloqueio ──
-      if (data.revoked === true) {
-        console.warn('[SGE-Licenca] Revogacao recebida em tempo real -- a bloquear IMEDIATAMENTE.');
-        // Remover overlay anterior para recriar com mensagem correcta
-        const old = document.getElementById('sge-block-overlay');
-        if (old) old.remove();
-        // Parar todos os listeners e sync
-        try { if (_licencaUnsubscribe) { _licencaUnsubscribe(); _licencaUnsubscribe = null; } } catch(e){}
-        if (typeof _histListenerUnsubscribe !== 'undefined' && _histListenerUnsubscribe) { try { _histListenerUnsubscribe(); } catch(_){} _histListenerUnsubscribe = null; }
-        if (typeof _notasListenerUnsubscribe !== 'undefined' && _notasListenerUnsubscribe) { try { _notasListenerUnsubscribe(); } catch(_){} _notasListenerUnsubscribe = null; }
-        if (typeof _alunosListenerUnsubscribe !== 'undefined' && _alunosListenerUnsubscribe) { try { _alunosListenerUnsubscribe(); } catch(_){} _alunosListenerUnsubscribe = null; }
-        if (typeof _usersListenerUnsubscribe !== 'undefined' && _usersListenerUnsubscribe) { try { _usersListenerUnsubscribe(); } catch(_){} _usersListenerUnsubscribe = null; }
-        if (typeof _usersPendentesUnsubscribe !== 'undefined' && _usersPendentesUnsubscribe) { try { _usersPendentesUnsubscribe(); } catch(_){} _usersPendentesUnsubscribe = null; }
-        if (typeof _cfgListenerUnsubscribe !== 'undefined' && _cfgListenerUnsubscribe) { try { _cfgListenerUnsubscribe(); } catch(_){} _cfgListenerUnsubscribe = null; }
-        if (typeof _histPollingTimer !== 'undefined' && _histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
-        if (typeof _notasPollingTimer !== 'undefined' && _notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
-        if (typeof autoSyncTimer !== 'undefined') clearTimeout(autoSyncTimer);
-        if (typeof autoSyncInterval !== 'undefined' && autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null; }
-        try { if (window._FB && typeof window._FB.disableNetwork === 'function') window._FB.disableNetwork(window._FB.db); } catch(e){}
-        // Esconder UI imediatamente
-        const _ms = document.getElementById('main-system');
-        if (_ms) _ms.style.display = 'none';
-        const _sb = document.getElementById('sidebar');
-        if (_sb) _sb.style.display = 'none';
-        // Limpar credenciais para bloquear reload
-        try {
-          localStorage.removeItem('sge_lic_state');
-          localStorage.removeItem('sge_active_fb_config');
-          localStorage.setItem('sge_licence_revoked', '1');
-        } catch(e) {}
-        _sgeShowBlockScreen(
-          'A licenca desta escola foi revogada pelo administrador.\nContacte o suporte SGE para renovacao.',
-          '#ef4444', '\uD83D\uDD12'
-        );
-      } else if (data.expiresAt && Date.now() > data.expiresAt) {
-        if (!document.getElementById('sge-block-overlay')) {
-          const _ms2 = document.getElementById('main-system');
-          if (_ms2) _ms2.style.display = 'none';
-          _sgeShowBlockScreen(
-            'A licenca desta escola expirou em ' + new Date(data.expiresAt).toLocaleDateString('pt-PT') + '.\nContacte o administrador do SGE.',
-            '#f59e0b', '\u23F0'
-          );
-        }
-      }
-    }, (err) => {
-      console.warn('[SGE-Licenca] onSnapshot licence_status erro (nao critico):', err.message || err);
-    });
-    console.log('[SGE-Licenca] Listener de licenca em tempo real activo.');
-  } catch(e) {
-    console.warn('[SGE-Licenca] Nao foi possivel iniciar listener de licenca:', e.message || e);
-  }
-}
+// Licenciamento Master removido: a instalação pertence a uma única escola.
+function _iniciarListenerLicenca() { return; }
 // [v10] Carregar dados do Supabase (primário) para IndexedDB (cache)
 async function _sincronizarDoFirebase() {
   if (!FB || !isOnline) return;
@@ -2699,54 +2570,7 @@ async function login() {
 }
 
 async function iniciarSessaoUI(user) {
-  // ── [SGE-MASTER v10] Verificar revogação e expiração de licença ──────────
-  (function _checkLicence() {
-    try {
-      const raw = localStorage.getItem('sge_lic_state');
-      if (!raw) return;
-      const st = JSON.parse(raw);
-      if (!st || !st.dbConfig) return;
-
-      // Só bloquear por revogação se:
-      // - O lic_state foi verificado no servidor recentemente (< 24h), OU
-      // - O licence_status da BD da escola confirmou (via onSnapshot)
-      // Nunca bloquear apenas com base em dados locais antigos — podem ser resíduos.
-      const lastCheck = st.lastServerCheck || 0;
-      const idadeCheck = Date.now() - lastCheck;
-      const checkRecente = idadeCheck < 24 * 60 * 60 * 1000; // < 24 horas
-
-      if (st.dbConfig.revoked === true && checkRecente) {
-        setTimeout(() => _sgeShowBlockScreen(
-          'A licença desta escola foi revogada pelo administrador.\nContacte o suporte SGE para renovação.',
-          '#ef4444', '🔒'
-        ), 400);
-        return;
-      } else if (st.dbConfig.revoked === true && !checkRecente) {
-        // Dado de revogação antigo — verificar no servidor antes de bloquear
-        console.warn('[SGE] revoked=true no lic_state mas dado antigo — a verificar no Master antes de bloquear.');
-        setTimeout(() => _verificarLicencaNoFirebaseMaster(), 1500);
-        // Não bloquear ainda — aguardar confirmação do servidor
-      }
-
-      if (st.dbConfig.expiresAt && Date.now() > st.dbConfig.expiresAt) {
-        const d = new Date(st.dbConfig.expiresAt).toLocaleDateString('pt-PT');
-        setTimeout(() => _sgeShowBlockScreen(
-          'A licença desta escola expirou em ' + d + '.\nContacte o administrador do SGE para renovação.',
-          '#f59e0b', '⏰'
-        ), 400);
-        return;
-      }
-      if (st.dbConfig.expiresAt) {
-        const days = Math.ceil((st.dbConfig.expiresAt - Date.now()) / 86400000);
-        if (days > 0 && days <= 30)
-          setTimeout(() => toast('⏰ Licença expira em ' + days + ' dias. Contacte o administrador.', 'warn', 8000), 1500);
-      }
-      // Verificar no Master se passaram mais de 10 minutos
-      if (idadeCheck > 10 * 60 * 1000) {
-        setTimeout(() => _verificarLicencaNoFirebaseMaster(), 2000);
-      }
-    } catch(e) { console.warn('[SGE-Master] Erro verificação licença:', e); }
-  })();
+  // Não existe validação/licenciamento externo nesta instalação dedicada.
 
   document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -2872,6 +2696,7 @@ async function iniciarSessaoUI(user) {
     _iniciarCheckerPrazo();
   }, 800);
 }
+window._sgeStartSession = function(user) { return iniciarSessaoUI(user); };
 
 
 // ═══════════════════════════════════════════════════════════
