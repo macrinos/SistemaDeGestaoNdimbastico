@@ -20,6 +20,7 @@ const ALL_BTNS = [
   {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
   {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
   {id:'btn-limpar-lista',   label:'Limpar Lista'},
+  {id:'btn-apagar-todas-listas', label:'Apagar Todas as Listas'},
   {id:'btn-print-lista',    label:'Imprimir Lista'},
   {id:'btn-edit-aluno',     label:'Editar Dados do Aluno'},
   {id:'btn-paste-notas',    label:'Colar Notas'},
@@ -2840,50 +2841,122 @@ function showLoginTab(tab) {
 }
 
 // ========== LIMPAR LISTA ==========
+async function _obterRegistosNuvem(col) {
+  if (!SB || !isOnline) throw new Error('É necessária uma ligação activa ao Supabase para executar esta eliminação.');
+  const snap = await SB.getDocs(SB.collection(SB.db, col));
+  return (snap.docs || []).map(d => {
+    const data = typeof d.data === 'function' ? d.data() : d;
+    return { ...data, id: data.id || d.id };
+  }).filter(x => x.id);
+}
+
+async function _apagarRegistosNuvem(col, ids) {
+  if (!ids.length) return;
+  const ref = SB.collection(SB.db, col);
+  for (let i = 0; i < ids.length; i += 100) {
+    const lote = ids.slice(i, i + 100);
+    if (typeof SB.writeBatch === 'function') {
+      const batch = SB.writeBatch();
+      lote.forEach(id => batch.delete(SB.doc(ref, id)));
+      await batch.commit();
+    } else {
+      for (const id of lote) await SB.deleteDoc(SB.doc(ref, id));
+    }
+  }
+}
+
+async function _eliminarListasAlunos(alunos, descricao) {
+  if (!SB || !isOnline) throw new Error('Sem ligação ao Supabase. Nenhum registo foi apagado; volte a tentar quando estiver online.');
+  const idsAlunos = [...new Set(alunos.map(a => String(a.id)))];
+  const idSet = new Set(idsAlunos);
+  const [notasLocais, notasNuvem] = await Promise.all([
+    dbAll('notas'),
+    _obterRegistosNuvem('notas')
+  ]);
+  const notas = new Map();
+  (notasLocais || []).concat(notasNuvem || []).forEach(n => {
+    if (n && n.id && idSet.has(String(n.aid))) notas.set(String(n.id), n);
+  });
+  const idsNotas = [...notas.keys()];
+
+  // A nuvem é actualizada primeiro. Se falhar, os dados locais permanecem intactos.
+  await _apagarRegistosNuvem('notas', idsNotas.filter(id => notasNuvem.some(n => String(n.id) === id)));
+  await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => _eliminarListasAlunos.remoteAlunoIds.has(id)));
+
+  for (const id of idsNotas) await dbDel('notas', id);
+  for (const id of idsAlunos) await dbDel('alunos', id);
+
+  _invalidarCache('alunos');
+  _invalidarCache('notas');
+  logAction('eliminacao','alunos',descricao + ': ' + idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos.');
+  toast(idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos do sistema e do Supabase.', 'success');
+  loadAlunos();
+  loadDash();
+}
 async function limparLista() {
   const classe = document.getElementById('al-cls').value;
   const turma = document.getElementById('al-trm').value;
-  
   if (!classe || !turma) {
-    toast('Seleccione classe e turma para limpar.', 'warning');
+    toast('Seleccione uma classe e uma turma específicas antes de limpar a lista.', 'warning');
     return;
   }
-
-  if (!confirm('⚠️ Tem certeza que deseja apagar TODOS os alunos da ' + (CLASSES_MAP[classe]||classe) + ' - Turma ' + turma + '?\n\nEsta acção não pode ser desfeita.')) {
+  if (!SB || !isOnline) {
+    toast('Sem ligação ao Supabase. A lista não foi alterada.', 'error');
     return;
   }
+  try {
+    const [locais, remotos] = await Promise.all([dbAll('alunos'), _obterRegistosNuvem('alunos')]);
+    const todos = new Map();
+    (locais || []).concat(remotos || []).forEach(a => {
+      if (a && a.id && a.classe === classe && a.turma === turma && a.anoLectivo === S.ano) todos.set(String(a.id), a);
+    });
+    const toDelete = [...todos.values()];
+    if (!toDelete.length) {
+      toast('Nenhum aluno encontrado nesta turma no ano lectivo actual.', 'info');
+      return;
+    }
+    if (!confirm('⚠️ Apagar definitivamente ' + toDelete.length + ' aluno(s) da ' + (CLASSES_MAP[classe] || classe) + ' — Turma ' + turma + ' (' + S.ano + '), incluindo as respectivas notas?\n\nA operação será aplicada no sistema e no Supabase e não pode ser desfeita.')) return;
+    _eliminarListasAlunos.remoteAlunoIds = new Set(remotos.map(a => String(a.id)));
+    await _eliminarListasAlunos(toDelete, 'Limpeza da ' + cls(classe) + ' Turma ' + turma);
+  } catch (e) {
+    console.error('[SGE] Erro ao limpar lista:', e);
+    toast('A lista não foi apagada por completo: ' + (e.message || e), 'error');
+  } finally {
+    delete _eliminarListasAlunos.remoteAlunoIds;
+  }
+}
 
-  const todosAlunos = await getAllAlunosAno(); // OPT-1
-  const toDelete = todosAlunos.filter(a => a.classe === classe && a.turma === turma && a.anoLectivo === S.ano);
-  
-  if (toDelete.length === 0) {
-    toast('Nenhum aluno encontrado nesta turma.', 'info');
+async function apagarTodasListas() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    toast('Apenas o Administrador pode apagar todas as listas.', 'error');
     return;
   }
-
-  let deleted = 0;
-  for (const a of toDelete) {
-    // BD primeiro (igual a apagarAluno)
-    if (SB && isOnline) {
-      try { await SB.deleteDoc(SB.doc(SB.db, 'alunos', a.id)); } catch(e) { scheduleAutoSync(); }
-    } else { scheduleAutoSync(); }
-    await dbDel('alunos', a.id);
-    // Também remover notas do aluno
-    try {
-      const notasAluno = (await dbByIdx('notas', 'aid', a.id)); // OPT-5: índice aid
-      for (const n of notasAluno) {
-        if (SB && isOnline) { try { await SB.deleteDoc(SB.doc(SB.db, 'notas', n.id)); } catch(e){} }
-        await dbDel('notas', n.id);
-      }
-    } catch(e) {}
-    deleted++;
+  if (!SB || !isOnline) {
+    toast('Sem ligação ao Supabase. Nenhuma lista foi alterada.', 'error');
+    return;
   }
-  _invalidarCache('alunos'); // OPT-2
-  logAction('eliminacao','alunos','Limpar lista: '+deleted+' alunos removidos da '+cls(classe)+' Turma '+turma);
-  scheduleAutoSync();
-  toast(deleted + ' alunos removidos da ' + cls(classe) + ' - Turma ' + turma + '.', 'success');
-  loadAlunos();
-  loadDash();
+  try {
+    const [locais, remotos] = await Promise.all([dbAll('alunos'), _obterRegistosNuvem('alunos')]);
+    const todos = new Map();
+    (locais || []).concat(remotos || []).forEach(a => { if (a && a.id) todos.set(String(a.id), a); });
+    const toDelete = [...todos.values()];
+    if (!toDelete.length) {
+      toast('Não existem listas de alunos para apagar.', 'info');
+      return;
+    }
+    const confirmacao = prompt('OPERAÇÃO IRREVERSÍVEL: serão apagados TODOS os ' + toDelete.length + ' registos de alunos de TODOS os anos lectivos, bem como as notas associadas, no sistema e no Supabase.\n\nPara confirmar, escreva APAGAR TODAS AS LISTAS:');
+    if (confirmacao !== 'APAGAR TODAS AS LISTAS') {
+      toast('Operação cancelada. Nenhum registo foi apagado.', 'info');
+      return;
+    }
+    _eliminarListasAlunos.remoteAlunoIds = new Set(remotos.map(a => String(a.id)));
+    await _eliminarListasAlunos(toDelete, 'Apagar todas as listas de alunos');
+  } catch (e) {
+    console.error('[SGE] Erro ao apagar todas as listas:', e);
+    toast('Não foi possível concluir a eliminação: ' + (e.message || e), 'error');
+  } finally {
+    delete _eliminarListasAlunos.remoteAlunoIds;
+  }
 }
 
 // ========== CARTÕES VERTICAIS OTIMIZADOS ==========
@@ -10608,6 +10681,8 @@ ${riscoHTML}
   // Limpar Lista button
   const btnLimparLista = document.getElementById('btn-limpar-lista');
   if (btnLimparLista) btnLimparLista.addEventListener('click', limparLista);
+  const btnApagarTodasListas = document.getElementById('btn-apagar-todas-listas');
+  if (btnApagarTodasListas) btnApagarTodasListas.addEventListener('click', apagarTodasListas);
 
   // Limpar dados de navegação
   const btnLimparNav = document.getElementById('btn-limpar-navegacao');
