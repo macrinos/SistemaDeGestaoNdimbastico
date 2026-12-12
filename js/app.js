@@ -14017,8 +14017,12 @@ async function guardarEmojiPerfil(emoji) {
     if (online) {
       const client = window._SB && window._SB._client;
       if (!client) throw new Error('Ligação ao Supabase indisponível. Tente novamente.');
-      const { error } = await client.from('profiles').update({ avatar_emoji: emoji }).eq('id', uid);
+      const { data: savedProfile, error } = await client.from('profiles')
+        .update({ avatar_emoji: emoji }).eq('id', uid).select('id,avatar_emoji').maybeSingle();
       if (error) throw error;
+      if (!savedProfile || savedProfile.id !== uid || savedProfile.avatar_emoji !== emoji) {
+        throw new Error('O Supabase não confirmou a actualização do emoji neste perfil.');
+      }
       try { localStorage.removeItem('sge_pending_profile_emoji_' + uid); } catch(e) {}
       (window.toast || function(){})('Emoji do perfil guardado na conta.', 'success');
     } else {
@@ -14038,8 +14042,13 @@ async function sincronizarEmojiPerfilPendente() {
   const client = window._SB && window._SB._client;
   if (!client) return false;
   try {
-    const { error } = await client.from('profiles').update({ avatar_emoji: emoji }).eq('id', String(currentUser.id));
+    const uid = String(currentUser.id);
+    const { data: savedProfile, error } = await client.from('profiles')
+      .update({ avatar_emoji: emoji }).eq('id', uid).select('id,avatar_emoji').maybeSingle();
     if (error) throw error;
+    if (!savedProfile || savedProfile.id !== uid || savedProfile.avatar_emoji !== emoji) {
+      throw new Error('O Supabase não confirmou a sincronização do emoji.');
+    }
     localStorage.removeItem(key);
     currentUser = { ...currentUser, emojiPerfil: emoji };
     window.currentUser = currentUser;
