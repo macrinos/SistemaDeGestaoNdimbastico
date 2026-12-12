@@ -35,8 +35,8 @@ function openPrint(title,paper,orientation,body,extra,existingWindow){
  css+='table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:.5px solid #333;padding:1mm .7mm;vertical-align:middle;overflow-wrap:anywhere}th{font-weight:700;text-align:center;background:#e8e8e8}.sigs{display:flex;justify-content:space-around;gap:8mm;margin-top:7mm;break-inside:avoid}.sig{flex:1;text-align:center;font-size:7pt}.sig b{display:block;min-height:8mm}.sig-line{height:12mm}.sig span{display:block;border-top:.7px solid #222;padding-top:1mm;font-weight:600}.center{text-align:center}.small{font-size:6pt}.red{color:#b91c1c;font-weight:700}.section-title{font-size:9pt;font-weight:800;margin:3mm 0 1.5mm;border-bottom:1px solid #333;padding-bottom:1mm}';
  css+=(extra||'')+'@media screen{body{padding:8mm;background:#e5e7eb}.page{max-width:420mm;margin:0 auto 8mm;box-shadow:0 1px 8px #888}}@media print{body{padding:0}.page{margin:0;box-shadow:none}}';
  w.document.open();w.document.write('<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+css+'</style></head><body>'+body+'</body></html>');w.document.close();
- const p=()=>{try{w.focus();w.print();}catch(e){console.error('[SGE print]',e);}};
- w.onload=()=>setTimeout(p,350);setTimeout(()=>{if(w.document.readyState==='complete')p();},900);return true;
+ let printed=false;const p=()=>{if(printed)return;printed=true;try{w.focus();w.print();}catch(e){console.error('[SGE print]',e);}};
+ w.onload=()=>setTimeout(p,350);setTimeout(()=>{if(w.document.readyState==='complete')p();},900);w.onafterprint=()=>setTimeout(()=>{if(!w.closed)w.close();},120);return true;
 }
 async function getClassData(c,t){
  const z=await Promise.all([window.getAllAlunosAno(),window.getAllNotasAno()]);
