@@ -141,7 +141,7 @@
       </div>
     </div>
     
-    <!-- Register Form -->
+    
     
   </div>
 </div>
@@ -1732,7 +1732,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
       <!-- SINCRONIZAÇÃO AUTOMÁTICA — configuração de intervalo -->
       <div class="card mt" style="border:1px solid rgba(34,197,94,.4)" id="section-autosync-config">
         <div class="card-title mb" style="margin-bottom:12px;color:#22c55e">🔄 Sincronização Automática</div>
-        <div class="alert a-in mb">ℹ️ Define o intervalo de tempo entre sincronizações automáticas com o Firebase.</div>
+        <div class="alert a-in mb">ℹ️ Define o intervalo de tempo entre sincronizações automáticas com o Supabase.</div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:var(--bg2);border-radius:8px">
           <label style="font-size:13px;font-weight:600;color:var(--tx2)">Intervalo:</label>
           <select class="fc" id="d-autosync-interval" style="max-width:240px">
@@ -1754,7 +1754,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
         <!-- Barra de Quota Diária -->
         <div style="margin-bottom:4px">
           <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-            <span style="font-size:11px;font-weight:700;color:var(--tx2)">📊 Uso de Quota Diária Firebase</span>
+            <span style="font-size:11px;font-weight:700;color:var(--tx2)">📊 Utilização da Base de Dados</span>
             <span id="quota-pct-label" style="font-size:11px;color:var(--tx3)">0%</span>
           </div>
           <div style="background:var(--bg2);border-radius:6px;height:10px;overflow:hidden;border:1px solid var(--br2)">
@@ -1766,7 +1766,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
           <div class="card mt">
         <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
-        <div class="alert a-wa mb">⚠️ Os dados são guardados no IndexedDB localmente e no Firebase quando online. Faça backups regulares.</div>
+        <div class="alert a-wa mb">⚠️ Os dados são guardados no IndexedDB localmente e no Supabase quando online. Faça backups regulares.</div>
         <div class="flex gap wrap">
           <button class="btn btn-p" id="btn-bkp-now">💾 Backup Local (JSON)</button>
           <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
@@ -1776,7 +1776,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
       <div class="card mt" style="border:1px solid rgba(239,68,68,.4)">
         <div class="card-title mb" style="margin-bottom:12px;color:#ef4444">🧹 Limpar Dados de Navegação</div>
-        <div class="alert a-wa mb" style="font-size:11px">⚠️ Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). <strong>Não apaga dados do Firebase.</strong> Os dados serão sincronizados novamente quando entrar.</div>
+        <div class="alert a-wa mb" style="font-size:11px">⚠️ Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). <strong>Não apaga dados guardados no Supabase.</strong> Os dados serão sincronizados novamente quando entrar.</div>
         <div class="flex gap wrap">
           <button class="btn btn-d" id="btn-limpar-navegacao" style="background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;border:none">🧹 Limpar Cache Local (SGE)</button>
         </div>
@@ -1796,7 +1796,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
           <!-- Backoff countdown — visível apenas quando backoff activo -->
           <div id="quota-backoff-section" style="display:none;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:10px 12px">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-              <span style="font-size:11px;font-weight:700;color:#ef4444">🔴 Backoff Firebase (quota excedida)</span>
+              <span style="font-size:11px;font-weight:700;color:#ef4444">🔴 Limite de utilização do servidor</span>
             </div>
             <span id="quota-backoff-label" style="font-size:11px;color:#fca5a5;display:block;margin-bottom:6px">⏳ Backoff activo...</span>
             <div style="background:rgba(239,68,68,.2);border-radius:5px;height:8px;overflow:hidden">
@@ -1833,7 +1833,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <option value="">Todas</option>
               <option value="alunos">Alunos</option>
               <option value="utilizadores">Utilizadores</option>
-              <option value="firebase">Firebase</option>
+              <option value="supabase">Supabase</option>
               <option value="sistema">Sistema</option>
             </select>
           </div>
