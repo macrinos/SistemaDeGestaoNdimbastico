@@ -4731,6 +4731,12 @@ function _abrirModalDuplicado(nomeNovo, nomeExist, alunoExist, sim, callback) {
 }
 
 async function matricular(){
+  // A sessão Supabase pode ficar disponível antes de o arranque IndexedDB terminar.
+  // Garantir a BD local antes de ler duplicados ou gravar a matrícula.
+  if (!DB) {
+    try { await initDB(); }
+    catch (e) { toast('Não foi possível inicializar a base de dados local: ' + (e.message || e), 'error'); return; }
+  }
   const nome=gv('m-nome'), sexo=gv('m-sexo'), dnasc=gv('m-dnasc'), classe=gv('m-cls');
   if(!nome||!sexo||!dnasc||!classe){ toast('Preencha os campos obrigatórios (*)','error'); return; }
   let proc=gv('m-proc');
@@ -13076,41 +13082,64 @@ function initForgotPassword() {
   });
 }
 
-// Alterar senha pelo próprio utilizador
+// Alterar palavra-passe através do Supabase Auth (sem credenciais locais/legacy).
 function initChangePw() {
-  const btnOpen = document.getElementById('btn-change-pw-sidebar');
-  if (btnOpen) btnOpen.addEventListener('click', () => openMo('mo-change-pw'));
+  if (window._sgeChangePwHandlersBound) return;
+  window._sgeChangePwHandlersBound = true;
 
-  const btnSave = document.getElementById('btn-change-pw-save');
-  if (btnSave) btnSave.addEventListener('click', async () => {
-    const oldPw = document.getElementById('cp-old').value;
-    const newPw = document.getElementById('cp-new').value;
-    const conf = document.getElementById('cp-conf').value;
-    const errEl = document.getElementById('cp-error');
-    errEl.textContent = '';
-
-    if (!oldPw || !newPw || !conf) { errEl.textContent = 'Preencha todos os campos.'; return; }
-    if (newPw.length < 4) { errEl.textContent = 'A nova senha deve ter no mínimo 4 caracteres.'; return; }
-    if (newPw !== conf) { errEl.textContent = 'As senhas não coincidem.'; return; }
-
-    const oldHash = await hashPassword(oldPw);
-    const user = await dbGet('users', currentUser.id);
-    if (!user) { errEl.textContent = 'Utilizador não encontrado.'; return; }
-    // Aceitar tanto hash novo quanto btoa (legado)
-    if (user.senha !== oldHash && user.senha !== btoa(oldPw)) {
-      errEl.textContent = 'Senha actual incorrecta.';
+  document.addEventListener('click', async function(event) {
+    const openButton = event.target.closest('#btn-change-pw-sidebar');
+    if (openButton) {
+      event.preventDefault();
+      openMo('mo-change-pw');
+      const errorEl = document.getElementById('cp-error');
+      if (errorEl) errorEl.textContent = '';
       return;
     }
-    const newHash = await hashPassword(newPw);
-    user.senha = newHash;
-    user._updatedAt = Date.now();
-    fbWrite('users', user.id, user); // BD primeiro
-    await dbPut('users', user);
-    currentUser = user;
-    closeMo('mo-change-pw');
-    (window.toast||function(){})('✅ Senha alterada com sucesso!', 'success');
-    ['cp-old','cp-new','cp-conf'].forEach(id => { const el = document.getElementById(id); if(el) el.value=''; });
-  });
+
+    const saveButton = event.target.closest('#btn-change-pw-save');
+    if (!saveButton) return;
+    event.preventDefault();
+
+    const oldPw = document.getElementById('cp-old')?.value || '';
+    const newPw = document.getElementById('cp-new')?.value || '';
+    const conf = document.getElementById('cp-conf')?.value || '';
+    const errEl = document.getElementById('cp-error');
+    const showError = message => { if (errEl) errEl.textContent = message; };
+
+    showError('');
+    if (!oldPw || !newPw || !conf) { showError('Preencha todos os campos.'); return; }
+    if (newPw.length < 8) { showError('A nova palavra-passe deve ter pelo menos 8 caracteres.'); return; }
+    if (newPw !== conf) { showError('As palavras-passe não coincidem.'); return; }
+
+    const client = window._SB && window._SB._client;
+    const email = (window.currentUser && window.currentUser.email) || (currentUser && currentUser.email);
+    if (!client || !email) { showError('A sessão do Supabase não está disponível. Termine sessão e volte a entrar.'); return; }
+
+    saveButton.disabled = true;
+    const originalText = saveButton.textContent;
+    saveButton.textContent = 'A guardar…';
+    try {
+      // Confirmar a palavra-passe actual sem guardar hashes no IndexedDB.
+      const { error: verifyError } = await client.auth.signInWithPassword({ email, password: oldPw });
+      if (verifyError) throw new Error('A palavra-passe actual está incorrecta.');
+
+      const { error: updateError } = await client.auth.updateUser({ password: newPw });
+      if (updateError) throw updateError;
+
+      ['cp-old','cp-new','cp-conf'].forEach(id => {
+        const input = document.getElementById(id);
+        if (input) input.value = '';
+      });
+      closeMo('mo-change-pw');
+      (window.toast || function(){})('Palavra-passe alterada com sucesso.', 'success');
+    } catch (error) {
+      showError(error.message || 'Não foi possível alterar a palavra-passe.');
+    } finally {
+      saveButton.disabled = false;
+      saveButton.textContent = originalText || '💾 Guardar';
+    }
+  }, true);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
