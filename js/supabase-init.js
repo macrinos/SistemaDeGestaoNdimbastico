@@ -134,7 +134,7 @@ function _schoolStorageKey(projectId) {
  */
 async function _masterBoot() {
   // Instalação dedicada a uma única escola: sem parâmetros de activação,
-  // cookies de escolas, Firebase ou chaves privilegiadas no navegador.
+  // cookies de escolas, Supabase ou chaves privilegiadas no navegador.
   const cfg = {
     supabaseUrl: 'https://fffnlfuaivihjyychffy.supabase.co',
     supabaseAnonKey: 'sb_publishable_Lj-4lWArbWn4v-1yo4jWtQ_6xS8lvVl',
@@ -143,8 +143,8 @@ async function _masterBoot() {
     projectId: 'fffnlfuaivihjyychffy'
   };
   [
-    'sge_active_fb_config','sge_firebase_config','sge_lic_state',
-    'sge_firebase_active_label','sge_firebase_saved_dbs','sge_last_project_id',
+    'sge_active_fb_config','sge_supabase_config','sge_lic_state',
+    'sge_supabase_active_label','sge_supabase_saved_dbs','sge_last_project_id',
     'sge_adm_session_id','sge_c_param','sge_lic_param'
   ].forEach(k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch(e) {} });
   try { document.cookie = 'sge_c_param=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; } catch(e) {}
@@ -188,7 +188,7 @@ let _channels        = {};   // canais legados
 let _tableMux        = {};   // multiplexador de canais Realtime
 let _muxSeq          = 0;
 
-// ── Conversão entre formato Supabase e formato Firestore-like ─────
+// ── Conversão entre formato Supabase e formato Supabase-like ─────
 
 function _sbRowToDoc(row) {
   if (!row) return null;
@@ -232,7 +232,7 @@ function _deepMerge(target, source) {
   return out;
 }
 
-// ── API compatível com Firestore ──────────────────────────────────
+// ── API compatível com Supabase ──────────────────────────────────
 
 function doc(dbOrColRef, colOrId, id) {
   if (id !== undefined) return { _isDocRef: true, col: colOrId, id };
@@ -719,20 +719,20 @@ async function terminate() {
   _channels = {};
 }
 
-// ── Helper de limpeza para Firestore ─────────────────────────────
-function cleanForFirestore(obj) {
+// ── Helper de limpeza para Supabase ─────────────────────────────
+function cleanSupabaseData(obj) {
   if (obj === null || obj === undefined) return null;
   if (typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(cleanForFirestore);
+  if (Array.isArray(obj)) return obj.map(cleanSupabaseData);
   const clean = {};
   for (const k of Object.keys(obj)) {
     if (typeof obj[k] !== 'function' && obj[k] !== undefined) {
-      clean[k] = cleanForFirestore(obj[k]);
+      clean[k] = cleanSupabaseData(obj[k]);
     }
   }
   return clean;
 }
-window.cleanForFirestore = cleanForFirestore;
+window.cleanSupabaseData = cleanSupabaseData;
 
 // ══════════════════════════════════════════════════════════════════
 // PONTO DE ENTRADA — inicialização principal
@@ -746,9 +746,9 @@ window.cleanForFirestore = cleanForFirestore;
   const supabaseConfig = window._SGE_ACTIVE_CFG || window._readStoredCfg();
 
   if (!supabaseConfig || !_cfgValida(supabaseConfig)) {
-    window._FB_CONFIG_MISSING = true;
+    window._SB_CONFIG_MISSING = true;
     console.warn('[SGE-v6] Config não encontrada — aguardando activação da escola');
-    window.dispatchEvent(new Event('firebase-ready'));
+    window.dispatchEvent(new Event('supabase-ready'));
     return;
   }
 
@@ -775,8 +775,8 @@ window.cleanForFirestore = cleanForFirestore;
     );
   } catch(eClient) {
     console.error('[SGE-v6] Erro ao criar cliente Supabase:', eClient);
-    window._FB_CONFIG_MISSING = true;
-    window.dispatchEvent(new Event('firebase-ready'));
+    window._SB_CONFIG_MISSING = true;
+    window.dispatchEvent(new Event('supabase-ready'));
     return;
   }
 
@@ -802,8 +802,8 @@ window.cleanForFirestore = cleanForFirestore;
     // Continuar mesmo assim — pode ser problema temporário de rede
   }
 
-  // 5. Expor API global (compatível com Firestore)
-  window._FB = {
+  // 5. Expor API global (compatível com Supabase)
+  window._SB = {
     // Meta
     _isSupabase:       true,
     _schoolId:         supabaseConfig.projectId,
@@ -814,7 +814,7 @@ window.cleanForFirestore = cleanForFirestore;
     _client:           _supabaseClient,
     _clientWrite:      _supabaseWrite,
 
-    // API compatível com Firestore
+    // API compatível com Supabase
     doc, setDoc, updateDoc, getDoc,
     collection, getDocs, getDocsFromServer,
     deleteDoc, writeBatch,
@@ -825,10 +825,10 @@ window.cleanForFirestore = cleanForFirestore;
   console.log('[SGE-v6] ✅ Supabase inicializado | Escola:', supabaseConfig.label,
               '| URL:', supabaseConfig.supabaseUrl);
 
-  window.dispatchEvent(new Event('firebase-ready'));
+  window.dispatchEvent(new Event('supabase-ready'));
 
 })().catch(err => {
   console.error('[SGE-v6] Erro crítico na inicialização:', err);
-  window._FB_CONFIG_MISSING = true;
-  window.dispatchEvent(new Event('firebase-ready'));
+  window._SB_CONFIG_MISSING = true;
+  window.dispatchEvent(new Event('supabase-ready'));
 });
