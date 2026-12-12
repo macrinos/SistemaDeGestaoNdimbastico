@@ -34,7 +34,7 @@ function teacherIdentity(name:string){
  return {first,email:first+last+"@gmail.com",password:first+"12345"};
 }
 function normalizeTeacherClass(value:any){
- const n=str(value,80).normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+ const n=str(value,80).toLowerCase().replace(/[^a-z0-9]/g,"");
  if(n.includes("eja")&&/^1/.test(n))return "EJA1";
  if(n.includes("eja")&&/^2/.test(n))return "EJA2";
  const m=n.match(/[789]/);
