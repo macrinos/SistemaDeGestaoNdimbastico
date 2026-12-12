@@ -4015,7 +4015,7 @@ window.closeMo = closeMo;
 function setTheme(t){
   const deviceKey = currentUser && currentUser.id ? 'sge_device_theme_' + currentUser.id : null;
   if (deviceKey) { try { localStorage.setItem(deviceKey, t); } catch(e) {} }
-  S.tema=t; document.body.className=t;
+  document.body.className=t;
   document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===t));
   // Preferência pessoal: não gravar em saveCfg nem alterar o tema dos restantes utilizadores.
 }
@@ -13897,6 +13897,7 @@ function initProfilePersonalization() {
   let panel = document.getElementById('sge-personal-profile-controls');
   if (!panel) { panel = document.createElement('div'); panel.id = 'sge-personal-profile-controls'; panel.style.cssText = 'display:grid;gap:7px;margin-top:8px'; host.appendChild(panel); }
   const activeTheme = (() => { try { return localStorage.getItem('sge_device_theme_' + currentUser.id) || S.tema || 't-blue'; } catch(e) { return S.tema || 't-blue'; } })();
+  if (['t-blue','t-green','t-purple','t-orange','t-light'].includes(activeTheme)) document.body.className = activeTheme;
   panel.innerHTML = '<div style="display:flex;gap:5px;align-items:center"><button type="button" id="sge-profile-emoji-btn" style="flex:1;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">😀 Emoji do perfil</button><select id="sge-device-theme" aria-label="Tema deste dispositivo" style="flex:1;min-width:0;padding:5px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px"><option value="t-blue">🔵 Azul</option><option value="t-green">🟢 Verde</option><option value="t-purple">🟣 Roxo</option><option value="t-orange">🟠 Laranja</option><option value="t-light">⚪ Claro</option></select></div><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
   const theme = document.getElementById('sge-device-theme');
   if (theme) { theme.value = activeTheme; theme.onchange = () => setTheme(theme.value); }
@@ -13916,7 +13917,7 @@ async function guardarEmojiPerfil(emoji) {
     const user = await dbGet('users', currentUser.id);
     if (!user) throw new Error('Perfil do utilizador não encontrado.');
     user.emojiPerfil = emoji; user._updatedAt = Date.now();
-    await dbPut('users', user); fbWrite('users', user.id, user);
+    fbWrite('users', user.id, user); await dbPut('users', user);
     currentUser = { ...currentUser, ...user }; window.currentUser = currentUser;
     _applySidebarProfileAvatar(currentUser.fotoPerfil || '', emoji);
     const picker = document.getElementById('sge-profile-emoji-picker'); if (picker) picker.style.display = 'none';
