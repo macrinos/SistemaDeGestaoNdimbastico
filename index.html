@@ -83,8 +83,8 @@
 <script defer src="js/sge-perf2.js"></script>
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
-<script defer src="js/sge-auth.js"></script>
 <script defer src="js/sge-user-admin.js"></script>
+<script defer src="js/sge-auth.js"></script>
 
 <!-- Estilos -->
 <style>
@@ -734,7 +734,7 @@
       <div class="sh">
         <div class="sh-title">👤 Gestão de Utilizadores</div>
         <div class="sh-actions" style="flex-wrap:wrap;gap:6px">
-          <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="loadUsers()">
+          <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="window.SGEUserAdmin && window.SGEUserAdmin.loadUsers()">
           <button class="btn btn-g btn-sm" id="btn-refresh-users">🔄 Actualizar</button>
         </div>
       </div>
