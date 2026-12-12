@@ -42,7 +42,7 @@ function makeData(){
  const neeCount=alunos.filter(a=>!!disability(a)).length;
  const triStats=[1,2,3].map(tri=>{
   const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
-  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const st=tri===3?normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas)):status(a,vals,tri,dd,notas);if(totals[st])totals[st][sex(a)]++;});
+  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st])totals[st][sex(a)]++;});
   const evM=totals.TRANSITA.M+totals['NÃO TRANSITA'].M,evF=totals.TRANSITA.F+totals['NÃO TRANSITA'].F;
   const enrolledM=evM+totals.DESISTIDO.M+totals.FALECIDO.M,enrolledF=evF+totals.DESISTIDO.F+totals.FALECIDO.F;
   return {tri,totals,evaluated:{M:evM,F:evF},enrolled:{M:enrolledM,F:enrolledF},
@@ -98,9 +98,10 @@ function aoaSheet(X,rows,widths){
 function exportExcel(){
  const d=makeData(),X=window.XLSX;if(!d||!X){if(!X)toast('Biblioteca XLSX não disponível.');return false;}
  const wb=X.utils.book_new(),st=S(),rows1=[];
- rows1.push(['ESTATÍSTICA ESCOLAR — MATRÍCULA INICIAL']);rows1.push([st.cab1||'',st.cab2||'',st.cab3||'',st.cab4||'',st.cab5||'']);rows1.push(['Ano Lectivo',st.ano||'','Nº de Turmas',d.classes.size,'Alunos',d.alunos.length]);rows1.push(['Idade',...d.ages.concat(['24+']).flatMap(()=>['Masculino','Feminino'])]);
- rows1.push(['Matrículas',...d.ages.concat(['24+']).flatMap(n=>[d.ageStats[n].M,d.ageStats[n].F])]);
- X.utils.book_append_sheet(wb,aoaSheet(X,rows1,[22,...Array(40).fill(10)]),'Matrícula Inicial');
+ rows1.push(['ESTATÍSTICA ESCOLAR — MATRÍCULA INICIAL']);rows1.push([st.cab1||'',st.cab2||'',st.cab3||'',st.cab4||'',st.cab5||'']);rows1.push(['Ano Lectivo',st.ano||'','Nº de Turmas',d.classes.size,'Alunos',d.alunos.length]);rows1.push(['MATRÍCULA INICIAL','Nº TURMAS','ALUNOS COM NEE','MATRÍCULAS','','5 anos','','6 anos','','7 anos','','8 anos','','9 anos','','10 anos','','11 anos','','12 anos','','13 anos','','14 anos','','15 anos','','16 anos','','17 anos','','18 anos','','19 anos','','20 anos','','21 anos','','22 anos','','23 anos','','24+','']);
+ rows1.push(['','','','MF','F',...Array.from({length:20},()=>['MF','F']).flat()]);
+ rows1.push(['Alunos matriculados',d.classes.size,d.neeCount,d.sexTotals.M,d.sexTotals.F,...d.ages.concat(['24+']).flatMap(n=>[d.ageStats[n].M,d.ageStats[n].F])]);
+ X.utils.book_append_sheet(wb,aoaSheet(X,rows1,[22,12,18,10,10,...Array(40).fill(8)]),'Matrícula Inicial');
  const rows2=[['NÚMERO DE ALUNOS COM DEFICIÊNCIA'],['Categoria','Masculino','Feminino','Total'],...d.disStats.map(x=>[x.label,x.M,x.F,x.M+x.F])];
  rows2.push([]);rows2.push([d.hasDisabilityField?'':'Nota: campo de deficiência/NEE não encontrado no cadastro actual.']);
  X.utils.book_append_sheet(wb,aoaSheet(X,rows2,[38,16,16,12]),'Deficiência');
