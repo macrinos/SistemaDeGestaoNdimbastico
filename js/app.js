@@ -4012,7 +4012,13 @@ function closeMo(id){const m=$(id);if(m)m.classList.remove('open');}
 window.openMo = openMo;
 window.closeMo = closeMo;
 
-function setTheme(t){S.tema=t;document.body.className=t;document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===t));saveCfg();}
+function setTheme(t){
+  const deviceKey = currentUser && currentUser.id ? 'sge_device_theme_' + currentUser.id : null;
+  if (deviceKey) { try { localStorage.setItem(deviceKey, t); } catch(e) {} }
+  S.tema=t; document.body.className=t;
+  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===t));
+  // Preferência pessoal: não gravar em saveCfg nem alterar o tema dos restantes utilizadores.
+}
 
 function startClock(){setInterval(()=>{const e=$('clock');if(e)e.textContent=new Date().toLocaleTimeString('pt-AO');},1000);}
 
@@ -4267,8 +4273,10 @@ function _carregarTab(n) {
 }
 
 function applySettings(){
-  document.body.className=S.tema||'t-blue';
-  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===S.tema));
+  let temaAplicado = S.tema || 't-blue';
+  try { const pessoal = currentUser && currentUser.id ? localStorage.getItem('sge_device_theme_' + currentUser.id) : null; if (pessoal && ['t-blue','t-green','t-purple','t-orange','t-light'].includes(pessoal)) temaAplicado = pessoal; } catch(e) {}
+  document.body.className=temaAplicado;
+  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===temaAplicado));
   document.title=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
   const sn=$('s-name'); if(sn) sn.textContent=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
   const sy=$('s-year'); if(sy) sy.textContent=S.ano||'2025/2026';
@@ -10930,14 +10938,23 @@ ${riscoHTML}
   const btnPrintMp = document.getElementById('btn-print-mp');
   if (btnPrintMp) btnPrintMp.addEventListener('click', async ()=>{
     if(currentUser&&currentUser.role==='teacher'){
-      try{
-        const c=gv('mp-cls'),t=gv('mp-trm'),d=gv('mp-dis');
+      if (!getPermTabsAcesso().includes('minipautas') || !getPermBtns().includes('btn-print-mp')) {
+        (window.toast||function(){})('Impressão não autorizada: o administrador não concedeu acesso à Mini-Pauta e/ou à acção Imprimir Mini-Pauta.', 'error'); return;
+      }
+      const c=gv('mp-cls'),t=gv('mp-trm'),d=gv('mp-dis');
+      if (!c || !t || !d) { (window.toast||function(){})('Seleccione a classe, a turma e a disciplina antes de imprimir.', 'warning'); return; }
+      try {
         const atribuicoes=await _sgeGetMiniPautaTeachers(c,t,d);
-        if(!atribuicoes.length){(window.toast||function(){})('Impressão bloqueada: esta classe, turma e disciplina não constam das suas atribuições.', 'error');return;}
-      }catch(error){
-        (window.toast||function(){})('Não foi possível confirmar a sua atribuição. Impressão bloqueada.', 'error');return;
+        if(!Array.isArray(atribuicoes) || !atribuicoes.length) {
+          (window.toast||function(){})('Impressão bloqueada: esta classe, turma e disciplina não constam das suas atribuições.', 'error'); return;
+        }
+      } catch(error) {
+        console.error('[SGE] Falha ao validar atribuição para impressão:', error);
+        (window.toast||function(){})('Não foi possível confirmar a sua atribuição. Impressão bloqueada por segurança.', 'error'); return;
       }
     }
+    const area = document.getElementById('mp-print-area');
+    if (!area || !area.innerHTML.trim()) { (window.toast||function(){})('Não há mini-pauta carregada para imprimir. Seleccione a turma e a disciplina e aguarde o carregamento.', 'warning'); return; }
     printArea('mp-print-area');
   });
 
@@ -13873,6 +13890,49 @@ function initProfilePhoto() {
   });
 }
 
+const SGE_PROFILE_EMOJIS = ['👤','😀','😎','🤓','🧑‍🏫','👨‍🏫','👩‍🏫','🎓','📚','✏️','🖊️','🧠','🌟','⭐','🔥','💡','🏆','⚽','🎨','🎵','🌍','🦁','🐘','🦅','🌻','🌈','🚀','💻','❤️','🙏'];
+function initProfilePersonalization() {
+  const host = document.querySelector('#sidebar .user-info');
+  if (!host || !currentUser) return;
+  let panel = document.getElementById('sge-personal-profile-controls');
+  if (!panel) { panel = document.createElement('div'); panel.id = 'sge-personal-profile-controls'; panel.style.cssText = 'display:grid;gap:7px;margin-top:8px'; host.appendChild(panel); }
+  const activeTheme = (() => { try { return localStorage.getItem('sge_device_theme_' + currentUser.id) || S.tema || 't-blue'; } catch(e) { return S.tema || 't-blue'; } })();
+  panel.innerHTML = '<div style="display:flex;gap:5px;align-items:center"><button type="button" id="sge-profile-emoji-btn" style="flex:1;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">😀 Emoji do perfil</button><select id="sge-device-theme" aria-label="Tema deste dispositivo" style="flex:1;min-width:0;padding:5px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px"><option value="t-blue">🔵 Azul</option><option value="t-green">🟢 Verde</option><option value="t-purple">🟣 Roxo</option><option value="t-orange">🟠 Laranja</option><option value="t-light">⚪ Claro</option></select></div><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
+  const theme = document.getElementById('sge-device-theme');
+  if (theme) { theme.value = activeTheme; theme.onchange = () => setTheme(theme.value); }
+  const picker = document.getElementById('sge-profile-emoji-picker');
+  if (picker) {
+    picker.style.display = 'none';
+    picker.innerHTML = SGE_PROFILE_EMOJIS.map(em => '<button type="button" data-profile-emoji="' + em + '" style="padding:5px 2px;border:1px solid var(--br);border-radius:6px;background:var(--bg1);font-size:20px;cursor:pointer">' + em + '</button>').join('');
+    picker.querySelectorAll('[data-profile-emoji]').forEach(btn => btn.addEventListener('click', () => guardarEmojiPerfil(btn.dataset.profileEmoji)));
+  }
+  const trigger = document.getElementById('sge-profile-emoji-btn');
+  if (trigger) trigger.onclick = () => { if (picker) picker.style.display = picker.style.display === 'grid' ? 'none' : 'grid'; };
+  _applySidebarProfileAvatar(currentUser.fotoPerfil || '', currentUser.emojiPerfil || '👤');
+}
+async function guardarEmojiPerfil(emoji) {
+  if (!currentUser || !SGE_PROFILE_EMOJIS.includes(emoji)) return;
+  try {
+    const user = await dbGet('users', currentUser.id);
+    if (!user) throw new Error('Perfil do utilizador não encontrado.');
+    user.emojiPerfil = emoji; user._updatedAt = Date.now();
+    await dbPut('users', user); fbWrite('users', user.id, user);
+    currentUser = { ...currentUser, ...user }; window.currentUser = currentUser;
+    _applySidebarProfileAvatar(currentUser.fotoPerfil || '', emoji);
+    const picker = document.getElementById('sge-profile-emoji-picker'); if (picker) picker.style.display = 'none';
+    (window.toast || function(){})('Emoji do perfil actualizado.', 'success');
+  } catch(error) {
+    console.error('[SGE] Erro ao guardar emoji do perfil:', error);
+    (window.toast || function(){})('Não foi possível guardar o emoji: ' + (error.message || error), 'error');
+  }
+}
+function _applySidebarProfileAvatar(foto, emoji) {
+  const avatarEmoji = document.getElementById('sidebar-avatar-emoji');
+  const avatarImg = document.getElementById('sidebar-avatar-img');
+  if (foto && avatarImg) { avatarImg.src = foto; avatarImg.style.display = 'block'; if (avatarEmoji) avatarEmoji.style.display = 'none'; }
+  else { if (avatarImg) { avatarImg.removeAttribute('src'); avatarImg.style.display = 'none'; } if (avatarEmoji) { avatarEmoji.textContent = emoji || '👤'; avatarEmoji.style.display = 'block'; } }
+}
+
 function _applySidebarAvatar(foto) {
   const avatarEmoji = document.getElementById('sidebar-avatar-emoji');
   const avatarImg = document.getElementById('sidebar-avatar-img');
@@ -13883,7 +13943,7 @@ function _applySidebarAvatar(foto) {
     if (avatarEmoji) avatarEmoji.style.display = 'none';
   } else {
     avatarImg.style.display = 'none';
-    if (avatarEmoji) avatarEmoji.style.display = 'block';
+    if (avatarEmoji) { avatarEmoji.textContent = (currentUser && currentUser.emojiPerfil) || '👤'; avatarEmoji.style.display = 'block'; }
   }
 }
 
@@ -14023,6 +14083,7 @@ iniciarSessaoUI = async function(user) {
   initForgotPassword();
   initChangePw();
   initProfilePhoto();
+  initProfilePersonalization();
   _ensureComunicadosStore();
   // Mostrar avatar
   if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
