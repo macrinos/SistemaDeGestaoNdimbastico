@@ -94,7 +94,8 @@
       turmas: Array.isArray(teacherExtra.turmas) ? teacherExtra.turmas : [],
       teacherAssignments: Array.isArray(teacherExtra.assignments) ? teacherExtra.assignments : [],
       permissions: data.permissions || {},
-      avatar_url: data.avatar_url || null
+      avatar_url: data.avatar_url || null,
+      emojiPerfil: data.avatar_emoji || '👤'
     };
   }
 
@@ -162,7 +163,7 @@
     let data = null;
     try {
       const result = await client.from('profiles')
-        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url')
+        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji')
         .eq('id', session.user.id).single();
       if (result.error) throw result.error;
       data = result.data;
