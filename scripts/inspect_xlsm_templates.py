@@ -106,7 +106,7 @@ def inspect(path: Path) -> dict:
                     continue
                 record = {
                     "cell": cell.coordinate,
-                    "value": json_value(cell.value),
+                    "value": json_value(cell.value) if (cell.row <= 15 or cell.data_type == "f") else "[valor de dados omitido]",
                     "data_type": cell.data_type,
                     "style_id": cell.style_id,
                     "number_format": cell.number_format,
