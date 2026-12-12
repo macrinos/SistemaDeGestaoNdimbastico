@@ -27,3 +27,23 @@ Esta pasta contém cinco mapas separados, um por modelo original. Foram constru�
 Os mapas fixam os destinos e as regras que estão comprovados pelo inventário. Campos administrativos opcionais da ficha do aluno (encarregado, contacto, deficiência, observação e número de tentativas) só podem ser preenchidos quando existirem efectivamente no registo de origem. Os mapas não autorizam a preencher esses campos com valores inventados.
 
 A construção destes mapas não altera os ficheiros XLSM originais nem implementa ainda o motor de escrita. A próxima etapa é ligar os mapas ao gerador, criar cópias de trabalho e executar testes de integridade e comparação visual/funcional dos cinco resultados.
+
+
+## Estrutura exacta das notas
+
+A chave usada pela aplicação é `alunoId + '__' + disciplinaNormalizada + '__' + anoLectivo` (com a barra do ano lectivo substituída por underscore). Os campos da store `notas` são:
+
+- Trimestre 1: `mac1`, `npt1`, `mt1`.
+- Trimestre 2: `mac2`, `npt2`, `mt2`.
+- Trimestre 3: `mac3`, `npt3`, `mt3`.
+- Exame/recurso: `ne`, `rec`.
+
+Nos modelos de exame, o terceiro trimestre tem apenas MAC em `Mini-Pautas!I`; `Mini-Pautas!J` é MT3 calculada por fórmula. Não se deve escrever NPT3 nessa coluna. Nos modelos de transição, MAC3 e NPT3 ocupam I e J, e MT3 é calculada em K.
+
+Nos modelos de exame, `ne` é escrito em `Mini-Pautas!L` e `rec` em `Mini-Pautas!N`. Na Pauta Final, o valor de recurso é colocado na coluna de entrada RECURSO de cada bloco; a coluna NOTA mantém a fórmula original que escolhe o recurso quando existe, ou MFED quando não existe.
+
+## Geometria e expansão
+
+Os cinco mapas guardam a dimensão real de cada folha e os 12 pontos de início dos blocos da Mini-Pauta. A expansão não pode consistir em acrescentar linhas apenas no fim da folha: deve inserir linhas dentro de cada bloco de disciplina, deslocar os blocos seguintes e actualizar as fórmulas que apontam para esses blocos. As linhas de separação, os estilos e as áreas de impressão têm de permanecer coerentes.
+
+A sequência canónica de 12 disciplinas é a mesma ordem da função `discs(aluno)` no sistema. O segundo slot é sempre a língua estrangeira escolhida para a turma; a língua individual minoritária não cria um slot adicional.
