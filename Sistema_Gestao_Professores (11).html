@@ -311,7 +311,7 @@ show();
  function gate(message){
   status(message,true);
   const v=document.getElementById('view');
-  if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><button class="btn" onclick="location.href='index.html'">Voltar ao sistema principal</button></div>';
+  if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><a class="btn" href="index.html" style="display:inline-block;text-decoration:none">Voltar ao sistema principal</a></div>';
  }
  async function invoke(action,payload){
   const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{})});
