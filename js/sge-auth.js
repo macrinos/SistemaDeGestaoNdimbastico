@@ -2,7 +2,7 @@
    Sem registo público, passwords locais ou credenciais privilegiadas no cliente. */
 (function () {
   'use strict';
-  const clientReady = () => window._FB && window._FB._client && window._FB._client.auth;
+  const clientReady = () => window._SB && window._SB._client && window._SB._client.auth;
   let client = null;
   let booted = false;
 
@@ -118,7 +118,7 @@
   function install() {
     if (booted || !clientReady()) return;
     booted = true;
-    client = window._FB._client;
+    client = window._SB._client;
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
     if (login) login.style.display = 'flex';
@@ -159,7 +159,7 @@
   }
 
   if (clientReady()) install();
-  else window.addEventListener('firebase-ready', install, { once: true });
+  else window.addEventListener('supabase-ready', install, { once: true });
   document.addEventListener('DOMContentLoaded', () => {
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
