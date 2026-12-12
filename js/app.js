@@ -7236,7 +7236,7 @@ async function loadTermos(){
   if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
   let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
   alunos.forEach(a=>{
-    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'">📜 '+a.nome.split(' ')[0]+'</button>';
+    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+a.nome.split(' ')[0]+'</button>';
   });
   h+='</div></div>';
   lista.innerHTML=h;
@@ -10065,8 +10065,12 @@ function _gerarSigsPautaTrim(sigs) {
 // ════════════════════════════════════════════════════════════════
 
 function printArea(id){
-    if (currentUser && currentUser.role !== 'admin') {
+    if (currentUser && currentUser.role !== 'admin' && !(currentUser.role === 'teacher' && id === 'mp-print-area' && window._sgePrintMpAuthorized === true)) {
         if (typeof toast === 'function') toast('Apenas administradores podem imprimir.', 'error');
+        return;
+    }
+    if (window.SGEPrint78 && window.SGEPrint78.handles(id)) {
+        window.SGEPrint78.print(id);
         return;
     }
     const el = $(id); 
@@ -11014,7 +11018,8 @@ ${riscoHTML}
     if (!area || !area.innerHTML.trim()) {
       (window.toast||function(){})('Não há mini-pauta carregada para imprimir. Seleccione a turma e a disciplina e aguarde o carregamento.', 'warning'); return;
     }
-    printArea('mp-print-area');
+    window._sgePrintMpAuthorized = true;
+    try { printArea('mp-print-area'); } finally { window._sgePrintMpAuthorized = false; }
   });
 
   // ══════════════════════════════════════════════════════════════════════
