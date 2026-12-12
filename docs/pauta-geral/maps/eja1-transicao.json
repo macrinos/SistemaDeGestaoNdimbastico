@@ -1,0 +1,189 @@
+{
+  "id": "eja1-transicao",
+  "template": "Pauta_do_1º_Ano_-_EJA (4).xlsm",
+  "classes": [
+    "EJA1"
+  ],
+  "sheets": {
+    "metadata": "Início",
+    "students": "Lista",
+    "miniGrades": "Mini-Pautas",
+    "finalGrade": "Pauta Final",
+    "teacherPlan": "Planificação Docente"
+  },
+  "metadata": {
+    "school": "Início!C4",
+    "municipality": "Início!L2",
+    "schoolYear": "Início!C7",
+    "class": "Início!F7",
+    "classCode": "EJA1",
+    "group": "Início!H7",
+    "room": "Início!J7",
+    "shift": "Início!L7",
+    "honourThreshold": "Início!L8",
+    "subjectNames": "Início!C11:C22",
+    "teacherNames": "Início!E11:E22",
+    "foreignLanguageSlot": "Início!C12",
+    "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language"
+  },
+  "students": {
+    "firstRow": 16,
+    "lastPreparedRow": 115,
+    "columns": {
+      "ordinal": "A",
+      "processNumber": "B",
+      "fullName": "C",
+      "age": "D",
+      "sex": "E",
+      "languageOption": "F",
+      "attempt": "G",
+      "observation": "H",
+      "disability": "I",
+      "guardian": "L",
+      "guardianContact": "M"
+    },
+    "confirmedApplicationFields": {
+      "processNumber": "aluno.processo",
+      "fullName": "aluno.nome",
+      "sex": "aluno.sexo",
+      "birthDate": "aluno.dnasc",
+      "class": "aluno.classe",
+      "group": "aluno.turma",
+      "language": "aluno.lingua",
+      "status": "aluno.situacao"
+    }
+  },
+  "teacherResolution": {
+    "primary": "Planificação Docente, rows 2:200",
+    "columns": {
+      "teacher": "B",
+      "discipline": "C",
+      "class": "D",
+      "groups": "E",
+      "disciplineKeyHelper": "G",
+      "validForSelectedGroupHelper": "H"
+    },
+    "metadataTeacherCells": "Início!E11:E22",
+    "preserveArrayFormulasInMetadataTeacherCells": true,
+    "matching": "Match normalized discipline + class + group; blank groups apply to all groups; do not overwrite formulas in Início!E11:E22.",
+    "requireConfirmationWhenMissingOrAmbiguous": true
+  },
+  "miniGrades": {
+    "firstStudentRow": 15,
+    "subjectBlockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "studentNameColumn": "B",
+    "studentOrdinalColumn": "A",
+    "quarter1": {
+      "mac": "C",
+      "npt": "D",
+      "mt": "E"
+    },
+    "quarter2": {
+      "mac": "F",
+      "npt": "G",
+      "mt": "H"
+    },
+    "quarter3": {
+      "mac": "I",
+      "npt": "J",
+      "mt": "K"
+    },
+    "annual": {
+      "mfd": "L"
+    },
+    "writeOnlyInputColumns": [
+      "C",
+      "D",
+      "F",
+      "G",
+      "I",
+      "J"
+    ],
+    "preserveFormulaColumns": [
+      "E",
+      "H",
+      "K",
+      "L"
+    ]
+  },
+  "finalGrade": {
+    "firstStudentRow": 16,
+    "subjectStartColumns": [
+      "D",
+      "H",
+      "L",
+      "P",
+      "T",
+      "X",
+      "AB",
+      "AF",
+      "AJ",
+      "AN",
+      "AR",
+      "AV"
+    ],
+    "subjectStride": 4,
+    "perSubjectColumns": [
+      "MT1",
+      "MT2",
+      "MT3",
+      "MFD"
+    ],
+    "sourceMiniGradeColumns": {
+      "MFD": "L"
+    },
+    "blockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "formulaDrivenSummaryColumns": [
+      "BA",
+      "BB",
+      "BC",
+      "BD",
+      "BE",
+      "BF",
+      "BG",
+      "BH",
+      "BI",
+      "BJ",
+      "BK",
+      "BL"
+    ],
+    "preserveFormulas": true
+  },
+  "expansion": {
+    "studentRowsMustExpandFrom": 16,
+    "preserveRowStylesAndFormulas": true,
+    "updateFormulaReferencesAndPrintArea": true
+  },
+  "specialRules": [
+    "This is the only template whose teacher assignment must be resolved from Planificação Docente as the primary source.",
+    "Planificação Docente includes helper formulas in G:H; never overwrite those helper columns.",
+    "Preserve the existing array formulas in Início!E11:E22.",
+    "This is a transition template, not an exam template; do not create NE/MEC or recovery values."
+  ]
+}
