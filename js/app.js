@@ -132,6 +132,21 @@ let S = {
   certColegio: '', certMunicipioEscola: '', certBBranco: false
 };
 
+// Expor uma ponte para o módulo de sincronização actualizar o mesmo estado
+// usado por toda a aplicação (a variável S é lexical e não é window.S).
+window.S = S;
+window._sgeApplyRemoteSettings = function (remoteSettings) {
+  if (!remoteSettings || typeof remoteSettings !== 'object') return;
+  S = { ...S, ...remoteSettings };
+  window.S = S;
+  if (!S.margens) S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+  if (S.classeNomes && window.CLASSES_MAP) Object.assign(window.CLASSES_MAP, S.classeNomes);
+  if (typeof _applyDocFont === 'function') _applyDocFont();
+  if (typeof applySettings === 'function') applySettings();
+  if (typeof aplicarBloqueioAdminReg === 'function') aplicarBloqueioAdminReg();
+  if (S.insignia && typeof updateSig === 'function') updateSig();
+};
+
 // Adicione esta função após a função calcIsVip (por volta da linha 3000)
 function mostrarSecoesSupabase() {
   const secSupabaseBd = document.getElementById('section-supabase-bd');
@@ -658,6 +673,7 @@ async function loadCfg() {
   try {
     const r = await dbGet('cfg','main');
     if (r && r.v) S = {...S, ...r.v};
+    window.S = S;
     if (!S.margens) S.margens = {top:'10mm',bot:'10mm',left:'10mm',right:'10mm'};
     // Restaurar nomes personalizados das classes no CLASSES_MAP global
     if (S.classeNomes && window.CLASSES_MAP) {
