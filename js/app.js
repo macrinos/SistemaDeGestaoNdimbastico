@@ -2125,7 +2125,7 @@ async function login() {
   // ── 0. Verificar se a BD da escola está inicializada ──
   if (!SB || !window._SB) {
     // Tentar recarregar a config da escola a partir do cookie
-    const _gc = (n) => { try { const m = document.cookie.match('(?:^|;)\\s*' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e) { return ''; } };
+    const _gc = (n) => { try { const m = document.cookie.match('(?:^|;)\s*' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e) { return ''; } };
     const savedC = _gc('sge_c_param');
     if (savedC) {
       errorEl.innerHTML = '⚠️ A ligar à base de dados da escola...<br><small>Se demorar, recarregue a página.</small>';
@@ -5309,13 +5309,13 @@ function _mostrarErroNota(inputEl, titulo, mensagemHtml) {
 
 let _sgeTeacherRosterCache=null,_sgeTeacherRosterCacheAt=0;
 function _sgeNormalizeClass(value){
- const n=String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const n=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(n.includes('eja')&&n.startsWith('1'))return 'EJA1';
  if(n.includes('eja')&&n.startsWith('2'))return 'EJA2';
  const m=n.match(/[789]/);return m?m[0]:'';
 }
 function _sgeCanonicalDisc(value){
- const n=String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'');
+ const n=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'');
  if(n.includes('port'))return 'Língua Portuguesa';
  if(n.includes('ingl'))return 'Língua Inglesa';
  if(n.includes('franc'))return 'Língua Francesa';
@@ -5337,7 +5337,7 @@ function _sgeAssignmentsForTeacher(t){
   if(!Array.isArray(row))return;
   row.forEach(cell=>{
    if(typeof cell!=='string'||!cell.trim())return;
-   const parts=cell.split(/\\r?\\n/),m=String(parts[0]||'').trim().match(/^(.+?)\\s*-\\s*([A-R])\\s*$/i);
+   const parts=cell.split(/\r?\n/),m=String(parts[0]||'').trim().match(/^(.+?)\s*-\s*([A-R])\s*$/i);
    if(!m)return;
    const classe=_sgeNormalizeClass(m[1]),turma=m[2].toUpperCase(),disciplina=_sgeCanonicalDisc(parts[1]||(t.ds||[])[0]||'');
    if(!classe||!disciplina)return;
@@ -5346,7 +5346,7 @@ function _sgeAssignmentsForTeacher(t){
  });
  if(!out.length){
   const man=t&&t.man||{},classe=_sgeNormalizeClass(man.classe);
-  String(man.turma||'').split(/[,;\\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
+  String(man.turma||'').split(/[,;\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
    (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>{const disciplina=_sgeCanonicalDisc(raw);if(classe&&disciplina)out.push({classe,turma,disciplina});});
   });
  }
@@ -5409,6 +5409,7 @@ async function loadMP(){
   popDiscs('mp-dis');
   const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
   
+  if(!c||!t||!d){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione Classe, Turma e Disciplina</h3></div>'; return; }
   // Check teacher permissions
   const isTeacher = currentUser && currentUser.role === 'teacher';
   let podeEditar = !isTeacher;
@@ -5426,7 +5427,6 @@ async function loadMP(){
     try{professoresDaMiniPauta=await _sgeGetMiniPautaTeachers(c,t,d);}catch(e){console.warn('[SGE] Não foi possível obter o professor da mini-pauta:',e.message);}
   }
   
-  if(!c||!t||!d){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione Classe, Turma e Disciplina</h3></div>'; return; }
   cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
   // Carregar dados em paralelo para mais velocidade
   const [alunosTodoMP, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
@@ -13027,7 +13027,7 @@ async function init(){
       // Se chegou aqui, não há config válida — mostrar ecrã de activação.
       // Verificar uma última vez via cookie sge_c_param (pode ter sido escrito
       // pelo supabase-init mas ainda não relido neste ciclo).
-      const _gcCk = (n) => { try { const m = document.cookie.match('(?:^|;)\\s*'+n+'=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e){ return ''; } };
+      const _gcCk = (n) => { try { const m = document.cookie.match('(?:^|;)\s*'+n+'=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e){ return ''; } };
       const _savedC = _gcCk('sge_c_param');
       if (_savedC) {
         // Há um cookie válido — a config devia ter sido carregada. Recarregar.
