@@ -121,6 +121,9 @@
         event.preventDefault(); event.stopImmediatePropagation();
       } else if (event.target.closest('#btn-forgot-pw')) {
         event.preventDefault(); event.stopImmediatePropagation(); forgotPassword();
+      } else if (event.target.closest('#logout-btn')) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        client.auth.signOut().then(() => window.location.reload());
       }
     }, true);
 
