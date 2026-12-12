@@ -91,6 +91,8 @@ let honraTri = '1';
 let charts = {};
 let currentUser = null;
 let isVip = false;
+// Cache do roster declarado no topo para evitar Temporal Dead Zone durante o arranque.
+let _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
 // Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
 window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
@@ -678,17 +680,56 @@ async function loadCfg() {
   aplicarBloqueioAdminReg();
 }
 
+async function _sgeUploadSchoolInsigniaIfNeeded(){
+ const value=S&&S.insignia;
+ if(!value||typeof value!=='string'||/^https?:\\/\\//i.test(value))return value||null;
+ const client=window._SB&&window._SB._client;
+ if(!client||!client.storage)return null;
+ try{
+  let blob,mime='image/png',ext='png';
+  if(value.startsWith('data:')){
+   const match=value.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
+   if(!match)throw new Error('Formato da insígnia inválido.');
+   mime=match[1]||'image/png';ext=(mime.split('/')[1]||'png').replace('jpeg','jpg');
+   if(match[2]){
+    const binary=atob(match[3]),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    blob=new Blob([bytes],{type:mime});
+   }else blob=new Blob([decodeURIComponent(match[3])],{type:mime});
+  }else{
+   const binary=atob(value.replace(/^data:image\\/[^;]+;base64,/,''));
+   const bytes=new Uint8Array(binary.length);
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+   blob=new Blob([bytes],{type:mime});
+  }
+  const path='school/insignia.'+ext;
+  const {error}=await client.storage.from('school-assets').upload(path,blob,{contentType:mime,upsert:true,cacheControl:'3600'});
+  if(error)throw error;
+  const {data}=client.storage.from('school-assets').getPublicUrl(path);
+  if(!data||!data.publicUrl)throw new Error('O Supabase não devolveu o endereço público da insígnia.');
+  S.insignia=data.publicUrl;
+  return S.insignia;
+ }catch(error){
+  console.error('[SGE] Falha ao enviar insígnia para o Supabase:',error);
+  if(typeof toast==='function')toast('⚠️ A insígnia ficou guardada neste dispositivo, mas não foi enviada ao Supabase: '+(error.message||error),'error',9000);
+  return null;
+ }
+}
+
 async function saveCfg() {
+  // A insígnia é enviada para Storage; no registo de configuração fica apenas o URL.
+  const insigniaOriginal=S.insignia;
+  if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\\/\\//i.test(S.insignia)){
+    const uploaded=await _sgeUploadSchoolInsigniaIfNeeded();
+    if(!uploaded)S.insignia=insigniaOriginal;
+  }
   const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};
-  // IDB: guarda tudo incluindo insignia (base64) — sem limite de tamanho
   await dbPut('cfg', cfgObj);
   // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc)
   // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
   const SforFB = Object.assign({}, S);
-  // Insígnia: guardar no Supabase se tamanho <= 700KB; caso contrário, só no IDB
-  if (SforFB.insignia && typeof SforFB.insignia === 'string' && SforFB.insignia.length > 700000) {
-    delete SforFB.insignia; // demasiado grande — guardar só no IDB
-  }
+  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.
+  if (SforFB.insignia && !/^https?:\\/\\//i.test(SforFB.insignia)) delete SforFB.insignia;
   if (!SforFB.insignia) delete SforFB.insignia;
   // Garantir que docTipografias é um objecto simples sem undefined
   if (SforFB.docTipografias) {
@@ -5346,7 +5387,6 @@ function _mostrarErroNota(inputEl, titulo, mensagemHtml) {
 }
 
 
-let _sgeTeacherRosterCache=null,_sgeTeacherRosterCacheAt=0;
 function _sgeNormalizeClass(value){
  const n=String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
  if(n.includes('eja')&&n.startsWith('1'))return 'EJA1';
@@ -5372,21 +5412,38 @@ function _sgeCanonicalDisc(value){
 }
 function _sgeAssignmentsForTeacher(t){
  const out=[],grid=Array.isArray(t&&t.hor)?t.hor:[];
+ const add=(classeRaw,turmaRaw,discRaw)=>{
+  const classe=_sgeNormalizeClass(classeRaw),turma=String(turmaRaw||'').trim().toUpperCase(),disciplina=_sgeCanonicalDisc(discRaw);
+  if(!classe||!turma||!/^[A-R]$/.test(turma)||!disciplina)return;
+  if(!out.some(x=>x.classe===classe&&x.turma===turma&&_sgeCanonicalDisc(x.disciplina)===disciplina))out.push({classe,turma,disciplina});
+ };
  grid.forEach(row=>{
   if(!Array.isArray(row))return;
   row.forEach(cell=>{
    if(typeof cell!=='string'||!cell.trim())return;
-   const parts=cell.split(/\r?\n/),m=String(parts[0]||'').trim().match(/^(.+?)\s*-\s*([A-R])\s*$/i);
+   const parts=cell.split(/\r?\n/).map(x=>String(x||'').trim()).filter(Boolean);
+   // Formato dos horários oficiais: "7ª - C" na primeira linha e disciplina na seguinte.
+   let m=String(parts[0]||'').match(/^(.+?)\\s*-\\s*([A-R])(?:\\s|$)/i);
+   if(!m){
+    // Compatibilidade com horários importados cujo texto esteja invertido ou com "Classe".
+    m=String(parts.join(' ')||'').match(/(1º?\\s*Ano\\s*EJA|2º?\\s*Ano\\s*EJA|[789]ª?\\s*(?:Classe)?)\\s*-\\s*([A-R])\\b/i);
+   }
    if(!m)return;
-   const classe=_sgeNormalizeClass(m[1]),turma=m[2].toUpperCase(),disciplina=_sgeCanonicalDisc(parts[1]||(t.ds||[])[0]||'');
-   if(!classe||!disciplina)return;
-   if(!out.some(x=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))out.push({classe,turma,disciplina});
+   const classeRaw=m[1],turma=m[2];
+   let disciplinaRaw=parts.slice(1).join(' ').trim();
+   if(!disciplinaRaw){
+    const all=Array.isArray(t&&t.ds)?t.ds.filter(Boolean):[];
+    disciplinaRaw=all[0]||'';
+   }
+   add(classeRaw,turma,disciplinaRaw);
   });
  });
+ // O mapa de planificação docente complementa o horário quando este não contém
+ // a disciplina no texto da célula; só se aplica às classes/turmas declaradas no mapa.
  if(!out.length){
   const man=t&&t.man||{},classe=_sgeNormalizeClass(man.classe);
-  String(man.turma||'').split(/[,;\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
-   (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>{const disciplina=_sgeCanonicalDisc(raw);if(classe&&disciplina)out.push({classe,turma,disciplina});});
+  String(man.turma||'').split(/[,;\\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
+   (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>add(classe,turma,raw));
   });
  }
  return out;
@@ -5416,13 +5473,13 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
    currentUser.turmas=data&&data.data&&Array.isArray(data.data.turmas)?data.data.turmas:[];
    currentUser.disciplinas=data&&data.data&&Array.isArray(data.data.disciplinas)?data.data.disciplinas:currentUser.disciplinas;
   }
-  return assignments.filter(x=>String(x.classe)===String(classe)&&String(x.turma).toUpperCase()===String(turma).toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).map(x=>({nome:currentUser.nome||'Professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+  return assignments.filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).map(x=>({nome:currentUser.nome||'Professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
  }
  const roster=await _sgeLoadTeacherRoster(false);
  if(!roster)return [];
  const found=[];
  (roster.profs||[]).filter(p=>p&&(!p.func||p.func==='Professor')).forEach(p=>{
-  _sgeAssignmentsForTeacher(p).filter(x=>String(x.classe)===String(classe)&&String(x.turma).toUpperCase()===String(turma).toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).forEach(x=>found.push({nome:p.nome,classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+  _sgeAssignmentsForTeacher(p).filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).forEach(x=>found.push({nome:p.nome,classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
  });
  return found;
 }
