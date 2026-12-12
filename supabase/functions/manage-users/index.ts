@@ -25,9 +25,9 @@ async function protectLastAdmin(id:string,role?:string,status?:string){
 }
 async function saveMirror(p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
 
-function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
+function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
 function teacherIdentity(name:string){
- const parts=str(name,160).split(/\\s+/).filter(Boolean);
+ const parts=str(name,160).split(/\s+/).filter(Boolean);
  if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
  const first=normalizedNamePart(parts[0]),last=normalizedNamePart(parts[parts.length-1]);
  if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
@@ -39,15 +39,17 @@ function teacherAssignments(t:any){
  if(/7/.test(cls))classes.push("7");
  if(/8/.test(cls))classes.push("8");
  if(/9/.test(cls))classes.push("9");
- if(/1º|1o|1\\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA1");
- if(/2º|2o|2\\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA2");
- const turmas=str(man.turma,300).split(/[,;\\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+ if(/1º|1o|1\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA1");
+ if(/2º|2o|2\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA2");
+ const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
  return {disciplinas:arr(t.ds),classes:arr(classes),turmas:arr(turmas)};
 }
-async function upsertTeacherProfile(t:any,id:string,email:string){
+async function upsertTeacherProfile(t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
+ let accountStatus="active";
+ if(preserveStatus){const {data:current,error:ce}=await db.from("profiles").select("status").eq("id",id).maybeSingle();if(ce)throw ce;accountStatus=current?.status||"active";}
  const {data:p,error:pe}=await db.from("profiles").upsert({
-  id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:"active",disciplinas:a.disciplinas,updated_at:new Date().toISOString()
+  id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:accountStatus,disciplinas:a.disciplinas,updated_at:new Date().toISOString()
  },{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
  if(pe)throw pe;
  const extra={disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas};
@@ -73,7 +75,7 @@ Deno.serve(async(req:Request)=>{
      const {data:existing,error:xe}=await db.from("profiles").select("id,role,email").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
      if(!existing||existing.role!=="teacher")continue;
      const email=str(t.email||existing.email,254).toLowerCase();
-     await upsertTeacherProfile(t,String(t.authUserId),email);synced++;
+     await upsertTeacherProfile(t,String(t.authUserId),email,true);synced++;
     }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
    }
    return response(200,{synced,failed});
@@ -97,7 +99,7 @@ Deno.serve(async(req:Request)=>{
       if(profile&&profile.role!=="teacher"){conflicts.push({name,email,reason:"Este e-mail já pertence a uma conta que não é de professor."});continue;}
       if(profile?.teacher_id&&String(profile.teacher_id)!==teacherId){conflicts.push({name,email,reason:"A conta já está associada a outro professor."});continue;}
       authUserId=authUser.id;
-      await upsertTeacherProfile(t,authUserId,email);
+      await upsertTeacherProfile(t,authUserId,email,true);
       t.authUserId=authUserId;t.email=email;
       skipped.push({name,email,reason:"A conta já existia; a palavra-passe não foi alterada."});
       continue;
