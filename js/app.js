@@ -10102,7 +10102,7 @@ function printArea(id){
         
         win.document.write(`<!DOCTYPE html><html><head>
             <meta charset="UTF-8">
-            <title>Pauta Trimestral - ${S.ano || ''}</title>
+            <title></title>
             <style>
                 @page { 
                     margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; 
