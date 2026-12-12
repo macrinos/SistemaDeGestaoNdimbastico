@@ -208,8 +208,8 @@
       // Muito mais rápido que setDoc sequencial para turmas grandes.
       // ────────────────────────────────────────────────────────────
       const STORES_UP  = ['alunos','notas','users','cfg','historico',
-                          'comunicados_store','conversas_store','conv_msgs_store'];
-      const STORE_COL  = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas' };
+                          'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
+      const STORE_COL  = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
 
       // Recolher todos os pendentes de uma só vez (1 dbAll por store)
       const pendentes  = [];
@@ -1076,12 +1076,19 @@
 
   async function _flushLocalWriteQueue(silent) {
     if (_localWriteFlush) return _localWriteFlush;
+    if (_fullSyncPromise) {
+      clearTimeout(_localWriteTimer);
+      _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1800);
+      return { enviados: 0, falhas: [] };
+    }
     if (!_SB() || !_isOnline() || !_currentUser() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
       const result = await _sendLocalRecords(items);
       if (result.falhas.length) {
-        console.warn('[SGE-SYNC] Algumas alterações continuam pendentes e serão tentadas novamente.');
+        console.warn('[SGE-SYNC] Algumas alterações continuam pendentes; nova tentativa em 20 segundos.');
+        clearTimeout(_localWriteTimer);
+        _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 20000);
       }
       if (result.enviados && !silent) _toast('☁️ ' + result.enviados + ' alteração(ões) guardada(s) no Supabase.', 'success', 3500);
       return result;
@@ -1113,6 +1120,7 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
+      if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
       const stores = Object.keys(_STORE_TO_TABLE).filter(store => _canSyncStore(store));
       const aEnviar = [];
@@ -1202,6 +1210,7 @@
     console.log('[SGE-SYNC] Rede restaurada — a re-sincronizar…');
     clearTimeout(_tentativaReconexao);
     _tentativaReconexao = setTimeout(async () => {
+      await sincronizarTudo({ silent: true });
       await sincronizacaoInicial();
       _iniciarTodosListeners();
     }, _RECONEXAO_DELAY);
