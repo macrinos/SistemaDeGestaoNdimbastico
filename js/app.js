@@ -11621,7 +11621,7 @@ async function salvarControlo() {
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
       aplicarPermissoesParaProfessor();
-      loadControlTab();
+      if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('✅ Permissões guardadas e verificadas no Supabase.', 'success');
       return true;
     }
@@ -11634,7 +11634,7 @@ async function salvarControlo() {
       setPermTabsEdicao(permissoes.tabsEdicao);
       setPermBtns(permissoes.btns);
       aplicarPermissoesParaProfessor();
-      loadControlTab();
+      if (!window.__SGE_PERM_AUTO_SAVING) loadControlTab();
       (window.toast||function(){})('💾 Permissões guardadas neste dispositivo. Serão enviadas ao Supabase quando a ligação regressar.', 'warning');
       return true;
     }
@@ -12490,21 +12490,65 @@ function bindAnosAnteriores() {
   }
 }
 
+let _sgePermAutoSaveTimer = null;
+let _sgePermAutoSaveBusy = false;
+let _sgePermAutoSaveQueued = false;
+
+function _sgeAgendarAutoSavePermissoes() {
+  clearTimeout(_sgePermAutoSaveTimer);
+  _sgePermAutoSaveTimer = setTimeout(async function() {
+    if (_sgePermAutoSaveBusy) {
+      _sgePermAutoSaveQueued = true;
+      return;
+    }
+    _sgePermAutoSaveBusy = true;
+    window.__SGE_PERM_AUTO_SAVING = true;
+    try {
+      // Usar a função global para manter activo o hook de sincronização central.
+      const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
+      const resultado = await guardar();
+      if (resultado !== true) console.warn('[SGE] A gravação automática das permissões não foi confirmada.');
+    } catch(error) {
+      console.error('[SGE] Erro na gravação automática das permissões:', error);
+      (window.toast||function(){})('Erro ao guardar automaticamente: ' + (error.message || error), 'error', 7000);
+    } finally {
+      window.__SGE_PERM_AUTO_SAVING = false;
+      _sgePermAutoSaveBusy = false;
+      if (_sgePermAutoSaveQueued) {
+        _sgePermAutoSaveQueued = false;
+        _sgeAgendarAutoSavePermissoes();
+      }
+    }
+  }, 400);
+}
+
 function bindControlTab() {
   const btnSalvarCtrl = document.getElementById('btn-salvar-controlo');
-  if (!btnSalvarCtrl) return;
-  // onclick substitui qualquer handler anterior e evita listeners duplicados.
-  btnSalvarCtrl.onclick = async function(event) {
-    event.preventDefault();
-    const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
-    try {
-      const resultado = await guardar();
-      if (resultado !== true) console.warn('[SGE] A gravação das permissões não foi confirmada.');
-    } catch(error) {
-      console.error('[SGE] Erro no botão Guardar Permissões:', error);
-      (window.toast||function(){})('Erro ao guardar permissões: ' + (error.message || error), 'error');
-    }
-  };
+  if (btnSalvarCtrl) {
+    // O botão fica como alternativa manual; a gravação normal é automática.
+    btnSalvarCtrl.onclick = async function(event) {
+      event.preventDefault();
+      const guardar = (typeof window.salvarControlo === 'function') ? window.salvarControlo : salvarControlo;
+      try {
+        const resultado = await guardar();
+        if (resultado !== true) console.warn('[SGE] A gravação das permissões não foi confirmada.');
+      } catch(error) {
+        console.error('[SGE] Erro no botão Guardar Permissões:', error);
+        (window.toast||function(){})('Erro ao guardar permissões: ' + (error.message || error), 'error');
+      }
+    };
+  }
+
+  // Delegação no document: continua a funcionar mesmo quando os grids são recriados.
+  if (!window._sgePermAutoSaveListener) {
+    window._sgePermAutoSaveListener = true;
+    document.addEventListener('change', function(event) {
+      const alvo = event.target;
+      if (!alvo || !alvo.matches || !alvo.matches('.tab-acesso-cb, .tab-edicao-cb, .btn-cb')) return;
+      if (!currentUser || currentUser.role !== 'admin') return;
+      _sgeAgendarAutoSavePermissoes();
+    }, true);
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
