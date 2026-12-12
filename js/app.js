@@ -34,6 +34,8 @@ const ALL_BTNS = [
   {id:'btn-print-cart',     label:'Imprimir Cartão'},
   {id:'btn-matricular',     label:'Matricular Aluno'},
   {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
+  {id:'btn-concluir-ano',   label:'Concluir Ano Lectivo'},
+  {id:'btn-anos-ant',       label:'Consultar Anos Anteriores'},
   {id:'btn-backup',         label:'Fazer Backup'},
   {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
   {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
@@ -2756,6 +2758,16 @@ function applyPermissions() {
   document.querySelectorAll('#mobile-bottom-nav .mob-nav-btn').forEach(btn => {
     btn.style.display = '';
     btn.disabled = false;
+  });
+  ALL_BTNS.forEach(b => {
+    const el = document.getElementById(b.id);
+    if (!el) return;
+    el.style.display = '';
+    el.disabled = false;
+    el.title = '';
+    el.style.opacity = '';
+    el.style.cursor = '';
+    el.style.pointerEvents = '';
   });
   // Repor botões de topbar
   ['btn-backup','btn-sync-cloud'].forEach(id => {
@@ -11227,7 +11239,8 @@ function getPermBtns() {
     const raw = localStorage.getItem('sge_adm_permissoes_btns');
     if (raw) return JSON.parse(raw);
   } catch(e) {}
-  return ALL_BTNS.map(b=>b.id); // todos permitidos por padrão
+  // Acções administrativas críticas ficam ocultas por padrão para professores.
+  return ALL_BTNS.map(b=>b.id).filter(id => !['btn-concluir-ano','btn-anos-ant'].includes(id));
 }
 
 function setPermTabsAcesso(arr) {
@@ -11651,48 +11664,26 @@ function aplicarPermissoesParaProfessor() {
   // 2. Desabilitar botões não permitidos
   ALL_BTNS.forEach(b => {
     const el = document.getElementById(b.id);
-    if (el) {
-      if (!permBtns.includes(b.id)) {
-        el.disabled = true;
-        el.title = 'Acesso restrito pelo administrador';
-        el.style.opacity = '0.4';
-        el.style.cursor = 'not-allowed';
-        el.style.pointerEvents = 'none';
-      } else {
-        el.disabled = false;
-        el.title = '';
-        el.style.opacity = '';
-        el.style.cursor = '';
-        el.style.pointerEvents = '';
-      }
-    }
+    if (!el) return;
+    const permitido = permBtns.includes(b.id);
+    el.style.display = permitido ? '' : 'none';
+    el.disabled = !permitido;
+    el.title = permitido ? '' : 'Acesso restrito pelo administrador';
+    el.style.opacity = permitido ? '' : '0.4';
+    el.style.cursor = permitido ? '' : 'not-allowed';
+    el.style.pointerEvents = permitido ? '' : 'none';
   });
   
   // 3. Bloquear botões específicos no dashboard
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
-  if (btnConcluirAno) {
-    if (!permBtns.includes('btn-concluir-ano')) {
-      btnConcluirAno.disabled = true;
-      btnConcluirAno.style.opacity = '0.5';
-      btnConcluirAno.style.pointerEvents = 'none';
-    }
-  }
-  
+  if (btnConcluirAno) btnConcluirAno.style.display = permBtns.includes('btn-concluir-ano') ? '' : 'none';
+
   const btnAnosAnt = document.getElementById('btn-anos-ant');
-  if (btnAnosAnt) {
-    if (!permBtns.includes('btn-anos-ant')) {
-      btnAnosAnt.disabled = true;
-      btnAnosAnt.style.opacity = '0.5';
-      btnAnosAnt.style.pointerEvents = 'none';
-    }
-  }
-  
+  if (btnAnosAnt) btnAnosAnt.style.display = permBtns.includes('btn-anos-ant') ? '' : 'none';
+
+  // O atalho para Definições permanece exclusivo dos administradores.
   const btnGotoDef = document.getElementById('btn-goto-def');
-  if (btnGotoDef) {
-    btnGotoDef.disabled = true;
-    btnGotoDef.style.opacity = '0.5';
-    btnGotoDef.style.pointerEvents = 'none';
-  }
+  if (btnGotoDef) btnGotoDef.style.display = 'none';
   
   // 4. Bloquear botões de backup/sync/print
   const btnBackup = document.getElementById('btn-backup');
