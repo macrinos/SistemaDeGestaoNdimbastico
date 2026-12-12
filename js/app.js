@@ -2867,7 +2867,7 @@ async function _apagarRegistosNuvem(col, ids) {
     const lote = ids.slice(i, i + 100);
     if (typeof cliente.writeBatch === 'function') {
       const batch = cliente.writeBatch();
-      lote.forEach(id => batch.delete(SB.doc(ref, id)));
+      lote.forEach(id => batch.delete(cliente.doc(ref, id)));
       await batch.commit();
     } else {
       for (const id of lote) await cliente.deleteDoc(cliente.doc(ref, id));
