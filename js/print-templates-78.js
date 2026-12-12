@@ -2,7 +2,7 @@
    Base: Pautas_da_7ª Classe - A.xlsm. Não altera ecrãs nem dados. */
 (function(){
 'use strict';
-const CL=new Set(['7','8']), $=id=>document.getElementById(id), S=()=>window.S||{};
+const CL=new Set(['7','8']), $=id=>document.getElementById(id), S=()=>window.S||{};\nlet exportingExcel=false;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const val=v=>v==null||v===''?'':String(v), num=v=>v==null||v===''||!Number.isFinite(Number(v))?'':String(Math.round(Number(v)));
 const dec=v=>v==null||v===''||!Number.isFinite(Number(v))?'':Number(v).toFixed(2);
@@ -20,7 +20,7 @@ function dtInfo(c,t){return (S().directores||[]).find(x=>String(x.classe)===Stri
 function header(title,meta,compact){
  const st=S();
  const lines=[st.cab1||'REPÚBLICA DE ANGOLA',st.cab2||'GOVERNO PROVINCIAL DE BENGUELA',st.cab3||'GABINETE PROVINCIAL DA EDUCAÇÃO',st.cab4||'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',st.cab5||st.escola||''];
- return '<header class="official '+(compact?'compact':'')+'"><div class="school-lines">'+lines.map((x,i)=>'<div class="sl s'+i+'">'+esc(x)+'</div>').join('')+'</div><div class="doc-title">'+esc(title)+'</div>'+(meta?'<div class="doc-meta">'+meta+'</div>':'')+'</header>';
+ const insignia=st.insignia?'<div class="official-insignia"><img src="'+esc(st.insignia)+'" alt="Insígnia da República de Angola"></div>':'';\n return '<header class="official '+(compact?'compact':'')+'">'+insignia+'<div class="school-lines">'+lines.map((x,i)=>'<div class="sl s'+i+'">'+esc(x)+'</div>').join('')+'</div><div class="doc-title">'+esc(title)+'</div>'+(meta?'<div class="doc-meta">'+meta+'</div>':'')+'</header>';
 }
 function signatures(kind){
  const st=S(), entries=kind==='term'?[['O CONSELHO DE NOTAS',''],['O SUBDIRECTOR PEDAGÓGICO',st.sped||''],['O DIRECTOR',st.dir||'']]:[['O/A DIRECTOR(A) DO COLÉGIO',st.dir||''],['O/A SUBDIRECTOR(A) PEDAGÓGICO(A)',st.sped||'']];
@@ -45,7 +45,7 @@ async function getClassData(c,t){
 }
 function miniPage(c,t,d,students,notes,dt,offset){
  const title='MINI-PAUTA - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO';
- const meta='<span>ANO LECTIVO: <b>'+esc(S().ano||'')+'</b></span><span>CLASSE: <b>'+esc(cls(c))+'</b></span><span>TURMA: <b>'+esc(t)+'</b></span><span>TURNO: <b>'+esc(dt.periodo||'')+'</b></span><span>DISCIPLINA: <b>'+esc(d)+'</b></span>';
+ const meta='<div class="mini-meta"><span>ANO LECTIVO: <b>'+esc(S().ano||'')+'</b></span><span>CLASSE: <b>'+esc(cls(c))+'</b></span><span>TURMA: <b>'+esc(t)+'</b></span><span>TURNO: <b>'+esc(dt.periodo||'')+'</b></span><span>DISCIPLINA: <b>'+esc(d)+'</b></span></div>';
  const th='<thead><tr><th rowspan="2" style="width:7mm">N.º<br>Ord.</th><th rowspan="2" style="width:48mm">NOME COMPLETO</th><th colspan="3">I TRIMESTRE</th><th colspan="3">II TRIMESTRE</th><th colspan="3">III TRIMESTRE</th><th rowspan="2">MFD</th><th rowspan="2">OBS</th></tr><tr><th>MAC</th><th>NPT</th><th>MT1</th><th>MAC</th><th>NPT</th><th>MT2</th><th>MAC</th><th>NPT</th><th>MT3</th></tr></thead>';
  const rows=students.map((a,i)=>{
   const n=note(notes,a,d,S().ano),cells=[];
@@ -84,13 +84,13 @@ function pautaTrimPage(c,t,tri,students,notes,dd,dt,offset){
  const nuc=dd.filter(d=>/portuguesa|matemática/i.test(d)),non=dd.filter(d=>!nuc.includes(d)),ordered=dd;
  const groups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const last=groups[groups.length-1];if(last&&last.label===label)last.count++;else groups.push({label,count:1});});
  const groupHeads=groups.map(g=>'<th colspan="'+g.count+'">'+g.label+'</th>').join('');
- const th='<thead><tr><th rowspan="2">Nº<br>Ord.</th><th rowspan="2">Nº DE<br>PROC.</th><th rowspan="2">NOME</th>'+groupHeads+'<th rowspan="2">RESULTADO</th><th rowspan="2">Nº</th><th rowspan="2">MÉDIA</th><th rowspan="2">QUADRO<br>DE HONRA</th></tr><tr>'+ordered.map(d=>'<th>'+esc(abbr(d))+'</th>').join('')+'</tr></thead>';
+ const th='<thead><tr><th rowspan="2">Nº<br>Ord.</th><th rowspan="2">Nº DE<br>PROC.</th><th rowspan="2">NOME</th>'+groupHeads+'<th rowspan="2">RESULTADO</th></tr><tr>'+ordered.map(d=>'<th>'+esc(abbr(d))+'</th>').join('')+'</tr></thead>';
  const rows=students.map((a,i)=>{
   const vals=dd.map(d=>{const n=note(notes,a,d,S().ano);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});
   const map=new Map(dd.map((d,j)=>[d,vals[j]])),orderedVals=ordered.map(d=>map.get(d)),neg7=vals.filter(v=>v==null||v<7).length;
   const negN=nuc.filter(d=>map.get(d)==null||map.get(d)<10).length,negNN=non.filter(d=>map.get(d)==null||map.get(d)<10).length,neg=negN+negNN;
   const av=Math.round(vals.reduce((sum,v)=>sum+(v==null?0:v),0)/Math.max(1,dd.length)),st=quarterStatus(a,vals,tri,notes,dd),hon=av>=Number(S().mediaMinimaQuadro||S().quadroHonraMin||15)?'QUADRO DE HONRA':'';
-  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+orderedVals.map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('')+'<td class="center">'+st+'</td><td class="center">'+(offset+i+1)+'</td><td class="center">'+num(av)+'</td><td class="center">'+hon+'</td></tr>';
+  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+orderedVals.map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('')+'<td class="center">'+st+'</td></tr>';
  }).join('');
  return '<section class="page">'+h+'<table class="pt-table">'+th+'<tbody>'+rows+'</tbody></table>'+signatures('pauta')+'</section>';
 }
@@ -99,14 +99,14 @@ async function printPT(win){
  if(!c||!t){abortPrint(win,'Seleccione classe e turma antes de imprimir.');return true;}
  const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=60)pages.push(pautaTrimPage(c,t,tri,x.alunos.slice(i,i+60),x.notes,x.dd,x.dt,i));
- openPrint('Pauta do '+tri+'º Trimestre · '+cls(c),'A3','portrait',pages.join(),'.visto{position:absolute;left:0;top:0;width:30mm;text-align:center;font-size:6pt}.visto b{display:block;letter-spacing:2px;margin-bottom:2mm}.visto span{display:block;margin-bottom:9mm}.official{padding-left:30mm}.pt-table{font-size:5.2pt}.pt-table th{font-size:4.8pt;padding:.7mm .25mm}.pt-table td{font-size:4.8pt;padding:.6mm .25mm;height:4.5mm}.pt-table th:nth-child(3),.pt-table td:nth-child(3){width:42mm;text-align:left}.pt-table th:first-child{width:6mm}.pt-table th:nth-child(2){width:10mm}.pt-table th:nth-last-child(-n+8),.pt-table td:nth-last-child(-n+8){font-size:4.4pt}.sigs{margin-top:4mm}.sig-line{height:7mm}',win);
+ openPrint('Pauta do '+tri+'º Trimestre · '+cls(c),'A3','portrait',pages.join(),'.visto{position:absolute;left:0;top:0;width:30mm;text-align:center;font-size:6pt}.visto b{display:block;letter-spacing:2px;margin-bottom:2mm}.visto span{display:block;margin-bottom:9mm}.official{padding-left:30mm}.pt-table{font-family:'+(ptTf.fontFamily||'Arial,sans-serif')+';font-size:'+(ptTf.fontSizeTable||'5.2pt')+'}.pt-table th{font-size:4.8pt;padding:.7mm .25mm}.pt-table td{font-size:4.8pt;padding:.6mm .25mm;height:4.5mm}.pt-table th:nth-child(3),.pt-table td:nth-child(3){width:42mm;text-align:left}.pt-table th:first-child{width:6mm}.pt-table th:nth-child(2){width:10mm}.pt-table th:nth-last-child(-n+8),.pt-table td:nth-last-child(-n+8){font-size:4.4pt}.sigs{margin-top:4mm}.sig-line{height:7mm}',win);
  return true;
 }
 function finalPage(c,t,students,notes,dd,dt,offset){
  const title='PAUTA FINAL - CLASSE DE TRANSIÇÃO - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL';
  const meta='<div class="meta-row"><span>PAUTA Nº _____________ / '+esc(S().ano||'')+'</span><span>MUNICÍPIO DA '+esc(S().municipio||'________________')+'</span></div><div class="meta-row"><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(c))+'</span><span>TURMA: '+esc(t)+'</span><span>PERÍODO: '+esc(String(dt.periodo||'').toUpperCase())+'</span><span>SALA Nº '+esc(dt.sala||'')+'</span></div>';
  const h=header(title,meta,false);
- const extras='<th rowspan="4">OBSERVAÇÃO</th><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">MÉDIA</th><th rowspan="4">QUADRO DE HONRA</th>';
+ const extras='<th rowspan="4" class="observation-col">OBSERVAÇÃO</th>';
  const th1='<tr><th rowspan="4">Nº<br>Ord.</th><th rowspan="4">Nº DE<br>PROC.</th><th rowspan="4">NOME</th><th colspan="4">NUCLEAR</th><th colspan="4">NÃO NUCLEAR</th><th colspan="4">NUCLEAR</th><th colspan="'+((dd.length-3)*4)+'">NÃO NUCLEAR</th>'+extras+'</tr>';
  const th2='<tr>'+dd.map(d=>'<th colspan="4">'+esc(abbr(d))+'</th>').join('')+'</tr>';
  const th3='<tr>'+dd.map(d=>'<th colspan="4">'+esc(d)+'</th>').join('')+'</tr>';
@@ -117,7 +117,7 @@ function finalPage(c,t,students,notes,dd,dt,offset){
   const negNN=dd.reduce((n,d,j)=>n+(!/portuguesa|matemática/i.test(d)&&(finals[j]==null||finals[j]<9.5)?1:0),0);
   const av=Math.round(finals.reduce((sum,v)=>sum+(v==null?0:v),0)/Math.max(1,dd.length)),st=obs(a)?status(a,finals,3):(window.calcSit?String(window.calcSit(a,notes,S().ano)).toUpperCase():status(a,finals,3)),hon=!obs(a)&&av>=Number(S().mediaMinimaQuadro||S().quadroHonraMin||15)?'QUADRO DE HONRA':'';
   const cells=ns.flatMap(n=>[n.mt1,n.mt2,n.mt3,mfd(n)]).map(v=>'<td class="center">'+(v==null?'':num(v))+'</td>').join('');
-  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+cells+'<td class="center">'+esc(st)+'</td><td class="center">'+(offset+i+1)+'</td><td class="center">'+num(av)+'</td><td class="center">'+hon+'</td></tr>';
+  return '<tr><td class="center">'+(offset+i+1)+'</td><td>'+esc(a.processo||'')+'</td><td>'+esc(a.nome)+'</td>'+cells+'<td class="center observation-cell">'+esc(st)+'</td></tr>';
  }).join('');
  return '<section class="page">'+h+'<table class="final-table"><thead>'+th1+th2+th3+th4+'</thead><tbody>'+rows+'</tbody></table>'+signatures('final')+'</section>';
 }
@@ -126,7 +126,7 @@ async function printFinal(win){
  if(!c||!t){abortPrint(win,'Seleccione classe e turma antes de imprimir.');return true;}
  const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=60)pages.push(finalPage(c,t,x.alunos.slice(i,i+60),x.notes,x.dd,x.dt,i));
- openPrint('Pauta Final · '+cls(c)+' · Turma '+t,'A3','landscape',pages.join(),'.official{margin-bottom:2mm;padding-bottom:1mm}.school-lines{min-height:12mm}.sl{font-size:6.5pt;line-height:1.1}.s4{font-size:7.5pt}.doc-title{font-size:8pt;margin:1mm 0}.doc-meta{font-size:5.4pt}.final-table{font-size:4.1pt;table-layout:fixed}.final-table th{font-size:3.9pt;padding:.5mm .2mm;line-height:1.05}.final-table td{font-size:3.9pt;padding:.4mm .18mm;height:4mm}.final-table th:nth-child(1),.final-table td:nth-child(1){width:5mm}.final-table th:nth-child(2),.final-table td:nth-child(2){width:9mm}.final-table th:nth-child(3),.final-table td:nth-child(3){width:30mm;text-align:left}.final-table th:nth-last-child(-n+8),.final-table td:nth-last-child(-n+8){font-size:3.6pt}.sigs{margin-top:2mm}.sig b{min-height:5mm}.sig-line{height:5mm}',win);
+ openPrint('Pauta Final · '+cls(c)+' · Turma '+t,'A3','landscape',pages.join(),'.official{margin-bottom:2mm;padding-bottom:1mm}.school-lines{min-height:12mm}.sl{font-size:6.5pt;line-height:1.1}.s4{font-size:7.5pt}.doc-title{font-size:8pt;margin:1mm 0}.doc-meta{font-size:5.4pt}.final-table{font-family:'+(pgTf.fontFamily||'Arial,sans-serif')+';font-size:'+(pgTf.fontSizeTable||'4.1pt')+';table-layout:fixed}.final-table th{font-size:3.9pt;padding:.5mm .2mm;line-height:1.05}.final-table td{font-size:3.9pt;padding:.4mm .18mm;height:4mm}.final-table th:nth-child(1),.final-table td:nth-child(1){width:5mm}.final-table th:nth-child(2),.final-table td:nth-child(2){width:9mm}.final-table th:nth-child(3),.final-table td:nth-child(3){width:30mm;text-align:left}.final-table th.observation-col,.final-table td.observation-cell{width:24mm;min-width:24mm;white-space:normal;overflow-wrap:break-word;font-size:5pt}.final-table th:nth-last-child(-n+4),.final-table td:nth-last-child(-n+4){font-size:3.6pt}.sigs{margin-top:2mm}.sig b{min-height:5mm}.sig-line{height:5mm}',win);
  return true;
 }
 async function printTerm(win){
@@ -162,7 +162,7 @@ function handles(id){
  if(id==='ter-print-area'){const b=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active');return !!b&&special(b.dataset.classe);}
  return false;
 }
-function print(id){
+function exportExcel(id){if(!handles(id)){toast('A exportação com o modelo de impressão está disponível para a 7.ª e 8.ª Classes.','warning');return false;}\n exportingExcel=true;\n const run=id==='mp-print-area'?printMini(null):id==='pt-print-area'?printPT(null):id==='pg-print-area'?printFinal(null):printTerm(null);\n Promise.resolve(run).catch(e=>{console.error(e);toast('Falha ao exportar: '+(e.message||e));}).finally(()=>{exportingExcel=false;});return true;\n}\nfunction print(id){
  const w=window.open('','_blank','width=1280,height=900');
  if(!w){toast('Permita janelas pop-up para imprimir.');return true;}
  if(id==='mp-print-area'){printMini(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar a Mini-Pauta: '+(e.message||e));});return true;}
@@ -171,6 +171,6 @@ function print(id){
  if(id==='ter-print-area'){printTerm(w).catch(e=>{console.error(e);abortPrint(w,'Falha ao preparar o Termo de Frequência: '+(e.message||e));});return true;}
  w.close();return false;
 }
-window.SGEPrint78={handles:handles,print:print};
+window.SGEPrint78={handles:handles,print:print,exportExcel:exportExcel};
 console.log('[SGE-PRINT-78] Modelos oficiais 7.ª/8.ª Classe carregados.');
 })();
