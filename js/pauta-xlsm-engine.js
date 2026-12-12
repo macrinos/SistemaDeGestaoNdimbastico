@@ -495,7 +495,7 @@
   function resolveTeachers(pkg, map, classCode, group, disciplines) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
+    const col = /^([A-Z]+)(\\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
     const resolved = [];
@@ -505,30 +505,33 @@
       const raw = getCellRaw(inicio, ref);
       const candidates = planCandidates(pkg, map, classCode, group, disciplines[i]);
       let teacher = current || (candidates.length === 1 ? candidates[0] : '');
-      const currentMatchesPlan = !current || !candidates.length ||
-        candidates.some(name => norm(name) === norm(current));
-      if (!currentMatchesPlan || (candidates.length > 1 && !teacher)) {
-        teacher = promptTeacher(disciplines[i], candidates);
-      } else if (!teacher) {
-        teacher = promptTeacher(disciplines[i], candidates);
-      }
-      if (!teacher) throw new Error('Não foi possível confirmar o professor de ' + disciplines[i] + '. Geração cancelada.');
+
       if (raw.formula) {
-        // Fórmulas de associação do modelo são parte da estrutura e nunca são substituídas.
-        if (current && norm(current) !== norm(teacher)) {
-          throw new Error('O professor escolhido para ' + disciplines[i] + ' não coincide com o resultado da fórmula existente em ' + ref + '. Corrija a Planificação Docente do modelo antes de gerar a pauta.');
+        // Não substituir fórmulas de associação do modelo. Se a fórmula não
+        // tiver resultado em cache, só se aceita uma correspondência inequívoca.
+        if (current && candidates.length && !candidates.some(name => norm(name) === norm(current))) {
+          throw new Error('O professor calculado em ' + ref + ' (' + current + ') não coincide com a Planificação Docente para ' + disciplines[i] + '. Corrija a associação no modelo antes de gerar.');
         }
-        if (!current && (candidates.length > 1 || candidates.length === 0)) {
-          throw new Error('A célula ' + ref + ' contém uma fórmula e existem vários professores possíveis para ' + disciplines[i] + '. Resolva a associação na Planificação Docente e volte a gerar.');
+        if (!current && candidates.length !== 1) {
+          throw new Error('Não existe uma associação inequívoca para ' + disciplines[i] + ' em ' + ref + '. A célula contém uma fórmula que deve ser preservada; corrija classe/turma/professor na Planificação Docente e volte a gerar.');
         }
+        teacher = current || candidates[0];
       } else {
-        setCellValue(inicio, ref, teacher, 'text');
+        const currentMatchesPlan = !current || !candidates.length ||
+          candidates.some(name => norm(name) === norm(current));
+        if (!currentMatchesPlan || (!teacher && candidates.length > 1) || !teacher) {
+          teacher = promptTeacher(disciplines[i], candidates);
+        }
+        if (!teacher) throw new Error('Não foi possível confirmar o professor de ' + disciplines[i] + '. Geração cancelada.');
+        if (!current || norm(current) !== norm(teacher)) setCellValue(inicio, ref, teacher, 'text');
       }
+
+      if (!teacher) throw new Error('Professor não identificado para ' + disciplines[i] + '.');
       resolved.push({ discipline: disciplines[i], teacher, sourceCell: ref });
     }
     if (!window.confirm('Confirme a associação dos professores antes de gerar a pauta:\n\n' +
       resolved.map(x => x.discipline + ' — ' + x.teacher).join('\n') +
-      '\n\nOs professores e as fórmulas do modelo serão preservados. Continuar?')) {
+      '\n\nAs fórmulas existentes serão preservadas. Continuar?')) {
       throw new Error('Geração cancelada pelo utilizador na confirmação dos professores.');
     }
     return resolved;
