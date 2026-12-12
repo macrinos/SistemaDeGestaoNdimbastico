@@ -836,20 +836,24 @@
 
     const _origSalvar = window.salvarControlo;
     window.salvarControlo = async function () {
-      _origSalvar();
-      // Re-ler do servidor e propagar após 1s (garante que a escrita foi confirmada)
-      setTimeout(async () => {
-        const fb = _SB();
-        if (!fb || !_isOnline()) return;
-        try {
-          const { db, doc, collection, getDoc } = fb;
-          const snap = await getDoc(doc(collection(db,'config'), 'permissoes_professores'));
-          if (snap.exists && snap.exists()) {
-            const data = snap.data ? snap.data() : snap;
-            _propagarPermissoes(data);
-          }
-        } catch(e) {}
-      }, 1000);
+      // Não anunciar/propagar uma gravação que ainda não terminou ou falhou.
+      const sucesso = await _origSalvar();
+      if (sucesso !== true) return sucesso;
+      const fb = _SB();
+      if (!fb || !_isOnline()) return sucesso;
+      try {
+        const { db, doc, collection, getDoc } = fb;
+        const snap = await getDoc(doc(collection(db,'config'), 'permissoes_professores'));
+        if (snap.exists && snap.exists()) {
+          const data = snap.data ? snap.data() : snap;
+          _propagarPermissoes(data);
+        } else {
+          throw new Error('O Supabase não devolveu o registo de permissões após a gravação.');
+        }
+      } catch(e) {
+        console.warn('[SGE-SYNC] Gravação concluída, mas não foi possível confirmar o broadcast:', e.message || e);
+      }
+      return sucesso;
     };
     console.log('[SGE-SYNC] ✅ salvarControlo patched — broadcast de permissões activo.');
   }
