@@ -390,7 +390,7 @@
     }
     // Fórmula de contagem da ficha Início: mantém a fórmula, alarga apenas a origem.
     const inicio = pkg.docs[map.sheets.metadata];
-    const countRef = map.metadata.studentCountCell;
+    const countRef = String(map.metadata.studentCountCell || '').split('!').pop();
     const countCell = getCell(inicio, countRef);
     const countFormula = countCell && firstByName(countCell, 'f');
     if (countFormula && countFormula.textContent) {
