@@ -621,9 +621,10 @@
     const listCapacity = map.students.lastPreparedRow - map.students.firstRow + 1;
     if (rosterCount > listCapacity) {
       expandSheet(pkg, map.sheets.students, map.students.firstRow, listCapacity, rosterCount);
-      const last = map.students.firstRow + rosterCount - 1;
-      extendListRanges(pkg, map, last);
     }
+    // Actualizar contagens e intervalos estatísticos para o número real de alunos,
+    // inclusive nos modelos de 7.ª/8.ª que têm fórmulas com limite original de 60.
+    extendListRanges(pkg, map, map.students.firstRow + rosterCount - 1);
     const miniExtra = expandMiniPauta(pkg, map, rosterCount);
     // Capacidade real é lida a partir das fórmulas da coluna A, específica de cada modelo.
     const finalDoc = pkg.docs[map.sheets.finalGrade];
