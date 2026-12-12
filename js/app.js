@@ -26,6 +26,7 @@ const TAB_TITLES = {
 };
 
 let DB = null;
+let _dbInitPromise = null;
 let SB = null;
 let _terAidAtivo = null; // Guarda o aid do aluno activo no Termo de Frequência
 // No mobile/PWA standalone navigator.onLine pode ser falso mesmo com internet.
@@ -191,23 +192,57 @@ function _openDB(version) {
 }
 
 async function initDB() {
-  // Descobrir versão actual antes de abrir, para nunca tentar uma versão inferior
-  const currentVersion = await new Promise(res => {
-    const probe = indexedDB.open('SGEv4');
-    probe.onsuccess = e => { const v = e.target.result.version; e.target.result.close(); res(v); };
-    probe.onupgradeneeded = e => res(0);
-    probe.onerror = () => res(0);
+  // Evita duas inicializações concorrentes quando a autenticação abre a interface
+  // antes de o arranque principal terminar.
+  if (DB && DB.objectStoreNames &&
+      DB.objectStoreNames.contains('alunos') &&
+      DB.objectStoreNames.contains('users') &&
+      DB.objectStoreNames.contains('historico')) return DB;
+  if (_dbInitPromise) return _dbInitPromise;
+
+  _dbInitPromise = (async () => {
+    // Descobrir versão actual antes de abrir, para nunca tentar uma versão inferior.
+    const currentVersion = await new Promise(res => {
+      const probe = indexedDB.open('SGEv4');
+      probe.onsuccess = e => { const v = e.target.result.version; e.target.result.close(); res(v); };
+      probe.onupgradeneeded = e => { e.target.result.close(); res(0); };
+      probe.onerror = () => res(0);
+    });
+    const targetVersion = Math.max(currentVersion, 8);
+    let db = await _openDB(targetVersion);
+
+    // Fallback de segurança: se historico ainda não existe criar com versão seguinte.
+    if (!db.objectStoreNames.contains('historico')) {
+      db.close();
+      db = await _openDB(targetVersion + 1);
+    }
+
+    // Se outra aba actualizar a estrutura, descartar a ligação antiga.
+    db.onversionchange = () => {
+      try { db.close(); } catch (_) {}
+      if (DB === db) DB = null;
+    };
+
+    DB = db;
+    return DB;
+  })().catch(error => {
+    DB = null;
+    throw error;
+  }).finally(() => {
+    _dbInitPromise = null;
   });
-  const targetVersion = Math.max(currentVersion, 8);
-  let db = await _openDB(targetVersion);
 
-  // Fallback de segurança: se historico ainda não existe criar com versão seguinte
-  if (!db.objectStoreNames.contains('historico')) {
-    db.close();
-    db = await _openDB(targetVersion + 1);
+  return _dbInitPromise;
+}
+
+async function ensureDB() {
+  if (!DB || !DB.objectStoreNames ||
+      !DB.objectStoreNames.contains('alunos') ||
+      !DB.objectStoreNames.contains('users') ||
+      !DB.objectStoreNames.contains('historico')) {
+    await initDB();
   }
-
-  DB = db;
+  if (!DB) throw new Error('IndexedDB não ficou disponível.');
   return DB;
 }
 
@@ -4731,6 +4766,16 @@ function _abrirModalDuplicado(nomeNovo, nomeExist, alunoExist, sim, callback) {
 }
 
 async function matricular(){
+  // A autenticação Supabase pode apresentar a interface antes de o arranque local
+  // terminar. Garantir a ligação IndexedDB antes de consultar ou gravar alunos.
+  try {
+    await ensureDB();
+  } catch (error) {
+    console.error('[SGE] IndexedDB indisponível antes da matrícula:', error);
+    toast('A base de dados local ainda não está pronta. Actualize a página e tente novamente.','error');
+    return;
+  }
+
   const nome=gv('m-nome'), sexo=gv('m-sexo'), dnasc=gv('m-dnasc'), classe=gv('m-cls');
   if(!nome||!sexo||!dnasc||!classe){ toast('Preencha os campos obrigatórios (*)','error'); return; }
   let proc=gv('m-proc');
@@ -13077,42 +13122,82 @@ function initForgotPassword() {
   });
 }
 
-// Alterar senha pelo próprio utilizador
+// Alterar palavra-passe através do Supabase Auth (nunca na tabela local users).
 function initChangePw() {
-  const btnOpen = document.getElementById('btn-change-pw-sidebar');
-  if (btnOpen) btnOpen.addEventListener('click', () => openMo('mo-change-pw'));
+  if (window.__sgeChangePwHandlerInstalled) return;
+  window.__sgeChangePwHandlerInstalled = true;
 
-  const btnSave = document.getElementById('btn-change-pw-save');
-  if (btnSave) btnSave.addEventListener('click', async () => {
-    const oldPw = document.getElementById('cp-old').value;
-    const newPw = document.getElementById('cp-new').value;
-    const conf = document.getElementById('cp-conf').value;
+  document.addEventListener('click', async function(event) {
+    const target = event.target;
+    const openBtn = target && target.closest ? target.closest('#btn-change-pw-sidebar') : null;
+    if (openBtn) {
+      event.preventDefault();
+      openMo('mo-change-pw');
+      return;
+    }
+
+    const saveBtn = target && target.closest ? target.closest('#btn-change-pw-save') : null;
+    if (!saveBtn) return;
+    event.preventDefault();
+
+    const oldEl = document.getElementById('cp-old');
+    const newEl = document.getElementById('cp-new');
+    const confEl = document.getElementById('cp-conf');
     const errEl = document.getElementById('cp-error');
+    if (!oldEl || !newEl || !confEl || !errEl) return;
+
+    const oldPw = oldEl.value;
+    const newPw = newEl.value;
+    const conf = confEl.value;
     errEl.textContent = '';
 
     if (!oldPw || !newPw || !conf) { errEl.textContent = 'Preencha todos os campos.'; return; }
-    if (newPw.length < 4) { errEl.textContent = 'A nova senha deve ter no mínimo 4 caracteres.'; return; }
-    if (newPw !== conf) { errEl.textContent = 'As senhas não coincidem.'; return; }
+    if (newPw.length < 8) { errEl.textContent = 'A palavra-passe deve ter no mínimo 8 caracteres.'; return; }
+    if (newPw !== conf) { errEl.textContent = 'As palavras-passe não coincidem.'; return; }
 
-    const oldHash = await hashPassword(oldPw);
-    const user = await dbGet('users', currentUser.id);
-    if (!user) { errEl.textContent = 'Utilizador não encontrado.'; return; }
-    // Aceitar tanto hash novo quanto btoa (legado)
-    if (user.senha !== oldHash && user.senha !== btoa(oldPw)) {
-      errEl.textContent = 'Senha actual incorrecta.';
+    const client = window._SB && window._SB._client;
+    if (!client || !client.auth) {
+      errEl.textContent = 'A ligação ao Supabase Auth não está disponível. Actualize a página.';
       return;
     }
-    const newHash = await hashPassword(newPw);
-    user.senha = newHash;
-    user._updatedAt = Date.now();
-    fbWrite('users', user.id, user); // BD primeiro
-    await dbPut('users', user);
-    currentUser = user;
-    closeMo('mo-change-pw');
-    (window.toast||function(){})('✅ Senha alterada com sucesso!', 'success');
-    ['cp-old','cp-new','cp-conf'].forEach(id => { const el = document.getElementById(id); if(el) el.value=''; });
+
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'A guardar…';
+    try {
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError) throw authError;
+      const authUser = authData && authData.user;
+      if (!authUser) throw new Error('A sessão expirou. Inicie sessão novamente.');
+      if (currentUser && currentUser.id && currentUser.id !== authUser.id) {
+        throw new Error('A sessão autenticada não corresponde ao utilizador activo. Volte a iniciar sessão.');
+      }
+
+      // currentPassword é a propriedade do SDK JS (v2.102.0+).
+      const { error: updateError } = await client.auth.updateUser({
+        password: newPw,
+        currentPassword: oldPw
+      });
+      if (updateError) throw updateError;
+
+      ['cp-old','cp-new','cp-conf'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+      closeMo('mo-change-pw');
+      (window.toast || function(){})('Palavra-passe alterada com sucesso.', 'success');
+    } catch (error) {
+      console.error('[SGE-AUTH] Erro ao alterar palavra-passe:', error);
+      errEl.textContent = error.message || 'Não foi possível alterar a palavra-passe.';
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = originalText;
+    }
   });
 }
+
+// Instalar o listener delegado antes de o utilizador entrar na sessão.
+initChangePw();
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MÓDULO: FOTO DE PERFIL
