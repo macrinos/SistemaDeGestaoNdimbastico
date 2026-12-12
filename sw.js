@@ -1,13 +1,13 @@
 /**
  * ══════════════════════════════════════════════════════════════════
- * SGE ESCOLAR — SERVICE WORKER v3.0 (Push Notifications)
+ * SGE ESCOLAR — SERVICE WORKER v4.3 (Supabase Realtime)
  * Estratégia: Cache-first para assets estáticos,
  *             Network-first para dados dinâmicos.
  * Suporte a notificações push multi-escola.
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v4.2-ui-event-binding';
+const SW_VERSION = 'sge-v4.3-supabase-realtime';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
