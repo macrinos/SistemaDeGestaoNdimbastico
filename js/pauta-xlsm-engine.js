@@ -495,10 +495,10 @@
     for (const user of users) {
       if (!teacherMatchesAssignment(user, classCode, group, discipline)) continue;
       const name = String(user.nome || user.name || '').trim();
-      if (name && !matches.some(existing => norm(existing) === norm(name))) matches.push(name);
+      if (name) matches.push({ id: user.id, name });
     }
-    // Só associar automaticamente quando a correspondência for inequívoca.
-    return matches.length === 1 ? matches[0] : '';
+    // Contar contas, não nomes: dois professores homónimos continuam ambíguos.
+    return matches.length === 1 ? matches[0].name : '';
   }
   async function loadConfiguredTeachers() {
     if (typeof window.dbAll !== 'function') {
