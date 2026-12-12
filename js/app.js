@@ -7,6 +7,46 @@ const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'
 const CLASSES_LIST = Object.keys(CLASSES_MAP);
 const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 const TOTAL_DISC = 12;
+
+// Permissões declaradas antes de qualquer inicialização/evento da interface.
+const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
+const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
+const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','users','definicoes'];
+const ALL_BTNS = [
+  {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
+  {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
+  {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
+  {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
+  {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
+  {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
+  {id:'btn-limpar-lista',   label:'Limpar Lista'},
+  {id:'btn-print-lista',    label:'Imprimir Lista'},
+  {id:'btn-edit-aluno',     label:'Editar Dados do Aluno'},
+  {id:'btn-paste-notas',    label:'Colar Notas'},
+  {id:'btn-imp-notas',      label:'Importar Notas (Excel)'},
+  {id:'btn-print-mp',       label:'Imprimir Mini-Pauta'},
+  {id:'btn-print-pt',       label:'Imprimir Pauta Trimestral'},
+  {id:'btn-print-pg',       label:'Imprimir Pauta Geral'},
+  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
+  {id:'btn-print-bol',      label:'Imprimir Boletim'},
+  {id:'btn-print-ter',      label:'Imprimir Termos'},
+  {id:'btn-print-cart',     label:'Imprimir Cartão'},
+  {id:'btn-matricular',     label:'Matricular Aluno'},
+  {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
+  {id:'btn-backup',         label:'Fazer Backup'},
+  {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
+  {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
+  {id:'btn-print-cert',     label:'Imprimir Certificados'},
+  {id:'btn-exp-excel-cert', label:'Exportar Excel (Certificados)'},
+  {id:'btn-print-cart',     label:'Imprimir Cartões de Estudante'},
+  {id:'btn-print-honra',    label:'Imprimir Quadro de Honra'},
+  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
+  {id:'btn-exp-dados-excel',label:'Exportar Excel (Dados Alunos)'},
+  {id:'btn-print-dados',    label:'Imprimir Dados Alunos'},
+  {id:'btn-exp-excel-est',  label:'Exportar Excel (Estatística)'},
+  {id:'btn-print-est',      label:'Imprimir Relatório Estatística'},
+];
+
 const DOCS = [
   {id:'boletim',nome:'Boletim do Aluno'},
   {id:'minipauta',nome:'Mini-Pauta'},
@@ -55,6 +95,8 @@ let isVip = false;
 window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
+// Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
+initChangePw();
 
 // Determinar se um utilizador é VIP (o primeiro utilizador criado no sistema)
 async function calcIsVip(user) {
@@ -10772,43 +10814,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
 
 // ── PERMISSÕES DINÂMICAS (ACESSO vs EDIÇÃO) ───────────────────────────────
 
-const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
-const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
-const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','users','definicoes'];
-const ALL_BTNS = [
-  {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
-  {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
-  {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
-  {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
-  {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
-  {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
-  {id:'btn-limpar-lista',   label:'Limpar Lista'},
-  {id:'btn-print-lista',    label:'Imprimir Lista'},
-  {id:'btn-edit-aluno',     label:'Editar Dados do Aluno'},
-  {id:'btn-paste-notas',    label:'Colar Notas'},
-  {id:'btn-imp-notas',      label:'Importar Notas (Excel)'},
-  {id:'btn-print-mp',       label:'Imprimir Mini-Pauta'},
-  {id:'btn-print-pt',       label:'Imprimir Pauta Trimestral'},
-  {id:'btn-print-pg',       label:'Imprimir Pauta Geral'},
-  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
-  {id:'btn-print-bol',      label:'Imprimir Boletim'},
-  {id:'btn-print-ter',      label:'Imprimir Termos'},
-  {id:'btn-print-cart',     label:'Imprimir Cartão'},
-  {id:'btn-matricular',     label:'Matricular Aluno'},
-  {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
-  {id:'btn-backup',         label:'Fazer Backup'},
-  {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
-  {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
-  {id:'btn-print-cert',     label:'Imprimir Certificados'},
-  {id:'btn-exp-excel-cert', label:'Exportar Excel (Certificados)'},
-  {id:'btn-print-cart',     label:'Imprimir Cartões de Estudante'},
-  {id:'btn-print-honra',    label:'Imprimir Quadro de Honra'},
-  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
-  {id:'btn-exp-dados-excel',label:'Exportar Excel (Dados Alunos)'},
-  {id:'btn-print-dados',    label:'Imprimir Dados Alunos'},
-  {id:'btn-exp-excel-est',  label:'Exportar Excel (Estatística)'},
-  {id:'btn-print-est',      label:'Imprimir Relatório Estatística'},
-];
+
 
 // Funções para obter permissões
 function getPermTabsAcesso() {
@@ -12942,6 +12948,7 @@ async function saveSettings() {
   console.log('🔵 Função saveSettings chamada');
   
   try {
+    const anoAnterior = S.ano;
     // Recolher valores dos campos
     S.emoji = document.getElementById('d-emoji')?.value || '🏫';
     S.sname = document.getElementById('d-sname')?.value || 'SGE Escolar';
@@ -13016,6 +13023,16 @@ async function saveSettings() {
     if (typeof saveCfg === 'function') {
       await saveCfg();
       console.log('✅ Configurações guardadas no IndexedDB');
+      // Confirmar a persistência central antes de apresentar sucesso.
+      if (SB && SB.setDoc && SB.doc && SB.collection) {
+        const cfgCloud = { k: 'main', v: Object.assign({}, S), _updatedAt: Date.now() };
+        if (cfgCloud.v.insignia && typeof cfgCloud.v.insignia === 'string' && cfgCloud.v.insignia.length > 700000) delete cfgCloud.v.insignia;
+        await SB.setDoc(SB.doc(SB.collection(SB.db, 'cfg'), 'main'), cfgCloud);
+      }
+      if (anoAnterior !== S.ano) {
+        _invalidarCache('alunos');
+        _invalidarCache('notas');
+      }
     } else {
       console.warn('⚠️ Função saveCfg não encontrada');
       // Fallback: guardar no localStorage
@@ -13026,6 +13043,15 @@ async function saveSettings() {
       }
     }
     
+    // Actualizar imediatamente os ecrãs dependentes do ano lectivo activo.
+    if (anoAnterior !== S.ano) {
+      if (typeof loadDash === 'function') await loadDash();
+      const activeTab = document.querySelector('.tab-pane.active')?.id || '';
+      if (activeTab === 'tab-alunos' && typeof loadAlunos === 'function') await loadAlunos();
+      if (activeTab === 'tab-minipautas' && typeof loadMP === 'function') await loadMP();
+      if (activeTab === 'tab-pautastrim' && typeof loadPT === 'function') await loadPT();
+      if (activeTab === 'tab-pautageral' && typeof loadPG === 'function') await loadPG();
+    }
     // Mostrar mensagem de sucesso
     logAction('edicao','sistema','Definições do sistema guardadas.');
     const msg = (typeof SB !== 'undefined' && SB && typeof isOnline !== 'undefined' && isOnline) 
@@ -13173,9 +13199,9 @@ function initChangePw() {
     const saveBtn = document.getElementById('btn-change-pw-save');
     if (!oldEl || !newEl || !confEl || !errEl || !saveBtn) return;
 
-    const oldPw = oldEl.value, newPw = newEl.value, conf = confEl.value;
+    const oldPw = oldEl.value.trim(), newPw = newEl.value, conf = confEl.value;
     errEl.textContent = '';
-    if (!oldPw || !newPw || !conf) { errEl.textContent = 'Preencha todos os campos.'; return; }
+    if (!newPw || !conf) { errEl.textContent = 'Preencha a nova palavra-passe e a confirmação.'; return; }
     if (newPw.length < 8) { errEl.textContent = 'A palavra-passe deve ter no mínimo 8 caracteres.'; return; }
     if (newPw !== conf) { errEl.textContent = 'As palavras-passe não coincidem.'; return; }
 
@@ -13197,10 +13223,11 @@ function initChangePw() {
         throw new Error('A sessão autenticada não corresponde ao utilizador activo. Volte a iniciar sessão.');
       }
 
-      const { error: updateError } = await client.auth.updateUser({
-        password: newPw,
-        currentPassword: oldPw
-      });
+      const updatePayload = { password: newPw };
+      // Se a conta já tinha palavra-passe, validar a actual. Em contas convidadas
+      // sem palavra-passe definida, a sessão autenticada permite definir a primeira.
+      if (oldPw) updatePayload.currentPassword = oldPw;
+      const { error: updateError } = await client.auth.updateUser(updatePayload);
       if (updateError) throw updateError;
 
       ['cp-old','cp-new','cp-conf'].forEach(id => {
@@ -13218,7 +13245,6 @@ function initChangePw() {
     }
   };
 }
-initChangePw();
 
 // ═══════════════════════════════════════════════════════════════════════════
 // MÓDULO: FOTO DE PERFIL
