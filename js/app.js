@@ -5306,6 +5306,100 @@ function _mostrarErroNota(inputEl, titulo, mensagemHtml) {
   }, 8000);
 }
 
+
+let _sgeTeacherRosterCache=null,_sgeTeacherRosterCacheAt=0;
+function _sgeNormalizeClass(value){
+ const n=String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ if(n.includes('eja')&&n.startsWith('1'))return 'EJA1';
+ if(n.includes('eja')&&n.startsWith('2'))return 'EJA2';
+ const m=n.match(/[789]/);return m?m[0]:'';
+}
+function _sgeCanonicalDisc(value){
+ const n=String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'');
+ if(n.includes('port'))return 'Língua Portuguesa';
+ if(n.includes('ingl'))return 'Língua Inglesa';
+ if(n.includes('franc'))return 'Língua Francesa';
+ if(n.includes('mat'))return 'Matemática';
+ if(n.includes('biolog'))return 'Biologia';
+ if(n.includes('quim'))return 'Química';
+ if(n.startsWith('edf')||n==='educacaofisica')return 'Ed. Física';
+ if(n.includes('fis'))return 'Física';
+ if(n.includes('geo'))return 'Geografia';
+ if(n.includes('hist'))return 'História';
+ if(n.includes('laboral'))return 'Ed. Laboral';
+ if(n.includes('evp')||n.includes('visual'))return 'E.V.P';
+ if(n.includes('emc')||n.includes('moral')||n.includes('cidadania'))return 'E.M.C';
+ return String(value||'').trim();
+}
+function _sgeAssignmentsForTeacher(t){
+ const out=[],grid=Array.isArray(t&&t.hor)?t.hor:[];
+ grid.forEach(row=>{
+  if(!Array.isArray(row))return;
+  row.forEach(cell=>{
+   if(typeof cell!=='string'||!cell.trim())return;
+   const parts=cell.split(/\\r?\\n/),m=String(parts[0]||'').trim().match(/^(.+?)\\s*-\\s*([A-R])\\s*$/i);
+   if(!m)return;
+   const classe=_sgeNormalizeClass(m[1]),turma=m[2].toUpperCase(),disciplina=_sgeCanonicalDisc(parts[1]||(t.ds||[])[0]||'');
+   if(!classe||!disciplina)return;
+   if(!out.some(x=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))out.push({classe,turma,disciplina});
+  });
+ });
+ if(!out.length){
+  const man=t&&t.man||{},classe=_sgeNormalizeClass(man.classe);
+  String(man.turma||'').split(/[,;\\s]+/).map(x=>x.trim().toUpperCase()).filter(x=>/^[A-R]$/.test(x)).forEach(turma=>{
+   (Array.isArray(t.ds)?t.ds:[]).forEach(raw=>{const disciplina=_sgeCanonicalDisc(raw);if(classe&&disciplina)out.push({classe,turma,disciplina});});
+  });
+ }
+ return out;
+}
+async function _sgeLoadTeacherRoster(force){
+ const client=window._SB&&window._SB._client;
+ if(!client)return null;
+ if(!force&&_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<15000)return _sgeTeacherRosterCache;
+ const {data,error}=await client.from('teachers').select('data,updated_at').eq('id','main').maybeSingle();
+ if(error)throw error;
+ _sgeTeacherRosterCache=data&&data.data&&Array.isArray(data.data.profs)?data.data:null;
+ _sgeTeacherRosterCacheAt=Date.now();
+ return _sgeTeacherRosterCache;
+}
+async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
+ const isTeacher=!!(currentUser&&currentUser.role==='teacher');
+ if(isTeacher){
+  let assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
+  if(!assignments.length){
+   const client=window._SB&&window._SB._client;
+   if(client){
+    const {data,error}=await client.from('teacher_permissions').select('data').eq('user_id',currentUser.id).maybeSingle();
+    if(error)throw error;
+    assignments=data&&data.data&&Array.isArray(data.data.assignments)?data.data.assignments:[];
+    currentUser.teacherAssignments=assignments;
+   }
+  }
+  return assignments.filter(x=>String(x.classe)===String(classe)&&String(x.turma).toUpperCase()===String(turma).toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).map(x=>({nome:currentUser.nome||'Professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+ }
+ const roster=await _sgeLoadTeacherRoster(false);
+ if(!roster)return [];
+ const found=[];
+ (roster.profs||[]).filter(p=>p&&(!p.func||p.func==='Professor')).forEach(p=>{
+  _sgeAssignmentsForTeacher(p).filter(x=>String(x.classe)===String(classe)&&String(x.turma).toUpperCase()===String(turma).toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).forEach(x=>found.push({nome:p.nome,classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+ });
+ return found;
+}
+async function _sgeLoadTeacherDashboardStats(){
+ const roster=await _sgeLoadTeacherRoster(true);
+ const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
+ const rows=profs.map(p=>{
+  const assignments=_sgeAssignmentsForTeacher(p),groups=[];
+  assignments.forEach(x=>{const key=x.classe+'_'+x.turma;if(!groups.some(g=>g.key===key))groups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});});
+  return {nome:p.nome||'Professor sem nome',groups};
+ }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
+ const total=rows.reduce((n,x)=>n+x.groups.length,0);
+ sv_inner('ds-prof-total',rows.length);
+ sv_inner('ds-prof-turmas',total);
+ const box=document.getElementById('ds-prof-list');
+ if(box)box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
+}
+
 async function loadMP(){
   await ensureDB();
   _invalidarCache('alunos');
@@ -5317,14 +5411,19 @@ async function loadMP(){
   
   // Check teacher permissions
   const isTeacher = currentUser && currentUser.role === 'teacher';
-  let podeEditar = !isTeacher; // admins always edit
+  let podeEditar = !isTeacher;
+  let professoresDaMiniPauta=[];
   if (isTeacher) {
-    const tabsEdicao = getPermTabsEdicao();
-    podeEditar = tabsEdicao.includes('minipautas') && (!d || !currentUser.disciplinas || currentUser.disciplinas.includes(d));
-    if (d && currentUser.disciplinas && !currentUser.disciplinas.includes(d)) {
-      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>As suas disciplinas: '+(currentUser.disciplinas.join(', '))+'</p></div>';
-      return;
+    try{professoresDaMiniPauta=await _sgeGetMiniPautaTeachers(c,t,d);}catch(e){
+      cont.innerHTML='<div class="empty"><div class="empty-ico">⚠️</div><h3>Não foi possível validar as suas atribuições</h3><p>'+escHTML(e.message||String(e))+'</p></div>';return;
     }
+    if(!professoresDaMiniPauta.length){
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Não existe uma atribuição no horário para '+cls(c)+' · Turma '+t+' · '+escHTML(d)+'.</p></div>';return;
+    }
+    const tabsEdicao=getPermTabsEdicao();
+    podeEditar=tabsEdicao.includes('minipautas');
+  }else{
+    try{professoresDaMiniPauta=await _sgeGetMiniPautaTeachers(c,t,d);}catch(e){console.warn('[SGE] Não foi possível obter o professor da mini-pauta:',e.message);}
   }
   
   if(!c||!t||!d){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione Classe, Turma e Disciplina</h3></div>'; return; }
@@ -5391,6 +5490,8 @@ async function loadMP(){
   });
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
+  const professorNomes=[...new Set((professoresDaMiniPauta||[]).map(x=>x.nome).filter(Boolean))];
+  const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor não identificado no horário';
   
   // Botão "Salvar Notas" (apenas para quem pode editar)
   const botaoSalvar = podeEditar 
@@ -5410,7 +5511,7 @@ async function loadMP(){
     +'<div style="background:white;color:#111;border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:8px">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">'
     +'<div><div style="text-align:center;font-weight:bold;font-size:'+(_tMP.fontSizeTitle||'13px')+';color:#111">MINI-PAUTA · '+tri+'º Trimestre</div>'
-    +'<div style="font-size:'+(_tMP.fontSize||'11px')+';color:#555;margin-top:2px">'+cls(c)+' · Turma '+t+' · '+d+(dtN?' · Dir. Turma: '+dtN:'')+'</div></div>'
+    +'<div style="font-size:'+(_tMP.fontSize||'11px')+';color:#555;margin-top:2px">'+cls(c)+' · Turma '+t+' · '+d+professorLabel+(dtN?' · Dir. Turma: '+dtN:'')+'</div></div>'
     +botaoSalvar
     +botaoNE
     +'</div>'
