@@ -100,11 +100,16 @@
     const tags=(user.disciplinas||[]).map(function(d){return '<span style="font-size:10px;background:var(--bg0);padding:2px 6px;border-radius:8px">'+esc(d)+'</span>';}).join(' ');
     const statusLabel={active:'Activo',blocked:'Bloqueado',pending:'Pendente'}[status]||status;
     let buttons='';
-    if(pending) buttons+='<button class="btn btn-g btn-xs" data-user-approve="'+esc(user.id)+'">✓ Aprovar</button>';
-    buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
-    if(status==='blocked') buttons+='<button class="btn btn-g btn-xs" data-user-unblock="'+esc(user.id)+'">Desbloquear</button>';
-    else buttons+='<button class="btn btn-s btn-xs" data-user-block="'+esc(user.id)+'">Bloquear</button>';
-    buttons+='<button class="btn btn-d btn-xs" data-user-delete="'+esc(user.id)+'">Eliminar</button>';
+    if(pending) {
+      buttons+='<button class="btn btn-g btn-xs" data-user-approve="'+esc(user.id)+'">✓ Aprovar</button>';
+      buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
+      buttons+='<button class="btn btn-d btn-xs" data-user-reject="'+esc(user.id)+'">Rejeitar</button>';
+    } else {
+      buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
+      if(status==='blocked') buttons+='<button class="btn btn-g btn-xs" data-user-unblock="'+esc(user.id)+'">Desbloquear</button>';
+      else buttons+='<button class="btn btn-s btn-xs" data-user-block="'+esc(user.id)+'">Bloquear</button>';
+      buttons+='<button class="btn btn-d btn-xs" data-user-delete="'+esc(user.id)+'">Eliminar</button>';
+    }
     return '<div class="user-card" style="background:var(--bg2);border:1px solid var(--br);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">' +
       '<div style="flex:1;min-width:200px"><div style="font-weight:700;font-size:13px">'+esc(user.nome)+' '+(role==='admin'?'<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px">ADMIN</span>':'')+'</div>' +
       '<div style="font-size:11px;color:var(--tx3)">'+esc(user.email)+'</div><div style="font-size:11px;color:var(--tx2);margin-top:3px">'+esc(ROLES[role]||role)+' · '+statusLabel+'</div>' +
@@ -142,9 +147,9 @@
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
     document.addEventListener('click',async function(e){
-      const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete]');
+      const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject]');
       if(!b)return;
-      const id=b.dataset.userApprove||b.dataset.userEdit||b.dataset.userBlock||b.dataset.userUnblock||b.dataset.userDelete;
+      const id=b.dataset.userApprove||b.dataset.userEdit||b.dataset.userBlock||b.dataset.userUnblock||b.dataset.userDelete||b.dataset.userReject;
       b.disabled=true;
       try {
         if(b.dataset.userApprove)await approveUser(id);
@@ -152,6 +157,7 @@
         else if(b.dataset.userBlock){if(confirm('Bloquear o acesso deste utilizador?'))await blockUser(id,true);}
         else if(b.dataset.userUnblock)await blockUser(id,false);
         else if(b.dataset.userDelete)await deleteUser(id);
+        else if(b.dataset.userReject)await rejectUser(id);
       } catch(err){toast(err.message,'error');b.disabled=false;}
     });
     // O botão actualizar já tem um handler legado que chama loadUsers;
