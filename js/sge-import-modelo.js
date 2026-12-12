@@ -482,9 +482,35 @@
     var S = W.S, modo = $('im-exist').value, gerar = !!($('im-gerar') && $('im-gerar').checked);
     var total = ativos.reduce(function (n, b) { return n + b.alunos.length; }, 0), feito = 0;
     var rel = { criados: 0, actualizados: 0, ignorados: 0, procGerados: 0, semProc: 0, porTurma: [] };
+    var registosParaSupabase = [];
     try {
       if (typeof W.ensureDB !== 'function') throw new Error('A inicialização da base de dados não está disponível. Actualize a página.');
       await W.ensureDB();
+      // A IndexedDB é apenas a cópia local. Confirmar também o upsert na tabela
+      // central public.alunos antes de declarar a importação concluída.
+      if (registosParaSupabase.length) {
+        var cloud = W._SB;
+        if (!cloud || !cloud.writeBatch || !cloud.doc || !cloud.collection) {
+          throw new Error('Supabase indisponível. Os alunos ficaram guardados localmente; volte a sincronizar quando a ligação estiver activa.');
+        }
+        try {
+          for (var si = 0; si < registosParaSupabase.length; si += 100) {
+            var lote = registosParaSupabase.slice(si, si + 100);
+            var batch = cloud.writeBatch();
+            lote.forEach(function (aluno) {
+              batch.set(cloud.doc(cloud.collection(cloud.db, 'alunos'), aluno.id), aluno);
+            });
+            await batch.commit();
+          }
+        } catch (cloudError) {
+          // Preservar a fila de recuperação: nenhum registo local é descartado.
+          for (var pi = 0; pi < registosParaSupabase.length; pi++) {
+            var pendente = Object.assign({}, registosParaSupabase[pi], { _syncPending: true });
+            await W.dbPut('alunos', pendente);
+          }
+          throw new Error('Falha ao gravar os alunos no Supabase: ' + (cloudError.message || cloudError) + '. Os registos foram preservados localmente para nova sincronização.');
+        }
+      }
       if (W._invalidarCache) W._invalidarCache('alunos');
       var existentes = await W.getAllAlunosAno();
       var porNome = {};
@@ -507,7 +533,7 @@
               if (processo) ex.processo = processo;
               if (f.obs) ex.obs = f.obs;
               ex._updatedAt = Date.now();
-              await W.dbPut('alunos', ex); W.fbWrite('alunos', ex.id, ex);
+              await W.dbPut('alunos', ex); registosParaSupabase.push(ex);
               t.actualizados++; rel.actualizados++;
             } else { t.ignorados++; rel.ignorados++; }
           } else {
@@ -522,7 +548,7 @@
               foto: '', anoLectivo: S.ano, masterId: masterPorNome[nk] || W.uid(),
               criadoEm: new Date().toISOString(), _updatedAt: agora
             };
-            await W.dbPut('alunos', obj); W.fbWrite('alunos', obj.id, obj);
+            await W.dbPut('alunos', obj); registosParaSupabase.push(obj);
             porNome[nk] = obj;
             t.criados++; rel.criados++;
           }

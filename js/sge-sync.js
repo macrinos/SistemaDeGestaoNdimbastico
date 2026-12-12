@@ -231,19 +231,16 @@
           await Promise.all(items.map(async ({ store, obj }) => {
             try {
               const clean = { ...obj }; delete clean._syncPending;
-              // Verificar existência apenas uma vez; usar writeback optimista
-              let jaExiste = false;
-              if (getDoc) {
-                const snap = await getDoc(doc(collection(db, sbCol), obj.id)).catch(() => null);
-                jaExiste   = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.exists);
-              }
-              if (!jaExiste && setDoc) {
-                await setDoc(doc(collection(db, sbCol), obj.id), clean).catch(() => {});
-                enviados++;
-              }
-              // Limpar flag local independentemente do resultado do servidor
-              await _dbPut(store, clean).catch(() => {});
-            } catch(e) { /* ignorar erros individuais */ }
+              // Upsert idempotente: também actualiza registos que já existem no servidor.
+              // Só limpar a flag local depois de o servidor confirmar a escrita.
+              if (!setDoc) throw new Error('O adaptador Supabase não disponibiliza setDoc.');
+              await setDoc(doc(collection(db, sbCol), obj.id), clean);
+              enviados++;
+              await _dbPut(store, clean);
+            } catch(e) {
+              console.error('[SGE-SYNC] Falha ao enviar registo pendente ' + sbCol + '/' + obj.id + ':', e.message || e);
+              // Manter _syncPending para nova tentativa; nunca descartar uma escrita falhada.
+            }
           }));
         }
 
