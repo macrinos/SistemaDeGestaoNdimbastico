@@ -2896,6 +2896,10 @@ async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
   loadDash();
 }
 async function limparLista() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    toast('Apenas o Administrador pode apagar a lista completa de uma turma.', 'error');
+    return;
+  }
   const classe = document.getElementById('al-cls').value;
   const turma = document.getElementById('al-trm').value;
   if (!classe || !turma) {
