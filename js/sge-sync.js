@@ -805,61 +805,6 @@
   }
 
   // ════════════════════════════════════════════════════════════════
-  // HOOK: saveSettings
-  // Ao guardar definições, transmite IMEDIATAMENTE para todos os
-  // dispositivos. A insignia é guardada em cfg/main_insignia para
-  // não bloquear o documento principal.
-  // ════════════════════════════════════════════════════════════════
-
-  function _hookSaveSettings() {
-    if (typeof window.saveSettings !== 'function') {
-      setTimeout(_hookSaveSettings, 300);
-      return;
-    }
-    if (window._saveSettingsPatchado) return;
-    window._saveSettingsPatchado = true;
-
-    const _origSave = window.saveSettings;
-    window.saveSettings = async function () {
-      // 1. Chamar função original (guarda localmente + IDB)
-      await _origSave();
-
-      // 2. Transmitir para o Supabase → activar listener em todos os dispositivos
-      const fb = _SB();
-      if (!fb || !_isOnline() || !window.S) return;
-
-      try {
-        const { db, doc, collection, setDoc } = fb;
-
-        // ── 2a. cfg/main — todas as definições SEM insignia ──────────
-        // (mantemos o documento principal pequeno e rápido)
-        const SforFB = { ...window.S };
-        delete SforFB.insignia; // insignia vai para documento separado
-
-        const cfgObj = { k:'main', v:SforFB, _updatedAt: Date.now() };
-        await setDoc(doc(collection(db,'cfg'), 'main'), cfgObj);
-        console.log('[SGE-SYNC] ✅ Definições (título, assinaturas, directores, datas...) transmitidas para todos os dispositivos.');
-
-        // ── 2b. cfg/main_insignia — só a insignia (pode ser grande) ──
-        if (window.S.insignia && typeof window.S.insignia === 'string' && window.S.insignia.length > 0) {
-          const insigniaObj = {
-            k: 'main_insignia',
-            insignia: window.S.insignia,
-            _updatedAt: Date.now()
-          };
-          await setDoc(doc(collection(db,'cfg'), 'main_insignia'), insigniaObj);
-          console.log('[SGE-SYNC] 🖼️ Insignia transmitida para todos os dispositivos (documento separado).');
-        }
-
-      } catch(e) {
-        console.warn('[SGE-SYNC] Erro ao transmitir definições:', e.message);
-      }
-    };
-
-    console.log('[SGE-SYNC] ✅ saveSettings patched — broadcast de todas as definições em tempo real.');
-  }
-
-  // ════════════════════════════════════════════════════════════════
   // HOOK: salvarControlo
   // Ao guardar permissões, re-lê do servidor e propaga a todos.
   // ════════════════════════════════════════════════════════════════
@@ -1300,7 +1245,6 @@
   // Hooks aguardam app.js estar completamente carregado
   const _iniciarHooksSync = () => { setTimeout(() => {
       _hookSalvarControlo();
-      _hookSaveSettings();
       _hookDbPutOffline();
       _iniciarVisibilityHandler();
     }, 800); };
