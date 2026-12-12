@@ -225,6 +225,18 @@ Deno.serve(async(req:Request)=>{
     await saveMirror(p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes,turmas},message:"Convite enviado; o utilizador define a própria palavra-passe."});
    }catch(e){await db.auth.admin.deleteUser(inv.user.id);throw e;}
   }
+  if(action==="restore_first_access"){
+   const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});
+   const {data:p,error:pe}=await db.from("profiles").select("id,full_name,email,role,status").eq("id",id).maybeSingle();if(pe)throw pe;
+   if(!p)throw new Error("Utilizador não encontrado.");
+   if(p.role!=="teacher")return response(400,{error:"A restauração do primeiro acesso só está disponível para professores."});
+   if(p.status!=="active")return response(400,{error:"Só é possível restaurar o acesso de um professor activo. Active ou desbloqueie a conta primeiro."});
+   const identity=teacherIdentity(p.full_name||p.email);
+   const {data:authData,error:authError}=await db.auth.admin.getUserById(id);if(authError||!authData?.user)throw authError||new Error("Conta Auth não encontrada.");
+   const metadata={...(authData.user.user_metadata||{}),full_name:p.full_name||authData.user.user_metadata?.full_name||"",sge_password_setup_required:true,sge_password_restored_at:new Date().toISOString()};
+   const {error:updateError}=await db.auth.admin.updateUserById(id,{password:identity.password,user_metadata:metadata});if(updateError)throw updateError;
+   return response(200,{restored:true,userId:id,temporaryPassword:identity.password,message:"Primeiro acesso restaurado. O professor terá de definir uma nova palavra-passe."});
+  }
   if(action==="update"){
    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});await protectLastAdmin(id,b.role,b.status);
    if(id===actor.id&&((b.role&&b.role!=="admin")||b.status==="blocked"))return response(400,{error:"Não pode rebaixar ou bloquear a sua própria conta."});
