@@ -5410,6 +5410,16 @@ async function _sgeLoadTeacherDashboardStats(){
  if(box)box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
 }
 
+window.addEventListener('focus',function(){
+ _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+ if(!currentUser)return;
+ if(currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')){
+  _sgeLoadTeacherDashboardStats().catch(e=>console.warn('[SGE] Estatísticas de professores:',e.message));
+ }
+ if(document.getElementById('tab-minipautas')?.classList.contains('active')){
+  loadMP().catch(e=>console.warn('[SGE] Actualização da mini-pauta:',e.message));
+ }
+});
 async function loadMP(){
   await ensureDB();
   _invalidarCache('alunos');
