@@ -280,8 +280,8 @@
     client = window._SB._client;
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
-    if (login) login.style.display = 'flex';
-    if (main) main.style.display = 'none';
+    // O estado visual inicial é controlado pelo bloqueio de arranque no HTML.
+    // Não mostrar o login antes de terminar a restauração da sessão Supabase.
     document.querySelectorAll('.login-tabs, #register-form').forEach(el => el.remove());
     document.querySelectorAll('#login-screen [data-login="register"]').forEach(el => el.remove());
 
@@ -305,11 +305,36 @@
       }
     }, true);
 
-    client.auth.getSession().then(({ data }) => {
-      if (data && data.session) enterWithSession(data.session);
+    let initialAuthResolved = false;
+    function finishInitialAuth(showLogin) {
+      if (initialAuthResolved) return;
+      initialAuthResolved = true;
+      if (showLogin) {
+        if (login) login.style.display = 'flex';
+        if (main) main.style.display = 'none';
+      }
+      document.documentElement.classList.remove('sge-auth-pending');
+      const bootScreen = document.getElementById('sge-auth-boot-screen');
+      if (bootScreen) bootScreen.remove();
+    }
+
+    // Esperar pela restauração da sessão persistida antes de revelar qualquer
+    // ecrã. Isto elimina o salto visual login -> aplicação em cada actualização.
+    client.auth.getSession().then(async ({ data, error }) => {
+      if (error) console.warn('[SGE-AUTH] Não foi possível restaurar a sessão:', error.message);
+      if (data && data.session) {
+        const entered = await enterWithSession(data.session);
+        finishInitialAuth(!entered);
+      } else {
+        finishInitialAuth(true);
+      }
+    }).catch(error => {
+      console.warn('[SGE-AUTH] Falha ao verificar a sessão inicial:', error);
+      finishInitialAuth(true);
     });
     client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
         window.__SGE_OFFLINE_MODE = false;
         window.currentUser = null;
         try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
@@ -335,12 +360,21 @@
     console.info('[SGE-AUTH] Supabase Auth ligado; registo público desactivado; cache de sessão offline activo.');
   }
 
-  if (clientReady()) install();
-  else window.addEventListener('supabase-ready', install, { once: true });
-  document.addEventListener('DOMContentLoaded', () => {
+  function revealLoginIfAuthUnavailable() {
+    document.documentElement.classList.remove('sge-auth-pending');
+    const bootScreen = document.getElementById('sge-auth-boot-screen');
+    if (bootScreen) bootScreen.remove();
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
-    if (login && !(window.currentUser)) login.style.display = 'flex';
-    if (main && !(window.currentUser)) main.style.display = 'none';
-  });
+    if (login) login.style.display = 'flex';
+    if (main) main.style.display = 'none';
+    showError('Não foi possível inicializar a autenticação. Verifique a ligação e actualize a página.');
+  }
+
+  if (clientReady()) install();
+  else window.addEventListener('supabase-ready', () => {
+    if (clientReady()) install();
+    else revealLoginIfAuthUnavailable();
+  }, { once: true });
+  // O ecrã inicial é libertado apenas por finishInitialAuth(), após validar a sessão.
 })();
