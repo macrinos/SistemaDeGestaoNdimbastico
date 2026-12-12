@@ -136,6 +136,12 @@
 
   async function enterWithSession(session) {
     if (!session || !session.user) return false;
+    // Se o dispositivo já sabe que está sem rede, evitar esperar pelo timeout
+    // do Auth e retomar directamente o último perfil validado neste dispositivo.
+    if (!navigator.onLine) {
+      const cached = readOfflineProfile(session.user.id);
+      if (cached) return enterOfflineSession(session, cached);
+    }
     // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
     // metadados antigos depois de o Administrador restaurar o primeiro acesso.
     let authData = null, authError = null;
