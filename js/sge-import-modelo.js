@@ -483,6 +483,8 @@
     var total = ativos.reduce(function (n, b) { return n + b.alunos.length; }, 0), feito = 0;
     var rel = { criados: 0, actualizados: 0, ignorados: 0, procGerados: 0, semProc: 0, porTurma: [] };
     try {
+      if (typeof W.ensureDB !== 'function') throw new Error('A inicialização da base de dados não está disponível. Actualize a página.');
+      await W.ensureDB();
       if (W._invalidarCache) W._invalidarCache('alunos');
       var existentes = await W.getAllAlunosAno();
       var porNome = {};
@@ -537,7 +539,8 @@
       if (W.scheduleAutoSync) W.scheduleAutoSync();
       if (W.logAction) W.logAction('matricula', 'alunos', 'Importação de lista (modelo): ' + rel.criados + ' alunos criados, ' + rel.actualizados + ' actualizados, ' + rel.ignorados + ' ignorados em ' + ativos.length + ' turma(s) — ' + estado.ficheiro);
       if (W.loadAlunos) await W.loadAlunos();
-      if (W.loadDash) W.loadDash();
+      if (W.loadDash) await W.loadDash();
+      if (W.document && W.document.querySelector('#tab-minipautas.active') && W.loadMP) await W.loadMP();
       A_IMPORTAR = false;
       mostrarRelatorio(rel);
       toast('✅ ' + rel.criados + ' alunos importados em ' + ativos.length + ' turmas.', 'success', 6000);
