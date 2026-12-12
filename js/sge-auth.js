@@ -64,6 +64,11 @@
     });
   }
 
+  function isNetworkFailure(error) {
+    const message = String(error && (error.message || error) || '');
+    return !navigator.onLine || /fetch|network|timeout|offline|connection|load failed|failed to fetch|temporar/i.test(message);
+  }
+
   function readOfflineProfile(userId) {
     try {
       const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
@@ -140,9 +145,9 @@
       authError = result.error;
     } catch (error) { authError = error; }
     if (authError || !authData || !authData.user) {
-      const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+      const cached = isNetworkFailure(authError) ? readOfflineProfile(session.user.id) : null;
       if (cached) return enterOfflineSession(session, cached);
-      showError(!navigator.onLine
+      showError(isNetworkFailure(authError)
         ? 'Não existe uma sessão offline válida neste dispositivo. Inicie sessão uma vez com Internet para activar o acesso offline.'
         : 'Não foi possível validar a sessão actual. Verifique a ligação e tente novamente.');
       return false;
@@ -157,9 +162,9 @@
       data = result.data;
       if (!data) throw new Error('Perfil não encontrado.');
     } catch (error) {
-      const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+      const cached = isNetworkFailure(error) ? readOfflineProfile(session.user.id) : null;
       if (cached) return enterOfflineSession(session, cached);
-      showError(!navigator.onLine
+      showError(isNetworkFailure(error)
         ? 'Não foi possível carregar o perfil offline. Ligue-se à Internet e entre novamente.'
         : 'Não foi possível carregar o perfil desta conta: ' + (error.message || error));
       return false;
@@ -188,7 +193,7 @@
         if (permissionError) throw permissionError;
         teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
       } catch (error) {
-        const cached = !navigator.onLine ? readOfflineProfile(session.user.id) : null;
+        const cached = isNetworkFailure(permissionError) ? readOfflineProfile(session.user.id) : null;
         if (cached) teacherExtra = cached.teacherExtra || {};
         else console.warn('[SGE-AUTH] Não foi possível carregar as atribuições do professor:', error.message);
       }
