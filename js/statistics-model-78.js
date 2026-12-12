@@ -14,11 +14,13 @@ const median=a=>{const x=a.slice().sort((p,q)=>p-q);return !x.length?null:x.leng
 function age(a){if(window.idade){const n=Number(window.idade(a.dnasc));if(Number.isFinite(n)&&n>0)return n;}if(!a.dnasc)return null;const d=new Date(a.dnasc);if(Number.isNaN(d.getTime()))return null;const t=new Date();let n=t.getFullYear()-d.getFullYear();if(t.getMonth()<d.getMonth()||(t.getMonth()===d.getMonth()&&t.getDate()<d.getDate()))n--;return n;}
 function disability(a){const keys=['deficiencia','deficiência','nee','necessidadeEducativaEspecial','necessidade_educativa_especial','tipoDeficiencia','tipo_deficiencia'];for(const k of keys){const v=a[k];if(v&&String(v).trim()&&String(v).toLowerCase()!=='não tem')return String(v).trim();}return '';}
 function getMfd(n){return window.calcMFD?window.calcMFD(n.mt1,n.mt2,n.mt3):null;}
-function status(a,vals,tri){
+function normalizeStatus(v){const x=String(v||'').toUpperCase();if(x.includes('FALEC'))return 'FALECIDO';if(x.includes('TRANSFER'))return 'TRANSFERIDO';if(x.includes('DESIST'))return 'DESISTIDO';if(x.includes('NÃO TRANSITA')||x.includes('NAO TRANSITA'))return 'NÃO TRANSITA';if(x.includes('TRANSITA'))return 'TRANSITA';return 'NÃO TRANSITA';}
+function status(a,vals,tri,dd,notas){
  const o=obs(a);if(o.includes('falec'))return 'FALECIDO';if(o.includes('transfer'))return 'TRANSFERIDO';if(o.includes('desist'))return 'DESISTIDO';
  if(a._desistidoTri&&Number(a._desistidoTri)<=tri)return 'DESISTIDO';
+ for(let t=1;t<=tri;t++){let missing=0;dd.forEach(d=>{const n=note(notas,a,d,t);if(n['mt'+t]==null&&n['mac'+t]==null)missing++;});if(missing>=dd.length)return 'DESISTIDO';}
  if(vals.filter(v=>v==null).length>=5)return 'DESISTIDO';
- return vals.some(v=>v==null||v<10)?'REPROVADO':'APROVADO';
+ return vals.some(v=>v==null||v<10)?'NÃO TRANSITA':'TRANSITA';
 }
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
@@ -30,6 +32,7 @@ function makeData(){
  if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
  const classes=new Set(alunos.map(a=>String(a.classe)+'_'+String(a.turma)));
+ const sexTotals={M:alunos.filter(a=>sex(a)==='M').length,F:alunos.filter(a=>sex(a)==='F').length};
  const ages=Array.from({length:19},(_,i)=>i+5),ageStats={};
  ages.forEach(n=>ageStats[n]={M:0,F:0});ageStats['24+']={M:0,F:0};
  alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k)ageStats[k][sex(a)]++;});
@@ -38,14 +41,14 @@ function makeData(){
  const hasDisabilityField=alunos.some(a=>['deficiencia','deficiência','nee','necessidadeEducativaEspecial','necessidade_educativa_especial','tipoDeficiencia','tipo_deficiencia'].some(k=>a[k]!=null));
  const neeCount=alunos.filter(a=>!!disability(a)).length;
  const triStats=[1,2,3].map(tri=>{
-  const totals={APROVADO:{M:0,F:0},REPROVADO:{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
-  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const st=status(a,vals,tri);if(totals[st])totals[st][sex(a)]++;});
-  const evM=totals.APROVADO.M+totals.REPROVADO.M,evF=totals.APROVADO.F+totals.REPROVADO.F;
-  const enrolledM=alunos.filter(a=>sex(a)==='M').length,enrolledF=alunos.filter(a=>sex(a)==='F').length;
+  const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
+  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const st=tri===3?normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas)):status(a,vals,tri,dd,notas);if(totals[st])totals[st][sex(a)]++;});
+  const evM=totals.TRANSITA.M+totals['NÃO TRANSITA'].M,evF=totals.TRANSITA.F+totals['NÃO TRANSITA'].F;
+  const enrolledM=evM+totals.DESISTIDO.M+totals.FALECIDO.M,enrolledF=evF+totals.DESISTIDO.F+totals.FALECIDO.F;
   return {tri,totals,evaluated:{M:evM,F:evF},enrolled:{M:enrolledM,F:enrolledF},
-   success:{M:evM?totals.APROVADO.M/evM:0,F:evF?totals.APROVADO.F/evF:0},
-   failure:{M:evM?totals.REPROVADO.M/evM:0,F:evF?totals.REPROVADO.F/evF:0},
-   yield:{M:enrolledM?totals.APROVADO.M/enrolledM:0,F:enrolledF?totals.APROVADO.F/enrolledF:0},
+   success:{M:evM?totals.TRANSITA.M/evM:0,F:evF?totals.TRANSITA.F/evF:0},
+   failure:{M:evM?totals['NÃO TRANSITA'].M/evM:0,F:evF?totals['NÃO TRANSITA'].F/evF:0},
+   yield:{M:enrolledM?totals.TRANSITA.M/enrolledM:0,F:enrolledF?totals.TRANSITA.F/enrolledF:0},
    abandonment:{M:enrolledM?totals.DESISTIDO.M/enrolledM:0,F:enrolledF?totals.DESISTIDO.F/enrolledF:0}};
  });
  const byTri=[1,2,3].map(tri=>dd.map(disc=>{
@@ -53,7 +56,7 @@ function makeData(){
   alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;vals.push(v);evals[sex(a)]++;if(v>=10)pos[sex(a)]++;else neg[sex(a)]++;});
   return {disc,pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
  }));
- return {alunos,notas,dd,classes,ages,ageStats,disStats,hasDisabilityField,neeCount,triStats,byTri};
+ return {alunos,notas,dd,classes,ages,ageStats,disStats,hasDisabilityField,neeCount,sexTotals,triStats,byTri};
 }
 const pct=n=>Math.round(n*100)+'%';
 function buildHtml(d){
