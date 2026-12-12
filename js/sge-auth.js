@@ -199,6 +199,7 @@
       }));
     } catch (error) { console.warn('[SGE-AUTH] Não foi possível guardar perfil offline:', error); }
     window.__SGE_OFFLINE_MODE = false;
+    showConnectionStatus();
     const user = buildSessionUser(data, teacherExtra, session);
     if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
@@ -303,7 +304,6 @@
     });
     window.addEventListener('offline', showConnectionStatus);
     window.addEventListener('online', async () => {
-      window.__SGE_OFFLINE_MODE = false;
       showConnectionStatus();
       // Revalidar no servidor assim que a rede regressar; contas bloqueadas
       // ou removidas deixam de poder continuar a sessão.
