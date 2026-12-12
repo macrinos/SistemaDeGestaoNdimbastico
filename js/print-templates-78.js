@@ -81,8 +81,10 @@ function pautaTrimPage(c,t,tri,students,notes,dd,dt,offset){
  const roman=['I','II','III'][tri-1],title='PAUTA DO '+roman+' TRIMESTRE - I CICLO DO ENSINO SECUNDÁRIO - FORMAÇÃO GERAL';
  const meta='<span>PAUTA Nº __________ / '+esc(S().ano||'')+'</span><span>MUNICÍPIO: '+esc(S().municipio||'________________')+'</span><span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(c))+' · TURMA '+esc(t)+'</span><span>PERÍODO: '+esc(dt.periodo||'')+'</span><span>SALA: '+esc(dt.sala||'')+'</span>';
  const h=header(title,meta,false)+'<div class="visto"><b>VISTO</b><span>O/A Director/a do Colégio</span><div>'+esc(S().dir||'')+'</div></div>';
- const nuc=dd.filter(d=>/portuguesa|matemática/i.test(d)),non=dd.filter(d=>!nuc.includes(d)),ordered=[...nuc,...non];
- const th='<thead><tr><th rowspan="2">Nº<br>Ord.</th><th rowspan="2">Nº DE<br>PROC.</th><th rowspan="2">NOME</th><th colspan="'+nuc.length+'">NUCLEARES</th><th colspan="'+non.length+'">NÃO NUCLEARES</th><th rowspan="2">GÉN.</th><th rowspan="2">NEG.<br><7</th><th rowspan="2">NEG.<br>N.N.</th><th rowspan="2">NEG.<br>N.</th><th rowspan="2">TOTAL<br>NEG.</th><th rowspan="2">OBSERVAÇÃO</th><th rowspan="2">RESULTADO</th><th rowspan="2">Nº</th><th rowspan="2">MÉDIA</th><th rowspan="2">QUADRO<br>DE HONRA</th></tr><tr>'+ordered.map(d=>'<th>'+esc(abbr(d))+'</th>').join('')+'</tr></thead>';
+ const nuc=dd.filter(d=>/portuguesa|matemática/i.test(d)),non=dd.filter(d=>!nuc.includes(d)),ordered=dd;
+ const groups=[];dd.forEach(d=>{const label=/portuguesa|matemática/i.test(d)?'NUCLEAR':'NÃO NUCLEAR';const last=groups[groups.length-1];if(last&&last.label===label)last.count++;else groups.push({label,count:1});});
+ const groupHeads=groups.map(g=>'<th colspan="'+g.count+'">'+g.label+'</th>').join('');
+ const th='<thead><tr><th rowspan="2">Nº<br>Ord.</th><th rowspan="2">Nº DE<br>PROC.</th><th rowspan="2">NOME</th>'+groupHeads+'<th rowspan="2">GÉN.</th><th rowspan="2">NEG.<br><7</th><th rowspan="2">NEG.<br>N.N.</th><th rowspan="2">NEG.<br>N.</th><th rowspan="2">TOTAL<br>NEG.</th><th rowspan="2">OBSERVAÇÃO</th><th rowspan="2">RESULTADO</th><th rowspan="2">Nº</th><th rowspan="2">MÉDIA</th><th rowspan="2">QUADRO<br>DE HONRA</th></tr><tr>'+ordered.map(d=>'<th>'+esc(abbr(d))+'</th>').join('')+'</tr></thead>';
  const rows=students.map((a,i)=>{
   const vals=dd.map(d=>{const n=note(notes,a,d,S().ano);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});
   const map=new Map(dd.map((d,j)=>[d,vals[j]])),orderedVals=ordered.map(d=>map.get(d)),neg7=vals.filter(v=>v==null||v<7).length;
