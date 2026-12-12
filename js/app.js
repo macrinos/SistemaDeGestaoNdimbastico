@@ -724,7 +724,41 @@ async function saveCfg() {
     if(!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique a ligação, o formato, o tamanho (máx. 5 MB) e as permissões de administrador.');
   }
   const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};
-  // A insígnia é enviada para Storage; no registo de configuração fica apenas o URL.,  },  const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};,  await dbPut('cfg', cfgObj);,  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc),  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase,  const SforFB = Object.assign({}, S);,  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.,  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;,  if (!SforFB.insignia) delete SforFB.insignia;,  // Garantir que docTipografias é um objecto simples sem undefined,  if (SforFB.docTipografias) {,    const safeTypo = {};,    Object.keys(SforFB.docTipografias).forEach(k => {,      const t = SforFB.docTipografias[k];,      if (t && typeof t === 'object') {,        safeTypo[k] = {,          fontFamily:    t.fontFamily    || 'Arial, sans-serif',,          fontSize:      t.fontSize      || '10px',,          fontSizeTable: t.fontSizeTable || '9px',,          fontSizeTitle: t.fontSizeTitle || '12px',,          fontSizeNotas: t.fontSizeNotas || '10px',,        };,      },    });,    SforFB.docTipografias = safeTypo;,  },  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos,  if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {,    const safeTextos = {};,    Object.keys(SforFB.certTextos).forEach(k => {,      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);,    });,    SforFB.certTextos = safeTextos;,  },  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};,  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI,  scheduleAutoSync();
+  await dbPut('cfg', cfgObj);
+  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc)
+  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
+  const SforFB = Object.assign({}, S);
+  // Nunca enviar base64 para a tabela cfg: imagens vivem no Supabase Storage.
+  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
+  if (!SforFB.insignia) delete SforFB.insignia;
+  // Garantir que docTipografias é um objecto simples sem undefined
+  if (SforFB.docTipografias) {
+    const safeTypo = {};
+    Object.keys(SforFB.docTipografias).forEach(k => {
+      const t = SforFB.docTipografias[k];
+      if (t && typeof t === 'object') {
+        safeTypo[k] = {
+          fontFamily:    t.fontFamily    || 'Arial, sans-serif',
+          fontSize:      t.fontSize      || '10px',
+          fontSizeTable: t.fontSizeTable || '9px',
+          fontSizeTitle: t.fontSizeTitle || '12px',
+          fontSizeNotas: t.fontSizeNotas || '10px',
+        };
+      }
+    });
+    SforFB.docTipografias = safeTypo;
+  }
+  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos
+  if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {
+    const safeTextos = {};
+    Object.keys(SforFB.certTextos).forEach(k => {
+      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);
+    });
+    SforFB.certTextos = safeTextos;
+  }
+  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};
+  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI
+  scheduleAutoSync();
 }
 
 // ========== SUPABASE ==========
