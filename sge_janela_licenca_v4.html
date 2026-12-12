@@ -1,0 +1,1064 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>SGE Escolar · Activação v4</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<!-- ══ CONFIGURAÇÃO CENTRAL DO SISTEMA ══ -->
+<script src="sge-config.js"></script>
+
+<!-- ══ SUPABASE SDK ══ -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script>
+// ══ JANELA DE LICENÇA v4 — Supabase Master ══
+// Liga ao projecto Supabase Master (kjhqsdtxeskfmwtjvppi) com service_role
+const _MASTER_SB_URL  = (window.SGE_CONFIG && window.SGE_CONFIG.MASTER_SUPABASE_URL)  || 'https://kjhqsdtxeskfmwtjvppi.supabase.co';
+const _MASTER_SB_SKEY = (window.SGE_CONFIG && window.SGE_CONFIG.MASTER_SUPABASE_SERVICE_KEY) || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtqaHFzZHR4ZXNrZm13dGp2cHBpIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc3NDUyNTQ5NywiZXhwIjoyMDkwMTAxNDk3fQ.y10-QpSiaP1WzrlG9Hoi9FnUBei7tn0nbuTlUYBWKss';
+
+let _janelaDb = null;
+try {
+  _janelaDb = window.supabase.createClient(_MASTER_SB_URL, _MASTER_SB_SKEY, {
+    auth: { persistSession: false }
+  });
+} catch(e) { console.warn('[Janela] Supabase init:', e.message); }
+
+// ── helpers compatíveis com o código existente ──────────────────────────────
+function _sbRow(row) { if (!row) return null; const { id, data: blob, created_at, updated_at, ...rest } = row; return { id, ...(blob || {}), ...rest }; }
+function _toRow(id, data) { const { id: _i, ...rest } = (data||{}); return { id, data: rest }; }
+
+const _jFB = {
+  db: { _sb: _janelaDb },
+  isReady: !!_janelaDb,
+  isSupabase: true,
+
+  doc: (db, col, id) => ({ _col: col, _id: id }),
+  collection: (db, col) => ({ _col: col }),
+  query: (colRef, ...cs) => { const o={_col:colRef._col||colRef,_filters:[],_limit:300}; cs.forEach(c=>{if(c._type==='where')o._filters.push([c._field,c._op,c._val]);else if(c._type==='limit')o._limit=c._n;}); return o; },
+  where: (f,op,v) => ({_type:'where',_field:f,_op:op,_val:v}),
+  orderBy: (f) => ({_type:'orderBy',_field:f}),
+  limit: (n) => ({_type:'limit',_n:n}),
+
+  getDoc: async (ref) => {
+    if (!_janelaDb) return { exists: () => false, data: () => null, id: ref._id };
+    const { data, error } = await _janelaDb.from(ref._col).select('*').eq('id', ref._id).maybeSingle();
+    if (error && error.code !== 'PGRST116') throw new Error(error.message);
+    const doc = data ? _sbRow(data) : null;
+    return { exists: () => !!doc, data: () => doc, id: ref._id };
+  },
+
+  getDocs: async (qObj) => {
+    if (!_janelaDb) return { empty: true, size: 0, docs: [], forEach: () => {} };
+    let q = _janelaDb.from(qObj._col).select('*');
+    for (const [field, op, value] of (qObj._filters || [])) {
+      if (op === '==') q = q.eq("data->>'"+field+"'", String(value));
+    }
+    q = q.limit(qObj._limit || 300);
+    const { data, error } = await q;
+    if (error) throw new Error(error.message);
+    const docs = (data || []).map(_sbRow);
+    return { empty: docs.length===0, size: docs.length, docs: docs.map(d => ({ id: d.id, data: () => d, exists: () => true })), forEach: (fn) => docs.forEach(d => fn({ id: d.id, data: () => d, exists: () => true })) };
+  },
+
+  setDoc: async (ref, data) => {
+    if (!_janelaDb) return;
+    const { error } = await _janelaDb.from(ref._col).upsert(_toRow(ref._id, data), { onConflict: 'id' });
+    if (error) throw new Error(error.message);
+  }
+};
+
+window.JANELA_FB = _jFB;
+// Alias de compatibilidade (código legado usa window.FB)
+window.FB = _jFB;
+window.dispatchEvent(new CustomEvent('janela-firebase-ready'));
+</script>
+<style>
+:root{
+  --bg:#060A12;--bg2:#0D1220;--bg3:#121A2E;
+  --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
+  --tx0:#EDF2FF;--tx1:#8CA0C0;--tx2:#3D5070;
+  --blue:#4A8CFF;--blue-glow:rgba(74,140,255,.2);
+  --green:#19E38A;--green-dim:rgba(25,227,138,.1);
+  --red:#FF4D6A;--red-dim:rgba(255,77,106,.1);
+  --yellow:#F5C842;--yellow-dim:rgba(245,200,66,.1);
+  --f:'Outfit',sans-serif;--fm:'JetBrains Mono',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+html,body{height:100%;background:var(--bg);color:var(--tx0);font-family:var(--f);overflow:hidden}
+body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse 60% 50% at 50% -10%,rgba(74,140,255,.12) 0%,transparent 70%),radial-gradient(ellipse 40% 40% at 90% 90%,rgba(25,227,138,.06) 0%,transparent 60%);pointer-events:none;}
+.screen{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;transition:.3s}
+.screen.hidden{opacity:0;pointer-events:none;transform:scale(.97)}
+.card{background:var(--bg2);border:1px solid var(--line2);border-radius:20px;padding:36px 32px;width:100%;max-width:460px;box-shadow:0 40px 80px rgba(0,0,0,.6);position:relative;overflow:hidden}
+.card::before{content:'';position:absolute;top:-60px;left:50%;transform:translateX(-50%);width:240px;height:120px;background:radial-gradient(circle,var(--blue-glow) 0%,transparent 70%);pointer-events:none}
+.logo{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.logo-mark{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,var(--blue),#6A5AFF);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;color:#fff;box-shadow:0 0 30px var(--blue-glow);flex-shrink:0}
+.logo-txt h1{font-size:18px;font-weight:700;letter-spacing:-.3px}
+.logo-txt span{font-size:12px;color:var(--tx1)}
+/* STEPS */
+.steps{display:flex;align-items:center;margin-bottom:24px}
+.step{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--tx2)}
+.step.active{color:var(--blue)}
+.step.done{color:var(--green)}
+.step-num{width:22px;height:22px;border-radius:50%;border:1.5px solid currentColor;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0}
+.step.done .step-num{background:var(--green);border-color:var(--green);color:#000}
+.step-line{flex:1;height:1px;background:var(--line);margin:0 8px}
+.step-label{display:none}
+@media(min-width:400px){.step-label{display:block}}
+/* FORM */
+.fld{margin-bottom:14px}
+.fld label{display:block;font-size:11px;font-weight:600;color:var(--tx1);letter-spacing:.07em;text-transform:uppercase;margin-bottom:6px}
+.fld input,.fld select{width:100%;background:var(--bg3);border:1px solid var(--line2);border-radius:10px;padding:12px 14px;color:var(--tx0);font-family:var(--f);font-size:14px;outline:none;transition:.15s}
+.fld input:focus,.fld select:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-glow)}
+.fld.lic-fld input{font-family:var(--fm);letter-spacing:.12em;font-size:15px;text-align:center;text-transform:uppercase}
+.fld select option{background:var(--bg2)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+/* prefilled field hint */
+.fld input.prefilled{border-color:rgba(25,227,138,.3);background:rgba(25,227,138,.04)}
+.fld input.prefilled:focus{border-color:var(--green);box-shadow:0 0 0 3px var(--green-dim)}
+.prefill-notice{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--green);background:var(--green-dim);border:1px solid rgba(25,227,138,.2);border-radius:8px;padding:8px 12px;margin-bottom:14px}
+/* BUTTONS */
+.btn{width:100%;padding:14px;border:none;border-radius:10px;font-family:var(--f);font-size:14px;font-weight:700;cursor:pointer;transition:.15s}
+.btn:active{transform:scale(.98)}
+.btn-primary{background:linear-gradient(135deg,var(--blue),#6A5AFF);color:#fff;box-shadow:0 4px 24px var(--blue-glow)}
+.btn-primary:hover{filter:brightness(1.08)}
+.btn-primary:disabled{opacity:.5;cursor:not-allowed;filter:none}
+.btn-outline{background:transparent;border:1px solid var(--line2);color:var(--tx1);margin-top:8px}
+.btn-outline:hover{background:var(--bg3)}
+/* MESSAGES */
+.msg{border-radius:10px;padding:12px 14px;font-size:13px;margin-bottom:16px;line-height:1.5;display:none}
+.msg.show{display:block}
+.msg.err{background:var(--red-dim);border:1px solid rgba(255,77,106,.2);color:var(--red)}
+.msg.ok{background:var(--green-dim);border:1px solid rgba(25,227,138,.2);color:var(--green)}
+.msg.warn{background:var(--yellow-dim);border:1px solid rgba(245,200,66,.2);color:var(--yellow)}
+.msg.info{background:rgba(74,140,255,.08);border:1px solid rgba(74,140,255,.2);color:var(--blue)}
+/* PENDING */
+.pending-anim{text-align:center;padding:12px 0 4px}
+.spinner{width:48px;height:48px;border:3px solid var(--line2);border-top-color:var(--yellow);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 16px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pending-title{font-size:18px;font-weight:700;margin-bottom:8px}
+.pending-sub{font-size:13px;color:var(--tx1);line-height:1.5}
+.lic-display{font-family:var(--fm);font-size:13px;color:var(--yellow);background:var(--yellow-dim);border-radius:8px;padding:8px 12px;margin-top:12px;letter-spacing:.08em;text-align:center}
+/* APPROVED */
+.approved-icon{font-size:52px;margin-bottom:12px}
+.approved-title{font-size:20px;font-weight:800;margin-bottom:8px}
+.approved-sub{font-size:13px;color:var(--tx1);line-height:1.5;margin-bottom:20px}
+/* expiry warning on approved screen */
+.expiry-warn-box{background:var(--yellow-dim);border:1px solid rgba(245,200,66,.2);border-radius:10px;padding:10px 14px;font-size:12px;color:var(--yellow);margin-bottom:16px}
+</style>
+</head>
+<body>
+
+<!-- ══ ECRÃ 1: LICENÇA ══ -->
+<div class="screen" id="s-license">
+  <div class="card">
+    <div class="logo">
+      <div class="logo-mark">S</div>
+      <div class="logo-txt"><h1>SGE Escolar</h1><span>Sistema de Gestão Escolar</span></div>
+    </div>
+    <div class="steps">
+      <div class="step active" id="st1"><div class="step-num">1</div><span class="step-label">Licença</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="st2"><div class="step-num">2</div><span class="step-label">Dados</span></div>
+      <div class="step-line"></div>
+      <div class="step" id="st3"><div class="step-num">3</div><span class="step-label">Aprovação</span></div>
+    </div>
+
+    <!-- STEP 1 -->
+    <div id="step-lic-view">
+      <div style="margin-bottom:20px">
+        <div style="font-size:17px;font-weight:700;margin-bottom:6px">Inserir Licença de Acesso</div>
+        <div style="font-size:13px;color:var(--tx1);line-height:1.5">Insira a licença fornecida pelo administrador do SGE para activar o sistema.</div>
+      </div>
+      <div class="msg" id="lic-msg"></div>
+      <div class="fld lic-fld">
+        <label>Código de Licença</label>
+        <input type="text" id="inp-lic" placeholder="SGE-XXXX-XXXX-XXXX" maxlength="19" oninput="formatLic(this)" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn btn-primary" id="btn-validate-lic" onclick="validateLicense()">Validar Licença →</button>
+    </div>
+
+    <!-- STEP 2 -->
+    <div id="step-data-view" style="display:none">
+      <div style="margin-bottom:14px">
+        <div style="font-size:17px;font-weight:700;margin-bottom:6px">Dados da sua Escola</div>
+        <div style="font-size:13px;color:var(--tx1)">Confirme ou complete os dados da escola para enviar a solicitação.</div>
+      </div>
+      <div class="prefill-notice" id="prefill-notice" style="display:none">✅ Dados pré-preenchidos pelo administrador — confirme e envie.</div>
+      <div class="msg" id="data-msg"></div>
+      <div class="fld">
+        <label>Nome Oficial da Escola *</label>
+        <input type="text" id="inp-nome" placeholder="Ex: Escola Primária Ngola Kiluanji">
+      </div>
+      <div class="grid2">
+        <div class="fld"><label>Nº de Alunos (aprox.)</label><input type="number" id="inp-alunos" placeholder="Ex: 320" min="0"></div>
+        <div class="fld"><label>Nº de Professores</label><input type="number" id="inp-prof" placeholder="Ex: 18" min="0"></div>
+      </div>
+      <div class="grid2">
+        <div class="fld"><label>Cidade / Município</label><input type="text" id="inp-cidade" placeholder="Ex: Luanda"></div>
+        <div class="fld"><label>Ano Lectivo</label><input type="text" id="inp-ano" placeholder="Ex: 2025/2026"></div>
+      </div>
+      <button class="btn btn-primary" onclick="submitRequest()">📨 Enviar Solicitação</button>
+      <button class="btn btn-outline" onclick="backToLic()">← Voltar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ ECRÃ 2: AGUARDA APROVAÇÃO ══ -->
+<div class="screen hidden" id="s-pending">
+  <div class="card">
+    <div class="pending-anim">
+      <div class="spinner"></div>
+      <div class="pending-title">A aguardar aprovação</div>
+      <div class="pending-sub">A sua solicitação foi enviada ao administrador do SGE.<br>Assim que for aprovada, o acesso será desbloqueado automaticamente.</div>
+      <div class="lic-display" id="pend-lic-display">SGE-XXXX-XXXX-XXXX</div>
+    </div>
+    <div style="height:16px"></div>
+    <div id="check-status-msg" style="font-size:12px;color:var(--tx2);text-align:center;min-height:18px"></div>
+    <button class="btn btn-outline" style="margin-top:8px" onclick="checkApprovalNow()">🔄 Verificar Estado</button>
+  </div>
+</div>
+
+<!-- ══ ECRÃ 3: APROVADO ══ -->
+<div class="screen hidden" id="s-approved">
+  <div class="card" style="text-align:center">
+    <div class="approved-icon" id="appr-icon">🎉</div>
+    <div class="approved-title" id="appr-title" style="color:var(--green)">Acesso Aprovado!</div>
+    <div class="approved-sub" id="appr-sub">O administrador aprovou o acesso da sua escola ao SGE.<br>Clique abaixo para entrar no sistema.</div>
+    <div id="approved-link-slot"></div>
+    <div id="appr-expiry" style="display:none" class="expiry-warn-box"></div>
+    <button class="btn btn-primary" id="appr-btn" onclick="enterSystem()">🚀 Entrar no Sistema SGE</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ══ SGE JANELA LICENÇA v4 ══
+// Melhorias: M01 (sge_lic_state v2), M03 (config hardcoded), M05 (sanitize sysLink),
+//            M10 (rate limiting), M06 (offline sync), remove sge_lic_approved
+
+const STATE_KEY = 'sge_lic_state';
+let FB = null; // JANELA_FB
+let pollInterval = null;
+let currentLic = '';
+
+// Rate limiting: máx 5 tentativas por minuto — persistido em sessionStorage para sobreviver a reloads
+let _lastValidateClick = 0;
+
+// Helpers de rate limiting com sessionStorage
+function _rlGet() {
+  try {
+    const raw = sessionStorage.getItem('sge_rl_validate');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return { attempts: 0, resetAt: 0 };
+}
+function _rlSave(obj) {
+  try { sessionStorage.setItem('sge_rl_validate', JSON.stringify(obj)); } catch(e) {}
+}
+function _rlCheck() {
+  const now = Date.now();
+  let rl = _rlGet();
+  if (now > rl.resetAt) { rl = { attempts: 0, resetAt: now + 60000 }; _rlSave(rl); }
+  return rl;
+}
+function _rlIncrement() {
+  const rl = _rlCheck();
+  rl.attempts++;
+  _rlSave(rl);
+  return rl;
+}
+
+// ══ INIT ══
+window.addEventListener('DOMContentLoaded', () => {
+  const y = new Date().getFullYear();
+  document.getElementById('inp-ano').value = `${y}/${y+1}`;
+  document.getElementById('inp-lic').addEventListener('keydown', e => e.key === 'Enter' && validateLicense());
+
+  // Ler código da URL: ?lic=SGE-XXXX
+  const urlLic = (new URLSearchParams(window.location.search).get('lic') || '').toUpperCase().trim();
+  if (urlLic) document.getElementById('inp-lic').value = urlLic;
+
+  // ── REGRA CRÍTICA ──────────────────────────────────────────────────────────
+  // Se a URL tem ?lic=CÓDIGO e esse código é DIFERENTE do que está guardado
+  // no localStorage, significa que é uma escola diferente a aceder ao seu link.
+  // Nesse caso LIMPAR completamente o estado anterior antes de continuar.
+  // Sem isto, a Escola 2 veria sempre o sistema da Escola 1.
+  // ───────────────────────────────────────────────────────────────────────────
+  if (urlLic) {
+    const stExist = loadState();
+    if (stExist && stExist.lic && stExist.lic.toUpperCase() !== urlLic) {
+      console.log('[Janela] Novo código de licença detectado na URL ('+ urlLic +') — a limpar estado anterior ('+ stExist.lic +')');
+      // Limpar estado desta escola (não afecta o Firebase da escola anterior)
+      localStorage.removeItem(STATE_KEY);
+      localStorage.removeItem('sge_active_fb_config');
+      localStorage.removeItem('sge_firebase_config');
+      localStorage.removeItem('sge_firebase_active_label');
+      // Forçar reset do IndexedDB no próximo carregamento do SGE
+      localStorage.removeItem('sge_last_project_id');
+      localStorage.removeItem('sge_adm_session_id');
+    }
+  }
+
+  // Aguardar Firebase — CRÍTICO: não iniciar polling sem FB
+  function _onFBReady(fb) {
+    FB = fb;
+    console.log('[Janela] Firebase pronto — a verificar estado...');
+    const st = loadState();
+
+    // Se veio da URL com código de licença: validar sempre de raiz
+    // (o estado pode ser da escola correcta mas verificar no servidor mesmo assim)
+    if (urlLic) {
+      const stLic = st && st.lic ? st.lic.toUpperCase() : '';
+      if (stLic === urlLic && st.approved && st.dbConfig) {
+        // Mesmo código, já aprovado → mostrar ecrã aprovado directamente
+        console.log('[Janela] Mesmo código, já aprovado → mostrar ecrã aprovado');
+        showApproved(st.dbConfig);
+      } else if (stLic === urlLic && st.pendingId && !st.approved) {
+        // Mesmo código, pedido pendente → retomar polling
+        currentLic = st.lic;
+        document.getElementById('pend-lic-display').textContent = st.lic;
+        showScreen('s-pending');
+        startPolling(st.pendingId, st.lic);
+      } else {
+        // ── NOVO: verificar se a escola já foi activada no servidor ──────────
+        // Evita pedir activação a utilizadores que já têm o link gerado.
+        // Se sge_activation existir na BD da escola com activated=true e lic correcta,
+        // entrar directamente no sistema sem exibir qualquer ecrã de activação.
+        _verificarActivacaoServidor(urlLic);
+      }
+      return;
+    }
+
+    // Sem urlLic: comportamento normal por estado guardado
+    if (st && st.pendingId && !st.approved) {
+      currentLic = st.lic;
+      document.getElementById('pend-lic-display').textContent = st.lic;
+      showScreen('s-pending');
+      startPolling(st.pendingId, st.lic);
+    } else if (st && st.approved && st.dbConfig) {
+      showApproved(st.dbConfig);
+    }
+  }
+
+  if (window.JANELA_FB && window.JANELA_FB.isReady) {
+    _onFBReady(window.JANELA_FB);
+  } else {
+    window.addEventListener('janela-firebase-ready', () => _onFBReady(window.JANELA_FB), { once: true });
+
+    // Enquanto Firebase carrega: mostrar ecrã adequado sem bloquear o utilizador
+    const st = loadState();
+    if (urlLic) {
+      // Há código na URL → mostrar formulário imediatamente (Firebase vai validar quando pronto)
+      setStep(1); showScreen('s-license');
+    } else if (st && st.approved && st.dbConfig) {
+      showApproved(st.dbConfig);
+    } else if (st && st.pendingId && !st.approved) {
+      currentLic = st.lic;
+      document.getElementById('pend-lic-display').textContent = st.lic;
+      showScreen('s-pending');
+      // Polling com Firebase arranca em _onFBReady
+    }
+  }
+});
+
+// ══ STATE v2.0 ══
+function saveState(d) {
+  const st = { version: '2.0', ...d, ts: Date.now() };
+  localStorage.setItem(STATE_KEY, JSON.stringify(st));
+}
+function loadState() {
+  try { return JSON.parse(localStorage.getItem(STATE_KEY)); } catch { return null; }
+}
+function clearState() {
+  localStorage.removeItem(STATE_KEY);
+  // Não remover sge_active_fb_config aqui — o SGE precisa dele
+}
+
+function checkSavedState() {
+  const st = loadState();
+  if (!st) return;
+  if (st.approved && st.dbConfig) { showApproved(st.dbConfig); return; }
+  if (st.lic && st.pendingId) {
+    currentLic = st.lic;
+    document.getElementById('pend-lic-display').textContent = st.lic;
+    showScreen('s-pending');
+    startPolling(st.pendingId, st.lic);
+  }
+}
+
+// ══ VERIFICAÇÃO DE ACTIVAÇÃO NO SERVIDOR (primeiro acesso com link gerado) ══
+// Verifica se a escola já foi activada anteriormente na sua própria BD Supabase.
+// Se sim, entra directamente no sistema — sem mostrar ecrã de activação.
+// Só é chamada quando: há ?lic= na URL mas o estado local não tem esse código aprovado.
+async function _verificarActivacaoServidor(urlLic) {
+  const cParam = new URLSearchParams(window.location.search).get('c') || '';
+  if (!cParam) {
+    // Sem parâmetro ?c= não é possível verificar — seguir fluxo normal
+    setTimeout(() => validateLicense(), 400);
+    return;
+  }
+
+  // Mostrar feedback visual discreto enquanto verifica
+  const msgEl = document.getElementById('lic-msg');
+  showMsg(msgEl, 'info', '🔍 A verificar estado da activação...');
+
+  try {
+    const cfgDec = JSON.parse(atob(decodeURIComponent(cParam)));
+
+    if (!cfgDec.u || !cfgDec.k) throw new Error('Parâmetros de configuração incompletos');
+
+    // Criar cliente temporário para ler a BD desta escola
+    const _tempKey = cfgDec.s || cfgDec.k;
+    const _tempClient = window.supabase.createClient(cfgDec.u, _tempKey, { auth: { persistSession: false } });
+
+    // Consultar registo de activação permanente
+    const { data: actRow, error: actErr } = await _tempClient
+      .from('cfg')
+      .select('*')
+      .eq('id', 'sge_activation')
+      .maybeSingle();
+
+    if (actErr && actErr.code !== 'PGRST116') throw new Error(actErr.message);
+
+    if (actRow) {
+      const d = actRow.data || actRow;
+
+      if (d.activated === true && d.lic === urlLic && d.cfg) {
+        // ✅ Escola já activada — restaurar config e entrar directamente
+        console.log('[Janela] ✅ Escola já activada no servidor — entrada directa');
+
+        let savedCfg;
+        try { savedCfg = JSON.parse(d.cfg); } catch(e) { savedCfg = null; }
+
+        if (savedCfg && (savedCfg.supabaseUrl || savedCfg.apiKey)) {
+          // Verificar se não foi revogado nem expirou
+          if (savedCfg.revoked) {
+            showMsg(msgEl, 'err', '⛔ Esta licença foi revogada. Contacte o suporte SGE.');
+            return;
+          }
+          if (savedCfg.expiresAt && Date.now() > savedCfg.expiresAt) {
+            showMsg(msgEl, 'err', '⚠ Esta licença expirou. Contacte o administrador.');
+            return;
+          }
+
+          // Guardar estado aprovado localmente para próximos acessos (ainda mais rápidos)
+          saveState({ lic: urlLic, pendingId: '', approved: true, dbConfig: savedCfg, lastServerCheck: Date.now() });
+
+          // Escrever config em todas as camadas de armazenamento
+          const cfgStr = JSON.stringify(savedCfg);
+          try { localStorage.setItem('sge_supabase_config',   cfgStr); } catch(e) {}
+          try { localStorage.setItem('sge_active_fb_config',  cfgStr); } catch(e) {}
+          try { localStorage.setItem('sge_firebase_config',   cfgStr); } catch(e) {}
+          try { sessionStorage.setItem('sge_supabase_config', cfgStr); } catch(e) {}
+
+          showMsg(msgEl, '');
+
+          // Preparar ecrã aprovado com redirecionamento automático
+          window._approvedDbConfig = savedCfg;
+          document.getElementById('appr-icon').textContent = '⚡';
+          document.getElementById('appr-title').textContent = 'Sistema Activo';
+          document.getElementById('appr-title').style.color = 'var(--green)';
+          document.getElementById('appr-sub').innerHTML = '✅ Escola já activada. A entrar no sistema...<br><span style="font-size:12px;color:var(--tx2)">Não é necessária nova activação.</span>';
+          document.getElementById('appr-btn').style.display = 'none';
+          document.getElementById('appr-expiry').style.display = 'none';
+          document.getElementById('approved-link-slot').innerHTML = '';
+          showScreen('s-approved');
+
+          // Redirecionar automaticamente após breve delay
+          setTimeout(() => {
+            document.getElementById('appr-btn').style.display = '';
+            document.getElementById('appr-btn').textContent = '🚀 Entrar no Sistema SGE';
+            enterSystem();
+          }, 1200);
+          return;
+        }
+      }
+    }
+
+    // Sem registo de activação no servidor — seguir fluxo normal de activação
+    showMsg(msgEl, '');
+    setTimeout(() => validateLicense(), 400);
+
+  } catch(e) {
+    console.warn('[Janela] _verificarActivacaoServidor erro:', e.message);
+    showMsg(msgEl, '');
+    // Falha de rede ou erro — seguir fluxo normal para não bloquear o utilizador
+    setTimeout(() => validateLicense(), 400);
+  }
+}
+
+// ══ LICENSE FORMAT ══
+function formatLic(inp) {
+  let v = inp.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (v.startsWith('SGE')) {
+    let out = v.slice(0, 3);
+    if (v.length > 3) out += '-' + v.slice(3, 7);
+    if (v.length > 7) out += '-' + v.slice(7, 11);
+    if (v.length > 11) out += '-' + v.slice(11, 15);
+    inp.value = out;
+  } else if (v.length > 0) {
+    let out = v.slice(0, 4);
+    if (v.length > 4) out += '-' + v.slice(4, 8);
+    if (v.length > 8) out += '-' + v.slice(8, 12);
+    inp.value = out;
+  }
+}
+
+// ══ STEP 1: VALIDATE ══
+async function validateLicense() {
+  const lic = document.getElementById('inp-lic').value.trim().toUpperCase();
+  const msgEl = document.getElementById('lic-msg');
+  showMsg(msgEl, '');
+  if (!lic || lic.length < 14) { showMsg(msgEl, 'err', 'Insira um código de licença válido.'); return; }
+
+  const now = Date.now();
+  if (now - _lastValidateClick < 1000) return;
+  _lastValidateClick = now;
+
+  const _rl = _rlIncrement();
+  if (_rl.attempts > 5) {
+    showMsg(msgEl, 'warn', `Muitas tentativas. Aguarde ${Math.ceil((_rl.resetAt - now) / 1000)}s.`);
+    return;
+  }
+
+  const btn = document.getElementById('btn-validate-lic');
+  btn.disabled = true; btn.textContent = 'A validar...';
+
+  let found = null;
+
+  // ══ FONTE 1: BD da própria escola (via ?c= no URL) ══════════════════════════
+  // O link gerado pelo Painel inclui ?c=BASE64({u,k,s,l}) para Supabase
+  // ou ?c=BASE64({k,p,a}) para Firebase (retrocompatibilidade).
+  const urlParams = new URLSearchParams(window.location.search);
+  const cParam = urlParams.get('c') || '';
+  if (cParam) {
+    try {
+      const cfg = JSON.parse(atob(decodeURIComponent(cParam)));
+      
+      if (cfg.u && cfg.k) {
+        // ── Supabase: cfg={u:url, k:anonKey, s:serviceKey, l:label} ──────────
+        const escolaKey = cfg.s || cfg.k;
+        const escolaClient = window.supabase.createClient(cfg.u, escolaKey, { auth: { persistSession: false } });
+        const { data: licRow, error: licErr } = await escolaClient
+          .from('cfg').select('*').eq('id', 'licence_status').maybeSingle();
+        if (!licErr && licRow) {
+          const d = licRow.data || licRow;
+          if (d.licenca === lic) {
+            // Licença confirmada — construir config completa
+            found = {
+              supabaseUrl: cfg.u, supabaseAnonKey: cfg.k, supabaseServiceRoleKey: cfg.s || '',
+              label: cfg.l || cfg.u, licenca: lic,
+              revoked: d.revoked || false, expiresAt: d.expiresAt || null,
+              sysLink: d.sysLink || ''
+            };
+          }
+        }
+      } else if (cfg.k && cfg.p && cfg.a) {
+        // ── Firebase (retrocompatibilidade) ───────────────────────────────────
+        const { initializeApp, getApps } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js');
+        const { getFirestore, doc, getDoc } = await import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js');
+        const appName = 'janela_esc_' + cfg.p.replace(/[^a-z0-9]/gi,'_');
+        let app = getApps().find(a => a.name === appName);
+        if (!app) app = initializeApp({ apiKey: cfg.k, projectId: cfg.p, appId: cfg.a, authDomain: cfg.p + '.firebaseapp.com' }, appName);
+        const db = getFirestore(app);
+        const snap = await getDoc(doc(db, 'cfg', 'licence_status'));
+        if (snap.exists()) {
+          const d = snap.data();
+          if (d.licenca === lic && d.fbConfig && d.fbConfig.apiKey) {
+            found = { ...d.fbConfig, licenca: lic, revoked: d.revoked||false, expiresAt: d.expiresAt||null, sysLink: d.sysLink||'' };
+          }
+        }
+      }
+    } catch(e) { console.warn('[Janela] validateLicense escola:', e.message); }
+  }
+
+  // ══ FONTE 2: Cache local do Painel (mesmo browser) ═════════════════════════
+  if (!found) found = findLicenseOffline(lic);
+
+  // ══ FONTE 3: Supabase Master (fallback) ═════════════════════════════════════
+  if (!found && _janelaDb) {
+    try {
+      // Supabase PostgREST JSONB: usar ->> com o nome do campo sem quotes extra
+      const { data: rows, error } = await _janelaDb.from('databases').select('*').eq('data->>licenca', lic).limit(1);
+      if (!error && rows && rows.length > 0) {
+        const d = rows[0].data || {};
+        found = { id: rows[0].id, ...d };
+        console.log('[Janela] Licença encontrada via Supabase Master:', rows[0].id);
+      } else if (error) {
+        console.warn('[Janela] FONTE 3 erro Supabase:', error.message);
+      }
+    } catch(e) { console.warn('[Janela] validateLicense Master Supabase:', e.message); }
+  }
+
+  btn.disabled = false; btn.textContent = 'Validar Licença →';
+
+  if (!found) { showMsg(msgEl, 'err', 'Licença não reconhecida. Verifique o código e tente novamente.'); return; }
+  if (found.revoked) {
+    // Limpar estado local ao validar licença revogada
+    clearState();
+    try { 
+      localStorage.removeItem('sge_active_fb_config'); 
+      localStorage.removeItem('sge_firebase_config');
+      localStorage.removeItem('sge_supabase_config');
+    } catch(e){}
+    showMsg(msgEl, 'err', '⛔ Esta licença foi revogada. Contacte o suporte SGE.'); return;
+  }
+  if (found.expiresAt && Date.now() > found.expiresAt) { showMsg(msgEl, 'err', '⚠ Esta licença expirou. Contacte o administrador.'); return; }
+
+  // BD com config completa (Supabase ou Firebase) → activar directamente
+  if ((found.supabaseUrl && found.supabaseAnonKey) || (found.apiKey && found.projectId && found.appId)) {
+    saveState({ lic, pendingId: '', approved: true, dbConfig: found, lastServerCheck: Date.now() });
+    showApproved(found);
+    return;
+  }
+
+  // BD sem config completa → verificar pending aprovado
+  if (_janelaDb) {
+    try {
+      const { data: pendRows } = await _janelaDb.from('pendings').select('*')
+        .eq('data->>licUsada', lic).eq('data->>status', 'approved').limit(1);
+      if (pendRows && pendRows.length > 0) {
+        const p = pendRows[0].data || pendRows[0];
+        let dbCfg = found;
+        try {
+          const { data: dbRows } = await _janelaDb.from('databases').select('*').eq('id', p.dbId||found.id).maybeSingle();
+          if (dbRows) dbCfg = { id: dbRows.id, ...(dbRows.data || dbRows) };
+        } catch(e){}
+        saveState({ lic, pendingId: p.id||'', approved: true, dbConfig: dbCfg, lastServerCheck: Date.now() });
+        showApproved(dbCfg); return;
+      }
+    } catch(e) {}
+  }
+
+  // Válido mas sem config → step 2
+  currentLic = lic;
+  window._licDb = found;
+  prefillSchoolData(found);
+  document.getElementById('step-lic-view').style.display = 'none';
+  document.getElementById('step-data-view').style.display = 'block';
+  setStep(2);
+}
+
+function findLicenseOffline(lic) {
+  try { const dbs = JSON.parse(localStorage.getItem('sge_m_dbs') || '[]'); return dbs.find(d => d.licenca === lic) || null; } catch { return null; }
+}
+
+// ══ PREFILL ══
+function prefillSchoolData(db) {
+  const esc = db.escola || {};
+  let anyPrefilled = false;
+  function fill(id, val) {
+    const el = document.getElementById(id);
+    if (el && val) { el.value = val; el.classList.add('prefilled'); anyPrefilled = true; }
+    else if (el) el.classList.remove('prefilled');
+  }
+  fill('inp-nome', esc.nome || db.nome || '');
+  fill('inp-alunos', esc.numAlunos || '');
+  fill('inp-prof', esc.numProf || '');
+  fill('inp-cidade', esc.cidade || '');
+  fill('inp-ano', esc.anoLectivo || `${new Date().getFullYear()}/${new Date().getFullYear() + 1}`);
+  document.getElementById('prefill-notice').style.display = anyPrefilled ? 'flex' : 'none';
+}
+
+// ══ STEP 2: SUBMIT ══
+async function submitRequest() {
+  const nomeEscola = document.getElementById('inp-nome').value.trim();
+  const numAlunos = parseInt(document.getElementById('inp-alunos').value) || 0;
+  const numProf = parseInt(document.getElementById('inp-prof').value) || 0;
+  const cidade = document.getElementById('inp-cidade').value.trim();
+  const anoLectivo = document.getElementById('inp-ano').value.trim();
+  const msgEl = document.getElementById('data-msg');
+  if (!nomeEscola) { showMsg(msgEl, 'err', 'O nome da escola é obrigatório.'); return; }
+  const db = window._licDb;
+  if (!db) { showMsg(msgEl, 'err', 'Erro interno. Recarregue e tente novamente.'); return; }
+
+  const pending = {
+    id: 'pend_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+    dbId: db.id, nomeEscola, numAlunos, numProf, cidade, anoLectivo,
+    licUsada: currentLic, ts: Date.now(), status: 'waiting', syncStatus: 'pending'
+  };
+
+  let submitted = false;
+  if (FB && FB.isReady) {
+    try {
+      await FB.setDoc(FB.doc(FB.db, 'pendings', pending.id), { ...pending, syncStatus: 'synced' });
+      pending.syncStatus = 'synced';
+      submitted = true;
+    } catch(e) {
+      showMsg(msgEl, 'warn', 'Sem ligação ao servidor. A guardar offline...');
+      storeLocalPending(pending);
+    }
+  } else {
+    showMsg(msgEl, 'warn', 'Firebase indisponível. A guardar offline...');
+    storeLocalPending(pending);
+  }
+
+  // M01: Estado v2.0
+  saveState({ lic: currentLic, pendingId: pending.id, approved: false, dbConfig: db, syncStatus: pending.syncStatus, lastServerCheck: Date.now() });
+  document.getElementById('pend-lic-display').textContent = currentLic;
+  setStep(3); showScreen('s-pending'); startPolling(pending.id, currentLic);
+}
+
+function storeLocalPending(p) {
+  try {
+    const e = JSON.parse(localStorage.getItem('sge_m_pend') || '[]');
+    // Evitar duplicados
+    if (!e.find(x => x.id === p.id)) e.push(p);
+    localStorage.setItem('sge_m_pend', JSON.stringify(e));
+    // Tentar sincronizar quando online
+    window.addEventListener('online', _syncOfflinePendings, { once: true });
+  } catch(e) {}
+}
+
+async function _syncOfflinePendings() {
+  if (!FB || !FB.isReady) return;
+  try {
+    const pends = JSON.parse(localStorage.getItem('sge_m_pend') || '[]');
+    const unsync = pends.filter(p => p.syncStatus === 'pending');
+    for (const p of unsync) {
+      try {
+        await FB.setDoc(FB.doc(FB.db, 'pendings', p.id), { ...p, syncStatus: 'synced' });
+        p.syncStatus = 'synced';
+      } catch(e) {}
+    }
+    localStorage.setItem('sge_m_pend', JSON.stringify(pends));
+    const st = loadState();
+    if (st) { st.syncStatus = 'synced'; saveState(st); }
+    console.log('[Janela] Pedidos offline sincronizados:', unsync.length);
+  } catch(e) {}
+}
+
+// ══ POLLING ══
+let _pendingUnsubscribe = null;
+
+function startPolling(pendingId, lic) {
+  window._currentPendingId = pendingId;
+  // Parar polling anterior
+  if (pollInterval) clearInterval(pollInterval);
+  if (_pendingUnsubscribe) { _pendingUnsubscribe(); _pendingUnsubscribe = null; }
+
+  // Se Firebase disponível: usar onSnapshot (tempo real) + polling de segurança
+  if (FB && FB.isReady) {
+    _startRealtimeWatch(pendingId, lic);
+  }
+  // Polling de fallback (10s) — cobre caso Firebase demore a responder
+  pollInterval = setInterval(() => checkApproval(pendingId, lic), 10000);
+  checkApproval(pendingId, lic);
+}
+
+function _startRealtimeWatch(pendingId, lic) {
+  if (!FB || !FB.isReady) return;
+  try {
+    _pendingUnsubscribe = FB.onSnapshot(
+      FB.doc(FB.db, 'pendings', pendingId),
+      async (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        const el = document.getElementById('check-status-msg');
+        if (data.status === 'approved') {
+          if (pollInterval) clearInterval(pollInterval);
+          if (_pendingUnsubscribe) { _pendingUnsubscribe(); _pendingUnsubscribe = null; }
+          // Carregar sempre a config mais actual da BD
+          let dbConfig = null;
+          try {
+            const dbSnap = await FB.getDoc(FB.doc(FB.db, 'databases', data.dbId));
+            if (dbSnap.exists()) dbConfig = { id: dbSnap.id, ...dbSnap.data() };
+          } catch(e) {}
+          if (!dbConfig || !dbConfig.apiKey) {
+            const stLocal = loadState();
+            if (stLocal && stLocal.dbConfig && stLocal.dbConfig.apiKey) dbConfig = stLocal.dbConfig;
+          }
+          if (dbConfig) {
+            saveState({ lic, pendingId, approved: true, dbConfig, lastServerCheck: Date.now() });
+            showApproved(dbConfig);
+          }
+        } else if (data.status === 'rejected') {
+          if (pollInterval) clearInterval(pollInterval);
+          if (_pendingUnsubscribe) { _pendingUnsubscribe(); _pendingUnsubscribe = null; }
+          clearState();
+          if (el) el.textContent = '❌ Solicitação rejeitada pelo administrador.';
+        } else {
+          if (el) el.textContent = 'Aguardando aprovação... (actualização em tempo real activa)';
+        }
+      },
+      (err) => {
+        console.warn('[Janela] onSnapshot erro:', err.message);
+        // Fallback para polling se snapshot falhar
+      }
+    );
+    console.log('[Janela] onSnapshot activo para pending:', pendingId);
+  } catch(e) {
+    console.warn('[Janela] _startRealtimeWatch erro:', e.message);
+  }
+}
+
+async function checkApproval(pendingId, lic) {
+  const el = document.getElementById('check-status-msg');
+  if (el) el.textContent = 'A verificar...';
+
+  // Se Firebase não disponível ainda, aguardar
+  if (!FB || !FB.isReady) {
+    if (el) el.textContent = 'A ligar ao servidor... aguarde.';
+    return;
+  }
+
+  try {
+    const docSnap = await FB.getDoc(FB.doc(FB.db, 'pendings', pendingId));
+    if (!docSnap.exists()) {
+      if (el) el.textContent = 'Pedido não encontrado no servidor. Contacte o administrador.';
+      return;
+    }
+    const data = docSnap.data();
+
+    if (data.status === 'approved') {
+      if (pollInterval) clearInterval(pollInterval);
+      if (_pendingUnsubscribe) { _pendingUnsubscribe(); _pendingUnsubscribe = null; }
+      // Carregar sempre a config mais actual da BD
+      let dbConfig = null;
+      try {
+        const dbSnap = await FB.getDoc(FB.doc(FB.db, 'databases', data.dbId));
+        if (dbSnap.exists()) dbConfig = { id: dbSnap.id, ...dbSnap.data() };
+      } catch(e) {}
+      // Fallback: usar a config guardada no pending ou no state
+      if (!dbConfig || !dbConfig.apiKey) {
+        const stLocal = loadState();
+        if (stLocal && stLocal.dbConfig && stLocal.dbConfig.apiKey) dbConfig = stLocal.dbConfig;
+      }
+      if (dbConfig) {
+        saveState({ lic, pendingId, approved: true, dbConfig, lastServerCheck: Date.now() });
+        showApproved(dbConfig);
+      } else {
+        if (el) el.textContent = '⚠ Aprovado mas BD não encontrada. Contacte o administrador.';
+      }
+      return;
+    }
+
+    if (data.status === 'rejected') {
+      clearState();
+      if (pollInterval) clearInterval(pollInterval);
+      if (_pendingUnsubscribe) { _pendingUnsubscribe(); _pendingUnsubscribe = null; }
+      if (el) el.textContent = '❌ Solicitação rejeitada pelo administrador. Contacte o suporte.';
+      return;
+    }
+
+    // Ainda waiting
+    if (el) el.textContent = 'Última verificação: ' + new Date().toLocaleTimeString('pt-PT') + ' — aguardando aprovação...';
+  } catch(e) {
+    console.warn('[Janela] checkApproval erro:', e.message);
+    if (el) el.textContent = 'Erro de ligação. A tentar novamente em 10s...';
+  }
+}
+
+async function checkApprovalNow() {
+  const st = loadState(); if (!st) return;
+  const el = document.getElementById('check-status-msg');
+  if (el) el.textContent = '🔄 A verificar...';
+  await checkApproval(st.pendingId, st.lic);
+}
+
+// ══ STEP 3: APPROVED ══
+function showApproved(dbConfig) {
+  if (pollInterval) clearInterval(pollInterval);
+
+  if (dbConfig.revoked) {
+    // Limpar imediatamente todo o estado local ao detectar revogação
+    clearState();
+    try { localStorage.removeItem('sge_active_fb_config'); } catch(e){}
+    try { localStorage.removeItem('sge_firebase_config'); } catch(e){}
+    // Apagar cookies de config
+    ['sge_cfg_k','sge_cfg_p','sge_cfg_a','sge_cfg_l','sge_c_param'].forEach(k => {
+      try { document.cookie = k + '=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Lax'; } catch(e) {}
+    });
+    document.getElementById('appr-icon').textContent = '⛔';
+    document.getElementById('appr-title').textContent = 'Acesso Revogado';
+    document.getElementById('appr-title').style.color = 'var(--red)';
+    document.getElementById('appr-sub').textContent = 'O administrador revogou o acesso desta escola ao SGE. Contacte o suporte para mais informações.';
+    document.getElementById('appr-btn').style.display = 'none';
+    document.getElementById('appr-expiry').style.display = 'none';
+    document.getElementById('approved-link-slot').innerHTML = '';
+    showScreen('s-approved'); return;
+  }
+
+  if (dbConfig.expiresAt && Date.now() > dbConfig.expiresAt) {
+    document.getElementById('appr-icon').textContent = '⚠';
+    document.getElementById('appr-title').textContent = 'Licença Expirada';
+    document.getElementById('appr-title').style.color = 'var(--yellow)';
+    document.getElementById('appr-sub').textContent = 'A licença desta escola expirou. Contacte o administrador do SGE para renovação.';
+    document.getElementById('appr-btn').style.display = 'none';
+    document.getElementById('appr-expiry').style.display = 'none';
+    document.getElementById('approved-link-slot').innerHTML = '';
+    showScreen('s-approved'); return;
+  }
+
+  window._approvedDbConfig = dbConfig;
+  document.getElementById('appr-icon').textContent = '🎉';
+  document.getElementById('appr-title').textContent = 'Acesso Aprovado!';
+  document.getElementById('appr-title').style.color = 'var(--green)';
+  document.getElementById('appr-sub').textContent = 'O administrador aprovou o acesso da sua escola ao SGE.\nClique abaixo para entrar no sistema.';
+  document.getElementById('appr-btn').style.display = '';
+
+  if (dbConfig.expiresAt) {
+    const daysLeft = Math.ceil((dbConfig.expiresAt - Date.now()) / (1000*60*60*24));
+    const expEl = document.getElementById('appr-expiry');
+    if (daysLeft <= 30) { expEl.style.display = ''; expEl.textContent = `⏰ Atenção: a licença expira em ${daysLeft} dias (${new Date(dbConfig.expiresAt).toLocaleDateString('pt-PT')}). Contacte o administrador para renovação.`; }
+    else expEl.style.display = 'none';
+  }
+
+  // bloquearAdminReg
+  const bwEl = document.getElementById('approved-link-slot');
+  if (bwEl) {
+    bwEl.innerHTML = '';
+    if (dbConfig.bloquearAdminReg) {
+      const bw = document.createElement('div');
+      bw.style.cssText = 'margin-bottom:10px;padding:8px 12px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;font-size:12px;color:#f59e0b';
+      bw.textContent = '🔒 O registo de administradores está bloqueado nesta escola.';
+      bwEl.appendChild(bw);
+    }
+
+    // M05: sysLink sanitizado — usar createElement em vez de innerHTML
+    const sysLink = dbConfig.sysLink || '';
+    if (sysLink && sysLink.match(/^https?:\/\//)) {
+      const linkBox = document.createElement('div');
+      linkBox.style.cssText = 'margin-bottom:16px;background:rgba(74,140,255,.08);border:1px solid rgba(74,140,255,.2);border-radius:10px;padding:12px 14px;font-size:12px;color:var(--tx1);text-align:left';
+      const label = document.createElement('b');
+      label.style.color = 'var(--tx0)';
+      label.textContent = '🔗 Link do sistema:';
+      const br = document.createElement('br');
+      const a = document.createElement('a');
+      a.href = sysLink; // safe — já validado com regex
+      a.style.cssText = 'color:var(--blue);word-break:break-all;font-size:11px;font-family:var(--fm)';
+      a.textContent = sysLink;
+      a.target = '_blank'; a.rel = 'noopener noreferrer';
+      linkBox.appendChild(label); linkBox.appendChild(br); linkBox.appendChild(a);
+      bwEl.appendChild(linkBox);
+    }
+  }
+
+  showScreen('s-approved');
+}
+
+function enterSystem() {
+  const cfg = window._approvedDbConfig;
+  if (!cfg) { alert('Erro: configuração não encontrada. Recarregue a página.'); return; }
+  if (cfg.revoked) { alert('⛔ O acesso desta escola foi revogado pelo administrador.'); clearState(); location.reload(); return; }
+  if (cfg.expiresAt && Date.now() > cfg.expiresAt) { alert('⚠ A licença desta escola expirou. Contacte o administrador.'); return; }
+
+  // Construir activeCfg — suporta Supabase (novo) e Firebase (retrocompat.)
+  const activeCfg = {
+    // Supabase fields
+    supabaseUrl:          cfg.supabaseUrl          || '',
+    supabaseAnonKey:      cfg.supabaseAnonKey       || '',
+    supabaseServiceRoleKey: cfg.supabaseServiceRoleKey || '',
+    // Firebase fields (retrocompatibilidade)
+    apiKey:             cfg.apiKey             || '',
+    authDomain:         cfg.authDomain         || (cfg.projectId ? cfg.projectId + '.firebaseapp.com' : ''),
+    projectId:          cfg.projectId          || cfg.supabaseUrl?.split('//')[1]?.split('.')[0] || '',
+    storageBucket:      cfg.storageBucket      || (cfg.projectId ? cfg.projectId + '.appspot.com' : ''),
+    messagingSenderId:  cfg.messagingSenderId  || '',
+    appId:              cfg.appId              || '',
+    label:              cfg.label || cfg.nome  || cfg.projectId || cfg.supabaseUrl || '',
+    revoked:            cfg.revoked            || false,
+    expiresAt:          cfg.expiresAt          || null,
+    bloquearAdminReg:   cfg.bloquearAdminReg   || false,
+    sysLink:            cfg.sysLink            || ''
+  };
+
+  // Escrever nas três camadas (localStorage + sessionStorage)
+  const activeCfgStr = JSON.stringify(activeCfg);
+  try { localStorage.setItem('sge_supabase_config',    activeCfgStr); } catch(e) {}
+  try { localStorage.setItem('sge_active_fb_config',   activeCfgStr); } catch(e) {}
+  try { localStorage.setItem('sge_firebase_config',    activeCfgStr); } catch(e) {}
+  try { sessionStorage.setItem('sge_supabase_config',  activeCfgStr); } catch(e) {}
+  try { sessionStorage.setItem('sge_firebase_config',  activeCfgStr); } catch(e) {}
+  try { localStorage.setItem('sge_firebase_active_label', activeCfg.label); } catch(e) {}
+
+  // Estado de licença v2.0 completo
+  saveState({
+    lic:             currentLic,
+    pendingId:       window._currentPendingId || '',
+    approved:        true,
+    ts:              Date.now(),
+    dbConfig:        activeCfg,
+    lastServerCheck: Date.now(),
+    version:         '2.0'
+  });
+
+  // ══ ACTIVAÇÃO PERMANENTE: gravar na BD da escola ══
+  if (activeCfg.supabaseUrl && activeCfg.supabaseAnonKey) {
+    // ── Supabase ──────────────────────────────────────────────────────────
+    try {
+      const _sbKey = activeCfg.supabaseServiceRoleKey || activeCfg.supabaseAnonKey;
+      const _sbAct = window.supabase.createClient(activeCfg.supabaseUrl, _sbKey, { auth: { persistSession: false } });
+      _sbAct.from('cfg').upsert({ id: 'sge_activation', data: {
+        activated: true, activatedAt: Date.now(),
+        lic: currentLic || '', cfg: activeCfgStr
+      }}, { onConflict: 'id' }).then(() => {}).catch(() => {});
+    } catch(e) {}
+  } else if (activeCfg.apiKey && activeCfg.projectId) {
+    // ── Firebase (retrocompatibilidade) ───────────────────────────────────
+    try {
+      const _actUrl = 'https://firestore.googleapis.com/v1/projects/'
+        + activeCfg.projectId + '/databases/(default)/documents/cfg/sge_activation?key='
+        + activeCfg.apiKey;
+      fetch(_actUrl, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fields: { activated: { booleanValue: true }, activatedAt: { integerValue: String(Date.now()) }, lic: { stringValue: currentLic || '' }, cfg: { stringValue: activeCfgStr } }})
+      }).catch(() => {});
+    } catch(e) {}
+  }
+
+  // Redirecionar para o sistema SGE
+  const sysLink = cfg.sysLink || '';
+  const SGE_URL = (window.SGE_CONFIG && window.SGE_CONFIG.SGE_URL) || 'https://sge152515unificado.netlify.app/';
+  const baseDestino = (sysLink && sysLink.match(/^https?:\/\//)) ? sysLink : SGE_URL;
+
+  // ── CRÍTICO: passar config via ?c= para garantir que o SGE a recebe ──
+  // Mesmo domínio = localStorage partilhado, mas o ?c= é o fallback mais fiável.
+  let destinoFinal = baseDestino;
+  try {
+    let compact;
+    if (activeCfg.supabaseUrl && activeCfg.supabaseAnonKey) {
+      compact = { u: activeCfg.supabaseUrl, k: activeCfg.supabaseAnonKey, s: activeCfg.supabaseServiceRoleKey || '', l: activeCfg.label || '' };
+    } else if (activeCfg.apiKey && activeCfg.projectId) {
+      compact = { k: activeCfg.apiKey, p: activeCfg.projectId, a: activeCfg.appId || '' };
+    }
+    if (compact) {
+      // Usar encodeURIComponent + unescape para suportar labels com acentos/unicode
+      // (btoa() nativo falha com caracteres fora do ASCII)
+      const _safeB64 = (str) => {
+        try { return btoa(unescape(encodeURIComponent(str))); }
+        catch(e) { return btoa(str.replace(/[^\x00-\x7F]/g, '?')); }
+      };
+      const cParam = encodeURIComponent(_safeB64(JSON.stringify(compact)));
+      const sep = baseDestino.includes('?') ? '&' : '?';
+      destinoFinal = baseDestino + sep + 'c=' + cParam;
+      if (currentLic) destinoFinal += '&lic=' + encodeURIComponent(currentLic);
+    }
+  } catch(e) { destinoFinal = baseDestino; }
+
+  const subEl = document.getElementById('appr-sub');
+  const btnEl = document.getElementById('appr-btn');
+  if (subEl) subEl.innerHTML = '✅ Licença activada com sucesso!<br><span style="font-size:12px;color:var(--tx2)">A redirecionar para o sistema em 2 segundos...</span>';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'A carregar sistema...'; }
+
+  setTimeout(() => { window.location.href = destinoFinal; }, 1500);
+
+
+
+
+
+
+
+
+
+}
+
+// ══ HELPERS ══
+function showScreen(id) { document.querySelectorAll('.screen').forEach(s => s.classList.toggle('hidden', s.id !== id)); }
+function setStep(n) { for(let i=1;i<=3;i++){const el=document.getElementById('st'+i);el.classList.remove('active','done');if(i<n)el.classList.add('done');else if(i===n)el.classList.add('active');} }
+function showMsg(el, type, msg='') { el.className='msg'+(type?' '+type:''); el.textContent=msg; el.classList.toggle('show',!!msg); }
+function backToLic() { document.getElementById('step-data-view').style.display='none'; document.getElementById('step-lic-view').style.display='block'; setStep(1); }
+</script>
+</body>
+</html>

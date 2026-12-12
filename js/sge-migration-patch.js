@@ -1,0 +1,527 @@
+/**
+ * ══════════════════════════════════════════════════════════════════
+ * SGE ESCOLAR — PATCH DE MIGRAÇÃO EXCEL → SUPABASE v1.0
+ * ══════════════════════════════════════════════════════════════════
+ *
+ * Problema corrigido:
+ *   Ao migrar dois sistemas Excel em sequência, o 2º sistema ficava
+ *   apenas no localStorage/IndexedDB e NÃO era enviado para o Supabase.
+ *
+ * Causa raiz:
+ *   O fbWrite() usa uma fila com máximo de 4 writes simultâneos.
+ *   Após o 1º Excel, a fila fica saturada. O 2º Excel ultrapassa o
+ *   limite, os dados caem para _syncQueue (local) e nunca chegam ao
+ *   servidor enquanto a sessão estiver activa.
+ *
+ * Solução:
+ *   1. Escritas de migração passam a usar await setDoc() directo
+ *      em batches de até 20 documentos em paralelo.
+ *   2. Flush forçado antes de cada nova migração.
+ *   3. Barra de progresso real (quantos documentos foram confirmados
+ *      pelo servidor Supabase vs quantos ficaram pendentes).
+ *   4. Nota de conclusão com número real de itens guardados.
+ *
+ * COMO CARREGAR (no index.html, DEPOIS de app.js):
+ *   <script src="js/sge-migration-patch.js"></script>
+ *
+ * ══════════════════════════════════════════════════════════════════
+ */
+
+(function _sgeMigPatch() {
+  'use strict';
+
+  // ── Constantes ──────────────────────────────────────────────────
+  const BATCH_SIZE     = 20;   // writes Supabase em paralelo por batch
+  const FLUSH_TIMEOUT  = 8000; // ms para esperar cada batch antes de abortar
+  const MAX_RETRIES    = 3;    // tentativas por documento se falhar
+
+  // ── Helpers ─────────────────────────────────────────────────────
+  function _FB()  { return window._FB; }
+  function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
+  function _isOnline() { return window.isOnline !== false && navigator.onLine !== false; }
+
+  // ── Log de migração (reutiliza o elemento existente) ─────────────
+  function _migLog(msg, type) {
+    if (typeof window._migLog === 'function') { window._migLog(msg, type); return; }
+    const el = document.getElementById('mig-log');
+    if (!el) return;
+    const div = document.createElement('div');
+    div.className = 'mig-' + (type || 'info');
+    div.textContent = msg;
+    el.appendChild(div);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 1. ESCRITA DIRECTA AO SUPABASE COM BATCH E RETRY
+  //    Substitui o fbWrite() fire-and-forget para migrações.
+  // ════════════════════════════════════════════════════════════════
+
+  /**
+   * Escreve um array de documentos numa colecção do Supabase
+   * em batches paralelos, aguardando confirmação do servidor.
+   *
+   * @param {string} col    – nome da colecção/tabela
+   * @param {Array}  docs   – array de objectos com campo 'id'
+   * @param {Function} [onProgress] – callback(done, total)
+   * @returns {Promise<{ok: number, fail: number}>}
+   */
+  async function sbBatchWrite(col, docs, onProgress) {
+    const fb = _FB();
+    if (!fb || !docs || docs.length === 0) return { ok: 0, fail: 0 };
+
+    const { db, doc: _doc, collection: _col, setDoc } = fb;
+    if (!setDoc || !_col || !_doc || !db) {
+      console.warn('[MIG-PATCH] API Supabase não disponível para batch write');
+      return { ok: 0, fail: docs.length };
+    }
+
+    const clean = typeof window.cleanForFirestore === 'function'
+      ? window.cleanForFirestore
+      : (x => x);
+
+    let ok = 0, fail = 0, done = 0;
+    const total = docs.length;
+
+    // Processar em batches de BATCH_SIZE
+    for (let i = 0; i < total; i += BATCH_SIZE) {
+      const batch = docs.slice(i, i + BATCH_SIZE);
+
+      const promises = batch.map(async docData => {
+        if (!docData || !docData.id) { fail++; done++; return; }
+        const ref = _doc(_col(db, col), docData.id);
+        const cleanData = clean({ ...docData });
+
+        for (let retry = 0; retry < MAX_RETRIES; retry++) {
+          try {
+            await Promise.race([
+              setDoc(ref, cleanData),
+              new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), FLUSH_TIMEOUT))
+            ]);
+            // Também guardar no IDB local
+            if (typeof window.dbPut === 'function') {
+              window.dbPut(col, { ...cleanData }).catch(() => {});
+            }
+            ok++;
+            done++;
+            if (onProgress) onProgress(done, total);
+            return;
+          } catch (e) {
+            if (retry === MAX_RETRIES - 1) {
+              console.warn(`[MIG-PATCH] Falha ao escrever ${col}/${docData.id}:`, e.message);
+              // Fallback: salvar pelo menos no IDB + queue de sync
+              if (typeof window.dbPut === 'function') {
+                window.dbPut(col, { ...cleanData }).catch(() => {});
+              }
+              if (typeof window.fbWrite === 'function') {
+                window.fbWrite(col, docData.id, cleanData);
+              }
+              fail++;
+              done++;
+              if (onProgress) onProgress(done, total);
+            } else {
+              await new Promise(r => setTimeout(r, 500 * (retry + 1)));
+            }
+          }
+        }
+      });
+
+      await Promise.all(promises);
+    }
+
+    return { ok, fail };
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 2. PATCH DE _migSaveNota
+  //    Substitui a função de guardar notas durante a migração
+  //    por uma versão que acumula e usa sbBatchWrite no final.
+  // ════════════════════════════════════════════════════════════════
+
+  // Buffer de notas pendentes para escrita em batch
+  const _notaBuffer = new Map(); // key → nota object
+
+  function _bufferNota(aid, disc, ano, campo, val) {
+    if (!aid || !disc || !ano || !campo) return;
+    const notaKey = typeof window.notaKey === 'function'
+      ? window.notaKey(aid, disc, ano)
+      : `${aid}__${disc}__${ano.replace(/\//g, '_')}`;
+
+    let n = _notaBuffer.get(notaKey);
+    if (!n) {
+      n = {
+        id: notaKey, alunoId: aid, disciplina: disc, anoLectivo: ano,
+        mac1: null, npt1: null, mt1: null,
+        mac2: null, npt2: null, mt2: null,
+        mac3: null, npt3: null, mt3: null,
+        ne: null, rec: null,
+        _updatedAt: Date.now(), _syncPending: true
+      };
+      _notaBuffer.set(notaKey, n);
+    }
+
+    n[campo] = val;
+    // Recalcular MT se for mac/npt
+    if (campo !== 'ne' && campo !== 'rec') {
+      const t = campo.slice(-1);
+      const calcMT = typeof window.calcMT === 'function' ? window.calcMT : (a, b) => {
+        if (a === null && b === null) return null;
+        return Math.round(((a || 0) + (b || 0)) / 2 * 100) / 100;
+      };
+      n['mt' + t] = calcMT(n['mac' + t], n['npt' + t]);
+    }
+    n._updatedAt = Date.now();
+    _notaBuffer.set(notaKey, n);
+  }
+
+  /**
+   * Flush do buffer de notas para o Supabase.
+   * Chamar no final de cada migração.
+   */
+  async function _flushNotaBuffer(onProgress) {
+    if (_notaBuffer.size === 0) return { ok: 0, fail: 0 };
+    const notas = [..._notaBuffer.values()];
+    _notaBuffer.clear();
+    return sbBatchWrite('notas', notas, onProgress);
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 3. PATCH PRINCIPAL — processarMigracaoXlsm
+  //    Aguarda que app.js defina a função original e depois
+  //    substitui-a por uma versão com escrita garantida ao Supabase.
+  // ════════════════════════════════════════════════════════════════
+
+  function _patchMigracaoXlsm() {
+    if (typeof window.processarMigracaoXlsm !== 'function') {
+      setTimeout(_patchMigracaoXlsm, 400);
+      return;
+    }
+    if (window._migracaoXlsmPatched) return;
+    window._migracaoXlsmPatched = true;
+
+    const _origProcessar = window.processarMigracaoXlsm;
+
+    window.processarMigracaoXlsm = async function (file) {
+      const fb = _FB();
+      const online = _isOnline();
+
+      // Verificar se o Supabase está configurado
+      if (!fb) {
+        _toast('⚠️ Supabase não inicializado. Os dados serão guardados apenas localmente.', 'warning', 5000);
+        return _origProcessar.call(this, file);
+      }
+
+      if (!online) {
+        _toast('⚠️ Sem ligação à internet. Os dados serão guardados localmente e sincronizados quando online.', 'warning', 5000);
+        return _origProcessar.call(this, file);
+      }
+
+      // ── Flush de escritas pendentes ANTES de começar nova migração ──
+      _migLog('🔄 A aguardar escritas pendentes anteriores...', 'info');
+      await _aguardarFilaFbWrite();
+
+      // ── Limpar buffer de notas de migrações anteriores ──
+      _notaBuffer.clear();
+
+      // ── Interceptar _migSaveNota para usar buffer ──────────────────
+      const _origMigSaveNota = window._migSaveNota;
+      window._migSaveNota = async function (aid, disc, ano, campo, val) {
+        // Acumular no buffer (não escrever ainda)
+        _bufferNota(aid, disc, ano, campo, val);
+        // Também guardar no IDB local imediatamente para a UI ficar reactiva
+        if (typeof window.dbGet === 'function' && typeof window.dbPut === 'function') {
+          const notaId = typeof window.notaKey === 'function'
+            ? window.notaKey(aid, disc, ano)
+            : `${aid}__${disc}__${ano.replace(/\//g, '_')}`;
+          const n = _notaBuffer.get(notaId);
+          if (n) await window.dbPut('notas', n).catch(() => {});
+        }
+      };
+
+      // ── Interceptar fbWrite para alunos criados na migração ────────
+      const _alunosParaEscrever = [];
+      const _origFbWrite = window.fbWrite;
+      window.fbWrite = function (col, id, data) {
+        if (col === 'alunos' && data && data._updatedAt) {
+          // Acumular alunos em vez de fire-and-forget
+          _alunosParaEscrever.push({ ...data, id });
+          // Guardar no IDB imediatamente
+          if (typeof window.dbPut === 'function') window.dbPut('alunos', { ...data, id }).catch(() => {});
+          return;
+        }
+        // Outros tipos: comportamento original
+        if (_origFbWrite) _origFbWrite.call(this, col, id, data);
+      };
+
+      try {
+        // Executar a migração original (que agora usa os interceptores)
+        await _origProcessar.call(this, file);
+
+        // ── FASE FINAL: Escrever tudo no Supabase ────────────────────
+        const total = _alunosParaEscrever.length + _notaBuffer.size;
+
+        if (total > 0) {
+          _migLog('', 'info');
+          _migLog(`☁️ A enviar ${total} registos para o Supabase...`, 'info');
+
+          let confirmados = 0;
+          const onProg = (done, t) => {
+            confirmados = done;
+            _actualizarProgressoMig(done, t, 'Supabase');
+          };
+
+          // Escrever alunos
+          let resAlunos = { ok: 0, fail: 0 };
+          if (_alunosParaEscrever.length > 0) {
+            resAlunos = await sbBatchWrite('alunos', _alunosParaEscrever,
+              (d, t) => onProg(d, _alunosParaEscrever.length + _notaBuffer.size));
+            _migLog(`  👥 Alunos: ${resAlunos.ok} enviados ao Supabase${resAlunos.fail > 0 ? ', ' + resAlunos.fail + ' falhou' : ''}.`, resAlunos.fail > 0 ? 'wa' : 'ok');
+          }
+
+          // Escrever notas (flush do buffer)
+          let resNotas = { ok: 0, fail: 0 };
+          if (_notaBuffer.size > 0) {
+            const notasOffset = _alunosParaEscrever.length;
+            resNotas = await _flushNotaBuffer((d, t) => onProg(notasOffset + d, total));
+            _migLog(`  📊 Notas: ${resNotas.ok} enviadas ao Supabase${resNotas.fail > 0 ? ', ' + resNotas.fail + ' falhou' : ''}.`, resNotas.fail > 0 ? 'wa' : 'ok');
+          }
+
+          const totalOk   = resAlunos.ok   + resNotas.ok;
+          const totalFail = resAlunos.fail  + resNotas.fail;
+
+          if (totalFail === 0) {
+            _migLog(`✅ Migração completa! ${totalOk} registos guardados no Supabase.`, 'ok');
+            _toast(`✅ ${totalOk} registos migrados e guardados no Supabase!`, 'success', 5000);
+          } else {
+            _migLog(`⚠️ ${totalOk} guardados no Supabase, ${totalFail} ficaram pendentes (serão sincronizados automaticamente).`, 'wa');
+            _toast(`⚠️ ${totalOk} guardados. ${totalFail} pendentes — serão sincronizados quando possível.`, 'warning', 6000);
+            // Agendar re-sincronização
+            if (typeof window.scheduleAutoSync === 'function') window.scheduleAutoSync();
+          }
+
+          // Invalidar cache e recarregar UI
+          if (typeof window._invalidarCache === 'function') window._invalidarCache();
+          if (typeof window.loadAlunos === 'function') window.loadAlunos();
+          if (typeof window.loadDash   === 'function') window.loadDash();
+
+        } else {
+          _migLog('ℹ️ Nenhum dado novo para enviar ao Supabase.', 'info');
+        }
+
+      } finally {
+        // ── Restaurar funções originais sempre ──────────────────────
+        window.fbWrite = _origFbWrite;
+        if (_origMigSaveNota) window._migSaveNota = _origMigSaveNota;
+        _alunosParaEscrever.length = 0;
+        _notaBuffer.clear();
+      }
+    };
+
+    console.log('[MIG-PATCH] ✅ processarMigracaoXlsm patched — escrita directa ao Supabase activa.');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 4. AGUARDAR FILA fbWrite (drena antes de começar nova migração)
+  // ════════════════════════════════════════════════════════════════
+
+  async function _aguardarFilaFbWrite() {
+    // Verificar se a fila ainda tem itens (variável interna do app.js)
+    const TIMEOUT_MS = 10000;
+    const START = Date.now();
+
+    return new Promise(resolve => {
+      function check() {
+        // Tentar aceder ao contador de concorrência (exposto via window se disponível)
+        const queueDrained = (typeof window._fbConcurrentCount === 'undefined' || window._fbConcurrentCount === 0)
+          && (typeof window._fbWriteQueue === 'undefined' || (window._fbWriteQueue && window._fbWriteQueue.length === 0));
+
+        if (queueDrained || Date.now() - START > TIMEOUT_MS) {
+          resolve();
+        } else {
+          setTimeout(check, 300);
+        }
+      }
+      check();
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 5. BARRA DE PROGRESSO NA UI DE MIGRAÇÃO
+  // ════════════════════════════════════════════════════════════════
+
+  function _actualizarProgressoMig(done, total, destino) {
+    const logEl = document.getElementById('mig-log');
+    if (!logEl) return;
+
+    let barEl = document.getElementById('mig-supabase-progress');
+    if (!barEl) {
+      barEl = document.createElement('div');
+      barEl.id = 'mig-supabase-progress';
+      barEl.style.cssText = 'margin:6px 0;padding:6px 8px;background:var(--bg3,#f3f4f6);border-radius:6px;border:1px solid var(--br,#e2e8f0);font-size:11px;';
+      logEl.appendChild(barEl);
+    }
+
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    barEl.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+        <span style="font-weight:600;color:var(--ac,#2563eb)">☁️ ${destino}</span>
+        <span style="color:var(--tx2,#555)">${done} / ${total} (${pct}%)</span>
+      </div>
+      <div style="background:var(--bg2,#e5e7eb);border-radius:4px;height:6px;overflow:hidden">
+        <div style="background:var(--ac,#2563eb);height:100%;width:${pct}%;transition:width 0.2s;border-radius:4px"></div>
+      </div>
+    `;
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 6. PATCH DE importarNotasExcel (importação de notas avulsas)
+  // ════════════════════════════════════════════════════════════════
+
+  function _patchImportarNotasExcel() {
+    if (typeof window.importarNotasExcel !== 'function') {
+      setTimeout(_patchImportarNotasExcel, 400);
+      return;
+    }
+    if (window._importarNotasExcelPatched) return;
+    window._importarNotasExcelPatched = true;
+
+    const _origImport = window.importarNotasExcel;
+
+    window.importarNotasExcel = async function (file) {
+      const fb = _FB();
+      if (!fb || !_isOnline()) {
+        return _origImport.call(this, file);
+      }
+
+      // Interceptar fbWrite durante a importação
+      const _notasImport = [];
+      const _origFbWrite2 = window.fbWrite;
+      window.fbWrite = function (col, id, data) {
+        if (col === 'notas' && data && data.id) {
+          _notasImport.push({ ...data, id });
+          if (typeof window.dbPut === 'function') window.dbPut('notas', { ...data, id }).catch(() => {});
+          return;
+        }
+        if (_origFbWrite2) _origFbWrite2.call(this, col, id, data);
+      };
+
+      try {
+        await _origImport.call(this, file);
+
+        if (_notasImport.length > 0) {
+          _toast(`☁️ A enviar ${_notasImport.length} notas ao Supabase...`, 'info', 2000);
+          const res = await sbBatchWrite('notas', _notasImport);
+          if (res.fail === 0) {
+            _toast(`✅ ${res.ok} notas sincronizadas com o Supabase!`, 'success', 4000);
+          } else {
+            _toast(`⚠️ ${res.ok} notas enviadas, ${res.fail} pendentes.`, 'warning', 5000);
+          }
+          if (typeof window._invalidarCache === 'function') window._invalidarCache();
+        }
+      } finally {
+        window.fbWrite = _origFbWrite2;
+      }
+    };
+
+    console.log('[MIG-PATCH] ✅ importarNotasExcel patched.');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 7. PATCH DE importarPasteLista (importação por paste de texto)
+  // ════════════════════════════════════════════════════════════════
+
+  function _patchImportarPasteLista() {
+    ['importarPasteLista', 'importarPasteSTLista', 'importarPasteNotas'].forEach(fnName => {
+      if (window['_' + fnName + 'Patched']) return;
+
+      const tryPatch = () => {
+        if (typeof window[fnName] !== 'function') { setTimeout(tryPatch, 600); return; }
+        window['_' + fnName + 'Patched'] = true;
+
+        const _orig = window[fnName];
+        window[fnName] = async function (...args) {
+          const fb = _FB();
+          if (!fb || !_isOnline()) return _orig.apply(this, args);
+
+          const _buf = [];
+          const _origFbW = window.fbWrite;
+          window.fbWrite = function (col, id, data) {
+            if ((col === 'alunos' || col === 'notas') && data && data.id) {
+              _buf.push({ col, data: { ...data, id } });
+              if (typeof window.dbPut === 'function') window.dbPut(col, { ...data, id }).catch(() => {});
+              return;
+            }
+            if (_origFbW) _origFbW.call(this, col, id, data);
+          };
+
+          try {
+            await _orig.apply(this, args);
+
+            if (_buf.length > 0) {
+              const byCol = {};
+              _buf.forEach(({ col, data }) => {
+                if (!byCol[col]) byCol[col] = [];
+                byCol[col].push(data);
+              });
+
+              let totalOk = 0, totalFail = 0;
+              for (const [col, docs] of Object.entries(byCol)) {
+                const r = await sbBatchWrite(col, docs);
+                totalOk   += r.ok;
+                totalFail += r.fail;
+              }
+
+              if (totalFail === 0) {
+                _toast(`✅ ${totalOk} registos sincronizados com o Supabase!`, 'success', 4000);
+              } else {
+                _toast(`⚠️ ${totalOk} guardados, ${totalFail} pendentes.`, 'warning', 5000);
+              }
+              if (typeof window._invalidarCache === 'function') window._invalidarCache();
+            }
+          } finally {
+            window.fbWrite = _origFbW;
+          }
+        };
+        console.log(`[MIG-PATCH] ✅ ${fnName} patched.`);
+      };
+      tryPatch();
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // 8. EXPOSIÇÃO PÚBLICA
+  // ════════════════════════════════════════════════════════════════
+
+  window.SGEMigPatch = {
+    sbBatchWrite,
+    flushNotaBuffer: _flushNotaBuffer,
+    aguardarFilaFbWrite: _aguardarFilaFbWrite,
+  };
+
+  // ════════════════════════════════════════════════════════════════
+  // 9. INICIALIZAÇÃO — aguardar app.js definir as funções originais
+  // ════════════════════════════════════════════════════════════════
+
+  function _init() {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', _arrancarPatches);
+    } else {
+      _arrancarPatches();
+    }
+  }
+
+  function _arrancarPatches() {
+    // Aguardar que app.js termine de configurar as funções
+    setTimeout(() => {
+      _patchMigracaoXlsm();
+      _patchImportarNotasExcel();
+      _patchImportarPasteLista();
+    }, 600);
+  }
+
+  _init();
+
+  console.log('[MIG-PATCH] ✅ Módulo de patch de migração carregado.');
+
+})();

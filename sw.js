@@ -1,0 +1,428 @@
+/**
+ * ══════════════════════════════════════════════════════════════════
+ * SGE ESCOLAR — SERVICE WORKER v3.0 (Push Notifications)
+ * Estratégia: Cache-first para assets estáticos,
+ *             Network-first para dados dinâmicos.
+ * Suporte a notificações push multi-escola.
+ * ══════════════════════════════════════════════════════════════════
+ */
+
+const SW_VERSION = 'sge-v3.0';
+const CACHE_STATIC = SW_VERSION + '-static';
+const CACHE_PAGES = SW_VERSION + '-pages';
+const CACHE_API = SW_VERSION + '-api';
+
+// Assets para pré-cachear no install
+const PRECACHE_ASSETS = [
+  '/',
+  '/index.html',
+  '/app.js',
+  '/supabase-init.js',
+  '/sge-sync.js',
+  '/sge-comunicados.js',
+  '/sge-app-patch.js',
+  '/sge-config.js',
+  '/melhorias.js',
+  '/mobile.js',
+  '/certificados.js',
+  '/utils.js',
+  '/manifest.json',
+  '/favicon.svg',
+  '/icons/icon-72.png',
+  '/icons/icon-96.png',
+  '/icons/icon-128.png',
+  '/icons/icon-144.png',
+  '/icons/icon-152.png',
+  '/icons/icon-192.png',
+  '/icons/icon-384.png',
+  '/icons/icon-512.png'
+];
+
+// Domínios que NUNCA devem ser interceptados (sempre rede)
+const BYPASS_DOMAINS = [
+  'supabase.co',
+  'supabase.in',
+  'netlify.com',
+  'netlify.app',
+  'googleapis.com',
+  'gstatic.com',
+  'firebaseio.com',
+  'firebase.google.com',
+  'jsdelivr.net',
+  'cdn.jsdelivr.net',
+  'cdnjs.cloudflare.com',
+  'github.io'
+];
+
+// Rotas de API que devem ser network-first
+const API_PATTERNS = [
+  /\/rest\/v1\//,
+  /\/functions\//,
+  /\/api\//,
+  /\/auth\//
+];
+
+function _shouldBypass(url) {
+  try {
+    const hostname = new URL(url).hostname;
+    return BYPASS_DOMAINS.some(function(d) { return hostname.endsWith(d); });
+  } catch(e) { return false; }
+}
+
+function _isApiRequest(url) {
+  return API_PATTERNS.some(function(pattern) { return pattern.test(url); });
+}
+
+// ── INSTALL ───────────────────────────────────────────────────────────────
+self.addEventListener('install', function(event) {
+  console.log('[SGE-SW] Install — versão:', SW_VERSION);
+  event.waitUntil(
+    caches.open(CACHE_STATIC).then(function(cache) {
+      console.log('[SGE-SW] A pré-cachear assets estáticos...');
+      return Promise.allSettled(
+        PRECACHE_ASSETS.map(function(url) {
+          return cache.add(url).catch(function(e) {
+            console.warn('[SGE-SW] Não foi possível pré-cachear:', url, e.message);
+          });
+        })
+      );
+    }).then(function() {
+      console.log('[SGE-SW] Pre-cache concluído.');
+      return self.skipWaiting();
+    })
+  );
+});
+
+// ── ACTIVATE ─────────────────────────────────────────────────────────────
+self.addEventListener('activate', function(event) {
+  console.log('[SGE-SW] Activate — versão:', SW_VERSION);
+  event.waitUntil(
+    caches.keys().then(function(keys) {
+      return Promise.all(
+        keys.filter(function(key) {
+          // Apagar caches de versões antigas
+          return key.startsWith('sge-') && key !== CACHE_STATIC && key !== CACHE_PAGES && key !== CACHE_API;
+        }).map(function(key) {
+          console.log('[SGE-SW] A apagar cache antiga:', key);
+          return caches.delete(key);
+        })
+      );
+    }).then(function() {
+      // Reivindicar clientes imediatamente
+      return self.clients.claim();
+    })
+  );
+});
+
+// ── FETCH ─────────────────────────────────────────────────────────────────
+self.addEventListener('fetch', function(event) {
+  const req = event.request;
+  const url = req.url;
+
+  // Ignorar pedidos não-GET
+  if (req.method !== 'GET') return;
+  
+  // Ignorar domínios de terceiros e extensões
+  if (_shouldBypass(url)) return;
+  if (url.startsWith('chrome-extension://')) return;
+  if (url.startsWith('blob:')) return;
+  if (url.startsWith('data:')) return;
+
+  // Navegação (HTML) → Network-first com fallback para cache
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then(function(resp) {
+        if (resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
+        }
+        return resp;
+      }).catch(function() {
+        return caches.match('/index.html').then(function(cached) {
+          return cached || caches.match('/');
+        });
+      })
+    );
+    return;
+  }
+
+  // Requisições de API → Network-first com cache curto
+  if (_isApiRequest(url)) {
+    event.respondWith(
+      fetch(req).then(function(resp) {
+        if (resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_API).then(function(c) { c.put(req, clone); });
+        }
+        return resp;
+      }).catch(function() {
+        return caches.match(req);
+      })
+    );
+    return;
+  }
+
+  // Assets estáticos (JS, CSS, fontes, imagens) → Cache-first
+  const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico)(\?.*)?$/.test(url);
+  if (isStatic) {
+    event.respondWith(
+      caches.match(req).then(function(cached) {
+        if (cached) return cached;
+        return fetch(req).then(function(resp) {
+          if (resp.ok) {
+            const clone = resp.clone();
+            caches.open(CACHE_STATIC).then(function(c) { c.put(req, clone); });
+          }
+          return resp;
+        }).catch(function() {
+          // Offline e não cacheado — retornar 503 silencioso
+          return new Response('', { status: 503, statusText: 'Offline' });
+        });
+      })
+    );
+    return;
+  }
+
+  // Resto → passa directo para a rede
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// PUSH NOTIFICATIONS
+// ════════════════════════════════════════════════════════════════════════
+
+let _currentSubscription = null;
+
+// ── SUBSCRIÇÃO DO UTILIZADOR ─────────────────────────────────────────────
+self.addEventListener('pushsubscriptionchange', function(event) {
+  console.log('[SGE-SW] Subscription change detected');
+  event.waitUntil(
+    Promise.resolve().then(function() {
+      // Notificar o cliente para re-subcrever
+      return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    }).then(function(clients) {
+      clients.forEach(function(client) {
+        client.postMessage({
+          type: 'PUSH_SUBSCRIPTION_CHANGE',
+          timestamp: Date.now()
+        });
+      });
+    })
+  );
+});
+
+// ── RECEBER NOTIFICAÇÃO PUSH ─────────────────────────────────────────────
+self.addEventListener('push', function(event) {
+  console.log('[SGE-SW] Push received:', event);
+
+  let data = {};
+  if (event.data) {
+    try {
+      data = event.data.json();
+    } catch(e) {
+      data = { title: 'SGE Escolar', body: event.data.text() };
+    }
+  }
+
+  const title = data.title || 'SGE Escolar';
+  const options = {
+    body: data.body || 'Nova notificação do sistema escolar.',
+    icon: data.icon || '/icons/icon-192.png',
+    badge: data.badge || '/icons/icon-96.png',
+    tag: data.tag || 'sge-notification',
+    renotify: true,
+    requireInteraction: data.requireInteraction || false,
+    silent: data.silent || false,
+    vibrate: data.vibrate || [200, 100, 200],
+    data: {
+      url: data.url || '/',
+      id: data.id || Date.now(),
+      timestamp: Date.now(),
+      escolaId: data.escolaId || null,
+      tipo: data.tipo || 'geral'
+    },
+    actions: data.actions || [
+      { action: 'open', title: 'Abrir' },
+      { action: 'dismiss', title: 'Ignorar' }
+    ]
+  };
+
+  event.waitUntil(
+    self.registration.showNotification(title, options)
+  );
+});
+
+// ── CLIQUE NA NOTIFICAÇÃO ───────────────────────────────────────────────
+self.addEventListener('notificationclick', function(event) {
+  console.log('[SGE-SW] Notification click:', event);
+
+  const notification = event.notification;
+  const action = event.action;
+  const data = notification.data || {};
+
+  notification.close();
+
+  if (action === 'dismiss') {
+    return;
+  }
+
+  // Abrir ou focar a janela do SGE
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(clientList) {
+      const targetUrl = data.url || '/';
+      
+      // Tentar focar uma janela existente
+      for (let i = 0; i < clientList.length; i++) {
+        const client = clientList[i];
+        if (client.url === targetUrl && 'focus' in client) {
+          return client.focus().then(function() {
+            // Enviar mensagem para a janela focada
+            client.postMessage({
+              type: 'NOTIFICATION_CLICK',
+              data: data,
+              timestamp: Date.now()
+            });
+          });
+        }
+      }
+      
+      // Abrir nova janela se nenhuma existir
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl).then(function(client) {
+          if (client) {
+            client.postMessage({
+              type: 'NOTIFICATION_CLICK',
+              data: data,
+              timestamp: Date.now()
+            });
+          }
+        });
+      }
+    })
+  );
+});
+
+// ── NOTIFICAÇÃO FECHADA ──────────────────────────────────────────────────
+self.addEventListener('notificationclose', function(event) {
+  console.log('[SGE-SW] Notification closed:', event.notification.tag);
+  // Opcional: registar que o utilizador fechou a notificação
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// MENSAGENS DO CLIENTE
+// ════════════════════════════════════════════════════════════════════════
+
+self.addEventListener('message', function(event) {
+  if (!event.data) return;
+
+  const data = event.data;
+
+  switch (data.type) {
+    case 'SKIP_WAITING':
+      self.skipWaiting();
+      break;
+
+    case 'CLEAR_CACHE':
+      event.waitUntil(
+        caches.keys().then(function(keys) {
+          return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+        }).then(function() {
+          if (event.source) {
+            event.source.postMessage({ type: 'CACHE_CLEARED', version: SW_VERSION });
+          }
+        })
+      );
+      break;
+
+    case 'GET_VERSION':
+      if (event.source) {
+        event.source.postMessage({ type: 'VERSION', version: SW_VERSION });
+      }
+      break;
+
+    case 'SUBSCRIBE_PUSH':
+      event.waitUntil(
+        subscribeToPush().then(function(subscription) {
+          if (event.source) {
+            event.source.postMessage({
+              type: 'PUSH_SUBSCRIPTION_RESULT',
+              success: !!subscription,
+              subscription: subscription ? subscription.endpoint : null
+            });
+          }
+        })
+      );
+      break;
+
+    case 'UNSUBSCRIBE_PUSH':
+      event.waitUntil(
+        unsubscribeFromPush().then(function(success) {
+          if (event.source) {
+            event.source.postMessage({
+              type: 'PUSH_UNSUBSCRIBE_RESULT',
+              success: success
+            });
+          }
+        })
+      );
+      break;
+  }
+});
+
+// ════════════════════════════════════════════════════════════════════════
+// FUNÇÕES AUXILIARES DE PUSH
+// ════════════════════════════════════════════════════════════════════════
+
+async function subscribeToPush() {
+  try {
+    // Verificar se já existe subscrição
+    let subscription = await self.registration.pushManager.getSubscription();
+    
+    if (!subscription) {
+      // Chave pública do VAPID (gerar no Netlify / Firebase Console)
+      // IMPORTANTE: Substituir pela sua chave VAPID real
+      const applicationServerKey = urlBase64ToUint8Array(
+        'YOUR_VAPID_PUBLIC_KEY_HERE' // Será substituído pela chave real
+      );
+      
+      subscription = await self.registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: applicationServerKey
+      });
+    }
+    
+    _currentSubscription = subscription;
+    return subscription;
+  } catch(e) {
+    console.error('[SGE-SW] Erro ao subscrever push:', e);
+    return null;
+  }
+}
+
+async function unsubscribeFromPush() {
+  try {
+    const subscription = await self.registration.pushManager.getSubscription();
+    if (subscription) {
+      await subscription.unsubscribe();
+      _currentSubscription = null;
+      return true;
+    }
+    return false;
+  } catch(e) {
+    console.error('[SGE-SW] Erro ao cancelar subscrição push:', e);
+    return false;
+  }
+}
+
+// Utilitário: converter base64 para Uint8Array (requerido para VAPID)
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding)
+    .replace(/-/g, '+')
+    .replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}

@@ -1,0 +1,1068 @@
+/**
+ * ══════════════════════════════════════════════════════════════════
+ * SGE ESCOLAR — MÓDULO DE SINCRONIZAÇÃO v3.0
+ * ══════════════════════════════════════════════════════════════════
+ *
+ * NOVIDADES v3.0:
+ *  ✦ Progresso detalhado por etapa (conectando → conectado →
+ *    a guardar → buscando → encontrado/não encontrado → actualizado)
+ *  ✦ Dedup em BATCH (um _dbAll por store → Set de IDs → O(1))
+ *    em vez de um _dbGet por documento → muito mais rápido
+ *  ✦ Insignia sincronizada em documento separado (cfg/main_insignia)
+ *    — resolve o problema de insignia nunca ser transmitida
+ *  ✦ visibilitychange: ao mudar de aba e voltar, definições são
+ *    re-aplicadas imediatamente sem refresh manual
+ *  ✦ Broadcast imediato de assinaturas, directores, datas, etc.
+ *    via cfg/main em tempo real para todos os dispositivos
+ *  ✦ _atualizarNavBadge com fallback seguro
+ *
+ * CARREGAR: DEPOIS de supabase-init.js e ANTES de app.js
+ * ══════════════════════════════════════════════════════════════════
+ */
+
+(function () {
+  'use strict';
+
+  // ── Colecções ────────────────────────────────────────────────────
+  const COLECCOES = ['alunos','notas','users','cfg','config','historico','comunicados_store','chat_comunicados'];
+
+  // ── Estado interno ───────────────────────────────────────────────
+  const _unsubscribes    = {};
+  let   _inicializado    = false;
+  let   _syncEmCurso     = false;
+  let   _tentativaReconexao = null;
+  let   _prevCountPendentes = -1;
+  const _RECONEXAO_DELAY = 8000;
+  const _debounceRT      = {};
+
+  function _debounce(key, fn, delay) {
+    clearTimeout(_debounceRT[key]);
+    _debounceRT[key] = setTimeout(fn, delay || 120);
+  }
+
+  // ── Helpers de acesso ao ambiente SGE ───────────────────────────
+  function _FB()           { return window._FB; }
+  function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
+  function _dbPut(s, obj)  { return typeof window.dbPut === 'function'  ? window.dbPut(s, obj) : Promise.resolve(); }
+  function _dbDel(s, id)   { return typeof window.dbDel === 'function'  ? window.dbDel(s, id)  : Promise.resolve(); }
+  function _dbAll(s)       { return typeof window.dbAll === 'function'  ? window.dbAll(s)       : Promise.resolve([]); }
+  function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
+  function _currentUser()  { return window.currentUser || null; }
+  function _isAdmin()      { const u = _currentUser(); return u && u.role === 'admin'; }
+  function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
+  function _isOnline()     { return window.isOnline !== false; }
+  function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
+  function _setLastSyncAt(ts) {
+    window._lastSyncAt = ts;
+    if (typeof window.setLastSyncAt === 'function') window.setLastSyncAt(ts);
+  }
+  function _atualizarNavBadge() {
+    if (typeof window.atualizarNavBadge === 'function') try { window.atualizarNavBadge(); } catch(e) {}
+  }
+
+  function _activeTabId() {
+    const p = document.querySelector('.tab-pane.active');
+    return p ? p.id.replace('tab-', '') : '';
+  }
+
+  function _recarregarTabAtiva(tabIds) {
+    const tab  = _activeTabId();
+    const mapa = {
+      dashboard:   ['loadDash'],
+      alunos:      ['loadAlunos'],
+      minipautas:  ['loadMP'],
+      pautastrim:  ['loadPT'],
+      pautageral:  ['loadPG'],
+      estatistica: ['loadEst'],
+      boletim:     ['loadBol'],
+      users:       ['loadUsers'],
+      comunicados: ['loadComunicados'],
+    };
+    const tabs = tabIds || [tab];
+    tabs.forEach(t => {
+      (mapa[t] || []).forEach(fn => {
+        if (typeof window[fn] === 'function') try { window[fn](); } catch(e) {}
+      });
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // SYNC STATUS UI
+  // Mostra o progresso passo a passo no elemento #sync-status
+  // ════════════════════════════════════════════════════════════════
+
+  const _COR = { info:'#60a5fa', success:'#34d399', warning:'#fbbf24', error:'#f87171' };
+
+  /**
+   * Actualiza o elemento #sync-status com ícone + mensagem colorida.
+   * tipo: 'info' | 'success' | 'warning' | 'error'
+   */
+  function _syncLog(icone, msg, tipo) {
+    const ss = document.getElementById('sync-status');
+    if (ss) {
+      const cor = _COR[tipo || 'info'] || _COR.info;
+      ss.innerHTML =
+        `<span style="color:${cor};font-weight:700;margin-right:4px">${icone}</span>` +
+        `<span style="color:var(--tx2,#94a3b8)">${msg}</span>`;
+    }
+    console.log(`[SGE-SYNC] ${icone} ${msg}`);
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // INSIGNIA — APLICAÇÃO EM TODA A UI
+  // ════════════════════════════════════════════════════════════════
+
+  /**
+   * Aplica a insignia (base64 ou URL) a todos os pontos de exibição.
+   * Chamada pelo listener em tempo real e na sync inicial.
+   */
+  function _aplicarInsignia(src) {
+    if (!src) return;
+    try {
+      // 1. Logo no ecrã de login
+      const loginLogo = document.getElementById('login-logo');
+      if (loginLogo) {
+        loginLogo.innerHTML =
+          `<img src="${src}" style="max-height:70px;max-width:200px;object-fit:contain;border-radius:6px">`;
+      }
+      // 2. Logo no cabeçalho do sistema principal
+      const schoolLogo = document.getElementById('school-logo-img');
+      if (schoolLogo) { schoolLogo.src = src; schoolLogo.style.display = ''; }
+      // 3. Todos os elementos genéricos com esta classe (documentos, certificados, etc.)
+      document.querySelectorAll('.sge-insignia-img').forEach(el => {
+        el.src = src;
+        el.style.display = '';
+      });
+      console.log('[SGE-SYNC] 🖼️ Insignia aplicada em toda a UI.');
+    } catch(e) {
+      console.warn('[SGE-SYNC] Erro ao aplicar insignia:', e.message);
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // SINCRONIZAÇÃO INICIAL v3.0
+  // Etapas com feedback visual claro:
+  //   🔌 Conectando → ✅ Conectado
+  //   📤 A guardar dados locais (se houver pendentes)
+  //   🔍 Buscando dados novos → 📥 Encontrados / ℹ️ Nenhum
+  //   ⬇️  A carregar...
+  //   ✅ Actualizado às HH:MM
+  // ════════════════════════════════════════════════════════════════
+
+  // ════════════════════════════════════════════════════════════════
+  // THROTTLE DE SINCRONIZAÇÃO (QUOTA FIX)
+  // sincronizacaoInicial pode ser disparada por múltiplos eventos
+  // em cascata (login + online + visibilitychange). Este throttle
+  // garante que não corre mais de uma vez a cada 5 minutos.
+  // ════════════════════════════════════════════════════════════════
+  const _SYNC_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutos entre syncs completos
+  let _ultimaSyncCompleta = 0;
+
+  async function sincronizacaoInicial() {
+    // Throttle: ignorar se a última sync foi há menos de 5 minutos
+    const agora = Date.now();
+    if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
+      console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
+      return;
+    }
+    const fb = _FB();
+    if (!fb || !_isOnline()) return;
+    if (_syncEmCurso) return;
+    _syncEmCurso = true;
+
+    try {
+      // ────────────────────────────────────────────────────────────
+      // ETAPA 1 — Conectar
+      // ────────────────────────────────────────────────────────────
+      _syncLog('🔌', 'Conectando à base de dados...', 'info');
+
+      const {
+        db, collection,
+        getDocs: _fbGetDocs, getDoc, setDoc, doc, query, where
+      } = fb;
+      const _getDocs  = _fbGetDocs || fb.getDocs;
+
+      // QUOTA FIX: usar getDocs em vez de getDocsFromServer.
+      // getDocsFromServer forçava leituras de rede em CADA chamada, ignorando
+      // completamente o cache local do Firebase SDK.
+      // getDocs serve do cache quando os dados ainda são recentes e só vai
+      // à rede quando necessário — redução significativa de operações de leitura.
+      const _fetch = async (col, q = null) => {
+        try { return await _getDocs(q || collection(db, col)); }
+        catch(e) { console.warn('[SGE-SYNC] Erro ao buscar', col, e.message); return { docs: [] }; }
+      };
+
+      // Breve verificação de ligação
+      await _fetch('cfg', query(collection(db,'cfg'), where('k','==','_ping'))).catch(() => {});
+      _syncLog('✅', 'Conectado. A verificar dados locais...', 'success');
+
+      // ────────────────────────────────────────────────────────────
+      // ETAPA 2 — Enviar dados locais pendentes (_syncPending)
+      // BATCH: agrupa por colecção → 1 setDoc por documento mas em
+      // paralelo dentro de cada colecção (Promise.all por grupo).
+      // Muito mais rápido que setDoc sequencial para turmas grandes.
+      // ────────────────────────────────────────────────────────────
+      const STORES_UP  = ['alunos','notas','users','cfg','historico',
+                          'comunicados_store','conversas_store','conv_msgs_store'];
+      const STORE_COL  = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas' };
+
+      // Recolher todos os pendentes de uma só vez (1 dbAll por store)
+      const pendentes  = [];
+      for (const store of STORES_UP) {
+        const todos = await _dbAll(store).catch(() => []);
+        (todos || []).filter(o => o && o.id && o._syncPending)
+                     .forEach(o => pendentes.push({ store, obj: o }));
+      }
+
+      let enviados = 0;
+      if (pendentes.length > 0) {
+        _syncLog('📤', `A guardar ${pendentes.length} registo(s) local(is) no servidor...`, 'info');
+
+        // Agrupar por colecção Supabase
+        const porColeccao = new Map();
+        for (const { store, obj } of pendentes) {
+          const sbCol = STORE_COL[store] || store;
+          if (!porColeccao.has(sbCol)) porColeccao.set(sbCol, []);
+          porColeccao.get(sbCol).push({ store, obj });
+        }
+
+        // Enviar cada colecção em paralelo (Promise.all dentro do grupo)
+        for (const [sbCol, items] of porColeccao) {
+          await Promise.all(items.map(async ({ store, obj }) => {
+            try {
+              const clean = { ...obj }; delete clean._syncPending;
+              // Verificar existência apenas uma vez; usar writeback optimista
+              let jaExiste = false;
+              if (getDoc) {
+                const snap = await getDoc(doc(collection(db, sbCol), obj.id)).catch(() => null);
+                jaExiste   = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.exists);
+              }
+              if (!jaExiste && setDoc) {
+                await setDoc(doc(collection(db, sbCol), obj.id), clean).catch(() => {});
+                enviados++;
+              }
+              // Limpar flag local independentemente do resultado do servidor
+              await _dbPut(store, clean).catch(() => {});
+            } catch(e) { /* ignorar erros individuais */ }
+          }));
+        }
+
+        if (enviados > 0) {
+          _syncLog('✅', `${enviados} registo(s) guardado(s) com sucesso.`, 'success');
+        } else {
+          _syncLog('ℹ️', 'Dados locais já sincronizados — nada para enviar.', 'info');
+        }
+        // Pausa curta para o utilizador ler a mensagem
+        await new Promise(r => setTimeout(r, 400));
+      }
+
+      // ────────────────────────────────────────────────────────────
+      // ETAPA 3 — Buscar dados novos do servidor
+      // ────────────────────────────────────────────────────────────
+      _syncLog('🔍', 'Buscando dados novos no servidor...', 'info');
+      const ano = (window.S && window.S.ano) ? window.S.ano : null;
+
+      // Carregar IDs locais em BATCH (um _dbAll → Set → lookup O(1))
+      // MUITO mais rápido que um _dbGet por documento
+      const [setAlunos, setNotas, setUsers, setCom, setConv, setMsgs] = await Promise.all([
+        _dbAll('alunos').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('notas' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('users' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('comunicados_store').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('conversas_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('conv_msgs_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+      ]);
+
+      // Buscar servidor em paralelo (todas as colecções de uma vez)
+      const [
+        alunosSnap, notasSnap, usersSnap, cfgSnap,
+        configSnap, comSnap, convSnap, msgsSnap
+      ] = await Promise.all([
+        _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
+        _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
+        _fetch('users'),
+        _fetch('cfg'),
+        _fetch('config'),
+        _fetch('comunicados_store'),
+        _fetch('conversas_privadas'),
+        _fetch('msgs_conversas'),
+      ]);
+
+      // Contagem total do servidor
+      const totalSrv =
+        (alunosSnap.docs||[]).length + (notasSnap.docs||[]).length +
+        (usersSnap.docs||[]).length  + (comSnap.docs||[]).length;
+
+      if (totalSrv === 0) {
+        _syncLog('ℹ️', 'Servidor verificado — nenhum dado novo encontrado.', 'info');
+      } else {
+        _syncLog('📥', `Encontrados ${totalSrv} registos. A carregar...`, 'info');
+      }
+
+      // ────────────────────────────────────────────────────────────
+      // ETAPA 4 — Guardar localmente com dedup via Set (sem dbGet)
+      // ────────────────────────────────────────────────────────────
+      const _salvarBatch = async (store, snap, idSet) => {
+        let novos = 0;
+        const ops = [];
+        for (const d of (snap.docs || [])) {
+          const data = d.data ? d.data() : d;
+          const id   = (data && data.id) ? data.id : d.id;
+          if (!id) continue;
+          if (!idSet.has(id)) {
+            novos++;
+            ops.push(_dbPut(store, { ...data, id }).catch(() => {}));
+          }
+        }
+        await Promise.all(ops);
+        return novos;
+      };
+
+      const [nAlunos, nNotas, nUsers, nCom, nConv, nMsgs] = await Promise.all([
+        _salvarBatch('alunos',            alunosSnap, setAlunos),
+        _salvarBatch('notas',             notasSnap,  setNotas),
+        _salvarBatch('users',             usersSnap,  setUsers),
+        _salvarBatch('comunicados_store', comSnap,    setCom),
+        _salvarBatch('conversas_store',   convSnap,   setConv),
+        _salvarBatch('conv_msgs_store',   msgsSnap,   setMsgs),
+      ]);
+
+      // ── Aplicar configurações (cfg) ──────────────────────────────
+      for (const d of (cfgSnap.docs || [])) {
+        const data = d.data ? d.data() : d;
+        const id   = (data && data.k) ? data.k : d.id;
+        if (!id) continue;
+        await _dbPut('cfg', { ...data, k: id, id }).catch(() => {});
+
+        // Definições principais
+        if (id === 'main' && data.v) {
+          window.S = { ...(window.S || {}), ...data.v };
+          if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+          if (typeof window.applySettings === 'function') try { window.applySettings(); } catch(e) {}
+        }
+        // Insignia em documento separado
+        if (id === 'main_insignia' && data.insignia) {
+          window.S = window.S || {};
+          window.S.insignia = data.insignia;
+          _aplicarInsignia(data.insignia);
+        }
+        if (id === 'desistidos_bloqueio') {
+          window._mpDesistidosBloqueados = !!(data.bloqueado);
+        }
+      }
+
+      // ── Aplicar permissões (config) ──────────────────────────────
+      for (const d of (configSnap.docs || [])) {
+        const data = d.data ? d.data() : d;
+        const id   = (data && data.id) ? data.id : d.id;
+        if (!id) continue;
+        if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(data);
+        const cfgKey = 'config_' + id;
+        await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
+      }
+
+      _invalidarCache();
+      _setLastSyncAt(Date.now());
+      _ultimaSyncCompleta = Date.now(); // throttle: registar tempo da sync completa
+      _recarregarTabAtiva([_activeTabId()]);
+
+      // ── Resultado final ──────────────────────────────────────────
+      const novosTotal = nAlunos + nNotas + nUsers + nCom + nConv + nMsgs;
+      const hora = new Date().toLocaleTimeString('pt-AO', { hour:'2-digit', minute:'2-digit' });
+
+      if (novosTotal > 0) {
+        _syncLog('✅', `Actualizado — ${novosTotal} registo(s) novo(s) recebido(s) às ${hora}`, 'success');
+        _toast(`✅ ${novosTotal} registo(s) novo(s) recebido(s)!`, 'success', 3000);
+      } else {
+        _syncLog('✅', `Tudo actualizado às ${hora}`, 'success');
+      }
+
+      console.log(
+        `[SGE-SYNC] ✅ Sync completo | enviados:${enviados} | alunos:${nAlunos} ` +
+        `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs}`
+      );
+
+    } catch(e) {
+      console.error('[SGE-SYNC] Erro na sincronização:', e);
+      _syncLog('⚠️', 'Erro: ' + (e.message || String(e)), 'error');
+    } finally {
+      _syncEmCurso = false;
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // HELPERS DE PERMISSÕES
+  // ════════════════════════════════════════════════════════════════
+
+  function _aplicarPermissoesLocalmente(data) {
+    if (!data) return;
+    try {
+      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns',         JSON.stringify(data.btns));
+    } catch(e) {}
+  }
+
+  function _propagarPermissoes(data) {
+    _aplicarPermissoesLocalmente(data);
+    const u = _currentUser();
+    if (!u) return;
+    if (u.role === 'teacher') {
+      if (typeof window.aplicarPermissoesParaProfessor === 'function') {
+        window.aplicarPermissoesParaProfessor();
+      }
+      _toast('🔄 As suas permissões foram actualizadas pelo administrador.', 'info', 4000);
+    }
+    if (u.role === 'admin' && _activeTabId() === 'controlo') {
+      if (typeof window.loadControlTab === 'function') window.loadControlTab();
+    }
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // LISTENERS EM TEMPO REAL
+  // ════════════════════════════════════════════════════════════════
+
+  function _pararListener(col) {
+    if (_unsubscribes[col]) {
+      try { _unsubscribes[col](); } catch(e) {}
+      _unsubscribes[col] = null;
+    }
+  }
+
+  function _pararTodosListeners() {
+    Object.keys(_unsubscribes).forEach(_pararListener);
+  }
+
+  // ── Listener: ALUNOS ─────────────────────────────────────────────
+  function _iniciarListenerAlunos() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('alunos');
+    const { db, collection, query, where, onSnapshot } = fb;
+    const ano = window.S && window.S.ano;
+    const col = ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : collection(db,'alunos');
+
+    _unsubscribes['alunos'] = onSnapshot(col, async (snap) => {
+      let mudou = false;
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data ? ch.doc.data() : ch.doc;
+        const id   = (data && data.id) ? data.id : ch.doc.id;
+        if (!id) continue;
+        if (ch.type === 'removed') {
+          await _dbDel('alunos', id); mudou = true;
+        } else {
+          const local  = await _dbGet('alunos', id).catch(() => null);
+          const srvTs  = data._updatedAt || 0;
+          const locTs  = local ? (local._updatedAt || 0) : -1;
+          if (!local || srvTs >= locTs) { await _dbPut('alunos', { ...data, id }); mudou = true; }
+        }
+      }
+      if (!mudou) return;
+      _invalidarCache('alunos');
+      const t = _activeTabId();
+      _debounce('reload-alunos', () => {
+        if (t === 'alunos' || t === 'dashboard') _recarregarTabAtiva([t]);
+      }, 150);
+    }, err => console.warn('[SGE-SYNC] Listener alunos:', err.message));
+  }
+
+  // ── Listener: NOTAS ──────────────────────────────────────────────
+  function _iniciarListenerNotas() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('notas');
+    const { db, collection, query, where, onSnapshot } = fb;
+    const ano = window.S && window.S.ano;
+    const col = ano ? query(collection(db,'notas'), where('anoLectivo','==',ano)) : collection(db,'notas');
+
+    _unsubscribes['notas'] = onSnapshot(col, async (snap) => {
+      let mudou = false;
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data ? ch.doc.data() : ch.doc;
+        const id   = (data && data.id) ? data.id : ch.doc.id;
+        if (!id) continue;
+        if (ch.type === 'removed') {
+          await _dbDel('notas', id); mudou = true;
+        } else {
+          const local = await _dbGet('notas', id).catch(() => null);
+          const srvTs = data._updatedAt || 0;
+          const locTs = local ? (local._updatedAt || 0) : -1;
+          if (!local || srvTs >= locTs) { await _dbPut('notas', { ...data, id }); mudou = true; }
+        }
+      }
+      if (!mudou) return;
+      _invalidarCache('notas');
+      const t = _activeTabId();
+      _debounce('reload-notas', () => {
+        if (['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard'].includes(t)) {
+          _recarregarTabAtiva([t]);
+        }
+      }, 200);
+    }, err => console.warn('[SGE-SYNC] Listener notas:', err.message));
+  }
+
+  // ── Listener: USERS ──────────────────────────────────────────────
+  function _iniciarListenerUsers() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('users');
+    _pararListener('users_pendentes'); // garantir que não há listener duplicado activo
+    const { db, collection, onSnapshot } = fb;
+
+    _unsubscribes['users'] = onSnapshot(collection(db,'users'), async (snap) => {
+      let houveAlteracao = false;
+
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data ? ch.doc.data() : ch.doc;
+        const id   = (data && data.id) ? data.id : ch.doc.id;
+        if (!id) continue;
+
+        if (ch.type === 'removed') {
+          const u = _currentUser();
+          if (u && u.id === id) {
+            _bloquearUtilizadorAtual('A sua conta foi eliminada pelo administrador.\nContacte o administrador da escola.');
+            return;
+          }
+          await _dbDel('users', id).catch(() => {});
+        } else {
+          if (!data || !data.id) continue;
+          const local = await _dbGet('users', data.id).catch(() => null);
+          const srvTs = data._updatedAt || 0;
+          const locTs = local ? (local._updatedAt || 0) : -1;
+          if (!local || srvTs >= locTs) await _dbPut('users', data).catch(() => {});
+
+          const u = _currentUser();
+          if (u && u.id === data.id && ['rejected','deleted','blocked'].includes(data.status)) {
+            _bloquearUtilizadorAtual('O seu acesso ao sistema foi revogado pelo administrador.');
+            return;
+          }
+          if (u && u.id === data.id && data.status === 'active' && local && local.status === 'pending') {
+            if (typeof window.dispatchEvent === 'function') {
+              window.dispatchEvent(new CustomEvent('sge-user-approved', { detail: data }));
+            }
+          }
+        }
+        houveAlteracao = true;
+      }
+
+      // ── Badge de pendentes (QUOTA FIX: integrado aqui, elimina listener duplicado) ──
+      // Em vez de um onSnapshot separado só para contar pendentes,
+      // calculamos a partir do IndexedDB após cada alteração.
+      if (_isAdmin() && houveAlteracao) {
+        _actualizarBadgePendentes();
+
+        // Notificação de novos pendentes
+        const allUsers = await _dbAll('users').catch(() => []);
+        const count = (allUsers || []).filter(u => u && u.status === 'pending').length;
+        if (_prevCountPendentes >= 0 && count > _prevCountPendentes) {
+          const novos = count - _prevCountPendentes;
+          _toast(`👤 ${novos} novo(s) utilizador(es) aguarda(m) aprovação!`, 'warning', 5000);
+          _soarNotificacao();
+        }
+        _prevCountPendentes = count;
+
+        // Highlight no botão de navegação
+        const badge = document.getElementById('users-pending-badge');
+        if (badge) {
+          badge.textContent = count;
+          badge.style.display = count > 0 ? '' : 'none';
+          badge.style.animation = count > 0 ? 'sge-badge-pulse 1.6s ease-in-out infinite' : 'none';
+        }
+        const navBtn = document.querySelector('[data-tab="users"]');
+        if (navBtn) {
+          navBtn.style.borderLeft = count > 0 ? '3px solid #ef4444' : '';
+          navBtn.style.background = count > 0 ? 'rgba(239,68,68,.07)' : '';
+        }
+      }
+
+      if (_isAdmin()) {
+        if (_activeTabId() === 'users' && typeof window.loadUsers === 'function') window.loadUsers();
+      }
+    }, err => console.warn('[SGE-SYNC] Listener users:', err.message));
+
+    console.log('[SGE-SYNC] ✅ Listener users unificado activo (badge + users num único onSnapshot).');
+  }
+
+  // _iniciarListenerUsersPendentes REMOVIDA — QUOTA FIX
+  // Era um segundo onSnapshot na colecção users apenas para o badge de pendentes.
+  // Isso duplicava todas as operações de leitura da colecção users.
+  // O badge agora é calculado dentro de _iniciarListenerUsers via IndexedDB.
+  function _iniciarListenerUsersPendentes() {
+    // Mantida como stub vazio para não quebrar chamadas existentes
+    console.log('[SGE-SYNC] ℹ️ _iniciarListenerUsersPendentes: substituída pelo listener unificado (economia de quota).');
+  }
+
+  // ── Listener: CFG (definições do sistema em tempo real) ──────────
+  // Qualquer alteração (título, insignia, assinaturas, directores,
+  // datas, etc.) propaga-se IMEDIATAMENTE a TODOS os dispositivos.
+  function _iniciarListenerCfg() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('cfg');
+    const { db, collection, onSnapshot } = fb;
+
+    _unsubscribes['cfg'] = onSnapshot(collection(db,'cfg'), async (snap) => {
+      let settingsActualizadas = false;
+
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data ? ch.doc.data() : ch.doc;
+        const id   = (data && data.k) ? data.k : ch.doc.id;
+        if (!id) continue;
+
+        if (ch.type === 'removed') {
+          await _dbDel('cfg', id).catch(() => {});
+        } else {
+          await _dbPut('cfg', { ...data, k: id, id }).catch(() => {});
+
+          // ── cfg/main: todas as definições excepto insignia ────────
+          if (id === 'main') {
+            const novoS = data.v || data;
+            window.S = { ...(window.S || {}), ...novoS };
+            if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+            settingsActualizadas = true;
+          }
+
+          // ── cfg/main_insignia: insignia em documento separado ─────
+          // (permite imagens grandes sem afectar o documento principal)
+          if (id === 'main_insignia' && data.insignia) {
+            window.S = window.S || {};
+            window.S.insignia = data.insignia;
+            _aplicarInsignia(data.insignia);
+            // Actualizar IDB local com a nova insignia
+            await _dbPut('cfg', { k:'main', id:'main', v: window.S, _updatedAt: Date.now() }).catch(() => {});
+            console.log('[SGE-SYNC] 🖼️ Insignia recebida em tempo real e aplicada.');
+          }
+
+          if (id === 'desistidos_bloqueio') {
+            const novoValor = !!(data && data.bloqueado);
+            window._mpDesistidosBloqueados = novoValor;
+            const btn = document.getElementById('btn-editar-desistidos');
+            if (btn) {
+              btn.textContent  = novoValor ? '🔓 Desbloquear edição dos Desistidos' : '🔒 Bloquear edição dos Desistidos';
+              btn.style.background = novoValor ? '#dc2626' : '#f59e0b';
+              btn.style.color  = '#fff';
+            }
+            if (_activeTabId() === 'minipautas' && typeof window.loadMP === 'function') window.loadMP();
+          }
+        }
+      }
+
+      // Aplicar definições actualizadas a toda a UI imediatamente
+      if (settingsActualizadas) {
+        if (typeof window.applySettings === 'function') {
+          try { window.applySettings(); } catch(e) {}
+        }
+        // Guardar S no IDB
+        await _dbPut('cfg', { k:'main', id:'main', v: window.S, _updatedAt: Date.now() }).catch(() => {});
+        console.log('[SGE-SYNC] ⚙️ Definições actualizadas em tempo real (título, assinaturas, datas, etc.)');
+      }
+
+      if (_activeTabId() === 'dashboard' && typeof window.loadDash === 'function') window.loadDash();
+    }, err => console.warn('[SGE-SYNC] Listener cfg:', err.message));
+  }
+
+  // ── Listener: CONFIG/PERMISSÕES ───────────────────────────────────
+  function _iniciarListenerPermissoes() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('config_permissoes');
+    const { db, doc, collection, onSnapshot } = fb;
+
+    try {
+      const permRef = doc(collection(db,'config'), 'permissoes_professores');
+      _unsubscribes['config_permissoes'] = onSnapshot(permRef, (snapshot) => {
+        const data = (snapshot.exists && snapshot.exists())
+          ? (snapshot.data ? snapshot.data() : snapshot)
+          : null;
+        if (!data) return;
+        console.log('[SGE-SYNC] 🔐 Permissões actualizadas em tempo real.');
+        _propagarPermissoes(data);
+      }, err => console.warn('[SGE-SYNC] Listener permissões:', err.message));
+      console.log('[SGE-SYNC] ✅ Listener de permissões activo.');
+    } catch(e) {
+      console.warn('[SGE-SYNC] Erro ao iniciar listener de permissões:', e.message);
+    }
+  }
+
+  // ── Listener: COMUNICADOS ────────────────────────────────────────
+  function _iniciarListenerComunicados() {
+    const fb = _FB();
+    if (!fb) return;
+    _pararListener('comunicados_store');
+    const { db, collection, onSnapshot } = fb;
+
+    _unsubscribes['comunicados_store'] = onSnapshot(collection(db,'comunicados_store'), async (snap) => {
+      for (const ch of snap.docChanges()) {
+        const data = ch.doc.data ? ch.doc.data() : ch.doc;
+        const id   = (data && data.id) ? data.id : ch.doc.id;
+        if (!id) continue;
+        if (ch.type === 'removed') await _dbDel('comunicados_store', id).catch(() => {});
+        else                       await _dbPut('comunicados_store', { ...data, id }).catch(() => {});
+      }
+      if (_activeTabId() === 'comunicados' && typeof window.loadComunicados === 'function') {
+        window.loadComunicados();
+      }
+    }, err => console.warn('[SGE-SYNC] Listener comunicados:', err.message));
+  }
+
+  // ── Listeners de conversas/mensagens ─────────────────────────────
+  let _convGlobalListener = null;
+  let _msgsGlobalListener = null;
+
+  function _iniciarListenerConversasPrivadas() {
+    const fb = _FB();
+    if (!fb) return;
+    if (_convGlobalListener) try { _convGlobalListener(); } catch(e) {}
+    try {
+      const { db, collection, onSnapshot, query, where } = fb;
+      const me = _currentUser();
+      if (!me) return;
+      _convGlobalListener = onSnapshot(
+        query(collection(db,'conversas_privadas'), where('membros','array-contains', me.id)),
+        (snap) => {
+          let mudou = false;
+          snap.docChanges().forEach(ch => {
+            const data = { id: ch.doc.id, ...(ch.doc.data ? ch.doc.data() : ch.doc) };
+            if (ch.type !== 'removed') { _dbPut('conversas_store', data).catch(() => {}); mudou = true; }
+          });
+          if (mudou && _activeTabId() === 'comunicados') {
+            if (typeof window.loadConversas === 'function') window.loadConversas();
+          }
+        },
+        err => console.warn('[SGE-SYNC] Listener conversas:', err.message)
+      );
+    } catch(e) {}
+  }
+
+  function _iniciarListenerMensagensGlobais() {
+    const fb = _FB();
+    if (!fb) return;
+    if (_msgsGlobalListener) try { _msgsGlobalListener(); } catch(e) {}
+    try {
+      const { db, collection, onSnapshot } = fb;
+      _msgsGlobalListener = onSnapshot(collection(db,'msgs_conversas'), (snap) => {
+        const me = _currentUser();
+        if (!me) return;
+        snap.docChanges().forEach(ch => {
+          if (ch.type === 'removed') return;
+          const m = ch.doc.data ? ch.doc.data() : ch.doc;
+          if (!m || !m.id) return;
+          _dbPut('conv_msgs_store', m).catch(() => {});
+          if (m.autorId !== me.id && _activeTabId() !== 'comunicados') {
+            const convBadge = document.getElementById('conv-badge');
+            if (convBadge) {
+              const n = (parseInt(convBadge.textContent) || 0) + 1;
+              convBadge.textContent = n;
+              convBadge.style.display = '';
+            }
+            _atualizarNavBadge();
+          }
+        });
+      });
+    } catch(e) {}
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // INICIAR TODOS OS LISTENERS
+  // ════════════════════════════════════════════════════════════════
+
+  function _iniciarTodosListeners() {
+    if (!_FB()) {
+      console.warn('[SGE-SYNC] Firebase não disponível — listeners não iniciados.');
+      return;
+    }
+    console.log('[SGE-SYNC] 🚀 A iniciar listeners em tempo real...');
+    _iniciarListenerAlunos();
+    _iniciarListenerNotas();
+    _iniciarListenerUsers();
+    _iniciarListenerUsersPendentes();
+    _iniciarListenerCfg();
+    _iniciarListenerPermissoes();
+    _iniciarListenerComunicados();
+    _iniciarListenerConversasPrivadas();
+    _iniciarListenerMensagensGlobais();
+    console.log('[SGE-SYNC] ✅ Todos os listeners activos.');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // HELPERS INTERNOS
+  // ════════════════════════════════════════════════════════════════
+
+  function _actualizarBadgePendentes() {
+    _dbAll('users').then(users => {
+      const count = (users || []).filter(u => u && u.status === 'pending').length;
+      const badge = document.getElementById('users-pending-badge');
+      if (badge) { badge.textContent = count; badge.style.display = count > 0 ? '' : 'none'; }
+    }).catch(() => {});
+  }
+
+  function _bloquearUtilizadorAtual(msg) {
+    try { localStorage.removeItem('sge_current_user'); } catch(e) {}
+    try { localStorage.removeItem('sge_user_session'); } catch(e) {}
+    try { sessionStorage.removeItem('sge_current_user'); } catch(e) {}
+    _pararTodosListeners();
+    if (typeof window.autoSyncTimer    !== 'undefined') clearTimeout(window.autoSyncTimer);
+    if (typeof window.autoSyncInterval !== 'undefined' && window.autoSyncInterval) {
+      clearInterval(window.autoSyncInterval); window.autoSyncInterval = null;
+    }
+    const ms = document.getElementById('main-system');
+    if (ms) ms.style.display = 'none';
+    if (typeof window._sgeShowBlockScreen === 'function') window._sgeShowBlockScreen(msg,'#ef4444','🚫');
+    else alert(msg);
+  }
+
+  function _soarNotificacao() {
+    try {
+      const ac   = new (window.AudioContext || window.webkitAudioContext)();
+      const osc  = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.connect(gain); gain.connect(ac.destination);
+      osc.frequency.setValueAtTime(880, ac.currentTime);
+      osc.frequency.setValueAtTime(660, ac.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.18, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.35);
+      osc.start(ac.currentTime); osc.stop(ac.currentTime + 0.35);
+    } catch(e) {}
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // HOOK: saveSettings
+  // Ao guardar definições, transmite IMEDIATAMENTE para todos os
+  // dispositivos. A insignia é guardada em cfg/main_insignia para
+  // não bloquear o documento principal.
+  // ════════════════════════════════════════════════════════════════
+
+  function _hookSaveSettings() {
+    if (typeof window.saveSettings !== 'function') {
+      setTimeout(_hookSaveSettings, 300);
+      return;
+    }
+    if (window._saveSettingsPatchado) return;
+    window._saveSettingsPatchado = true;
+
+    const _origSave = window.saveSettings;
+    window.saveSettings = async function () {
+      // 1. Chamar função original (guarda localmente + IDB)
+      await _origSave();
+
+      // 2. Transmitir para o Supabase → activar listener em todos os dispositivos
+      const fb = _FB();
+      if (!fb || !_isOnline() || !window.S) return;
+
+      try {
+        const { db, doc, collection, setDoc } = fb;
+
+        // ── 2a. cfg/main — todas as definições SEM insignia ──────────
+        // (mantemos o documento principal pequeno e rápido)
+        const SforFB = { ...window.S };
+        delete SforFB.insignia; // insignia vai para documento separado
+
+        const cfgObj = { k:'main', v:SforFB, _updatedAt: Date.now() };
+        await setDoc(doc(collection(db,'cfg'), 'main'), cfgObj);
+        console.log('[SGE-SYNC] ✅ Definições (título, assinaturas, directores, datas...) transmitidas para todos os dispositivos.');
+
+        // ── 2b. cfg/main_insignia — só a insignia (pode ser grande) ──
+        if (window.S.insignia && typeof window.S.insignia === 'string' && window.S.insignia.length > 0) {
+          const insigniaObj = {
+            k: 'main_insignia',
+            insignia: window.S.insignia,
+            _updatedAt: Date.now()
+          };
+          await setDoc(doc(collection(db,'cfg'), 'main_insignia'), insigniaObj);
+          console.log('[SGE-SYNC] 🖼️ Insignia transmitida para todos os dispositivos (documento separado).');
+        }
+
+      } catch(e) {
+        console.warn('[SGE-SYNC] Erro ao transmitir definições:', e.message);
+      }
+    };
+
+    console.log('[SGE-SYNC] ✅ saveSettings patched — broadcast de todas as definições em tempo real.');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // HOOK: salvarControlo
+  // Ao guardar permissões, re-lê do servidor e propaga a todos.
+  // ════════════════════════════════════════════════════════════════
+
+  function _hookSalvarControlo() {
+    if (typeof window.salvarControlo !== 'function') {
+      setTimeout(_hookSalvarControlo, 300);
+      return;
+    }
+    if (window._salvarControloPatchado) return;
+    window._salvarControloPatchado = true;
+
+    const _origSalvar = window.salvarControlo;
+    window.salvarControlo = async function () {
+      _origSalvar();
+      // Re-ler do servidor e propagar após 1s (garante que a escrita foi confirmada)
+      setTimeout(async () => {
+        const fb = _FB();
+        if (!fb || !_isOnline()) return;
+        try {
+          const { db, doc, collection, getDoc } = fb;
+          const snap = await getDoc(doc(collection(db,'config'), 'permissoes_professores'));
+          if (snap.exists && snap.exists()) {
+            const data = snap.data ? snap.data() : snap;
+            _propagarPermissoes(data);
+          }
+        } catch(e) {}
+      }, 1000);
+    };
+    console.log('[SGE-SYNC] ✅ salvarControlo patched — broadcast de permissões activo.');
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // VISIBILITYCHANGE — Ao mudar de aba e voltar, re-aplicar definições
+  // Garante que qualquer mudança feita noutro dispositivo se reflecte
+  // imediatamente quando o utilizador regressa a esta aba.
+  // ════════════════════════════════════════════════════════════════
+
+  function _iniciarVisibilityHandler() {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) return; // aba ficou oculta — não fazer nada
+
+      // Re-aplicar S actual (os listeners já actualizaram window.S em background)
+      if (typeof window.applySettings === 'function') {
+        try { window.applySettings(); } catch(e) {}
+      }
+      // Re-aplicar insignia se existir
+      if (window.S && window.S.insignia) {
+        _aplicarInsignia(window.S.insignia);
+      }
+      // Re-renderizar aba activa
+      _debounce('visibility-reload', () => {
+        _recarregarTabAtiva([_activeTabId()]);
+      }, 200);
+
+      // QUOTA FIX: threshold aumentado de 90s para 10 minutos.
+      // Antes, mudar de aba e voltar após 1m30s já disparava um sync completo
+      // de 8 colecções. Os listeners em tempo real mantêm os dados actualizados
+      // sem necessidade de re-sync tão frequente.
+      const ultimaSync = window._lastSyncAt || 0;
+      if (Date.now() - ultimaSync > 10 * 60 * 1000) { // 10 minutos
+        console.log('[SGE-SYNC] Aba voltou ao foco após pausa longa — a re-sincronizar...');
+        sincronizacaoInicial();
+      }
+    });
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // ARRANQUE
+  // ════════════════════════════════════════════════════════════════
+
+  async function _arrancar() {
+    if (_inicializado) return;
+    if (!_FB())           { window.addEventListener('firebase-ready', _arrancar, { once: true }); return; }
+    if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
+    _inicializado = true;
+    console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
+    await sincronizacaoInicial();
+    _iniciarTodosListeners();
+  }
+
+  // ════════════════════════════════════════════════════════════════
+  // FILA OFFLINE PERSISTIDA NO INDEXEDDB (Acção #6)
+  // Quando o utilizador guarda dados sem ligação, o registo recebe
+  // a flag _syncPending = true no IndexedDB. Ao voltar online,
+  // sincronizacaoInicial() detecta esses registos e envia-os.
+  //
+  // Envolvemos dbPut global: qualquer escrita feita enquanto offline
+  // é automaticamente marcada como pendente.
+  // ════════════════════════════════════════════════════════════════
+
+  function _hookDbPutOffline() {
+    const _origDbPut = window.dbPut;
+    if (!_origDbPut || _origDbPut._offlinePatched) return;
+
+    window.dbPut = async function(store, obj) {
+      // Se offline e o registo tem id, marcar como pendente de sync
+      if (!_isOnline() && obj && obj.id &&
+          !['cfg','config','users'].includes(store)) { // cfg/users não precisam de fila offline
+        obj = { ...obj, _syncPending: true };
+      }
+      return _origDbPut(store, obj);
+    };
+    window.dbPut._offlinePatched = true;
+    console.log('[SGE-SYNC] ✅ dbPut com persistência offline activa — dados guardados offline serão sincronizados automaticamente.');
+  }
+
+  // Reconexão automática ao recuperar rede
+  window.addEventListener('online', () => {
+    console.log('[SGE-SYNC] Rede restaurada — a re-sincronizar…');
+    clearTimeout(_tentativaReconexao);
+    _tentativaReconexao = setTimeout(async () => {
+      await sincronizacaoInicial();
+      _iniciarTodosListeners();
+    }, _RECONEXAO_DELAY);
+  });
+
+  // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
+  window.addEventListener('sge-login-ok', () => {
+    _inicializado = false; _prevCountPendentes = -1;
+    _ultimaSyncCompleta = 0; // reset throttle: login deve sempre sincronizar
+    setTimeout(async () => {
+      await sincronizacaoInicial();
+      _iniciarTodosListeners();
+    }, 1500);
+  });
+
+  // ── API Pública ───────────────────────────────────────────────────
+  window.SGESync = {
+    iniciar: async function () {
+      _inicializado = false; _prevCountPendentes = -1;
+      _pararTodosListeners();
+      await _arrancar();
+    },
+    parar: function () {
+      _inicializado = false; _prevCountPendentes = -1;
+      _pararTodosListeners();
+      console.log('[SGE-SYNC] Listeners parados (logout).');
+    },
+    sincronizarAgora: sincronizacaoInicial,
+    reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
+    estaActivo: () => _inicializado,
+    aplicarInsignia: _aplicarInsignia,
+  };
+
+  // ── Estilos do badge de pulse ─────────────────────────────────────
+  (function _injectStyles() {
+    if (document.getElementById('sge-sync-styles')) return;
+    const s = document.createElement('style');
+    s.id = 'sge-sync-styles';
+    s.textContent = `
+      @keyframes sge-badge-pulse {
+        0%,100% { transform: scale(1);   opacity: 1; }
+        50%      { transform: scale(1.2); opacity: .8; }
+      }
+    `;
+    document.head.appendChild(s);
+  })();
+
+  // ── Controlo de modo online/offline ──────────────────────────────
+  let _modoOnlineApenas = true;
+
+  window.SGESync.setModoOnlineApenas = function (valor) {
+    _modoOnlineApenas = valor;
+    console.log('[SGE-SYNC] Modo online apenas:', _modoOnlineApenas ? 'ACTIVO' : 'OFF');
+  };
+
+  // ── Iniciar após DOM + Firebase + Login ──────────────────────────
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', _arrancar);
+  } else {
+    _arrancar();
+  }
+
+  // Hooks aguardam app.js estar completamente carregado
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(() => {
+      _hookSalvarControlo();
+      _hookSaveSettings();
+      _hookDbPutOffline();   // persistência de fila offline
+      _iniciarVisibilityHandler();
+    }, 800);
+  });
+
+})();

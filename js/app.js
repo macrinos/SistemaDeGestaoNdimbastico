@@ -1,0 +1,14580 @@
+(function() {
+'use strict';
+
+// ========== VARIABLES GLOBAIS ==========
+const TURMAS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R'];
+const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'1º Ano EJA','EJA2':'2º Ano EJA'};
+const CLASSES_LIST = Object.keys(CLASSES_MAP);
+const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const TOTAL_DISC = 12;
+const DOCS = [
+  {id:'boletim',nome:'Boletim do Aluno'},
+  {id:'minipauta',nome:'Mini-Pauta'},
+  {id:'pautatrim',nome:'Pauta Trimestral'},
+  {id:'pautageral',nome:'Pauta Geral'},
+  {id:'termo',nome:'Termo de Frequência'},
+  {id:'cartao',nome:'Cartão de Estudante'}
+];
+const SIGS_MAP = {dir:'Director(a)',sped:'Subdir. Pedagógico/a',sadm:'Subdir. Administrativo/a',csec:'Chefe Secretaria'};
+const TAB_TITLES = {
+  dashboard:'Menu Principal',matricula:'Nova Matrícula',alunos:'Lista dos Alunos',
+  dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
+  pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
+  certificados:'Certificados',
+  cartao:'Cartão do Aluno',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
+  comunicados:'📢 Comunicados e Avisos'
+};
+
+let DB = null;
+let FB = null;
+let _terAidAtivo = null; // Guarda o aid do aluno activo no Termo de Frequência
+// No mobile/PWA standalone navigator.onLine pode ser falso mesmo com internet.
+// Começar sempre com true e corrigir após verificação real em _onBDReady.
+let isOnline = true;
+let syncPending = false;
+let _lastNotasSyncAt = 0;
+const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
+
+function getLastSyncAt() { return parseInt(localStorage.getItem('sge_adm_lastSyncAt')||'0'); }
+function setLastSyncAt(ts) { localStorage.setItem('sge_adm_lastSyncAt', String(ts)); }
+let autoSyncTimer = null;
+let autoSyncInterval = null;
+let _quotaBackoffUntil = 0;     // timestamp até quando evitar sync por quota-exceeded
+let _quotaExcedida = false;     // flag permanente: quota excedida nesta sessão
+let _quotaExcedidaAt = 0;       // quando foi excedida (para mostrar ao utilizador)
+let editId = null;
+let confirmAlunoData = null;
+let confirmarTipo = 'aprovados';
+window._confirmarTipo = confirmarTipo;
+let honraTri = '1';
+let charts = {};
+let currentUser = null;
+let isVip = false;
+// FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
+window._mpDesistidosBloqueados = false;
+
+// Determinar se um utilizador é VIP (o primeiro utilizador criado no sistema)
+async function calcIsVip(user) {
+  if (!user) return false;
+  const allUsers = await dbAll('users');
+  // Se só existe um utilizador, é VIP
+  if (allUsers.length <= 1) return true;
+  // Ordenar por data de criação para encontrar o primeiro
+  const sorted = [...allUsers].sort((a, b) => {
+    const ca = a.createdAt || a.criadoEm || '';
+    const cb = b.createdAt || b.criadoEm || '';
+    return ca.localeCompare(cb);
+  });
+  return sorted[0] && sorted[0].id === user.id;
+}
+let S = {
+  emoji:'🏫', sname:'SGE Escolar', escola:'Colégio BG0016 Raúl David',
+  ano:'2025/2026', insignia:null,
+  cab1:'REPÚBLICA DE ANGOLA', cab2:'GOVERNO PROVINCIAL DE BENGUELA',
+  cab3:'ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA', cab4:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+  cab5:'COLÉGIO BG0016 RAÚL DAVID',
+  dir:'', sped:'', sadm:'', csec:'',
+  docSigs:{}, directores:[], tema:'t-blue', bkpDate:null,
+  margens:{top:'10mm',bot:'10mm',left:'10mm',right:'10mm'},
+  bloquearAdminReg: false,
+  discsPorClasse: {},  // { '7': ['Disc1',...], '8': [...], ... } – vazio = usar padrão
+  disciplinasDivisor: {},   // { '7': 12, '8': 12, '9': 12, 'EJA1': 11, 'EJA2': 11 }
+  classeNomes: {},          // { '7': '7ª Classe', ... } – nomes customizados de classes
+  certNum: '', certDecretoNum: '', certProcessoNum: '', certLivroNum: '', certConferido: '',
+  certColegio: '', certMunicipioEscola: '', certBBranco: false
+};
+
+// Adicione esta função após a função calcIsVip (por volta da linha 3000)
+function mostrarSecoesFirebase() {
+  const secFirebaseBd = document.getElementById('section-firebase-bd');
+  if (secFirebaseBd) {
+    secFirebaseBd.style.display = isVip ? 'block' : 'none';
+  }
+  
+  // Também mostrar/esconder outras secções VIP
+  // section-limpeza removido — painel master
+    const btnSistema = document.querySelector('[data-defsub="sistema"]');
+  if (btnSistema) btnSistema.style.display = (currentUser && currentUser.role === 'admin' && isVip) ? '' : 'none';
+}
+
+function cleanForFirestore(obj) {
+  if (obj === null || obj === undefined) return null;
+  if (typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(cleanForFirestore);
+  const clean = {};
+  for (const k of Object.keys(obj)) {
+    if (typeof obj[k] !== 'function' && obj[k] !== undefined) {
+      clean[k] = cleanForFirestore(obj[k]);
+    }
+  }
+  return clean;
+}
+
+// ─── Sync queue global — disponível imediatamente (antes da BD) ────────
+const _syncQueue = new Map(); // col/id → {col, id, data}
+
+function _queueDoc(col, id, data) {
+  _syncQueue.set(col + '/' + id, { col, id, data });
+}
+
+function fbWrite(col, id, data) {
+  // Protecção: nunca enviar um array para o nível raiz de um documento BD
+  if (Array.isArray(data)) {
+    console.warn('[fbWrite] Ignorado: data é array para ' + col + '/' + id);
+    return;
+  }
+  const clean = cleanForFirestore(data);
+  if (Array.isArray(clean) || !clean || typeof clean !== 'object') {
+    console.warn('[fbWrite] Ignorado após clean:', col + '/' + id);
+    return;
+  }
+  _queueDoc(col, id, clean);
+  if (!FB) return;
+  if (_isQuotaExcedida()) return;
+  if (col === 'historico') return; // histórico: só sync manual
+  // CORRECÇÃO BUG5: fbWrite apenas enfileira o doc localmente.
+  // A quota só é contada durante flushSyncQueue (sincronização agendada).
+  // Isto garante que a quota só é consumida no intervalo configurado.
+  _fbWriteLocal(col, id, clean);
+  _syncQueue.delete(col + '/' + id);
+  // NÃO contar quota aqui — é contada em flushSyncQueue
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ========== INDEXEDDB ==========
+function _applyUpgrades(db, e) {
+  if (!db.objectStoreNames.contains('alunos')) {
+    const s = db.createObjectStore('alunos', {keyPath:'id'});
+    s.createIndex('ano','anoLectivo');
+    s.createIndex('proc','processo');
+    s.createIndex('masterId','masterId');
+  }
+  if (!db.objectStoreNames.contains('notas')) {
+    const n = db.createObjectStore('notas', {keyPath:'id'});
+    n.createIndex('aid','alunoId');
+    n.createIndex('ano','anoLectivo');
+  }
+  if (!db.objectStoreNames.contains('cfg')) {
+    db.createObjectStore('cfg', {keyPath:'k'});
+  }
+  if (!db.objectStoreNames.contains('users')) {
+    const u = db.createObjectStore('users', {keyPath:'id'});
+    u.createIndex('email','email', {unique:true});
+    u.createIndex('status','status');
+  }
+  if (e && e.oldVersion < 4 && db.objectStoreNames.contains('alunos')) {
+    try {
+      const t = e.target.transaction;
+      const s = t.objectStore('alunos');
+      if (!s.indexNames.contains('masterId')) s.createIndex('masterId','masterId');
+    } catch(ex) {}
+  }
+  // v5: historico store
+  if (!db.objectStoreNames.contains('historico')) {
+    const h = db.createObjectStore('historico', {keyPath:'id'});
+    h.createIndex('tipo','tipo');
+    h.createIndex('utilizadorId','utilizadorId');
+    h.createIndex('timestamp','timestamp');
+    h.createIndex('area','area');
+  }
+}
+
+function _openDB(version) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('SGEv4', version);
+    r.onupgradeneeded = e => _applyUpgrades(e.target.result, e);
+    r.onsuccess = e => res(e.target.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+async function initDB() {
+  // Descobrir versão actual antes de abrir, para nunca tentar uma versão inferior
+  const currentVersion = await new Promise(res => {
+    const probe = indexedDB.open('SGEv4');
+    probe.onsuccess = e => { const v = e.target.result.version; e.target.result.close(); res(v); };
+    probe.onupgradeneeded = e => res(0);
+    probe.onerror = () => res(0);
+  });
+  const targetVersion = Math.max(currentVersion, 8);
+  let db = await _openDB(targetVersion);
+
+  // Fallback de segurança: se historico ainda não existe criar com versão seguinte
+  if (!db.objectStoreNames.contains('historico')) {
+    db.close();
+    db = await _openDB(targetVersion + 1);
+  }
+
+  DB = db;
+  return DB;
+}
+
+function tx(store, mode, fn) {
+  return new Promise((res, rej) => {
+    try {
+      if (!DB) { rej(new Error('DB não inicializado')); return; }
+      if (!DB.objectStoreNames.contains(store)) {
+        // Para stores críticos como historico, lançar erro para que logAction possa capturar
+        if (store === 'historico') {
+          rej(new Error('Store historico não existe'));
+          return;
+        }
+        // Para outros stores — retornar defaults seguros
+        res(mode === 'readonly' ? (fn.length === 0 ? [] : null) : undefined);
+        return;
+      }
+      const t = DB.transaction(store, mode);
+      const s = t.objectStore(store);
+      const r = fn(s);
+      r.onsuccess = () => res(r.result ?? (mode === 'readonly' ? [] : undefined));
+      r.onerror = () => rej(r.error);
+      t.onerror = () => rej(t.error);
+    } catch(e) { rej(e); }
+  });
+}
+
+// dbGet: devolve null se a chave não existir (nunca devolve [])
+const dbGet = (st, k) => new Promise((res) => {
+  try {
+    if (!DB || !DB.objectStoreNames.contains(st)) { res(null); return; }
+    const t = DB.transaction(st, 'readonly');
+    const r = t.objectStore(st).get(k);
+    r.onsuccess = () => res(r.result !== undefined ? r.result : null);
+    r.onerror  = () => res(null);
+  } catch(e) { res(null); }
+});
+const dbPut = (st, o) => tx(st, 'readwrite', s => s.put(o));
+const dbDel = (st, k) => tx(st, 'readwrite', s => s.delete(k));
+const dbAll = (st) => tx(st, 'readonly', s => s.getAll()).then(r => Array.isArray(r) ? r : []).catch(() => []);
+  // Expor para módulos externos (melhorias v3.3)
+  window.dbAll = dbAll;
+
+function dbByIdx(store, idx, val) {
+  return new Promise((res, rej) => {
+    const t = DB.transaction(store, 'readonly');
+    const r = t.objectStore(store).index(idx).getAll(val);
+    r.onsuccess = () => res(r.result || []);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// OPT-1/2/3/4/5 — Cache em memória + helpers indexados (10 000 alunos)
+// Autor: optimização de desempenho v10.1
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── Cache em memória com TTL de 10 s ─────────────────────────────────────
+const _memCache = {
+  alunos: null,  _tsAlunos: 0,
+  notas:  null,  _tsNotas:  0
+};
+const _CACHE_TTL = 10000; // 10 segundos
+
+// OPT-1+2: carregar alunos do ano activo via índice IDB (não dbAll)
+async function getAllAlunosAno() {
+  if (_memCache.alunos && (Date.now() - _memCache._tsAlunos) < _CACHE_TTL) {
+    return _memCache.alunos;
+  }
+  // Usar o ano activo de S (local) ou window.S; sem ano = devolver todos
+  const _anoActivo = (typeof S === 'object' && S && S.ano) ? S.ano
+    : (window.S && window.S.ano) ? window.S.ano : '';
+  let res;
+  try {
+    if (_anoActivo) {
+      res = await dbByIdx('alunos', 'ano', _anoActivo);
+    } else {
+      res = await dbAll('alunos');
+    }
+  } catch(e) {
+    res = await dbAll('alunos');
+    if (_anoActivo) res = res.filter(a => a.anoLectivo === _anoActivo);
+  }
+  _memCache.alunos = Array.isArray(res) ? res : [];
+  _memCache._tsAlunos = Date.now();
+  return _memCache.alunos;
+}
+
+// OPT-1+2: carregar notas do ano activo via indice IDB
+async function getAllNotasAno() {
+  if (_memCache.notas && (Date.now() - _memCache._tsNotas) < _CACHE_TTL) {
+    return _memCache.notas;
+  }
+  const _anoActivo = (typeof S === 'object' && S && S.ano) ? S.ano
+    : (window.S && window.S.ano) ? window.S.ano : '';
+  let res;
+  try {
+    if (_anoActivo) {
+      res = await dbByIdx('notas', 'ano', _anoActivo);
+    } else {
+      res = await dbAll('notas');
+    }
+  } catch(e) {
+    res = await dbAll('notas');
+    if (_anoActivo) res = res.filter(n => n.anoLectivo === _anoActivo);
+  }
+  _memCache.notas = Array.isArray(res) ? res : [];
+  _memCache._tsNotas = Date.now();
+  return _memCache.notas;
+}
+
+// Invalidar cache quando dados mudam
+function _invalidarCache(store) {
+  if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; }
+  if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; }
+}
+window._invalidarCache = _invalidarCache;
+
+// OPT-2: wrappers dbPut/dbDel com invalidação automática
+const _dbPutOrig = dbPut;
+const _dbDelOrig = dbDel;
+window.dbPutSafe = async function(st, o) {
+  const r = await _dbPutOrig(st, o);
+  _invalidarCache(st);
+  return r;
+};
+// sobrepor dbPut globalmente para capturar todas as escritas
+// (mantém alias _dbPutOrig para uso interno que NÃO deve invalidar, ex: sync em bulk)
+const dbPutCached = async (st, o) => { const r = await _dbPutOrig(st, o); _invalidarCache(st); return r; };
+
+// OPT-3: Paginação da lista de alunos
+const _AL_PAGE_SIZE = 100;
+let _alPage = 0;
+let _alListaFiltrada = []; // cache da lista filtrada actual
+
+function _renderPaginaAlunos() {
+  const tbody = document.getElementById('al-tbody');
+  const cnt   = document.getElementById('al-count');
+  if (!tbody) return;
+  const start = _alPage * _AL_PAGE_SIZE;
+  const slice = _alListaFiltrada.slice(start, start + _AL_PAGE_SIZE);
+  if (!slice.length && _alListaFiltrada.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--tx3)">Nenhum aluno encontrado.</td></tr>';
+    if (cnt) cnt.textContent = '0 alunos';
+    _renderNavAlunos();
+    return;
+  }
+  tbody.innerHTML = slice.map((a, i) => {
+    const num = start + i + 1;
+    const dn = idade(a.dnasc);
+    const sit = a.situacao || 'Activo';
+    const sitC = sit === 'Desistido' || sit === 'Desistida' ? 'color:#ef4444' : sit === 'Aprovado' || sit === 'Aprovada' ? 'color:#22c55e' : '';
+    return '<tr style="border-bottom:1px solid var(--br)">'
+      + '<td style="padding:6px 8px;text-align:center">'+num+'</td>'
+      + '<td style="padding:6px 8px">'+escHTML(a.processo||'')+'</td>'
+      + '<td style="padding:6px 8px;font-weight:600">'+escHTML(a.nome||'')+'</td>'
+      + '<td style="padding:6px 8px">'+escHTML(a.sexo||'')+'</td>'
+      + '<td style="padding:6px 8px">'+dn+'</td>'
+      + '<td style="padding:6px 8px">'+escHTML(cls(a.classe)||a.classe||'')+'</td>'
+      + '<td style="padding:6px 8px">'+escHTML(a.turma||'')+'</td>'
+      + '<td style="padding:6px 8px">'+escHTML(a.periodo||'')+'</td>'
+      + '<td style="padding:6px 8px;'+sitC+'">'+escHTML(sit)+'</td>'
+      + '<td style="padding:6px 8px">'
+        + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
+        + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
+      + '</td>'
+      + '</tr>';
+  }).join('');
+  if (cnt) cnt.textContent = 'Mostrando '+(start+1)+'–'+Math.min(start+_AL_PAGE_SIZE, _alListaFiltrada.length)+' de '+_alListaFiltrada.length+' alunos';
+  _renderNavAlunos();
+  // Re-ligar eventos dos botões de acção
+  tbody.querySelectorAll('.al-ver-btn').forEach(b => b.addEventListener('click', () => verAluno && verAluno(b.dataset.id)));
+  tbody.querySelectorAll('.al-del-btn').forEach(b => b.addEventListener('click', () => apagarAluno && apagarAluno(b.dataset.id, b.dataset.nome)));
+}
+
+function _renderNavAlunos() {
+  // Criar/actualizar barra de navegação de páginas
+  let nav = document.getElementById('al-pag-nav');
+  const wrap = document.getElementById('al-sub-comturma');
+  if (!wrap) return;
+  if (!nav) {
+    nav = document.createElement('div');
+    nav.id = 'al-pag-nav';
+    nav.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 0;flex-wrap:wrap';
+    // inserir antes do al-count (que já está num .flex.aic.jb.mt)
+    const cntWrap = wrap.querySelector('.flex.aic.jb.mt');
+    if (cntWrap) cntWrap.insertAdjacentElement('afterbegin', nav);
+    else wrap.appendChild(nav);
+  }
+  const total = _alListaFiltrada.length;
+  const totalPages = Math.ceil(total / _AL_PAGE_SIZE);
+  if (totalPages <= 1) { nav.style.display = 'none'; return; }
+  nav.style.display = 'flex';
+  const prevDis = _alPage === 0 ? 'disabled style="opacity:.4"' : '';
+  const nextDis = _alPage >= totalPages-1 ? 'disabled style="opacity:.4"' : '';
+  nav.innerHTML = '<button class="btn btn-s btn-xs" id="al-prev-btn" '+prevDis+'>◀ Anterior</button>'
+    + '<span style="font-size:12px;color:var(--tx2)">Página '+(_alPage+1)+' / '+totalPages+'</span>'
+    + '<button class="btn btn-s btn-xs" id="al-next-btn" '+nextDis+'>Próxima ▶</button>';
+  document.getElementById('al-prev-btn').addEventListener('click', () => { if (_alPage > 0) { _alPage--; _renderPaginaAlunos(); } });
+  document.getElementById('al-next-btn').addEventListener('click', () => { if (_alPage < totalPages-1) { _alPage++; _renderPaginaAlunos(); } });
+}
+
+// Helper HTML-safe (se não existir)
+function escHTML(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// OPT-4: gerarProc optimizado — lê contador de cfg, sem dbAll
+async function gerarProcOpt() {
+  try {
+    const cfg = await dbGet('cfg', 'main');
+    const ultimo = (cfg && cfg._ultimoProc && !isNaN(parseInt(cfg._ultimoProc)))
+      ? parseInt(cfg._ultimoProc)
+      : null;
+    if (ultimo !== null) {
+      const novo = ultimo + 1;
+      if (cfg) { cfg._ultimoProc = novo; fbWrite('cfg', 'main', cfg); _dbPutOrig('cfg', cfg); }
+      return String(novo);
+    }
+  } catch(e) {}
+  // Fallback: calcular a partir da lista (só na 1ª vez ou se contador não existir)
+  const todos = await getAllAlunosAno(); // OPT-1
+  const max = todos.reduce((m, a) => { const n = parseInt(a.processo); return isNaN(n) ? m : Math.max(m, n); }, 1000);
+  const novo = max + 1;
+  // Guardar contador para próximas chamadas
+  try {
+    const cfg2 = await dbGet('cfg', 'main');
+    if (cfg2 && typeof cfg2 === 'object') { cfg2._ultimoProc = novo; fbWrite('cfg', 'main', cfg2); _dbPutOrig('cfg', cfg2); }
+  } catch(e) {}
+  return String(novo);
+}
+
+// ── Carregar lista de professores na aba Definições ──
+async function loadDefProfDiscs() {
+  const el = document.getElementById('def-profs-list');
+  if (!el) return;
+  const users = await dbAll('users');
+  const profs = users.filter(u => u.role === 'teacher' && u.status === 'approved');
+  if (!profs.length) {
+    el.innerHTML = '<div style="color:var(--tx3);font-size:13px">Nenhum professor aprovado.</div>';
+    return;
+  }
+  el.innerHTML = profs.map(u => {
+    const discs = (u.disciplinas && u.disciplinas.length) ? u.disciplinas.join(', ') : '—';
+    const classes = (u.classes && u.classes.length) ? u.classes.map(c=>CLASSES_MAP[c]||c).join(', ') : '—';
+    const turmas = (u.turmas && u.turmas.length) ? u.turmas.join(', ') : '—';
+    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border-radius:6px;margin-bottom:6px;gap:10px;flex-wrap:wrap">'
+      + '<div style="flex:1;min-width:0">'
+      + '<div style="font-weight:600;font-size:13px">'+u.nome+'</div>'
+      + '<div style="font-size:11px;color:var(--ac2);margin-top:2px">📚 '+discs+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3);margin-top:1px">🏫 '+classes+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3);margin-top:1px">🚪 Turmas: '+turmas+'</div>'
+      + '</div>'
+      + '<button class="btn btn-s btn-xs btn-def-edit-discs" data-uid="'+u.id+'" data-nome="'+u.nome.replace(/"/g,'&quot;')+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">✏️ Editar</button>'
+      + '</div>';
+  }).join('');
+  el.querySelectorAll('.btn-def-edit-discs').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const discsAtuais   = JSON.parse(decodeURIComponent(btn.dataset.discs   || '%5B%5D'));
+      const classesAtuais = JSON.parse(decodeURIComponent(btn.dataset.classes || '%5B%5D'));
+      const turmasAtuais  = JSON.parse(decodeURIComponent(btn.dataset.turmas  || '%5B%5D'));
+      abrirModalDisciplinas(btn.dataset.uid, btn.dataset.nome, discsAtuais, classesAtuais, turmasAtuais);
+    });
+  });
+}
+
+// ── Disciplinas por Classe (VIP) ──
+function renderDiscsPorClasse() {
+  const el = document.getElementById('def-discs-classe-list');
+  if (!el) return;
+  // Disciplinas base sem língua estrangeira
+  const discsBase = [...DISC_BASE]; // 11 disciplinas (sem língua estrangeira)
+  // Língua Inglesa e Francesa são a mesma "slot" — seleccionar uma ou as duas conta como 1 disciplina
+
+  // Calcular contagem efectiva: nº de disciplinas base + 1 se houver qualquer língua estrangeira
+  function contarEfetivo(lista) {
+    if (!lista || lista.length === 0) return 0;
+    const temLingua = lista.includes('Língua Inglesa') || lista.includes('Língua Francesa');
+    const semLingua = lista.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
+    return semLingua + (temLingua ? 1 : 0);
+  }
+
+  el.innerHTML = CLASSES_LIST.map(clsKey => {
+    const cfg = (S.discsPorClasse && S.discsPorClasse[clsKey]) || [];
+    const efetivo = cfg.length > 0 ? contarEfetivo(cfg) : 12;
+
+    const checks = discsBase.map(d => {
+      const checked = (cfg.length > 0 ? cfg.includes(d) : true) ? 'checked' : '';
+      return '<label style="display:inline-flex;align-items:center;gap:5px;margin:3px 6px 3px 0;font-size:12px;cursor:pointer">'
+        + '<input type="checkbox" class="dpc-chk" data-classe="'+clsKey+'" value="'+d+'" '+checked+' style="width:13px;height:13px"> '+d+'</label>';
+    }).join('');
+
+    // Língua estrangeira: grupo especial — Inglesa e/ou Francesa (conta como 1 disciplina)
+    const ingChecked = (cfg.length > 0 ? cfg.includes('Língua Inglesa') : true) ? 'checked' : '';
+    const fraChecked = (cfg.length > 0 ? cfg.includes('Língua Francesa') : false) ? 'checked' : '';
+    const lngGroup = '<div style="display:inline-flex;align-items:center;gap:6px;margin:3px 6px 3px 0;padding:4px 8px;background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);border-radius:6px;font-size:12px">'
+      + '<span style="font-size:11px;color:var(--tx3);white-space:nowrap">🌐 Língua Estrangeira <em style="font-size:10px">(conta como 1)</em>:</span>'
+      + '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">'
+      + '<input type="checkbox" class="dpc-chk dpc-lng" data-classe="'+clsKey+'" value="Língua Inglesa" '+ingChecked+' style="width:13px;height:13px"> Inglesa</label>'
+      + '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">'
+      + '<input type="checkbox" class="dpc-chk dpc-lng" data-classe="'+clsKey+'" value="Língua Francesa" '+fraChecked+' style="width:13px;height:13px"> Francesa</label>'
+      + '</div>';
+
+    return '<div style="background:var(--bg2);border-radius:8px;padding:10px 12px;margin-bottom:8px">'
+      + '<div style="font-weight:700;font-size:13px;color:var(--ac2);margin-bottom:6px">'+CLASSES_MAP[clsKey]+'</div>'
+      + '<div style="flex-wrap:wrap;display:flex;align-items:center">'+checks+lngGroup+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3);margin-top:6px" id="dpc-count-'+clsKey+'">'
+      + '📊 Disciplinas efectivas: <strong>'+efetivo+'</strong> (Língua Inglesa + Francesa = 1 slot)</div>'
+      + '</div>';
+  }).join('');
+
+  // Actualizar contador ao clicar — língua conta como 1
+  el.querySelectorAll('.dpc-chk').forEach(chk => {
+    chk.addEventListener('change', () => {
+      const c = chk.dataset.classe;
+      const checked = [...el.querySelectorAll('.dpc-chk[data-classe="'+c+'"]:checked')];
+      const temLingua = checked.some(x => x.value === 'Língua Inglesa' || x.value === 'Língua Francesa');
+      const semLingua = checked.filter(x => x.value !== 'Língua Inglesa' && x.value !== 'Língua Francesa').length;
+      const total = semLingua + (temLingua ? 1 : 0);
+      const cnt = document.getElementById('dpc-count-'+c);
+      if (cnt) cnt.innerHTML = '📊 Disciplinas efectivas: <strong>'+total+'</strong> (Língua Inglesa + Francesa = 1 slot)';
+    });
+  });
+}
+
+async function saveDiscsPorClasse() {
+  if (!S.discsPorClasse) S.discsPorClasse = {};
+  const el = document.getElementById('def-discs-classe-list');
+  if (!el) return;
+  CLASSES_LIST.forEach(cls => {
+    const selecionadas = [...el.querySelectorAll('.dpc-chk[data-classe="'+cls+'"]:checked')].map(c => c.value);
+    S.discsPorClasse[cls] = selecionadas;
+  });
+  await saveCfg();
+  toast('Disciplinas por classe guardadas!', 'success');
+  (window.renderDiscsPorClasse || renderDiscsPorClasse)();
+}
+
+async function loadCfg() {
+  try {
+    const r = await dbGet('cfg','main');
+    if (r && r.v) S = {...S, ...r.v};
+    if (!S.margens) S.margens = {top:'10mm',bot:'10mm',left:'10mm',right:'10mm'};
+    // Restaurar nomes personalizados das classes no CLASSES_MAP global
+    if (S.classeNomes && window.CLASSES_MAP) {
+      Object.assign(window.CLASSES_MAP, S.classeNomes);
+    }
+    if (typeof _applyDocFont === 'function') _applyDocFont();
+    if (S.bloquearAdminReg === undefined) {
+      // [SGE-MASTER] Ler bloquearAdminReg do Master config se disponível
+      try {
+        // v6: usar _SGE_ACTIVE_CFG ou _readStoredCfg como fonte
+        const _activeCfg = (window._SGE_ACTIVE_CFG) ||
+          (window._readStoredCfg && window._readStoredCfg()) ||
+          (() => { try { return JSON.parse(localStorage.getItem('sge_active_fb_config') || 'null'); } catch(_e) { return null; } })();
+        S.bloquearAdminReg = _activeCfg ? (_activeCfg.bloquearAdminReg || false) : false;
+      } catch(_e) { S.bloquearAdminReg = false; }
+    }
+    if (!S.discsPorClasse) S.discsPorClasse = {};
+  } catch(e) {}
+  applySettings();
+  // Aplicar bloqueio ao formulário de registo logo no início
+  aplicarBloqueioAdminReg();
+}
+
+async function saveCfg() {
+  const cfgObj = {k:'main', v:S, _updatedAt: Date.now(), _syncPending: false};
+  // IDB: guarda tudo incluindo insignia (base64) — sem limite de tamanho
+  await dbPut('cfg', cfgObj);
+  // Supabase: versão sem campos problemáticos (insignia base64 pode exceder limite do doc)
+  // CORRECÇÃO BUG6: remover insignia e outros campos grandes antes de enviar ao Supabase
+  const SforFB = Object.assign({}, S);
+  // Insígnia: guardar no Supabase se tamanho <= 700KB; caso contrário, só no IDB
+  if (SforFB.insignia && typeof SforFB.insignia === 'string' && SforFB.insignia.length > 700000) {
+    delete SforFB.insignia; // demasiado grande — guardar só no IDB
+  }
+  if (!SforFB.insignia) delete SforFB.insignia;
+  // Garantir que docTipografias é um objecto simples sem undefined
+  if (SforFB.docTipografias) {
+    const safeTypo = {};
+    Object.keys(SforFB.docTipografias).forEach(k => {
+      const t = SforFB.docTipografias[k];
+      if (t && typeof t === 'object') {
+        safeTypo[k] = {
+          fontFamily:    t.fontFamily    || 'Arial, sans-serif',
+          fontSize:      t.fontSize      || '10px',
+          fontSizeTable: t.fontSizeTable || '9px',
+          fontSizeTitle: t.fontSizeTitle || '12px',
+          fontSizeNotas: t.fontSizeNotas || '10px',
+        };
+      }
+    });
+    SforFB.docTipografias = safeTypo;
+  }
+  // Garantir que certTextos não tem newlines ou caracteres especiais problemáticos
+  if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {
+    const safeTextos = {};
+    Object.keys(SforFB.certTextos).forEach(k => {
+      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);
+    });
+    SforFB.certTextos = safeTextos;
+  }
+  const cfgObjFB = {k:'main', v:SforFB, _updatedAt: Date.now(), _syncPending: false};
+  fbWrite('cfg', 'main', cfgObjFB); // fire-and-forget para não bloquear UI
+  scheduleAutoSync();
+}
+
+// ========== FIREBASE ==========
+function _onFirebaseReady() {
+  FB = window._FB;
+
+  // Começar sempre online=true — o Supabase detecta a rede internamente.
+  isOnline = true;
+  updateFBStatus('online');
+
+  // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
+  dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
+    window._mpDesistidosBloqueados = !!(cfg && cfg.bloqueado);
+  }).catch(() => { window._mpDesistidosBloqueados = false; });
+
+  // Testar se a BD está acessível antes de iniciar listeners
+  if (FB && isOnline) {
+    const { db, doc, getDoc } = FB;
+    getDoc(doc(db, 'cfg', 'main')).then(() => {
+      _iniciarListeners();
+    }).catch((e) => {
+      if (e && e.message && (e.message.includes('permissions') || e.message.includes('policy'))) {
+        const cfg = window._readStoredCfg() || {};
+        const label = cfg.label || cfg.projectId || (cfg.supabaseUrl || '').split('//')[1]?.split('.')[0] || '?';
+        console.error('[SGE] BD inacessível:', e.message);
+        setTimeout(() => toast(`⚠️ Base de dados "${label}" inacessível. Verifique as permissões (RLS) no Supabase. Recarregue após corrigir.`, 'error', 10000), 1000);
+      } else {
+        console.warn('[SGE] Aviso ao testar ligação BD:', e.message || e);
+      }
+      // Iniciar mesmo assim — sistema funciona offline via IndexedDB
+      _iniciarListeners();
+    });
+  } else {
+    _iniciarListeners();
+  }
+}
+
+function _iniciarListeners() {
+  // O listener de licença arranca sempre (necessário para revogação imediata).
+  _iniciarListenerLicenca();
+  if (_fbManualPaused) {
+    console.log('[SGE] BD pausada manualmente — listeners de dados não iniciados.');
+    _atualizarBotaoPausa();
+    return;
+  }
+  // Listeners de dados (alunos, notas, users, cfg, permissões) geridos pelo sge-sync.js
+  // que garante sincronização sem duplicação. Apenas o histórico de professores
+  // e a sincronização inicial do Supabase são geridos aqui.
+  _iniciarListenerHistoricoProfessores();
+  // sge-sync.js gere: _iniciarListenerAlunosTempoReal, _iniciarListenerNotasTempoReal,
+  // _iniciarListenerUsersTempoReal, _iniciarListenerUsersPendentes, _iniciarListenerCfgTempoReal
+  // Se sge-sync.js não estiver disponível, activar listeners de fallback
+  if (!window.SGESync || !window.SGESync.estaActivo()) {
+    _iniciarListenerNotasTempoReal();
+    _iniciarListenerAlunosTempoReal();
+    _iniciarListenerUsersTempoReal();
+    _iniciarListenerCfgTempoReal();
+    _iniciarListenerUsersPendentes();
+  }
+  // Sincronização inicial da BD para IndexedDB (cache local)
+  if (isOnline) {
+    setTimeout(async () => {
+      // Só sincronizar do Supabase se sge-sync.js não fez já a sync inicial
+      if (!window.SGESync || !window.SGESync.estaActivo()) {
+        await _sincronizarDoFirebase();
+      }
+      flushSyncQueue(true);
+    }, 500);
+  }
+}
+
+// ── Listener em tempo real para alunos ──────────────────────────────────────
+let _alunosListenerUnsubscribe = null;
+// Delegado ao sge-sync.js — evitar duplicação de listeners
+function _iniciarListenerAlunosTempoReal() {
+  // sge-sync.js gere este listener. Esta função é mantida por compatibilidade.
+  if (window.SGESync && window.SGESync.estaActivo()) return;
+}
+// Qualquer alteração feita directamente no Supabase reflecte-se imediatamente no sistema.
+let _cfgListenerUnsubscribe = null;
+// Delegado ao sge-sync.js — evitar duplicação de listeners
+function _iniciarListenerCfgTempoReal() {
+  // sge-sync.js gere este listener. Esta função é mantida por compatibilidade.
+  if (window.SGESync && window.SGESync.estaActivo()) return;
+}
+// ── Listener em tempo real para users (todos os dispositivos) ────────────────
+let _usersListenerUnsubscribe = null;
+// Delegado ao sge-sync.js — evitar duplicação de listeners
+function _iniciarListenerUsersTempoReal() {
+  // sge-sync.js gere este listener. Esta função é mantida por compatibilidade.
+  if (window.SGESync && window.SGESync.estaActivo()) return;
+}
+// ── Listener em tempo real para utilizadores pendentes ──────────────────────
+// Detecta novos registos, actualiza badge, dispara toast e animação de alerta.
+let _usersPendentesUnsubscribe = null;
+let _usersPendentesPrevCount = -1; // -1 = primeira carga (não disparar toast no boot)
+
+// Delegado ao sge-sync.js — evitar duplicação de listeners
+function _iniciarListenerUsersPendentes() {
+  // sge-sync.js gere este listener. Esta função é mantida por compatibilidade.
+  if (window.SGESync && window.SGESync.estaActivo()) return;
+}
+// Injectar keyframes da animação do badge (uma só vez)
+(function _injectBadgePulseKeyframes() {
+  if (document.getElementById('sge-badge-pulse-style')) return;
+  const style = document.createElement('style');
+  style.id = 'sge-badge-pulse-style';
+  style.textContent = `
+    @keyframes sge-badge-pulse {
+      0%,100% { transform:scale(1); box-shadow:0 0 0 0 rgba(239,68,68,.7); }
+      40%      { transform:scale(1.18); box-shadow:0 0 0 5px rgba(239,68,68,0); }
+    }
+  `;
+  document.head.appendChild(style);
+})();
+
+// Listener onSnapshot no documento cfg/licence_status da BD da escola.
+// O Painel Master escreve neste doc ao revogar — o SGE reage IMEDIATAMENTE.
+let _licencaUnsubscribe = null;
+function _iniciarListenerLicenca() {
+  if (!FB || !FB.onSnapshot || !FB.db) return;
+  // Cancelar listener anterior se existir
+  if (_licencaUnsubscribe) { try { _licencaUnsubscribe(); } catch(e){} _licencaUnsubscribe = null; }
+  try {
+    const { db, doc, onSnapshot } = FB;
+
+    // ── Listener para comando de limpeza do IDB (do Painel Master) ──
+    const idbClearRef = doc(db, 'cfg', 'idb_clear_command');
+    onSnapshot(idbClearRef, async (snap) => {
+      if (!snap.exists()) return;
+      const cmd = snap.data();
+      if (!cmd || !cmd.active) return;
+      const age = Date.now() - (cmd.ts || 0);
+      if (age > 30000) return;
+      const lastCleared = localStorage.getItem('sge_last_idb_clear');
+      if (lastCleared === String(cmd.ts)) return;
+      localStorage.setItem('sge_last_idb_clear', String(cmd.ts));
+      console.warn('[SGE] Comando de limpeza do IDB recebido do Painel Master.');
+      const stores = cmd.stores || ['alunos','notas','users','cfg','historico'];
+      try {
+        const { limparIDBStore: _limparIDB } = window;
+        for (const store of stores) {
+          if (typeof _limparIDB === 'function') {
+            await _limparIDB(store).catch(()=>{});
+          } else if (typeof window.dbAll === 'function' && typeof window.dbDel === 'function') {
+            const items = await window.dbAll(store).catch(()=>[]);
+            for (const item of (items||[])) {
+              await window.dbDel(store, item.id || item.k).catch(()=>{});
+            }
+          }
+        }
+        if (typeof loadDash === 'function') loadDash();
+        if (typeof loadAlunos === 'function') loadAlunos();
+        if (typeof window.toast === 'function') toast('\u{1F5D1}\uFE0F Dados locais limpos pelo administrador do sistema.', 'warning');
+        console.log('[SGE] IDB limpo:', stores.join(','));
+      } catch(e) {
+        console.error('[SGE] Erro ao limpar IDB:', e);
+      }
+    }, () => {});
+
+    const licRef = doc(db, 'cfg', 'licence_status');
+    _licencaUnsubscribe = onSnapshot(licRef, (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data();
+
+      // Actualizar estado local com dados do servidor
+      try {
+        const stRaw = localStorage.getItem('sge_lic_state');
+        if (stRaw) {
+          const st = JSON.parse(stRaw);
+          if (st && st.dbConfig) {
+            st.dbConfig.revoked   = data.revoked   || false;
+            st.dbConfig.expiresAt = data.expiresAt || st.dbConfig.expiresAt;
+            st.lastServerCheck = Date.now();
+            localStorage.setItem('sge_lic_state', JSON.stringify(st));
+          }
+        }
+        const acRaw = localStorage.getItem('sge_active_fb_config');
+        if (acRaw) {
+          const ac = JSON.parse(acRaw);
+          ac.revoked   = data.revoked   || false;
+          ac.expiresAt = data.expiresAt || ac.expiresAt;
+          localStorage.setItem('sge_active_fb_config', JSON.stringify(ac));
+        }
+      } catch(e) {}
+
+      // ── Se licença ACTIVA: limpar flag de revogação e remover overlay se existir ──
+      if (!data.revoked && !(data.expiresAt && Date.now() > data.expiresAt)) {
+        try { localStorage.removeItem('sge_licence_revoked'); } catch(e) {}
+        const overlay = document.getElementById('sge-block-overlay');
+        if (overlay) {
+          // Só remover se foi mostrado por revogação (não por expiração com flag diferente)
+          overlay.remove();
+          const _ms = document.getElementById('main-system');
+          if (_ms) _ms.style.display = '';
+          const _sb = document.getElementById('sidebar');
+          if (_sb) _sb.style.display = '';
+        }
+      }
+
+      // ── REVOGACAO: sempre remover overlay antigo e forcar bloqueio ──
+      if (data.revoked === true) {
+        console.warn('[SGE-Licenca] Revogacao recebida em tempo real -- a bloquear IMEDIATAMENTE.');
+        // Remover overlay anterior para recriar com mensagem correcta
+        const old = document.getElementById('sge-block-overlay');
+        if (old) old.remove();
+        // Parar todos os listeners e sync
+        try { if (_licencaUnsubscribe) { _licencaUnsubscribe(); _licencaUnsubscribe = null; } } catch(e){}
+        if (typeof _histListenerUnsubscribe !== 'undefined' && _histListenerUnsubscribe) { try { _histListenerUnsubscribe(); } catch(_){} _histListenerUnsubscribe = null; }
+        if (typeof _notasListenerUnsubscribe !== 'undefined' && _notasListenerUnsubscribe) { try { _notasListenerUnsubscribe(); } catch(_){} _notasListenerUnsubscribe = null; }
+        if (typeof _alunosListenerUnsubscribe !== 'undefined' && _alunosListenerUnsubscribe) { try { _alunosListenerUnsubscribe(); } catch(_){} _alunosListenerUnsubscribe = null; }
+        if (typeof _usersListenerUnsubscribe !== 'undefined' && _usersListenerUnsubscribe) { try { _usersListenerUnsubscribe(); } catch(_){} _usersListenerUnsubscribe = null; }
+        if (typeof _usersPendentesUnsubscribe !== 'undefined' && _usersPendentesUnsubscribe) { try { _usersPendentesUnsubscribe(); } catch(_){} _usersPendentesUnsubscribe = null; }
+        if (typeof _cfgListenerUnsubscribe !== 'undefined' && _cfgListenerUnsubscribe) { try { _cfgListenerUnsubscribe(); } catch(_){} _cfgListenerUnsubscribe = null; }
+        if (typeof _histPollingTimer !== 'undefined' && _histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
+        if (typeof _notasPollingTimer !== 'undefined' && _notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
+        if (typeof autoSyncTimer !== 'undefined') clearTimeout(autoSyncTimer);
+        if (typeof autoSyncInterval !== 'undefined' && autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null; }
+        try { if (window._FB && typeof window._FB.disableNetwork === 'function') window._FB.disableNetwork(window._FB.db); } catch(e){}
+        // Esconder UI imediatamente
+        const _ms = document.getElementById('main-system');
+        if (_ms) _ms.style.display = 'none';
+        const _sb = document.getElementById('sidebar');
+        if (_sb) _sb.style.display = 'none';
+        // Limpar credenciais para bloquear reload
+        try {
+          localStorage.removeItem('sge_lic_state');
+          localStorage.removeItem('sge_active_fb_config');
+          localStorage.setItem('sge_licence_revoked', '1');
+        } catch(e) {}
+        _sgeShowBlockScreen(
+          'A licenca desta escola foi revogada pelo administrador.\nContacte o suporte SGE para renovacao.',
+          '#ef4444', '\uD83D\uDD12'
+        );
+      } else if (data.expiresAt && Date.now() > data.expiresAt) {
+        if (!document.getElementById('sge-block-overlay')) {
+          const _ms2 = document.getElementById('main-system');
+          if (_ms2) _ms2.style.display = 'none';
+          _sgeShowBlockScreen(
+            'A licenca desta escola expirou em ' + new Date(data.expiresAt).toLocaleDateString('pt-PT') + '.\nContacte o administrador do SGE.',
+            '#f59e0b', '\u23F0'
+          );
+        }
+      }
+    }, (err) => {
+      console.warn('[SGE-Licenca] onSnapshot licence_status erro (nao critico):', err.message || err);
+    });
+    console.log('[SGE-Licenca] Listener de licenca em tempo real activo.');
+  } catch(e) {
+    console.warn('[SGE-Licenca] Nao foi possivel iniciar listener de licenca:', e.message || e);
+  }
+}
+// [v10] Carregar dados do Supabase (primário) para IndexedDB (cache)
+async function _sincronizarDoFirebase() {
+  if (!FB || !isOnline) return;
+  const ss = document.getElementById('sync-status');
+  try {
+    const { db, collection: _col, getDocs, getDocsFromServer } = FB;
+    if (ss) ss.textContent = '🔄 A carregar dados do servidor...';
+
+    // Sempre forçar leitura do servidor (nunca usar cache local do SDK)
+    const _fetchServidor = async (col) => {
+      try {
+        // getDocsFromServer força bypass de cache — mais fiável num dispositivo novo
+        return await (getDocsFromServer || getDocs)(_col(db, col));
+      } catch(e) {
+        // Fallback: getDocs com cache se servidor inacessível
+        console.warn('[sync] Fallback cache para', col, ':', e.message || e);
+        return await getDocs(_col(db, col));
+      }
+    };
+
+    // Download de todas as colecções do servidor
+    const [alunosSnap, notasSnap, usersSnap, cfgSnap] = await Promise.all([
+      _fetchServidor('alunos'),
+      _fetchServidor('notas'),
+      _fetchServidor('users'),
+      _fetchServidor('cfg'),
+    ]);
+
+    let novosAlunos = 0, novasNotas = 0, novosUsers = 0;
+
+    // ── Alunos: servidor sempre ganha (dispositivo novo não tem dados locais) ──
+    for (const d of alunosSnap.docs) {
+      const serverData = d.data ? d.data() : d;
+      const docId = (serverData && serverData.id) ? serverData.id : d.id;
+      if (!docId) continue;
+      const local = await dbGet('alunos', docId).catch(() => null);
+      // Servidor ganha se: não existe localmente, OU servidor é mais recente, OU local não tem _updatedAt
+      const serverTs = serverData._updatedAt || 0;
+      const localTs  = local ? (local._updatedAt || 0) : -1;
+      if (!local || serverTs >= localTs) {
+        await dbPut('alunos', { ...serverData, id: docId }).catch(() => {});
+        novosAlunos++;
+      }
+    }
+
+    // ── Notas: servidor sempre ganha ──
+    for (const d of notasSnap.docs) {
+      const serverData = d.data ? d.data() : d;
+      const docId = (serverData && serverData.id) ? serverData.id : d.id;
+      if (!docId) continue;
+      const local = await dbGet('notas', docId).catch(() => null);
+      const serverTs = serverData._updatedAt || 0;
+      const localTs  = local ? (local._updatedAt || 0) : -1;
+      if (!local || serverTs >= localTs) {
+        await dbPut('notas', { ...serverData, id: docId }).catch(() => {});
+        novasNotas++;
+      }
+    }
+
+    // ── Utilizadores ──
+    for (const d of usersSnap.docs) {
+      const serverData = d.data ? d.data() : d;
+      const docId = (serverData && serverData.id) ? serverData.id : d.id;
+      if (!docId) continue;
+      const local = await dbGet('users', docId).catch(() => null);
+      const serverTs = serverData._updatedAt || 0;
+      const localTs  = local ? (local._updatedAt || 0) : -1;
+      if (!local || serverTs >= localTs) {
+        await dbPut('users', { ...serverData, id: docId }).catch(() => {});
+        novosUsers++;
+      }
+    }
+
+    // ── Configuração (inclui desistidos_bloqueio e outros docs cfg) ──
+    for (const d of cfgSnap.docs) {
+      const serverData = d.data ? d.data() : d;
+      const docId = (serverData && serverData.k) ? serverData.k : d.id;
+      if (!docId) continue;
+      const cfgToStore = { ...serverData, k: docId };
+      const local = await dbGet('cfg', docId).catch(() => null);
+      const serverTs = serverData._updatedAt || 0;
+      const localTs  = local ? (local._updatedAt || 0) : -1;
+      if (!local || serverTs >= localTs) {
+        await dbPut('cfg', cfgToStore).catch(() => {});
+        if (docId === 'main' && serverData.v) {
+          S = { ...S, ...serverData.v };
+          applySettings();
+        }
+        if (docId === 'desistidos_bloqueio') {
+          window._mpDesistidosBloqueados = !!(serverData.bloqueado);
+        }
+      }
+    }
+
+    // Invalidar caches em memória para forçar releitura do IDB actualizado
+    _invalidarCache();
+    setLastSyncAt(Date.now());
+
+    const msg = `✅ Sincronizado — ${novosAlunos} alunos, ${novasNotas} notas, ${novosUsers} utilizadores`;
+    if (ss) ss.textContent = msg + ' — ' + new Date().toLocaleTimeString('pt-AO');
+    console.log('[sync]', msg);
+
+    // Actualizar UI após sincronização completa
+    const activeTab = document.querySelector('.tab-pane.active');
+    const tabId = activeTab ? activeTab.id.replace('tab-', '') : '';
+    if (tabId === 'dashboard')   { loadDash   && loadDash();   }
+    if (tabId === 'alunos')      { loadAlunos && loadAlunos(); }
+    if (tabId === 'minipautas')  { loadMP     && loadMP();     }
+    if (tabId === 'pautastrim')  { loadPT     && loadPT();     }
+    if (tabId === 'pautageral')  { loadPG     && loadPG();     }
+    if (tabId === 'estatistica') { loadEst    && loadEst();    }
+    if (tabId === 'boletim')     { loadBol    && loadBol();    }
+
+  } catch(e) {
+    if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
+      _marcarQuotaExcedida('_sincronizarDoBD');
+    } else {
+      console.warn('[sync] _sincronizarDoBD erro:', e.message || e);
+      if (ss) ss.textContent = '⚠️ Erro ao sincronizar: ' + (e.message || e);
+    }
+  }
+}
+
+function initFirebase() {
+  if (window._FB) {
+    _onFirebaseReady();
+  } else {
+    window.addEventListener('firebase-ready', _onFirebaseReady, { once: true });
+  }
+  window.addEventListener('online', () => {
+    isOnline = true;
+    updateFBStatus('online');
+    // Ao voltar online, enviar tudo que ficou pendente
+    if (FB) {
+    // Recuperar notas pendentes de sessões anteriores antes do primeiro flush
+    setTimeout(async () => {
+      await _marcarDocsPendentes();
+      flushSyncQueue(true);
+    }, 1000);
+  }
+  });
+  window.addEventListener('offline', () => {
+    // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
+    setTimeout(() => { if (!navigator.onLine) { isOnline = false; updateFBStatus('offline'); } }, 2000);
+  });
+}
+
+// Listener em tempo real: recebe imediatamente registos dos professores no histórico
+// ── Gestão centralizada de quota da BD ────────────────────────────────
+function _isQuotaExcedida() {
+  return _quotaExcedida || Date.now() < _quotaBackoffUntil;
+}
+
+// ── Ecrã de activação mobile-first ───────────────────────────────
+function _mostrarEcraConfiguracaoBD() {
+  const ex = document.getElementById('config-bd-overlay');
+  if (ex) ex.remove();
+  const ov = document.createElement('div');
+  ov.id = 'config-bd-overlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:#0a0e1a;z-index:20000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;padding:20px 16px 40px';
+
+  ov.innerHTML = `
+  <div style="width:100%;max-width:480px;padding-top:20px">
+    <!-- Header -->
+    <div style="text-align:center;margin-bottom:28px">
+      <div style="font-size:52px;margin-bottom:10px">🏫</div>
+      <div style="font-size:22px;font-weight:800;color:#f0f4ff;margin-bottom:6px">SGE Escolar</div>
+      <div style="font-size:13px;color:#64748b">Active o sistema para continuar</div>
+    </div>
+
+    <!-- Método 1: Link da escola -->
+    <div class="act-card" id="act-card-link">
+      <div class="act-card-hd" onclick="document.getElementById('act-sec-link').style.display=document.getElementById('act-sec-link').style.display==='none'?'block':'none'">
+        <span style="font-size:20px">🔗</span>
+        <div>
+          <div class="act-card-title">Colar Link da Escola</div>
+          <div class="act-card-sub">Cole o link enviado pelo administrador</div>
+        </div>
+        <span style="margin-left:auto;color:#475569;font-size:18px">›</span>
+      </div>
+      <div id="act-sec-link" style="display:none;padding-top:12px">
+        <textarea id="act-link-inp" placeholder="https://sge...netlify.app/?lic=SGE-...&c=..." rows="3"
+          style="width:100%;padding:10px 12px;background:#111827;border:1px solid #334155;border-radius:8px;color:#f0f4ff;font-size:13px;font-family:monospace;resize:none;outline:none;line-height:1.5"></textarea>
+        <button id="act-link-btn" class="act-btn">🔗 Activar com este Link</button>
+        <div id="act-link-status" class="act-status"></div>
+      </div>
+    </div>
+
+    <!-- Método 2: QR Code -->
+    <div class="act-card" id="act-card-qr">
+      <div class="act-card-hd" onclick="_toggleQR()">
+        <span style="font-size:20px">📷</span>
+        <div>
+          <div class="act-card-title">Ler QR Code</div>
+          <div class="act-card-sub">Aponte a câmara para o QR da escola</div>
+        </div>
+        <span style="margin-left:auto;color:#475569;font-size:18px">›</span>
+      </div>
+      <div id="act-sec-qr" style="display:none;padding-top:12px">
+        <div id="qr-reader-wrap" style="position:relative;width:100%;max-width:280px;margin:0 auto">
+          <video id="qr-video" style="width:100%;border-radius:10px;background:#000" autoplay muted playsinline></video>
+          <canvas id="qr-canvas" style="display:none"></canvas>
+          <div style="position:absolute;inset:0;border:2px solid #22c55e;border-radius:10px;pointer-events:none"></div>
+        </div>
+        <div id="act-qr-status" class="act-status" style="margin-top:8px">A iniciar câmara...</div>
+        <button onclick="_stopQR()" style="width:100%;margin-top:8px;padding:8px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:8px;color:#fca5a5;font-size:13px;cursor:pointer">✕ Fechar câmara</button>
+      </div>
+    </div>
+
+    <!-- Método 3: Licença SGE- -->
+    <div class="act-card" id="act-card-lic">
+      <div class="act-card-hd" onclick="document.getElementById('act-sec-lic').style.display=document.getElementById('act-sec-lic').style.display==='none'?'block':'none'">
+        <span style="font-size:20px">🔑</span>
+        <div>
+          <div class="act-card-title">Código de Licença SGE</div>
+          <div class="act-card-sub">Formato SGE-XXXX-XXXX-XXXX</div>
+        </div>
+        <span style="margin-left:auto;color:#475569;font-size:18px">›</span>
+      </div>
+      <div id="act-sec-lic" style="display:none;padding-top:12px">
+        <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:12px;font-size:12px;color:#94a3b8;line-height:1.7;margin-bottom:10px">
+          O código <b style="color:#f0f4ff">SGE-XXXX-XXXX-XXXX</b> é validado pela Janela de Licença.<br>
+          Aceda ao link de activação que o administrador enviou (começa com o URL da Janela + <code style="color:#f59e0b">?lic=SGE-...</code>).
+        </div>
+        <input id="act-lic-inp" placeholder="SGE-XXXX-XXXX-XXXX"
+          style="width:100%;padding:10px 12px;background:#111827;border:1px solid #334155;border-radius:8px;color:#f0f4ff;font-size:14px;font-family:monospace;letter-spacing:2px;outline:none;text-transform:uppercase;margin-bottom:8px">
+        <button id="act-lic-btn" class="act-btn">🔑 Ir para Activação</button>
+        <div id="act-lic-status" class="act-status"></div>
+      </div>
+    </div>
+
+    <!-- Método 4: Configuração avançada (SDK legado) -->
+    <div class="act-card" id="act-card-sdk">
+      <div class="act-card-hd" onclick="document.getElementById('act-sec-sdk').style.display=document.getElementById('act-sec-sdk').style.display==='none'?'block':'none'">
+        <span style="font-size:20px">⚙️</span>
+        <div>
+          <div class="act-card-title">Configuração Avançada</div>
+          <div class="act-card-sub">Cole a configuração SDK da escola</div>
+        </div>
+        <span style="margin-left:auto;color:#475569;font-size:18px">›</span>
+      </div>
+      <div id="act-sec-sdk" style="display:none;padding-top:12px">
+        <div style="background:#1e293b;border:1px solid #334155;border-radius:8px;padding:10px 12px;font-size:11px;color:#94a3b8;line-height:1.7;margin-bottom:10px">
+          Cole abaixo a configuração SDK fornecida pelo administrador do sistema.
+        </div>
+        <textarea id="act-sdk-inp" placeholder="const config = { apiKey: '...', projectId: '...', ... };" rows="5"
+          style="width:100%;padding:10px 12px;background:#111827;border:1px solid #334155;border-radius:8px;color:#f0f4ff;font-size:12px;font-family:monospace;resize:none;outline:none;line-height:1.5;margin-bottom:8px"></textarea>
+        <button id="act-sdk-btn" class="act-btn">⚙️ Activar com SDK</button>
+        <div id="act-sdk-status" class="act-status"></div>
+      </div>
+    </div>
+
+    <!-- Limpar cache -->
+    <div style="text-align:center;margin-top:20px">
+      <button id="btn-clear-lic-cache" style="background:transparent;border:none;color:#475569;font-size:12px;cursor:pointer;padding:8px">
+        🗑️ Limpar configuração antiga
+      </button>
+    </div>
+  </div>
+
+  <style>
+  .act-card{background:#111827;border:1px solid #1e293b;border-radius:14px;padding:16px;margin-bottom:12px;transition:.2s;}
+  .act-card-hd{display:flex;align-items:center;gap:12px;cursor:pointer;}
+  .act-card-title{font-size:14px;font-weight:700;color:#f0f4ff;}
+  .act-card-sub{font-size:11px;color:#64748b;margin-top:2px;}
+  .act-btn{width:100%;padding:12px;background:linear-gradient(135deg,#3b82f6,#1d4ed8);border:none;border-radius:8px;color:#fff;font-weight:700;font-size:14px;cursor:pointer;margin-top:4px;font-family:'Outfit',sans-serif;}
+  .act-btn:active{opacity:.85;}
+  .act-status{font-size:12px;min-height:18px;margin-top:6px;text-align:center;line-height:1.5;}
+  </style>`;
+
+  document.body.appendChild(ov);
+
+  // ── Lógica dos 4 métodos ───────────────────────────────────────
+  setTimeout(() => {
+
+    // Helper: parsear URL do link da escola e extrair config
+    function _parseSchoolLink(url) {
+      try {
+        const u = new URL(url.trim());
+        // Método 1: ?c=BASE64 (config codificada)
+        const cParam = u.searchParams.get('c');
+        if (cParam) {
+          const cfg = JSON.parse(atob(decodeURIComponent(cParam)));
+          // ── Supabase (campos compactos: u=url, k=anonKey, s=serviceKey, l=label) ──
+          if (cfg.u && cfg.k) {
+            return {
+              supabaseUrl:            cfg.u,
+              supabaseAnonKey:        cfg.k,
+              supabaseServiceRoleKey: cfg.s || '',
+              label:                  cfg.l || cfg.u.split('//')[1]?.split('.')[0] || 'escola',
+              projectId:              cfg.u.split('//')[1]?.split('.')[0] || 'escola'
+            };
+          }
+          // ── Supabase (campos completos) ──
+          if (cfg.supabaseUrl && cfg.supabaseAnonKey) return cfg;
+          // ── SDK legado (campos compactos: k=apiKey, p=projectId, a=appId) ──
+          if (cfg.k && cfg.p && cfg.a) {
+            return { apiKey: cfg.k, projectId: cfg.p, appId: cfg.a, authDomain: cfg.p + '.firebaseapp.com' };
+          }
+          // ── SDK legado (campos completos) ──
+          if (cfg.apiKey && cfg.projectId) return cfg;
+        }
+        // Método 2: URL contém código de licença → redirecionar para a Janela
+        const licParam = u.searchParams.get('lic');
+        if (licParam) return { _lic: licParam, _janelaUrl: url.trim() };
+      } catch(e) {}
+      return null;
+    }
+
+    // Helper: parsear configuração SDK legado
+    function _parseSdk(text) {
+      try {
+        const get = (key) => { const m = text.match(new RegExp(key + '\\s*:\\s*["\`]([^"\`]+)["\`]')); return m ? m[1] : null; };
+        const cfg = { apiKey: get('apiKey'), projectId: get('projectId'), appId: get('appId'), authDomain: get('authDomain'), storageBucket: get('storageBucket'), messagingSenderId: get('messagingSenderId') };
+        if (cfg.apiKey && cfg.projectId) return cfg;
+        // Tentar JSON directo
+        const match = text.match(/\{[\s\S]*"apiKey"[\s\S]*\}/);
+        if (match) { const j = JSON.parse(match[0]); if (j.apiKey && j.projectId) return j; }
+      } catch(e) {}
+      return null;
+    }
+
+    // Helper: activar com config — guardar directamente sem fetch (fetch dá CORS no mobile)
+    async function _activarComCfg(cfg, statusEl, lic) {
+      // Detectar tipo de config: Supabase ou SDK legado
+      const isSupabase = !!(cfg.supabaseUrl && cfg.supabaseAnonKey);
+      const isFirebase = !!(cfg.apiKey && cfg.projectId);
+
+      if (!isSupabase && !isFirebase) {
+        statusEl.style.color = '#ef4444';
+        statusEl.textContent = '❌ Configuração inválida: falta supabaseUrl/anonKey ou apiKey/projectId.';
+        return false;
+      }
+      statusEl.style.color = '#94a3b8'; statusEl.textContent = '⏳ A activar...';
+      try {
+        const cfgToSave = {
+          ...cfg,
+          label: cfg.label || cfg.projectId || cfg.supabaseUrl?.split('//')[1]?.split('.')[0] || 'escola'
+        };
+        const s = JSON.stringify(cfgToSave);
+        // Guardar nas chaves canónicas (compatibilidade retroactiva)
+        try { localStorage.setItem('sge_supabase_config', s); } catch(e) {}
+        localStorage.setItem('sge_active_fb_config', s);
+        localStorage.setItem('sge_firebase_config', s);
+        try { sessionStorage.setItem('sge_supabase_config', s); } catch(e) {}
+        try { sessionStorage.setItem('sge_firebase_config', s); } catch(e) {}
+        localStorage.setItem('sge_firebase_active_label', cfgToSave.label);
+        const licState = { version: '2.0', lic: lic || 'direct', dbConfig: { ...cfgToSave }, lastServerCheck: Date.now(), activatedAt: Date.now() };
+        localStorage.setItem('sge_lic_state', JSON.stringify(licState));
+        // Cookies persistentes (365 dias) — sobrevivem a localStorage.clear()
+        try {
+          const _exp = new Date(Date.now()+365*24*60*60*1000).toUTCString();
+          if (cfgToSave.supabaseUrl) {
+            document.cookie='sge_cfg_u='+encodeURIComponent(cfgToSave.supabaseUrl)+'; expires='+_exp+'; path=/; SameSite=Lax';
+            document.cookie='sge_cfg_k='+encodeURIComponent(cfgToSave.supabaseAnonKey||'')+'; expires='+_exp+'; path=/; SameSite=Lax';
+          } else {
+            document.cookie='sge_cfg_k='+encodeURIComponent(cfgToSave.apiKey||'')+'; expires='+_exp+'; path=/; SameSite=Lax';
+            document.cookie='sge_cfg_p='+encodeURIComponent(cfgToSave.projectId||'')+'; expires='+_exp+'; path=/; SameSite=Lax';
+            document.cookie='sge_cfg_a='+encodeURIComponent(cfgToSave.appId||'')+'; expires='+_exp+'; path=/; SameSite=Lax';
+          }
+          document.cookie='sge_cfg_l='+encodeURIComponent(lic||'direct')+'; expires='+_exp+'; path=/; SameSite=Lax';
+        } catch(e) {}
+      } catch(e) {
+        statusEl.style.color = '#ef4444'; statusEl.textContent = '❌ Erro ao guardar: ' + e.message; return false;
+      }
+      statusEl.style.color = '#22c55e'; statusEl.textContent = '✅ Activado! A carregar...';
+      // Guardar activação permanente na BD da escola
+      try {
+        const _cfgP = JSON.parse(localStorage.getItem('sge_active_fb_config') || '{}');
+        if (_cfgP.supabaseUrl && _cfgP.supabaseAnonKey) {
+          // Supabase: registar activação via REST
+          fetch(_cfgP.supabaseUrl + '/rest/v1/cfg', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': _cfgP.supabaseAnonKey,
+              'Authorization': 'Bearer ' + (_cfgP.supabaseServiceRoleKey || _cfgP.supabaseAnonKey),
+              'Prefer': 'resolution=merge-duplicates'
+            },
+            body: JSON.stringify({ id: 'sge_activation', data: {
+              activated: true, activatedAt: Date.now(),
+              lic: lic || 'direct', cfg: JSON.stringify(_cfgP)
+            }})
+          }).catch(()=>{});
+        } else if (_cfgP.apiKey && _cfgP.projectId) {
+          // Legado Supabase: registar activação via REST
+          const _actUrl = `https://firestore.googleapis.com/v1/projects/${_cfgP.projectId}/databases/(default)/documents/cfg/sge_activation?key=${_cfgP.apiKey}`;
+          fetch(_actUrl, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ fields: {
+              activatedAt: { integerValue: String(Date.now()) },
+              cfg: { stringValue: JSON.stringify(_cfgP) },
+              lic: { stringValue: lic || 'direct' }
+            }})
+          }).catch(()=>{});
+        }
+      } catch(e) {}
+      setTimeout(() => location.reload(), 600);
+      return true;
+    }
+
+    // ── MÉTODO 1: Link ────────────────────────────────────────────
+    const linkBtn = document.getElementById('act-link-btn');
+    const linkInp = document.getElementById('act-link-inp');
+    const linkStatus = document.getElementById('act-link-status');
+    if (linkBtn) linkBtn.addEventListener('click', async () => {
+      const url = (linkInp.value || '').trim();
+      if (!url) { linkStatus.style.color = '#ef4444'; linkStatus.textContent = '❌ Cole o link primeiro.'; return; }
+      linkBtn.disabled = true; linkBtn.textContent = '⏳ A processar...';
+      const parsed = _parseSchoolLink(url);
+      if (!parsed) { linkStatus.style.color = '#ef4444'; linkStatus.textContent = '❌ Link inválido. Certifique-se que copiou o link completo.'; linkBtn.disabled = false; linkBtn.textContent = '🔗 Activar com este Link'; return; }
+      if (parsed._lic) {
+        // Tem código de licença — redirecionar para a Janela
+        linkStatus.style.color = '#22c55e'; linkStatus.textContent = '✅ A redirecionar para activação...';
+        setTimeout(() => { window.location.href = parsed._janelaUrl; }, 800);
+      } else {
+        await _activarComCfg(parsed, linkStatus, 'link');
+        linkBtn.disabled = false; linkBtn.textContent = '🔗 Activar com este Link';
+      }
+    });
+
+    // ── MÉTODO 2: QR Code ─────────────────────────────────────────
+    let _qrStream = null;
+    let _qrScanning = false;
+
+    window._toggleQR = function() {
+      const sec = document.getElementById('act-sec-qr');
+      const isOpen = sec.style.display !== 'none';
+      if (isOpen) { _stopQR(); sec.style.display = 'none'; }
+      else { sec.style.display = 'block'; _startQR(); }
+    };
+    window._stopQR = function() {
+      _qrScanning = false;
+      if (_qrStream) { _qrStream.getTracks().forEach(t => t.stop()); _qrStream = null; }
+      const sec = document.getElementById('act-sec-qr');
+      if (sec) sec.style.display = 'none';
+    };
+
+    async function _startQR() {
+      const video = document.getElementById('qr-video');
+      const statusEl = document.getElementById('act-qr-status');
+      const canvas = document.getElementById('qr-canvas');
+      if (!video || !canvas) return;
+      statusEl.style.color = '#94a3b8'; statusEl.textContent = 'A iniciar câmara...';
+      try {
+        _qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = _qrStream;
+        video.play();
+        _qrScanning = true;
+        statusEl.textContent = '📷 Aponte para o QR Code da escola';
+
+        // Usar BarcodeDetector se disponível (nativo no Chrome Android)
+        if ('BarcodeDetector' in window) {
+          const detector = new BarcodeDetector({ formats: ['qr_code'] });
+          const _scan = async () => {
+            if (!_qrScanning) return;
+            try {
+              const codes = await detector.detect(video);
+              if (codes.length > 0) {
+                const raw = codes[0].rawValue;
+                statusEl.textContent = '🔍 QR detectado: ' + raw.slice(0, 40) + '...';
+                _stopQR();
+                const parsed = _parseSchoolLink(raw);
+                if (parsed && !parsed._lic) {
+                  await _activarComCfg(parsed, statusEl, 'qr');
+                } else if (parsed && parsed._lic) {
+                  statusEl.style.color = '#22c55e'; statusEl.textContent = '✅ A redirecionar...';
+                  setTimeout(() => { window.location.href = parsed._janelaUrl; }, 600);
+                } else {
+                  // Tentar como URL directa ou configuração SDK
+                  const sdk = _parseSdk(raw);
+                  if (sdk) await _activarComCfg(sdk, statusEl, 'qr');
+                  else { statusEl.style.color = '#ef4444'; statusEl.textContent = '❌ QR não reconhecido como link SGE.'; }
+                }
+                return;
+              }
+            } catch(e) {}
+            if (_qrScanning) requestAnimationFrame(_scan);
+          };
+          requestAnimationFrame(_scan);
+        } else {
+          // Fallback: canvas polling com jsQR (se disponível)
+          statusEl.textContent = '📷 QR pronto. (Use o link se preferir)';
+        }
+      } catch(e) {
+        statusEl.style.color = '#ef4444';
+        statusEl.textContent = '❌ Câmara não disponível: ' + (e.message || 'Permissão negada');
+      }
+    }
+
+    // ── MÉTODO 3: Licença SGE- ────────────────────────────────────
+    const licBtn = document.getElementById('act-lic-btn');
+    const licInp = document.getElementById('act-lic-inp');
+    const licStatus = document.getElementById('act-lic-status');
+    if (licInp) licInp.addEventListener('input', () => { licInp.value = licInp.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); });
+    if (licBtn) licBtn.addEventListener('click', () => {
+      const lic = (licInp.value || '').trim().toUpperCase();
+      if (!lic || lic.length < 14) { licStatus.style.color = '#ef4444'; licStatus.textContent = '❌ Código SGE inválido.'; return; }
+      const janelaBase = 'https://sge152515unificado.netlify.app/SGE_Janela_Licenca_v4.html';
+      licStatus.style.color = '#22c55e'; licStatus.textContent = '✅ A redirecionar para a Janela de Licença...';
+      setTimeout(() => { window.location.href = janelaBase + '?lic=' + encodeURIComponent(lic); }, 600);
+    });
+
+    // ── MÉTODO 4: SDK ─────────────────────────────────────────────
+    const sdkBtn = document.getElementById('act-sdk-btn');
+    const sdkInp = document.getElementById('act-sdk-inp');
+    const sdkStatus = document.getElementById('act-sdk-status');
+    if (sdkBtn) sdkBtn.addEventListener('click', async () => {
+      const text = (sdkInp.value || '').trim();
+      if (!text) { sdkStatus.style.color = '#ef4444'; sdkStatus.textContent = '❌ Cole a configuração SDK primeiro.'; return; }
+      sdkBtn.disabled = true; sdkBtn.textContent = '⏳ A verificar...';
+      const cfg = _parseSdk(text);
+      if (!cfg) { sdkStatus.style.color = '#ef4444'; sdkStatus.textContent = '❌ Não foi possível ler a configuração SDK. Verifique o formato.'; sdkBtn.disabled = false; sdkBtn.textContent = '⚙️ Activar com SDK'; return; }
+      await _activarComCfg(cfg, sdkStatus, 'sdk');
+      sdkBtn.disabled = false; sdkBtn.textContent = '⚙️ Activar com SDK';
+    });
+
+    // ── Limpar cache ──────────────────────────────────────────────
+    const btnClear = document.getElementById('btn-clear-lic-cache');
+    if (btnClear) btnClear.addEventListener('click', () => {
+      if (!confirm('Limpar configuração guardada e reiniciar activação?')) return;
+      ['sge_active_fb_config','sge_firebase_config','sge_lic_state','sge_firebase_active_label','sge_firebase_saved_dbs','sge_last_project_id','sge_adm_session_id']
+        .forEach(k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch(e) {} });
+      location.reload();
+    });
+
+    // ── Auto-detectar ?c= ou ?lic= na URL actual ─────────────────
+    (async () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const cParam = urlParams.get('c');
+      const licParam = urlParams.get('lic');
+      if (cParam || licParam) {
+        // Auto-activar a partir da URL
+        const autoStatus = document.createElement('div');
+        autoStatus.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#1e293b;color:#f0f4ff;padding:10px 20px;border-radius:10px;font-size:13px;z-index:30000;border:1px solid #334155';
+        autoStatus.textContent = '⏳ A activar automaticamente...';
+        document.body.appendChild(autoStatus);
+        const parsed = _parseSchoolLink(window.location.href);
+        if (parsed && !parsed._lic) {
+          await _activarComCfg(parsed, autoStatus, licParam || 'auto');
+        } else if (parsed && parsed._lic) {
+          window.location.href = parsed._janelaUrl;
+        }
+      }
+    })();
+
+  }, 100);
+
+  document.body.appendChild(ov);
+
+    async function _activateWithCode() {}  // legacy stub — replaced by new activation screen
+
+    // Garantir que todo o sistema fica bloqueado
+    const main = document.getElementById('main-system');
+    const login = document.getElementById('login-screen');
+    if (main) main.style.display = 'none';
+    if (login) login.style.display = 'none';
+}
+
+function _marcarQuotaExcedida(origem) {
+  if (_quotaExcedida) return; // já marcada
+  _quotaExcedida = true;
+  _quotaExcedidaAt = Date.now();
+  _quotaBackoffUntil = Date.now() + 30 * 60 * 1000; // 30 min de backoff base
+  console.warn('[quota] Quota/limite da BD excedida em:', origem, '— todos os listeners e sync pausados.');
+
+  // Parar TODOS os timers e listeners activos imediatamente
+  if (_histListenerUnsubscribe) { _histListenerUnsubscribe(); _histListenerUnsubscribe = null; }
+  if (_notasListenerUnsubscribe) { _notasListenerUnsubscribe(); _notasListenerUnsubscribe = null; }
+  if (_alunosListenerUnsubscribe) { _alunosListenerUnsubscribe(); _alunosListenerUnsubscribe = null; }
+  if (_usersListenerUnsubscribe) { _usersListenerUnsubscribe(); _usersListenerUnsubscribe = null; }
+  if (_usersPendentesUnsubscribe) { _usersPendentesUnsubscribe(); _usersPendentesUnsubscribe = null; }
+  if (typeof _cfgListenerUnsubscribe !== 'undefined' && _cfgListenerUnsubscribe) { try { _cfgListenerUnsubscribe(); } catch(_){} _cfgListenerUnsubscribe = null; }
+  if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
+  if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
+  if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
+  _pararWatchersNotificacao(); // cancelar os 4 onSnapshot de notificações
+  clearTimeout(autoSyncTimer);
+
+  // Desligar a rede — impede reconexões automáticas do WebSocket
+  if (FB && FB.db && FB.disableNetwork) {
+    FB.disableNetwork(FB.db).catch(() => {});
+  }
+
+  // ── Reset automático à meia-noite (quota renova a 00:00 UTC) ────
+  // Calcula ms até à próxima meia-noite UTC + 5 min de margem
+  (function _agendarResetQuotaMeiaNoite() {
+    const _agora = new Date();
+    const _amanha = new Date(Date.UTC(_agora.getUTCFullYear(), _agora.getUTCMonth(), _agora.getUTCDate() + 1, 0, 5, 0)); // 00:05 UTC
+    const _msAteMeiaNoite = _amanha.getTime() - Date.now();
+    console.log('[quota] Reset automático agendado para', _amanha.toISOString(), '(em', Math.round(_msAteMeiaNoite/60000), 'min)');
+    setTimeout(async () => {
+      if (!_quotaExcedida) return; // já foi resolvido manualmente
+      console.log('[quota] A tentar reset automático de quota (meia-noite UTC)...');
+      _quotaExcedida = false;
+      _quotaBackoffUntil = 0;
+      if (FB && FB.enableNetwork) {
+        try { await FB.enableNetwork(FB.db); } catch(_) {}
+      }
+      // Testar ligação antes de reactivar listeners
+      try {
+        await _probeFbConnectivity();
+        if (_fbReallyOnline) {
+          _iniciarListeners && _iniciarListeners();
+          typeof iniciarAutoSyncPeriodico === 'function' && iniciarAutoSyncPeriodico();
+          updateFBStatus('online');
+          const ss = document.getElementById('sync-status');
+          if (ss) ss.textContent = '✅ BD reactivada automaticamente (nova quota diária).';
+          toast('✅ Sincronização reactivada (nova quota disponível).', 'success', 5000);
+        } else {
+          // Sem acesso ao servidor — reagendar para a próxima hora
+          _quotaExcedida = true;
+          _agendarResetQuotaMeiaNoite();
+        }
+      } catch(e) {
+        _quotaExcedida = true;
+        _agendarResetQuotaMeiaNoite();
+      }
+    }, _msAteMeiaNoite);
+  })();
+
+  // Mostrar aviso persistente na UI
+  updateFBStatus('offline');
+  const ss = document.getElementById('sync-status');
+  if (ss) ss.innerHTML = '⚠️ <strong>Limite da BD excedido.</strong> Todos os dados locais estão seguros. '
+    + '<button onclick="_tentarReactivarListeners()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">🔄 Tentar novamente</button>';
+
+  toast('⚠️ Limite da BD excedido. O sistema continua a funcionar offline. Os dados são guardados localmente.', 'warning', 8000);
+}
+
+// ─── Forçar reconexão Supabase (útil quando o cliente fica em estado inconsistente) ─
+async function _reconectarFirebase() {
+  if (!FB || !FB.enableNetwork || !FB.disableNetwork) return;
+  try {
+    await FB.disableNetwork(FB.db);
+    await new Promise(r => setTimeout(r, 300));
+    await FB.enableNetwork(FB.db);
+    console.log('[SGE-BD] Reconectado');
+    _fbReallyOnline = null; // reset probe cache
+  } catch(e) {
+    console.warn('[SGE-BD] Erro ao reconectar:', e.message || e);
+  }
+}
+
+async function _tentarReactivarListeners() {
+  if (!FB || !isOnline) { toast('Sem ligação à internet.', 'warning'); return; }
+  const ss = document.getElementById('sync-status');
+  if (ss) ss.textContent = '🔄 A tentar reconectar...';
+  try {
+    // 1. Reactivar a rede do SDK antes de qualquer pedido
+    if (FB.enableNetwork) await FB.enableNetwork(FB.db);
+
+    // 2. Teste rápido: ler cfg do servidor
+    const { db, collection, getDocsFromServer } = FB;
+    await getDocsFromServer(collection(db, 'cfg'));
+
+    // 3. Sucesso — limpar flags e reactivar
+    _quotaExcedida = false;
+    _quotaBackoffUntil = 0;
+    updateFBStatus('online');
+    if (ss) ss.textContent = '✅ Reconectado! A reactivar sincronização...';
+    _iniciarListenerHistoricoProfessores();
+    _iniciarListenerNotasTempoReal();
+    _iniciarListenerAlunosTempoReal();
+    _iniciarListenerUsersTempoReal();
+    _iniciarListenerCfgTempoReal(); // FIX4: reactivar cfg listener
+    iniciarVerificacaoNotificacoes(); // recriar watchers de notificação cancelados pela quota
+    toast('✅ BD reconectada! Sync automático reactivado.', 'success');
+  } catch(e) {
+    if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
+      // Quota ainda excedida — voltar a desligar rede
+      if (FB.disableNetwork) FB.disableNetwork(FB.db).catch(() => {});
+      _quotaExcedida = true;
+      _quotaBackoffUntil = Date.now() + 30 * 60 * 1000;
+      if (ss) ss.innerHTML = '⚠️ <strong>Quota ainda excedida.</strong> Aguarde alguns minutos. '
+        + '<button onclick="_tentarReactivarListeners()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">🔄 Tentar novamente</button>';
+      toast('⚠️ Quota ainda excedida. Tente novamente mais tarde.', 'warning');
+    } else {
+      if (ss) ss.textContent = '❌ Erro: ' + e.message;
+      toast('Erro ao reconectar: ' + e.message, 'error');
+    }
+  }
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ══════════════════════════════════════════════════════════════════════════════
+// CONTROLO MANUAL DE PAUSA/RETOMA DO FIREBASE (poupança de quota)
+// ══════════════════════════════════════════════════════════════════════════════
+let _fbManualPaused = false; // true = utilizador pausou manualmente
+
+function _pausarFirebaseManual() {
+  _fbManualPaused = true;
+  try { localStorage.setItem('sge_fb_manual_paused', '1'); } catch(_) {}
+
+  // 1. Parar todos os listeners onSnapshot
+  if (_histListenerUnsubscribe)   { try { _histListenerUnsubscribe();   } catch(_) {} _histListenerUnsubscribe   = null; }
+  if (_notasListenerUnsubscribe)  { try { _notasListenerUnsubscribe();  } catch(_) {} _notasListenerUnsubscribe  = null; }
+  if (_alunosListenerUnsubscribe) { try { _alunosListenerUnsubscribe(); } catch(_) {} _alunosListenerUnsubscribe = null; }
+  if (_usersListenerUnsubscribe)  { try { _usersListenerUnsubscribe();  } catch(_) {} _usersListenerUnsubscribe  = null; }
+  if (_usersPendentesUnsubscribe) { try { _usersPendentesUnsubscribe(); } catch(_) {} _usersPendentesUnsubscribe = null; }
+  if (typeof _cfgListenerUnsubscribe !== 'undefined' && _cfgListenerUnsubscribe) { try { _cfgListenerUnsubscribe(); } catch(_){} _cfgListenerUnsubscribe = null; }
+  // NOTA: o listener de licença (_licencaUnsubscribe) NÃO é pausado —
+  // é necessário para receber revogações imediatas do Painel Master.
+
+  // 2. Parar timers de polling
+  if (_histPollingTimer)  { clearInterval(_histPollingTimer);  _histPollingTimer  = null; }
+  if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
+
+  // 2b. Parar timer de notificações e todos os watchers onSnapshot de notificação
+  if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
+  _pararWatchersNotificacao();
+
+  // 3. Parar sync automático
+  clearTimeout(autoSyncTimer);
+  if (autoSyncInterval) { clearInterval(autoSyncInterval); autoSyncInterval = null; }
+
+  // 4. Desligar rede do Supabase — fecha o WebSocket → zero leituras passivas
+  if (FB && FB.db && FB.disableNetwork) {
+    FB.disableNetwork(FB.db).catch(() => {});
+  }
+
+  console.log('[SGE] BD PAUSADA manualmente pelo utilizador — quota preservada.');
+  _atualizarBotaoPausa();
+  toast('⏸️ BD pausada. O sistema funciona offline. Nenhuma quota será consumida.', 'warning', 5000);
+
+  const ss = document.getElementById('sync-status');
+  if (ss) ss.innerHTML = '⏸️ <strong>BD pausada manualmente.</strong> Os dados estão seguros localmente. '
+    + '<button onclick="_retomarFirebaseManual()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">▶️ Retomar</button>';
+}
+
+async function _retomarFirebaseManual() {
+  if (!FB || !isOnline) { toast('Sem ligação à internet. Verifique a sua rede.', 'warning'); return; }
+  _fbManualPaused = false;
+  try { localStorage.removeItem('sge_fb_manual_paused'); } catch(_) {}
+
+  const ss = document.getElementById('sync-status');
+  if (ss) ss.textContent = '🔄 A reconectar à BD...';
+
+  try {
+    // 1. Reactivar rede do SDK
+    if (FB.enableNetwork) await FB.enableNetwork(FB.db);
+
+    // 2. Limpar flags de quota excedida (utilizador pediu retoma explícita)
+    _quotaExcedida = false;
+    _quotaBackoffUntil = 0;
+
+    // 3. Reactivar listeners e sync
+    _iniciarListeners();
+    iniciarAutoSyncPeriodico();
+
+    // 3b. Reactivar watchers de notificação e polling
+    iniciarVerificacaoNotificacoes();
+
+    updateFBStatus('online');
+    console.log('[SGE] BD RETOMADA manualmente pelo utilizador.');
+    _atualizarBotaoPausa();
+    toast('▶️ BD retomada. Sincronização automática reactivada.', 'success');
+    if (ss) ss.textContent = '✅ BD activa.';
+  } catch(e) {
+    if (ss) ss.textContent = '❌ Erro ao retomar: ' + (e.message || e);
+    toast('Erro ao retomar BD: ' + (e.message || e), 'error');
+  }
+}
+
+function _atualizarBotaoPausa() {
+  const btnPause  = document.getElementById('btn-fb-pause');
+  const btnResume = document.getElementById('btn-fb-resume');
+  const label     = document.getElementById('fb-pause-status-label');
+  const pauseBar  = document.getElementById('quota-pause-bar-wrap');
+  const pauseBarLbl = document.getElementById('quota-pause-bar-label');
+  const paused = _fbManualPaused || _quotaExcedida;
+  if (btnPause)  btnPause.style.display  = paused ? 'none' : '';
+  if (btnResume) btnResume.style.display = paused ? ''     : 'none';
+  if (label) {
+    if (_fbManualPaused) {
+      label.innerHTML = '⏸️ <strong style="color:#f59e0b">Pausado manualmente</strong> — sem consumo de quota.';
+    } else if (_quotaExcedida) {
+      label.innerHTML = '🔴 <strong style="color:#ef4444">Pausado (quota excedida)</strong> — aguarde ou retome manualmente.';
+    } else {
+      label.innerHTML = '✅ <strong style="color:#22c55e">Activo</strong> — sincronização em tempo real.';
+    }
+  }
+  // Barra de pausa animada
+  if (pauseBar) pauseBar.style.display = paused ? '' : 'none';
+  if (pauseBarLbl) {
+    if (_fbManualPaused) pauseBarLbl.textContent = '⏸ BD pausada — quota protegida a 100%';
+    else if (_quotaExcedida) pauseBarLbl.textContent = '🔴 Quota excedida — BD bloqueada automaticamente';
+  }
+  // Actualizar contador de operações na fila
+  _actualizarContadoresPausa();
+}
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ── Contadores de quota em tempo real no painel ────────────────────────────
+// "Ops. enviadas" = operações reais gastas na BD hoje
+// "Na fila"       = docs pendentes na _syncQueue (quota zero, aguardam retoma)
+// "Quota poupada" = ops bloqueadas nesta sessão (não enviadas por pausa/quota excedida)
+let _quotaOpsBlockedTotal = 0; // contador acumulado de sessão
+
+function _actualizarContadoresPausa() {
+  const elEnviadas = document.getElementById('quota-real-ops');
+  const elFila     = document.getElementById('quota-blocked-ops');
+  const elPoupada  = document.getElementById('quota-saved-ops');
+  if (!elEnviadas) return;
+  const opsEnviadas = typeof _quotaOpsToday === 'function' ? _quotaOpsToday() : 0;
+  const emFila      = typeof _syncQueue !== 'undefined' ? _syncQueue.size : 0;
+  elEnviadas.textContent = opsEnviadas.toLocaleString('pt-AO');
+  elFila.textContent     = emFila.toLocaleString('pt-AO');
+  elPoupada.textContent  = _quotaOpsBlockedTotal.toLocaleString('pt-AO');
+  const pct = opsEnviadas / (_QUOTA_DAILY_MAX || 50000) * 100;
+  elEnviadas.style.color = pct < 50 ? 'var(--ac2)' : pct < 80 ? '#f59e0b' : '#ef4444';
+  elFila.style.color     = emFila > 0 ? '#f59e0b' : 'var(--tx3)';
+  elPoupada.style.color  = _quotaOpsBlockedTotal > 0 ? '#22c55e' : 'var(--tx3)';
+}
+
+let _contadoresTimer = null;
+function _iniciarTimerContadores() {
+  if (_contadoresTimer) return;
+  _contadoresTimer = setInterval(_actualizarContadoresPausa, 2000);
+}
+_iniciarTimerContadores();
+// ──────────────────────────────────────────────────────────────────────────────
+
+let _histListenerUnsubscribe = null;
+let _histPollingTimer = null;
+let _histPollingInterval = 5 * 60 * 1000; // verificar histórico de professores a cada 5 minutos
+
+function _iniciarListenerHistoricoProfessores() {
+  // Substituir onSnapshot (consome quota por cada doc recebido) por polling espaçado
+  if (!FB || _isQuotaExcedida()) return;
+  // Cancelar polling anterior se existir
+  if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
+  // Primeira verificação após 1 minuto (não imediatamente ao iniciar)
+  _histPollingTimer = setInterval(_pollHistoricoProfessores, _histPollingInterval);
+  console.log('[historico] Polling activado — a verificar a cada 5 minutos (modo poupança de quota).');
+}
+
+async function _pollHistoricoProfessores() {
+  if (!FB || !isOnline || _isQuotaExcedida()) return;
+  try {
+    const { db, collection, getDocs, query, where } = FB;
+    // Usar getDocs com cache — só vai ao servidor se o cache estiver desactualizado
+    const q = query(collection(db, 'historico'), where('origem', '==', 'professor'));
+    const snap = await getDocs(q); // usa cache — NÃO consome quota de leitura de servidor
+    let novos = 0;
+    for (const d of snap.docs) {
+      const data = d.data();
+      const docId = data && data.id ? data.id : d.id;
+      if (docId) {
+        const existe = await dbGet('historico', docId);
+        if (!existe) { await dbPut('historico', {...data, id: docId}); novos++; }
+      }
+    }
+    if (novos > 0) {
+      const tabHist = document.getElementById('tab-historico');
+      if (tabHist && tabHist.classList.contains('active')) loadHistorico && loadHistorico();
+    }
+  } catch(e) {
+    if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
+      _marcarQuotaExcedida('poll-historico');
+    }
+  }
+}
+
+// Listener em tempo real para NOTAS
+let _notasListenerUnsubscribe = null;
+let _notasPollingTimer = null;
+let _notasPollingInterval = 5 * 60 * 1000; // fallback polling a cada 5 minutos
+
+// FIX4: Listener de notas em TEMPO REAL via onSnapshot (Supabase Realtime)
+// Reflecte imediatamente qualquer alteração feita directamente na BD ou por outros utilizadores.
+// Delegado ao sge-sync.js — evitar duplicação de listeners
+function _iniciarListenerNotasTempoReal() {
+  // sge-sync.js gere este listener. Esta função é mantida por compatibilidade.
+  if (window.SGESync && window.SGESync.estaActivo()) return;
+}
+async function _pollNotasTempoReal() {
+  if (!FB || !isOnline || _isQuotaExcedida()) return;
+  if (!S.ano) return;
+  try {
+    const { db, collection, getDocs, query, where } = FB;
+    const q = query(collection(db, 'notas'), where('anoLectivo', '==', S.ano));
+    const snap = await getDocs(q);
+    let atualizadas = 0;
+    for (const d of snap.docs) {
+      const data = d.data();
+      const docId = data && data.id ? data.id : d.id;
+      if (!docId) continue;
+      const local = await dbGet('notas', docId).catch(() => null);
+      if (!local || (data._updatedAt || 0) > (local._updatedAt || 0)) {
+        await dbPut('notas', {...data, id: docId});
+        atualizadas++;
+      }
+    }
+    if (atualizadas > 0) {
+      _invalidarCache('notas');
+      const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
+      const activeTab = document.querySelector('.tab-pane.active');
+      if (activeTab) {
+        const tabId = activeTab.id.replace('tab-', '');
+        if (tabsComNotas.includes(tabId)) {
+          setTimeout(() => {
+            if (tabId === 'minipautas') loadMP && loadMP();
+            else if (tabId === 'pautastrim') loadPT && loadPT();
+            else if (tabId === 'pautageral') loadPG && loadPG();
+            else if (tabId === 'conselho') typeof loadConselho === 'function' && loadConselho();
+            else if (tabId === 'boletim') loadBol && loadBol();
+            else if (tabId === 'estatistica') loadEst && loadEst();
+            else if (tabId === 'termos') loadTermos && loadTermos();
+          }, 500);
+        }
+      }
+    }
+  } catch(e) {
+    if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
+      _marcarQuotaExcedida('poll-notas');
+    }
+  }
+}
+
+
+function updateOnlineStatus() {
+  // Não fazer fetch externo — dá CORS no mobile PWA.
+  // Usar navigator.onLine mas conservadoramente (nunca marcar offline se houver dúvida).
+  const wasOnline = isOnline;
+  isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
+  if (isOnline !== wasOnline) updateFBStatus(isOnline ? 'online' : 'offline');
+  if (isOnline && FB) setTimeout(() => flushSyncQueue(true), 500);
+}
+
+function updateFBStatus(status) {
+  const el = document.getElementById('fb-status');
+  const txt = document.getElementById('fb-status-text');
+  const dot = el ? el.querySelector('.fb-dot') : null;
+  if (!el) return;
+  el.className = 'offline';
+  if (status === 'online') {
+    el.className = 'online';
+    if (txt) txt.textContent = 'Online · Supabase';
+    if (dot) dot.classList.remove('pulse');
+  } else if (status === 'syncing') {
+    el.className = 'syncing';
+    if (txt) txt.textContent = 'A sincronizar...';
+    if (dot) dot.classList.add('pulse');
+  } else {
+    el.className = 'offline';
+    if (txt) txt.textContent = 'Offline · Local';
+    if (dot) dot.classList.remove('pulse');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SISTEMA DE SYNC ROBUSTO — escrita imediata + queue persistente + retry
+// ═══════════════════════════════════════════════════════════════════════════
+
+
+// ══════════════════════════════════════════════════════════════════════════════
+// MOTOR DE SYNC — arquitectura fire-and-forget + reconciliação periódica
+//
+// PORQUÊ fire-and-forget:
+//   O Supabase escreve no IndexedDB local de forma
+//   SÍNCRONA e só resolve o Promise quando o SERVIDOR confirmar. Se o servidor
+//   estiver lento/instável (mas navigator.onLine=true), o await fica pendurado
+//   permanente. Os dados estão seguros no cache local do Supabase; o SDK
+//   faz retry automático quando a ligação estabilizar.
+//   → Chamamos setDoc() SEM await. Guardamos o resultado numa Promise à parte
+//     que resolvemos nós mesmos após o write local (não esperamos pelo servidor).
+// ══════════════════════════════════════════════════════════════════════════════
+
+// ─── Verificação real de conectividade BD (probe com timeout 5s) ────────
+let _fbReallyOnline = null;   // null=desconhecido, true=ok, false=sem server
+let _fbProbeTimer   = null;
+
+async function _probeFbConnectivity() {
+  if (!FB) return false;
+  clearTimeout(_fbProbeTimer);
+  try {
+    const { db, doc: _doc, collection: _col, getDocsFromServer } = FB;
+    const probe = getDocsFromServer(_col(db, 'cfg'));
+    const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('probe-timeout')), 5000));
+    await Promise.race([probe, timeout]);
+    _fbReallyOnline = true;
+  } catch(e) {
+    _fbReallyOnline = (e.message !== 'probe-timeout') && !(e.message || '').includes('unavailable');
+  }
+  return _fbReallyOnline;
+}
+
+// ─── Escrita fire-and-forget: não espera confirmação do servidor ──────────────
+// Devolve imediatamente após write local. Erros de servidor são
+// capturados em background e logados, mas não bloqueiam a UI.
+// CONTROLO DE QUOTA: se pausado ou quota excedida, NÃO envia ao servidor.
+// ─── Semáforo de concorrência para escritas no Supabase ──────────────────────
+// Limita o nº de pedidos HTTP simultâneos para evitar ERR_INSUFFICIENT_RESOURCES
+const _FB_MAX_CONCURRENT = 4; // máximo de setDoc em paralelo
+let _fbConcurrentCount = 0;
+const _fbWriteQueue = []; // fila de espera: [{col,id,data}]
+
+function _fbDrainWriteQueue() {
+  while (_fbWriteQueue.length > 0 && _fbConcurrentCount < _FB_MAX_CONCURRENT) {
+    const next = _fbWriteQueue.shift();
+    _fbDoWrite(next.col, next.id, next.data);
+  }
+}
+
+function _fbDoWrite(col, id, data) {
+  const { db, doc: _doc, collection: _col, setDoc } = FB;
+  _fbConcurrentCount++;
+  setDoc(_doc(_col(db, col), id), data).catch(err => {
+    if (err && (err.code === 'resource-exhausted' || (err.message || '').includes('Quota'))) {
+      _marcarQuotaExcedida('_fbWriteLocal:' + col);
+    } else if (!(err.message || '').includes('offline') && !(err.message || '').includes('unavailable') && !(err.message || '').includes('fetch')) {
+      console.warn('[fbWrite] Erro server ' + col + '/' + id + ':', err.message || err);
+    } else if ((err.message || '').includes('fetch') || (err.message || '').includes('ERR_INSUFFICIENT')) {
+      // Re-enfileirar para tentar mais tarde
+      _syncQueue.set(col + '/' + id, { col, id, data });
+    }
+  }).finally(() => {
+    _fbConcurrentCount--;
+    _fbDrainWriteQueue();
+  });
+}
+
+function _fbWriteLocal(col, id, data) {
+  if (!FB) return;
+  // ── BLOQUEIO DE QUOTA: nunca gastar quota se pausado ou quota excedida ──
+  if (_fbManualPaused || _isQuotaExcedida()) {
+    _syncQueue.set(col + '/' + id, { col, id, data });
+    if (typeof _quotaOpsBlockedTotal !== 'undefined') _quotaOpsBlockedTotal++;
+    console.log('[fbWrite] BLOQUEADO (pausa/quota) — enfileirado localmente:', col + '/' + id);
+    return;
+  }
+  const clean = cleanForFirestore(data);
+  if (Array.isArray(clean) || !clean || typeof clean !== 'object') {
+    console.warn('[fbWrite] Dado inválido ignorado:', col + '/' + id);
+    return;
+  }
+  // Usar fila de concorrência limitada para evitar ERR_INSUFFICIENT_RESOURCES
+  if (_fbConcurrentCount < _FB_MAX_CONCURRENT) {
+    _fbDoWrite(col, id, clean);
+  } else {
+    _fbWriteQueue.push({ col, id, data: clean });
+  }
+}
+
+// ─── flushSyncQueue ────────────────────────────────────────────────────────────
+// Agrupa docs por colecção e envia cada grupo num único writeBatch.commit().
+// writeBatch() do supabase-init.js usa upsert(array) por colecção → 1 request
+// por colecção em vez de 1 setDoc por documento.
+// Exemplo: 40 alunos + 40 notas → 2 requests em paralelo em vez de 80 sequenciais.
+let _flushInProgress = false;
+async function flushSyncQueue(silent, incluirHistorico) {
+  if (!FB) return;
+  if (_isQuotaExcedida()) return;
+  if (_flushInProgress) return;
+  if (_syncQueue.size === 0) {
+    if (!silent) await _syncAllUnsyncedDocs(false, false);
+    return;
+  }
+
+  _flushInProgress = true;
+  const ss = document.getElementById('sync-status');
+  const items = [..._syncQueue.values()];
+  const paraEnviar = incluirHistorico ? items : items.filter(x => x.col !== 'historico');
+
+  if (paraEnviar.length === 0) {
+    _flushInProgress = false;
+    if (ss) ss.textContent = '✅ Tudo actualizado – ' + new Date().toLocaleTimeString('pt-AO');
+    updateFBStatus(isOnline ? 'online' : 'offline');
+    return;
+  }
+
+  try {
+    // ── writeBatch: 1 upsert por colecção em vez de 1 setDoc por doc ─────────
+    // FB.writeBatch() disponível via supabase-init.js — agrupa por colecção
+    // e executa em paralelo (Promise.all internamente no commit()).
+    const useBatch = typeof FB.writeBatch === 'function';
+
+    if (useBatch) {
+      const batch = FB.writeBatch();
+      for (const item of paraEnviar) {
+        if (_isQuotaExcedida()) break;
+        const clean = cleanForFirestore(item.data);
+        if (!clean || typeof clean !== 'object' || Array.isArray(clean)) continue;
+        batch.set(
+          { col: item.col, id: item.id, _isDocRef: true },
+          clean
+        );
+        _syncQueue.delete(item.col + '/' + item.id);
+        _quotaAddOps(1);
+      }
+      await batch.commit();
+    } else {
+      // Fallback: comportamento anterior (paralelo por colecção via Promise.all)
+      const porColeccao = new Map();
+      for (const item of paraEnviar) {
+        if (!porColeccao.has(item.col)) porColeccao.set(item.col, []);
+        porColeccao.get(item.col).push(item);
+      }
+      const promises = [];
+      for (const [, colItems] of porColeccao) {
+        if (_isQuotaExcedida()) break;
+        const p = (async () => {
+          for (const item of colItems) {
+            if (_isQuotaExcedida()) break;
+            try {
+              _fbWriteLocal(item.col, item.id, item.data);
+              _syncQueue.delete(item.col + '/' + item.id);
+              _quotaAddOps(1);
+            } catch(e) {
+              console.warn('[sync] Erro ao enfileirar', item.col + '/' + item.id, e.message || e);
+            }
+          }
+        })();
+        promises.push(p);
+      }
+      await Promise.all(promises);
+    }
+
+    const enviados = paraEnviar.length - _syncQueue.size;
+    const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
+    const hora = new Date().toLocaleTimeString('pt-AO');
+    setLastSyncAt(Date.now());
+    if (ss) ss.textContent = '✅ Guardado (' + enviados + ' docs, ' + colsEnviadas + ' colecção' + (colsEnviadas !== 1 ? 'ões' : '') + ') – ' + hora;
+    if (!silent) toast('✅ ' + enviados + ' documento(s) guardados!', 'success');
+    console.log('[sync] flushSyncQueue: ' + enviados + ' docs em ' + colsEnviadas + ' colecções' + (useBatch ? ' (writeBatch)' : ' (fallback paralelo)') + '.');
+  } catch(e) {
+    console.error('[sync] flushSyncQueue erro:', e);
+    if (!silent) toast('Erro interno no sync: ' + (e.message || e), 'error');
+  } finally {
+    _flushInProgress = false;
+    updateFBStatus(isOnline ? 'online' : 'offline');
+  }
+}
+
+// ─── _syncAllUnsyncedDocs ──────────────────────────────────────────────────────
+// Reconciliação completa: percorre TODA a base local procurando _syncPending:true.
+// Chamado pelo botão manual ☁️ e startup.
+// NÃO chamado pelo autoSync para evitar varrer centenas de docs desnecessariamente.
+async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
+  if (!FB || !isOnline) return;
+  if (_isQuotaExcedida()) return;
+  const ss = document.getElementById('sync-status');
+  try {
+    const now = Date.now();
+    const changed = [];
+
+    // OPT-1/5: varrer via índice de ano (evita carregar todos os anos)
+    // allAlunos: todos os anos são necessários para o sync completo, mas notas só do ano activo
+    const allAlunos = (await dbAll('alunos')).filter(a => a && !Array.isArray(a) && a.id);
+    const allNotas  = (await dbAll('notas')).filter(n => n && !Array.isArray(n) && typeof n === 'object' && typeof n.id === 'string');
+    const allUsers  = (await dbAll('users')).filter(u => u && (u.status === 'approved' || u.status === 'pending'));
+    const cfg       = await dbGet('cfg', 'main');
+
+    allAlunos.forEach(a => { if (a._syncPending) changed.push({col:'alunos',id:a.id,data:a}); });
+    allNotas.forEach(n  => { if (n._syncPending) changed.push({col:'notas', id:n.id,data:n}); });
+    allUsers.forEach(u  => { if (u._syncPending) changed.push({col:'users', id:u.id,data:u}); });
+    if (cfg && !Array.isArray(cfg) && typeof cfg === 'object' && cfg._syncPending) changed.push({col:'cfg',id:'main',data:cfg});
+
+    if (incluirHistorico) {
+      const allHist = await dbAll('historico');
+      allHist.forEach(h => { if (h && h._syncPending) changed.push({col:'historico',id:h.id,data:h}); });
+    }
+
+    // Adicionar também o que está na _syncQueue em memória (não tem flag IDB ainda)
+    _syncQueue.forEach((item) => {
+      const key = item.col + '/' + item.id;
+      const jaConta = changed.find(c => c.col === item.col && c.id === item.id);
+      if (!jaConta) changed.push(item);
+    });
+
+    if (changed.length === 0) {
+      if (ss) ss.textContent = '✅ Tudo actualizado – ' + new Date().toLocaleTimeString('pt-AO');
+      updateFBStatus('online');
+      if (!silent) toast('Tudo sincronizado — sem alterações pendentes.', 'success');
+      return;
+    }
+
+    if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
+    updateFBStatus('syncing');
+
+    let total = 0;
+    for (let i = 0; i < changed.length; i++) {
+      if (_isQuotaExcedida()) break;
+      const item = changed[i];
+      try {
+        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
+        // Verificar se já existe no servidor antes de enviar (dedup silencioso)
+        let jaExisteNoBD = false;
+        try {
+          if (FB.getDoc && FB.doc && FB.collection && FB.db) {
+            const snap = await FB.getDoc(FB.doc(FB.collection(FB.db, item.col), item.id));
+            jaExisteNoBD = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.exists);
+          }
+        } catch(_e) { jaExisteNoBD = false; }
+
+        _syncQueue.delete(item.col + '/' + item.id);
+        if (!jaExisteNoBD) {
+          _fbWriteLocal(item.col, item.id, item.data); // fire-and-forget
+          _quotaAddOps(1);
+          total++;
+        }
+        // Pausa a cada 20 docs para não sobrecarregar o Supabase
+        if (i > 0 && i % 20 === 0) await new Promise(r => setTimeout(r, 300));
+        // Limpar _syncPending no IDB em background
+        if (item.data && item.data._syncPending) {
+          dbGet(item.col, item.id).then(fresh => {
+            if (fresh && fresh._syncPending) { delete fresh._syncPending; dbPut(item.col, fresh); }
+          }).catch(() => {});
+        }
+      } catch(e) {
+        console.warn('[sync] Erro reconciliação', item.col+'/'+item.id+':', e.message || e);
+      }
+    }
+    const falhas = 0;
+    setLastSyncAt(now);
+    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
+  } catch(e) {
+    if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
+      _marcarQuotaExcedida('_syncAllUnsyncedDocs');
+      if (!silent) toast('⚠️ Quota esgotada durante sincronização.', 'warning');
+    } else {
+      console.error('[_syncAllUnsyncedDocs] Erro:', e);
+      if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
+      if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
+    }
+  } finally {
+    updateFBStatus(isOnline ? 'online' : 'offline');
+  }
+}
+
+// scheduleAutoSync — debounce usando intervalo configurado nas Definições
+// Agrupa todas as edições do intervalo numa única operação batch
+function scheduleAutoSync() {
+  if (_isQuotaExcedida()) return;
+  clearTimeout(autoSyncTimer);
+  const interval = _getAutoSyncInterval(); // respeita config do utilizador
+  if (!interval) return; // autoSync desactivado
+  autoSyncTimer = setTimeout(() => {
+    if (FB && isOnline) flushSyncQueue(true); // rápido: só a queue
+  }, interval);
+}
+
+// Iniciar sincronização automática periódica
+function iniciarAutoSyncPeriodico() {
+  if (autoSyncInterval) clearInterval(autoSyncInterval);
+  const interval = _getAutoSyncInterval();
+  if (interval === 0) {
+    console.log('🚫 Sincronização automática desactivada');
+    _atualizarStatusAutoSync();
+    return;
+  }
+  autoSyncInterval = setInterval(() => {
+    if (FB && isOnline && !_isQuotaExcedida()) {
+      console.log('🔄 Sincronização automática — intervalo: ' + (interval/1000) + 's');
+      flushSyncQueue(true);
+    }
+  }, interval);
+  console.log('🔄 Sincronização automática: a cada ' + (interval/1000) + 's');
+  _atualizarStatusAutoSync();
+}
+
+function _getAutoSyncInterval() {
+  try {
+    const v = localStorage.getItem('sge_autosync_interval');
+    if (v !== null) return parseInt(v);
+  } catch(_) {}
+  return 120000; // padrão: 2 minutos
+}
+
+function _setAutoSyncInterval(ms) {
+  try { localStorage.setItem('sge_autosync_interval', String(ms)); } catch(_) {}
+}
+
+function _atualizarStatusAutoSync() {
+  const el = document.getElementById('autosync-status');
+  if (!el) return;
+  const v = _getAutoSyncInterval();
+  const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
+  if (v === 0) {
+    el.innerHTML = '🚫 <strong>Desactivada</strong> — os dados apenas sincronizam manualmente. '
+      + '<span style="color:var(--green)">✅ Quota da BD preservada ao máximo.</span>';
+  } else {
+    const labels = {120000:'2 minutos',300000:'5 minutos',600000:'10 minutos',1800000:'30 minutos',3600000:'1 hora'};
+    const label = labels[v] || Math.round(v/60000)+' min';
+    // CORRECÇÃO BUG5: quota só é usada durante sincronizações agendadas
+    el.innerHTML = '✅ <strong>Activa</strong> — a sincronizar a cada <strong>'+label+'</strong>. '
+      + '<span style="color:var(--tx3);font-size:10px">📊 Quota hoje: <strong>'+qHoje+'</strong> ops — '
+      + 'só é usada durante as sincronizações agendadas.</span>';
+  }
+  // Actualizar o select se estiver visível
+  const sel = document.getElementById('d-autosync-interval');
+  if (sel) sel.value = String(v);
+}
+
+// Função auxiliar para marcar docs pendentes
+async function _marcarDocsPendentes() {
+  if (!DB) return;
+  try {
+    const todasNotas = await getAllNotasAno(); // OPT-5
+    for (const nota of todasNotas) {
+      if (nota._syncPending && !_syncQueue.has('notas/' + nota.id)) {
+        _queueDoc('notas', nota.id, nota);
+      }
+    }
+  } catch(e) {
+    console.warn('Erro ao marcar docs pendentes:', e);
+  }
+}
+
+// syncToFirebase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
+async function syncToFirebase(silent) {
+  if (!FB || !isOnline) {
+    if (!silent) toast('Sem ligação à internet.', 'warning');
+    return;
+  }
+  if (_isQuotaExcedida()) {
+    if (!silent) toast('⚠️ Quota excedida. Clique em "Tentar novamente" no painel de sync.', 'warning');
+    return;
+  }
+  const ss = document.getElementById('sync-status');
+  updateFBStatus('syncing');
+  if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
+  try {
+    // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
+    await _syncAllUnsyncedDocs(true, true);
+    // 2. Receber dados novos do servidor (com dedup — só importa o que não existe localmente)
+    await syncFromFirebase(true);
+    if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
+  } catch(e) {
+    console.error('[syncToFirebase] Erro:', e);
+    if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
+    if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
+  } finally {
+    updateFBStatus(isOnline ? 'online' : 'offline');
+  }
+}
+
+async function dbPutSafe(store, obj) {
+  return new Promise((res) => {
+    try {
+      const t = DB.transaction(store, 'readwrite');
+      const s = t.objectStore(store);
+      const r = s.put(obj);
+      r.onsuccess = () => res(true);
+      r.onerror = () => {
+        console.warn('dbPutSafe ignorou conflito em', store, obj.id);
+        res(false);
+      };
+    } catch(e) {
+      res(false);
+    }
+  });
+}
+
+// ── Download da BD — com dedup (não importa o que já existe localmente) ──
+async function syncFromFirebase(silent) {
+  if (!FB || !isOnline) { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+  if (_isQuotaExcedida()) {
+    if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
+    return;
+  }
+  if (!silent) updateFBStatus('syncing');
+  const ss = document.getElementById('sync-status');
+  if (ss) ss.textContent = '🔄 A receber dados da base de dados...';
+  try {
+    const { db, collection, getDocs, getDocsFromServer } = FB;
+    const _fetch = async (col) => {
+      try {
+        return await (getDocsFromServer || getDocs)(collection(db, col));
+      } catch(e) {
+        if (e && (e.code === 'unavailable' || e.message?.includes('offline') || e.message?.includes('backend'))) {
+          if (ss) ss.textContent = '📦 Servidor indisponível, a usar cache local...';
+          return await getDocs(collection(db, col));
+        }
+        throw e;
+      }
+    };
+
+    const [aSnap, nSnap, cSnap, uSnap, hSnap, comSnap, convSnap, msgsSnap] = await Promise.all([
+      _fetch('alunos'), _fetch('notas'), _fetch('cfg'), _fetch('users'),
+      _fetch('historico'), _fetch('comunicados_store'),
+      _fetch('conversas_privadas'), _fetch('msgs_conversas')
+    ]);
+
+    // Só importa se NÃO existir localmente (dedup silencioso)
+    const _importarSeNovo = async (store, id, data) => {
+      if (!id) return false;
+      try {
+        const existe = await dbGet(store, id);
+        if (existe) return false;
+        await dbPut(store, data);
+        return true;
+      } catch(e) { return false; }
+    };
+
+    const ops = [
+      ...aSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('alunos', id, {...x,id}); }),
+      ...nSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('notas', id, {...x,id}); }),
+      ...uSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.id)?_importarSeNovo('users',x.id,x):Promise.resolve(false); }),
+      ...cSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.k)?_importarSeNovo('cfg',x.k,x):Promise.resolve(false); }),
+      ...hSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('historico', id, {...x,id}); }),
+      ...comSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('comunicados_store', id, {...x,id}); }),
+      ...convSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('conversas_store', id, {...x,id}); }),
+      ...msgsSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('conv_msgs_store', id, {...x,id}); }),
+    ];
+    const resultados = await Promise.all(ops);
+    const importados = resultados.filter(Boolean).length;
+
+    const totalLidos = aSnap.docs.length + nSnap.docs.length + cSnap.docs.length + uSnap.docs.length + hSnap.docs.length;
+    if (totalLidos > 0) _quotaAddOps(totalLidos);
+    setLastSyncAt(Date.now());
+    await loadCfg();
+
+    if (!silent) {
+      updateFBStatus('online');
+      if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
+      toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
+      loadDash();
+      if (currentUser && currentUser.role === 'admin') loadUsers();
+    } else {
+      if (importados > 0 && ss) ss.textContent = '✅ ' + importados + ' registo(s) novo(s) recebido(s) – ' + new Date().toLocaleTimeString('pt-AO');
+    }
+    // Aviso cookie truncado (admin)
+    if (currentUser && currentUser.role === 'admin') {
+      try {
+        const _truncKeys = Object.keys(sessionStorage).filter(k => k.startsWith('sge_cookie_truncated_'));
+        if (_truncKeys.length > 0) {
+          setTimeout(() => { toast('⚠️ Configuração demasiado grande para cookie — apenas localStorage.', 'warning', 7000); _truncKeys.forEach(k => sessionStorage.removeItem(k)); }, 3000);
+        }
+      } catch(e) {}
+    }
+    // Notificação aprovação professor
+    if (currentUser && currentUser.role === 'teacher' && currentUser.pendingNotif) {
+      setTimeout(() => {
+        if (typeof toast === 'function') toast('✅ O administrador aprovou o seu acesso ao sistema SGE!', 'success', 6000);
+        currentUser.pendingNotif = false;
+        if (typeof fbWrite === 'function') fbWrite('users', currentUser.id, { ...currentUser, pendingNotif: false, notifTs: null });
+        if (typeof dbPut === 'function') dbPut('users', { ...currentUser, pendingNotif: false });
+      }, 2000);
+    }
+  } catch(e) {
+    console.error('BD download error:', e);
+    if (e && (e.code === 'resource-exhausted' || e.message?.includes('Quota'))) {
+      _marcarQuotaExcedida('syncFromFirebase');
+    } else {
+      if (!silent) updateFBStatus(isOnline ? 'online' : 'offline');
+      if (ss) ss.textContent = '❌ Erro: ' + e.message;
+      if (!silent) toast('Erro ao receber dados: ' + e.message, 'error');
+    }
+  }
+}
+
+// dbPutSync: wrapper que salva local + envia à BD imediatamente
+async function dbPutSync(store, obj) {
+  await dbPut(store, obj);
+  if (store === 'alunos' || store === 'notas' || store === 'users' || store === 'cfg' || store === 'historico') {
+    const id = obj.id || obj.k;
+    if (id) fbWrite(store, id, obj);
+    scheduleAutoSync();
+  }
+}
+
+// ========== SECURITY: SHA-256 PASSWORD HASHING ==========
+async function hashPassword(password) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(password + 'SGE_SALT_2025');
+  const hash = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Verificar se uma senha (em texto) bate com o hash guardado
+// Suporta: hash SHA-256, btoa (legado), texto puro (muito antigo)
+async function verificarSenha(senhaTexto, senhaGuardada) {
+  if (!senhaTexto || !senhaGuardada) return false;
+  // 1. Tentar SHA-256 (novo)
+  const hash = await hashPassword(senhaTexto);
+  if (senhaGuardada === hash) return true;
+  // 2. Tentar btoa (legado)
+  try { if (senhaGuardada === btoa(senhaTexto)) return true; } catch(e) {}
+  // 3. Texto puro (muito antigo - não recomendado)
+  if (senhaGuardada === senhaTexto) return true;
+  return false;
+}
+
+// ========== RATE LIMITING ==========
+// Por email — apenas em memória, não persiste entre sessões (correcto: não punir sessões antigas)
+const _loginAttempts = {}; // email -> {count, lockedUntil}
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOCKOUT_MS = 5 * 60 * 1000; // 5 minutos
+
+function _checkRateLimit(email) {
+  const key = email.toLowerCase().trim();
+  const info = _loginAttempts[key];
+  if (!info) return { blocked: false, remaining: MAX_LOGIN_ATTEMPTS };
+  // Se o tempo de bloqueio já passou, limpar
+  if (info.lockedUntil && Date.now() >= info.lockedUntil) {
+    delete _loginAttempts[key];
+    return { blocked: false, remaining: MAX_LOGIN_ATTEMPTS };
+  }
+  if (info.lockedUntil && Date.now() < info.lockedUntil) {
+    const secs = Math.ceil((info.lockedUntil - Date.now()) / 1000);
+    return { blocked: true, secs };
+  }
+  const remaining = MAX_LOGIN_ATTEMPTS - (info.count || 0);
+  return { blocked: false, remaining: Math.max(0, remaining) };
+}
+
+function _recordLoginFailure(email) {
+  const key = email.toLowerCase().trim();
+  if (!_loginAttempts[key]) _loginAttempts[key] = { count: 0, lockedUntil: 0 };
+  const info = _loginAttempts[key];
+  // Se já estava bloqueado e o tempo passou, reiniciar
+  if (info.lockedUntil && Date.now() >= info.lockedUntil) {
+    info.count = 0;
+    info.lockedUntil = 0;
+  }
+  info.count++;
+  if (info.count >= MAX_LOGIN_ATTEMPTS) {
+    info.lockedUntil = Date.now() + LOCKOUT_MS;
+    info.count = 0; // Reinicia contador para o próximo ciclo
+  }
+}
+
+function _clearRateLimit(email) {
+  const key = email.toLowerCase().trim();
+  delete _loginAttempts[key];
+}
+
+// ========== AUTH SYSTEM ==========
+async function checkFirstUser() {
+  // BD é a fonte primária — usar query limitada (1 doc) para não gastar quota
+  if (FB && isOnline) {
+    try {
+      const { db, collection, query, limit, getDocs } = FB;
+      const snap = await getDocs(query(collection(db, 'users'), limit(1)));
+      if (!snap.empty) {
+        // Sincronizar esse utilizador localmente
+        const x = snap.docs[0].data();
+        if (x && x.id) await dbPutSafe('users', x);
+        return false;
+      }
+      return true; // BD confirmou: nenhum utilizador existe
+    } catch(e) {
+      console.warn('[checkFirstUser] Erro BD:', e);
+    }
+  }
+  // Offline: usar IndexedDB
+  const users = await dbAll('users');
+  return users.length === 0;
+}
+
+async function registerUser() {
+  const nome = document.getElementById('reg-nome').value.trim();
+  const email = document.getElementById('reg-email').value.trim();
+  const senha = document.getElementById('reg-password').value;
+  const cargo = document.getElementById('reg-cargo').value;
+  const errorEl = document.getElementById('register-error');
+
+  if (!nome || !email || !senha || !cargo) { errorEl.textContent = 'Preencha todos os campos.'; return; }
+  if (senha.length < 4) { errorEl.textContent = 'A senha deve ter no mínimo 4 caracteres.'; return; }
+  if (!email.includes('@')) { errorEl.textContent = 'Email inválido.'; return; }
+
+  const btnReg = document.getElementById('btn-register');
+  if (btnReg) { btnReg.disabled = true; btnReg.textContent = 'A verificar...'; }
+
+  try {
+    // 1. Verificar se é o primeiro utilizador
+    const isFirst = await checkFirstUser();
+
+    // 2. Verificar duplicado no Supabase PRIMEIRO (fonte de verdade)
+    let emailExists = false;
+    let nomeExists = false;
+
+    if (FB && FB._isSupabase && FB._client) {
+      try {
+        // Buscar todos os utilizadores e filtrar em memória (mais fiável que filtro JSONB)
+        const { db, collection: _col, getDocs } = FB;
+        const snapAll = await getDocs(_col(db, 'users'));
+        if (!snapAll.empty) {
+          const allUsers = snapAll.docs.map(d => d.data ? d.data() : d);
+          emailExists = allUsers.some(u => u && u.email && u.email.toString().toLowerCase() === email.toLowerCase());
+          nomeExists  = allUsers.some(u => u && u.nome  && u.nome.toString().toLowerCase()  === nome.toLowerCase());
+        }
+      } catch(e) {
+        console.warn('[registerUser] Erro ao verificar no Supabase:', e);
+        // Fallback para IndexedDB
+      }
+    }
+
+    // 3. Se não encontrou no Supabase, verificar no IndexedDB (fallback)
+    if (!emailExists && !nomeExists) {
+      const localUsers = await dbAll('users');
+      emailExists = localUsers.some(u => u.email && u.email.toLowerCase() === email.toLowerCase());
+      nomeExists = localUsers.some(u => u.nome && u.nome.toLowerCase() === nome.toLowerCase());
+    }
+
+    if (emailExists) { errorEl.textContent = 'Este email já está registado.'; return; }
+    if (nomeExists) { errorEl.textContent = 'Este nome já está registado.'; return; }
+
+    if (!isFirst && S.bloquearAdminReg && cargo !== 'Professor') {
+      errorEl.textContent = 'Apenas o cargo de Professor está disponível para registo.'; return;
+    }
+
+    let disciplinas = [];
+    if (cargo === 'Professor') {
+      const checks = document.querySelectorAll('#professor-disciplinas input:checked');
+      checks.forEach(c => disciplinas.push(c.value));
+      if (disciplinas.length === 0) { errorEl.textContent = 'Selecione pelo menos uma disciplina.'; return; }
+      if (disciplinas.length > 2) { errorEl.textContent = 'Selecione no máximo 2 disciplinas.'; return; }
+    }
+
+    const id = uid();
+    const senhaHash = await hashPassword(senha);
+    const user = {
+      id, nome, email, senha: senhaHash, cargo, disciplinas,
+      status: isFirst ? 'approved' : 'pending',
+      role: isFirst ? 'admin' : (cargo === 'Professor' ? 'teacher' : 'admin'),
+      createdAt: new Date().toISOString(),
+      createdBy: currentUser ? currentUser.id : null,
+      _updatedAt: Date.now()
+    };
+
+    // 4. Guardar no Supabase PRIMEIRO
+    let savedToSupabase = false;
+    if (FB && FB._isSupabase && FB._client) {
+      try {
+        const row = { id: user.id, data: user };
+        const { error } = await FB._client.from('users').upsert(row, { onConflict: 'id' });
+        if (!error) {
+          savedToSupabase = true;
+          console.log('[registerUser] Utilizador guardado no Supabase');
+        } else {
+          console.warn('[registerUser] Erro Supabase:', error.message);
+        }
+      } catch(e) {
+        console.warn('[registerUser] Erro ao guardar no Supabase:', e);
+      }
+    }
+
+    // 5. Guardar no IndexedDB (cache local)
+    await dbPut('users', user);
+    
+    // 6. Se não guardou no Supabase, marcar para sincronizar depois
+    if (!savedToSupabase) {
+      fbWrite('users', user.id, user);
+      scheduleAutoSync();
+    }
+
+    logAction('registo', 'utilizadores', 'Novo registo: ' + (user.nome || user.email) + ' (' + user.cargo + ')');
+
+    if (isFirst) {
+      toast('Primeiro utilizador criado! Faça login.', 'success');
+      showLoginTab('login');
+    } else {
+      toast('Registo enviado! Aguarde aprovação do administrador.', 'success');
+      document.getElementById('reg-nome').value = '';
+      document.getElementById('reg-email').value = '';
+      document.getElementById('reg-password').value = '';
+      document.getElementById('reg-cargo').value = '';
+      showLoginTab('login');
+    }
+  } finally {
+    if (btnReg) { btnReg.disabled = false; btnReg.textContent = 'Registar'; }
+  }
+}
+
+async function login() {
+  const emailRaw = document.getElementById('login-email').value.trim();
+  const senha = document.getElementById('login-password').value;
+  const errorEl = document.getElementById('login-error');
+  const email = emailRaw.toLowerCase();
+
+  if (!email || !senha) { errorEl.textContent = 'Preencha email e senha.'; return; }
+
+  // ── 0. Verificar se a BD da escola está inicializada ──
+  if (!FB || !window._FB) {
+    // Tentar recarregar a config da escola a partir do cookie
+    const _gc = (n) => { try { const m = document.cookie.match('(?:^|;)\\s*' + n + '=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e) { return ''; } };
+    const savedC = _gc('sge_c_param');
+    if (savedC) {
+      errorEl.innerHTML = '⚠️ A ligar à base de dados da escola...<br><small>Se demorar, recarregue a página.</small>';
+      // Aguardar até 5s por firebase-ready
+      await new Promise(resolve => {
+        const t = setTimeout(resolve, 5000);
+        window.addEventListener('firebase-ready', () => { clearTimeout(t); resolve(); }, { once: true });
+      });
+      if (!FB || !window._FB) {
+        errorEl.textContent = '⚠️ Não foi possível ligar à base de dados. Recarregue a página e tente novamente.';
+        return;
+      }
+    } else {
+      errorEl.innerHTML = '⚠️ Sistema não ligado a nenhuma escola.<br><small>Aceda pelo link enviado pela sua escola.</small>';
+      return;
+    }
+  }
+
+  // ── 1. Rate limiting ──
+  const rl = _checkRateLimit(email);
+  if (rl.blocked) {
+    const mins = Math.floor(rl.secs / 60);
+    const s = rl.secs % 60;
+    errorEl.textContent = `Conta bloqueada. Tente em ${mins > 0 ? mins + 'm ' : ''}${s}s.`;
+    return;
+  }
+
+  errorEl.textContent = 'A verificar...';
+
+  // ── 2. Hash da senha ──
+  const senhaHash = await hashPassword(senha);
+  let btoaSenha = '';
+  try { btoaSenha = btoa(senha); } catch(e) {}
+
+  // ── 3. SUPABASE é a única fonte de verdade — NUNCA usar IndexedDB/localStorage para autenticar ──
+  // O login SEMPRE consulta o servidor. Se o servidor estiver inacessível, o login é recusado.
+  let user = null;
+  let bdInacessivel = false;
+
+  if (FB && isOnline) {
+    try {
+      const { db, collection: _col, query: _q, where: _w, getDocs } = FB;
+
+      // Tentativa 1: query filtrada por email
+      const snap = await getDocs(_q(_col(db, 'users'), _w('email', '==', email)));
+
+      if (!snap.empty) {
+        const fbUser = snap.docs[0].data ? snap.docs[0].data() : snap.docs[0];
+        await dbPut('users', fbUser).catch(() => {});
+        user = fbUser;
+      } else {
+        // Tentativa 2: fallback — buscar TODOS os utilizadores e filtrar em memória
+        // (resolve problemas de cast JSONB, RLS parcial, ou dados em formato diferente)
+        console.warn('[login] Query filtrada vazia — a tentar scan completo da tabela users...');
+        const snapAll = await getDocs(_col(db, 'users'));
+        if (!snapAll.empty) {
+          const allUsers = snapAll.docs.map(d => d.data ? d.data() : d);
+          const found = allUsers.find(u =>
+            u && u.email && u.email.toString().toLowerCase() === email
+          );
+          if (found) {
+            await dbPut('users', found).catch(() => {});
+            user = found;
+            console.log('[login] ✅ Utilizador encontrado via scan completo:', found.email);
+          }
+        }
+      }
+    } catch(e) {
+      console.warn('[login] BD inacessível:', e);
+      bdInacessivel = true;
+    }
+  } else {
+    // Sem ligação ao Supabase — não autenticar por segurança
+    bdInacessivel = true;
+  }
+
+  errorEl.textContent = '';
+
+  // ── 4. BD inacessível — não permitir login sem servidor ──
+  if (bdInacessivel) {
+    const cfg = window._SGE_ACTIVE_CFG || (window._readStoredCfg && window._readStoredCfg()) || {};
+    const escolaNome = cfg.label || cfg.projectId || 'da escola';
+    errorEl.innerHTML = `Sem ligação à base de dados <strong>${escolaNome}</strong>.<br><small>Verifique a sua ligação à internet e tente novamente.</small>`;
+    return;
+  }
+
+  // ── 5. Utilizador não existe na BD da escola (nem como pendente) ──
+  if (!user) {
+    _recordLoginFailure(email);
+    const r = _checkRateLimit(email);
+    const cfg2 = window._SGE_ACTIVE_CFG || (window._readStoredCfg && window._readStoredCfg()) || {};
+    const escolaNome2 = cfg2.label || cfg2.projectId || 'desta escola';
+    errorEl.innerHTML = r.blocked
+      ? 'Muitas tentativas. Conta bloqueada por 5 minutos.'
+      : `Utilizador não encontrado na base de dados <strong>${escolaNome2}</strong>.<br><small>(${r.remaining} tentativa${r.remaining !== 1 ? 's' : ''} restante${r.remaining !== 1 ? 's' : ''})</small>`;
+    return;
+  }
+
+  // ── 6. Conta aprovada? (inclui pendentes — não autenticar) ──
+  if (user.status !== 'approved') {
+    errorEl.textContent = 'A sua conta ainda não foi aprovada pelo administrador.';
+    return;
+  }
+
+  // ── 7. Reset de senha aprovado pelo admin → qualquer senha aceite ──
+  if (user.resetAprovado === true) {
+    user.senha = senhaHash;
+    user.resetAprovado = false;
+    user.resetSolicitado = false;
+    user._updatedAt = Date.now();
+    fbWrite('users', user.id, user); // BD primeiro
+    await dbPut('users', user).catch(() => {});
+    _clearRateLimit(email);
+    currentUser = user;
+    isVip = await calcIsVip(user);
+    try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+    logAction('login', 'sistema', user.nome + ' entrou (nova senha após reset)');
+    toast('✅ Nova senha definida com sucesso!', 'success');
+    await iniciarSessaoUI(user);
+    return;
+  }
+
+  // ── 8. Verificar senha: SHA-256, btoa (legado) ou texto puro (muito antigo) ──
+  const senhaOk = user.senha === senhaHash
+    || (btoaSenha && user.senha === btoaSenha)
+    || user.senha === senha; // fallback texto puro
+
+  if (!senhaOk) {
+    _recordLoginFailure(email);
+    const r = _checkRateLimit(email);
+    errorEl.textContent = r.blocked
+      ? 'Muitas tentativas. Conta bloqueada por 5 minutos.'
+      : `Email ou senha inválidos. (${r.remaining} tentativa${r.remaining !== 1 ? 's' : ''} restante${r.remaining !== 1 ? 's' : ''})`;
+    return;
+  }
+
+  // ── 9. Migrar senha legada para SHA-256 automaticamente ──
+  if (user.senha !== senhaHash) {
+    user.senha = senhaHash;
+    user._updatedAt = Date.now();
+    fbWrite('users', user.id, user); // BD primeiro
+    await dbPut('users', user).catch(() => {});
+    console.info('[login] Senha migrada para SHA-256:', user.email);
+  }
+
+  // ── 10. Login bem-sucedido ──
+  _clearRateLimit(email);
+  currentUser = user;
+  isVip = await calcIsVip(user);
+  // Guardar ID da sessão para restauração automática ao recarregar (não é usado para autenticação)
+  try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
+  logAction('login', 'sistema', user.nome + ' entrou no sistema (' + user.cargo + ')');
+  await iniciarSessaoUI(user);
+}
+
+async function iniciarSessaoUI(user) {
+  // ── [SGE-MASTER v10] Verificar revogação e expiração de licença ──────────
+  (function _checkLicence() {
+    try {
+      const raw = localStorage.getItem('sge_lic_state');
+      if (!raw) return;
+      const st = JSON.parse(raw);
+      if (!st || !st.dbConfig) return;
+
+      // Só bloquear por revogação se:
+      // - O lic_state foi verificado no servidor recentemente (< 24h), OU
+      // - O licence_status da BD da escola confirmou (via onSnapshot)
+      // Nunca bloquear apenas com base em dados locais antigos — podem ser resíduos.
+      const lastCheck = st.lastServerCheck || 0;
+      const idadeCheck = Date.now() - lastCheck;
+      const checkRecente = idadeCheck < 24 * 60 * 60 * 1000; // < 24 horas
+
+      if (st.dbConfig.revoked === true && checkRecente) {
+        setTimeout(() => _sgeShowBlockScreen(
+          'A licença desta escola foi revogada pelo administrador.\nContacte o suporte SGE para renovação.',
+          '#ef4444', '🔒'
+        ), 400);
+        return;
+      } else if (st.dbConfig.revoked === true && !checkRecente) {
+        // Dado de revogação antigo — verificar no servidor antes de bloquear
+        console.warn('[SGE] revoked=true no lic_state mas dado antigo — a verificar no Master antes de bloquear.');
+        setTimeout(() => _verificarLicencaNoFirebaseMaster(), 1500);
+        // Não bloquear ainda — aguardar confirmação do servidor
+      }
+
+      if (st.dbConfig.expiresAt && Date.now() > st.dbConfig.expiresAt) {
+        const d = new Date(st.dbConfig.expiresAt).toLocaleDateString('pt-PT');
+        setTimeout(() => _sgeShowBlockScreen(
+          'A licença desta escola expirou em ' + d + '.\nContacte o administrador do SGE para renovação.',
+          '#f59e0b', '⏰'
+        ), 400);
+        return;
+      }
+      if (st.dbConfig.expiresAt) {
+        const days = Math.ceil((st.dbConfig.expiresAt - Date.now()) / 86400000);
+        if (days > 0 && days <= 30)
+          setTimeout(() => toast('⏰ Licença expira em ' + days + ' dias. Contacte o administrador.', 'warn', 8000), 1500);
+      }
+      // Verificar no Master se passaram mais de 10 minutos
+      if (idadeCheck > 10 * 60 * 1000) {
+        setTimeout(() => _verificarLicencaNoFirebaseMaster(), 2000);
+      }
+    } catch(e) { console.warn('[SGE-Master] Erro verificação licença:', e); }
+  })();
+
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  const _dashPane = document.getElementById('tab-dashboard');
+  if (_dashPane) _dashPane.classList.add('active');
+  const _dashBtn = document.querySelector('.nav-btn[data-tab="dashboard"]');
+  if (_dashBtn) _dashBtn.classList.add('active');
+  // ──────────────────────────────────────────────────────────────────────────
+  document.getElementById('login-screen').style.display = 'none';
+  const _ms = document.getElementById('main-system');
+  _ms.style.display = 'flex';
+  _ms.classList.add('mob-ready');
+  // Info de licença disponível em Definições via _renderDefLicCard
+
+  // Preencher card de licença nas Definições
+  function _renderDefLicCard() {
+    try {
+      const card = document.getElementById('def-lic-card');
+      if (!card) return;
+      const st = JSON.parse(localStorage.getItem('sge_lic_state') || '{}');
+      const icon  = document.getElementById('def-lic-icon');
+      const title = document.getElementById('def-lic-title');
+      const sub   = document.getElementById('def-lic-sub');
+      const check = document.getElementById('def-lic-check');
+      const code  = document.getElementById('def-lic-code');
+
+      if (!st.dbConfig && !st.lic) {
+        icon.textContent  = '⚠️';
+        title.textContent = 'Sem informação de licença';
+        title.style.color = 'var(--yellow)';
+        sub.textContent   = 'Aceda via link de activação fornecido pelo administrador.';
+        card.style.background = 'rgba(245,200,66,.06)';
+        card.style.borderColor = 'rgba(245,200,66,.25)';
+        return;
+      }
+
+      const cfg = st.dbConfig || {};
+      if (cfg.expiresAt) {
+        const days = Math.ceil((cfg.expiresAt - Date.now()) / 86400000);
+        const exp  = new Date(cfg.expiresAt).toLocaleDateString('pt-PT');
+        if (days <= 0) {
+          icon.textContent  = '⛔';
+          title.textContent = 'Licença expirada';
+          title.style.color = 'var(--red)';
+          sub.textContent   = 'Expirou em ' + exp + '. Contacte o administrador para renovação.';
+          card.style.background   = 'rgba(255,77,106,.08)';
+          card.style.borderColor  = 'rgba(255,77,106,.3)';
+        } else if (days <= 7) {
+          icon.textContent  = '⏰';
+          title.textContent = 'Licença expira em breve!';
+          title.style.color = 'var(--red)';
+          sub.textContent   = 'Expira em ' + days + ' dias (' + exp + '). Contacte o administrador urgentemente.';
+          card.style.background   = 'rgba(255,77,106,.08)';
+          card.style.borderColor  = 'rgba(255,77,106,.3)';
+        } else if (days <= 30) {
+          icon.textContent  = '⏰';
+          title.textContent = 'Licença válida até ' + exp + ' (' + days + ' dias restantes)';
+          title.style.color = 'var(--yellow)';
+          sub.textContent   = 'Contacte o administrador para renovar antes de expirar.';
+          card.style.background   = 'rgba(245,200,66,.06)';
+          card.style.borderColor  = 'rgba(245,200,66,.25)';
+        } else {
+          icon.textContent  = '✅';
+          title.textContent = 'Licença válida até ' + exp + ' (' + days + ' dias)';
+          title.style.color = 'var(--green)';
+          sub.textContent   = 'Escola: ' + (cfg.label || cfg.projectId || '—');
+          card.style.background   = 'rgba(25,227,138,.06)';
+          card.style.borderColor  = 'rgba(25,227,138,.25)';
+        }
+      } else {
+        icon.textContent  = '✅';
+        title.textContent = 'Licença activa';
+        title.style.color = 'var(--green)';
+        sub.textContent   = 'Escola: ' + (cfg.label || cfg.projectId || '—');
+      }
+
+      if (st.lastServerCheck) {
+        check.textContent = '🔄 Verificado às ' + new Date(st.lastServerCheck).toLocaleTimeString('pt-PT');
+      }
+      if (st.lic) {
+        code.textContent = '🔑 ' + st.lic;
+      }
+    } catch(e) { console.warn('_renderDefLicCard:', e); }
+  }
+  window._renderDefLicCard = _renderDefLicCard;
+
+  document.getElementById('user-name').textContent = user.nome;
+  document.getElementById('user-role').textContent = user.cargo;
+  const statusEl = document.getElementById('user-status');
+  const statusText = document.getElementById('user-status-text');
+  statusEl.querySelector('.status-dot').className = 'status-dot approved';
+  statusText.textContent = 'Aprovado';
+  if (isVip) statusText.textContent += ' (VIP)';
+
+  // Update login badge based on role
+  const badge = document.getElementById('login-version-badge');
+
+  // Update nav for teachers vs admins
+  applyPermissions();
+
+  // For teachers: load permissions from BD first
+  if (user.role === 'teacher') {
+    await carregarPermissoesDoFirebase();
+    aplicarPermissoesParaProfessor();
+    // Re-popular selector de disciplinas com filtro do professor
+    popDiscs('mp-dis');
+  }
+
+  // Buscar TODOS os dados da BD imediatamente após login
+  if (FB && isOnline) {
+    await syncFromFirebase();
+  }
+  // Tab já foi definida para dashboard antes de mostrar o sistema (sem piscadela)
+  // Apenas actualizar o título e carregar os dados do dashboard
+  const _pt = document.getElementById('page-title');
+  if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
+  onLoad('dashboard');
+  if (currentUser.role === 'admin') loadUsers();
+  // Iniciar sistema de notificações e prazo
+  _setupNotifBellListener();
+  setTimeout(() => {
+    iniciarVerificacaoNotificacoes();
+    _iniciarCheckerPrazo();
+  }, 800);
+}
+
+
+// ═══════════════════════════════════════════════════════════
+// HISTÓRICO DE ALTERAÇÕES
+// ═══════════════════════════════════════════════════════════
+
+const HIST_TIPO_LABELS = {
+  matricula:'📋 Matrícula', edicao:'✏️ Edição', eliminacao:'🗑️ Eliminação',
+  aprovacao:'✅ Aprovação', rejeicao:'❌ Rejeição', login:'🔑 Login',
+  limpeza:'🧹 Limpeza', backup:'💾 Backup', novo_ano:'🏁 Novo Ano',
+  registo:'📝 Registo'
+};
+const HIST_AREA_LABELS = {
+  alunos:'👨‍🎓 Alunos', utilizadores:'👤 Utilizadores',
+  supabase:'☁️ Supabase', sistema:'⚙️ Sistema'
+};
+
+let _histPage = 1;
+const HIST_PER_PAGE = 50;
+let _histFiltered = [];
+
+const _logQueue = [];
+let _logFlushing = false;
+
+async function _flushLogQueue() {
+  if (_logFlushing || !_logQueue.length) return;
+  _logFlushing = true;
+  while (_logQueue.length > 0) {
+    const entry = _logQueue[0];
+    try {
+      if (DB && DB.objectStoreNames.contains('historico')) {
+        fbWrite('historico', entry.id, entry); // BD primeiro
+        await dbPut('historico', entry);  // IndexedDB cache
+        _logQueue.shift();
+      } else {
+        break; // DB still not ready, try again later
+      }
+    } catch(e) {
+      console.warn('[historico] Erro ao guardar entrada:', e);
+      // Se o store não existe ainda, parar e tentar mais tarde
+      if (e.message && e.message.includes('historico')) break;
+      _logQueue.shift(); // discard outros erros para evitar loop infinito
+    }
+  }
+  _logFlushing = false;
+  // Sincronizar histórico na BD
+  if (_logQueue.length > 0) setTimeout(_flushLogQueue, 2000);
+  else scheduleAutoSync();
+}
+
+function logAction(tipo, area, descricao, opcoes) {
+  // opcoes: { antes, depois, coleccao, docId }
+  const opcOpt = opcoes || {};
+  const id = 'h_' + Date.now() + '_' + Math.random().toString(36).slice(2,6);
+  const isTeacher = currentUser && currentUser.role === 'teacher';
+  const entry = {
+    id, tipo, area, descricao,
+    timestamp: Date.now(),
+    dataHora: new Date().toISOString(),
+    utilizadorId:    currentUser ? currentUser.id    : 'sistema',
+    utilizadorNome:  currentUser ? currentUser.nome  : 'Sistema',
+    utilizadorCargo: currentUser ? currentUser.cargo : '',
+    uid: currentUser ? currentUser.id : null,
+    ip: window._clientIP || null,
+    origem: isTeacher ? 'professor' : 'admin',
+    // Dados antes/depois para auditoria completa
+    antes:    opcOpt.antes  !== undefined ? JSON.stringify(opcOpt.antes)  : null,
+    depois:   opcOpt.depois !== undefined ? JSON.stringify(opcOpt.depois) : null,
+    coleccao: opcOpt.coleccao || area,
+    docId:    opcOpt.docId   || null,
+  };
+  _logQueue.push(entry);
+  console.log('[historico]', tipo, '|', area, '|', descricao);
+  _flushLogQueue();
+}
+
+async function loadHistorico() {
+  const all = await dbAll('historico');
+  // Sort newest first
+  all.sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+  _histFiltered = all;
+  renderHistStats(all);
+  populateHistUserFilter(all);
+  renderHistTable(_histFiltered, 1);
+}
+
+function applyHistFilters() {
+  const fUser   = document.getElementById('hist-fil-user')?.value || '';
+  const fArea   = document.getElementById('hist-fil-area')?.value || '';
+  const fTipo   = document.getElementById('hist-fil-tipo')?.value || '';
+  const fOrigem = document.getElementById('hist-fil-origem')?.value || '';
+  const fDe     = document.getElementById('hist-fil-de')?.value;
+  const fAte    = document.getElementById('hist-fil-ate')?.value;
+  const deTs    = fDe  ? new Date(fDe + 'T00:00:00').getTime()  : 0;
+  const ateTs   = fAte ? new Date(fAte + 'T23:59:59').getTime() : Infinity;
+
+  dbAll('historico').then(all => {
+    all.sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+    _histFiltered = all.filter(h => {
+      if (fUser   && h.utilizadorId !== fUser)             return false;
+      if (fArea   && h.area !== fArea)                     return false;
+      if (fTipo   && h.tipo !== fTipo)                     return false;
+      if (fOrigem === 'professor' && h.origem !== 'professor') return false;
+      if (fOrigem === 'admin'     && h.origem === 'professor') return false;
+      if (h.timestamp < deTs || h.timestamp > ateTs)       return false;
+      return true;
+    });
+    renderHistTable(_histFiltered, 1);
+  });
+}
+
+function populateHistUserFilter(entries) {
+  const sel = document.getElementById('hist-fil-user');
+  if (!sel) return;
+  const cur = sel.value;
+  const map = {};
+  entries.forEach(e => { if (e.utilizadorId) map[e.utilizadorId] = e.utilizadorNome || e.utilizadorId; });
+  const opts = Object.entries(map).map(([id,nome]) => `<option value="${id}">${nome}</option>`).join('');
+  sel.innerHTML = '<option value="">Todos</option>' + opts;
+  sel.value = cur;
+}
+
+function renderHistStats(entries) {
+  const el = document.getElementById('hist-stats');
+  if (!el) return;
+  const total = entries.length;
+  const today = entries.filter(e => new Date(e.timestamp).toDateString() === new Date().toDateString()).length;
+  const areas = {};
+  entries.forEach(e => { areas[e.area] = (areas[e.area]||0) + 1; });
+  const topArea = Object.entries(areas).sort((a,b)=>b[1]-a[1])[0];
+  el.innerHTML = `
+    <div style="background:var(--bg2);border:1px solid var(--br);border-radius:8px;padding:10px 16px;display:flex;gap:6px;flex-direction:column">
+      <span style="font-size:11px;color:var(--tx2)">Total de registos</span>
+      <span style="font-size:20px;font-weight:700;color:var(--ac)">${total}</span>
+    </div>
+    <div style="background:var(--bg2);border:1px solid var(--br);border-radius:8px;padding:10px 16px;display:flex;gap:6px;flex-direction:column">
+      <span style="font-size:11px;color:var(--tx2)">Hoje</span>
+      <span style="font-size:20px;font-weight:700;color:var(--gr)">${today}</span>
+    </div>
+    ${topArea ? `<div style="background:var(--bg2);border:1px solid var(--br);border-radius:8px;padding:10px 16px;display:flex;gap:6px;flex-direction:column">
+      <span style="font-size:11px;color:var(--tx2)">Área mais activa</span>
+      <span style="font-size:14px;font-weight:600">${HIST_AREA_LABELS[topArea[0]]||topArea[0]} <span style="color:var(--tx2);font-weight:400">(${topArea[1]})</span></span>
+    </div>` : ''}
+  `;
+}
+
+function renderHistTable(entries, page) {
+  _histPage = page || 1;
+  const tbody = document.getElementById('hist-tbody');
+  const empty = document.getElementById('hist-empty');
+  const pag   = document.getElementById('hist-pagination');
+  if (!tbody) return;
+  if (entries.length === 0) {
+    tbody.innerHTML = '';
+    if (empty) empty.style.display = 'block';
+    if (pag) pag.innerHTML = '';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+  const total = entries.length;
+  const pages = Math.ceil(total / HIST_PER_PAGE);
+  const slice = entries.slice((_histPage-1)*HIST_PER_PAGE, _histPage*HIST_PER_PAGE);
+  const TIPO_COLORS = {
+    matricula:'#3b82f6',edicao:'#f59e0b',eliminacao:'#ef4444',
+    aprovacao:'#10b981',rejeicao:'#6b7280',login:'#8b5cf6',
+    limpeza:'#f97316',backup:'#06b6d4',novo_ano:'#84cc16',
+    registo:'#ec4899'
+  };
+
+  // Formatar antes/depois de forma legível
+  function _fmtVal(raw) {
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (typeof parsed === 'object' && parsed !== null) {
+        // Mostrar só pares chave:valor simples
+        return Object.entries(parsed).map(([k,v]) => k + ': ' + (v === null ? '—' : v)).join(', ');
+      }
+      return String(parsed).slice(0, 80);
+    } catch(e) { return String(raw).slice(0, 80); }
+  }
+
+  tbody.innerHTML = slice.map((h,i) => {
+    const dt = new Date(h.timestamp);
+    const dtStr = dt.toLocaleDateString('pt-AO') + ' ' + dt.toLocaleTimeString('pt-AO',{hour:'2-digit',minute:'2-digit'});
+    const tipoLabel = HIST_TIPO_LABELS[h.tipo] || h.tipo;
+    const tipoColor = TIPO_COLORS[h.tipo] || 'var(--ac)';
+    const areaLabel = HIST_AREA_LABELS[h.area] || h.area;
+    const rowBg = i%2===0 ? 'var(--bg1)' : 'var(--bg2)';
+    const antesStr  = _fmtVal(h.antes);
+    const depoisStr = _fmtVal(h.depois);
+    const diffHtml = (antesStr || depoisStr) ? `
+      <div style="margin-top:4px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        ${antesStr  ? `<span style="font-size:10px;color:#fca5a5;background:rgba(239,68,68,.12);padding:2px 7px;border-radius:4px">Antes: ${antesStr}</span>`  : ''}
+        ${depoisStr ? `<span style="font-size:10px;color:#86efac;background:rgba(34,197,94,.12);padding:2px 7px;border-radius:4px">Depois: ${depoisStr}</span>` : ''}
+      </div>` : '';
+    return `<tr style="background:${rowBg};border-bottom:1px solid var(--br)">
+      <td style="padding:9px 12px;white-space:nowrap;font-size:11px;color:var(--tx2)">${dtStr}</td>
+      <td style="padding:9px 12px">
+        <span style="font-weight:600;font-size:12px">${h.utilizadorNome||'—'}</span>
+        ${h.utilizadorCargo ? `<br><span style="font-size:10px;color:var(--tx2)">${h.utilizadorCargo}</span>` : ''}
+        ${h.origem === 'professor' ? `<br><span style="font-size:9px;background:rgba(168,85,247,.2);color:#a855f7;padding:1px 5px;border-radius:8px;font-weight:600">🎓 Prof</span>` : ''}
+      </td>
+      <td style="padding:9px 12px"><span style="background:${tipoColor}22;color:${tipoColor};padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600;white-space:nowrap">${tipoLabel}</span></td>
+      <td style="padding:9px 12px;font-size:12px;color:var(--tx2)">${areaLabel}</td>
+      <td style="padding:9px 12px;font-size:12px;max-width:320px">
+        <div>${h.descricao||'—'}</div>
+        ${diffHtml}
+      </td>
+    </tr>`;
+  }).join('');
+  // Pagination
+  if (pag) {
+    if (pages <= 1) { pag.innerHTML = ''; return; }
+    let html = '';
+    const p = _histPage;
+    if (p > 1) html += `<button class="btn btn-s hist-pg" data-p="${p-1}" style="min-width:36px">◀</button>`;
+    for (let i=Math.max(1,p-2); i<=Math.min(pages,p+2); i++) {
+      html += `<button class="btn ${i===p?'btn-p':'btn-s'} hist-pg" data-p="${i}" style="min-width:36px">${i}</button>`;
+    }
+    if (p < pages) html += `<button class="btn btn-s hist-pg" data-p="${p+1}" style="min-width:36px">▶</button>`;
+    pag.innerHTML = `<span style="font-size:11px;color:var(--tx2);align-self:center">${total} registos · pág. ${p}/${pages}</span>` + html;
+    pag.querySelectorAll('.hist-pg').forEach(btn => btn.addEventListener('click', () => renderHistTable(_histFiltered, parseInt(btn.dataset.p))));
+  }
+}
+
+async function limparHistorico() {
+  if (!confirm('Apagar TODO o histórico? Esta acção não pode ser desfeita.')) return;
+  const all = await dbAll('historico');
+  await Promise.all(all.map(h => dbDel('historico', h.id)));
+  if (FB && isOnline) {
+    try {
+      const { db, collection, getDocs, deleteDoc, doc } = FB;
+      const snap = await getDocs(collection(db, 'historico'));
+      await Promise.all(snap.docs.map(d => deleteDoc(doc(collection(db,'historico'), d.id))));
+    } catch(e) { console.warn('Erro ao limpar histórico BD:', e); }
+  }
+  localStorage.removeItem('sge_adm_lastSyncAt');
+  toast('Histórico apagado.', 'success');
+  loadHistorico();
+}
+
+function exportHistorico() {
+  if (!_histFiltered.length) { toast('Sem dados para exportar.', 'warning'); return; }
+  if (typeof XLSX !== 'undefined') {
+    // Exportar como Excel (.xlsx) — preferido
+    const rows = _histFiltered.map(h => ({
+      'Data/Hora':   h.timestamp ? new Date(h.timestamp).toLocaleString('pt-AO') : '—',
+      'Utilizador':  h.utilizadorNome  || '—',
+      'Cargo':       h.utilizadorCargo || '—',
+      'Tipo':        h.tipo            || '—',
+      'Área':        h.area            || '—',
+      'Descrição':   h.descricao       || '—',
+      'Origem':      h.origem          || 'admin',
+      'Antes':       h.antes           || '',
+      'Depois':      h.depois          || '',
+      'Doc ID':      h.docId           || ''
+    }));
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{wch:18},{wch:22},{wch:18},{wch:14},{wch:14},{wch:60},{wch:10},{wch:30},{wch:30},{wch:20}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Auditoria');
+    XLSX.writeFile(wb, 'auditoria_' + new Date().toISOString().slice(0,10) + '.xlsx');
+    toast('Histórico exportado em Excel!', 'success');
+  } else {
+    // Fallback CSV se XLSX não disponível
+    const header = ['Data/Hora','Utilizador','Cargo','Tipo','Área','Descrição','Origem'];
+    const rows = _histFiltered.map(h => {
+      const dt = new Date(h.timestamp).toLocaleString('pt-AO');
+      return [dt, h.utilizadorNome||'', h.utilizadorCargo||'', h.tipo, h.area, h.descricao||'', h.origem||'admin']
+        .map(v => '"'+String(v).replace(/"/g,'""')+'"').join(',');
+    });
+    const csv = [header.join(','), ...rows].join('\n');
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+    a.download = 'auditoria_' + new Date().toISOString().slice(0,10) + '.csv';
+    a.click();
+  }
+}
+
+function applyPermissions() {
+  const isAdmin = currentUser.role === 'admin';
+  const isTeacher = currentUser.role === 'teacher';
+
+  // ── Reset total do estado de UI antes de aplicar novas permissões ──
+  // Garantir que elementos que foram ocultados para um professor
+  // ficam visíveis para um admin que entra a seguir
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.style.display = '';
+    btn.classList.remove('disabled');
+  });
+  // Repor botões de topbar
+  ['btn-backup','btn-sync-cloud'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.disabled = false; el.style.opacity = ''; el.style.pointerEvents = ''; }
+  });
+  // Repor botões de impressão
+  document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
+    btn.disabled = false; btn.style.opacity = ''; btn.style.pointerEvents = '';
+  });
+  // Repor botões do dashboard
+  ['btn-concluir-ano','btn-anos-ant','btn-goto-def'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.disabled = false; el.style.opacity = ''; el.style.pointerEvents = ''; }
+  });
+  // Repor sub-aba Sistema nas Definições (para admins)
+  const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
+  if (defSubSisBtn) defSubSisBtn.style.display = '';
+
+  // Mostrar aba histórico só para admins
+  document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
+  // Secções específicas de admin na sidebar
+  ['configuracoes','logs'].forEach(sec => {
+    const secEl = document.querySelector(`.nav-section[data-section="${sec}"]`);
+    if (secEl) secEl.style.display = isAdmin ? '' : 'none';
+  });
+  
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    const tab = btn.dataset.tab;
+    
+    // Admin access all tabs
+    if (isAdmin) {
+      btn.classList.remove('disabled');
+      return;
+    }
+
+    // Teacher restrictions - use dynamic permissions from BD
+    if (isTeacher) {
+      const allowedTabs = getPermTabsAcesso(); // dynamic from BD
+      
+      // controlo and historico always hidden for teachers
+      if (tab === 'controlo' || tab === 'historico') {
+        btn.style.display = 'none';
+        return;
+      }
+      
+      // comunicados sempre visível para todos os utilizadores autenticados
+      if (tab === 'comunicados') {
+        btn.classList.remove('disabled');
+        btn.style.display = '';
+        return;
+      }
+      
+      if (allowedTabs.includes(tab)) {
+        btn.classList.remove('disabled');
+        btn.style.display = '';
+      } else {
+        btn.style.display = 'none'; // Hide tabs not allowed
+        btn.classList.add('disabled');
+      }
+    }
+  });
+
+  // Bloquear botões específicos no dashboard e outras áreas
+  if (isTeacher) {
+    // Bloquear botão "Concluir Ano Lectivo"
+    const btnConcluirAno = document.getElementById('btn-concluir-ano');
+    if (btnConcluirAno) {
+      btnConcluirAno.disabled = true;
+      btnConcluirAno.style.opacity = '0.5';
+      btnConcluirAno.style.pointerEvents = 'none';
+    }
+    
+    // Bloquear botão "Anos Anteriores"
+    const btnAnosAnt = document.getElementById('btn-anos-ant');
+    if (btnAnosAnt) {
+      btnAnosAnt.disabled = true;
+      btnAnosAnt.style.opacity = '0.5';
+      btnAnosAnt.style.pointerEvents = 'none';
+    }
+    
+    // Bloquear botão "Definições" no dashboard
+    const btnGotoDef = document.getElementById('btn-goto-def');
+    if (btnGotoDef) {
+      btnGotoDef.disabled = true;
+      btnGotoDef.style.opacity = '0.5';
+      btnGotoDef.style.pointerEvents = 'none';
+    }
+  }
+
+  // FIX: bloqueios de backup/sync apenas para professores (não admins)
+  if (isTeacher) {
+    const btnBackup = document.getElementById('btn-backup');
+    if (btnBackup) { btnBackup.disabled = true; btnBackup.style.opacity = '0.5'; btnBackup.style.pointerEvents = 'none'; }
+    const btnSyncCloud = document.getElementById('btn-sync-cloud');
+    if (btnSyncCloud) { btnSyncCloud.disabled = true; btnSyncCloud.style.opacity = '0.5'; btnSyncCloud.style.pointerEvents = 'none'; }
+    document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+      btn.style.pointerEvents = 'none';
+    });
+  }
+  // section-limpeza removido — painel master
+
+  const secFirebaseBd = document.getElementById('section-firebase-bd');
+  if (secFirebaseBd) secFirebaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
+
+  // def-sub-sistema: o CSS garante que só é visível dentro de #tab-definicoes.active
+  // Limpar a classe 'visible' ao mudar de role para garantir estado correto
+  const sistemaDiv = document.getElementById('def-sub-sistema');
+  if (sistemaDiv && !isAdmin) sistemaDiv.classList.remove('visible');
+  
+  // Garantir que os botões de backup e gestão de ano só aparecem nas definições
+  const botoesFora = ['btn-bkp-now', 'btn-restore', 'btn-concluir-ano-def', 'btn-consultar-anos'];
+  botoesFora.forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) {
+      // Se o botão estiver fora da div def-sub-sistema, mover para dentro
+      const parent = btn.closest('#def-sub-sistema');
+      if (!parent) {
+        console.warn('Botão', id, 'está fora da sub-aba sistema');
+      }
+    }
+  });
+}
+
+function showLoginTab(tab) {
+  document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.login-form').forEach(f => f.classList.remove('active'));
+  document.querySelector(`.login-tab[data-login="${tab}"]`).classList.add('active');
+  document.getElementById(`${tab}-form`).classList.add('active');
+}
+
+// ========== LIMPAR LISTA ==========
+async function limparLista() {
+  const classe = document.getElementById('al-cls').value;
+  const turma = document.getElementById('al-trm').value;
+  
+  if (!classe || !turma) {
+    toast('Seleccione classe e turma para limpar.', 'warning');
+    return;
+  }
+
+  if (!confirm('⚠️ Tem certeza que deseja apagar TODOS os alunos da ' + (CLASSES_MAP[classe]||classe) + ' - Turma ' + turma + '?\n\nEsta acção não pode ser desfeita.')) {
+    return;
+  }
+
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  const toDelete = todosAlunos.filter(a => a.classe === classe && a.turma === turma && a.anoLectivo === S.ano);
+  
+  if (toDelete.length === 0) {
+    toast('Nenhum aluno encontrado nesta turma.', 'info');
+    return;
+  }
+
+  let deleted = 0;
+  for (const a of toDelete) {
+    // BD primeiro (igual a apagarAluno)
+    if (FB && isOnline) {
+      try { await FB.deleteDoc(FB.doc(FB.db, 'alunos', a.id)); } catch(e) { scheduleAutoSync(); }
+    } else { scheduleAutoSync(); }
+    await dbDel('alunos', a.id);
+    // Também remover notas do aluno
+    try {
+      const notasAluno = (await dbByIdx('notas', 'aid', a.id)); // OPT-5: índice aid
+      for (const n of notasAluno) {
+        if (FB && isOnline) { try { await FB.deleteDoc(FB.doc(FB.db, 'notas', n.id)); } catch(e){} }
+        await dbDel('notas', n.id);
+      }
+    } catch(e) {}
+    deleted++;
+  }
+  _invalidarCache('alunos'); // OPT-2
+  logAction('eliminacao','alunos','Limpar lista: '+deleted+' alunos removidos da '+cls(classe)+' Turma '+turma);
+  scheduleAutoSync();
+  toast(deleted + ' alunos removidos da ' + cls(classe) + ' - Turma ' + turma + '.', 'success');
+  loadAlunos();
+  loadDash();
+}
+
+// ========== CARTÕES VERTICAIS OTIMIZADOS ==========
+async function loadCart(){
+  // Ler config do cartão
+  const _cartCor    = S.cartaoCor    || '#1e3a5f';
+  const _cartCorTxt = S.cartaoCorTxt || '#ffffff';
+  const _cartBi     = S.cartaoBi     || false;
+  const _cartQr     = S.cartaoQr !== false; // true por defeito
+  function _cartQrImg(proc) {
+    if (!_cartQr || !proc) return '';
+    const url = 'https://api.qrserver.com/v1/create-qr-code/?size=52x52&data='+encodeURIComponent(proc);
+    return '<img src="'+url+'" style="width:52px;height:52px;border-radius:4px;background:#fff;padding:2px" alt="QR">';
+  }
+  function _cartBiRow(bi) {
+    if (!_cartBi || !bi) return '';
+    return '<div style="font-size:9px;margin-top:3px;opacity:.8">BI: '+bi+'</div>';
+  }
+  // Verificar permissão
+  if (currentUser && currentUser.role === 'teacher') {
+    toast('Acesso negado. Apenas administradores podem acessar Cartão do Aluno.', 'error');
+    const cont = $('cart-container');
+    cont.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso Restrito</h3><p>Esta área é apenas para administradores.</p></div>';
+    return;
+  }
+  
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  const s = gv('cart-search').toLowerCase(), c = gv('cart-cls'), t = gv('cart-trm');
+  if(s) alunos = alunos.filter(a => a.nome.toLowerCase().includes(s) || (a.processo||'').includes(s));
+  if(c) alunos = alunos.filter(a => a.classe === c);
+  if(t) alunos = alunos.filter(a => a.turma === t);
+  
+  // Ordenar por nome para definir número de ordem
+  alunos.sort((a,b) => a.nome.localeCompare(b.nome));
+  
+  const cont = $('cart-container');
+  if(!alunos.length){ cont.innerHTML = '<div class="empty"><div class="empty-ico">🪪</div><h3>Nenhum aluno</h3></div>'; return; }
+
+  const sigHtml = S.insignia
+    ? '<img class="sig-img" src="'+S.insignia+'" alt="Insígnia">'
+    : '<span style="font-size:12px; display:block;">🏫</span>';
+
+  // Grid de 3 colunas, quantas linhas forem necessárias
+  const porPagina = 9; // 3x3 = 9 cartões por página
+  const grupos = [];
+  for(let i=0;i<alunos.length;i+=porPagina) {
+    grupos.push(alunos.slice(i,i+porPagina));
+  }
+
+  let html = '<div id="cart-print-area">';
+
+  grupos.forEach((grupo, pgIdx)=>{
+    html += '<div class="cartao-grid-page" style="'+(pgIdx<grupos.length-1?'page-break-after:always':'')+'">';
+
+    for(let i=0;i<grupo.length;i++){
+      const a = grupo[i];
+      // Número de ordem (i + 1 dentro do grupo + offset da página)
+      const numeroOrdem = (pgIdx * porPagina) + i + 1;
+
+      // Data de nascimento: formatar DD/MM/AAAA se existir, senão mostrar linha para preencher à mão
+      let dnascHtml;
+      if (a.dnasc) {
+        const p = a.dnasc.split('-');
+        const dnFmt = p.length === 3 ? p[2] + ' / ' + p[1] + ' / ' + p[0] : a.dnasc;
+        dnascHtml = `<strong>${dnFmt}</strong>`;
+      } else {
+        dnascHtml = `<span style="display:inline-flex;gap:1px;align-items:baseline;letter-spacing:0">` +
+          `<span style="border-bottom:1px solid #444;display:inline-block;width:20px">&nbsp;</span>` +
+          `<span style="margin:0 1px">/</span>` +
+          `<span style="border-bottom:1px solid #444;display:inline-block;width:20px">&nbsp;</span>` +
+          `<span style="margin:0 1px">/</span>` +
+          `<span style="border-bottom:1px solid #444;display:inline-block;width:32px">&nbsp;</span>` +
+          `</span>`;
+      }
+
+      const nomeDisplay = a.nome;
+      const classeInfo = `${cls(a.classe)} · Turma ${a.turma} · Nº ${numeroOrdem}`;
+      const anoPeriodo = `${S.ano} · ${a.periodo || ''}`;
+      
+      html += `<div class="cartao-item">
+        <div class="cartao-top">
+          ${sigHtml}
+          <div class="cab-line">${S.cab1}</div>
+          <div class="cab-line">${S.cab2}</div>
+          <div class="cab-line">${S.cab3}</div>
+          <div class="cab-line">${S.cab4}</div>
+          <div class="escola-line">${S.cab5}</div>
+          <div class="tipo-line">CARTÃO DE ESTUDANTE</div>
+        </div>
+        <div class="cartao-body">
+          <div class="cartao-info">
+            <div class="nome">${nomeDisplay}</div>
+            <div class="classe-info">${classeInfo}</div>
+            <div class="detalhe" style="font-size:9px">Data de nascimento:</div>
+            <div class="detalhe" style="font-size:9px;margin-top:0">${dnascHtml}</div>
+            <div class="detalhe">${anoPeriodo}</div>
+          </div>
+          ${a.foto
+            ? '<img class="cartao-foto" src="'+a.foto+'" alt="foto">'
+            : '<div class="cartao-foto-ph">📷</div>'
+          }
+        </div>
+        <div class="cartao-footer">
+          <div class="assin-label">O/A Director(a)</div>
+          <div class="assin-linha"></div>
+        </div>
+      </div>`;
+    }
+
+    // Preencher slots vazios se necessário (para manter o grid alinhado)
+    for(let i=grupo.length; i<porPagina; i++){
+      html += '<div class="cartao-item empty-slot"></div>';
+    }
+
+    html += '</div>';
+  });
+
+  html += '</div>';
+  html += '<div class="alert a-in mt no-print">ℹ️ '+alunos.length+' cartões gerados em '+grupos.length+' página(s) A4.</div>';
+  cont.innerHTML = html;
+}
+
+// ========== USERS MANAGEMENT ==========
+async function loadUsers() {
+  if (!currentUser || currentUser.role !== 'admin') return;
+
+  // O listener _iniciarListenerUsersPendentes já mantém o IndexedDB sincronizado.
+  // Ao abrir a aba manualmente, fazer apenas uma leitura pontual da BD
+  // se os dados locais puderem estar desactualizados (ex: primeiro carregamento da aba).
+  if (FB && isOnline) {
+    try {
+      const { db, collection, query, where, getDocs } = FB;
+      // Buscar apenas pendentes e aprovados em duas queries separadas — evitar getDocs completo
+      const [snapPend, snapAprov] = await Promise.all([
+        getDocs(query(collection(db, 'users'), where('status', '==', 'pending'))),
+        getDocs(query(collection(db, 'users'), where('status', '==', 'approved')))
+      ]);
+      for (const d of [...snapPend.docs, ...snapAprov.docs]) {
+        const fbUser = d.data();
+        if (fbUser && fbUser.id) await dbPutSafe('users', fbUser);
+      }
+    } catch(e) {
+      console.warn('Erro ao buscar users BD:', e);
+    }
+  }
+
+  const users = await dbAll('users');
+  // Pré-calcular VIP fora do .map() (await não é válido dentro de .map() síncrono)
+  const _sortedForVip = [...users].sort((a, b) => {
+    const ca = a.createdAt || a.criadoEm || '';
+    const cb = b.createdAt || b.criadoEm || '';
+    return ca.localeCompare(cb);
+  });
+  const _vipUserId = _sortedForVip.length > 0 ? _sortedForVip[0].id : null;
+  const _uSearch = (document.getElementById('users-search')?.value||'').toLowerCase();
+  let pending = users.filter(u => u.status === 'pending');
+  let approved = users.filter(u => u.status === 'approved' && u.id !== currentUser.id);
+  if (_uSearch) {
+    const _uf = u => (u.nome||'').toLowerCase().includes(_uSearch)||(u.email||'').toLowerCase().includes(_uSearch);
+    pending = pending.filter(_uf);
+    approved = approved.filter(_uf);
+  }
+  
+  const pendingDiv = document.getElementById('users-pending');
+  const approvedDiv = document.getElementById('users-approved');
+  
+  pendingDiv.innerHTML = pending.length ? pending.map(u => {
+    const isAdminAccount = u.role === 'admin';
+    const canApprove = !isAdminAccount || isVip;
+    return `
+    <div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div>
+        <div style="font-weight:700;font-size:13px">${u.nome} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--tx3)">${u.email}</div>
+        <div style="font-size:11px;color:var(--tx3)">${u.cargo}</div>
+        ${u.disciplinas && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.join(', ')+'</div>' : ''}
+        ${isAdminAccount && !isVip ? '<div style="font-size:10px;color:#f59e0b;margin-top:4px">🔒 Aprovação requer admin VIP</div>' : ''}
+      </div>
+      <div style="display:flex;gap:6px">
+        ${canApprove ? `<button class="btn btn-g btn-xs approve-btn" data-user="${u.id}">✅ Aprovar</button>` : `<button class="btn btn-s btn-xs" disabled style="opacity:0.4" title="Apenas VIP pode aprovar admins">🔒 Aprovar</button>`}
+        <button class="btn btn-d btn-xs reject-btn" data-user="${u.id}">❌ Rejeitar</button>
+      </div>
+    </div>
+  `}).join('') : '<div class="empty"><div class="empty-ico">👤</div><h3>Nenhum pendente</h3></div>';
+  
+  approvedDiv.innerHTML = approved.length ? approved.map(u => {
+    const discTag = u.disciplinas && u.disciplinas.length
+      ? '<div style="font-size:11px;color:var(--ac2);margin-top:3px">📚 '+u.disciplinas.join(', ')+'</div>'
+      : (u.role === 'teacher' ? '<div style="font-size:11px;color:#f59e0b;margin-top:3px">⚠️ Sem disciplinas definidas</div>' : '');
+    const profBadge = u.role === 'teacher' ? '<span style="font-size:10px;background:#3b82f6;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">PROF</span>' : '';
+    const discBtn = u.role === 'teacher'
+      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+u.id+'" data-nome="'+u.nome.replace(/"/g,'&quot;')+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
+      : '';
+    // ── FIX2: Verificar se este utilizador é o VIP (primeiro admin criado) ──
+    // O botão eliminar NÃO é mostrado para o utilizador VIP, excepto ao próprio VIP
+    const isThisUserVip = u.id === _vipUserId;
+    // Só mostrar botão eliminar se: o utilizador alvo NÃO é VIP, OU quem está a ver É o próprio VIP
+    const podeEliminar = !isThisUserVip || isVip;
+    const btnEliminar = podeEliminar
+      ? '<button class="btn btn-d btn-xs" data-delete="'+u.id+'">🗑️ Eliminar</button>'
+      : '<span style="font-size:10px;color:#f59e0b;padding:2px 6px;background:rgba(245,158,11,.12);border-radius:6px" title="Conta protegida — apenas VIP pode eliminar">👑 VIP</span>';
+    return '<div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'
+      + '<div style="flex:1;min-width:0">'
+      + '<div style="font-weight:700;font-size:13px">'+u.nome+' '+profBadge+(isThisUserVip ? ' <span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">👑 VIP</span>' : '')+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+u.email+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+u.cargo+'</div>'
+      + discTag
+      + '</div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
+      + discBtn
+      + '<button class="btn btn-s btn-xs btn-edit-user" data-uid="'+u.id+'" data-nome="'+escAttr(u.nome||'')+'">✏️ Editar</button>'
+      + '<button class="btn btn-s btn-xs btn-notif-user" data-uid="'+u.id+'" title="Reenviar notificação de aprovação">🔔</button>'
+      + btnEliminar
+      + '</div>'
+      + '</div>';
+  }).join('') : '<div class="empty"><div class="empty-ico">👤</div><h3>Nenhum aprovado</h3></div>';
+  
+  document.querySelectorAll('.approve-btn').forEach(btn => {
+    btn.addEventListener('click', () => approveUser(btn.dataset.user));
+  });
+  document.querySelectorAll('.reject-btn').forEach(btn => {
+    btn.addEventListener('click', () => rejectUser(btn.dataset.user));
+  });
+  document.querySelectorAll('[data-delete]').forEach(btn => {
+    btn.addEventListener('click', () => deleteUser(btn.dataset.delete));
+  });
+  // Botões editar nome/cargo
+  document.querySelectorAll('.btn-edit-user').forEach(btn => {
+    btn.addEventListener('click', () => _abrirModalEditarUser(btn.dataset.uid, btn.dataset.nome));
+  });
+  // Botões notificar aprovação
+  document.querySelectorAll('.btn-notif-user').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const _uid = btn.dataset.uid;
+      if (!FB || !isOnline) { toast('Sem ligação. Não é possível notificar.','error'); return; }
+      try {
+        const _uObj = await dbGet('users', _uid);
+        if (_uObj) { _uObj.pendingNotif=true; _uObj.notifTs=Date.now(); await fbWrite('users',_uid,_uObj); await dbPut('users',_uObj); }
+        toast('Notificação enviada!','success');
+      } catch(e) { toast('Erro ao notificar: '+e.message,'error'); }
+    });
+  });
+  // Botão editar disciplinas (apenas VIP)
+  if (isVip) {
+    document.querySelectorAll('.btn-edit-discs').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const discsAtuais   = JSON.parse(decodeURIComponent(btn.dataset.discs   || '%5B%5D'));
+        const classesAtuais = JSON.parse(decodeURIComponent(btn.dataset.classes || '%5B%5D'));
+        const turmasAtuais  = JSON.parse(decodeURIComponent(btn.dataset.turmas  || '%5B%5D'));
+        abrirModalDisciplinas(btn.dataset.uid, btn.dataset.nome, discsAtuais, classesAtuais, turmasAtuais);
+      });
+    });
+  } else {
+    document.querySelectorAll('.btn-edit-discs').forEach(btn => { btn.style.display = 'none'; });
+  }
+}
+
+// ── Gestão de disciplinas de professores (VIP only) ──
+function abrirModalDisciplinas(uid, nome, discsAtuais, classesAtuais, turmasAtuais) {
+  const allDiscs = ['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
+  const checks = allDiscs.map(d => {
+    const checked = discsAtuais.includes(d) ? 'checked' : '';
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer;font-size:13px">'
+      + '<input type="checkbox" class="disc-chk" value="'+d+'" '+checked+' style="width:15px;height:15px"> '+d+'</label>';
+  }).join('');
+  const classesArr = classesAtuais || [];
+  const clsChecks = CLASSES_LIST.map(c => {
+    const checked = classesArr.includes(c) ? 'checked' : '';
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;cursor:pointer;font-size:13px">'
+      + '<input type="checkbox" class="cls-chk" value="'+c+'" '+checked+' style="width:15px;height:15px"> '+CLASSES_MAP[c]+'</label>';
+  }).join('');
+  const turmasArr = turmasAtuais || [];
+  const trmChecks = TURMAS.map(t => {
+    const checked = turmasArr.includes(t) ? 'checked' : '';
+    return '<label style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;cursor:pointer;font-size:13px">'
+      + '<input type="checkbox" class="trm-chk" value="'+t+'" '+checked+' style="width:15px;height:15px"> '+t+'</label>';
+  }).join('');
+  const mo = document.createElement('div');
+  mo.className = 'mo';
+  mo.id = 'mo-discs-tmp';
+  const removeCmd = "document.getElementById('mo-discs-tmp').remove()";
+  mo.innerHTML = '<div class="mo-box sm"><div class="mo-hd"><div class="mo-title">📚 Disciplinas, Classes e Turmas de '+nome+'</div><button class="mo-close" onclick="'+removeCmd+'">✕</button></div>'
+    + '<div style="max-height:420px;overflow-y:auto;padding:8px 0">'
+    + '<div style="font-size:11px;font-weight:700;color:var(--ac2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Disciplinas</div>'
+    + checks
+    + '<div style="font-size:11px;font-weight:700;color:var(--ac2);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.5px">Classes que lecciona</div>'
+    + clsChecks
+    + '<div style="font-size:11px;font-weight:700;color:var(--ac2);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.5px">Turmas que lecciona</div>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:2px">'+trmChecks+'</div>'
+    + '</div>'
+    + '<div style="font-size:11px;color:var(--tx3);padding:6px 0">Seleccione as disciplinas, classes e turmas que este professor lecciona.</div>'
+    + '<div class="mo-ft"><button class="btn btn-s" onclick="'+removeCmd+'">Cancelar</button>'
+    + '<button class="btn btn-p" id="btn-salvar-discs-tmp">💾 Guardar</button></div></div>';
+  document.body.appendChild(mo);
+  mo.style.display = 'flex';
+  mo.querySelector('#btn-salvar-discs-tmp').addEventListener('click', async () => {
+    const selecionadas = [...mo.querySelectorAll('.disc-chk:checked')].map(c => c.value);
+    const classesSel  = [...mo.querySelectorAll('.cls-chk:checked')].map(c => c.value);
+    const turmasSel   = [...mo.querySelectorAll('.trm-chk:checked')].map(c => c.value);
+    await salvarDisciplinasProfessor(uid, selecionadas, classesSel, turmasSel);
+    mo.remove();
+    loadUsers();
+    loadDefProfDiscs();
+    (window.renderDiscsPorClasse || renderDiscsPorClasse)();
+  });
+}
+
+async function salvarDisciplinasProfessor(uid, disciplinas, classes, turmas) {
+  const user = await dbGet('users', uid);
+  if (!user) return;
+  user.disciplinas = disciplinas;
+  if (classes !== undefined) user.classes = classes;
+  if (turmas !== undefined) user.turmas = turmas;
+  user._updatedAt = Date.now();
+  fbWrite('users', user.id, user); // BD primeiro
+  await dbPut('users', user);
+  scheduleAutoSync();
+  logAction('edicao','utilizadores','Disciplinas actualizadas para: '+user.nome+' → '+(disciplinas.join(', ')||'(nenhuma)'));
+  toast('Disciplinas guardadas para '+user.nome+'!','success');
+}
+
+async function approveUser(id) {
+  // Buscar da BD para ter a versão mais actual
+  let user = null;
+  if (FB && isOnline) {
+    try {
+      const { db, doc, getDoc, collection } = FB;
+      const snap = await getDoc(doc(collection(db, 'users'), id));
+      if (snap.exists()) user = snap.data();
+    } catch(e) {}
+  }
+  if (!user) user = await dbGet('users', id);
+  if (!user) return;
+
+  // Só admin VIP pode aprovar outros administradores
+  if (user.role === 'admin' && !isVip) {
+    toast('🔒 Apenas o administrador VIP pode aprovar outras contas de administrador.', 'error');
+    return;
+  }
+
+  user.status = 'approved';
+  user._updatedAt = Date.now();
+
+  // Guardar na BD PRIMEIRO (fonte primária) — utilizador pode fazer login imediatamente
+  let savedFB = false;
+  if (FB && isOnline) {
+    try {
+      const { db, doc, setDoc, collection } = FB;
+      await setDoc(doc(collection(db, 'users'), user.id), user);
+      savedFB = true;
+    } catch(e) { console.warn('approveUser BD:', e); }
+  }
+  await dbPut('users', user);
+  if (!savedFB) { fbWrite('users', user.id, user); scheduleAutoSync(); }
+
+  logAction('aprovacao','utilizadores','Aprovado: '+user.nome+' ('+user.cargo+')');
+  toast('Utilizador aprovado' + (savedFB ? ' e guardado na nuvem!' : ' localmente. A sincronizar...'), 'success');
+  loadUsers();
+}
+
+async function rejectUser(id) {
+  await dbDel('users', id);
+  if (FB && isOnline) {
+    try {
+      const { db, doc, collection, deleteDoc } = FB;
+      await deleteDoc(doc(collection(db, 'users'), id));
+    } catch(e) { console.warn('Erro BD rejectUser:', e); }
+  } else {
+    scheduleAutoSync();
+  }
+  logAction('rejeicao','utilizadores','Registo rejeitado/removido');
+  toast('Utilizador rejeitado.', 'info');
+  loadUsers();
+}
+
+async function deleteUser(id) {
+  if (!confirm('Tem certeza que deseja eliminar este utilizador?')) return;
+  
+  // 1. Apagar da BD PRIMEIRO (fonte de verdade)
+  if (FB && isOnline) {
+    try {
+      const { db, doc, collection, deleteDoc } = FB;
+      await deleteDoc(doc(collection(db, 'users'), id));
+    } catch(e) {
+      toast('Erro ao apagar da nuvem: ' + e.message, 'error');
+      return; // Não apagar local se falhou na BD
+    }
+  }
+  
+  // 2. Só depois apagar local
+  await dbDel('users', id);
+  
+  logAction('eliminacao','utilizadores','Eliminado utilizador ID:'+id);
+  toast('Utilizador eliminado definitivamente.', 'info');
+  loadUsers();
+}
+
+// ========== UTILS ==========
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
+function gv(id) { const e=document.getElementById(id); return e ? e.value.trim() : ''; }
+function sv(id,v) { const e=document.getElementById(id); if(e) e.value=v||''; }
+function $(id) { return document.getElementById(id); }
+
+function idade(dnasc) {
+  if (!dnasc) return '--';
+  const n = new Date(dnasc+'T00:00:00'), h = new Date();
+  let a = h.getFullYear()-n.getFullYear();
+  if(h.getMonth()<n.getMonth()||(h.getMonth()===n.getMonth()&&h.getDate()<n.getDate())) a--;
+  return a;
+}
+
+function fmtDate(d) {
+  if(!d) return '--';
+  return new Date(d+'T00:00:00').toLocaleDateString('pt-AO');
+}
+
+function cls(c) {
+  // Respeita nomes personalizados definidos em Disciplinas por Classe (VIP)
+  if (S && S.classeNomes && S.classeNomes[c]) return S.classeNomes[c];
+  return CLASSES_MAP[c]||c;
+}
+
+function discs(aluno) {
+  // Ordem oficial das disciplinas
+  const DISC_ORDER = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+
+  // 1ª prioridade: língua definida nas definições da turma (Director de Turma)
+  const dtTurma = (S.directores||[]).find(d => d.classe === (aluno&&aluno.classe) && d.turma === (aluno&&aluno.turma));
+  const linguaTurma = dtTurma?.lingua || null;
+
+  // 2ª prioridade: língua do aluno individualmente; 3ª padrão: Inglês
+  const lng = linguaTurma
+    ? (linguaTurma === 'Francês' ? 'Língua Francesa' : 'Língua Inglesa')
+    : ((aluno && aluno.lingua === 'Francês') ? 'Língua Francesa' : 'Língua Inglesa');
+
+  let lista;
+  if (aluno && S.discsPorClasse && S.discsPorClasse[aluno.classe] && S.discsPorClasse[aluno.classe].length > 0) {
+    lista = [...S.discsPorClasse[aluno.classe]];
+    // Substituir a língua estrangeira na lista pela definida na turma
+    const temIng = lista.includes('Língua Inglesa');
+    const temFra = lista.includes('Língua Francesa');
+    if (temIng || temFra) {
+      lista = lista.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa');
+      lista.push(lng); // adicionar apenas a língua correcta
+    }
+  } else {
+    lista = [...DISC_BASE];
+    lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
+  }
+
+  // Reordenar pela ordem oficial
+  return lista.sort((a, b) => {
+    const ia = DISC_ORDER.indexOf(a), ib = DISC_ORDER.indexOf(b);
+    if (ia === -1 && ib === -1) return 0;
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    if (a === 'Língua Inglesa' && b === 'Língua Francesa') return lng === 'Língua Inglesa' ? -1 : 1;
+    if (a === 'Língua Francesa' && b === 'Língua Inglesa') return lng === 'Língua Francesa' ? -1 : 1;
+    return ia - ib;
+  });
+}
+
+function pNota(v) {
+  if(v===''||v===null||v===undefined) return null;
+  const n = parseFloat(v);
+  return isNaN(n) ? null : Math.min(20, Math.max(0, n));
+}
+
+function calcMT(mac, npt) {
+  const m = pNota(mac), n = pNota(npt);
+  if(m===null && n===null) return null;
+  return Math.round(((m||0)+(n||0))/2*100)/100;
+}
+
+function calcMFD(t1,t2,t3) {
+  const v1=pNota(t1),v2=pNota(t2),v3=pNota(t3);
+  if(v1===null&&v2===null&&v3===null) return null;
+  return Math.round(((v1||0)+(v2||0)+(v3||0))/3*100)/100;
+}
+
+function calcMediaGeral(aluno, notas, ano) {
+  const dd = discs(aluno);
+  let tot = 0;
+  const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
+  // Aceitar tanto Array (compatibilidade) como Map pré-construído (performance em turmas grandes)
+  const _isMap = notas instanceof Map;
+  dd.forEach(d => {
+    const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
+    const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+    const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
+    tot += (mark !== null ? mark : 0);
+  });
+  // Língua Inglesa e Língua Francesa contam como 1 slot na divisão
+  const temLingua = dd.includes('Língua Inglesa') || dd.includes('Língua Francesa');
+  const semLingua = dd.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
+  const numDisc = semLingua + (temLingua ? 1 : 0) || 12;
+  return Math.round(tot / numDisc * 100) / 100;
+}
+
+function notaKey(aid,disc,ano) { return aid+'__'+disc+'__'+(ano||'').replace(/\//g,'_'); }
+
+// Mapa de nomes equivalentes para disciplinas (normalização)
+const _DISC_ALIAS = {
+  'Educação Física': 'Ed. Física', 'Ed. Fisica': 'Ed. Física', 'Educ. Física': 'Ed. Física',
+  'E.M.C.': 'E.M.C', 'EMC': 'E.M.C', 'Educação Moral e Cívica': 'E.M.C',
+  'E.V.P.': 'E.V.P', 'EVP': 'E.V.P', 'Educação Visual e Plástica': 'E.V.P',
+  'Ed. Laboral': 'Ed. Laboral', 'Educação Laboral': 'Ed. Laboral',
+  'Língua Inglesa': 'Língua Inglesa', 'Inglês': 'Língua Inglesa',
+  'Língua Francesa': 'Língua Francesa', 'Francês': 'Língua Francesa',
+};
+function _normDisc(d) { return _DISC_ALIAS[d] || d; }
+
+function getN(notas, aid, disc, ano) {
+  const discNorm = _normDisc(disc);
+  const fallback = {id:notaKey(aid,discNorm,ano),alunoId:aid,disciplina:discNorm,anoLectivo:ano,
+     mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  // Procurar com nome normalizado primeiro, depois nome original
+  let found = notas.find(n=>n&&!Array.isArray(n)&&n.id===notaKey(aid,discNorm,ano));
+  if (!found && discNorm !== disc) {
+    found = notas.find(n=>n&&!Array.isArray(n)&&n.id===notaKey(aid,disc,ano));
+  }
+  // Procurar também pelo alias inverso (ex: guardou com 'Educação Física', procura 'Ed. Física')
+  if (!found) {
+    const altKey = Object.entries(_DISC_ALIAS).find(([k,v])=>v===discNorm && k!==discNorm);
+    if (altKey) found = notas.find(n=>n&&!Array.isArray(n)&&n.id===notaKey(aid,altKey[0],ano));
+  }
+  if (!found) return fallback;
+  // Garantir que todos os campos MT/MAC/NPT são números ou null (nunca undefined)
+  ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(c => { if (found[c] === undefined) found[c] = null; });
+  return found;
+}
+
+// ── Performance: Mapa de notas por chave (O(1) lookup) ──────────────────────
+function _buildNotasMap(notas) {
+  const m = new Map();
+  notas.forEach(n => { if(n && !Array.isArray(n) && n.id) m.set(n.id, n); });
+  return m;
+}
+function getN_map(notasMap, aid, disc, ano) {
+  const discNorm = _normDisc(disc);
+  const fallback = {id:notaKey(aid,discNorm,ano),alunoId:aid,disciplina:discNorm,anoLectivo:ano,
+     mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  let found = notasMap.get(notaKey(aid,discNorm,ano));
+  if (!found && discNorm !== disc) found = notasMap.get(notaKey(aid,disc,ano));
+  if (!found) {
+    const altKey = Object.entries(_DISC_ALIAS).find(([k,v])=>v===discNorm && k!==discNorm);
+    if (altKey) found = notasMap.get(notaKey(aid,altKey[0],ano));
+  }
+  if (!found) return fallback;
+  ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(c => { if(found[c]===undefined) found[c]=null; });
+  return found;
+}
+
+// ── EJA/9ª: nota final efectiva (REC > MT_exame > MFD) ──────────────────────
+// NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
+function calcNotaFinalEJA(nota, mfd) {
+  if(nota.rec !== null && nota.rec !== undefined) return nota.rec;
+  if(mfd === null) return null; // sem MFD = sem nota
+  // NE null = 0 (espaço em branco conta como 0)
+  const ne = (nota.ne !== null && nota.ne !== undefined) ? nota.ne : 0;
+  return Math.round((mfd*0.6 + ne*0.4)*100)/100;
+}
+
+// ── [SGE-MASTER] Ecrã de bloqueio (revogação / expiração) ──────────────────
+function _sgeShowBlockScreen(msg, color, icon) {
+  color = color || '#ef4444'; icon = icon || '🔒';
+  const ex = document.getElementById('sge-block-overlay');
+  if (ex) ex.remove();
+  const ov = document.createElement('div');
+  ov.id = 'sge-block-overlay';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.93);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px';
+  ov.innerHTML = `
+    <div style="background:#0C0F1A;border:2px solid ${color};border-radius:16px;padding:36px 32px;max-width:420px;width:100%;text-align:center;box-shadow:0 24px 80px rgba(0,0,0,.9)">
+      <div style="font-size:56px;margin-bottom:14px">${icon}</div>
+      <div style="font-size:20px;font-weight:800;color:${color};margin-bottom:10px">Acesso Bloqueado</div>
+      <div style="color:#A8B4CC;font-size:13px;line-height:1.75;margin-bottom:24px;white-space:pre-line">${msg}</div>
+      <div style="background:rgba(255,255,255,.04);border-radius:8px;padding:10px 14px;font-size:11px;color:#5C6B85">
+        Sistema SGE Escolar · Gerido pelo Painel Master
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  // Esconder tudo por baixo
+  const ms = document.getElementById('main-system');
+  if (ms) ms.style.display = 'none';
+}
+
+// ── [SGE-MASTER v10] Polling de licença — verifica Master directamente ──
+async function _verificarLicencaNoFirebaseMaster() {
+  try {
+    const stRaw = localStorage.getItem('sge_lic_state');
+    if (!stRaw) return;
+    const st = JSON.parse(stRaw);
+    if (!st || !st.dbConfig) return;
+
+    // ── Supabase: verificar no Master Supabase ──────
+    if (st.dbConfig.supabaseUrl && !st.dbConfig.projectId) {
+      // Config Supabase sem projectId legado — verificar no Master Supabase
+      try {
+        const MASTER_SB_URL = (window.SGE_CONFIG && window.SGE_CONFIG.MASTER_SUPABASE_URL) || 'https://kjhqsdtxeskfmwtjvppi.supabase.co';
+        const MASTER_SB_KEY = (window.SGE_CONFIG && window.SGE_CONFIG.MASTER_SUPABASE_ANON_KEY) || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtqaHFzZHR4ZXNrZm13dGp2cHBpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1MjU0OTcsImV4cCI6MjA5MDEwMTQ5N30.ovFgzNFR9BKcXebuocZ-WBCDDpmdxvZfBU6kRyexD-o';
+        const licCode = st.lic && st.lic !== 'direct' ? st.lic : null;
+        if (!licCode) return; // sem código de licença, não verificar
+        const resp = await fetch(
+          `${MASTER_SB_URL}/rest/v1/databases?data->>licenca=eq.${encodeURIComponent(licCode)}&select=*&limit=1`,
+          { headers: { 'apikey': MASTER_SB_KEY, 'Authorization': `Bearer ${MASTER_SB_KEY}` } }
+        );
+        if (!resp.ok) return;
+        const rows = await resp.json();
+        if (!rows || !rows.length) return;
+        const d = rows[0].data || rows[0];
+        if (d.revoked) {
+          _sgeShowBlockScreen('Esta licença foi revogada pelo administrador.\nContacte o suporte SGE.', '#ef4444', '🔒');
+          return;
+        }
+        if (d.expiresAt && Date.now() > d.expiresAt) {
+          _sgeShowBlockScreen('A licença desta escola expirou.\nContacte o administrador para renovação.', '#f59e0b', '⏰');
+          return;
+        }
+        st.lastServerCheck = Date.now();
+        localStorage.setItem('sge_lic_state', JSON.stringify(st));
+      } catch(e) {
+        console.log('[SGE-Master] Erro ao verificar licença Supabase:', e.message);
+      }
+      return;
+    }
+
+    if (!st.dbConfig.projectId) return; // sem projectId, não verificar Master
+
+    // Usar REST API directamente — sem import() que falha no mobile
+    const MASTER_KEY = "AIzaSyD5bj9gwn-ya3zSpjMTcUVOaAWrDE8DTB4";
+    const MASTER_PROJ = "sistemaescolarrd";
+    const BASE = `https://firestore.googleapis.com/v1/projects/${MASTER_PROJ}/databases/(default)/documents`;
+
+    function _fromFS(fields) {
+      if (!fields) return null;
+      const o = {};
+      for (const k in fields) {
+        const fv = fields[k];
+        if      ('booleanValue'   in fv) o[k] = fv.booleanValue;
+        else if ('integerValue'   in fv) o[k] = parseInt(fv.integerValue);
+        else if ('doubleValue'    in fv) o[k] = fv.doubleValue;
+        else if ('stringValue'    in fv) o[k] = fv.stringValue;
+        else if ('timestampValue' in fv) o[k] = new Date(fv.timestampValue).getTime();
+        else if ('mapValue'       in fv) o[k] = _fromFS((fv.mapValue||{}).fields||{});
+        else                             o[k] = null;
+      }
+      return o;
+    }
+
+    async function _restQuery(col, field, value) {
+      const body = { structuredQuery: {
+        from: [{collectionId: col}],
+        where: { fieldFilter: { field: {fieldPath: field}, op: 'EQUAL', value: {stringValue: value} } },
+        limit: 1
+      }};
+      const r = await fetch(`${BASE}:runQuery?key=${MASTER_KEY}`, {
+        method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+      });
+      if (!r.ok) return null;
+      const rows = await r.json();
+      const hit = rows.find(row => row.document);
+      return hit ? _fromFS(hit.document.fields) : null;
+    }
+
+    async function _restGet(col, id) {
+      const r = await fetch(`${BASE}/${col}/${encodeURIComponent(id)}?key=${MASTER_KEY}`);
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d.fields ? _fromFS(d.fields) : null;
+    }
+
+    let serverData = null;
+
+    // 1. Procurar em 'databases' por projectId
+    try { serverData = await _restQuery('databases', 'projectId', st.dbConfig.projectId); } catch(e) {}
+
+    // 2. Procurar em 'access_codes' pelo código de licença
+    if (!serverData && st.lic && st.lic !== 'direct' && st.lic !== 'sdk-direct' && st.lic !== 'link' && st.lic !== 'qr') {
+      try { serverData = await _restGet('access_codes', st.lic); } catch(e) {}
+    }
+
+    if (!serverData) {
+      // Não encontrado no Master — não bloquear (pode ser BD nova ou regras bloqueiam)
+      console.log('[SGE-Master] BD não verificável no Master — a continuar normalmente.');
+      return;
+    }
+
+    // Actualizar estado local
+    st.dbConfig = { ...st.dbConfig, revoked: serverData.revoked || false, expiresAt: serverData.expiresAt || null };
+    st.lastServerCheck = Date.now();
+    localStorage.setItem('sge_lic_state', JSON.stringify(st));
+    try {
+      const ac = JSON.parse(localStorage.getItem('sge_active_fb_config') || '{}');
+      ac.revoked = serverData.revoked || false;
+      ac.expiresAt = serverData.expiresAt || null;
+      localStorage.setItem('sge_active_fb_config', JSON.stringify(ac));
+    } catch(e) {}
+
+    const already = document.getElementById('sge-block-overlay');
+    if (already) return;
+    if (serverData.revoked === true)
+      _sgeShowBlockScreen('A licença desta escola foi revogada.\nContacte o administrador do SGE.', '#ef4444', '🔒');
+    else if (serverData.expiresAt && Date.now() > serverData.expiresAt)
+      _sgeShowBlockScreen('A licença expirou em ' + new Date(serverData.expiresAt).toLocaleDateString('pt-PT') + '.', '#f59e0b', '⏰');
+    else
+      console.log('[SGE-Master] Licença verificada — válida.');
+  } catch(e) {
+    // Falha silenciosa — não crítico, não afecta funcionamento
+    console.log('[SGE-Master] Verificação Master ignorada (não crítico):', e.message || e);
+  }
+}
+
+(function _masterLicencePolling() {
+  // Verificar a cada 5 minutos via cache local — mas só bloquear se dado recente
+  setInterval(function() {
+    try {
+      const raw = localStorage.getItem('sge_lic_state');
+      if (!raw) return;
+      const st = JSON.parse(raw);
+      if (!st || !st.dbConfig) return;
+      const already = document.getElementById('sge-block-overlay');
+      if (already) return;
+      // Só usar cache local para bloquear se foi verificado no servidor há menos de 1 hora
+      const idadeCheck = Date.now() - (st.lastServerCheck || 0);
+      const cacheValido = idadeCheck < 60 * 60 * 1000; // < 1 hora
+      if (st.dbConfig.revoked === true && cacheValido)
+        _sgeShowBlockScreen('A licença desta escola foi revogada.\nContacte o administrador do SGE.', '#ef4444', '🔒');
+      else if (st.dbConfig.expiresAt && Date.now() > st.dbConfig.expiresAt && cacheValido)
+        _sgeShowBlockScreen('A licença expirou em ' + new Date(st.dbConfig.expiresAt).toLocaleDateString('pt-PT') + '.', '#f59e0b', '⏰');
+    } catch(e) {}
+  }, 5 * 60 * 1000);
+
+  // Verificar directamente no Master a cada 10 minutos
+  setInterval(() => _verificarLicencaNoFirebaseMaster(), 10 * 60 * 1000);
+})();
+
+// ── Exposição global para módulos externos (melhorias v3.3) ──────────────
+function _exposeGlobals() {
+  window.S              = S;
+  window.calcMFD        = calcMFD;
+  window.calcNotaFinalEJA = calcNotaFinalEJA;
+  window._buildNotasMap   = _buildNotasMap;
+  window.getN_map         = getN_map;
+  window.calcMT         = calcMT;
+  window.discs          = discs;
+  window.getN           = getN;
+  window.currentUser    = currentUser;
+  window.CLASSES_MAP    = CLASSES_MAP;
+  window.CLASSES_LIST   = CLASSES_LIST;
+  window.DISC_BASE      = DISC_BASE;
+  window.dbAll          = dbAll;
+  window.dbGet          = dbGet;
+  window.toast          = toast;
+  window.fmtDate        = fmtDate;
+  window.gerarCab       = gerarCab;
+  window.getAllAlunosAno = getAllAlunosAno;
+  window.getAllNotasAno  = getAllNotasAno;
+  window.calcSit        = calcSit;
+  window.cls            = cls;
+  window.idade          = idade;
+  window.dbByIdx        = dbByIdx;
+  window.dbPut          = dbPut;
+  window.backup         = backup;
+  window.saveCfg        = saveCfg;
+  window.applySettings  = applySettings;
+  window.logAction      = logAction;
+  window.openMo         = openMo;
+  window.closeMo        = closeMo;
+  window.loadDash       = loadDash;
+  window.loadAlunos     = loadAlunos;
+  window.loadMP         = loadMP;
+  window.gv             = gv;
+  window.toast          = toast;
+  window.fbWrite        = fbWrite;
+  window.uid            = uid;
+  window.gerarProc      = gerarProc;
+  window.findMasterIdByNome = findMasterIdByNome;
+  window.saveNota       = saveNota;
+  window.scheduleAutoSync = scheduleAutoSync;
+  window.popClasses     = popClasses;
+  window._detectarSexo  = _detectarSexo;
+  window._iniciarListenerNotasTempoReal = typeof _iniciarListenerNotasTempoReal !== 'undefined' ? _iniciarListenerNotasTempoReal : null;
+  window.printArea      = printArea;
+  window.saveCfg        = saveCfg;
+  window.TURMAS         = TURMAS;
+  // showTab, loadDash, flushSyncQueue definidos mais adiante — expor via proxy lazy
+  window._sgeInternal   = window._sgeInternal || {};
+  window._sgeInternal.getShowTab        = () => typeof showTab === 'function' ? showTab : null;
+  window._sgeInternal.getLoadDash       = () => typeof loadDash === 'function' ? loadDash : null;
+  window._sgeInternal.getFlushSyncQueue = () => typeof flushSyncQueue === 'function' ? flushSyncQueue : null;
+  window._sgeInternal.getDbAll          = () => dbAll;
+
+  // ── Controlo de quota BD — expor globalmente (necessário para onclick no HTML) ──
+  window._pausarFirebaseManual    = _pausarFirebaseManual;
+  window._retomarFirebaseManual   = _retomarFirebaseManual;
+  window._atualizarBotaoPausa     = _atualizarBotaoPausa;
+  window._tentarReactivarListeners = _tentarReactivarListeners;
+  window._actualizarBarraQuota    = _actualizarBarraQuota;
+  window._actualizarContadoresPausa = _actualizarContadoresPausa;
+  window._isQuotaExcedida         = _isQuotaExcedida;
+  window._quotaOpsToday           = _quotaOpsToday;
+  window._quotaAddOps             = _quotaAddOps;
+}
+// Chamar imediatamente e também após login (currentUser muda)
+_exposeGlobals();
+
+// ── Aplicar tipografia dos documentos ────────────────────────
+function _applyDocFont() {
+  const Sv = (typeof S === 'function') ? S() : S;
+  const tipografias = Sv.docTipografias || {};
+  const certTf = tipografias['certificado'] || {};
+  const ff  = certTf.fontFamily    || "'Times New Roman', Times, serif";
+  const fs  = certTf.fontSize      || '11.5px';
+  const fst = certTf.fontSizeTable || '10px';
+  const fsh = certTf.fontSizeTitle || '14px';
+  const root = document.documentElement;
+  root.style.setProperty('--doc-font-family',     ff);
+  root.style.setProperty('--doc-font-size-base',  fs);
+  root.style.setProperty('--doc-font-size-table', fst);
+  root.style.setProperty('--doc-font-size-title', fsh);
+  const _TYPO_IDS = ['certificado','pautageral','pautatrim','minipauta','boletim','termo','cartao','lista'];
+  const _TYPO_DEF = {
+    certificado:{ fontFamily:"'Times New Roman', Times, serif", fontSize:'11.5px', fontSizeTable:'10px', fontSizeTitle:'14px' },
+    pautageral: { fontFamily:'Arial, sans-serif', fontSize:'10px', fontSizeTable:'9px', fontSizeTitle:'12px' },
+    pautatrim:  { fontFamily:'Arial, sans-serif', fontSize:'10px', fontSizeTable:'9px', fontSizeTitle:'12px' },
+    minipauta:  { fontFamily:'Arial, sans-serif', fontSize:'10px', fontSizeTable:'9px', fontSizeTitle:'11px' },
+    boletim:    { fontFamily:'Arial, sans-serif', fontSize:'11px', fontSizeTable:'10px', fontSizeTitle:'13px' },
+    termo:      { fontFamily:'Arial, sans-serif', fontSize:'11px', fontSizeTable:'10px', fontSizeTitle:'13px' },
+    cartao:     { fontFamily:'Arial, sans-serif', fontSize:'9px', fontSizeTable:'8px', fontSizeTitle:'11px' },
+    lista:      { fontFamily:'Arial, sans-serif', fontSize:'10px', fontSizeTable:'9px', fontSizeTitle:'12px' },
+  };
+  _TYPO_IDS.forEach(function(docId) {
+    var tf = tipografias[docId] || _TYPO_DEF[docId] || {};
+    root.style.setProperty('--doc-ff-'  + docId, tf.fontFamily    || 'Arial, sans-serif');
+    root.style.setProperty('--doc-fs-'  + docId, tf.fontSize      || '11px');
+    root.style.setProperty('--doc-fst-' + docId, tf.fontSizeTable || '10px');
+    root.style.setProperty('--doc-fsh-' + docId, tf.fontSizeTitle || '13px');
+  });
+}
+window._applyDocFont = _applyDocFont;
+
+function _updateFontPreview() {
+  const ff  = document.getElementById('d-doc-font-family')?.value || 'Arial, sans-serif';
+  const fs  = document.getElementById('d-doc-font-size')?.value   || '11px';
+  const fst = document.getElementById('d-doc-font-size-table')?.value || '10px';
+  const el  = document.getElementById('d-font-preview-text');
+  if (el) {
+    el.style.fontFamily = ff;
+    el.style.fontSize   = fs;
+    el.textContent = 'O texto dos documentos aparecerá com esta tipografia (' + ff.split(',')[0].replace(/'/g,'') + ', ' + fs + '). Tabelas e pautas: ' + fst + '.';
+  }
+}
+window._updateFontPreview = _updateFontPreview;
+
+// Bind live preview for font selects
+document.addEventListener('change', function(e) {
+  if (e.target && ['d-doc-font-family','d-doc-font-size','d-doc-font-size-table','d-doc-font-size-title'].includes(e.target.id)) {
+    _updateFontPreview();
+  }
+});
+
+// Verifica se aluno foi marcado como desistido num trimestre anterior
+// Retorna o trimestre em que desistiu, ou null se não desistiu
+// FIX3: _checkAlunoDesistido — identifica desistidos para visualização e bloqueio manual.
+// Considera desistido o aluno cujo campo _desistidoTri foi explicitamente marcado pelo admin,
+// OU quando TODAS as disciplinas estão sem nota num trimestre (evitar falsos positivos
+// em alunos recém-matriculados que ainda não têm nenhuma nota lançada).
+async function _checkAlunoDesistido(aid, ano) {
+  try {
+    const aluno = await dbGet('alunos', aid).catch(()=>null);
+    if (!aluno) return null;
+    // PRIORIDADE ABSOLUTA: campo marcado explicitamente pelo admin
+    if (aluno._desistidoTri) return parseInt(aluno._desistidoTri);
+    const dd = discs(aluno);
+    const notas = await getAllNotasAno(); // OPT-5
+    // Heurística consistente com calcSit e Pauta Geral:
+    // >= 5 disciplinas sem nota (mac E mt ambos null) num trimestre = desistido
+    for(const tri of ['1','2','3']) {
+      let semNota = 0;
+      dd.forEach(d=>{
+        const n=getN(notas,aid,d,ano);
+        if(n['mt'+tri]===null && n['mac'+tri]===null) semNota++;
+      });
+      if(semNota >= 5) return parseInt(tri);
+    }
+    return null;
+  } catch(e) { return null; }
+}
+
+async function saveNota(aid, disc, ano, campo, val) {
+  // Validar parâmetros obrigatórios antes de qualquer operação
+  if (!aid || !disc || !ano || !campo) {
+    console.warn('[saveNota] Parâmetros inválidos:', {aid, disc, ano, campo});
+    return null;
+  }
+
+  // ══ VERIFICAR SE ALUNO ESTÁ DESISTIDO E O BLOQUEIO ESTÁ ACTIVO ══
+  // Bloquear lançamento apenas se: aluno está desistido E o admin activou o bloqueio manual
+  if (campo !== 'ne' && campo !== 'rec') {
+    const triAtual = parseInt(campo.slice(-1));
+    if (!isNaN(triAtual)) {
+      // Só bloquear se o admin activou manualmente o bloqueio
+      if (window._mpDesistidosBloqueados) {
+        const triDesistido = await _checkAlunoDesistido(aid, ano);
+        if (triDesistido !== null && triAtual >= triDesistido) {
+          toast('❌ Aluno marcado como Desistido/a. O admin bloqueou a edição de notas dos desistidos.', 'error', 5000);
+          return null;
+        }
+      }
+    }
+  }
+
+  // ══ SEGURANÇA: Validar permissões do utilizador actual ══
+  if (currentUser && currentUser.role === 'teacher') {
+    // 1. Verificar se o professor tem disciplinas atribuídas
+    const discsProfessor = currentUser.disciplinas || [];
+    const classesProfessor = currentUser.classes || [];
+    if (discsProfessor.length === 0) {
+      toast('❌ Sem disciplinas atribuídas. Contacte o administrador.', 'error');
+      console.warn('[SEGURANÇA] Professor sem disciplinas atribuídas tentou lançar nota:', currentUser.id);
+      logAction('edicao', 'alunos', 'BLOQUEADO: tentativa de lançar nota sem disciplinas atribuídas', { docId: aid });
+      return null;
+    }
+    // 2. Verificar se a disciplina pertence ao professor
+    if (!discsProfessor.includes(disc)) {
+      toast('❌ Não tem permissão para editar notas de: ' + disc, 'error');
+      console.warn('[SEGURANÇA] Professor tentou lançar nota em disciplina não atribuída:', disc, '| uid:', currentUser.id);
+      logAction('edicao', 'alunos', 'BLOQUEADO: tentativa de lançar nota em disciplina não autorizada: ' + disc, { docId: aid });
+      return null;
+    }
+    // 3. Verificar se o aluno é de uma classe do professor
+    if (classesProfessor.length > 0) {
+      const aluno = await dbGet('alunos', aid).catch(() => null);
+      if (aluno && !classesProfessor.includes(aluno.classe)) {
+        toast('❌ Não tem permissão para editar notas desta classe: ' + (aluno.classe || '?'), 'error');
+        console.warn('[SEGURANÇA] Professor tentou lançar nota em classe não autorizada:', aluno.classe, '| uid:', currentUser.id);
+        logAction('edicao', 'alunos', 'BLOQUEADO: tentativa de lançar nota em classe não autorizada: ' + aluno.classe, { docId: aid });
+        return null;
+      }
+      // 4. Verificar se o aluno é de uma turma do professor (se tiver turmas definidas)
+      const turmasProfessor = currentUser.turmas || [];
+      if (turmasProfessor.length > 0 && aluno && !turmasProfessor.includes(aluno.turma)) {
+        toast('❌ Não tem permissão para editar notas desta turma: ' + (aluno.turma || '?'), 'error');
+        console.warn('[SEGURANÇA] Professor tentou lançar nota em turma não autorizada:', aluno.turma, '| uid:', currentUser.id);
+        logAction('edicao', 'alunos', 'BLOQUEADO: tentativa de lançar nota em turma não autorizada: ' + aluno.turma, { docId: aid });
+        return null;
+      }
+    }
+  }
+
+  // ══ SEGURANÇA: Verificar se cargo não-editorial tenta escrever notas ══
+  const CARGOS_READONLY_NOTAS = ['Secretário Administrativo','Chefe de Secretaria','Subdirector Administrativo'];
+  if (currentUser && CARGOS_READONLY_NOTAS.includes(currentUser.cargo)) {
+    toast('❌ O seu cargo não tem permissão para editar notas de alunos.', 'error');
+    console.warn('[SEGURANÇA] Cargo sem permissão tentou editar notas:', currentUser.cargo, '| uid:', currentUser.id);
+    logAction('edicao', 'alunos', 'BLOQUEADO: cargo sem permissão de editar notas (' + currentUser.cargo + ')', { docId: aid });
+    return null;
+  }
+
+  const id = notaKey(aid, disc, ano);
+  if (!id || id.includes('undefined') || id.includes('null')) {
+    console.warn('[saveNota] Chave inválida gerada:', id);
+    return null;
+  }
+  let n = await dbGet('notas', id).catch(() => null);
+  // Guardar valor anterior para auditoria
+  const notaAntes = n ? { [campo]: n[campo] } : null;
+
+  // Garantir objecto válido com id definido (pode estar em falta em dados vindos da BD ou ser array corrompido)
+  if (!n || Array.isArray(n) || typeof n !== 'object' || !n.id) {
+    n = {id,alunoId:aid,disciplina:disc,anoLectivo:ano,mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  }
+  // Normalizar campos undefined para null
+  ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(c => { if (n[c] === undefined) n[c] = null; });
+  // Certificar que id nunca é perdido
+  n.id = id;
+  n[campo] = val;
+  // Recalcular MT trimestral apenas para campos mac/npt
+  if (campo !== 'ne' && campo !== 'rec') {
+    const t = campo.slice(-1);
+    n['mt'+t] = calcMT(n['mac'+t], n['npt'+t]);
+  }
+  const t = (campo !== 'ne' && campo !== 'rec') ? campo.slice(-1) : '0';
+  // Limpar flag de edição manual do termo — a Mini-Pauta agora tem precedência
+  if (campo.startsWith('mac') || campo.startsWith('npt')) {
+    n._editadoNoTermo = false;
+  }
+  // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
+  n._updatedAt = Date.now();
+  n._syncPending = true; // Marcar para reconciliação caso o batch falhe
+  fbWrite('notas', n.id, n); // BD primeiro
+  await dbPut('notas', n);  // IndexedDB cache
+  _invalidarCache('notas'); // OPT-2: invalidar cache após escrita de nota
+  scheduleAutoSync();
+  // Auditoria rica: registar nome do aluno, nota anterior, nova nota, editor, hora e data
+  const _alunoLog = await dbGet('alunos', aid).catch(() => null);
+  const _nomeAluno = _alunoLog ? (_alunoLog.nome || aid) : aid;
+  const _notaAntesVal = notaAntes ? (notaAntes[campo] !== undefined ? notaAntes[campo] : null) : null;
+  const _notaDepoisVal = val !== null && val !== undefined ? val : '--';
+  const _notaAntesStr = _notaAntesVal !== null && _notaAntesVal !== undefined ? _notaAntesVal : '--';
+  const _campoLabel = campo === 'ne' ? 'Exame' : campo === 'rec' ? 'Recurso' : campo.startsWith('mac') ? 'MAC T'+campo.slice(-1) : campo.startsWith('npt') ? 'NPT T'+campo.slice(-1) : campo.startsWith('mt') ? 'MT T'+campo.slice(-1) : campo;
+  const _editadoPor = currentUser ? (currentUser.nome || currentUser.id) : 'Sistema';
+  const _agora = new Date();
+  const _dataHoraLog = _agora.toLocaleDateString('pt-AO') + ' ' + _agora.toLocaleTimeString('pt-AO', {hour:'2-digit', minute:'2-digit'});
+  logAction('edicao','notas',
+    'Aluno: ' + _nomeAluno + ' | ' + disc + ' · ' + _campoLabel + ' | Antes: ' + _notaAntesStr + ' → Depois: ' + _notaDepoisVal + ' | Por: ' + _editadoPor + ' em ' + _dataHoraLog,
+    {
+      antes: notaAntes,
+      depois: { [campo]: val },
+      coleccao: 'notas',
+      docId: id
+    }
+  );
+  return n;
+}
+
+// Função auxiliar para guardar apenas localmente (SEM sync automático)
+async function salvarNotaLocal(aid, disc, ano, campo, val) {
+  if (!aid || !disc || !ano || !campo) return null;
+  // Bloquear se prazo de lançamento expirou (apenas professores)
+  if (typeof _getPrazoInfo === 'function' && currentUser && currentUser.role !== 'admin') {
+    const _pz = _getPrazoInfo();
+    if (_pz && _pz.expirado) {
+      if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+      return null;
+    }
+  }
+  // FIX3: Bloquear se aluno está desistido E o admin activou o bloqueio manual
+  if (campo !== 'ne' && campo !== 'rec') {
+    const triAtual = parseInt(campo.slice(-1));
+    if (!isNaN(triAtual) && window._mpDesistidosBloqueados) {
+      const triDesistido = await _checkAlunoDesistido(aid, ano);
+      if (triDesistido !== null && triAtual >= triDesistido) {
+        if (typeof toast === 'function') toast('❌ Aluno marcado como Desistido/a. O admin bloqueou a edição de notas dos desistidos.', 'error', 5000);
+        return null;
+      }
+    }
+  }
+  const id = notaKey(aid, disc, ano);
+  let n = await dbGet('notas', id).catch(() => null);
+  const notaAntes = n ? { [campo]: n[campo] !== undefined ? n[campo] : null } : null;
+  if (!n || Array.isArray(n) || typeof n !== 'object' || !n.id) {
+    n = {id, alunoId:aid, disciplina:disc, anoLectivo:ano, mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  }
+  ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(c => { if (n[c] === undefined) n[c] = null; });
+  n.id = id;
+  n[campo] = val;
+  if (campo !== 'ne' && campo !== 'rec') {
+    const t = campo.slice(-1);
+    n['mt'+t] = calcMT(n['mac'+t], n['npt'+t]);
+  }
+  n._updatedAt = Date.now();
+  n._syncPending = true;
+  if (typeof FB !== 'undefined' && FB && navigator.onLine) {
+    fbWrite('notas', n.id, n);
+  } else if (typeof _queueDoc === 'function') {
+    _queueDoc('notas', n.id, n);
+  }
+  await dbPut('notas', n);
+  // Flash visual na célula activa
+  if (typeof _flashCell === 'function') {
+    const _el = document.activeElement;
+    if (_el && (_el.tagName === 'INPUT' || _el.classList?.contains('nota-inp'))) _flashCell(_el);
+  }
+  // Registar no histórico (professores e admins)
+  const _tipoLog2 = (campo === 'rec' || campo === 'ne') ? 'conselho' : 'edicao';
+  const _alunoLog2 = await dbGet('alunos', aid).catch(() => null);
+  const _nomeAluno2 = _alunoLog2 ? (_alunoLog2.nome || aid) : aid;
+  const _notaAntesVal2 = notaAntes ? (notaAntes[campo] !== undefined ? notaAntes[campo] : null) : null;
+  const _notaDepoisVal2 = val !== null && val !== undefined ? val : '--';
+  const _notaAntesStr2 = _notaAntesVal2 !== null && _notaAntesVal2 !== undefined ? _notaAntesVal2 : '--';
+  const _campoLabel2 = campo === 'ne' ? 'Exame' : campo === 'rec' ? 'Recurso' : campo.startsWith('mac') ? 'MAC T'+campo.slice(-1) : campo.startsWith('npt') ? 'NPT T'+campo.slice(-1) : campo.startsWith('mt') ? 'MT T'+campo.slice(-1) : campo;
+  const _editadoPor2 = currentUser ? (currentUser.nome || currentUser.id) : 'Sistema';
+  const _agora2 = new Date();
+  const _dataHoraLog2 = _agora2.toLocaleDateString('pt-AO') + ' ' + _agora2.toLocaleTimeString('pt-AO', {hour:'2-digit', minute:'2-digit'});
+  logAction(_tipoLog2, 'notas',
+    'Aluno: ' + _nomeAluno2 + ' | ' + disc + ' · ' + _campoLabel2 + ' | Antes: ' + _notaAntesStr2 + ' → Depois: ' + _notaDepoisVal2 + ' | Por: ' + _editadoPor2 + ' em ' + _dataHoraLog2,
+    {
+      antes: notaAntes,
+      depois: { [campo]: val },
+      coleccao: 'notas',
+      docId: id
+    }
+  );
+  return n;
+}
+
+async function calcSit(aluno, notas, ano) {
+  // Prioridade absoluta: campo _desistidoTri marcado explicitamente pelo admin
+  if (aluno._desistidoTri) return 'Desistido/a';
+  const dd = discs(aluno);
+  const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
+  const _isMap = notas instanceof Map;
+  // Heurística IDÊNTICA à Pauta Geral: >= 5 disciplinas sem nota em qualquer trimestre = Desistido/a
+  for (let t2=1; t2<=3; t2++) {
+    let sem2 = 0;
+    dd.forEach(d2 => {
+      const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
+      if (n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+    });
+    if (sem2 >= 5) return 'Desistido/a';
+  }
+  let neg=0, sem=0;
+  dd.forEach(d => {
+    const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
+    const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+    if(mfd===null) { sem++; neg++; return; }
+    const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
+    if(mark===null || Math.round(mark)<10) neg++;
+  });
+  if(sem>=dd.length) return 'Desistido/a';
+  const term = isExame;
+  if(neg>0) return term ? 'Não Apto/a' : 'Não Transita';
+  return term ? 'Apto/a' : 'Transita';
+}
+
+function sitBadge(s) {
+  if(!s) return '';
+  if(s==='Transita'||s==='Apto/a') return '<span class="badge b-ok">'+s+'</span>';
+  if(s==='Não Transita'||s==='Não Apto/a') return '<span class="badge b-er">'+s+'</span>';
+  if(s==='Desistido/a') return '<span class="badge b-wa">'+s+'</span>';
+  return '<span class="badge b-mu">'+s+'</span>';
+}
+
+function toast(msg, type, dur) {
+  type=type||'info'; dur=dur||3500;
+  const ic={ok:'✅',er:'❌',wa:'⚠️',info:'ℹ️'};
+  const c = document.getElementById('toasts');
+  if (!c) {
+    console.log('Toast (criando container):', msg);
+    // Create container if it doesn't exist
+    const newContainer = document.createElement('div');
+    newContainer.id = 'toasts';
+    document.body.appendChild(newContainer);
+    setTimeout(() => toast(msg, type, dur), 100);
+    return;
+  }
+  const el = document.createElement('div');
+  el.className='toast '+(type==='success'?'ok':type==='error'?'er':type==='warning'?'wa':'');
+  el.innerHTML=(ic[type==='success'?'ok':type==='error'?'er':type==='warning'?'wa':'info']||'ℹ️')+' '+msg;
+  c.appendChild(el);
+  setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),320);},dur);
+}
+
+function openMo(id){const m=$(id);if(m)m.classList.add('open');}
+function closeMo(id){const m=$(id);if(m)m.classList.remove('open');}
+window.openMo = openMo;
+window.closeMo = closeMo;
+
+function setTheme(t){S.tema=t;document.body.className=t;document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===t));saveCfg();}
+
+function startClock(){setInterval(()=>{const e=$('clock');if(e)e.textContent=new Date().toLocaleTimeString('pt-AO');},1000);}
+
+function popClasses(selId,withAll){
+  const el=$(selId);if(!el)return;
+  const v=el.value;
+  el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
+  // Se for professor com classes definidas, mostrar só as suas classes
+  const isTeacher = currentUser && currentUser.role === 'teacher';
+  // Para o conselho de notas, usar conselhoClasse se definida
+  let classesFiltradas;
+  if (isTeacher && selId === 'cn-cls' && currentUser.conselhoClasse) {
+    classesFiltradas = [currentUser.conselhoClasse];
+  } else if (isTeacher && currentUser.classes && currentUser.classes.length > 0) {
+    classesFiltradas = CLASSES_LIST.filter(c => currentUser.classes.includes(c));
+  } else {
+    classesFiltradas = CLASSES_LIST;
+  }
+  classesFiltradas.forEach(c=>{el.innerHTML+='<option value="'+c+'">'+cls(c)+'</option>';});
+  if(v && classesFiltradas.includes(v)) el.value=v;
+}
+
+function popTurmas(selId,withAll){
+  const el=$(selId);if(!el)return;
+  const v=el.value;
+  el.innerHTML=withAll?'<option value="">Todas</option>':'<option value="">-- Seleccionar --</option>';
+  // Se for professor com turmas definidas, mostrar só as suas turmas
+  const isTeacher = currentUser && currentUser.role === 'teacher';
+  // Para o conselho de notas, usar conselhoTurmas se definidas
+  let turmasFiltradas;
+  if (isTeacher && selId === 'cn-trm' && currentUser.conselhoTurmas && currentUser.conselhoTurmas.length > 0) {
+    turmasFiltradas = TURMAS.filter(t => currentUser.conselhoTurmas.includes(t));
+  } else if (isTeacher && currentUser.turmas && currentUser.turmas.length > 0) {
+    turmasFiltradas = TURMAS.filter(t => currentUser.turmas.includes(t));
+  } else {
+    turmasFiltradas = TURMAS;
+  }
+  turmasFiltradas.forEach(t=>{el.innerHTML+='<option value="'+t+'">Turma '+t+'</option>';});
+  if(v && turmasFiltradas.includes(v)) el.value=v;
+}
+
+function popDiscs(selId, classeId){
+  const el=$(selId);if(!el)return;
+  const v=el.value;
+  // Ordem oficial: L.Port | L.Ing/Fra | Mat | Bio | Fís | Quím | Geog | Hist | Ed.Fís | EMC | EVP | E.Lab
+  const allDiscs=['Língua Portuguesa','Língua Inglesa','Língua Francesa',...DISC_BASE.slice(1)];
+  // 1. Filtrar por classe configurada (se definida)
+  const classeAtual = classeId || gv('mp-cls') || gv('pt-cls') || null;
+  let discsPorClasse = allDiscs;
+  if (classeAtual && S.discsPorClasse && S.discsPorClasse[classeAtual] && S.discsPorClasse[classeAtual].length > 0) {
+    discsPorClasse = S.discsPorClasse[classeAtual];
+  }
+  // 2. Se for professor e tiver disciplinas definidas, filtrar também pelas suas
+  const isTeacher = currentUser && currentUser.role === 'teacher';
+  const discsFiltradas = (isTeacher && currentUser.disciplinas && currentUser.disciplinas.length > 0)
+    ? discsPorClasse.filter(d => currentUser.disciplinas.includes(d))
+    : discsPorClasse;
+  el.innerHTML='<option value="">-- Disciplina --</option>';
+  discsFiltradas.forEach(d=>{el.innerHTML+='<option value="'+d+'">'+d+'</option>';});
+  if(v && discsFiltradas.includes(v)) el.value=v;
+}
+
+// ========== NAVIGATION ==========
+function showTab(name){
+  if (!currentUser) return;
+  
+  const isAdmin = currentUser.role === 'admin';
+  const isTeacher = currentUser.role === 'teacher';
+  
+  // Tabs permitidas para professores — usar permissões dinâmicas da BD
+  if (isTeacher) {
+    const teacherAllowedTabs = getPermTabsAcesso();
+    // Controlo nunca é mostrado para professores
+    if (name === 'controlo' || name === 'historico') {
+      toast('Acesso negado.','error'); return;
+    }
+    if (!teacherAllowedTabs.includes(name)) {
+      toast('Sem permissão para aceder a esta secção.', 'warning');
+      name = 'dashboard';
+    }
+  }
+  
+  document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
+  const pane=$('tab-'+name); if(pane) pane.classList.add('active');
+  const btn=document.querySelector('.nav-btn[data-tab="'+name+'"]'); if(btn) btn.classList.add('active');
+  const pt=$('page-title'); if(pt) pt.textContent=TAB_TITLES[name]||name;
+  // Expandir secção da sidebar correspondente
+  abrirSeccaoDoTab(name);
+  onLoad(name);
+}
+
+function onLoad(n) {
+  if (!currentUser) return;
+  
+  // Sync automático para tabs que precisam de notas actualizadas dos professores
+  const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
+  if (tabsComNotas.includes(n) && isOnline && FB) {
+    // Throttle: só sincronizar se passaram >30s desde o último sync desta tab
+    const _tabSyncKey = '_tabSyncAt_' + n;
+    const _lastSync = window[_tabSyncKey] || 0;
+    const _needSync = (Date.now() - _lastSync) > 30000;
+    if (_needSync) {
+      window[_tabSyncKey] = Date.now();
+      _lastNotasSyncAt = 0; // Forçar nova sincronização ao mudar de tab
+      sincronizarNotasDoFirebase().then(() => {
+        _carregarTab(n);
+      });
+      return;
+    }
+  }
+  _carregarTab(n);
+}
+
+async function sincronizarNotasDoFirebase() {
+  // Throttle: não sincronizar mais do que 1x a cada NOTAS_SYNC_INTERVAL ms
+  const now = Date.now();
+  if (now - _lastNotasSyncAt < NOTAS_SYNC_INTERVAL) return;
+  _lastNotasSyncAt = now;
+  try {
+    const { db, collection, query, where, getDocs } = FB;
+    // Apenas notas do ano lectivo activo
+    let snap;
+    try {
+      snap = await getDocs(query(collection(db, 'notas'), where('anoLectivo', '==', S.ano)));
+    } catch(_) {
+      snap = await getDocs(collection(db, 'notas'));
+    }
+    await Promise.all(snap.docs.map(d => {
+      const x = d.data();
+      // Rejeitar documentos corrompidos (arrays ou sem id)
+      if (!x || Array.isArray(x) || typeof x !== 'object' || !x.id) return null;
+      // Normalizar campos undefined para null
+      ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (x[c] === undefined) x[c] = null; });
+      return dbPut('notas', x);
+    }).filter(Boolean));
+  } catch(e) {
+    console.warn('Erro ao sincronizar notas:', e);
+  }
+}
+
+function _carregarTab(n) {
+  const isTeacher = currentUser.role === 'teacher';
+  
+  // Teachers: check dynamic permissions, only restrict controlo/historico and users always
+  if (isTeacher) {
+    if (n === 'controlo' || n === 'historico' || n === 'users') return;
+    const allowedTabs = getPermTabsAcesso();
+    if (!allowedTabs.includes(n) && n !== 'dashboard') return;
+  }
+  
+  if(n==='dashboard') {
+    // Se offline, restaurar snapshot do cache local antes de tentar carregar
+    if (!isOnline) {
+      try {
+        const _c = JSON.parse(localStorage.getItem('sge_dash_cache') || 'null');
+        if (_c) {
+          sv_inner('ds-tot', _c.tot);
+          sv_inner('ds-mf', 'M:'+_c.masc+' F:'+_c.fem);
+          sv_inner('ds-cls', _c.cls);
+          sv_inner('ds-trm', _c.trm);
+          const _age = Math.round((Date.now()-_c.ts)/60000);
+          sv_inner('ds-bkp', '⚠️ Offline — dados de há '+_age+'min');
+        }
+      } catch(e) {}
+    }
+    loadDash(); atualizarBannerPrazo();
+  }
+  else if(n==='controlo') loadControlTab();
+  else if(n==='alunos') loadAlunos();
+  else if(n==='dados') loadDados();
+  else if(n==='minipautas') loadMP();
+  else if(n==='pautastrim') loadPT();
+  else if(n==='pautageral') loadPG();
+  else if(n==='conselho') loadConselho();
+  else if(n==='boletim') loadBol();
+  else if(n==='termos') loadTermos();
+  else if(n==='certificados') {
+    // Executar loadCertificados com retry robusto — nunca mostrar "Erro ao carregar"
+    // apenas por o módulo estar a inicializar.
+    const _certLista = document.getElementById('cert-lista');
+    const _certPv    = document.getElementById('cert-preview');
+
+    const _runLoadCert = () => {
+      try {
+        if (typeof window.loadCertificados === 'function') {
+          window.loadCertificados();
+        } else {
+          // Modulo ainda nao disponivel — nao mostrar erro, continuar a tentar
+          if (_certLista) _certLista.innerHTML = '<div class="empty"><div class="empty-ico">⏳</div><h3>A inicializar módulo de certificados...</h3></div>';
+        }
+      } catch(eCert) {
+        console.error('[cert] Erro em loadCertificados:', eCert);
+        if (_certLista) _certLista.innerHTML = '<div class="empty"><div class="empty-ico">⚠️</div><h3>Erro ao carregar certificados</h3><p style="color:var(--tx3);font-size:12px">Detalhe: ' + (eCert.message||eCert) + '</p></div>';
+      }
+    };
+
+    if (typeof window.loadCertificados === 'function') {
+      _runLoadCert();
+    } else {
+      // Módulo ainda não disponível: mostrar loading e aguardar com retry indefinido
+      if (_certLista) _certLista.innerHTML = '<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar certificados...</h3></div>';
+      let _cdDone = false;
+      const _doOnce = () => { if (_cdDone) return; _cdDone = true; clearInterval(_cdTimer); _runLoadCert(); };
+      window.addEventListener('sge-certificados-ready', _doOnce, { once: true });
+      // Polling sem limite fixo — tenta até ter sucesso ou utilizador sair do tab
+      const _cdTimer = setInterval(() => {
+        if (typeof window.loadCertificados === 'function') _doOnce();
+      }, 200);
+      // Limpar após 30s se ainda não resolveu (sinal de problema real)
+      setTimeout(() => {
+        if (!_cdDone) {
+          clearInterval(_cdTimer);
+          window.removeEventListener('sge-certificados-ready', _doOnce);
+          _runLoadCert(); // tentará de qualquer forma; mostrará o erro real se houver
+        }
+      }, 30000);
+    }
+  }
+  else if(n==='cartao') loadCart();
+  else if(n==='estatistica') loadEst();
+  else if(n==='matricula') loadConf();
+  else if(n==='definicoes') {
+    if(isVip) { setTimeout(loadDefProfDiscs, 100); setTimeout(()=>{(window.renderDiscsPorClasse||renderDiscsPorClasse)();}, 150); }
+    setTimeout(_actualizarBarraQuota, 100);
+    setTimeout(_actualizarLabelBDActiva, 100);
+    setTimeout(bindPrazoButtons, 200);
+    setTimeout(atualizarPreviewPrazo, 250);
+    // Renderizar conteúdo das definições ao entrar no tab
+    renderDocSigs();
+    renderDT();
+    // Preencher card de licença nas definições
+    if (typeof _renderDefLicCard === 'function') _renderDefLicCard();
+    // Esconder sub-aba "Sistema" para admins não-VIP
+    const btnSistema = document.querySelector('[data-defsub="sistema"]');
+    if (btnSistema) btnSistema.style.display = (currentUser && currentUser.role === 'admin' && isVip) ? '' : 'none';
+  }
+  else if(n==='users' && currentUser.role === 'admin') loadUsers();
+  else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
+  else if(n==='comunicados') {
+    initComunicados();
+    // Limpar badges de comunicados ao abrir a aba
+    ['com-badge','com-badge-sub'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = '0'; el.style.display = 'none'; }
+    });
+    // Actualizar badge do nav
+    setTimeout(() => {
+      if (typeof _atualizarNavBadge === 'function') _atualizarNavBadge();
+    }, 100);
+  }
+}
+
+function applySettings(){
+  document.body.className=S.tema||'t-blue';
+  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===S.tema));
+  document.title=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
+  const sn=$('s-name'); if(sn) sn.textContent=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
+  const sy=$('s-year'); if(sy) sy.textContent=S.ano||'2025/2026';
+  const ds=$('ds-ano'); if(ds) ds.textContent=S.ano||'--';
+  updateSig();
+  sv('d-emoji',S.emoji); sv('d-sname',S.sname); sv('d-escola',S.escola);
+  sv('d-ano',S.ano); sv('d-cab1',S.cab1); sv('d-cab2',S.cab2);
+  sv('d-cab3',S.cab3); sv('d-cab4',S.cab4); sv('d-cab5',S.cab5);
+  sv('d-dir',S.dir); sv('d-sped',S.sped); sv('d-sadm',S.sadm); sv('d-csec',S.csec);
+  sv('d-pauta-local',S.pautaLocal||''); sv('d-pauta-dia',S.pautaDia||''); sv('d-pauta-mes',S.pautaMes||''); sv('d-pauta-ano',S.pautaAno||'');
+  sv('d-conselho-local',S.conselhoLocal||''); sv('d-conselho-dia',S.conselhoDia||''); sv('d-conselho-mes',S.conselhoMes||''); sv('d-conselho-ano',S.conselhoAno||'');
+  // Preview data conselho
+  (function(){ const p=document.getElementById('d-conselho-data-preview'); if(!p) return;
+    const l=S.conselhoLocal||'',d=S.conselhoDia||'',m=S.conselhoMes||'',a=S.conselhoAno||'';
+    p.textContent=(l&&d&&m&&a)?(l+', aos '+d+' de '+m+' de '+a+'.'):'(Preencha os campos acima para pré-visualizar)'; })();
+  sv('d-pauta-numero', S.pautaNumero||'');
+  sv('d-cert-num',S.certNum||''); sv('d-cert-decreto',S.certDecretoNum||''); sv('d-cert-processo',S.certProcessoNum||'');
+  sv('d-cert-livro',S.certLivroNum||''); sv('d-cert-conferido',S.certConferido||'');
+  sv('d-cert-colegio',S.certColegio||''); sv('d-cert-municipio-escola',S.certMunicipioEscola||'');
+  const _cbBranco = document.getElementById('d-cert-b-branco');
+  if (_cbBranco) _cbBranco.checked = !!S.certBBranco;
+  // Conferido
+  sv('d-cert-conferido', S.certConferido||'');
+  // Tipografia por documento
+  if (typeof _loadDocTypoUI === 'function') _loadDocTypoUI();
+  else if (typeof window._loadDocTypoUI === 'function') window._loadDocTypoUI();
+  if (typeof _applyDocFont === 'function') _applyDocFont();
+  else if (typeof window._applyDocFont === 'function') window._applyDocFont();
+  // Dizeres do certificado — textarea única (só sobreescreve se tiver valor guardado)
+  const ct = S.certTextos||{};
+  if (ct.textoCompleto) sv('d-cert-texto-completo', ct.textoCompleto);
+  if (ct.cicloBasico)   sv('d-cert-ciclo-basico',   ct.cicloBasico);
+  if (ct.cicloEJA)      sv('d-cert-ciclo-eja',      ct.cicloEJA);
+  if (ct.labelConferido) sv('d-cert-label-conferido', ct.labelConferido);
+  if (ct.labelDir)      sv('d-cert-label-dir',      ct.labelDir);
+  if (ct.rodapeA)       sv('d-cert-rodape-a',       ct.rodapeA);
+  if (ct.rodapeB)       sv('d-cert-rodape-b',       ct.rodapeB);
+  const mg=S.margens||{};
+  sv('d-mg-top',mg.top||'10mm'); sv('d-mg-bot',mg.bot||'10mm');
+  sv('d-mg-left',mg.left||'10mm'); sv('d-mg-right',mg.right||'10mm');
+  // Só renderizar elementos visuais das definições quando o tab de definições está activo
+  const _defPane = document.getElementById('tab-definicoes');
+  if (_defPane && _defPane.classList.contains('active')) {
+    renderDocSigs();
+    renderDT();
+  }
+  // Prazo de lançamento
+  const inpPrazo = document.getElementById('d-prazo-data');
+  if (inpPrazo) inpPrazo.value = S.prazoLancamento || '';
+  atualizarPreviewPrazo();
+  atualizarBannerPrazo();
+  // Aplicar configuração de bloqueio de admin no formulário de registo
+  const chkBloquear = document.getElementById('d-bloquear-admin-reg');
+  if (chkBloquear) chkBloquear.checked = !!S.bloquearAdminReg;
+  aplicarBloqueioAdminReg();
+}
+
+// Aplicar bloqueio de registo de admin ao formulário de registo
+function aplicarBloqueioAdminReg() {
+  const sel = document.getElementById('reg-cargo');
+  if (!sel) return;
+  const bloqueado = !!S.bloquearAdminReg;
+  // Guardar valor actual
+  const valorActual = sel.value;
+  // Limpar opções
+  sel.innerHTML = '<option value="">-- Selecione --</option>';
+  if (!bloqueado) {
+    // Mostrar todos os cargos
+    sel.innerHTML += '<option value="Director">Director</option>';
+    sel.innerHTML += '<option value="Subdirector Pedagógico">Subdirector Pedagógico</option>';
+    sel.innerHTML += '<option value="Subdirector Administrativo">Subdirector Administrativo</option>';
+    sel.innerHTML += '<option value="Chefe de Secretaria">Chefe de Secretaria</option>';
+    sel.innerHTML += '<option value="Secretário Administrativo">Secretário Administrativo</option>';
+    sel.innerHTML += '<option value="Secretário Pedagógico">Secretário Pedagógico</option>';
+  }
+  // Professor sempre disponível
+  sel.innerHTML += '<option value="Professor">Professor(a)</option>';
+  // Restaurar valor se ainda válido
+  if (valorActual) {
+    try { sel.value = valorActual; } catch(e) {}
+  }
+}
+
+function updateSig(){
+  const ph=$('sig-ph'), img=$('sig-img'), area=$('sig-area');
+  if(S.insignia){
+    if(ph) ph.style.display='none';
+    if(img){ img.src=S.insignia; img.style.display='block'; }
+    if(area) area.innerHTML='<img src="'+S.insignia+'" style="width:100%;height:100%;object-fit:contain;border-radius:50%">';
+  } else {
+    if(ph) ph.style.display='flex';
+    if(img) img.style.display='none';
+    if(area) area.innerHTML='<span style="font-size:22px">🏫</span>';
+  }
+}
+
+function renderDocSigs(){
+  const cont=$('d-doc-sigs'); if(!cont) return;
+  if(!S.docSigs) S.docSigs={};
+  let h='';
+  DOCS.forEach(doc=>{
+    if(!S.docSigs[doc.id]) S.docSigs[doc.id]={dir:true,sped:false,sadm:false,csec:false};
+    const cfg=S.docSigs[doc.id];
+    h+='<div style="margin-bottom:10px"><div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:4px">'+doc.nome+'</div><div class="flex wrap gap" style="gap:8px">';
+    Object.keys(SIGS_MAP).forEach(k=>{
+      h+='<label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:pointer"><input type="checkbox" data-doc="'+doc.id+'" data-sig="'+k+'" '+(cfg[k]?'checked':'')+'>'+SIGS_MAP[k]+'</label>';
+    });
+    h+='</div></div>';
+  });
+  cont.innerHTML=h;
+  cont.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    cb.addEventListener('change',()=>{
+      const d=cb.dataset.doc, sg=cb.dataset.sig;
+      if(!S.docSigs[d]) S.docSigs[d]={};
+      S.docSigs[d][sg]=cb.checked;
+      // Guardar imediatamente na BD/IDB
+      if(typeof saveCfg==='function') saveCfg().catch(()=>{});
+    });
+  });
+}
+
+async function renderDT(){
+  const cont=$('d-dt-list'); if(!cont) return;
+  if(!S.directores) S.directores=[];
+
+  // Buscar professores aprovados do IndexedDB
+  const users = await dbAll('users');
+  const professores = users.filter(u => u.status === 'approved' && u.role === 'teacher');
+
+  if(!S.directores.length){
+    cont.innerHTML='<div style="font-size:12px;color:var(--tx3)">Nenhum director definido. Clique em "Adicionar".</div>';
+    return;
+  }
+
+  let h='';
+  S.directores.forEach((dt,i)=>{
+    // Opções dos professores para o select
+    const profOpts = professores.map(p=>
+      '<option value="'+p.nome+'" '+(dt.nome===p.nome?'selected':'')+'>'+p.nome+'</option>'
+    ).join('');
+
+    h+='<div class="flex gap aic mb wrap" style="gap:6px;background:var(--bg2);padding:8px;border-radius:8px">'
+      // Classe
+      +'<select class="fc" style="max-width:110px" data-dti="'+i+'" data-dtf="classe">'
+      +CLASSES_LIST.map(c=>'<option value="'+c+'" '+(dt.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('')
+      +'</select>'
+      // Turma
+      +'<select class="fc" style="max-width:90px" data-dti="'+i+'" data-dtf="turma">'
+      +TURMAS.map(t=>'<option value="'+t+'" '+(dt.turma===t?'selected':'')+'>'+t+'</option>').join('')
+      +'</select>'
+      // Língua estrangeira da turma
+      +'<select class="fc" style="max-width:115px" data-dti="'+i+'" data-dtf="lingua" title="Língua estrangeira desta turma">'
+      +'<option value="Inglês" '+((!dt.lingua||dt.lingua==='Inglês')?'selected':'')+'>🇬🇧 Inglesa</option>'
+      +'<option value="Francês" '+(dt.lingua==='Francês'?'selected':'')+'>🇫🇷 Francesa</option>'
+      +'</select>'
+      // Professor (select em vez de input texto)
+      +'<select class="fc" data-dti="'+i+'" data-dtf="nome" style="flex:1">'
+      +'<option value="">-- Seleccionar Professor --</option>'
+      +profOpts
+      +'</select>'
+      +'<input type="number" class="fc" placeholder="Sala Nº" min="1" max="999" data-dti="'+i+'" data-dtf="sala" value="'+(dt.sala||'')+'" style="max-width:80px;padding:6px 8px" title="Número da Sala">'
+      +'<input type="text" class="fc" placeholder="Período" data-dti="'+i+'" data-dtf="periodo" value="'+(dt.periodo||'')+'" style="max-width:80px;padding:6px 8px" title="Período da Turma (Manhã/Tarde/Noite)">' 
+      +'<button class="btn btn-d btn-xs" data-rm-dt="'+i+'">🗑️</button>'
+      +'</div>';
+  });
+  cont.innerHTML=h;
+
+  cont.querySelectorAll('[data-dti]').forEach(el=>{
+    el.addEventListener('change',async ()=>{
+      const i=+el.dataset.dti, f=el.dataset.dtf;
+      S.directores[i][f]=el.value;
+
+      // Quando muda o professor, guardar também o seu ID para sincronizar com o link do professor
+      if(f==='nome'){
+        const prof = professores.find(p=>p.nome===el.value);
+        S.directores[i].professorId = prof ? prof.id : null;
+      }
+
+      // Guardar imediatamente nas definições e sincronizar à BD
+      await saveCfg();
+
+      // Actualizar também o registo do professor na BD
+      // para que o link do professor saiba que é director desta turma
+      await sincronizarDirectorAoFirebase(S.directores[i]);
+    });
+  });
+
+  cont.querySelectorAll('[data-rm-dt]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      S.directores.splice(+btn.dataset.rmDt,1);
+      await saveCfg();
+      await renderDT();
+    });
+  });
+}
+
+async function sincronizarDirectorAoFirebase(dt) {
+  if (!FB || !isOnline || !dt.professorId) return;
+  try {
+    const { db, doc, collection, setDoc } = FB;
+    // Guardar as definições completas na BD
+    // (o professor vai ler isto quando fizer login)
+    await setDoc(doc(collection(db, 'cfg'), 'main'), cleanForFirestore({k:'main', v:S}));
+  } catch(e) {
+    console.warn('Erro ao sincronizar director:', e);
+  }
+}
+
+// ========== DASHBOARD ==========
+async function loadDash(){
+  // OPT-1/2: índice + cache em memória
+  const alunos = await getAllAlunosAno();
+  const notas = await getAllNotasAno();
+  const masc = alunos.filter(a=>a.sexo==='M').length;
+  const fem = alunos.filter(a=>a.sexo==='F').length;
+  const clSet = new Set(alunos.map(a=>a.classe));
+  const trSet = new Set(alunos.map(a=>a.classe+'_'+a.turma));
+  sv_inner('ds-tot',alunos.length);
+  sv_inner('ds-mf','M:'+masc+' F:'+fem);
+  sv_inner('ds-cls',clSet.size);
+  sv_inner('ds-trm',trSet.size);
+  sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
+  // ── Cache local do dashboard (modo offline) ──────────────────────────────
+  const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
+  try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
+  renderDashCharts(alunos,notas);
+  // Alerta de prazo de notas (≤7 dias)
+  const _yearBanner = document.getElementById('year-banner-area');
+  if (_yearBanner) {
+    const _pz = _getPrazoInfo ? _getPrazoInfo() : null;
+    const _pzOld = _yearBanner.querySelector('.sge-prazo-alert');
+    if (_pzOld) _pzOld.remove();
+    if (_pz && _pz.diasRestantes <= 7) {
+      const _cor = _pz.expirado ? '#ef4444' : (_pz.diasRestantes <= 2 ? '#ef4444' : '#f59e0b');
+      const _msg = _pz.expirado
+        ? '⚠️ O prazo de lançamento de notas terminou!'
+        : `⏰ Faltam ${_pz.diasRestantes} dia(s) para o prazo de notas (${new Date(_pz.dataTs).toLocaleDateString('pt-AO')})`;
+      const _b = document.createElement('div');
+      _b.className = 'sge-prazo-alert';
+      _b.style.cssText = `background:${_cor}15;border:1px solid ${_cor}40;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${_cor};font-weight:600`;
+      _b.textContent = _msg;
+      _yearBanner.appendChild(_b);
+    }
+  }
+  // Render notifications (admin only)
+  if (currentUser && currentUser.role === 'admin') {
+    renderDashNotifications();
+  }
+}
+
+function sv_inner(id,v){const e=$(id); if(e) e.textContent=v;}
+
+async function renderDashNotifications() {
+  const cont = $('notif-list');
+  if (!cont) return;
+  try {
+    const hist = await dbAll('historico');
+    hist.sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+    const recent = hist.slice(0, 30);
+    if (!recent.length) {
+      cont.innerHTML = '<div style="color:var(--tx3);padding:8px">Sem actividade recente.</div>';
+      return;
+    }
+    const TIPO_ICONS = {login:'🔑',edicao:'✏️',matricula:'📋',eliminacao:'🗑️',aprovacao:'✅',rejeicao:'❌',backup:'💾',registo:'📝',limpeza:'🧹',novo_ano:'🏁'};
+    cont.innerHTML = recent.map(h => {
+      const dt = new Date(h.timestamp);
+      const dtStr = dt.toLocaleDateString('pt-AO') + ' ' + dt.toLocaleTimeString('pt-AO',{hour:'2-digit',minute:'2-digit'});
+      const icon = TIPO_ICONS[h.tipo] || '📌';
+      const profBadge = h.origem === 'professor' ? ' <span style="font-size:9px;background:rgba(168,85,247,.2);color:#a855f7;padding:1px 5px;border-radius:8px">🎓 Prof</span>' : '';
+      return `<div style="padding:7px 10px;border-bottom:1px solid var(--br);display:flex;gap:8px;align-items:flex-start">
+        <span style="font-size:14px;flex-shrink:0">${icon}</span>
+        <div style="flex:1;min-width:0">
+          <div style="font-weight:600;color:var(--tx)">${h.utilizadorNome||'Sistema'}${profBadge}</div>
+          <div style="color:var(--tx2);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h.descricao||''}</div>
+        </div>
+        <div style="font-size:10px;color:var(--tx3);flex-shrink:0;white-space:nowrap">${dtStr}</div>
+      </div>`;
+    }).join('');
+  } catch(e) {
+    if (cont) cont.innerHTML = '<div style="color:var(--tx3);padding:8px">Erro ao carregar notificações.</div>';
+  }
+}
+
+function destroyChart(id){if(charts[id]){charts[id].destroy(); delete charts[id];}}
+
+// ── calcMediaGeralBulk ────────────────────────────────────────────────────────
+// Para turmas grandes, constrói o mapa de notas UMA VEZ e reutiliza-o para
+// calcular médias de todos os alunos — O(n) em vez de O(n²).
+// Uso: const notasMap = _buildNotasMap(notas);
+//      alunos.forEach(a => calcMediaGeral(a, notasMap, ano));
+// calcMediaGeral aceita tanto Array como Map (retrocompatível).
+function calcMediaGeralBulk(alunos, notas, ano) {
+  const notasMap = _buildNotasMap(notas);
+  return alunos.map(a => ({ aluno: a, media: calcMediaGeral(a, notasMap, ano) }));
+}
+window.calcMediaGeralBulk = calcMediaGeralBulk;
+
+function renderDashCharts(alunos,notas){
+  destroyChart('ch-cls'); destroyChart('ch-sex'); destroyChart('ch-tri'); destroyChart('ch-dis');
+  const cc={}; alunos.forEach(a=>{ cc[cls(a.classe)] = (cc[cls(a.classe)]||0)+1; });
+  const ctx1=$('ch-cls');
+  if(ctx1) charts['ch-cls'] = new Chart(ctx1,{
+    type:'bar', data:{ labels:Object.keys(cc), datasets:[{ label:'Alunos', data:Object.values(cc), backgroundColor:'rgba(59,130,246,.7)', borderRadius:6 }] },
+    options:{ responsive:true, plugins:{ legend:{display:false} }, scales:{ x:{grid:{display:false}}, y:{grid:{color:'rgba(255,255,255,.05)'}} } }
+  });
+  const ctx2=$('ch-sex');
+  if(ctx2) charts['ch-sex'] = new Chart(ctx2,{
+    type:'doughnut', data:{ labels:['Masculino','Feminino'], datasets:[{ data:[alunos.filter(a=>a.sexo==='M').length, alunos.filter(a=>a.sexo==='F').length], backgroundColor:['rgba(59,130,246,.8)','rgba(236,72,153,.8)'], borderWidth:0 }] },
+    options:{ responsive:true, cutout:'65%', plugins:{ legend:{position:'bottom'} } }
+  });
+  const triM=[1,2,3].map(t=>{ const ns=notas.filter(n=>n.anoLectivo===S.ano && n['mt'+t]!=null && typeof n['mt'+t]==='number').map(n=>n['mt'+t]); return ns.length ? (ns.reduce((a,b)=>a+b,0)/ns.length).toFixed(1) : 0; });
+  const ctx3=$('ch-tri');
+  if(ctx3) charts['ch-tri'] = new Chart(ctx3,{
+    type:'line', data:{ labels:['T1','T2','T3'], datasets:[{ label:'Média', data:triM, borderColor:'#22c55e', backgroundColor:'rgba(34,197,94,.1)', tension:.4, fill:true, pointBackgroundColor:'#22c55e', pointRadius:5 }] },
+    options:{ responsive:true, plugins:{ legend:{display:false} }, scales:{ y:{ min:0, max:20, grid:{color:'rgba(255,255,255,.05)'} } } }
+  });
+  if(alunos.length>0){
+    const dd=discs(alunos[0]);
+    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>calcMFD(n.mt1,n.mt2,n.mt3)).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const ctx4=$('ch-dis');
+    if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
+      type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
+      options:{ responsive:true, plugins:{ legend:{display:false} }, scales:{ y:{ min:0, max:20, grid:{color:'rgba(255,255,255,.05)'} }, x:{ ticks:{ font:{size:9} } } } }
+    });
+  }
+}
+
+// ========== ALUNOS SEM TURMA ==========
+let _modoSelST = false;
+let _selST = new Set();   // ids dos alunos seleccionados
+let _add1AlunoId = null;  // id do aluno que está a ser adicionado individualmente
+
+// Alternar sub-abas de Alunos
+function initAlSubtabs() {
+  document.querySelectorAll('[data-alsub]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-alsub]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const sub = btn.dataset.alsub;
+      const comT = document.getElementById('al-sub-comturma');
+      const semT = document.getElementById('al-sub-semturma');
+      const actComT = document.getElementById('al-actions-com-turma');
+      const actSemT = document.getElementById('al-actions-sem-turma');
+      if (sub === 'comturma') {
+        comT.style.display = ''; semT.style.display = 'none';
+        if (actComT) actComT.style.display = '';
+        if (actSemT) actSemT.style.display = 'none';
+        _modoSelST = false; _selST.clear();
+        document.getElementById('btn-add-sel-st').style.display = 'none';
+        const stca = document.getElementById('st-check-all');
+        if (stca) stca.style.display = 'none';
+      } else {
+        comT.style.display = 'none'; semT.style.display = '';
+        if (actComT) actComT.style.display = 'none';
+        if (actSemT) actSemT.style.display = '';
+        loadSemTurma();
+      }
+    });
+  });
+}
+
+async function loadSemTurma() {
+  const todos = await getAllAlunosAno(); // OPT-1/2: índice + cache
+  const sSrch = (document.getElementById('st-search')?.value || '').toLowerCase();
+  const sCls  = document.getElementById('st-cls')?.value || '';
+  const sPer  = document.getElementById('st-per')?.value || '';
+  let lista = todos.filter(a => !a.turma || a.turma === '');
+  if (sSrch) lista = lista.filter(a => a.nome.toLowerCase().includes(sSrch));
+  if (sCls)  lista = lista.filter(a => a.classe === sCls);
+  if (sPer)  lista = lista.filter(a => a.periodo === sPer);
+  lista.sort((a, b) => a.nome.localeCompare(b.nome));
+
+  // Badge count
+  const total = todos.filter(a => !a.turma || a.turma === '').length;
+  const badge = document.getElementById('st-badge');
+  if (badge) { badge.textContent = total; badge.style.display = total > 0 ? '' : 'none'; }
+
+  const tbody = document.getElementById('st-tbody');
+  const cnt   = document.getElementById('st-count');
+  if (!tbody) return;
+
+  if (!lista.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--tx3)">✅ Nenhum aluno sem turma</td></tr>';
+    if (cnt) cnt.textContent = '0 alunos';
+    return;
+  }
+
+  tbody.innerHTML = lista.map((a, i) => {
+    const dn = idade(a.dnasc);
+    const genero = a.sexo === 'F' ? 'Feminino' : 'Masculino';
+    const checked = _selST.has(a.id) ? 'checked' : '';
+    return `<tr style="border-bottom:1px solid var(--br)${_selST.has(a.id) ? ';background:rgba(59,130,246,.08)' : ''}">
+      <td style="padding:6px 8px;text-align:center">
+        <input type="checkbox" class="st-chk" data-id="${a.id}" ${checked} style="display:${_modoSelST?'':'none'};cursor:pointer">
+      </td>
+      <td style="padding:6px 8px">${i+1}</td>
+      <td style="padding:6px 8px;font-weight:600">${a.nome}</td>
+      <td style="padding:6px 8px">${dn}</td>
+      <td style="padding:6px 8px">${genero}</td>
+      <td style="padding:6px 8px">${cls(a.classe)||a.classe||'--'}</td>
+      <td style="padding:6px 8px">${a.periodo||'--'}</td>
+      <td style="padding:6px 8px">
+        <button class="btn btn-p btn-xs btn-add1-st" data-id="${a.id}">➕ Adicionar em Turma</button>
+      </td>
+    </tr>`;
+  }).join('');
+
+  if (cnt) cnt.textContent = lista.length + ' aluno' + (lista.length !== 1 ? 's' : '');
+
+  // listeners botões individuais
+  tbody.querySelectorAll('.btn-add1-st').forEach(btn => {
+    btn.addEventListener('click', () => abrirAdd1Turma(btn.dataset.id));
+  });
+  // listeners checkboxes
+  tbody.querySelectorAll('.st-chk').forEach(chk => {
+    chk.addEventListener('change', () => {
+      if (chk.checked) _selST.add(chk.dataset.id);
+      else _selST.delete(chk.dataset.id);
+      actualizarBtnAddSel();
+    });
+  });
+  // checkbox "seleccionar todos"
+  const stca = document.getElementById('st-check-all');
+  if (stca) {
+    stca.checked = _selST.size === lista.length && lista.length > 0;
+    stca.style.display = _modoSelST ? '' : 'none';
+    stca.onchange = () => {
+      if (stca.checked) lista.forEach(a => _selST.add(a.id));
+      else _selST.clear();
+      loadSemTurma();
+      actualizarBtnAddSel();
+    };
+  }
+}
+
+function actualizarBtnAddSel() {
+  const btn = document.getElementById('btn-add-sel-st');
+  if (btn) {
+    if (_selST.size > 0) {
+      btn.style.display = '';
+      btn.textContent = '✅ Adicionar ' + _selST.size + ' Seleccionado' + (_selST.size !== 1 ? 's' : '');
+    } else {
+      btn.style.display = 'none';
+    }
+  }
+}
+
+// Populatar select de turmas para uma classe
+function popTurmasSelect(selectId, classe) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const turmasPoss = classe ? TURMAS : [];
+  sel.innerHTML = '<option value="">-- Selec --</option>' + turmasPoss.map(t => `<option value="${t}">${t}</option>`).join('');
+}
+
+async function abrirAdd1Turma(alunoId) {
+  _add1AlunoId = alunoId;
+  const todos = await getAllAlunosAno(); // OPT-1
+  const aluno = todos.find(a => a.id === alunoId);
+  if (!aluno) return;
+  const lbl = document.getElementById('add1-nome-label');
+  if (lbl) lbl.textContent = 'Aluno: ' + aluno.nome + ' (' + cls(aluno.classe) + ')';
+  popTurmasSelect('add1-trm', aluno.classe);
+  openMo('mo-add-turma-1');
+}
+
+async function confirmarAdd1Turma() {
+  const trm = document.getElementById('add1-trm')?.value;
+  if (!trm) { toast('Seleccione a turma.', 'error'); return; }
+  const todos = await getAllAlunosAno(); // OPT-1
+  const aluno = todos.find(a => a.id === _add1AlunoId);
+  if (!aluno) return;
+  aluno.turma = trm;
+  aluno._updatedAt = Date.now();
+  fbWrite('alunos', aluno.id, aluno); // BD primeiro
+  await dbPut('alunos', aluno);
+  _invalidarCache('alunos'); // OPT-2
+  const ordenar = document.getElementById('add1-ordenar')?.checked;
+  if (ordenar) await ordenarTurmaAZ(aluno.classe, trm);
+  scheduleAutoSync();
+  logAction('edicao', 'alunos', aluno.nome + ' adicionado na ' + cls(aluno.classe) + ' T' + trm);
+  toast(aluno.nome + ' adicionado na Turma ' + trm + '!', 'success');
+  closeMo('mo-add-turma-1');
+  loadSemTurma();
+  loadAlunos();
+}
+
+async function abrirAddSelTurma() {
+  if (_selST.size === 0) { toast('Seleccione pelo menos um aluno.', 'warning'); return; }
+  const todos = await getAllAlunosAno(); // OPT-1
+  const primeiro = todos.find(a => _selST.has(a.id));
+  const lbl = document.getElementById('addsel-info-label');
+  if (lbl) lbl.textContent = _selST.size + ' aluno' + (_selST.size !== 1 ? 's' : '') + ' seleccionado' + (_selST.size !== 1 ? 's' : '');
+  popTurmasSelect('addsel-trm', primeiro ? primeiro.classe : '');
+  openMo('mo-add-turma-sel');
+}
+
+async function confirmarAddSelTurma() {
+  const trm = document.getElementById('addsel-trm')?.value;
+  if (!trm) { toast('Seleccione a turma.', 'error'); return; }
+  const todos = await getAllAlunosAno(); // OPT-1
+  let n = 0;
+  let classeUsada = '';
+  for (const id of _selST) {
+    const aluno = todos.find(a => a.id === id);
+    if (!aluno) continue;
+    aluno.turma = trm;
+    aluno._updatedAt = Date.now();
+    fbWrite('alunos', aluno.id, aluno); // BD primeiro
+    await dbPut('alunos', aluno);
+    classeUsada = aluno.classe;
+    n++;
+  }
+  const ordenar = document.getElementById('addsel-ordenar')?.checked;
+  if (ordenar && classeUsada) await ordenarTurmaAZ(classeUsada, trm);
+  _invalidarCache('alunos'); // OPT-2
+  scheduleAutoSync();
+  logAction('edicao', 'alunos', n + ' alunos adicionados na Turma ' + trm);
+  toast(n + ' aluno' + (n !== 1 ? 's' : '') + ' adicionado' + (n !== 1 ? 's' : '') + ' na Turma ' + trm + '!', 'success');
+  closeMo('mo-add-turma-sel');
+  _selST.clear();
+  actualizarBtnAddSel();
+  loadSemTurma();
+  loadAlunos();
+}
+
+// Reordenar nomes dos alunos de uma turma de A-Z (actualiza número de processo para reflectir ordem)
+// Na verdade só garantimos que a lista é apresentada ordenada — não há campo "ordem"
+// Aqui simplesmente atualizamos _updatedAt para forçar re-fetch
+async function ordenarTurmaAZ(classe, turma) {
+  const todos = await getAllAlunosAno(); // OPT-1
+  const turmaAlunos = todos.filter(a => a.anoLectivo === S.ano && a.classe === classe && a.turma === turma);
+  // Já estão guardados — a ordenação acontece no loadAlunos. Nada a fazer a nível de dados.
+}
+
+async function abrirDistTurmas() {
+  const todos = await getAllAlunosAno(); // OPT-1
+  const semTurma = todos.filter(a => a.anoLectivo === S.ano && (!a.turma || a.turma === ''));
+  if (!semTurma.length) { toast('Não há alunos sem turma.', 'info'); return; }
+  // Preencher classes disponíveis
+  const classesST = [...new Set(semTurma.map(a => a.classe))].sort();
+  const distCls = document.getElementById('dist-cls');
+  if (distCls) {
+    distCls.innerHTML = '<option value="">-- Todas as classes --</option>' + classesST.map(c => `<option value="${c}">${cls(c)}</option>`).join('');
+  }
+  actualizarDistPreview();
+  openMo('mo-dist-turmas');
+}
+
+async function actualizarDistPreview() {
+  const todos = await getAllAlunosAno(); // OPT-1
+  const clsFil = document.getElementById('dist-cls')?.value || '';
+  const npt = parseInt(document.getElementById('dist-npt')?.value) || 35;
+  let semTurma = todos.filter(a => a.anoLectivo === S.ano && (!a.turma || a.turma === ''));
+  if (clsFil) semTurma = semTurma.filter(a => a.classe === clsFil);
+  const prev = document.getElementById('dist-preview');
+  if (!prev) return;
+  if (!semTurma.length) { prev.innerHTML = '<span style="color:var(--tx3)">Sem alunos correspondentes.</span>'; return; }
+  // Calcular turmas necessárias
+  const nTurmas = Math.ceil(semTurma.length / npt);
+  const nomesTurmas = TURMAS.slice(0, nTurmas);
+  prev.innerHTML = `<strong>${semTurma.length}</strong> alunos → <strong>${nTurmas}</strong> turma${nTurmas!==1?'s':''}: <strong>${nomesTurmas.join(', ')}</strong><br>
+    <span style="color:var(--tx3);font-size:11px">Aprox. ${Math.floor(semTurma.length/nTurmas)}–${Math.ceil(semTurma.length/nTurmas)} alunos por turma · distribuição por idade (mais novos nas primeiras turmas)</span>`;
+}
+
+async function confirmarDistTurmas() {
+  const todos = await getAllAlunosAno(); // OPT-1
+  const clsFil = document.getElementById('dist-cls')?.value || '';
+  const npt = parseInt(document.getElementById('dist-npt')?.value) || 35;
+  if (!npt || npt < 1) { toast('Defina o número de alunos por turma.', 'error'); return; }
+
+  let semTurma = todos.filter(a => a.anoLectivo === S.ano && (!a.turma || a.turma === ''));
+  if (clsFil) semTurma = semTurma.filter(a => a.classe === clsFil);
+  if (!semTurma.length) { toast('Sem alunos para distribuir.', 'info'); closeMo('mo-dist-turmas'); return; }
+
+  // Ordenar por idade crescente (mais novos = dnasc mais recente = valor maior)
+  semTurma.sort((a, b) => {
+    const da = a.dnasc || '2000-01-01', db2 = b.dnasc || '2000-01-01';
+    return da < db2 ? 1 : da > db2 ? -1 : 0; // mais novos primeiro
+  });
+
+  const nTurmas = Math.ceil(semTurma.length / npt);
+  const nomesTurmas = TURMAS.slice(0, nTurmas);
+
+  // Distribuir: alunos mais novos nas primeiras turmas, aleatório dentro de cada grupo
+  const grupos = [];
+  for (let i = 0; i < nTurmas; i++) grupos.push([]);
+  // Dividir em nTurmas grupos por ordem de idade, depois baralhar dentro de cada grupo
+  const tamBase = Math.floor(semTurma.length / nTurmas);
+  let extra = semTurma.length % nTurmas;
+  let idx = 0;
+  for (let i = 0; i < nTurmas; i++) {
+    const tam = tamBase + (extra > 0 ? 1 : 0);
+    if (extra > 0) extra--;
+    // Pegar alunos consecutivos (já ordenados por idade), baralhar aleatoriamente dentro do grupo
+    const grupo = semTurma.slice(idx, idx + tam);
+    // Fisher-Yates shuffle
+    for (let j = grupo.length - 1; j > 0; j--) {
+      const k = Math.floor(Math.random() * (j + 1));
+      [grupo[j], grupo[k]] = [grupo[k], grupo[j]];
+    }
+    grupos[i] = grupo;
+    idx += tam;
+  }
+
+  // Guardar com turma atribuída, ordenados A-Z dentro de cada turma
+  let total = 0;
+  for (let i = 0; i < nTurmas; i++) {
+    const turma = nomesTurmas[i];
+    const grupo = grupos[i].sort((a, b) => a.nome.localeCompare(b.nome));
+    for (const aluno of grupo) {
+      aluno.turma = turma;
+      aluno._updatedAt = Date.now();
+      fbWrite('alunos', aluno.id, aluno); // BD primeiro
+      await dbPut('alunos', aluno);
+      total++;
+    }
+  }
+  scheduleAutoSync();
+  _invalidarCache('alunos'); // OPT-2
+  logAction('edicao', 'alunos', 'Distribuição automática: ' + total + ' alunos → ' + nTurmas + ' turmas (' + nomesTurmas.join(',') + ')');
+  toast(total + ' alunos distribuídos em ' + nTurmas + ' turma' + (nTurmas !== 1 ? 's' : '') + '!', 'success');
+  closeMo('mo-dist-turmas');
+  loadSemTurma();
+  loadAlunos();
+  loadDash();
+}
+
+// Importar lista para alunos sem turma (igual à importarPasteLista mas sem turma)
+async function importarPasteSTLista() {
+  const c = document.getElementById('pst-cls')?.value || '';
+  if (!c) { toast('Seleccione a classe.', 'error'); return; }
+  const p = document.getElementById('pst-per')?.value || 'Manhã';
+  const l = document.getElementById('pst-lng')?.value || 'Inglês';
+  const txt = (document.getElementById('pst-textarea')?.value || '').trim();
+  if (!txt) { toast('Cole os dados primeiro.', 'error'); return; }
+  const linhas = txt.split('\n').filter(ln => ln.trim());
+  let cnt = 0, skip = 0;
+  for (const ln of linhas) {
+    const cols = ln.split('\t');
+    if (cols.length < 1) continue;
+    const col0 = String(cols[0] || '').trim().toLowerCase();
+    if (col0 === 'nº' || col0 === 'no' || col0 === '#' || col0 === 'nome' || col0 === 'número') { skip++; continue; }
+    let nome, idadeV, sexoV;
+    const priColIsNum = !isNaN(parseInt(cols[0]));
+    if (priColIsNum) { nome = String(cols[1] || '').trim(); idadeV = parseInt(cols[2]) || 0; sexoV = String(cols[3] || 'M').toUpperCase(); }
+    else { nome = String(cols[0] || '').trim(); idadeV = parseInt(cols[1]) || 0; sexoV = String(cols[2] || 'M').toUpperCase(); }
+    if (!nome) continue;
+    const sx = sexoV.includes('F') ? 'F' : sexoV.includes('M') ? 'M' : (_detectarSexo(nome)||'M');
+    const proc = await gerarProc();
+    const dnasc = idadeV ? String(new Date().getFullYear() - idadeV) + '-01-01' : '';
+    let masterId = await findMasterIdByNome(nome);
+    if (!masterId) masterId = uid();
+    const _aST = {
+      id: uid(), processo: proc, nome, sexo: sx, dnasc,
+      pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '',
+      bi: '', biLoc: '', biDat: '', classe: c, turma: '', periodo: p, lingua: l,
+      foto: '', anoLectivo: S.ano, masterId, criadoEm: new Date().toISOString(), _updatedAt: Date.now()
+    };
+    fbWrite('alunos', _aST.id, _aST); // BD primeiro
+    await dbPut('alunos', _aST);
+    cnt++;
+  }
+  _invalidarCache('alunos'); // OPT-2: invalidar após importação em bloco
+  scheduleAutoSync();
+  logAction('matricula', 'alunos', 'Importação sem turma: ' + cnt + ' alunos · Classe ' + c);
+  toast(cnt + ' alunos importados' + (skip ? ' (' + skip + ' linhas ignoradas)' : '') + '!', 'success');
+  closeMo('mo-paste-st');
+  loadSemTurma();
+  loadDash();
+}
+
+// ========== MATRÍCULA ==========
+function autoEnc(){
+  const pai=gv('m-pai'), mae=gv('m-mae'), enc=$('m-enc');
+  if(enc && !enc._manual){ if(pai) enc.value=pai; else if(mae) enc.value=mae; else enc.value=''; }
+}
+
+function limparMat(){
+  ['m-nome','m-proc','m-pai','m-mae','m-enc','m-tel','m-email','m-nat','m-mun','m-prov','m-bi','m-biloc'].forEach(id=>sv(id,''));
+  sv('m-sexo',''); sv('m-cls',''); sv('m-dnasc',''); sv('m-bidat','');
+  sv('m-per','Manhã'); sv('m-lng','Inglês'); sv('m-foto-data','');
+  const a=$('m-foto-area'); if(a) a.innerHTML='<span style="font-size:28px">📷</span><span style="font-size:10px;color:var(--tx3);margin-top:3px">Clique</span>';
+  const e=$('m-enc'); if(e) e._manual=false;
+}
+
+// OPT-4: gerarProc delega para gerarProcOpt (sem dbAll — usa contador em cfg)
+async function gerarProc(){ return gerarProcOpt(); }
+
+
+// ── Verificação de nome duplicado (98-100% similares) ───────────────────
+function _normalizarNomeComparacao(nome) {
+  return (nome||'')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9 ]/g,'')
+    .replace(/\s+/g,' ')
+    .trim();
+}
+
+function _similitudadeNomes(a, b) {
+  const na = _normalizarNomeComparacao(a);
+  const nb = _normalizarNomeComparacao(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1.0;  // 100% igual
+
+  // Comparar palavras na mesma ordem (sequência)
+  const wa = na.split(' ');
+  const wb = nb.split(' ');
+
+  // Verificar se são as mesmas palavras EXACTAS na mesma ordem
+  if (wa.join(' ') === wb.join(' ')) return 1.0;
+
+  // Comparar conjuntos de palavras (ordem diferente = palavras iguais mas reorganizadas = ACEITA)
+  const setA = new Set(wa);
+  const setB = new Set(wb);
+  const intersect = [...setA].filter(w => setB.has(w)).length;
+  const union = new Set([...wa, ...wb]).size;
+
+  // Jaccard similarity sobre conjuntos de palavras
+  const jaccard = intersect / union;
+
+  // Levenshtein sobre strings normalizadas
+  const lenA = na.length, lenB = nb.length;
+  const dp = Array.from({length:lenA+1},(_,i) => Array.from({length:lenB+1},(_,j) => j===0?i:i===0?j:0));
+  for(let i=1;i<=lenA;i++) for(let j=1;j<=lenB;j++)
+    dp[i][j] = na[i-1]===nb[j-1] ? dp[i-1][j-1] : 1+Math.min(dp[i-1][j],dp[i][j-1],dp[i-1][j-1]);
+  const editSim = 1 - dp[lenA][lenB] / Math.max(lenA, lenB);
+
+  // Combinação: 60% edit-sim + 40% jaccard
+  return editSim * 0.6 + jaccard * 0.4;
+}
+
+// Verificar duplicado antes de matricular
+// Retorna Promise<boolean> — true = pode prosseguir, false = cancelado pelo utilizador
+async function _verificarNomeDuplicado(nomeNovo, alunosExistentes) {
+  const THRESHOLD = 0.98; // 98%
+  const nNorm = _normalizarNomeComparacao(nomeNovo);
+
+  for (const a of alunosExistentes) {
+    const sim = _similitudadeNomes(nomeNovo, a.nome);
+    if (sim >= THRESHOLD) {
+      // Nome 100% (ou quase 100%) igual — perguntar ao utilizador
+      const msg = `⚠️ Nome possivelmente duplicado!\n\n` +
+        `Novo aluno: "${nomeNovo}"\n` +
+        `Já existe: "${a.nome}" (Turma ${a.turma||'?'}, ${a.anoLectivo||'?'})\n\n` +
+        `Similaridade: ${Math.round(sim*100)}%\n\n` +
+        `Deseja manter AMBOS os registos?`;
+      return new Promise(resolve => {
+        _abrirModalDuplicado(nomeNovo, a.nome, a, sim, resolve);
+      });
+    }
+  }
+  return true; // sem duplicado — prosseguir
+}
+
+// Modal de confirmação de duplicado
+function _abrirModalDuplicado(nomeNovo, nomeExist, alunoExist, sim, callback) {
+  let mo = document.getElementById('mo-dup-aluno');
+  if (!mo) {
+    mo = document.createElement('div');
+    mo.id = 'mo-dup-aluno';
+    mo.className = 'mo';
+    mo.innerHTML = `
+      <div class="mo-box" style="max-width:480px;border:2px solid #f59e0b">
+        <div class="mo-hd" style="background:rgba(245,158,11,.12)">
+          <div class="mo-title" style="color:#f59e0b;display:flex;gap:8px;align-items:center">
+            <span style="font-size:22px">⚠️</span> <span>Nome Possivelmente Duplicado</span>
+          </div>
+        </div>
+        <div style="padding:14px 0">
+          <div style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:14px">
+            <div style="font-size:12px;color:var(--tx3);margin-bottom:4px">A matricular:</div>
+            <div id="mo-dup-novo" style="font-size:14px;font-weight:700;color:var(--ac2)"></div>
+            <div style="margin-top:10px;font-size:12px;color:var(--tx3);margin-bottom:4px">Já existe no sistema:</div>
+            <div id="mo-dup-exist" style="font-size:14px;font-weight:700;color:#f59e0b"></div>
+            <div id="mo-dup-exist-info" style="font-size:11px;color:var(--tx3);margin-top:3px"></div>
+            <div id="mo-dup-sim" style="margin-top:8px;font-size:12px;font-weight:700"></div>
+          </div>
+          <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">O que deseja fazer?</div>
+        </div>
+        <div class="mo-ft" style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-d" id="btn-dup-cancelar" style="flex:1">❌ Cancelar Matrícula</button>
+          <button class="btn btn-yl" id="btn-dup-manter" style="flex:1">✅ Manter Ambos</button>
+        </div>
+      </div>`;
+    document.body.appendChild(mo);
+  }
+
+  document.getElementById('mo-dup-novo').textContent  = nomeNovo;
+  document.getElementById('mo-dup-exist').textContent = nomeExist;
+  document.getElementById('mo-dup-exist-info').textContent =
+    `Turma ${alunoExist.turma||'?'} · ${alunoExist.classe||'?'}ª · Ano ${alunoExist.anoLectivo||'?'}`;
+  const simEl = document.getElementById('mo-dup-sim');
+  simEl.textContent = `Similaridade: ${Math.round(sim*100)}%`;
+  simEl.style.color = sim >= 0.999 ? '#ef4444' : '#f59e0b';
+
+  // Wire buttons
+  const btnC = document.getElementById('btn-dup-cancelar');
+  const btnM = document.getElementById('btn-dup-manter');
+  const nBtnC = btnC.cloneNode(true);
+  const nBtnM = btnM.cloneNode(true);
+  btnC.parentNode.replaceChild(nBtnC, btnC);
+  btnM.parentNode.replaceChild(nBtnM, btnM);
+  nBtnC.addEventListener('click', () => { mo.classList.remove('open'); callback(false); });
+  nBtnM.addEventListener('click', () => { mo.classList.remove('open'); callback(true); });
+
+  mo.classList.add('open');
+}
+
+async function matricular(){
+  const nome=gv('m-nome'), sexo=gv('m-sexo'), dnasc=gv('m-dnasc'), classe=gv('m-cls');
+  if(!nome||!sexo||!dnasc||!classe){ toast('Preencha os campos obrigatórios (*)','error'); return; }
+  let proc=gv('m-proc');
+  if(proc){
+    const todos = await getAllAlunosAno(); // OPT-1
+    const procNorm=String(parseInt(proc)||proc).trim(); if(todos.find(a=>String(parseInt(a.processo)||a.processo).trim()===procNorm && a.anoLectivo===S.ano)){ toast('Número de processo já existe.','error'); return; }
+  // Validar BI duplicado
+  const biVal = (document.getElementById('m-bi')?.value||'').trim();
+  if(biVal){
+    const biDup=todos.find(a=>a.bi===biVal && a.anoLectivo===S.ano);
+    if(biDup){ toast(`BI ${biVal} já pertence a ${biDup.nome}. Verifique os dados.`,'error'); return; }
+  }
+  } else { proc = await gerarProc(); }
+  // ── Verificar nome duplicado antes de matricular ──────────────────────
+  const _todosParaDup = await dbAll('alunos');
+  const _podeMatricular = await _verificarNomeDuplicado(nome, _todosParaDup);
+  if (!_podeMatricular) return; // utilizador cancelou
+
+  let masterId = await findMasterIdByNome(nome);
+  if (!masterId) masterId = await findMasterIdByProcesso(proc);
+  if (!masterId) masterId = uid();
+  const a = {
+    id:uid(), processo:proc, nome, sexo, dnasc, masterId,
+    pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
+    nat:gv('m-nat'), mun:gv('m-mun'), prov:gv('m-prov'),
+    bi:gv('m-bi'), biLoc:gv('m-biloc'), biDat:gv('m-bidat'),
+    classe, turma:'', periodo:gv('m-per')||'Manhã', lingua:gv('m-lng')||'Inglês',
+    foto:gv('m-foto-data'), anoLectivo:S.ano, criadoEm:new Date().toISOString(),
+    _updatedAt: Date.now()
+  };
+  fbWrite('alunos', a.id, a); // BD primeiro
+  await dbPut('alunos', a);
+  _invalidarCache('alunos'); // OPT-2
+  scheduleAutoSync();
+  logAction('matricula','alunos','Matriculado (sem turma): '+nome+' · '+cls(classe)+' · Proc.'+proc);
+  toast('Aluno "'+nome+'" matriculado! Vai para "Alunos sem Turma".','success');
+  limparMat(); loadDash();
+  // Navegar para aba Alunos > sub-aba sem turma
+  showTab('alunos');
+  setTimeout(()=>{ const b=document.querySelector('[data-alsub="semturma"]'); if(b) b.click(); },200);
+}
+
+async function findMasterIdByNome(nome) {
+  const todos = await getAllAlunosAno(); // OPT-1
+  const nomeLow = nome.trim().toLowerCase();
+  const match = todos.find(a => a.nome.trim().toLowerCase() === nomeLow && a.masterId);
+  return match ? match.masterId : null;
+}
+
+async function findMasterIdByProcesso(processo) {
+  if (!processo) return null;
+  const todos = await getAllAlunosAno(); // OPT-1
+  const match = todos.find(a => a.processo === processo && a.masterId);
+  return match ? match.masterId : null;
+}
+
+function loadFoto(inputId,areaId,dataId){
+  const input=$(inputId); if(!input||!input.files[0]) return;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    const img=new Image();
+    img.onload=()=>{
+      const c=document.createElement('canvas'); c.width=300; c.height=300;
+      c.getContext('2d').drawImage(img,0,0,300,300);
+      const data=c.toDataURL('image/jpeg',.8);
+      const area=$(areaId); if(area) area.innerHTML='<img src="'+data+'" style="width:100%;height:100%;object-fit:cover">';
+      const di=$(dataId); if(di) di.value=data;
+    };
+    img.src=e.target.result;
+  };
+  reader.readAsDataURL(input.files[0]);
+  input.value='';
+}
+
+function loadSig(input){
+  if(!input||!input.files[0]) return;
+  const r=new FileReader();
+  r.onload=e=>{ S.insignia=e.target.result; updateSig(); saveCfg(); toast('Insígnia carregada!','success'); };
+  r.readAsDataURL(input.files[0]);
+  input.value='';
+}
+
+async function verificarRepetente(processo, classeAtual) {
+  if(!processo) return false;
+  const todos = await getAllAlunosAno(); // OPT-1
+  const anoAnterior = anoAnt(S.ano);
+  const regAnterior = todos.find(a => a.processo === processo && a.anoLectivo === anoAnterior);
+  if (!regAnterior) return false;
+  // Se a classe anterior é diferente da actual → aluno foi aprovado (transitou) → é "Antigo"
+  // Se a classe anterior é igual à actual → aluno ficou na mesma classe → é "Repetente"
+  if (regAnterior.classe !== classeAtual) return 'antigo';
+  return 'repetente';
+}
+
+// ========== ALUNOS SEM TURMA ==========
+async function loadAlunos(){
+  // OPT-1/2: índice + cache em memória
+  let todos = await getAllAlunosAno();
+  // Actualizar badge sem-turma
+  const semTurmaCount = todos.filter(a=>!a.turma||a.turma.trim()==='').length;
+  const badge = document.getElementById('st-badge');
+  if(badge){ badge.textContent=semTurmaCount; badge.style.display=semTurmaCount>0?'':'none'; }
+  // Apenas alunos COM turma nesta sub-aba
+  let alunos = todos.filter(a=>a.turma&&a.turma.trim()!=='');
+  const search=gv('al-search').toLowerCase();
+  const classe=gv('al-cls'), turma=gv('al-trm'), periodo=gv('al-per');
+  if(search) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(search)||(a.processo||'').includes(search));
+  if(classe) alunos = alunos.filter(a=>a.classe===classe);
+  if(turma) alunos = alunos.filter(a=>a.turma===turma);
+  if(periodo) alunos = alunos.filter(a=>a.periodo===periodo);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  const notas = await getAllNotasAno(); // OPT-2: cache em memória
+  // Performance: mapas para lookup O(1)
+  const notasMap = _buildNotasMap(notas);
+  const anoAnt_v = anoAnt(S.ano);
+  const dti=$('dt-info');
+  if(classe&&turma){
+    const dt=(S.directores||[]).find(d=>d.classe===classe && d.turma===turma);
+    if(dt && dt.nome){ const dn=$('dt-name'); if(dn) dn.textContent=dt.nome; if(dti) dti.style.display='flex'; }
+    else if(dti) dti.style.display='none';
+  } else if(dti) dti.style.display='none';
+
+  const tbody=$('al-tbody');
+  if(!alunos.length){ tbody.innerHTML='<tr><td colspan="10"><div class="empty"><div class="empty-ico">👥</div><h3>Nenhum aluno</h3><p>Adicione via "Nova Matrícula"</p></div></td></tr>'; sv_inner('al-count','0 alunos'); _renderNavAlunos(); return; }
+
+  // OPT-1: cache de repetentes do ano anterior via índice (não dbAll total)
+  let _todosParaRep = null;
+  try {
+    _todosParaRep = await dbByIdx('alunos', 'ano', anoAnt_v);
+  } catch(e) {
+    const _t = await dbAll('alunos');
+    _todosParaRep = _t.filter(a => a.anoLectivo === anoAnt_v);
+  }
+  function _repStatus(proc, classeAtual) {
+    if (!proc || !_todosParaRep) return false;
+    const reg = _todosParaRep.find(a => a.processo === proc && a.anoLectivo === anoAnt_v);
+    if (!reg) return false;
+    return reg.classe !== classeAtual ? 'antigo' : 'repetente';
+  }
+
+  // Calcular situação usando mapa (performance)
+  function _calcSitRapido(a) {
+    const dd2=discs(a); let neg2=0,sem2=0;
+    const isExame2=a.classe==='9'||a.classe==='EJA2';
+    dd2.forEach(d2=>{
+      const n2=getN_map(notasMap,a.id,d2,S.ano);
+      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+      if(mfd2===null){sem2++;neg2++;return;}
+      const mark2=isExame2?calcNotaFinalEJA(n2,mfd2):mfd2;
+      if(mark2===null||Math.round(mark2)<10)neg2++;
+    });
+    if(sem2>=dd2.length)return'Desistido/a';
+    return neg2>0?(isExame2?'Não Apto/a':'Não Transita'):(isExame2?'Apto/a':'Transita');
+  }
+
+  // OPT-3: guardar lista filtrada globalmente; renderizar apenas a página actual
+  _alListaFiltrada = alunos;
+  _alPage = 0;
+
+  // Gerador de row reutilizado pelo paginador
+  window._alGerarRow = function(a, i) {
+    const sit = _calcSitRapido(a);
+    const rep = _repStatus(a.processo, a.classe);
+    return '<tr class="'+(rep==='repetente'?'rep':'')+'" data-id="'+a.id+'">'
+      +'<td>'+(i+1)+'</td>'
+      +'<td><span style="color:var(--ac2);font-weight:700">'+(a.processo||'--')+'</span></td>'
+      +'<td>'+a.nome+'</td>'
+      +'<td>'+(a.sexo==='M'?'👨 M':'👩 F')+'</td>'
+      +'<td title="'+(a.dnasc||'—')+'">'+idade(a.dnasc)+'</td>'
+      +'<td>'+cls(a.classe)+'</td>'
+      +'<td>Turma '+a.turma+'</td>'
+      +'<td>'+(a.periodo||'--')+'</td>'
+      +'<td>'+(rep==='repetente'?'<span class="badge b-er">🔄 Repetente</span>':rep==='antigo'?'<span class="badge b-mu">📋 Antigo</span>':'<span class="badge b-ok">🆕 Novo</span>')+'</td>'
+      +'<td><button class="btn btn-s btn-xs btn-ver" data-id="'+a.id+'">👁️</button> '
+        +((!currentUser||currentUser.role!=='teacher'||getPermTabsEdicao().includes('alunos'))?'<button class="btn btn-p btn-xs btn-edit" data-id="'+a.id+'">✏️</button> ':'')
+        +(currentUser&&currentUser.role==='admin'?'<button class="btn btn-d btn-xs btn-del" data-id="'+a.id+'" data-nome="'+escAttr(a.nome)+'">🗑️</button>':'')
+      +'</td>'
+      +'</tr>';
+  };
+
+  // Render da página corrente
+  const _renderPaginaAlunosLocal = () => {
+    if (!tbody) return;
+    const start = _alPage * _AL_PAGE_SIZE;
+    const slice = _alListaFiltrada.slice(start, start + _AL_PAGE_SIZE);
+    if (!slice.length) {
+      tbody.innerHTML='<tr><td colspan="10"><div class="empty"><div class="empty-ico">👥</div><h3>Nenhum aluno</h3><p>Adicione via "Nova Matrícula"</p></div></td></tr>';
+      sv_inner('al-count','0 alunos');
+      _renderNavAlunos();
+      return;
+    }
+    let rows = '';
+    for (let i=0; i<slice.length; i++) rows += window._alGerarRow(slice[i], start + i);
+    tbody.innerHTML = rows;
+    sv_inner('al-count',
+      _alListaFiltrada.length <= _AL_PAGE_SIZE
+        ? _alListaFiltrada.length+' aluno(s)'
+        : 'Mostrando '+(start+1)+'–'+Math.min(start+_AL_PAGE_SIZE,_alListaFiltrada.length)+' de '+_alListaFiltrada.length+' alunos'
+    );
+    _renderNavAlunos();
+    tbody.onclick = function(e) {
+      const btnVer  = e.target.closest('.btn-ver');
+      const btnEdit = e.target.closest('.btn-edit');
+      const btnDel  = e.target.closest('.btn-del');
+      if (btnVer)  verAluno(btnVer.dataset.id);
+      else if (btnEdit) editarAluno(btnEdit.dataset.id);
+      else if (btnDel && currentUser && currentUser.role==='admin') apagarAluno(btnDel.dataset.id, btnDel.dataset.nome);
+    };
+  };
+
+  _renderPaginaAlunosLocal();
+} // fim loadAlunos
+
+function escAttr(s){return(s||'').replace(/"/g,'&quot;');}
+
+async function apagarAluno(id,nome){
+  if(!confirm('Apagar o aluno "'+nome+'"?')) return;
+  // BD primeiro (primário), depois local
+  if (FB && isOnline) {
+    try { const {db,doc,collection,deleteDoc}=FB; await deleteDoc(doc(collection(db,'alunos'),id)); } catch(e){ scheduleAutoSync(); }
+  } else { scheduleAutoSync(); }
+  await dbDel('alunos',id);
+  _invalidarCache('alunos'); // OPT-2
+  logAction('eliminacao','alunos','Eliminado: '+nome);
+  loadAlunos(); loadDash();
+}
+
+async function verAluno(id){
+  const a = await dbGet('alunos',id); if(!a) return;
+  const notas = await getAllNotasAno(); // OPT-2: cache
+  const dd = discs(a);
+  const sit = await calcSit(a,notas,S.ano);
+  let ntbl='';
+  dd.forEach(d=>{
+    const n=getN(notas,a.id,d,S.ano);
+    const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    ntbl+='<tr><td>'+d+'</td>'
+      +'<td class="tc">'+(n.mt1!==null?n.mt1:'--')+'</td>'
+      +'<td class="tc">'+(n.mt2!==null?n.mt2:'--')+'</td>'
+      +'<td class="tc">'+(n.mt3!==null?n.mt3:'--')+'</td>'
+      +'<td class="tc '+(mfd!==null&&mfd<10?'neg-txt':'')+'">'+(mfd!==null?mfd:'--')+'</td></tr>';
+  });
+  $('mo-ver-body').innerHTML=
+    '<div class="flex gap aic mb">'
+    +(a.foto?'<img src="'+a.foto+'" style="width:70px;height:88px;object-fit:cover;border-radius:8px;border:2px solid var(--br2);flex-shrink:0">':'<div style="width:70px;height:88px;border-radius:8px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0">👤</div>')
+    +'<div style="flex:1"><div style="font-size:18px;font-weight:800">'+a.nome+'</div>'
+    +'<div style="font-size:12px;color:var(--tx3)">Processo: <span style="color:var(--ac2)">'+a.processo+'</span></div>'
+    +'<div style="font-size:12px;color:var(--tx3)">'+cls(a.classe)+' · Turma '+a.turma+' · '+(a.periodo||'--')+'</div>'
+    +'<div style="margin-top:6px">'+sitBadge(sit)+'</div></div></div>'
+    +'<div class="g2 mb" style="font-size:12px;gap:6px">'
+    +'<div><span style="color:var(--tx3)">Pai:</span> '+(a.pai||'--')+'</div>'
+    +'<div><span style="color:var(--tx3)">Mãe:</span> '+(a.mae||'--')+'</div>'
+    +'<div><span style="color:var(--tx3)">Encarregado:</span> '+(a.enc||'--')+'</div>'
+    +'<div><span style="color:var(--tx3)">Tel:</span> '+(a.tel||'--')+'</div>'
+    +'<div><span style="color:var(--tx3)">BI:</span> '+(a.bi||'--')+'</div>'
+    +'<div><span style="color:var(--tx3)">Município:</span> '+(a.mun||'--')+'</div>'
+    +'</div>'
+    +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>';
+  openMo('mo-ver');
+}
+
+async function editarAluno(id){
+  const a = await dbGet('alunos',id); if(!a) return;
+  editId=id;
+  const tOpts = TURMAS.map(t=>'<option value="'+t+'" '+(a.turma===t?'selected':'')+'>'+t+'</option>').join('');
+  const cOpts = CLASSES_LIST.map(c=>'<option value="'+c+'" '+(a.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('');
+  $('mo-edit-body').innerHTML=
+    '<div class="g2">'
+    +'<div class="fg"><label class="fl">Nome *</label><input type="text" class="fc" id="ed-nome" value="'+escAttr(a.nome)+'"></div>'
+    +'<div class="fg"><label class="fl">Processo</label><input type="text" class="fc" id="ed-proc" value="'+(a.processo||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Sexo</label><select class="fc" id="ed-sexo"><option value="M" '+(a.sexo==='M'?'selected':'')+'>Masculino</option><option value="F" '+(a.sexo==='F'?'selected':'')+'>Feminino</option></select></div>'
+    +'<div class="fg"><label class="fl">Nascimento</label><input type="date" class="fc" id="ed-dnasc" value="'+(a.dnasc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Pai</label><input type="text" class="fc" id="ed-pai" value="'+escAttr(a.pai||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Mãe</label><input type="text" class="fc" id="ed-mae" value="'+escAttr(a.mae||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Encarregado</label><input type="text" class="fc" id="ed-enc" value="'+escAttr(a.enc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Tel.</label><input type="text" class="fc" id="ed-tel" value="'+(a.tel||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Email</label><input type="email" class="fc" id="ed-email" value="'+(a.email||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Naturalidade</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.nat||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Município</label><input type="text" class="fc" id="ed-mun" value="'+escAttr(a.mun||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Província</label><input type="text" class="fc" id="ed-prov" value="'+escAttr(a.prov||'')+'"></div>'
+    +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Local Emissão BI</label><input type="text" class="fc" id="ed-biloc" value="'+escAttr(a.biLoc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Classe</label><select class="fc" id="ed-cls">'+cOpts+'</select></div>'
+    +'<div class="fg"><label class="fl">Turma</label><select class="fc" id="ed-trm">'+tOpts+'</select></div>'
+    +'<div class="fg"><label class="fl">Período</label><select class="fc" id="ed-per"><option value="Manhã" '+(a.periodo==='Manhã'?'selected':'')+'>Manhã</option><option value="Tarde" '+(a.periodo==='Tarde'?'selected':'')+'>Tarde</option><option value="Noite" '+(a.periodo==='Noite'?'selected':'')+'>Noite</option></select></div>'
+    +'<div class="fg"><label class="fl">Língua</label><select class="fc" id="ed-lng"><option value="Inglês" '+(a.lingua==='Inglês'?'selected':'')+'>Inglesa</option><option value="Francês" '+(a.lingua==='Francês'?'selected':'')+'>Francesa</option></select></div>'
+    +'</div>'
+    +'<div class="fg mt"><label class="fl">Fotografia</label>'
+    +'<div class="flex gap aic"><div class="photo-area" id="ed-foto-area">'
+    +(a.foto?'<img src="'+a.foto+'" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:24px">📷</span>')
+    +'</div><input type="file" id="ed-foto-input" accept="image/*"><input type="hidden" id="ed-foto-data" value="'+(a.foto||'')+'">'
+    +'<button class="btn btn-s btn-sm" id="ed-foto-btn">📁 Foto</button></div></div>';
+  const fBtn=$('ed-foto-btn'); if(fBtn) fBtn.addEventListener('click',()=>$('ed-foto-input').click());
+  const fInp=$('ed-foto-input'); if(fInp) fInp.addEventListener('change',()=>loadFoto('ed-foto-input','ed-foto-area','ed-foto-data'));
+  openMo('mo-edit');
+}
+
+async function salvarEdit(){
+  if(!editId) return;
+  const a = await dbGet('alunos',editId); if(!a) return;
+  a.nome=gv('ed-nome'); a.processo=gv('ed-proc'); a.sexo=gv('ed-sexo'); a.dnasc=gv('ed-dnasc');
+  a.pai=gv('ed-pai'); a.mae=gv('ed-mae'); a.enc=gv('ed-enc'); a.tel=gv('ed-tel'); a.email=gv('ed-email');
+  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
+  a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
+  const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
+  a._updatedAt = Date.now();
+  fbWrite('alunos', a.id, a); // BD primeiro
+  await dbPut('alunos',a);
+  _invalidarCache('alunos'); // OPT-2: invalidar cache após escrita
+  scheduleAutoSync();
+  logAction('edicao','alunos','Editado: '+a.nome+' · '+cls(a.classe)+' T'+a.turma);
+  closeMo('mo-edit'); toast('Aluno actualizado!','success');
+  loadAlunos(); loadDados();
+}
+window.salvarEdit = salvarEdit;
+
+// ========== DADOS ==========
+async function loadDados(){
+  let alunos = await getAllAlunosAno(); // OPT-1/2
+  const s=gv('da-search').toLowerCase(), c=gv('da-cls'), t=gv('da-trm');
+  if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
+  if(c) alunos = alunos.filter(a=>a.classe===c);
+  if(t) alunos = alunos.filter(a=>a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  const notas = await getAllNotasAno(); // OPT-2
+  const cont=$('da-list');
+  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📋</div><h3>Nenhum aluno</h3></div>'; return; }
+  const _notasMapDA = _buildNotasMap(notas);
+  function _calcSitDA(a){
+    const dd2=discs(a); let neg2=0,sem2=0;
+    const isEx2=a.classe==='9'||a.classe==='EJA2';
+    dd2.forEach(d2=>{
+      const n2=getN_map(_notasMapDA,a.id,d2,S.ano);
+      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+      if(mfd2===null){sem2++;neg2++;return;}
+      const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
+      if(mk2===null||Math.round(mk2)<10)neg2++;
+    });
+    if(sem2>=dd2.length)return'Desistido/a';
+    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+  }
+  let h='';
+  for(const a of alunos){
+    const sit = _calcSitDA(a);
+    const rep = sit==='Não Transita'||sit==='Não Apto/a';
+    h+='<div class="card" style="border-left:3px solid '+(rep?'#ef4444':'#22c55e')+'">'
+      +'<div class="flex gap aic">'
+      +(a.foto?'<img src="'+a.foto+'" style="width:50px;height:62px;object-fit:cover;border-radius:6px;flex-shrink:0">':'<div style="width:50px;height:62px;border-radius:6px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">👤</div>')
+      +'<div style="flex:1"><div style="font-size:15px;font-weight:700">'+a.nome+'</div>'
+      +'<div style="font-size:12px;color:var(--tx3)">Proc: '+a.processo+' · '+cls(a.classe)+' Turma '+a.turma+' · '+(a.periodo||'')+'</div>'
+      +'<div style="margin-top:5px">'+sitBadge(sit)+'</div></div>'
+      +'<div class="flex gap" style="gap:6px">'
+      +'<button class="btn btn-s btn-sm btn-ver-d" data-id="'+a.id+'">👁️ Ver</button>'
+      +(currentUser && (currentUser.role==='admin'||getPermTabsEdicao().includes('dados'))?'<button class="btn btn-p btn-sm btn-edit-d" data-id="'+a.id+'">✏️ Editar</button>':'')
+      +'</div></div></div>';
+  }
+  cont.innerHTML=h;
+  cont.querySelectorAll('.btn-ver-d').forEach(b=>b.addEventListener('click',()=>verAluno(b.dataset.id)));
+  if (currentUser && currentUser.role==='admin') {
+    cont.querySelectorAll('.btn-edit-d').forEach(b=>b.addEventListener('click',()=>editarAluno(b.dataset.id)));
+  }
+}
+
+// ========== MINI-PAUTAS ==========
+
+// ── Flash visual ao guardar nota com sucesso ───────────────────────────────
+function _flashCell(inputEl) {
+  if (!inputEl) return;
+  const orig = inputEl.style.background || '';
+  inputEl.style.transition = 'background .5s';
+  inputEl.style.background = 'rgba(34,197,94,.28)';
+  setTimeout(() => { inputEl.style.background = orig; }, 900);
+}
+
+// ── Bloqueio de nota após prazo ────────────────────────────────────────────
+function _checkPrazoNota(inputEl) {
+  if (!inputEl) return false;
+  const pz = (typeof _getPrazoInfo==='function') ? _getPrazoInfo() : null;
+  if (pz && pz.expirado && currentUser && currentUser.role !== 'admin') {
+    if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+    inputEl.value = inputEl.dataset.anterior || '';
+    return true; // bloqueado
+  }
+  return false;
+}
+
+// ── Modal de erro para validação de notas (MAC/NPT) ───────────────────
+function _mostrarErroNota(inputEl, titulo, mensagemHtml) {
+  // Marcar campo como inválido visualmente
+  if (inputEl) {
+    inputEl.style.borderColor = '#ef4444';
+    inputEl.style.background  = 'rgba(239,68,68,.08)';
+    setTimeout(() => {
+      inputEl.style.borderColor = '';
+      inputEl.style.background  = '';
+    }, 4000);
+  }
+
+  // Criar ou reutilizar o modal de erro de nota
+  let mo = document.getElementById('mo-nota-erro');
+  if (!mo) {
+    mo = document.createElement('div');
+    mo.id = 'mo-nota-erro';
+    mo.className = 'mo';
+    mo.innerHTML = `
+      <div class="mo-box sm" style="max-width:400px;border:2px solid #ef4444">
+        <div class="mo-hd" style="background:rgba(239,68,68,.12)">
+          <div class="mo-title" id="mo-nota-erro-titulo" style="color:#ef4444;display:flex;align-items:center;gap:8px">
+            <span style="font-size:20px">⚠️</span> <span id="mo-nota-erro-titulo-txt"></span>
+          </div>
+          <button class="mo-close" onclick="document.getElementById('mo-nota-erro').classList.remove('open')">✕</button>
+        </div>
+        <div id="mo-nota-erro-corpo" style="padding:16px 4px 8px;font-size:13px;line-height:1.7;color:var(--tx)"></div>
+        <div style="text-align:center;padding:8px 0 4px">
+          <button class="btn btn-d" onclick="document.getElementById('mo-nota-erro').classList.remove('open')" style="background:linear-gradient(135deg,#ef4444,#b91c1c);color:#fff;border:none;min-width:120px">
+            ✅ Entendido
+          </button>
+        </div>
+      </div>`;
+    document.body.appendChild(mo);
+  }
+
+  const tituloEl = document.getElementById('mo-nota-erro-titulo-txt');
+  const corpoEl  = document.getElementById('mo-nota-erro-corpo');
+  if (tituloEl) tituloEl.textContent = titulo || 'Erro de Validação';
+  if (corpoEl)  corpoEl.innerHTML    = mensagemHtml || '';
+  mo.classList.add('open');
+
+  // Auto-fechar após 8 segundos se não interagido
+  clearTimeout(mo._autoClose);
+  mo._autoClose = setTimeout(() => {
+    if (mo.classList.contains('open')) mo.classList.remove('open');
+  }, 8000);
+}
+
+async function loadMP(){
+  const _tMP=(typeof getDocTypo==='function')?getDocTypo('minipauta'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'11px'};
+  const cont=$('mp-container');
+  // Re-popular selector de disciplinas filtrando pelas disciplinas do professor
+  popDiscs('mp-dis');
+  const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
+  
+  // Check teacher permissions
+  const isTeacher = currentUser && currentUser.role === 'teacher';
+  let podeEditar = !isTeacher; // admins always edit
+  if (isTeacher) {
+    const tabsEdicao = getPermTabsEdicao();
+    podeEditar = tabsEdicao.includes('minipautas') && (!d || !currentUser.disciplinas || currentUser.disciplinas.includes(d));
+    if (d && currentUser.disciplinas && !currentUser.disciplinas.includes(d)) {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>As suas disciplinas: '+(currentUser.disciplinas.join(', '))+'</p></div>';
+      return;
+    }
+  }
+  
+  if(!c||!t||!d){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Seleccione Classe, Turma e Disciplina</h3></div>'; return; }
+  cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
+  // Carregar dados em paralelo para mais velocidade
+  const [alunosTodoMP, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  let alunos = alunosTodoMP.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
+  let rows='';
+  const disabledAttr = podeEditar ? '' : 'disabled title="Apenas visualização"';
+  const niClass = podeEditar ? 'ni' : 'ni calc';
+  // Pre-calcular desistidos para o trimestre actual
+  const _triNum = parseInt(tri);
+  const _notasMap_mp = _buildNotasMap(notas);
+  function _isDesistidoAntesTri(a, triAtual) {
+    // Campo explícito tem prioridade absoluta
+    if (a._desistidoTri && parseInt(a._desistidoTri) <= triAtual) return true;
+    // Heurística consistente com calcSit e Pauta Geral:
+    // >= 5 disciplinas sem nota num trimestre = desistido
+    const dd2 = discs(a);
+    for(let t=1;t<=triAtual;t++) {
+      let semNota=0;
+      dd2.forEach(d2=>{
+        const n2=getN_map(_notasMap_mp,a.id,d2,S.ano);
+        if(n2['mt'+t]===null&&n2['mac'+t]===null)semNota++;
+      });
+      if(semNota >= 5) return true;
+    }
+    return false;
+  }
+  alunos.forEach((a,i)=>{
+    const n = getN(notas,a.id,d,S.ano);
+    const mac = n['mac'+tri], npt = n['npt'+tri], mt = n['mt'+tri];
+    const isDesistido = _isDesistidoAntesTri(a, _triNum);
+    // FIX3: usar _mpDesistidosBloqueados (bloqueio manual persistido na BD)
+    if(isDesistido && window._mpDesistidosBloqueados) {
+      rows+='<tr style="background:rgba(239,68,68,.06)"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
+        +'<td style="padding:4px 4px;color:#ef4444;font-weight:600">'+a.nome+'</td>'
+        +'<td colspan="3" style="text-align:center;padding:4px;font-size:11px;color:#ef4444;font-weight:600">🚫 Desistido — notas bloqueadas</td>'
+        +'</tr>';
+      return;
+    }
+    const rowStyle = isDesistido ? 'background:rgba(245,158,11,.08)' : '';
+    const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
+    rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
+      +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+disabledAttr+'></td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
+      +'</tr>';
+  });
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+  
+  // Botão "Salvar Notas" (apenas para quem pode editar)
+  const botaoSalvar = podeEditar 
+    ? '<button class="btn btn-p btn-sm" id="btn-salvar-notas-mp" style="margin-left:10px">💾 Salvar Notas (local) · ☁️ Sync a cada 2min</button>'
+    : '';
+  
+  // Botão "Lançar Nota do Exame" (só para 9ª Classe e 2º Ano EJA)
+  const isExameClasse = c==='9' || c==='EJA2';
+  const permBtnsAtual = (typeof getPermBtns === 'function') ? getPermBtns() : [];
+  const podeNE = podeEditar && isExameClasse && (!isTeacher || permBtnsAtual.includes('btn-lancar-ne'));
+  const botaoNE = podeNE
+    ? '<button class="btn btn-sm" id="btn-lancar-ne-mp" style="margin-left:6px;background:#f59e0b;color:#fff">📝 Lançar Nota do Exame</button>'
+    : '';
+  
+  cont.innerHTML='<div id="mp-print-area" class="print-zone">'
+    +gerarCab(true,'minipauta', { classe:c, turma:t, periodo: (S.directores||[]).find(x=>x.classe===c&&x.turma===t)&&(S.directores||[]).find(x=>x.classe===c&&x.turma===t).periodo||'', sala: (S.directores||[]).find(x=>x.classe===c&&x.turma===t)&&(S.directores||[]).find(x=>x.classe===c&&x.turma===t).sala||'', dirTurma:dtN })
+    +'<div style="background:white;color:#111;border:1px solid #ddd;border-radius:10px;padding:14px;margin-bottom:8px">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">'
+    +'<div><div style="text-align:center;font-weight:bold;font-size:'+(_tMP.fontSizeTitle||'13px')+';color:#111">MINI-PAUTA · '+tri+'º Trimestre</div>'
+    +'<div style="font-size:'+(_tMP.fontSize||'11px')+';color:#555;margin-top:2px">'+cls(c)+' · Turma '+t+' · '+d+(dtN?' · Dir. Turma: '+dtN:'')+'</div></div>'
+    +botaoSalvar
+    +botaoNE
+    +'</div>'
+    +(isTeacher && !podeEditar ? '<div style="padding:7px 10px;background:#fef3c7;border:1px solid #fbbf24;border-radius:6px;font-size:12px;color:#92400e;margin-bottom:8px">👁️ Modo de visualização apenas (sem permissão de edição)</div>' : '')
+    +(podeNE ? '<div id="ne-panel-mp" style="display:none"></div>' : '')
+    +'<div class="tbl-wrap"><table id="mp-main-table" style="font-size:'+(_tMP.fontSizeTable||'9px')+'"><thead><tr><th style="text-align:center">#</th><th>Nome do Aluno</th><th style="text-align:center">MAC</th><th style="text-align:center">NPT</th><th style="text-align:center">MT</th>'+(podeNE?'<th id="th-ne-col" style="text-align:center;display:none">NE</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
+    +'</div></div>';
+  
+  if (podeEditar) {
+    // Guardar referência das notas alteradas localmente
+    const notasAlteradas = new Map(); // key: aid_disc_campo -> valor
+    
+    cont.querySelectorAll('.ni:not(.calc)').forEach(inp=>{
+      // Actualizar MT em tempo real enquanto digita (input event)
+      inp.addEventListener('input', () => {
+        const isMac2 = inp.dataset.campo.startsWith('mac');
+        const isNpt2 = inp.dataset.campo.startsWith('npt');
+        const tri2 = inp.dataset.campo.slice(-1);
+        const vNow = inp.value === '' ? null : parseFloat(inp.value);
+
+        // Validação em tempo real para o MAC (apenas marca vermelho se fora de range)
+        if (isMac2 && vNow !== null && vNow < 7 && vNow > 0) {
+          inp.style.borderColor = '#ef4444';
+        } else if (isMac2) {
+          inp.style.borderColor = '';
+        }
+
+        // Só calcula MT se a nota for válida (não faz cálculo durante erro)
+        const macInp = cont.querySelector('[data-aid="'+inp.dataset.aid+'"][data-campo="mac'+tri2+'"]');
+        const nptInp = cont.querySelector('[data-aid="'+inp.dataset.aid+'"][data-campo="npt'+tri2+'"]');
+        const macVal = macInp && macInp.value !== '' ? parseFloat(macInp.value) : null;
+        const nptVal = nptInp && nptInp.value !== '' ? parseFloat(nptInp.value) : null;
+
+        // Verificar se há erro de validação antes de calcular MT
+        const macError = macVal !== null && (macVal < 7 || macVal > 20);
+        const nptWithoutMac = nptVal !== null && nptVal > 0 && (macVal === null || macVal === 0);
+        
+        const mtEl = $('mt-'+inp.dataset.aid+'-'+tri2);
+        if (!macError && !nptWithoutMac) {
+          const mt = calcMT(macVal, nptVal);
+          if (mtEl) mtEl.value = mt !== null && mt !== undefined ? parseFloat(mt).toFixed(2) : '--';
+        } else {
+          if (mtEl) mtEl.value = '--'; // não calcula MT enquanto houver erro
+        }
+        
+        // Marcar como alterado
+        const key = inp.dataset.aid + '_' + d + '_' + inp.dataset.campo;
+        notasAlteradas.set(key, inp.value === '' ? null : parseFloat(inp.value));
+      });
+      
+      // Guardar no IndexedDB local apenas (sem sync) ao sair do campo
+      inp.addEventListener('change', async () => {
+        const v = inp.value === '' ? null : parseFloat(inp.value);
+        const isMac = inp.dataset.campo.startsWith('mac');
+        const isNpt = inp.dataset.campo.startsWith('npt');
+        const tri2  = inp.dataset.campo.slice(-1);
+
+        if (isMac) {
+          // MAC: aceita vazio (se NPT tbm vazio) ou 7–20. Recusa 0 ou 1-6.
+          if (v !== null) {
+            if (v < 7 || v > 20) {
+              _mostrarErroNota(inp,
+                'MAC Inválido',
+                v === 0
+                  ? 'O MAC não pode ser <strong>0</strong>.<br>Valores permitidos: vazio ou entre <strong>7 e 20</strong>.<br><small>Deixe em branco se o aluno não tem MAC.</small>'
+                  : 'O MAC deve ser entre <strong>7 e 20</strong> valores.<br>Valor introduzido: <strong style="color:#ef4444">'+v+'</strong><br><small>Mínimo: 7 &nbsp;|&nbsp; Máximo: 20</small>');
+              inp.value = '';
+              const mtEl2 = $('mt-'+inp.dataset.aid+'-'+tri2);
+              if (mtEl2) mtEl2.value = '--';
+              return;
+            }
+          }
+          if (v === null) {
+            // MAC vazio: só ok se NPT também estiver vazio
+            const nptInpC = cont.querySelector('[data-aid="'+inp.dataset.aid+'"][data-campo="npt'+tri2+'"]');
+            const nptValC = nptInpC && nptInpC.value !== '' ? parseFloat(nptInpC.value) : null;
+            if (nptValC !== null && nptValC > 0) {
+              _mostrarErroNota(inp,
+                'MAC Obrigatório',
+                'O aluno tem NPT lançado (<strong>'+nptValC+'</strong>).<br>O MAC não pode ficar vazio.<br><br><em style="color:#f97316">Aluno com NPT deve ter no mínimo MAC = 7.</em>');
+              inp.value = '';
+              const mtEl2 = $('mt-'+inp.dataset.aid+'-'+tri2);
+              if (mtEl2) mtEl2.value = '--';
+              return;
+            }
+          }
+        }
+
+        if (isNpt) {
+          if (v !== null && v > 0) {
+            const macInpC = cont.querySelector('[data-aid="'+inp.dataset.aid+'"][data-campo="mac'+tri2+'"]');
+            const macValC = macInpC && macInpC.value !== '' ? parseFloat(macInpC.value) : null;
+            if (macValC === null) {
+              _mostrarErroNota(inp,
+                'MAC em Falta',
+                'Não é possível lançar NPT sem MAC.<br><br><em style="color:#f97316">Aluno com NPT deve ter no mínimo MAC = 7.</em><br><br>Lance o MAC primeiro (entre <strong>7 e 20</strong>).');
+              inp.value = '';
+              if (macInpC) { macInpC.style.borderColor='#f97316'; macInpC.focus(); setTimeout(()=>{macInpC.style.borderColor='';},3000); }
+              const mtEl2 = $('mt-'+inp.dataset.aid+'-'+tri2);
+              if (mtEl2) mtEl2.value = '--';
+              return;
+            }
+            if (macValC < 7) {
+              _mostrarErroNota(inp,
+                'MAC Inválido para NPT',
+                'O MAC do aluno é <strong style="color:#ef4444">'+macValC+'</strong>, abaixo do mínimo de 7.<br><br><em style="color:#f97316">Aluno com NPT deve ter no mínimo MAC = 7.</em><br><br>Corrija o MAC antes de lançar o NPT.');
+              inp.value = '';
+              if (macInpC) { macInpC.style.borderColor='#ef4444'; macInpC.focus(); setTimeout(()=>{macInpC.style.borderColor='';},3000); }
+              const mtEl2 = $('mt-'+inp.dataset.aid+'-'+tri2);
+              if (mtEl2) mtEl2.value = '--';
+              return;
+            }
+          }
+          if (v !== null && v < 0) { _mostrarErroNota(inp,'NPT Inválido','O NPT não pode ser negativo.'); inp.value=''; return; }
+          if (v !== null && v > 20) { _mostrarErroNota(inp,'NPT Inválido','O NPT deve ser entre <strong>0 e 20</strong> valores.'); inp.value=''; return; }
+        }
+
+        // Guardar apenas localmente (IndexedDB)
+        if(!inp.dataset.aid || !d || !S.ano || !inp.dataset.campo){
+          toast('Erro: dados do campo inválidos.','error'); return;
+        }
+        
+        if (typeof salvarNotaLocal === 'function') {
+          const nota = await salvarNotaLocal(inp.dataset.aid, d, S.ano, inp.dataset.campo, v);
+          if(!nota){ toast('Erro ao guardar nota.','error'); return; }
+          
+          const t2 = inp.dataset.campo.slice(-1);
+          const mtEl = $('mt-'+inp.dataset.aid+'-'+t2);
+          if(mtEl) mtEl.value = nota['mt'+t2] != null ? parseFloat(nota['mt'+t2]).toFixed(2) : '--';
+          // sem destaque visual — cor do campo mantém-se neutra
+        } else {
+          toast('Erro: função salvarNotaLocal não disponível', 'error');
+        }
+      });
+    });
+    
+    // Botão "Salvar Notas" - força sync imediato
+    const btnSalvar = document.getElementById('btn-salvar-notas-mp');
+    if (btnSalvar) {
+      btnSalvar.addEventListener('click', async () => {
+        if (notasAlteradas.size === 0) {
+          toast('Nenhuma alteração para sincronizar.', 'info');
+          return;
+        }
+        
+        btnSalvar.disabled = true;
+        btnSalvar.textContent = '⏳ A sincronizar...';
+        
+        if (!FB || !isOnline) {
+          toast('⚠️ Offline. Notas guardadas localmente. Serão sincronizadas automaticamente quando online.', 'warning');
+          btnSalvar.disabled = false;
+          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync pendente...';
+          return;
+        }
+        if (_isQuotaExcedida()) {
+          toast('⚠️ Quota excedida. Notas guardadas localmente.', 'warning');
+          btnSalvar.disabled = false;
+          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync pendente...';
+          return;
+        }
+        
+        try {
+          // flushSyncQueue é agora fire-and-forget: retorna imediatamente
+          // Os dados já foram guardados no IndexedDB local ao sair de cada campo (onChange)
+          // O Supabase sincroniza com o servidor em background automaticamente
+          await flushSyncQueue(true);
+          notasAlteradas.clear();
+          toast('✅ Notas guardadas e enviadas para sincronizar!', 'success');
+        } catch(e) {
+          console.error('[btnSalvar]', e);
+          toast('Erro ao guardar: ' + (e.message || e), 'error');
+        } finally {
+          // SEMPRE restaurar o botão
+          btnSalvar.disabled = false;
+          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync a cada 2min';
+        }
+      });
+    }
+  }
+
+  // ── Botão "Lançar Nota do Exame" — abre coluna NE inline na tabela MAC|NPT|MT|NE ──
+  if (podeNE) {
+    const btnNE = document.getElementById('btn-lancar-ne-mp');
+    if (btnNE) {
+      // Mapa de debounce por input (para save em tempo real sem spam)
+      const _neDebounce = new Map();
+
+      function _abrirColunaNE() {
+        // Mostrar cabeçalho NE
+        const thNE = document.getElementById('th-ne-col');
+        if (thNE) thNE.style.display = '';
+
+        // Para cada linha da tabela, adicionar célula NE se ainda não existe
+        const tbody = document.querySelector('#mp-main-table tbody');
+        if (!tbody) return;
+        const rows2 = tbody.querySelectorAll('tr');
+        rows2.forEach((tr, i) => {
+          if (tr.querySelector('.ne-inline-cell')) return; // já tem
+          const a = alunos[i];
+          if (!a) { tr.insertAdjacentHTML('beforeend','<td></td>'); return; }
+          // Aluno desistido: bloquear
+          if (tr.textContent.includes('Desistido')) { tr.insertAdjacentHTML('beforeend','<td style="text-align:center;color:#ef4444;font-size:10px">🚫</td>'); return; }
+          const nCur = getN(notas, a.id, d, S.ano);
+          const ne_v = nCur.ne;
+          const td = document.createElement('td');
+          td.className = 'ne-inline-cell';
+          // EXACTAMENTE o mesmo padding/estilo das colunas MAC, NPT, MT
+          td.style.cssText = 'text-align:center;padding:4px 2px';
+          // Input com classe .ni igual aos outros campos — sem override de cor ou fundo
+          td.innerHTML = '<input type="number" class="ni ne-rt-inp" min="0" max="20" step="0.25" value="'+(ne_v!==null?ne_v:'')+'" placeholder="--" data-aid="'+a.id+'" data-disc="'+d+'" title="NE — só afecta a Pauta Geral, não altera o MT desta mini-pauta">';
+          tr.appendChild(td);
+        });
+
+        // Ligar eventos de save em tempo real — NE NÃO modifica nenhum valor da mini-pauta
+        cont.querySelectorAll('.ne-rt-inp').forEach(inp => {
+          if (inp._neEventBound) return;
+          inp._neEventBound = true;
+          inp.addEventListener('change', async () => {
+            const v = inp.value !== '' ? parseFloat(inp.value) : null;
+            if (v !== null && (v < 0 || v > 20)) { toast('NE deve ser entre 0 e 20', 'error'); inp.classList.add('neg'); return; }
+            inp.classList.remove('neg');
+            const key = inp.dataset.aid + '_' + inp.dataset.disc;
+            clearTimeout(_neDebounce.get(key));
+            _neDebounce.set(key, setTimeout(async () => {
+              await saveNota(inp.dataset.aid, inp.dataset.disc, S.ano, 'ne', v);
+            }, 600));
+          });
+        });
+
+        btnNE.textContent = '🔼 Fechar Coluna NE';
+        btnNE.style.background = '#92400e';
+      }
+
+      function _fecharColunaNE() {
+        const thNE = document.getElementById('th-ne-col');
+        if (thNE) thNE.style.display = 'none';
+        cont.querySelectorAll('.ne-inline-cell').forEach(td => td.remove());
+        btnNE.textContent = '📝 Lançar Nota do Exame';
+        btnNE.style.background = '#f59e0b';
+      }
+
+      btnNE.addEventListener('click', () => {
+        const thNE = document.getElementById('th-ne-col');
+        const neAberto = thNE && thNE.style.display !== 'none';
+        if (neAberto) _fecharColunaNE(); else _abrirColunaNE();
+      });
+    }
+  }
+}
+
+// ── Editar Pauta — edita coluna REC inline na pauta geral com save em tempo real ──
+async function _abrirEditRec(c, t, alunos, notas) {
+  const btnEditRec = document.getElementById('btn-edit-rec-pg');
+  const pgCont = document.getElementById('pg-container');
+  const modoAberto = pgCont && pgCont.dataset.recEditMode === '1';
+
+  if (modoAberto) {
+    // Fechar: restaurar células usando atributo data-orig-html
+    const tbl = pgCont ? pgCont.querySelector('table') : null;
+    if (tbl) {
+      tbl.querySelectorAll('tbody td').forEach(td => {
+        if (td.hasAttribute('data-orig-html')) {
+          td.innerHTML = td.getAttribute('data-orig-html');
+          td.style.cssText = td.getAttribute('data-orig-style') || '';
+          td.removeAttribute('data-orig-html');
+          td.removeAttribute('data-orig-style');
+        }
+      });
+      const sh = tbl.querySelectorAll('thead tr')[1];
+      if (sh) sh.querySelectorAll('th').forEach(th => {
+        if (th.textContent.trim() === 'REC') { th.style.background=''; th.style.cursor=''; th.title=''; }
+      });
+    }
+    const b2 = document.getElementById('rec-edit-barra-pg');
+    if (b2) b2.remove();
+    if (pgCont) delete pgCont.dataset.recEditMode;
+    if (btnEditRec) { btnEditRec.textContent='✏️ Editar Pauta'; btnEditRec.style.background='#9333ea'; }
+    loadPG();
+    return;
+  }
+
+  if (btnEditRec) { btnEditRec.textContent='🔒 Fechar Edição'; btnEditRec.style.background='#dc2626'; }
+  if (pgCont) pgCont.dataset.recEditMode = '1';
+
+  const notasMap = _buildNotasMap(notas);
+  const dd = discs(alunos[0]);
+  const _recDebounce = new Map();
+
+  // Barra informativa topo
+  const barraExist = document.getElementById('rec-edit-barra-pg');
+  if (barraExist) barraExist.remove();
+  const barra = document.createElement('div');
+  barra.id = 'rec-edit-barra-pg';
+  barra.className = 'no-print';
+  barra.style.cssText = 'display:flex;align-items:center;gap:10px;padding:8px 12px;background:linear-gradient(135deg,#fdf4ff,#ede9fe);border:1.5px solid #9333ea;border-radius:8px;margin-bottom:10px;font-size:12px;color:#6b21a8;font-weight:600';
+  barra.innerHTML = '✏️ <span>Modo Edição Pauta — Edite directamente as células REC na tabela. Guarda automaticamente na BD.</span>'
+    + '<span style="margin-left:auto;font-size:10px;color:#9333ea" id="rec-save-status">—</span>';
+  if (pgCont) pgCont.insertAdjacentElement('beforebegin', barra);
+
+  // Capturar referência da tabela AGORA (antes de qualquer closure)
+  const pgTable = pgCont ? pgCont.querySelector('table') : null;
+  if (!pgTable) { toast('Pauta não encontrada. Seleccione classe e turma primeiro.','warning'); return; }
+
+  const subHeader = pgTable.querySelectorAll('thead tr')[1];
+  if (subHeader) {
+    subHeader.querySelectorAll('th').forEach(th => {
+      if (th.textContent.trim() === 'REC') {
+        th.style.background = '#c4b5fd'; th.style.cursor = 'pointer'; th.title = 'Coluna REC editável';
+      }
+    });
+  }
+
+  // Tornar células REC editáveis (ignorar linhas desistidas com colspan)
+  const tBodyRows = pgTable.querySelectorAll('tbody tr');
+  tBodyRows.forEach((tr, rowIdx) => {
+    const a = alunos[rowIdx];
+    if (!a) return;
+    if (tr.querySelector('td[colspan]')) return; // linha de desistido — ignorar
+    const tds = tr.querySelectorAll('td');
+    dd.forEach((disc, dIdx) => {
+      const recTdIdx = 2 + dIdx * 4 + 3;
+      const td = tds[recTdIdx];
+      if (!td) return;
+      const n = getN_map(notasMap, a.id, disc, S.ano);
+      const rec = n.rec;
+      td.setAttribute('data-orig-html', td.innerHTML);
+      td.setAttribute('data-orig-style', td.style.cssText);
+      td.innerHTML = '<input type="number" class="rec-pg-inp" min="0" max="20" step="0.25" value="'+(rec!==null?rec:'')+'" placeholder="-" data-aid="'+a.id+'" data-disc="'+disc+'" style="width:46px;text-align:center;background:#fdf4ff;border:1px solid #9333ea;border-radius:4px;font-size:8px;padding:1px 2px;font-family:JetBrains Mono,monospace">';
+      td.style.padding = '1px';
+      const inp = td.querySelector('.rec-pg-inp');
+      inp.addEventListener('change', () => {
+        const v = inp.value !== '' ? parseFloat(inp.value) : null;
+        if (v !== null && (v < 0 || v > 20)) { toast('REC deve ser entre 0 e 20','error'); inp.style.borderColor='#ef4444'; return; }
+        inp.style.background = '#fef9c3';
+        const statusEl = document.getElementById('rec-save-status');
+        if (statusEl) statusEl.textContent = '⏳ A guardar...';
+        const key = a.id + '_' + disc;
+        clearTimeout(_recDebounce.get(key));
+        _recDebounce.set(key, setTimeout(async () => {
+          try {
+            await saveNota(a.id, disc, S.ano, 'rec', v);
+            inp.style.background = '#d1fae5'; inp.style.borderColor = '#22c55e';
+            if (statusEl) statusEl.textContent = '✅ Guardado em ' + new Date().toLocaleTimeString('pt-PT');
+            setTimeout(()=>{ inp.style.background='#fdf4ff'; inp.style.borderColor='#9333ea'; }, 1500);
+          } catch(e) {
+            inp.style.borderColor = '#ef4444';
+            if (statusEl) statusEl.textContent = '❌ Erro ao guardar!';
+          }
+        }, 500));
+      });
+    });
+  });
+}
+
+// ========== CONSELHO DE NOTAS ==========
+async function loadConselho(){
+  const c=gv('cn-cls'), t=gv('cn-trm');
+  const filtNeg  = gv('cn-neg');  // '1','2','3' ou ''
+  const filtDisc = gv('cn-disc'); // nome da disc ou ''
+  const cont=$('cn-container');
+
+  // ── Verificar permissões de Júri para professores ──
+  if (currentUser && currentUser.role === 'teacher') {
+    const permClasse = currentUser.conselhoClasse || '';
+    const permTurmas = currentUser.conselhoTurmas || [];
+    if (!permClasse) {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Sem acesso ao Conselho</h3><p style="font-size:12px;color:var(--tx3);margin-top:6px">O administrador ainda não atribuiu permissões de Júri à sua conta.</p></div>';
+      return;
+    }
+    if (c && c !== permClasse) {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Classe não autorizada</h3><p style="font-size:12px;color:var(--tx3);margin-top:6px">Apenas tem acesso ao Conselho da classe '+cls(permClasse)+'.</p></div>';
+      return;
+    }
+    if (t && !permTurmas.includes(t)) {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Turma não autorizada</h3><p style="font-size:12px;color:var(--tx3);margin-top:6px">Apenas tem acesso ao Conselho das turmas: '+(permTurmas.join(', ')||'(nenhuma)')+'.</p></div>';
+      return;
+    }
+  }
+
+  if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">⚖️</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
+  cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
+  const [alunosTodoCN, notasCN] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  let alunos = alunosTodoCN.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">⚖️</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
+  const notas = notasCN;
+  const notasMap = _buildNotasMap(notas);
+  const dd = discs(alunos[0]);
+  const isExame = c==='9'||c==='EJA2';
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+  const _tPG=(typeof getDocTypo==='function')?getDocTypo('pautageral'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
+  const _pgFs=_tPG.fontSizeTable||'9px', _pgFsS=_tPG.fontSize||'10px';
+
+  // Filtrar: apenas Não Transita / Não Apto com 1-3 disciplinas negativas
+  const candidatos = [];
+  alunos.forEach(a => {
+    let neg=0, sem=0;
+    const discsNeg = [];
+    dd.forEach(d => {
+      const n=getN_map(notasMap,a.id,d,S.ano);
+      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+      if(mfd===null){sem++;neg++;return;}
+      const mark=isExame?calcNotaFinalEJA(n,mfd):mfd;
+      if(mark===null||Math.round(mark)<10){neg++;discsNeg.push(d);}
+    });
+    if(sem>=dd.length) return; // desistido
+    if(neg===0) return; // passou
+    if(neg<1||neg>3) return; // mais de 3 negativas = não vai ao conselho
+    candidatos.push({a, neg, discsNeg});
+  });
+
+  // Popular dropdown de disciplinas filtrado pelo nº de negativas seleccionado
+  const discSel = document.getElementById('cn-disc');
+  if (discSel) {
+    // Usar só candidatos com o nº de negativas seleccionado para popular as disciplinas
+    const baseParaDiscs = filtNeg ? candidatos.filter(({neg}) => neg === parseInt(filtNeg)) : candidatos;
+    const discsComNeg = new Set();
+    baseParaDiscs.forEach(({discsNeg}) => discsNeg.forEach(d => discsComNeg.add(d)));
+    const prevVal = discSel.value;
+    discSel.innerHTML = '<option value="">Todas</option>';
+    dd.filter(d => discsComNeg.has(d)).forEach(d => {
+      const o = document.createElement('option');
+      o.value = d; o.textContent = d;
+      if (d === prevVal) o.selected = true;
+      discSel.appendChild(o);
+    });
+    if (prevVal && !discsComNeg.has(prevVal)) discSel.value = '';
+  }
+
+  // Aplicar filtros adicionais
+  let lista = candidatos;
+  if (filtNeg) lista = lista.filter(({neg}) => neg === parseInt(filtNeg));
+  if (filtDisc) lista = lista.filter(({discsNeg}) => discsNeg.includes(filtDisc));
+
+  if(!lista.length){
+    cont.innerHTML='<div class="empty"><div class="empty-ico">✅</div><h3>Nenhum aluno para este filtro</h3><p>Ajuste os filtros ou todos têm mais de 3 negativas.</p></div>';
+    return;
+  }
+
+  // Construir cabeçalho igual à Pauta Geral
+  let thDisc='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px">#</th>'
+    +'<th rowspan="2" style="border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 6px;min-width:140px">NOME DO ALUNO</th>';
+  let thSub='';
+  dd.forEach(d=>{
+    const abbr=d.replace('Língua ','L.').replace('Ed. Física','Ed. Fís.').replace('E.M.C','EMC').replace('E.V.P','EVP').replace('Ed. Laboral','E.Lab.').replace('Matemática','Mat.').replace('Biologia','Bio.').replace('Química','Quím.').replace('Geografia','Geog.').replace('História','Hist.').replace('Física','Fís.').replace('Portuguesa','Port.').replace('Inglesa','Ingl.').replace('Francesa','Franc.');
+    thDisc+='<th colspan="4" style="text-align:center;border:1px solid #999;background:#dbeafe;font-size:'+_pgFs+';padding:3px 2px;white-space:nowrap">'+abbr+'</th>';
+    if(isExame){
+      thSub+='<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MFD</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#fef9c3;font-size:'+_pgFs+';padding:2px;width:28px">NE</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#d1fae5;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MT</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#fce7f3;font-size:'+_pgFs+';padding:2px;width:28px">REC</th>';
+    } else {
+      thSub+='<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT1</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT2</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT3</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#dbeafe;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MFD</th>';
+    }
+  });
+  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
+    +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>'
+    +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#fef9c3;font-size:'+_pgFs+';padding:5px 3px;min-width:60px">NEG.</th>';
+
+  let rows='';
+  lista.forEach(({a, neg, discsNeg}, idx) => {
+    let cellsHtml='';
+    if(isExame){
+      dd.forEach(d=>{
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const ne=n.ne, rec=n.rec;
+        const ne_v2=(ne!==null&&ne!==undefined)?ne:0;
+        const mt_calc=mfd!==null?Math.round((mfd*0.6+ne_v2*0.4)*100)/100:null;
+        const markEfect=rec!==null?rec:(mt_calc!==null?mt_calc:mfd);
+        const isNegDisc=markEfect===null||Math.round(markEfect||0)<10;
+        const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
+        const mtClr=(mt_calc===null||Math.round(mt_calc||0)<10)?'#dc2626':'#15803d';
+        cellsHtml+='<td style="text-align:center;border:1px solid '+(isNegDisc?'#fca5a5':'#ddd')+';font-size:8px;padding:2px;background:'+(isNegDisc?'#fee2e2':'')+';color:'+mfdClr+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(ne!=null?(ne<10?'#dc2626':'#b45309'):'#555')+'">'+(ne!=null?parseFloat(ne).toFixed(2):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:8px;font-weight:bold;padding:2px;background:'+(rec!==null?'#fdf4ff':'#f9f9f9')+';color:'+(rec!==null&&rec<10?'#dc2626':'#9333ea')+'">'+(rec!=null?parseFloat(rec).toFixed(2):'-')+'</td>';
+      });
+    } else {
+      dd.forEach(d=>{
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const isNegDisc=discsNeg.includes(d);
+        const negD=mfd===null||(mfd!==null&&Math.round(mfd)<10);
+        const clrMfd=(negD)?'#dc2626':'#1d4ed8';
+        const t1=n.mt1!=null?parseFloat(n.mt1).toFixed(2):''; const t2=n.mt2!=null?parseFloat(n.mt2).toFixed(2):''; const t3=n.mt3!=null?parseFloat(n.mt3).toFixed(2):'';
+        cellsHtml+='<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt1!=null?(n.mt1<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t1||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt2!=null?(n.mt2<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t2||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt3!=null?(n.mt3<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t3||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(isNegDisc?'#fee2e2':'#f0fdf4')+';color:'+clrMfd+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>';
+      });
+    }
+    const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
+    const mediaClr=parseFloat(media)<10?'#dc2626':'#1d4ed8';
+    const sit=isExame?'Não Apto/a':'Não Transita';
+    const rowBg=idx%2===0?'#fff':'#f8fafc';
+    const discsNegJson = encodeURIComponent(JSON.stringify(discsNeg));
+    const notasNegJson = encodeURIComponent(JSON.stringify(
+      discsNeg.reduce((acc,d)=>{
+        const n2=getN_map(notasMap,a.id,d,S.ano);
+        const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+        acc[d]=mfd2!==null?Math.round(mfd2):0; return acc;
+      },{})
+    ));
+    rows+='<tr style="background:'+rowBg+'" id="cn-row-'+a.id+'">'
+      +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
+      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:#111">'
+        +a.nome
+        +'<button class="btn-cn-votado no-print" data-aid="'+a.id+'" data-nome="'+escAttr(a.nome)+'" data-discs="'+discsNegJson+'" data-notas="'+notasNegJson+'" style="margin-left:8px;font-size:10px;padding:2px 8px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;vertical-align:middle">🗳️ Votado</button>'
+      +'</td>'
+      +cellsHtml
+      +'<td style="text-align:center;border:1px solid #ccc;font-size:10px;font-weight:bold;padding:3px;background:#ecfdf5;color:'+mediaClr+'">'+media+'</td>'
+      +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:3px;color:#dc2626">'+sit+'</td>'
+      +'<td style="text-align:center;border:1px solid #ccc;font-size:11px;font-weight:800;padding:3px;background:#fef9c3;color:#92400e">'+neg+'</td>'
+      +'</tr>';
+  });
+
+  // Carregar acta guardada para esta turma
+  const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
+  let _actaSalva = {};
+  try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
+
+  // Guardar lista para uso no export de actas
+  if (!window._cnListaAtual) window._cnListaAtual = {};
+  window._cnListaAtual[S.ano+'_'+c+'_'+t] = lista;
+
+  cont.innerHTML='<div id="cn-print-area" class="print-zone">'
+    +gerarCab(false,'pautageral', { classe:c, turma:t, periodo:dt&&dt.periodo?dt.periodo:'', sala:dt&&dt.sala?dt.sala:'', dirTurma:dtN })
+    +'<div style="background:white;color:#111;padding:10px 10px 4px 10px;border-radius:10px;border:1px solid #ddd">'
+    +'<div style="text-align:center;font-weight:bold;font-size:14px;margin-bottom:4px;letter-spacing:1px;color:#111">PAUTA DO CONSELHO DE NOTAS — Ano Lectivo '+S.ano+'</div>'
+    +'<div style="text-align:center;font-size:11px;color:#666;margin-bottom:8px">Alunos com 1 a 3 disciplinas negativas · Total: '+lista.length+' aluno(s)</div>'
+    +'<div style="overflow-x:auto">'
+    +'<table id="cn-main-table" style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif">'
+    +'<thead><tr>'+thDisc+'</tr><tr>'+thSub+'</tr></thead>'
+    +'<tbody>'+rows+'</tbody>'
+    +'</table></div>'
+    +gerarSigs('pautageral')
+    +'</div>'
+    +'</div>'
+    // Secção Acta (fora do print-area da pauta, tem o seu próprio print)
+    +'<div id="cn-acta-section" style="margin-top:14px;background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px">'
+    +'<div style="font-size:13px;font-weight:700;color:#111;margin-bottom:10px">📄 Acta do Conselho de Notas</div>'
+    +'<div id="cn-acta-preview" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-family:Arial,sans-serif;font-size:12px;color:#111;min-height:80px;line-height:1.8;white-space:pre-wrap">'
+    +(Object.keys(_actaSalva).length?_gerarTextoActa(_actaSalva,lista,c,t,S.ano,isExame):'<span style="color:#aaa">A acta será gerada automaticamente após marcar os alunos como "Votado" e clicar em "Concluir Conselho".</span>')
+    +'</div>'
+    +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" class="no-print">'
+    +'<button class="btn btn-p btn-sm" id="btn-print-acta-cn">🖨️ Imprimir Acta</button>'
+    +'</div>'
+    +'</div>';
+
+  // Inicializar dados de votação desta turma em memória
+  if (!window._cnVotos) window._cnVotos = {};
+  const _vKey = S.ano+'_'+c+'_'+t;
+  if (!window._cnVotos[_vKey]) window._cnVotos[_vKey] = _actaSalva.votos || {};
+
+  // Restaurar estado visual dos botões votado
+  Object.keys(window._cnVotos[_vKey]).forEach(aid => {
+    const btn = cont.querySelector('.btn-cn-votado[data-aid="'+aid+'"]');
+    if (btn) { btn.style.background='#16a34a'; btn.textContent='✅ Votado'; }
+  });
+
+  // Handler botões Votado
+  cont.querySelectorAll('.btn-cn-votado').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const aid = btn.dataset.aid;
+      const nome = btn.dataset.nome;
+      const discsNeg = JSON.parse(decodeURIComponent(btn.dataset.discs));
+      const notasNeg = JSON.parse(decodeURIComponent(btn.dataset.notas));
+      _abrirModalVotado(aid, nome, discsNeg, notasNeg, _vKey, c, t, lista, isExame);
+    });
+  });
+
+  // Botão imprimir acta
+  const btnPrintActa = document.getElementById('btn-print-acta-cn');
+  if (btnPrintActa) btnPrintActa.addEventListener('click', () => {
+    _imprimirActaCN(c, t, lista, isExame);
+  });
+
+  // Botões admin (Concluir / Exportar)
+  const btnConcluir = document.getElementById('btn-concluir-conselho');
+  const btnExportar = document.getElementById('btn-exportar-actas');
+  if (currentUser && currentUser.role === 'admin') {
+    if (btnConcluir) { btnConcluir.style.display=''; btnConcluir.onclick = () => _concluirConselho(c, t, lista, isExame); }
+    if (btnExportar) { btnExportar.style.display=''; btnExportar.onclick = _abrirModalExportarActas; }
+  }
+}
+
+// ── Modal "Votado" ──────────────────────────────────────────────────────────
+function _abrirModalVotado(aid, nome, discsNeg, notasNeg, vKey, c, t, lista, isExame) {
+  const ex = document.getElementById('mo-cn-votado'); if(ex) ex.remove();
+  const votos = window._cnVotos[vKey] || {};
+  const jaVotado = votos[aid] || null;
+
+  let checkboxes = discsNeg.map(d => {
+    const nota = notasNeg[d] || 0;
+    const pts = 10 - nota;
+    const checked = jaVotado && jaVotado.discsVotadas && jaVotado.discsVotadas.includes(d);
+    return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;margin-bottom:4px;cursor:pointer">'
+      +'<input type="checkbox" class="cv-disc-chk" data-disc="'+escAttr(d)+'" data-pts="'+pts+'" '+(checked?'checked':'')+' style="width:16px;height:16px">'
+      +'<span style="font-size:13px;flex:1">'+d+'</span>'
+      +'<span style="font-size:11px;color:#666">Nota: <strong>'+nota+'</strong> → Votar <strong style="color:#2563eb">+'+pts+' pts</strong> (para 10)</span>'
+      +'</label>';
+  }).join('');
+
+  const mo = document.createElement('div');
+  mo.id = 'mo-cn-votado';
+  mo.className = 'mo';
+  mo.style.cssText = 'display:flex;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.55);z-index:9999;align-items:center;justify-content:center';
+  mo.innerHTML = '<div style="background:var(--bg1,#fff);border-radius:12px;padding:20px;max-width:480px;width:90%;color:var(--tx1,#111);box-shadow:0 8px 32px rgba(0,0,0,.25)">'
+    +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'
+    +'<div style="font-size:15px;font-weight:700">🗳️ Votação — '+nome+'</div>'
+    +'<button onclick="document.getElementById(\'mo-cn-votado\').remove()" style="background:none;border:none;font-size:18px;cursor:pointer;color:#666">✕</button>'
+    +'</div>'
+    +'<div style="font-size:12px;color:#555;margin-bottom:10px">Seleccione as disciplinas em que o aluno foi votado para aprovação:</div>'
+    +checkboxes
+    +'<div style="margin-top:14px;padding:10px;background:#eff6ff;border-radius:8px;font-size:12px;color:#1d4ed8" id="cv-resumo">Seleccione as disciplinas acima.</div>'
+    +'<div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">'
+    +(jaVotado?'<button id="cv-btn-remover" style="padding:8px 14px;background:#ef4444;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px">🗑️ Remover Voto</button>':'' )
+    +'<button style="padding:8px 14px;background:#ddd;color:#333;border:none;border-radius:6px;cursor:pointer;font-size:13px" onclick="document.getElementById(\'mo-cn-votado\').remove()">Cancelar</button>'
+    +'<button id="cv-btn-concluir" style="padding:8px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">✅ Concluir</button>'
+    +'</div>'
+    +'</div>';
+  document.body.appendChild(mo);
+
+  function _atualizarResumo() {
+    const sel = [...mo.querySelectorAll('.cv-disc-chk:checked')];
+    const totalPts = sel.reduce((s,i)=>s+parseInt(i.dataset.pts),0);
+    const resEl = document.getElementById('cv-resumo');
+    if (sel.length===0) { resEl.textContent='Seleccione as disciplinas acima.'; return; }
+    const disc_str = sel.map(i=>i.dataset.disc+' (+'+i.dataset.pts+' pts)').join(', ');
+    const naoVotadas = discsNeg.filter(d=>!sel.find(i=>i.dataset.disc===d));
+    resEl.innerHTML = '<strong>Votado em:</strong> '+disc_str+'<br>'
+      +(naoVotadas.length?'<span style="color:#dc2626"><strong>Vai a recurso em:</strong> '+naoVotadas.join(', ')+'</span>':'<span style="color:#16a34a"><strong>Situação:</strong> Apto/a</span>');
+  }
+  mo.querySelectorAll('.cv-disc-chk').forEach(i=>i.addEventListener('change',_atualizarResumo));
+  _atualizarResumo();
+
+  const btnRem = document.getElementById('cv-btn-remover');
+  if (btnRem) btnRem.addEventListener('click', () => {
+    delete window._cnVotos[vKey][aid];
+    mo.remove();
+    _atualizarActaPreview(vKey, c, t, lista, isExame);
+    const row = document.getElementById('cn-row-'+aid);
+    if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#2563eb';b.textContent='🗳️ Votado';} }
+    if(typeof toast==='function') toast('Voto removido.','info');
+  });
+
+  document.getElementById('cv-btn-concluir').addEventListener('click', () => {
+    const sel = [...mo.querySelectorAll('.cv-disc-chk:checked')];
+    if (sel.length===0) { if(typeof toast==='function') toast('Seleccione pelo menos uma disciplina.','error'); return; }
+    const discsVotadas = sel.map(i=>i.dataset.disc);
+    const pontosVotados = sel.reduce((acc,i)=>{ acc[i.dataset.disc]=parseInt(i.dataset.pts); return acc; },{});
+    const naoVotadas = discsNeg.filter(d=>!discsVotadas.includes(d));
+    const situacao = naoVotadas.length===0 ? 'Apto/a' : 'Recurso';
+    if (!window._cnVotos[vKey]) window._cnVotos[vKey]={};
+    window._cnVotos[vKey][aid] = { nome, discsVotadas, pontosVotados, naoVotadas, situacao, notasNeg };
+    mo.remove();
+    // Actualizar botão na tabela
+    const row = document.getElementById('cn-row-'+aid);
+    if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#16a34a';b.textContent='✅ Votado';} }
+    _atualizarActaPreview(vKey, c, t, lista, isExame);
+    if(typeof toast==='function') toast('Voto registado para '+nome,'success');
+  });
+}
+
+function _atualizarActaPreview(vKey, c, t, lista, isExame) {
+  const preview = document.getElementById('cn-acta-preview');
+  if (!preview) return;
+  const votos = window._cnVotos[vKey]||{};
+  if (!Object.keys(votos).length) {
+    preview.innerHTML='<span style="color:#aaa">A acta será gerada automaticamente após marcar os alunos como "Votado" e clicar em "Concluir Conselho".</span>';
+    return;
+  }
+  preview.textContent = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+}
+
+function _gerarTextoActa(actaData, lista, c, t, ano, isExame) {
+  const votos = actaData.votos || actaData || {};
+  const escola = S.cab5||S.cab1||'';
+  const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
+  const dtN = dt?dt.nome:'___________________';
+  const linhas = [];
+  linhas.push('ACTA DO CONSELHO DE NOTAS');
+  linhas.push(escola);
+  linhas.push('Ano Lectivo: '+ano+' · Classe: '+cls(c)+' · Turma: '+t);
+  linhas.push('');
+  linhas.push('Aos _____ dias do mês de _____________ de _________, reuniu o Conselho de Notas da turma acima identificada.');
+  linhas.push('');
+  linhas.push('ALUNOS VOTADOS:');
+  const aidsVotados = Object.keys(votos);
+  if (aidsVotados.length===0) { linhas.push('  (nenhum)'); }
+  else {
+    aidsVotados.forEach(aid => {
+      const v = votos[aid];
+      linhas.push('');
+      linhas.push('  Aluno/a: '+v.nome);
+      v.discsVotadas.forEach(d => {
+        const pts = v.pontosVotados[d]||0;
+        linhas.push('    '+d+': +'+(pts)+' pontos votados (nota: '+(v.notasNeg&&v.notasNeg[d]||'?')+' → 10 valores)');
+      });
+      if (v.naoVotadas && v.naoVotadas.length) {
+        v.naoVotadas.forEach(d => linhas.push('    '+d+': Recurso'));
+      }
+      linhas.push('  Situação: '+v.situacao);
+    });
+  }
+  linhas.push('');
+  linhas.push('ALUNOS NÃO VOTADOS (Reprovados):');
+  const reprovados = lista.filter(({a})=>!votos[a.id]);
+  if (reprovados.length===0) { linhas.push('  (nenhum)'); }
+  else { reprovados.forEach(({a,discsNeg})=>linhas.push('  '+a.nome+' — Negativas em: '+discsNeg.join(', '))); }
+  linhas.push('');
+  linhas.push('O Director(a) de Turma: '+dtN);
+  return linhas.join('\n');
+}
+
+async function _concluirConselho(c, t, lista, isExame) {
+  const vKey = S.ano+'_'+c+'_'+t;
+  const votos = window._cnVotos&&window._cnVotos[vKey]||{};
+  const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+  const preview = document.getElementById('cn-acta-preview');
+  if (preview) preview.textContent = texto;
+  // Guardar na BD
+  const acId = 'acta_'+S.ano+'_'+c+'_'+t;
+  const acObj = { id:acId, ano:S.ano, classe:c, turma:t, votos, texto, concluidoEm: Date.now() };
+  try {
+    if (typeof fbWrite==='function') fbWrite('actas_conselho', acId, acObj);
+    if (typeof dbPut==='function') await dbPut('cfg', Object.assign({id:'__acta_'+acId}, acObj));
+  } catch(e){}
+  // Também guardar localmente
+  try { localStorage.setItem('cn_acta_'+S.ano+'_'+c+'_'+t, JSON.stringify(acObj)); } catch(e){}
+  if(typeof toast==='function') toast('✅ Conselho concluído e acta guardada!','success',4000);
+}
+
+function _imprimirActaCN(c, t, lista, isExame) {
+  const vKey = S.ano+'_'+c+'_'+t;
+  const votos = window._cnVotos&&window._cnVotos[vKey]||{};
+  const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+  const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
+  const dtN = dt?dt.nome:'___________________';
+  const escola = S.cab5||S.cab1||'SGE Escolar';
+  _abrirJanelaActaPDF(c, t, texto, dtN, escola);
+}
+
+function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
+  const win = window.open('','_blank');
+  if (!win) return;
+  const linhas = texto.split('\n');
+  // Separar secções para formatar como o modelo da imagem
+  const dt_str = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
+  const periodo = dt_str&&dt_str.periodo||'';
+  // cab disponível se necessário: gerarCab(false,'pautageral',{classe:c,turma:t,periodo,dirTurma:dtN})
+  // Construir tabela de votados
+  const votos = window._cnVotos&&window._cnVotos[S.ano+'_'+c+'_'+t]||{};
+  let tabelaVotados='', tabelaReprovados='';
+  let nrActa=1;
+  Object.values(votos).forEach((v,i) => {
+    const totalDiscs = v.discsVotadas.length + (v.naoVotadas?v.naoVotadas.length:0);
+    v.discsVotadas.forEach((d,di) => {
+      const pts = v.pontosVotados[d]||0;
+      const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
+      tabelaVotados += '<tr>'
+        +(di===0?'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
+            +'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+        +'<td style="border:1px solid #ccc;padding:4px 8px">'+d+'</td>'
+        +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
+        +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#2563eb;font-weight:700">+'+pts+'</td>'
+        +(di===0?'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;text-align:center;font-weight:700;color:'+(v.situacao==='Apto/a'?'#16a34a':'#dc2626')+';vertical-align:middle">'+v.situacao+'</td>':'')
+        +'</tr>';
+    });
+    if (v.naoVotadas) v.naoVotadas.forEach((d,di) => {
+      const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
+      tabelaVotados += '<tr>'
+        +(di===0&&v.discsVotadas.length===0?'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
+            +'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+        +'<td style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+d+' (Recurso)</td>'
+        +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
+        +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#dc2626">—</td>'
+        +'</tr>';
+    });
+  });
+  // Reprovados
+  const _lista2 = window._cnListaAtual&&window._cnListaAtual[S.ano+'_'+c+'_'+t]||[];
+  _lista2.filter(({a})=>!votos[a.id]).forEach(({a,discsNeg},i)=>{
+    tabelaReprovados += '<tr><td style="border:1px solid #ccc;padding:4px 8px">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:4px 8px;font-weight:600">'+a.nome+'</td><td colspan="4" style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+discsNeg.join(', ')+'</td></tr>';
+  });
+
+  const _actaInsigniaHtml = S.insignia ? `<img src="${S.insignia}" style="height:65px;display:block;margin:0 auto 8px;object-fit:contain">` : '';
+  const _nomeEscolaActa = S.cab5 || S.escola || escola || 'ESCOLA';
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Acta do Conselho</title>
+<style>
+  body{font-family:Arial,sans-serif;padding:20mm;color:#111;font-size:11pt}
+  h2{text-align:center;font-size:14pt;margin:10px 0 6px;letter-spacing:1px;font-weight:800}
+  h3{font-size:12pt;margin:10px 0 4px}
+  table{width:100%;border-collapse:collapse;margin-bottom:12px;font-size:10pt}
+  th{background:#e5e7eb;border:1px solid #ccc;padding:5px 8px;text-align:center}
+  td{border:1px solid #ccc;padding:4px 8px}
+  /* Cabeçalho: VISTO em posição absoluta, cabeçalho institucional sempre centrado */
+  .cab-wrapper{position:relative;border-bottom:2px solid #111;padding-bottom:10px;margin-bottom:14px}
+  .visto-cab{position:absolute;left:0;top:0;width:155px;font-family:Arial,sans-serif;color:#111;text-align:center}
+  .visto-cab .vt{font-size:9pt;font-weight:700;letter-spacing:2px;margin-bottom:5px}
+  .visto-cab .vc{font-size:8pt;margin-bottom:24px;line-height:1.4}
+  .visto-cab .vl{border-top:1px solid #333;width:100%}
+  .cab-inner{text-align:center}
+  .cab-inner p{font-size:10.5pt;font-weight:700;line-height:1.8;text-transform:uppercase;margin:0}
+  .cab-inner .en{font-size:11.5pt;font-weight:800;margin-top:4px}
+  /* Rodapé: data à esq alinhada com título + Conselho à dir */
+  .rodape-acta{display:flex;justify-content:space-between;align-items:flex-start;margin-top:40px;font-family:Arial,sans-serif;color:#111;gap:24px}
+  .data-col{flex:1;font-size:10pt;color:#333;padding-top:0}
+  .conselho-bloco{min-width:240px;text-align:center}
+  .conselho-bloco .ct{font-size:10pt;font-weight:700;letter-spacing:1px}
+  .conselho-bloco .cl{border-top:1px solid #333;width:100%;margin-top:38px}
+  @media print{body{padding:10mm}}
+</style>
+</head><body>
+  <!-- Cabeçalho: VISTO à esquerda + bloco institucional -->
+  <div class="cab-wrapper">
+    <div class="visto-cab">
+      <div class="vt">VISTO</div>
+      <div class="vc">O/A Subdirector/a Pedagógico/a</div>
+      <div class="vl"></div>
+    </div>
+    <div class="cab-inner">
+      ${_actaInsigniaHtml}
+      <p>REPÚBLICA DE ANGOLA</p>
+      <p>GOVERNO PROVINCIAL DE BENGUELA</p>
+      <p>GABINETE PROVINCIAL DA EDUCAÇÃO</p>
+      <p>ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA</p>
+      <p class="en">${_nomeEscolaActa}</p>
+    </div>
+    <!-- Espaço para o VISTO não sobrepor o texto abaixo -->
+    <div style="height:70px"></div>
+  </div>
+  <h2>ACTA DO CONSELHO DE NOTAS Nº ____</h2>
+  <div style="text-align:center;font-size:10pt;margin-bottom:10px">
+    Ano Lectivo: <strong>${S.ano}</strong> &nbsp;|&nbsp; Classe: <strong>${cls(c)}</strong> &nbsp;|&nbsp; Turma: <strong>${t}</strong> &nbsp;|&nbsp; Período: <strong>${periodo||'___'}</strong>
+  </div>
+  <p style="font-size:10pt;line-height:1.8">Aos <u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</u> dias do mês de <u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</u> de <u>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</u>, reuniu o Conselho de Notas da turma identificada, sob presidência do(a) Director(a) de Turma <strong>${dtN}</strong>, com o objectivo de deliberar sobre a situação escolar dos alunos com negativas.</p>
+  <h3>I — ALUNOS VOTADOS PARA APROVAÇÃO</h3>
+  ${tabelaVotados ? `<table>
+    <thead><tr><th>#</th><th>Nome do Aluno/a</th><th>Disciplina</th><th>Nota</th><th>Pts Votados</th><th>Observação</th></tr></thead>
+    <tbody>${tabelaVotados}</tbody>
+  </table>` : '<p><em>(Nenhum aluno votado)</em></p>'}
+  <h3>II — ALUNOS REPROVADOS (sem votação)</h3>
+  ${tabelaReprovados ? `<table>
+    <thead><tr><th>#</th><th>Nome do Aluno/a</th><th colspan="4">Disciplinas com Negativa</th></tr></thead>
+    <tbody>${tabelaReprovados}</tbody>
+  </table>` : '<p><em>(Nenhum aluno reprovado sem votação)</em></p>'}
+  <p style="margin-top:16px">Nada mais havendo a tratar, foi encerrada a sessão e lavrada a presente acta, que vai ser assinada pelo(a) Director(a) de Turma e pelos membros presentes.</p>
+
+  <!-- Rodapé: data (esq, mesma linha que título) + O CONSELHO DE NOTAS (dir) -->
+  <div class="rodape-acta">
+    <div class="data-col">
+      ${(()=>{ const l=S.conselhoLocal||"";const d=S.conselhoDia||"";const m=S.conselhoMes||"";const a=S.conselhoAno||"";
+        return (l&&d&&m&&a)?(l+", aos "+d+" de "+m+" de "+a+"."):(l||"Catumbela")+", aos "+(d||"_____")+" de "+(m||"_______________")+" de "+(a||"________")+"."; })()}
+    </div>
+    <div class="conselho-bloco">
+      <div class="ct">O CONSELHO DE NOTAS</div>
+      <div class="cl"></div>
+      <div class="cl"></div>
+      <div class="cl"></div>
+    </div>
+  </div>
+</body></html>`);
+  win.document.close();
+  setTimeout(()=>win.print(),400);
+}
+
+// Modal "Exportar Actas" — selecção de turmas
+function _abrirModalExportarActas() {
+  const ex = document.getElementById('mo-exp-actas'); if(ex) ex.remove();
+  // Listar todas as turmas disponíveis
+  const turmas = [];
+  const anosGrupos = {};
+  (async () => {
+    const alunos = await getAllAlunosAno(); // OPT-1
+    alunos.filter(a=>a.anoLectivo===S.ano).forEach(a=>{ const k=a.classe+'_'+a.turma; if(!anosGrupos[k]) anosGrupos[k]={classe:a.classe,turma:a.turma}; });
+    const opts = Object.values(anosGrupos).sort((a,b)=>a.classe.localeCompare(b.classe)||a.turma.localeCompare(b.turma));
+    const checks = opts.map(g=>'<label style="display:flex;align-items:center;gap:8px;padding:5px 8px;border:1px solid #ddd;border-radius:6px;margin-bottom:4px;cursor:pointer;background:#f8fafc">'
+      +'<input type="checkbox" class="exp-acta-chk" data-cls="'+g.classe+'" data-trm="'+g.turma+'" checked style="width:16px;height:16px">'
+      +'<span>'+cls(g.classe)+' — Turma '+g.turma+'</span>'
+      +'</label>').join('');
+    const mo = document.createElement('div');
+    mo.id = 'mo-exp-actas'; mo.className='mo';
+    mo.style.cssText='display:flex;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.55);z-index:9999;align-items:center;justify-content:center';
+    mo.innerHTML='<div style="background:var(--bg1,#fff);border-radius:12px;padding:20px;max-width:440px;width:90%;color:var(--tx1,#111);box-shadow:0 8px 32px rgba(0,0,0,.25);max-height:80vh;overflow-y:auto">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">'
+      +'<div style="font-size:15px;font-weight:700">📄 Exportar Actas</div>'
+      +'<button onclick="document.getElementById(\'mo-exp-actas\').remove()" style="background:none;border:none;font-size:18px;cursor:pointer">✕</button>'
+      +'</div>'
+      +'<div style="font-size:12px;color:#555;margin-bottom:10px">Seleccione as turmas cujas actas quer exportar:</div>'
+      +checks
+      +'<div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end">'
+      +'<button onclick="document.querySelectorAll(\'.exp-acta-chk\').forEach(c=>c.checked=true)" style="padding:7px 12px;background:#e5e7eb;border:none;border-radius:6px;cursor:pointer;font-size:12px">Selec. Todas</button>'
+      +'<button onclick="document.querySelectorAll(\'.exp-acta-chk\').forEach(c=>c.checked=false)" style="padding:7px 12px;background:#e5e7eb;border:none;border-radius:6px;cursor:pointer;font-size:12px">Desmarcar</button>'
+      +'<button id="btn-exp-actas-go" style="padding:8px 18px;background:#7c3aed;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">📄 Exportar PDF</button>'
+      +'</div>'
+      +'</div>';
+    document.body.appendChild(mo);
+    document.getElementById('btn-exp-actas-go').addEventListener('click', async () => {
+      const sel = [...document.querySelectorAll('.exp-acta-chk:checked')];
+      if (!sel.length) { if(typeof toast==='function') toast('Seleccione pelo menos uma turma.','error'); return; }
+      mo.remove();
+      for (const chk of sel) {
+        const cSel=chk.dataset.cls, tSel=chk.dataset.trm;
+        // Carregar alunos e notas para esta turma
+        const todosA = await getAllAlunosAno(); // OPT-1
+        const todasN = await getAllNotasAno(); // OPT-5
+        const alunosTurma = todosA.filter(a=>a.anoLectivo===S.ano&&a.classe===cSel&&a.turma===tSel);
+        if (!alunosTurma.length) continue;
+        const ddT = discs(alunosTurma[0]);
+        const nMapT = _buildNotasMap(todasN);
+        const isExameT=cSel==='9'||cSel==='EJA2';
+        const candidatosT=[];
+        alunosTurma.forEach(a=>{
+          let neg=0,sem=0; const dNeg=[];
+          ddT.forEach(d=>{
+            const n2=getN_map(nMapT,a.id,d,S.ano);
+            const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+            if(mfd2===null){sem++;neg++;return;}
+            if(Math.round(mfd2)<10){neg++;dNeg.push(d);}
+          });
+          if(sem>=ddT.length||neg===0||neg>3)return;
+          candidatosT.push({a,neg,discsNeg:dNeg});
+        });
+        const dtT=(S.directores||[]).find(x=>x.classe===cSel&&x.turma===tSel);
+        const dtNT=dtT?dtT.nome:'___________________';
+        // Carregar votos da BD se disponível
+        const vKeyT=S.ano+'_'+cSel+'_'+tSel;
+        if (!window._cnVotos) window._cnVotos={};
+        if (!window._cnVotos[vKeyT]) {
+          try {
+            const raw=localStorage.getItem('cn_acta_'+S.ano+'_'+cSel+'_'+tSel);
+            if(raw){const p=JSON.parse(raw);window._cnVotos[vKeyT]=p.votos||{};}
+          } catch(e){}
+        }
+        if(!window._cnListaAtual)window._cnListaAtual={};
+        window._cnListaAtual[vKeyT]=candidatosT;
+        _abrirJanelaActaPDF(cSel,tSel,_gerarTextoActa({votos:window._cnVotos[vKeyT]||{}},candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.cab5||S.cab1||'');
+        await new Promise(r=>setTimeout(r,600));
+      }
+      if(typeof toast==='function') toast('Actas exportadas!','success');
+    });
+  })();
+}
+
+function imprimirActaConselho(){
+  const c=gv('cn-cls'),t=gv('cn-trm');
+  _imprimirActaCN(c,t,window._cnListaAtual&&window._cnListaAtual[S.ano+'_'+c+'_'+t]||[],c==='9'||c==='EJA2');
+}
+
+// ════════════════════════════════════════════════════════════════
+// FUNÇÃO loadPT ORIGINAL (restaurada) - mantém lógica de desistidos
+// ════════════════════════════════════════════════════════════════
+
+async function loadPT(){
+  const _tPT=(typeof getDocTypo==='function')?getDocTypo('pautatrim'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
+  const c=gv('pt-cls'), t=gv('pt-trm'), tri=gv('pt-tri')||'1';
+  const cont=$('pt-container');
+  if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
+  
+  const [alunosTodoPT, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  let alunos = alunosTodoPT.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  
+  if(!alunos.length){ 
+    cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>'; 
+    return; 
+  }
+  const dd = discs(alunos[0]);
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+  
+  const _ptFs=_tPT.fontSizeTable||'9px';
+  let heads='<th>#</th><th>Nome</th>'+dd.map(d=>'<th style="min-width:80px;font-size:'+_ptFs+'">'+d.slice(0,12)+(d.length>12?'..':'')+'<br>MT'+tri+'</th>').join('')+'<th>Situação</th>';
+  
+  const _notasPTMap = _buildNotasMap(notas);
+  const triNum = parseInt(tri);
+
+  // Helper: detecta se o aluno está desistido (retorna o trimestre ou null)
+  // PRIORIDADE ABSOLUTA: campo _desistidoTri marcado explicitamente pelo admin
+  // FALLBACK: heurística — todas as disciplinas sem nota num trimestre
+  function _desistidoEmTriPT(a) {
+    if (a._desistidoTri) return parseInt(a._desistidoTri);
+    for(let t2=1;t2<=3;t2++){
+      let sem2=0; const dd2=discs(a);
+      dd2.forEach(d2=>{const n2=getN_map(_notasPTMap,a.id,d2,S.ano);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)sem2++;});
+      if(sem2>=dd2.length) return t2; // todas as disciplinas sem nota = desistido
+    }
+    return null;
+  }
+
+  const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----<\/td>';
+
+  let rows='';
+  
+  for(const a of alunos){
+    const desistidoTri = _desistidoEmTriPT(a);
+
+    // REGRA: qualquer aluno com situação Desistido/a em QUALQUER trimestre
+    // mostra ---- em TODOS os trimestres, independentemente das notas que tenha
+    if (desistidoTri !== null) {
+      const cellsDesist = dd.map(()=>tdD).join('');
+      rows += '<tr style="background:#fff5f5">'
+        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\/td>'
+        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\/td>'
+        + cellsDesist
+        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\/td>'
+        + '<\/tr>';
+      continue;
+    }
+
+    // Contar disciplinas sem nota ANTES de renderizar células
+    let _semCount = 0;
+    dd.forEach(d => { const n = getN(notas, a.id, d, S.ano); if (n['mt'+tri] === null) _semCount++; });
+    if (_semCount >= 5) {
+      // >= 5 sem nota = Desistido/a → ---- em tudo, sem mostrar notas reais
+      const cellsDesist = dd.map(()=>tdD).join('');
+      rows += '<tr style="background:#fff5f5">'
+        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\/td>'
+        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\/td>'
+        + cellsDesist
+        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\/td>'
+        + '<\/tr>';
+      continue;
+    }
+
+    let disciplinasComNota = 0;
+    let disciplinasNegativas = 0;
+    
+    const cells = dd.map(d=>{
+      const n = getN(notas, a.id, d, S.ano);
+      const mt = n['mt'+tri];
+      if (mt === null) {
+        disciplinasNegativas++;
+        return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">--<\/td>';
+      } else {
+        disciplinasComNota++;
+        if (mt < 10) {
+          disciplinasNegativas++;
+          return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
+        } else {
+          return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#1d4ed8;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
+        }
+      }
+    }).join('');
+    
+    let sit;
+    const disciplinasSemNota = dd.length - disciplinasComNota;
+    if (disciplinasSemNota >= 5) {
+      sit = 'Desistido/a';
+    } else if (disciplinasNegativas > 0) {
+      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Não Apto/a' : 'Não Transita';
+    } else {
+      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Apto/a' : 'Transita';
+    }
+    
+    const sitC = sit.includes('Não') || sit === 'Desistido/a' ? '#dc2626' : '#16a34a';
+    
+    rows += '<tr>' +
+      '<td style="color:#111;text-align:center">' + (alunos.indexOf(a) + 1) + '<\/td>' +
+      '<td style="color:#111;font-weight:500">' + a.nome + '<\/td>' +
+      cells +
+      '<td style="font-weight:bold;color:' + sitC + '">' + sit + '<\/td>' +
+    '<\/tr>';
+  }
+  
+  cont.innerHTML = '<div id="pt-print-area" class="print-zone">' +
+    _gerarCabPautaTrimComVisto(gerarCab(true,'pautatrim', { classe:c, turma:t, periodo: dt&&dt.periodo?dt.periodo:'', sala: dt&&dt.sala?dt.sala:'', dirTurma: dtN })) +
+    '<div style="background:white;color:#111;border:1px solid #ddd;border-radius:10px;padding:14px 14px 6px 14px">' +
+    '<div style="text-align:center;font-weight:bold;font-size:13px;margin-bottom:8px;color:#111">PAUTA TRIMESTRAL · ' + tri + 'º Trimestre</div>' +
+    '<div class="tbl-wrap"><table style="color:#111"><thead><tr>' + heads + '</thead><tbody>' + rows + '</tbody></table></div>' +
+    gerarSigs('pautatrim') +
+    '</div></div>';
+}
+
+// ========== PAUTA GERAL ==========
+async function loadPG(){
+  const c=gv('pg-cls'), t=gv('pg-trm');
+  const cont=$('pg-container');
+  if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">🗂️</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
+  // Fechar modo edição ao recarregar
+  const barraOld = document.getElementById('rec-edit-barra-pg');
+  if (barraOld) barraOld.remove();
+  const btnEd = document.getElementById('btn-edit-rec-pg');
+  if (btnEd) { btnEd.textContent='✏️ Editar Pauta'; btnEd.style.background='#9333ea'; }
+  cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar pauta...</h3></div>';
+  // Carregar dados em paralelo
+  const [alunosTodos, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  let alunos = alunosTodos.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">🗂️</div><h3>Nenhum aluno</h3></div>'; return; }
+  const _tPG = (typeof getDocTypo==='function') ? getDocTypo('pautageral') : {fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
+  const notasMap = _buildNotasMap(notas);
+  const dd = discs(alunos[0]);
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+  const isExame = c==='9' || c==='EJA2'; // 9ª Classe e 2º Ano EJA têm colunas especiais
+
+  const _pgFs=_tPG.fontSizeTable||'9px', _pgFsS=_tPG.fontSize||'10px';
+  let thDisc='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px">#</th>'
+    +'<th rowspan="2" style="border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 6px;min-width:140px">NOME DO ALUNO</th>';
+  let thSub='';
+  dd.forEach(d=>{
+    const abbr=d.replace('Língua ','L.').replace('Ed. Física','Ed. Fís.').replace('E.M.C','EMC').replace('E.V.P','EVP').replace('Ed. Laboral','E.Lab.').replace('Matemática','Mat.').replace('Biologia','Bio.').replace('Química','Quím.').replace('Geografia','Geog.').replace('História','Hist.').replace('Física','Fís.').replace('Portuguesa','Port.').replace('Inglesa','Ingl.').replace('Francesa','Franc.');
+    thDisc+='<th colspan="4" style="text-align:center;border:1px solid #999;background:#dbeafe;font-size:'+_pgFs+';padding:3px 2px;white-space:nowrap">'+abbr+'</th>';
+    if(isExame){
+      thSub+='<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MFD</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#fef9c3;font-size:'+_pgFs+';padding:2px;width:28px">NE</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#d1fae5;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MT</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#fce7f3;font-size:'+_pgFs+';padding:2px;width:28px">REC</th>';
+    } else {
+      thSub+='<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT1</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT2</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#eff6ff;font-size:'+_pgFs+';padding:2px;width:28px">MT3</th>'
+        +'<th style="text-align:center;border:1px solid #bbb;background:#dbeafe;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MFD</th>';
+    }
+  });
+  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
+    +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>';
+
+  // Helper to detect desistido trimestre — PRIORIDADE: campo _desistidoTri explícito
+  function _desistidoTriPG(a) {
+    if (a._desistidoTri) return parseInt(a._desistidoTri);
+    // Mesma heurística da PT: >= 5 disciplinas sem MT em qualquer trimestre
+    for(let tri=1;tri<=3;tri++){
+      let sem2=0; const dd2=discs(a);
+      dd2.forEach(d2=>{const n2=getN_map(notasMap,a.id,d2,S.ano);if(n2['mt'+tri]===null&&n2['mac'+tri]===null)sem2++;});
+      if(sem2>=5) return tri;
+    }
+    return null;
+  }
+  let rows='';
+  for(let idx=0;idx<alunos.length;idx++){
+    const a=alunos[idx];
+    const desistidoTri = _desistidoTriPG(a);
+    const isDesistidoPG = desistidoTri !== null;
+    let neg=0,sem=0;
+    let cellsHtml='';
+    if(isDesistidoPG){
+      // Mostrar ---- em todas as células de notas
+      const tdD='<td style="text-align:center;border:1px solid #fca5a5;font-size:8px;padding:2px;color:#ef4444;background:#fff5f5">----</td>';
+      cellsHtml=dd.map(()=>tdD.repeat(isExame?4:4)).join('');
+      sem=dd.length; neg=dd.length;
+    } else if(isExame){
+      cellsHtml=dd.map(d=>{
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const ne=n.ne; const rec=n.rec;
+        const ne_val=(ne!==null&&ne!==undefined)?ne:0;
+        const mt_calc=mfd!==null?Math.round((mfd*0.6+ne_val*0.4)*100)/100:null;
+        const markEfect=rec!==null?rec:(mt_calc!==null?mt_calc:mfd);
+        if(mfd===null){sem++;neg++;}
+        else if(markEfect===null||Math.round(markEfect)<10)neg++;
+        const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
+        const mtClr=(mt_calc===null||Math.round(mt_calc||0)<10)?'#dc2626':'#15803d';
+        const recClr=(rec===null||Math.round(rec||0)<10)?'#dc2626':'#9333ea';
+        return '<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+mfdClr+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(ne!=null?(ne<10?'#dc2626':'#b45309'):'#555')+'">'+(ne!=null?parseFloat(ne).toFixed(2):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:8px;font-weight:bold;padding:2px;background:'+(rec!==null?'#fdf4ff':'#f9f9f9')+';color:'+recClr+'">'+(rec!=null?parseFloat(rec).toFixed(2):'-')+'</td>';
+      }).join('');
+    } else {
+      cellsHtml=dd.map(d=>{
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const negD=mfd===null||(mfd!==null&&Math.round(mfd)<10);
+        if(mfd===null){sem++;neg++;}else{if(Math.round(mfd)<10)neg++;}
+        const bg=negD?'#fee2e2':'';
+        const clrMfd=(mfd===null||negD)?'#dc2626':'#1d4ed8';
+        const t1=n.mt1!=null?parseFloat(n.mt1).toFixed(2):''; const t2=n.mt2!=null?parseFloat(n.mt2).toFixed(2):''; const t3=n.mt3!=null?parseFloat(n.mt3).toFixed(2):'';
+        const clrT1=n.mt1!=null?(n.mt1<10?'#dc2626':'#1d4ed8'):'#555';
+        const clrT2=n.mt2!=null?(n.mt2<10?'#dc2626':'#1d4ed8'):'#555';
+        const clrT3=n.mt3!=null?(n.mt3<10?'#dc2626':'#1d4ed8'):'#555';
+        return '<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT1+'">'+(t1||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT2+'">'+(t2||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT3+'">'+(t3||'-')+'</td>'
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(bg||'#f0fdf4')+';color:'+clrMfd+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>';
+      }).join('');
+    }
+    let sit;
+    if(isDesistidoPG||sem>=dd.length){ sit='Desistido/a'; }
+    else{
+      if(neg>0){ sit=isExame?'Não Apto/a':'Não Transita'; }else{ sit=isExame?'Apto/a':'Transita'; }
+    }
+    const media=isDesistidoPG?'---':calcMediaGeral(a,notasMap,S.ano).toFixed(2);
+    const mediaClr=isDesistidoPG?'#ef4444':(parseFloat(media)<10?'#dc2626':'#1d4ed8');
+    const sitClr=sit.includes('Não')||sit==='Desistido/a'?'#dc2626':'#15803d';
+    const rowBg=isDesistidoPG?'#fff5f5':(idx%2===0?'#fff':'#f8fafc');
+    rows+='<tr style="background:'+rowBg+'">'
+      +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
+      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:'+(isDesistidoPG?'#ef4444':'#111')+'">'+a.nome+'</td>'
+      +cellsHtml
+      +'<td style="text-align:center;border:1px solid #ccc;font-size:10px;font-weight:bold;padding:3px;background:'+(isDesistidoPG?'#fff5f5':'#ecfdf5')+';color:'+mediaClr+'">'+media+'</td>'
+      +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:3px;color:'+sitClr+'">'+sit+'</td>'
+      +'</tr>';
+  }
+
+  // Show/hide "Editar Pauta" button based on class
+  const btnEditRec = document.getElementById('btn-edit-rec-pg');
+  if (btnEditRec) {
+    btnEditRec.style.display = isExame ? '' : 'none';
+    // Reset modo edição ao recarregar
+    btnEditRec.textContent = '✏️ Editar Pauta';
+    btnEditRec.style.background = '#9333ea';
+    const pgCont2 = document.getElementById('pg-container');
+    if (pgCont2) delete pgCont2.dataset.recEditMode;
+    const barraOld = document.getElementById('rec-edit-barra-pg');
+    if (barraOld) barraOld.remove();
+    btnEditRec.onclick = () => _abrirEditRec(c, t, alunos, notas);
+  }
+
+  cont.innerHTML='<div id="pg-print-area" class="print-zone">'
+    +gerarCab(false,'pautageral', { classe:c, turma:t, periodo: dt&&dt.periodo?dt.periodo:'', sala: dt&&dt.sala?dt.sala:'', dirTurma: dtN, _pautaGeral: true, _isExame: isExame })
+    +'<div style="background:white;color:#111;padding:10px 10px 4px 10px;border-radius:10px;border:1px solid #ddd">'
+    +(isExame?'<div style="background:#fef9c3;border:1px solid #f59e0b;border-radius:6px;padding:6px 10px;margin-bottom:8px;font-size:11px;color:#92400e;display:none" class="no-print">📝 <strong>Pauta com Exame</strong> — As colunas NE (Nota do Exame) e MT (Média Total) aplicam-se apenas para a '+(c==='9'?'9ª Classe':'2º Ano EJA')+'</div>':''   )
+    +'<div style="overflow-x:auto">'
+    +'<table style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif">'
+    +'<thead><tr>'+thDisc+'</tr><tr>'+thSub+'</tr></thead>'
+    +'<tbody>'+rows+'</tbody>'
+    +'</table></div>'
+    +gerarSigs('pautageral')
+    +'</div></div>';
+}
+
+// ========== BOLETIM ==========
+async function loadBol(){
+  const _bolSearch=(document.getElementById('bol-search')?.value||'').toLowerCase().trim();
+  const c=gv('bol-cls'), t=gv('bol-trm'), tri=gv('bol-tri')||'1';
+  const cont=$('bol-container');
+  if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
+  
+  if (currentUser && currentUser.role === 'teacher') {
+    // Comparação normalizada: ignora espaços extra, acentos e capitalização
+    const _normNome = s => (s||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const isDirector = (S.directores||[]).some(d => d.classe === c && d.turma === t && _normNome(d.nome) === _normNome(currentUser.nome));
+    if (!isDirector) {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso negado</h3><p>Apenas o director de turma pode aceder.</p></div>';
+      return;
+    }
+  }
+  
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
+  const notas = await getAllNotasAno(); // OPT-5
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+
+  const tf = (typeof getDocTypo === 'function') ? getDocTypo('boletim') : {fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'8px',fontSizeTitle:'11px'};
+  const _ff = tf.fontFamily||'Arial,sans-serif';
+  const _fs = tf.fontSizeTable||'8px';
+
+  // 9 boletins por página A4 (3 colunas × 3 linhas)
+  const POR_PAGINA = 9;
+  const COLS = 3;
+  const ROWS = 3;
+  const grupos = [];
+  for(let i=0;i<alunos.length;i+=POR_PAGINA) grupos.push(alunos.slice(i,i+POR_PAGINA));
+
+  let pgs='';
+  grupos.forEach((grupo,pageIdx) => {
+    // Cada página: sem cabeçalho institucional, apenas cartões
+    pgs += '<div style="page-break-after:'+(pageIdx<grupos.length-1?'always':'avoid')+';background:white;padding:4mm;width:202mm;box-sizing:border-box;display:grid;grid-template-columns:repeat('+COLS+',1fr);grid-template-rows:repeat('+ROWS+',1fr);gap:3mm;height:285mm;">';
+    
+    for(let idx2=0; idx2<POR_PAGINA; idx2++) {
+      if(idx2 < grupo.length) {
+        const a = grupo[idx2];
+        const dd = discs(a);
+        let lns='';
+        dd.forEach(d => {
+          const n = getN(notas,a.id,d,S.ano);
+          const mac=n['mac'+tri], npt=n['npt'+tri], mt=n['mt'+tri];
+          const neg = mt!==null && mt<10;
+          lns += '<tr style="border-bottom:1px solid #eee">'
+            +'<td style="padding:0.8px 2px;font-size:'+_fs+';color:#111;white-space:nowrap;overflow:hidden;max-width:60px">'+d.slice(0,14)+'</td>'
+            +'<td style="text-align:center;font-size:'+_fs+';color:#555">'+(mac!=null?parseFloat(mac).toFixed(2):'--')+'</td>'
+            +'<td style="text-align:center;font-size:'+_fs+';color:#555">'+(npt!=null?parseFloat(npt).toFixed(2):'--')+'</td>'
+            +'<td style="text-align:center;font-weight:bold;font-size:'+_fs+';color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'</td>'
+            +'</tr>';
+        });
+
+        pgs += '<div style="border:1.5px solid #333;border-radius:2mm;padding:2mm;background:white;color:#111;box-sizing:border-box;overflow:hidden;font-family:'+_ff+';display:flex;flex-direction:column;">';
+        // Mini-cabeçalho compacto apenas com nome da escola e título
+        pgs += '<div style="text-align:center;border-bottom:1px solid #bbb;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;">';
+        pgs += '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">'+(S.cab5||S.cab1||'SGE')+'</div>';
+        pgs += '<div style="font-size:6.5px;font-weight:bold;color:#1e40af;letter-spacing:.3px">BOLETIM — '+tri+'º TRIMESTRE</div>';
+        pgs += '</div>';
+        // Dados do aluno
+        pgs += '<div style="font-size:7px;border-bottom:1px solid #ddd;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;line-height:1.4">';
+        pgs += '<strong>'+(idx2+1+(pageIdx*POR_PAGINA))+'.</strong> <strong>'+a.nome+'</strong><br>';
+        pgs += cls(a.classe)+' T.'+a.turma+' · '+S.ano+' · Nº '+a.processo;
+        pgs += '</div>';
+        // Tabela de notas
+        pgs += '<div style="flex:1;overflow:hidden;">';
+        pgs += '<table style="width:100%;border-collapse:collapse;">';
+        pgs += '<thead><tr style="background:#dbeafe"><th style="text-align:left;padding:1px 2px;font-size:6.5px">Disciplina</th><th style="text-align:center;font-size:6.5px">MAC</th><th style="text-align:center;font-size:6.5px">NPT</th><th style="text-align:center;font-size:6.5px">MT</th></tr></thead>';
+        pgs += '<tbody>'+lns+'</tbody>';
+        pgs += '</table>';
+        pgs += '</div>';
+        if(dtN) pgs += '<div style="font-size:6px;color:#777;border-top:1px dashed #ddd;padding-top:1mm;margin-top:1mm;flex-shrink:0">Dir: '+dtN+'</div>';
+        pgs += '</div>';
+      } else {
+        // Espaço vazio
+        pgs += '<div style="border:1.5px dashed #ddd;border-radius:2mm;background:#fafafa;"></div>';
+      }
+    }
+    pgs += '</div>';
+  });
+
+  cont.innerHTML='<div id="bol-print-area" class="print-zone" style="color:#111">'+pgs+'</div>'
+    +'<div class="alert a-in mt no-print">ℹ️ '+alunos.length+' boletins gerados ('+grupos.length+' página(s) · 9 por página).</div>';
+}
+
+// ========== TERMOS ==========
+async function loadTermos(){
+  // Verificar permissão
+  if (currentUser && currentUser.role === 'teacher') {
+    toast('Acesso negado. Apenas administradores podem acessar Termos de Frequência.', 'error');
+    return;
+  }
+  
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  const s=gv('ter-search').toLowerCase(), c=gv('ter-cls'), t=gv('ter-trm');
+  if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
+  if(c) alunos = alunos.filter(a=>a.classe===c);
+  if(t) alunos = alunos.filter(a=>a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  const lista=$('ter-lista');
+  if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
+  let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
+  alunos.forEach(a=>{
+    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'">📜 '+a.nome.split(' ')[0]+'</button>';
+  });
+  h+='</div></div>';
+  lista.innerHTML=h;
+  lista.querySelectorAll('.btn-ter').forEach(b=>b.addEventListener('click',()=>{
+    lista.querySelectorAll('.btn-ter').forEach(x=>x.classList.remove('active'));
+    b.classList.add('active');
+    previewTermo(b.dataset.id);
+  }));
+  if(alunos.length) {
+    const primeiro = lista.querySelector('.btn-ter');
+    if(primeiro) primeiro.classList.add('active');
+    previewTermo(alunos[0].id);
+  }
+}
+
+async function previewTermo(aid, modoEdicao){
+  _terAidAtivo = aid; // Guardar para o botão "Editar Termo"
+  const a = await dbGet('alunos',aid); if(!a) return;
+  const isNoite = a.periodo==='Noite';
+  const clsOrdem = isNoite?['EJA1','EJA2']:['7','8','9'];
+  // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
+  const idxClsAtual = clsOrdem.indexOf(a.classe);
+  const dd = discs(a);
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  const todasNotas = await getAllNotasAno(); // OPT-5
+  const turmaAlunos = todosAlunos.filter(x=>x.anoLectivo===S.ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+  const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
+  let cols='';
+  for(let ci=0; ci<clsOrdem.length; ci++){
+    const cl = clsOrdem[ci];
+    // Uma coluna é "activa" (tem dados) se:
+    //   ci <= idxClsAtual  (coluna da classe actual ou de classes já concluídas)
+    // Uma coluna é "futura" (sem dados) se:
+    //   ci > idxClsAtual
+    const eColFutura = ci > idxClsAtual;
+    let aHist = null;
+    if (!eColFutura) {
+      if (ci === idxClsAtual) {
+        // Coluna ACTUAL: o próprio aluno
+        aHist = a;
+      } else {
+        // Coluna PASSADA (ci < idxClsAtual): buscar registo histórico desta classe
+        // DEVE ser um registo de ano lectivo diferente do actual para evitar duplicados
+        if(a.masterId) aHist = todosAlunos.find(x=>x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
+        if(!aHist && a.processo) aHist = todosAlunos.find(x=>x.processo===a.processo && x.classe===cl && x.id!==a.id);
+        if(!aHist) aHist = todosAlunos.find(x=>x.nome.trim().toLowerCase()===a.nome.trim().toLowerCase() && x.classe===cl && x.id!==a.id);
+      }
+    }
+    const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
+    let nOrdem='--', anoH='---', trm='--';
+    if(aHist){
+      anoH = aHist.anoLectivo; trm = aHist.turma;
+      const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+      const pos = tAlunos.findIndex(x=>x.id===aHist.id);
+      nOrdem = pos>=0 ? String(pos+1) : '--';
+    }
+    let lns='';
+    dd.forEach((d,di)=>{
+      const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
+      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const neg = mfd!==null && Math.round(mfd)<10;
+      const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
+      const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
+      if (modoEdicao && ci <= idxClsAtual && aHist) {
+        // Células editáveis em todas as colunas não-futuras (actual e passadas)
+        lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt1" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt2" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt3" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td id="ter-mfd-'+ci+'-'+di+'" style="'+cellStyle+'font-size:9px;font-weight:bold;color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
+          +'</tr>';
+      } else {
+        lns+='<tr style="border-bottom:1px solid #e5e7eb">'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="'+cellStyle+'color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(2):'--')+'</td>'
+          +'<td style="'+cellStyle+'color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(2):'--')+'</td>'
+          +'<td style="'+cellStyle+'color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(2):'--')+'</td>'
+          +'<td style="'+cellStyle+'font-size:9px;font-weight:bold;color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
+          +'</tr>';
+      }
+    });
+    const dtCfg = (S.directores||[]).find(d=>d.classe===cl && d.turma===trm);
+    const dtN = dtCfg ? dtCfg.nome : '___________________';
+    // OBSERVAÇÃO — mostrar situação em TODAS as colunas com dados (passadas e actual)
+    let sitCol = '', sitColColor = '#555';
+    if (aHist && !eColFutura) {
+      const notasCol = todasNotas.filter(n => n.anoLectivo === anoH);
+      // Usar exactamente a mesma lógica da Pauta Geral (considera REC, NE, MFD)
+      const sitCalc = await calcSit(aHist, notasCol, anoH);
+      // OBSERVAÇÃO deve ser EXACTAMENTE igual à SITUAÇÃO da Pauta Geral — maiúsculas
+      sitCol = sitCalc.toUpperCase();
+      sitColColor = (sitCalc.includes('Não') || sitCalc === 'Desistido/a') ? '#dc2626' : '#15803d';
+    }
+    const isExameCl_ter = cl==='9' || cl==='EJA2';
+    // Construir células de dados com colunas extra para 9ª/EJA2
+    let lnsExame = '';
+    if (isExameCl_ter && !eColFutura && aHist) {
+      lnsExame = '';
+      dd.forEach((d,di)=>{
+        const n = getN(todasNotas, aHist.id, d, anoH);
+        const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+        const ne = n.ne; const rec = n.rec;
+        const ne_v = (ne!==null&&ne!==undefined)?ne:0;
+        const mt_calc = mfd!==null ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
+        const negMfd = mfd!==null&&Math.round(mfd)<10;
+        const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
+        lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,13)+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(1):'--')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(1):'--')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(1):'--')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(negMfd?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:8px;color:'+(ne!=null&&ne<10?'#dc2626':'#b45309')+'">'+(ne!=null?parseFloat(ne).toFixed(1):'-')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(negMt?'#dc2626':'#15803d')+';background:'+(negMt?'#fee2e2':'#f0fdf4')+'">'+(mt_calc!=null?Math.round(mt_calc):'--')+'</td>'
+          +'<td style="text-align:center;padding:1px;font-size:8px;color:'+(rec!=null&&rec<10?'#dc2626':'#9333ea')+'">'+(rec!=null?parseFloat(rec).toFixed(1):'-')+'</td>'
+          +'</tr>';
+      });
+    }
+    cols+='<div style="flex:1;min-width:'+(isExameCl_ter&&!eColFutura?'200px':'150px')+';border:1px solid '+(eColFutura?'#e5e7eb':'#bbb')+';border-radius:4px;padding:5px;'+(eColFutura?'opacity:0.45':'')+'">'
+      +'<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
+      +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
+      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')
+      +'</div>'
+      +'<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'
+      +'<th style="text-align:left;padding:1px 3px;font-size:7px;color:#111">Disciplina</th>'
+      +'<th style="color:#111;font-size:7px;text-align:center">MT1</th>'
+      +'<th style="color:#111;font-size:7px;text-align:center">MT2</th>'
+      +'<th style="color:#111;font-size:7px;text-align:center">MT3</th>'
+      +'<th style="color:#111;font-size:7px;text-align:center;background:#dbeafe">MFD</th>'
+      +(isExameCl_ter&&!eColFutura
+        ? '<th style="color:#111;font-size:7px;text-align:center;background:#fef9c3">NE</th>'
+          +'<th style="color:#111;font-size:7px;text-align:center;background:#d1fae5;font-weight:bold">MT</th>'
+          +'<th style="color:#111;font-size:7px;text-align:center;background:#fce7f3">REC</th>'
+        : '')
+      +'</tr></thead><tbody>'+(isExameCl_ter&&!eColFutura?lnsExame:lns)+'</tbody></table>'
+      +(sitCol
+        ? '<div style="margin-top:6px;padding:3px 5px;background:'+(sitColColor==='#dc2626'?'rgba(220,38,38,.08)':'rgba(21,128,61,.08)')+';border-radius:4px;border:1px solid '+sitColColor+'">'
+          +'<div style="font-size:8px;font-weight:bold;color:#555;margin-bottom:1px">OBSERVAÇÃO:</div>'
+          +'<div style="font-size:9px;font-weight:800;color:'+sitColColor+';text-align:center">'+sitCol+'</div>'
+          +'</div>'
+        : '<div style="margin-top:6px;padding:3px 5px;background:#f9f9f9;border-radius:4px;border:1px solid #e5e7eb;min-height:28px">'
+          +'<div style="font-size:8px;font-weight:bold;color:#ccc;margin-bottom:1px">OBSERVAÇÃO:</div>'
+          +'<div style="font-size:9px;color:#ddd;text-align:center">—</div>'
+          +'</div>')
+      +'<div style="margin-top:6px;border-top:1px dashed #ccc;padding-top:4px">'
+      +'<div style="text-align:center">'
+      +'<div style="font-size:7px;margin-bottom:12px;color:#666">Director(a) de Turma</div>'
+      +'<div style="border-top:1px solid #333;margin:0 6px;margin-bottom:2px"></div>'
+      +'<div style="font-size:7px;color:#111">'+dtN+'</div>'
+      +'</div>'
+      +'<div style="margin-top:8px;font-size:7px;color:#666;text-align:center">Data: ___/___/______</div>'
+      +'</div>'
+      +'</div>';
+  }  // fim do for loop das classes
+  const cab = gerarCab(false,'termo', { classe:a.classe, turma:a.turma, periodo:a.periodo||'', sala: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).sala||'', dirTurma: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).nome||'' });
+  const dadosPessoais=`<div style="border:1px solid #ccc;border-radius:4px;padding:10px 12px;margin-bottom:10px;font-family:Arial,sans-serif;font-size:10px;color:#111;line-height:2.0">
+    <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0">
+      <span style="flex:2"><strong>Nome do Aluno:</strong> ${a.nome}</span>
+      <span style="flex:1;margin-left:10px"><strong>Pai:</strong> ${a.pai||'___________________'}</span>
+      <span style="flex:1;margin-left:10px"><strong>Mãe:</strong> ${a.mae||'___________________'}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0">
+      <span style="flex:1"><strong>Data Nasc.:</strong> ${fmtDate(a.dnasc)}</span>
+      <span style="flex:1;margin-left:10px"><strong>Município:</strong> ${a.mun||'______________'}</span>
+      <span style="flex:1;margin-left:10px"><strong>Província:</strong> ${a.prov||'______________'}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0">
+      <span style="flex:1"><strong>Nº BI:</strong> ${a.bi||'_____________________'}</span>
+      <span style="flex:1;margin-left:10px"><strong>Data Emissão:</strong> ${fmtDate(a.biDat)}</span>
+      <span style="flex:2;margin-left:10px"><strong>Local Emissão:</strong> ${a.biLoc||'_____________________'}</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;padding:5px 0">
+      <span style="flex:2"><strong>Encarregado:</strong> ${a.enc||'___________________'}</span>
+      <span style="flex:1;margin-left:10px"><strong>Contacto:</strong> ${a.tel||'______________'}</span>
+    </div>
+  </div>`;
+  const barraEdicao = modoEdicao
+    ? '<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;background:#eff6ff;border:1px solid #93c5fd;border-radius:6px;margin-bottom:10px" class="no-print">'
+      + '<span style="font-size:12px;color:#1d4ed8;font-weight:600">✏️ Modo de Edição — Altere as MTs directamente na tabela</span>'
+      + '<button id="btn-ter-salvar" class="btn btn-p btn-sm" style="margin-left:auto">💾 Guardar Alterações</button>'
+      + '<button id="btn-ter-cancelar" class="btn btn-s btn-sm">✕ Cancelar</button>'
+      + '</div>'
+    : '';
+  $('ter-preview').innerHTML =
+    barraEdicao
+    +'<div id="ter-print-area" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)">'
+    +cab
+    +'<h3 style="text-align:center;font-family:Arial;margin:6px 0 8px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#111">TERMO DE FREQUÊNCIA</h3>'
+    +dadosPessoais
+    +'<div style="display:flex;gap:6px;margin-bottom:7px">'+cols+'</div>'
+    +'<div style="border-top:2px solid #ccc;padding-top:8px;font-family:Arial">'
+    +gerarSigs('termo')
+    +'</div>'
+    +'</div>';
+
+  if (modoEdicao) {
+    // Actualizar MFD em tempo real ao editar MTs
+    document.querySelectorAll('.ter-edit-inp').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const row = inp.closest('tr');
+        if (!row) return;
+        const aid = inp.dataset.aid, ano = inp.dataset.ano, disc = inp.dataset.disc;
+        const mt1El = row.querySelector('[data-campo="mt1"]');
+        const mt2El = row.querySelector('[data-campo="mt2"]');
+        const mt3El = row.querySelector('[data-campo="mt3"]');
+        const mt1 = mt1El && mt1El.value !== '' ? parseFloat(mt1El.value) : null;
+        const mt2 = mt2El && mt2El.value !== '' ? parseFloat(mt2El.value) : null;
+        const mt3 = mt3El && mt3El.value !== '' ? parseFloat(mt3El.value) : null;
+        const mfd = calcMFD(mt1, mt2, mt3);
+        // Encontrar célula MFD desta linha
+        const cells = row.querySelectorAll('td');
+        if (cells.length >= 5) {
+          const mfdCell = cells[4];
+          mfdCell.textContent = mfd != null ? Math.round(mfd) : '--';
+          mfdCell.style.color = (mfd !== null && Math.round(mfd) < 10) ? '#dc2626' : '#1d4ed8';
+        }
+      });
+    });
+
+    document.getElementById('btn-ter-cancelar').addEventListener('click', () => {
+      previewTermo(aid, false);
+    });
+
+    document.getElementById('btn-ter-salvar').addEventListener('click', async () => {
+      await salvarEdicaoTermo(aid);
+    });
+  }
+}
+
+// ══ salvarEdicaoTermo: guarda as MTs editadas no termo e propaga ══
+async function salvarEdicaoTermo(aid) {
+  const inputs = document.querySelectorAll('.ter-edit-inp');
+  if (!inputs.length) { toast('Nenhuma alteração para guardar.', 'info'); return; }
+
+  const alteracoes = {}; // chave: "aid|disc|ano" → {mt1,mt2,mt3}
+  inputs.forEach(inp => {
+    const key = inp.dataset.aid + '|' + inp.dataset.disc + '|' + inp.dataset.ano;
+    if (!alteracoes[key]) alteracoes[key] = { aid: inp.dataset.aid, disc: inp.dataset.disc, ano: inp.dataset.ano };
+    const v = inp.value !== '' ? parseFloat(inp.value) : null;
+    if (v !== null && (v < 0 || v > 20)) { toast('Nota fora do intervalo 0–20: ' + v, 'error'); return; }
+    alteracoes[key][inp.dataset.campo] = v;
+  });
+
+  let guardadas = 0;
+  for (const k of Object.keys(alteracoes)) {
+    const { aid: aId, disc, ano, mt1, mt2, mt3 } = alteracoes[k];
+    const id = notaKey(aId, disc, ano);
+    let n = await dbGet('notas', id).catch(() => null);
+    if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aId, disciplina: disc, anoLectivo: ano,
+      mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+    // Garantir que campos undefined ficam null
+    ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
+    n.id = id;
+
+    // ── Back-calcular MAC a partir do novo MT ──────────────────────────────
+    // Fórmula: MT = (MAC + NPT) / 2  →  MAC_novo = 2 * MT_novo - NPT
+    // Se MAC e NPT estiverem ambos vazios, gerar valores aleatórios cuja média = MT
+    function _backCalcMAC(mtVal, nptAtual, macAtual) {
+      const npt = pNota(nptAtual);
+      const mac = pNota(macAtual);
+      if (npt !== null) {
+        // NPT existe → calcular MAC
+        return Math.max(0, Math.min(20, Math.round((2 * mtVal - npt) * 100) / 100));
+      } else if (mac !== null) {
+        // MAC existe mas NPT não → não mexer no MAC
+        return mac;
+      } else {
+        // Ambos vazios → gerar aleatoriamente para que (mac+npt)/2 = mtVal
+        // NPT = random entre max(0, 2*mt-20) e min(20, 2*mt)
+        const minNpt = Math.max(0, Math.ceil(2 * mtVal - 20));
+        const maxNpt = Math.min(20, Math.floor(2 * mtVal));
+        const nptRand = minNpt + Math.round(Math.random() * (maxNpt - minNpt));
+        const macRand = Math.round((2 * mtVal - nptRand) * 100) / 100;
+        return { mac: Math.max(0, Math.min(20, macRand)), npt: nptRand };
+      }
+    }
+    if (mt1 !== undefined && mt1 !== null) {
+      n.mt1 = mt1;
+      const res1 = _backCalcMAC(mt1, n.npt1, n.mac1);
+      if (typeof res1 === 'object') { n.mac1 = res1.mac; n.npt1 = res1.npt; }
+      else n.mac1 = res1;
+    }
+    if (mt2 !== undefined && mt2 !== null) {
+      n.mt2 = mt2;
+      const res2 = _backCalcMAC(mt2, n.npt2, n.mac2);
+      if (typeof res2 === 'object') { n.mac2 = res2.mac; n.npt2 = res2.npt; }
+      else n.mac2 = res2;
+    }
+    if (mt3 !== undefined && mt3 !== null) {
+      n.mt3 = mt3;
+      const res3 = _backCalcMAC(mt3, n.npt3, n.mac3);
+      if (typeof res3 === 'object') { n.mac3 = res3.mac; n.npt3 = res3.npt; }
+      else n.mac3 = res3;
+    }
+    // ──────────────────────────────────────────────────────────────────────
+
+    n._updatedAt = Date.now();
+    n._editadoNoTermo = true; // marca para identificar edições do termo
+    fbWrite('notas', n.id, n); // BD primeiro
+    await dbPut('notas', n);   // IndexedDB cache
+    guardadas++;
+  }
+
+  scheduleAutoSync();
+  logAction('edicao', 'alunos', 'Notas editadas no Termo de Frequência do aluno ID:' + aid);
+  toast(guardadas + ' nota(s) guardada(s)! MAC(s) ajustado(s) automaticamente.', 'success');
+
+  // ── Perguntar sobre anos anteriores APENAS se alguma edição foi numa coluna de ano anterior ──
+  const alunoActual = await dbGet('alunos', aid);
+  if (alunoActual) {
+    const todosAlunos = await getAllAlunosAno(); // OPT-1
+    // Separar edições: ano actual vs anos anteriores
+    const edicoesPorAno = Object.values(alteracoes).reduce((acc, e) => {
+      if (e.ano === S.ano) acc.atual.push(e);
+      else acc.anterior.push(e);
+      return acc;
+    }, { atual: [], anterior: [] });
+
+    if (edicoesPorAno.anterior.length > 0) {
+      // Há edições em colunas de anos anteriores → perguntar sobre actualizar Mini-Pautas
+      if (confirm('Actualizar os dados nas Mini-Pautas dos anos anteriores?')) {
+        const anosAnteriores = todosAlunos.filter(x =>
+          x.anoLectivo !== S.ano &&
+          (x.masterId === alunoActual.masterId || x.processo === alunoActual.processo)
+        );
+        for (const aHist of anosAnteriores) {
+          for (const e of edicoesPorAno.anterior) {
+            if (e.ano === aHist.anoLectivo) {
+              const id = notaKey(aHist.id, e.disc, aHist.anoLectivo);
+              let n = await dbGet('notas', id).catch(() => null);
+              if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aHist.id, disciplina: e.disc, anoLectivo: aHist.anoLectivo,
+                mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+              ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
+              n.id = id;
+              if (e.mt1 !== undefined && e.mt1 !== null) {
+                n.mt1 = e.mt1;
+                const r1 = _backCalcMAC(e.mt1, n.npt1, n.mac1);
+                if (typeof r1 === 'object') { n.mac1 = r1.mac; n.npt1 = r1.npt; } else n.mac1 = r1;
+              }
+              if (e.mt2 !== undefined && e.mt2 !== null) {
+                n.mt2 = e.mt2;
+                const r2 = _backCalcMAC(e.mt2, n.npt2, n.mac2);
+                if (typeof r2 === 'object') { n.mac2 = r2.mac; n.npt2 = r2.npt; } else n.mac2 = r2;
+              }
+              if (e.mt3 !== undefined && e.mt3 !== null) {
+                n.mt3 = e.mt3;
+                const r3 = _backCalcMAC(e.mt3, n.npt3, n.mac3);
+                if (typeof r3 === 'object') { n.mac3 = r3.mac; n.npt3 = r3.npt; } else n.mac3 = r3;
+              }
+              n._updatedAt = Date.now();
+              fbWrite('notas', n.id, n); // BD primeiro
+              await dbPut('notas', n);   // IndexedDB cache
+            }
+          }
+        }
+        scheduleAutoSync();
+        toast('Mini-Pautas dos anos anteriores actualizadas!', 'success');
+      }
+    }
+    // Edições no ano actual → sem necessidade de perguntar (já foram guardadas acima)
+  }
+
+  // Recarregar o preview sem modo edição
+  await previewTermo(aid, false);
+  // Recarregar abas abertas que dependem de notas
+  const activeTab = document.querySelector('.tab-pane.active');
+  if (activeTab) {
+    const tabId = activeTab.id.replace('tab-', '');
+    if (tabId === 'minipautas') loadMP();
+    else if (tabId === 'pautastrim') loadPT();
+    else if (tabId === 'pautageral') loadPG();
+    else if (tabId === 'conselho') loadConselho();
+  }
+}
+
+function anoAnt_str(ano) {
+  const p = ano.split('/');
+  if (p.length === 2) return (parseInt(p[0])-1)+'/'+(parseInt(p[1])-1);
+  return String(parseInt(ano)-1);
+}
+
+// ========== ESTATÍSTICA ==========
+async function loadEst(){
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
+  if(c) alunos = alunos.filter(a=>a.classe===c);
+  if(t) alunos = alunos.filter(a=>a.turma===t);
+  if(!alunos.length){
+    ['est-tbody','est-dis-tbody','est-ranking-turmas','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+      const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
+    });
+    ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{ const el=$(id); if(el) el.textContent='—'; });
+    return;
+  }
+  const notas = await getAllNotasAno(); // OPT-5
+  const notasMap = _buildNotasMap(notas);
+
+  // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
+  function _isDesistidoEst(a) {
+    if (a._desistidoTri) return true;
+    const dd2 = discs(a);
+    for (let t2=1; t2<=3; t2++) {
+      let sem2=0;
+      dd2.forEach(d2=>{
+        const n2=getN_map(notasMap,a.id,d2,S.ano);
+        if(n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+      });
+      if(sem2>=5) return true;
+    }
+    return false;
+  }
+
+  // ── Helper: situação baseada na Pauta Trimestral de um trimestre específico ──
+  function _calcSitTriEst(a, triNum) {
+    if (_isDesistidoEst(a)) return 'Desistido/a';
+    const dd2 = discs(a);
+    const isEx2 = a.classe==='9'||a.classe==='EJA2';
+    let neg2=0, semNota=0;
+    dd2.forEach(d2=>{
+      const n2=getN_map(notasMap,a.id,d2,S.ano);
+      const v=n2['mt'+triNum];
+      if(v===null){semNota++;neg2++;return;}
+      if(v<10) neg2++;
+    });
+    if(semNota>=5) return 'Desistido/a';
+    if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
+    return isEx2?'Apto/a':'Transita';
+  }
+
+  // ── 1. Situações — Pauta Trimestral (se filtro activo) ou Pauta Geral ──────
+  let apM=0,apF=0,repM=0,repF=0,desM=0,desF=0;
+  const situacoes = {};
+  for(const a of alunos){
+    let sit;
+    if(tri){
+      sit = _calcSitTriEst(a, parseInt(tri));
+    } else {
+      // Pauta Geral: usar heurística idêntica à loadPG
+      if(_isDesistidoEst(a)){
+        sit='Desistido/a';
+      } else {
+        sit = await calcSit(a,notas,S.ano);
+        // calcSit pode ainda não detectar via heurística >= 5 — garantir consistência
+        if(sit!=='Desistido/a' && _isDesistidoEst(a)) sit='Desistido/a';
+      }
+    }
+    situacoes[a.id] = sit;
+    const f=a.sexo==='F';
+    if(sit==='Transita'||sit==='Apto/a'){ f?apF++:apM++; }
+    else if(sit==='Desistido/a'){ f?desF++:desM++; }
+    else{ f?repF++:repM++; }
+  }
+  const matM=alunos.filter(a=>a.sexo==='M').length, matF=alunos.filter(a=>a.sexo==='F').length;
+  const total=alunos.length, apTot=apM+apF, repTot=repM+repF, desTot=desM+desF;
+  // Avaliados = Matriculados - Desistidos
+  const avalM=matM-(alunos.filter(a=>a.sexo==='M'&&situacoes[a.id]==='Desistido/a').length);
+  const avalF=matF-(alunos.filter(a=>a.sexo==='F'&&situacoes[a.id]==='Desistido/a').length);
+  const avalTot=avalM+avalF;
+  const taxaAp = avalTot>0 ? Math.round(apTot/avalTot*100) : 0;
+
+  // ── 2. KPI Cards ──────────────────────────────────────────────────────────
+  const _sv=(id,v)=>{ const el=$(id); if(el) el.textContent=v; };
+  _sv('kpi-total', total);
+  _sv('kpi-genero', 'M: '+matM+' · F: '+matF);
+  _sv('kpi-taxa-ap', taxaAp+'%');
+  _sv('kpi-ap-n', apTot+' aprovados de '+avalTot+' avaliados'+(tri?' ('+tri+'º Trim.)':''));
+
+  // Média geral da escola
+  let somaMedias=0, nComMedia=0;
+  alunos.forEach(a=>{
+    if(situacoes[a.id]==='Desistido/a') return;
+    const mg=calcMediaGeral(a,notasMap,S.ano);
+    if(mg>0){ somaMedias+=mg; nComMedia++; }
+  });
+  const mediaEscola = nComMedia>0 ? (somaMedias/nComMedia).toFixed(1) : '--';
+  _sv('kpi-media', mediaEscola);
+  _sv('kpi-media-sub', nComMedia>0 ? (parseFloat(mediaEscola)>=10?'✅ Acima da média':'⚠️ Abaixo da média') : 'sem dados');
+
+  // ── 3. Tabela de resumo ───────────────────────────────────────────────────
+  const pct = (n,d) => d>0 ? Math.round(n/d*100)+'%' : '--';
+  const tbody=$('est-tbody');
+  if(tbody) tbody.innerHTML=[
+    ['Matriculados', matM,  matF,  total,    '100%',              '#2563eb'],
+    ['Avaliados',    avalM, avalF, avalTot,  pct(avalTot,total),  '#7c3aed'],
+    ['Aprovados',    apM,   apF,   apTot,    pct(apTot,avalTot),  '#16a34a'],
+    ['Reprovados',   repM,  repF,  repTot,   pct(repTot,avalTot), '#dc2626'],
+    ['Desistidos',   desM,  desF,  desTot,   pct(desTot,total),   '#d97706'],
+  ].map(([l,m,f,tot,p,cor])=>`<tr>
+    <td><strong style="color:${cor}">${l}</strong></td>
+    <td class="tc">${m}</td><td class="tc">${f}</td>
+    <td class="tc fw7" style="color:${cor}">${tot}</td>
+    <td class="tc"><span class="badge" style="background:${cor}22;color:${cor};font-weight:700">${p}</span></td>
+  </tr>`).join('');
+
+  // Barras visuais de aprovação por sexo
+  const pbEl=$('est-progress-bars');
+  if(pbEl){
+    const barHtml=(lbl,ap,tot,cor)=>{
+      if(!tot) return '';
+      const p=Math.round(ap/tot*100);
+      return `<div style="margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--tx2);margin-bottom:3px">
+          <span>${lbl}</span><span style="font-weight:700;color:${cor}">${p}% aprovados</span>
+        </div>
+        <div style="height:8px;background:var(--bg2);border-radius:4px;overflow:hidden">
+          <div style="height:100%;width:${p}%;background:${cor};border-radius:4px;transition:width .5s"></div>
+        </div>
+      </div>`;
+    };
+    pbEl.innerHTML=barHtml('Masculino',apM,matM,'#3b82f6')+barHtml('Feminino',apF,matF,'#ec4899')+barHtml('Geral',apTot,total,'#22c55e');
+  }
+
+  // ── 4. Gráfico aprovação ──────────────────────────────────────────────────
+  destroyChart('est-ch-ap');
+  const rawAp=[[apM,repM,desM],[apF,repF,desF]];
+  window._estChApRaw=rawAp;
+  const ct1=$('est-ch-ap');
+  if(ct1){
+    const ch=new Chart(ct1,{
+      type:'bar',
+      data:{
+        labels:['Aprovados','Reprovados','Desistidos'],
+        datasets:[
+          {label:'Masc.',data:rawAp[0],backgroundColor:'rgba(59,130,246,.75)',borderRadius:5},
+          {label:'Fem.', data:rawAp[1],backgroundColor:'rgba(236,72,153,.75)',borderRadius:5}
+        ]
+      },
+      options:{
+        responsive:true,maintainAspectRatio:true,
+        plugins:{legend:{position:'bottom'},tooltip:{callbacks:{}}},
+        scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}
+      }
+    });
+    charts['est-ch-ap']=ch; window._estChAp=ch;
+  }
+
+  // ── 5. Evolução trimestral (linha T1→T2→T3) ───────────────────────────────
+  destroyChart('est-ch-evolucao');
+  const evolData=[];
+  for(let tri_i=1;tri_i<=3;tri_i++){
+    let ap_i=0;
+    alunos.forEach(a=>{
+      const dd2=discs(a); let neg=0,sem=0;
+      dd2.forEach(d=>{
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const v=n['mt'+tri_i];
+        if(v===null){sem++;return;}
+        if(v<10) neg++;
+      });
+      if(sem>=dd2.length) return; // desistido
+      if(neg===0) ap_i++;
+    });
+    evolData.push(alunos.length>0?Math.round(ap_i/alunos.length*100):0);
+  }
+  const ctEv=$('est-ch-evolucao');
+  if(ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
+    type:'line',
+    data:{
+      labels:['1º Trimestre','2º Trimestre','3º Trimestre'],
+      datasets:[{
+        label:'Taxa de Aprovação (%)',
+        data:evolData,
+        borderColor:'#22c55e',backgroundColor:'rgba(34,197,94,.1)',
+        borderWidth:2.5,pointRadius:5,pointBackgroundColor:'#22c55e',
+        fill:true,tension:0.3
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:true,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.y+'%'}}},
+      scales:{y:{min:0,max:100,ticks:{callback:v=>v+'%'}}}
+    }
+  });
+
+  // ── 6. Estatísticas por disciplina ───────────────────────────────────────
+  const dd = alunos.length>0 ? discs(alunos[0]) : [...DISC_BASE,'Língua Inglesa'];
+  const discStats = dd.map(d=>{
+    let valsT1=[],valsT2=[],valsT3=[],valsFin=[];
+    let best=null,worst=null,pos=0,neg=0;
+    alunos.forEach(a=>{
+      if(situacoes[a.id]==='Desistido/a') return;
+      const n=getN_map(notasMap,a.id,d,S.ano);
+      if(n.mt1!==null) valsT1.push(n.mt1);
+      if(n.mt2!==null) valsT2.push(n.mt2);
+      if(n.mt3!==null) valsT3.push(n.mt3);
+      let v = tri ? n['mt'+tri] : calcMFD(n.mt1,n.mt2,n.mt3);
+      if(v!==null){
+        valsFin.push(v);
+        if(v>=10) pos++; else neg++;
+        if(best===null||v>best.v) best={v,a};
+        if(worst===null||v<worst.v) worst={v,a};
+      }
+    });
+    const avg=arr=>arr.length?(arr.reduce((s,x)=>s+x,0)/arr.length).toFixed(1):'--';
+    return { d, medT1:avg(valsT1), medT2:avg(valsT2), medT3:avg(valsT3),
+      medFin:avg(valsFin), best, worst,
+      pct:valsFin.length?Math.round(pos/valsFin.length*100):0, neg,
+      medFinNum:valsFin.length?(valsFin.reduce((s,x)=>s+x,0)/valsFin.length):null };
+  });
+
+  // Disciplina crítica (menor média)
+  const discComMed = discStats.filter(x=>x.medFinNum!==null);
+  if(discComMed.length){
+    const crit=discComMed.reduce((a,b)=>a.medFinNum<b.medFinNum?a:b);
+    _sv('kpi-disc-crit', crit.d.length>18?crit.d.slice(0,16)+'…':crit.d);
+    _sv('kpi-disc-crit-sub', 'Média: '+crit.medFinNum.toFixed(1)+' valores');
+  }
+
+  // Gráfico médias por disciplina
+  destroyChart('est-ch-dis');
+  const meds=discStats.map(x=>parseFloat(x.medFin)||0);
+  const ct2=$('est-ch-dis');
+  if(ct2) charts['est-ch-dis']=new Chart(ct2,{
+    type:'bar',
+    data:{
+      labels:dd.map(d=>d.length>10?d.slice(0,10)+'…':d),
+      datasets:[{
+        data:meds,
+        backgroundColor:meds.map(v=>v>=15?'rgba(34,197,94,.8)':v>=10?'rgba(59,130,246,.75)':'rgba(239,68,68,.75)'),
+        borderRadius:4
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:true,indexAxis:'y',
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.x.toFixed(1)+' valores'}}},
+      scales:{x:{min:0,max:20,ticks:{stepSize:5}},y:{ticks:{font:{size:9}}}}
+    }
+  });
+
+  // Tabela detalhada por disciplina
+  const dtb=$('est-dis-tbody');
+  if(dtb) dtb.innerHTML=discStats.map(x=>{
+    const medFc=(v,ref)=>parseFloat(v)<ref&&v!=='--'?'neg-txt':'ok-c';
+    return `<tr>
+      <td><strong>${x.d}</strong></td>
+      <td class="tc ${medFc(x.medT1,10)}">${x.medT1}</td>
+      <td class="tc ${medFc(x.medT2,10)}">${x.medT2}</td>
+      <td class="tc ${medFc(x.medT3,10)}">${x.medT3}</td>
+      <td class="tc fw7 ${medFc(x.medFin,10)}">${x.medFin}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.best?x.best.a.nome:'--'}</td>
+      <td class="tc ok-c fw7">${x.best?x.best.v.toFixed(1):'--'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.worst?x.worst.a.nome:'--'}</td>
+      <td class="tc er-c fw7">${x.worst?x.worst.v.toFixed(1):'--'}</td>
+      <td class="tc"><span class="badge ${x.pct>=50?'b-ok':'b-er'}">${x.pct}%</span></td>
+      <td class="tc ${x.neg>0?'er-c fw7':''}">${x.neg>0?x.neg:'—'}</td>
+    </tr>`;
+  }).join('');
+
+  // ── 7. Ranking de Turmas ─────────────────────────────────────────────────
+  const rankEl=$('est-ranking-turmas');
+  if(rankEl){
+    const turmasSet=new Map();
+    alunos.forEach(a=>{
+      const k=a.classe+'_'+a.turma;
+      if(!turmasSet.has(k)) turmasSet.set(k,{classe:a.classe,turma:a.turma,alunos:[]});
+      turmasSet.get(k).alunos.push(a);
+    });
+    const turmasRank=[];
+    for(const [,info] of turmasSet){
+      let apT=0; let somaM=0; let nM=0;
+      for(const a of info.alunos){
+        const sit=situacoes[a.id];
+        if(sit==='Transita'||sit==='Apto/a') apT++;
+        const mg=calcMediaGeral(a,notasMap,S.ano);
+        if(mg>0&&sit!=='Desistido/a'){somaM+=mg;nM++;}
+      }
+      turmasRank.push({
+        ...info,
+        taxaAp:info.alunos.length?Math.round(apT/info.alunos.length*100):0,
+        mediaGeral:nM?(somaM/nM).toFixed(1):'--',
+        nAp:apT
+      });
+    }
+    turmasRank.sort((a,b)=>b.taxaAp-a.taxaAp||(parseFloat(b.mediaGeral)||0)-(parseFloat(a.mediaGeral)||0));
+    if(!turmasRank.length){ rankEl.innerHTML='<div class="empty"><div class="empty-ico">🏫</div><h3>Sem turmas</h3></div>'; }
+    else{
+      rankEl.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Pos.</th><th>Classe</th><th>Turma</th><th>Alunos</th><th>Aprovados</th><th>Taxa Aprov.</th><th>Média Geral</th></tr></thead><tbody>'
+        +turmasRank.map((tr,i)=>{
+          const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
+          const corTaxa=tr.taxaAp>=80?'#16a34a':tr.taxaAp>=50?'#d97706':'#dc2626';
+          return `<tr>
+            <td class="tc fw7">${medal||('#'+(i+1))}</td>
+            <td>${cls(tr.classe)}</td>
+            <td class="tc fw7">Turma ${tr.turma}</td>
+            <td class="tc">${tr.alunos.length}</td>
+            <td class="tc ok-c fw7">${tr.nAp}</td>
+            <td class="tc"><span class="badge" style="background:${corTaxa}22;color:${corTaxa};font-weight:700">${tr.taxaAp}%</span></td>
+            <td class="tc fw7 ac-c">${tr.mediaGeral}</td>
+          </tr>`;
+        }).join('')+'</tbody></table></div>';
+    }
+  }
+
+  // ── 8. Alunos em risco ────────────────────────────────────────────────────
+  const riscoEl=$('est-risco-lista');
+  const riscoCount=$('est-risco-count');
+  const riscoAlunos=[];
+  alunos.forEach(a=>{
+    if(situacoes[a.id]==='Desistido/a') return;
+    const dd2=discs(a); let neg=0;
+    dd2.forEach(d=>{
+      const n=getN_map(notasMap,a.id,d,S.ano);
+      const v=tri?n['mt'+tri]:calcMFD(n.mt1,n.mt2,n.mt3);
+      if(v!==null&&v<10) neg++;
+    });
+    if(neg>=2) riscoAlunos.push({a,neg});
+  });
+  riscoAlunos.sort((a,b)=>b.neg-a.neg);
+  if(riscoCount) riscoCount.textContent=riscoAlunos.length+' aluno(s)';
+  if(riscoEl){
+    if(!riscoAlunos.length){
+      riscoEl.innerHTML='<div class="empty" style="padding:20px"><div class="empty-ico">✅</div><h3>Nenhum aluno em risco</h3></div>';
+    } else {
+      riscoEl.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Classe</th><th>Turma</th><th>Nº Negativas</th><th>Situação</th></tr></thead><tbody>'
+        +riscoAlunos.map(({a,neg})=>`<tr>
+          <td><strong>${a.nome}</strong></td>
+          <td>${cls(a.classe)}</td>
+          <td class="tc">Turma ${a.turma}</td>
+          <td class="tc"><span class="badge b-er" style="font-weight:800;font-size:12px">${neg}</span></td>
+          <td>${sitBadge(situacoes[a.id])}</td>
+        </tr>`).join('')+'</tbody></table></div>';
+    }
+  }
+
+  // ── 9. Histograma de médias ────────────────────────────────────────────────
+  destroyChart('est-ch-hist');
+  const FAIXAS=[
+    {label:'0–4',   min:0,  max:4.99,  cor:'rgba(220,38,38,.75)'},
+    {label:'5–9',   min:5,  max:9.99,  cor:'rgba(249,115,22,.75)'},
+    {label:'10–12', min:10, max:12.99, cor:'rgba(245,158,11,.75)'},
+    {label:'13–14', min:13, max:14.99, cor:'rgba(59,130,246,.75)'},
+    {label:'15–17', min:15, max:17.99, cor:'rgba(34,197,94,.75)'},
+    {label:'18–20', min:18, max:20,    cor:'rgba(16,185,129,.8)'},
+  ];
+  const histCounts=FAIXAS.map(()=>0);
+  alunos.forEach(a=>{
+    if(situacoes[a.id]==='Desistido/a') return;
+    const mg=calcMediaGeral(a,notasMap,S.ano);
+    FAIXAS.forEach((f,i)=>{ if(mg>=f.min&&mg<=f.max) histCounts[i]++; });
+  });
+  const ctH=$('est-ch-hist');
+  if(ctH) charts['est-ch-hist']=new Chart(ctH,{
+    type:'bar',
+    data:{
+      labels:FAIXAS.map(f=>f.label),
+      datasets:[{
+        label:'Alunos',
+        data:histCounts,
+        backgroundColor:FAIXAS.map(f=>f.cor),
+        borderRadius:5
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:true,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.y+' aluno(s)'}}},
+      scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}
+    }
+  });
+
+  // Guardar dados para export/print
+  window._estDataAtual={alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos,turmasRank:turmasRank||[]};
+
+  loadHonra(alunos,notas);
+}
+
+function toggleEstChart(mode) {
+  const absBtn = document.getElementById('est-ch-abs-btn');
+  const pctBtn = document.getElementById('est-ch-pct-btn');
+  if (absBtn) absBtn.classList.toggle('active', mode==='abs');
+  if (pctBtn) pctBtn.classList.toggle('active', mode==='pct');
+  const ch = window._estChAp;
+  if (!ch) return;
+  const datasets = ch.data.datasets;
+  if (!window._estChApRaw) return;
+  const raw = window._estChApRaw;
+  if (mode === 'pct') {
+    const totals = raw[0].map((_,i) => raw.reduce((s,d) => s+d[i], 0) || 1);
+    datasets.forEach((ds, di) => { ds.data = raw[di].map((v,i) => Math.round(v/totals[i]*100)); });
+    ch.options.plugins.tooltip.callbacks = { label: ctx => ctx.dataset.label+': '+ctx.parsed.y+'%' };
+  } else {
+    datasets.forEach((ds, di) => { ds.data = raw[di]; });
+    ch.options.plugins.tooltip.callbacks = {};
+  }
+  ch.update();
+}
+
+
+async function loadHonra(alunos,notas){
+  const cont=$('honra-container');
+  const tri=honraTri;
+
+  // Calcular nº de ordem de cada aluno na sua turma
+  const turmasMap = new Map();
+  alunos.forEach(a => {
+    const key = a.classe + '_' + a.turma;
+    if (!turmasMap.has(key)) turmasMap.set(key, []);
+    turmasMap.get(key).push(a);
+  });
+  turmasMap.forEach(lista => lista.sort((x,y)=>x.nome.localeCompare(y.nome)));
+  // Atribuir nOrdem
+  alunos.forEach(a => {
+    const key = a.classe + '_' + a.turma;
+    const lista = turmasMap.get(key) || [];
+    a._nOrdemTurma = lista.findIndex(x=>x.id===a.id) + 1;
+  });
+
+  const m=alunos.map((a)=>{
+    const dd=discs(a);
+    let tot=0;
+    dd.forEach(d=>{
+      const n=getN(notas,a.id,d,S.ano);
+      const v = tri ? n['mt'+tri] : calcMFD(n.mt1,n.mt2,n.mt3);
+      tot += (v !== null ? v : 0);
+    });
+    return { a, avg: Math.round(tot/12*100)/100 };
+  }).filter(x=>x.avg>=15).sort((a,b)=>b.avg-a.avg);
+
+  if(!m.length){ cont.innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-ico">🏆</div><h3>Nenhum aluno com média ≥ 15</h3></div>'; return; }
+
+  cont.innerHTML=m.map((it,i)=>{
+    const rc=i===0?'hr-g':i===1?'hr-s':i===2?'hr-b':'hr-o';
+    const ri=i===0?'🥇':i===1?'🥈':i===2?'🥉':'⭐';
+    const fotoHtml = it.a.foto
+      ? '<img src="'+it.a.foto+'" style="width:36px;height:44px;object-fit:cover;border-radius:5px;border:1px solid var(--br2);flex-shrink:0">'
+      : '<div style="width:36px;height:44px;border-radius:5px;border:1px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;background:var(--bg2)">👤</div>';
+    return '<div class="hc">'+fotoHtml+'<div class="hrank '+rc+'" style="margin-left:4px">'+ri+'</div><div style="flex:1"><div style="font-size:13px;font-weight:700">'+it.a.nome+'</div><div style="font-size:11px;color:var(--tx3)">'+cls(it.a.classe)+' · Turma '+it.a.turma+' · Nº '+it.a._nOrdemTurma+'</div></div><div class="h-avg">'+it.avg.toFixed(1)+'</div></div>';
+  }).join('');
+
+  // Guardar dados para impressão
+  window._honraDataAtual = { lista: m, tri };
+
+  // Ligar botão de impressão
+  const btnPrint = document.getElementById('btn-print-honra');
+  if (btnPrint) {
+    btnPrint.onclick = () => _imprimirQuadroHonra();
+  }
+}
+
+function _imprimirQuadroHonra() {
+  const data = window._honraDataAtual;
+  if (!data || !data.lista || !data.lista.length) { toast('Nenhum aluno no Quadro de Honra para imprimir.','warning'); return; }
+  const { lista, tri } = data;
+  const triLabel = tri ? tri+'º Trimestre' : 'Ano Lectivo Completo';
+  const escola = S.escola || S.cab1 || 'ESCOLA';
+  const anoLect = S.ano || '';
+
+  const rows = lista.map((it, i) => {
+    const fotoCell = it.a.foto
+      ? '<td style="padding:5px;border:1px solid #ddd;text-align:center;vertical-align:middle"><img src="'+it.a.foto+'" style="width:38px;height:48px;object-fit:cover;border-radius:4px;display:block;margin:0 auto"></td>'
+      : '<td style="padding:5px;border:1px solid #ddd;text-align:center;vertical-align:middle;font-size:22px;color:#bbb">👤</td>';
+    const medal = i===0?'🥇':i===1?'🥈':i===2?'🥉':'⭐';
+    const avgColor = it.avg>=18?'#15803d':it.avg>=15?'#1d4ed8':'#555';
+    const rowBg = i%2===0?'#fff':'#f8fafc';
+    return '<tr style="background:'+rowBg+'">'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:12px;font-weight:700;color:#555">'+(i+1)+'º</td>'
+      +fotoCell
+      +'<td style="padding:5px 8px;border:1px solid #ddd;font-weight:700;font-size:12px">'+it.a.nome+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px">'+cls(it.a.classe)+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;font-weight:600">'+it.a.turma+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;color:#555">'+(it.a._nOrdemTurma||'-')+'º</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-weight:800;font-size:15px;color:'+avgColor+'">'+it.avg.toFixed(1)+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:16px">'+medal+'</td>'
+      +'</tr>';
+  }).join('');
+
+  // Cabeçalho da escola — linhas separadas (cab1 a cab5)
+  const cab1 = S.cab1 || '';
+  const cab2 = S.cab2 || '';
+  const cab3 = S.cab3 || '';
+  const cab4 = S.cab4 || '';
+  const cab5 = S.cab5 || S.escola || S.cab1 || 'ESCOLA';
+  const cabLinhas = [cab1,cab2,cab3,cab4].filter(Boolean)
+    .map(l => `<div class="cab-line">${l}</div>`).join('');
+
+  const sigHonra = S.insignia ? `<div style="text-align:center;margin-bottom:6px"><img src="${S.insignia}" style="height:70px;display:inline-block;object-fit:contain"></div>` : '';
+  const html = `<!DOCTYPE html><html lang="pt"><head><meta charset="UTF-8">
+  <title>Quadro de Honra — ${cab5}</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:Arial,sans-serif;color:#111;padding:15mm 20mm;background:#fff;font-size:12px}
+    .cab{text-align:center;margin-bottom:12px;border-bottom:2px solid #1d4ed8;padding-bottom:10px}
+    .cab-line{font-size:11px;font-weight:600;color:#333;line-height:1.7}
+    .cab .escola{font-size:14px;font-weight:800;letter-spacing:1px;color:#111;margin-top:4px}
+    .titulo{text-align:center;margin:12px 0 6px;font-size:22px;font-weight:800;letter-spacing:2px;color:#b45309}
+    .subtitulo{text-align:center;font-size:11px;font-weight:700;color:#92400e;margin-bottom:14px;padding:5px 10px;background:#fffbeb;border-radius:6px;border:1px solid #f59e0b;display:inline-block;margin-left:auto;margin-right:auto}
+    .sub-wrap{text-align:center;margin-bottom:14px}
+    table{width:100%;border-collapse:collapse}
+    thead th{background:#1d4ed8;color:#fff;padding:8px 6px;font-size:11px;text-align:center;border:1px solid #1d4ed8;white-space:nowrap}
+    thead th.nome{text-align:left}
+    tbody tr:hover{background:#eff6ff}
+    .rodape{margin-top:24px;text-align:center;font-size:9px;color:#aaa;border-top:1px solid #e5e7eb;padding-top:8px}
+    @media print{
+      body{padding:8mm 12mm}
+      @page{margin:8mm 12mm}
+    }
+  </style>
+  </head><body>
+  <div class="cab">
+    ${sigHonra}
+    ${cabLinhas}
+    <div class="escola">${cab5}</div>
+    <div style="font-size:10px;color:#555;margin-top:3px">Ano Lectivo ${anoLect}</div>
+  </div>
+  <div class="titulo">🏆 QUADRO DE HONRA</div>
+  <div class="sub-wrap"><div class="subtitulo">📅 ${triLabel} &nbsp;·&nbsp; Alunos com Média ≥ 15 valores &nbsp;·&nbsp; Total: ${lista.length} aluno(s)</div></div>
+  <table>
+    <thead><tr>
+      <th style="width:36px">Pos.</th>
+      <th style="width:52px">Foto</th>
+      <th class="nome">Nome Completo do Aluno</th>
+      <th style="width:90px">Classe</th>
+      <th style="width:55px">Turma</th>
+      <th style="width:50px">Nº Ord.</th>
+      <th style="width:62px">Média</th>
+      <th style="width:40px">🏅</th>
+    </tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="rodape">Impresso em ${new Date().toLocaleDateString('pt-PT')} às ${new Date().toLocaleTimeString('pt-PT')} &nbsp;·&nbsp; SGE Escolar</div>
+  <script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script>
+  </body></html>`;
+
+  const win = window.open('','_blank','width=900,height=700');
+  if (win) { win.document.write(html); win.document.close(); }
+  else toast('Popup bloqueado. Permita popups para imprimir.','warning');
+}
+
+// ========== CONFIRMAR MATRÍCULAS ==========
+function anoAnt(ano){
+  const p=ano.split('/');
+  if(p.length===2) return (parseInt(p[0])-1)+'/'+(parseInt(p[1])-1);
+  return String(parseInt(ano)-1);
+}
+
+function proxCls(c,sit){
+  const aprov = sit==='Transita'||sit==='Apto/a';
+  const m={'7':'8','8':'9','9':'9','EJA1':'EJA2','EJA2':'EJA2'};
+  return aprov ? (m[c]||c) : c;
+}
+
+async function loadConf(){
+  const ant = anoAnt(S.ano);
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
+  const cc=gv('cf-cls'), ct=gv('cf-trm');
+  if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
+  if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
+  const notas = await getAllNotasAno(); // OPT-5
+  const notasMapConf = _buildNotasMap(notas);
+  const tbody=$('cf-tbody');
+  if(!tbody) return;
+
+  // Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral
+  function _isDesistidoConf(a) {
+    if (a._desistidoTri) return true;
+    const dd2 = discs(a);
+    for (let t2=1; t2<=3; t2++) {
+      let sem2=0;
+      dd2.forEach(d2=>{
+        const n2=getN_map(notasMapConf,a.id,d2,a.anoLectivo);
+        if(n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+      });
+      if(sem2>=5) return true;
+    }
+    return false;
+  }
+
+  // Helper: calcular situação na Pauta Geral (usando notasMap para performance)
+  function _calcSitConfPG(a) {
+    if (_isDesistidoConf(a)) return 'Desistido/a';
+    const dd2 = discs(a);
+    const isEx2 = a.classe==='9'||a.classe==='EJA2';
+    let neg2=0, sem2=0;
+    dd2.forEach(d2=>{
+      const n2=getN_map(notasMapConf,a.id,d2,a.anoLectivo);
+      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+      if(mfd2===null){sem2++;neg2++;return;}
+      const mark2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
+      if(mark2===null||Math.round(mark2)<10) neg2++;
+    });
+    if(sem2>=dd2.length) return 'Desistido/a';
+    if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
+    return isEx2?'Apto/a':'Transita';
+  }
+
+  let rows='';
+  for(const a of aAnt){
+    const sit = _calcSitConfPG(a);
+    const isAprov = sit==='Transita'||sit==='Apto/a';
+    const isDes = sit==='Desistido/a';
+    if(confirmarTipo==='aprovados' && (!isAprov || isDes)) continue;
+    if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
+    if(confirmarTipo==='desistidos' && !isDes) continue;
+    const jaMatric = todosAlunos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
+    rows+='<tr><td>'+a.processo+'</td><td>'+a.nome+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
+      +'<td>'+(jaMatric?'<span class="badge b-ok">✅ Matriculado</span>':'<button class="btn btn-p btn-xs btn-cf" data-id="'+a.id+'" data-proc="'+a.processo+'" data-nome="'+escAttr(a.nome)+'" data-cls="'+a.classe+'" data-sit="'+sit+'">✅ Confirmar</button>')+'</td></tr>';
+  }
+  tbody.innerHTML=rows||'<tr><td colspan="7"><div class="empty"><div class="empty-ico">📝</div><h3>Nenhum aluno '+confirmarTipo+'</h3></div></td></tr>';
+  tbody.querySelectorAll('.btn-cf').forEach(b=>b.addEventListener('click',()=>{
+    confirmAlunoData={ id:b.dataset.id, proc:b.dataset.proc, nome:b.dataset.nome, cls:b.dataset.cls, sit:b.dataset.sit };
+    const pc = proxCls(b.dataset.cls, b.dataset.sit);
+    $('mo-conf-info').innerHTML = '<strong>'+b.dataset.nome+'</strong><br>'+cls(b.dataset.cls)+' → <span style="color:var(--ac2)">'+cls(pc)+'</span>';
+    const sel=$('mo-conf-trm');
+    sel.innerHTML='<option value="">-- Selec --</option>';
+    TURMAS.forEach(t=>sel.innerHTML+='<option value="'+t+'">'+t+'</option>');
+    openMo('mo-conf');
+  }));
+}
+
+async function execConf(){
+  if(!confirmAlunoData) return;
+  const t=gv('mo-conf-trm'), p=gv('mo-conf-per');
+  if(!t){ toast('Seleccione a turma.','error'); return; }
+  const aOld = await dbGet('alunos', confirmAlunoData.id); if(!aOld) return;
+  const sit = confirmAlunoData.sit;
+  const pc = proxCls(confirmAlunoData.cls, sit);
+  const masterId = aOld.masterId || uid();
+  if(!aOld.masterId){ aOld.masterId=masterId; aOld._updatedAt=Date.now(); fbWrite('alunos',aOld.id,aOld); await dbPut('alunos',aOld); }
+  const novo = {...aOld, id:uid(), classe:pc, turma:t, periodo:p, anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now()};
+  // Registar a situação do ano anterior no novo registo para referência
+  novo._sitAnoAnterior = sit;
+  novo._clsAnterior = aOld.classe;
+  novo._anoAnterior = aOld.anoLectivo;
+  novo._updatedAt = Date.now();
+  // Se desistido, marcar o trimestre de desistência para bloquear notas posteriores
+  if (sit === 'Desistido/a') {
+    const _notas4Des = await getAllNotasAno(); // OPT-5
+    const _dd4Des = discs(aOld);
+    let _desistidoTriNum = null;
+    for(let _t=1;_t<=3;_t++){
+      let _sem=0;
+      _dd4Des.forEach(_d=>{const _n=getN(_notas4Des,aOld.id,_d,aOld.anoLectivo);if(_n['mt'+_t]===null&&_n['mac'+_t]===null)_sem++;});
+      if(_sem>=5&&_sem>=_dd4Des.length-1){_desistidoTriNum=_t;break;}
+    }
+    if(_desistidoTriNum) novo._desistidoTri = _desistidoTriNum;
+  }
+  fbWrite('alunos', novo.id, novo); // BD primeiro
+  await dbPut('alunos', novo);      // IndexedDB cache
+  _invalidarCache('alunos'); // OPT-2
+  scheduleAutoSync();
+  const isAprov = sit==='Transita'||sit==='Apto/a';
+  const msg = isAprov
+    ? aOld.nome+' promovido/a de '+cls(aOld.classe)+' → '+cls(pc)+' · Turma '+t+' ('+S.ano+')'
+    : aOld.nome+' mantido/a em '+cls(pc)+' · Turma '+t+' ('+S.ano+') — '+sit;
+  logAction('matricula','alunos',msg);
+  toast(aOld.nome+' matriculado/a na '+cls(pc)+' - Turma '+t+'!','success');
+  closeMo('mo-conf'); loadConf(); loadDash();
+}
+
+async function confTodos(){
+  const c=gv('cf-cls');
+  if(!c){ toast('Seleccione uma classe.','error'); return; }
+  const t=prompt('Turma de destino (A-R):');
+  if(!t || !TURMAS.includes(t.toUpperCase())){ toast('Turma inválida.','error'); return; }
+  const ant=anoAnt(S.ano);
+  const todos = await getAllAlunosAno(); // OPT-1
+  const notas = await getAllNotasAno(); // OPT-5
+  const notasMapCT = _buildNotasMap(notas);
+  let aAnt = todos.filter(a=>a.anoLectivo===ant && a.classe===c);
+  const ct=gv('cf-trm'); if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
+
+  function _isDesCT(a) {
+    if(a._desistidoTri) return true;
+    const dd2=discs(a);
+    for(let t2=1;t2<=3;t2++){let s=0;dd2.forEach(d2=>{const n2=getN_map(notasMapCT,a.id,d2,a.anoLectivo);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)s++;});if(s>=5)return true;}
+    return false;
+  }
+  function _calcSitCT(a){
+    if(_isDesCT(a)) return 'Desistido/a';
+    const dd2=discs(a); const isEx2=a.classe==='9'||a.classe==='EJA2';
+    let neg2=0,sem2=0;
+    dd2.forEach(d2=>{const n2=getN_map(notasMapCT,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});
+    if(sem2>=dd2.length) return 'Desistido/a';
+    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+  }
+
+  let n=0;
+  for(const a of aAnt){
+    const jaMat = todos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
+    if(jaMat) continue;
+    const sit = _calcSitCT(a);
+    const isAprov = sit==='Transita'||sit==='Apto/a';
+    const isDes = sit==='Desistido/a';
+    if(confirmarTipo==='aprovados' && (!isAprov || isDes)) continue;
+    if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
+    if(confirmarTipo==='desistidos' && !isDes) continue;
+    const pc = proxCls(a.classe, sit);
+    const masterId = a.masterId || uid();
+    if(!a.masterId){ a.masterId=masterId; a._updatedAt=Date.now(); fbWrite('alunos',a.id,a); await dbPut('alunos',a); }
+    const _aNY = {...a, id:uid(), classe:pc, turma:t.toUpperCase(), anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now()};
+    fbWrite('alunos', _aNY.id, _aNY); // BD primeiro
+    await dbPut('alunos', _aNY);
+    n++;
+  }
+  _invalidarCache('alunos'); // OPT-2
+  scheduleAutoSync();
+  toast(n+' alunos matriculados!','success');
+  loadConf(); loadDash();
+}
+
+// ========== EXPORTAR CONFIRMAÇÃO COMO DOCX ==========
+async function exportarConfDocx() {
+  const ant = anoAnt(S.ano);
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  const notas = await getAllNotasAno(); // OPT-5
+  const notasMapECD = _buildNotasMap(notas);
+  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
+  const cc=gv('cf-cls'), ct=gv('cf-trm');
+  if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
+  if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
+
+  function _isDesECD(a){if(a._desistidoTri)return true;const dd2=discs(a);for(let t2=1;t2<=3;t2++){let s=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)s++;});if(s>=5)return true;}return false;}
+  function _calcSitECD(a){if(_isDesECD(a))return'Desistido/a';const dd2=discs(a);const isEx2=a.classe==='9'||a.classe==='EJA2';let neg2=0,sem2=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});if(sem2>=dd2.length)return'Desistido/a';return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');}
+
+  const lista = [];
+  for(const a of aAnt){
+    const sit = _calcSitECD(a);
+    const isAprov = sit==='Transita'||sit==='Apto/a';
+    const isDes = sit==='Desistido/a';
+    if(confirmarTipo==='aprovados' && (!isAprov || isDes)) continue;
+    if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
+    if(confirmarTipo==='desistidos' && !isDes) continue;
+    lista.push({ ...a, sit });
+  }
+
+  if(!lista.length){ toast('Nenhum aluno para exportar.','warning'); return; }
+
+  const tipoLabel = confirmarTipo === 'aprovados' ? 'Aprovados' : confirmarTipo === 'reprovados' ? 'Reprovados' : 'Desistidos';
+  const classeLabel = cc ? cls(cc) : 'Todas as Classes';
+  const turmaLabel = ct ? 'Turma ' + ct : 'Todas as Turmas';
+  const titulo = `Lista de Alunos ${tipoLabel} — ${classeLabel} · ${turmaLabel} · ${ant}`;
+
+  // Gerar XML Word puro (sem dependências externas) — evita "conteúdo ilegível"
+  const rows = lista.map((a,i) => `
+    <w:tr>
+      <w:tc><w:tcPr><w:tcW w:w="600" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${i+1}</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="4200" w:type="dxa"/></w:tcPr><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>${(a.nome||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="800" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${a.sexo||''}</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${a.classe||''}</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="800" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${a.turma||''}</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="1600" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${(a.sit||'').replace(/&/g,'&amp;')}</w:t></w:r></w:p></w:tc>
+    </w:tr>`).join('');
+
+  const headerRow = `
+    <w:tr>
+      <w:trPr><w:tblHeader/></w:trPr>
+      <w:tc><w:tcPr><w:tcW w:w="600" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Nº</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="4200" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Nome do Aluno</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="800" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Sexo</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="1000" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Classe</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="800" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Turma</w:t></w:r></w:p></w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="1600" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Situação</w:t></w:r></w:p></w:tc>
+    </w:tr>`;
+
+  const schoolName = (S.cab1||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const schoolSub  = (S.cab5||S.cab2||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const tituloXml  = titulo.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"
+  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+  xmlns:o="urn:schemas-microsoft-com:office:office"
+  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+  xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"
+  xmlns:v="urn:schemas-microsoft-com:vml"
+  xmlns:wp14="http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing"
+  xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+  xmlns:w10="urn:schemas-microsoft-com:office:word"
+  xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+  xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"
+  xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"
+  xmlns:wpi="http://schemas.microsoft.com/office/word/2010/wordprocessingInk"
+  xmlns:wne="http://schemas.microsoft.com/office/word/2006/wordml"
+  xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+  mc:Ignorable="w14 wp14">
+<w:body>
+  <w:p><w:pPr><w:jc w:val="center"/><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:pPr>
+    <w:r><w:rPr><w:b/><w:sz w:val="28"/></w:rPr><w:t>${schoolName}</w:t></w:r></w:p>
+  ${schoolSub ? `<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="22"/></w:rPr><w:t>${schoolSub}</w:t></w:r></w:p>` : ''}
+  <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="24"/></w:rPr><w:t>${tituloXml}</w:t></w:r></w:p>
+  <w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>
+  <w:tbl>
+    <w:tblPr>
+      <w:tblW w:w="9000" w:type="dxa"/>
+      <w:tblBorders>
+        <w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+        <w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+        <w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+        <w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+        <w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+        <w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>
+      </w:tblBorders>
+    </w:tblPr>
+    ${headerRow}
+    ${rows}
+  </w:tbl>
+  <w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p>
+  <w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:sz w:val="18"/></w:rPr><w:t>Total: ${lista.length} aluno(s) ${tipoLabel.toLowerCase()}</w:t></w:r></w:p>
+  <w:sectPr>
+    <w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" w:header="0" w:footer="0" w:gutter="0"/>
+  </w:sectPr>
+</w:body>
+</w:document>`;
+
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>
+</w:styles>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+</Types>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  // Montar ZIP usando JSZip se disponível, senão usar Blob simples
+  try {
+    if (typeof JSZip !== 'undefined') {
+      const zip = new JSZip();
+      zip.file('[Content_Types].xml', contentTypesXml);
+      zip.file('_rels/.rels', rootRelsXml);
+      zip.file('word/document.xml', docXml);
+      zip.file('word/styles.xml', stylesXml);
+      zip.file('word/_rels/document.xml.rels', relsXml);
+      const blob = await zip.generateAsync({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `lista_${confirmarTipo}_${cc||'todas'}_T${ct||'todas'}_${ant.replace('/','_')}.docx`;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast('Lista exportada como DOCX!','success');
+    } else {
+      // Fallback: usar XLSX para exportar como Excel se JSZip não estiver disponível
+      const wb2 = XLSX.utils.book_new();
+      const aoa = [['Nº','Nome','Sexo','Classe','Turma','Situação'], ...lista.map((a,i)=>[i+1,a.nome,a.sexo,a.classe,a.turma,a.sit])];
+      const ws2 = XLSX.utils.aoa_to_sheet(aoa);
+      XLSX.utils.book_append_sheet(wb2, ws2, tipoLabel);
+      XLSX.writeFile(wb2, `lista_${confirmarTipo}_${ant.replace('/','_')}.xlsx`);
+      toast('Exportado como Excel (JSZip não disponível para DOCX).','info');
+    }
+  } catch(err) {
+    toast('Erro ao exportar: '+err.message,'error');
+  }
+}
+
+// ========== LIMPAR DADOS DE NAVEGAÇÃO (cache local SGE) ==========
+async function limparDadosNavegacao() {
+  const status = document.getElementById('limpar-nav-status');
+  const btn    = document.getElementById('btn-limpar-navegacao');
+  
+  if (!confirm('⚠️ Tem a certeza que quer limpar todos os dados locais do SGE?\n\nOs dados da BD NÃO serão afectados. Ao reentrar, tudo será sincronizado novamente.')) return;
+
+  if (btn)    { btn.disabled = true; btn.textContent = '⏳ A limpar...'; }
+  if (status) { status.style.display = 'block'; status.textContent = '⏳ A limpar dados locais...'; }
+  const log = msg => { if (status) status.textContent = msg; console.log('[Limpar]', msg); };
+
+  // ── Chaves protegidas: config BD + licença — NUNCA apagar ──
+  // Garantem que a escola não precisa de reactivar após limpeza de cache.
+  // Só são removidas em caso de revogação/expiração de licença pelo servidor.
+  const _CHAVES_PROTEGIDAS = new Set([
+    'sge_firebase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_firebase_active_label', 'sge_cfg_k', 'sge_cfg_p',
+    'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
+  ]);
+  const _cookiesProtegidos = new Set([
+    'sge_firebase_config', 'sge_active_fb_config', 'sge_lic_state',
+    'sge_firebase_active_label', 'sge_cfg_k', 'sge_cfg_p',
+    'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
+  ]);
+
+  try {
+    // 1. localStorage (chaves SGE — excepto chaves protegidas)
+    const sgeKeys = Object.keys(localStorage).filter(k => /^sge/i.test(k) && !_CHAVES_PROTEGIDAS.has(k));
+    sgeKeys.forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
+    log('✅ localStorage: ' + sgeKeys.length + ' entradas removidas (config e licença preservadas)');
+
+    // 2. sessionStorage (chaves SGE — excepto chaves protegidas)
+    Object.keys(sessionStorage).filter(k => /^sge/i.test(k) && !_CHAVES_PROTEGIDAS.has(k))
+      .forEach(k => { try { sessionStorage.removeItem(k); } catch(e){} });
+
+    // 3. Cookies SGE (excepto cookies protegidos de config/licença)
+    document.cookie.split(';').forEach(c => {
+      const name = (c.trim().split('=')[0]||'');
+      if (/^sge/i.test(name) && !_cookiesProtegidos.has(name)) {
+        document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Strict';
+      }
+    });
+
+    // 4. IndexedDB SGEv4
+    await new Promise(resolve => {
+      try { if (typeof DB !== 'undefined' && DB) DB.close(); } catch(e) {}
+      const req = indexedDB.deleteDatabase('SGEv4');
+      req.onsuccess = () => { log('✅ IndexedDB (SGEv4) apagado'); resolve(); };
+      req.onerror   = () => { log('⚠️ Erro IDB: ' + (req.error||'')); resolve(); };
+      req.onblocked = () => { log('⚠️ IndexedDB bloqueado — feche outros separadores do SGE'); resolve(); };
+      setTimeout(resolve, 3000); // fallback timeout
+    });
+
+    // 5. Terminar cliente Supabase (limpa canais Realtime)
+    if (window._FB && typeof window._FB.terminate === 'function') {
+      try { await window._FB.terminate(); log('✅ Cache BD terminado'); } catch(e) {}
+    }
+
+    log('✅ Cache limpo! A recarregar...');
+    if (btn) btn.textContent = '✅ Limpo!';
+    setTimeout(() => window.location.reload(), 1500);
+  } catch(err) {
+    log('❌ Erro: ' + err.message);
+    if (btn) { btn.disabled = false; btn.textContent = '🧹 Limpar Cache Local (SGE)'; }
+  }
+}
+
+async function showAnos(){
+  // Verificar permissão
+  if (currentUser && currentUser.role === 'teacher') {
+    toast('Acesso negado. Apenas administradores podem ver anos anteriores.', 'error');
+    return;
+  }
+  
+  const todos = await getAllAlunosAno(); // OPT-1
+  const anos = [...new Set(todos.map(a=>a.anoLectivo))].sort().reverse();
+  $('mo-anos-body').innerHTML = anos.map(ano=>'<div class="card mb" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px"><div><strong>'+ano+'</strong> · '+todos.filter(a=>a.anoLectivo===ano).length+' alunos</div><span class="badge '+(ano===S.ano?'b-ok':'b-mu')+'">'+(ano===S.ano?'Activo':'Arquivo')+'</span></div>').join('') || '<div class="empty"><div class="empty-ico">📅</div><h3>Sem histórico</h3></div>';
+  openMo('mo-anos');
+}
+
+// ========== CONCLUIR ANO LECTIVO ==========
+async function mostrarConcluirAno(){
+  if ((window.currentUser) && (window.currentUser).role === 'teacher') {
+    (window.toast||function(){})('Acesso negado. Apenas administradores podem concluir o ano lectivo.', 'error');
+    return;
+  }
+  const alunos = await (window.dbByIdx?window.dbByIdx('alunos','ano',S.ano):Promise.resolve([]));
+  const novas_ano = calcProxAno(S.ano);
+  document.getElementById('mo-novo-ano-body').innerHTML =
+    '<div class="alert a-in" style="margin-bottom:12px">ℹ️ Antes de concluir o ano lectivo <strong>'+S.ano+'</strong>, recomenda-se exportar todos os dados (clique em <strong>📦 Exportar Tudo</strong>). A exportação é opcional — pode concluir directamente.</div>'
+    +'<div style="margin:10px 0;font-size:13px;color:var(--tx2)">'
+    +'<div>📊 <strong>'+alunos.length+'</strong> alunos no ano actual</div>'
+    +'<div style="margin-top:6px">🗓️ Novo ano lectivo: <strong>'+novas_ano+'</strong></div>'
+    +'</div>'
+    +'<div class="fg"><label class="fl">Confirmar novo ano lectivo</label>'
+    +'<input type="text" class="fc" id="novo-ano-input" value="'+novas_ano+'" placeholder="ex: 2026/2027"></div>';
+
+  // Reset export status
+  const expStatus = document.getElementById('mo-novo-ano-export-status');
+  if (expStatus) { expStatus.style.display='none'; expStatus.innerHTML=''; }
+  // Botão Concluir activo desde o início — exportação é opcional
+  const btnExec = document.getElementById('btn-exec-novo-ano');
+  if (btnExec) { btnExec.disabled = false; btnExec.title = ''; btnExec.style.background=''; }
+
+  // Wire export button
+  const btnExp = document.getElementById('btn-exportar-antes-concluir');
+  if (btnExp) {
+    const nBtn = btnExp.cloneNode(true);
+    btnExp.parentNode.replaceChild(nBtn, btnExp);
+    nBtn.addEventListener('click', async () => {
+      nBtn.disabled = true;
+      nBtn.textContent = '⏳ A exportar...';
+      if (expStatus) { expStatus.style.display='block'; expStatus.innerHTML='<div>⏳ A gerar pacote completo do ano '+S.ano+'...</div>'; }
+      try {
+        await gerarPacoteAnoCompleto(S.ano, expStatus);
+        if (btnExec) { btnExec.disabled = false; btnExec.style.background='linear-gradient(135deg,#ca8a04,#854d0e)'; btnExec.title=''; }
+        nBtn.textContent = '✅ Exportado!';
+        if (expStatus) expStatus.innerHTML += '<div style="color:#22c55e;font-weight:700">✅ Exportação concluída! Pode agora clicar em "2. Concluir Ano".</div>';
+      } catch(err) {
+        nBtn.disabled = false;
+        nBtn.textContent = '📦 1. Exportar Tudo (PDF)';
+        if (expStatus) expStatus.innerHTML += '<div style="color:#ef4444">❌ Erro: '+err.message+'</div>';
+      }
+    });
+  }
+  (window.openMo||function(){})('mo-novo-ano');
+}
+
+function calcProxAno(ano){
+  const p=ano.split('/');
+  if(p.length===2) return (parseInt(p[0])+1)+'/'+(parseInt(p[1])+1);
+  return String(parseInt(ano)+1);
+}
+
+async function executarNovoAno(){
+  const novoAno = (window.gv||function(id){return (document.getElementById(id)||{}).value||""})('novo-ano-input');
+  if(!novoAno){ (window.toast||function(){})('Introduza o novo ano lectivo.','error'); return; }
+  const limparDir = confirm('Deseja limpar os Directores de Turma do ano anterior?\n\nOK = Limpar (recomendado)\nCancelar = Manter os directores actuais');
+  (window.toast||function(){})('A criar backup automático...','info',2000);
+  if(window.backup) await window.backup(true);
+  await new Promise(r=>setTimeout(r,600));
+  if(window.S) window.S.ano = novoAno;
+  if(limparDir && window.S) window.S.directores = [];
+  if(window.saveCfg) await window.saveCfg();
+  if(window.applySettings) window.applySettings();
+  // Reiniciar listener de notas para o novo ano
+  if(window._iniciarListenerNotasTempoReal) window._iniciarListenerNotasTempoReal();
+  (window.logAction||function(){})('novo_ano','sistema','Novo ano lectivo iniciado: '+novoAno+(limparDir?' (directores limpos)':''));
+  (window.closeMo||function(){})('mo-novo-ano');
+  (window.toast||function(){})('Ano lectivo iniciado: '+novoAno+'. Todas as configuracoes e logicas foram preservadas.','success',5000);
+  if(window.loadDash) window.loadDash();
+}
+
+// ========== EXPORTAR ANO LECTIVO COMPLETO (PDF) ==========
+async function abrirExpAnoCompleto() {
+  // Popular selector de anos
+  const sel = document.getElementById('exp-ano-sel');
+  if (sel) {
+    const todos = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
+    const anos = [...new Set(todos.map(a=>a.anoLectivo))].filter(Boolean).sort().reverse();
+    sel.innerHTML = '<option value="">-- Selecionar --</option>' + anos.map(a=>`<option value="${a}"${a===S.ano?' selected':''}>${a}</option>`).join('');
+  }
+  const prog = document.getElementById('exp-ano-progress');
+  if (prog) { prog.style.display='none'; prog.innerHTML=''; }
+  const btnGerar = document.getElementById('btn-exp-ano-gerar');
+  if (btnGerar) {
+    const n = btnGerar.cloneNode(true);
+    btnGerar.parentNode.replaceChild(n, btnGerar);
+    n.addEventListener('click', gerarPacoteAnoPDF);
+  }
+  (window.openMo||function(){})('mo-exp-ano-completo');
+}
+
+// ── Helper reutilizável chamado também pelo "Concluir Ano" ──────────────────
+async function gerarPacoteAnoCompleto(anoAlvo, statusEl) {
+  const logC = msg => {
+    if (statusEl) { statusEl.style.display='block'; statusEl.innerHTML += '<div>'+msg+'</div>'; statusEl.scrollTop=statusEl.scrollHeight; }
+  };
+
+  // Preencher os checkboxes para exportar tudo
+  const chks = ['lista','pt','pg','mp','ter','cert'];
+  chks.forEach(id => {
+    const el = document.getElementById('exp-ano-chk-'+id);
+    if (el) el.checked = true;
+  });
+
+  // Forçar o anoSel
+  const selEl = document.getElementById('exp-ano-sel');
+  if (selEl) {
+    // populate if needed
+    const todos = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
+    const anos = [...new Set(todos.map(a=>a.anoLectivo))].filter(Boolean).sort().reverse();
+    selEl.innerHTML = '<option value="">-- Selecionar --</option>' + anos.map(a=>`<option value="${a}">${a}</option>`).join('');
+    selEl.value = anoAlvo;
+  }
+
+  // Run the export
+  const progEl = document.getElementById('exp-ano-progress') || statusEl;
+  return await _gerarPacoteInterno(anoAlvo, true, true, true, true, true, true, progEl);
+}
+
+function _sigBlocks(Sv, docId) {
+  const cfg = (Sv.docSigs||{})[docId] || {dir:true};
+  const nm={dir:Sv.dir, sped:Sv.sped, sadm:Sv.sadm, csec:Sv.csec};
+  const cargo={ dir:'O/A Director/a', sped:'O/A Subdir. Pedagógico/a', sadm:'O/A Subdir. Administrativo/a', csec:'O/A Chefe Secretaria' };
+  const sigs = [];
+  Object.keys(cfg).forEach(k=>{ if(cfg[k]&&nm[k]) sigs.push({cargo:cargo[k],nome:nm[k],key:k}); });
+
+  // ── Pauta Trimestral: VISTO Director/a no canto esquerdo + data ──
+  if (docId === 'pautatrim') {
+    const local = Sv.pautaLocal || '';
+    const dia   = Sv.pautaDia   || '';
+    const mes   = Sv.pautaMes   || '';
+    const ano   = Sv.pautaAno   || '';
+    const linhaData = (local && dia && mes && ano)
+      ? (local + ', aos ' + dia + ' de ' + mes + ' de ' + ano)
+      : '___________________________, aos _____ de _______________________ de _________';
+    const dirSig = sigs.find(s => s.key === 'dir');
+    const nomeDir = dirSig ? dirSig.nome : '_________________________________';
+    return '<div style="margin-top:10px;font-family:Arial,sans-serif;font-size:8px;color:#111">'
+      + '<div style="display:flex;justify-content:flex-start">'
+      + '<div style="display:flex;flex-direction:column;align-items:center;min-width:180px">'
+      + '<div style="font-weight:700;letter-spacing:2px;margin-bottom:4px;text-align:center;font-size:9px">VISTO</div>'
+      + '<div style="margin-bottom:22px;text-align:center">O/A Director/a do Colégio</div>'
+      + '<div style="width:200px;border-top:1px solid #333;padding-top:2px;text-align:center;font-weight:700">' + nomeDir + '</div>'
+      + '</div></div>'
+      + '<div style="margin-top:14px;text-align:center;font-size:8px;color:#333">' + linhaData + '</div>'
+      + '</div>';
+  }
+
+  if (!sigs.length) return '';
+  return sigs.map(s=>`<div class="sig"><div>${s.cargo}</div><div class="sig-line">${s.nome}</div></div>`).join('');
+}
+
+async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer, chkCert, progEl) {
+  const logP = msg => { if(progEl){ progEl.style.display='block'; progEl.innerHTML += '<div>'+msg+'</div>'; progEl.scrollTop=progEl.scrollHeight; } };
+
+  logP('📂 A carregar dados do ano lectivo <strong>'+anoSel+'</strong>...');
+  const todosAlunos = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
+  const todasNotas  = await (window.dbAll||function(){return Promise.resolve([])})('notas');
+  const alunosAno   = todosAlunos.filter(a=>a.anoLectivo===anoSel);
+  if (!alunosAno.length) { throw new Error('Nenhum aluno encontrado para o ano '+anoSel); }
+
+  const grupos = {};
+  alunosAno.forEach(a => {
+    const key = (a.classe||'?')+'_'+(a.turma||'?');
+    if (!grupos[key]) grupos[key] = { classe:a.classe, turma:a.turma, alunos:[] };
+    grupos[key].alunos.push(a);
+  });
+
+  const Sv = window.S || {};
+  // cab computado por grupo (dentro do loop) para reflectir classe/turma correcta
+  const tf = (Sv.docTipografias)||{};
+  const docFF_list  = ((tf.lista||{}).fontFamily)||'Arial, sans-serif';
+  const docFF_pt    = ((tf.pautatrim||{}).fontFamily)||'Arial, sans-serif';
+  const docFF_pg    = ((tf.pautageral||{}).fontFamily)||'Arial, sans-serif';
+  const docFF_ter   = ((tf.termo||{}).fontFamily)||"'Times New Roman', serif";
+  const docFF_cert  = ((tf.certificado||{}).fontFamily)||"'Times New Roman', serif";
+
+  let htmlCompleto = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Ano Lectivo ${anoSel} — Pacote Completo</title>
+    <style>
+      body { margin:0; background:white; font-family:Arial,sans-serif; }
+      .page { page-break-after:always; padding:16px 20px; background:white; color:#111; }
+      .page:last-child { page-break-after:auto; }
+      table { border-collapse:collapse; width:100%; }
+      th,td { border:1px solid #ccc; padding:3px 5px; font-size:9px; }
+      th { background:#dde; font-weight:700; }
+      h2 { font-size:13px; text-align:center; margin:6px 0; }
+      h3 { font-size:11px; text-align:center; margin:4px 0; color:#555; }
+      .sigs { display:flex; justify-content:space-around; margin-top:8px; }
+      .sig { text-align:center; font-size:8px; min-width:100px; }
+      .sig-line { border-top:1px solid #333; padding-top:2px; margin-top:18px; font-weight:700; }
+      @media print { @page { margin:10mm 10mm 10mm 10mm; } }
+    </style></head><body>`;
+
+  const grupoKeys = Object.keys(grupos).sort();
+  let totalPages = 0;
+
+  for (const key of grupoKeys) {
+    const g = grupos[key];
+    const cls_l = (window.cls||function(c){return c})(g.classe);
+    const turma_l = g.turma;
+    g.alunos.sort((a,b)=>(a.nome||'').localeCompare(b.nome||''));
+    // Computar cab com infoObj para este grupo (classe+turma correctas)
+    const _dtGrp = (Sv.directores||[]).find(d=>d.classe===g.classe&&d.turma===g.turma);
+    const _cabInfo = { classe:g.classe, turma:g.turma, periodo:g.alunos[0]&&g.alunos[0].periodo||'', sala:_dtGrp&&_dtGrp.sala||'', dirTurma:_dtGrp&&_dtGrp.nome||'' };
+    const cab = (window.gerarCab||function(){return ''})(false, 'lista', _cabInfo);
+
+    if (chkLista) {
+      logP('📋 Lista: '+cls_l+' T'+turma_l+'...');
+      let listaRows = g.alunos.map((a,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td><td style="text-align:center">${a.sexo||''}</td><td style="text-align:center">${(window.idade||function(){return ''})(a.dnasc)||''}</td><td style="text-align:center">${a.periodo||''}</td></tr>`).join('');
+      htmlCompleto += `<div class="page" style="font-family:${docFF_list}">
+        ${cab}<h2>LISTA DE ALUNOS · ${cls_l} · Turma ${turma_l}</h2>
+        <h3>Ano Lectivo ${anoSel} · ${g.alunos.length} Alunos</h3>
+        <table style="margin-top:8px"><thead><tr><th style="width:30px">Nº</th><th>Nome Completo</th><th style="width:40px">Sexo</th><th style="width:40px">Idade</th><th style="width:60px">Período</th></tr></thead><tbody>${listaRows}</tbody></table>
+        <div class="sigs">${_sigBlocks(Sv,'lista')}</div></div>`;
+      totalPages++;
+    }
+
+    const dd = (window.discs||function(){return []})(g.alunos[0]);
+
+    if (chkPT) {
+      for (const tri of ['1','2','3']) {
+        logP('📈 Pauta T'+tri+': '+cls_l+' T'+turma_l+'...');
+        let ptRows = '';
+        for (let i=0; i<g.alunos.length; i++) {
+          const a=g.alunos[i]; let neg=0,sem=0;
+          const cells=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mt=n['mt'+tri]; if(mt===null){sem++;return'<td style="text-align:center">--</td>';} if(mt<10)neg++; return`<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`; }).join('');
+          let sit; if(sem>=5)sit='Desistido/a'; else if(neg>0)sit=(g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'; else sit=(g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita';
+          const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
+          ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+        }
+        const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
+        const _cabPT = (window.gerarCab||function(){return ''})(true,'pautatrim',_cabInfo);
+        const _cabPTComVisto = (typeof _gerarCabPautaTrimComVisto === 'function') ? _gerarCabPautaTrimComVisto(_cabPT) : _cabPT;
+        htmlCompleto+=`<div class="page" style="font-family:${docFF_pt}">
+          ${_cabPTComVisto}<h2>PAUTA TRIMESTRAL · ${tri}º TRIMESTRE</h2>
+          <div style="overflow-x:auto"><table style="font-size:8px"><thead><tr><th style="width:28px">Nº</th><th style="min-width:100px">Nome</th>${thD}<th style="width:70px">Situação</th></tr></thead><tbody>${ptRows}</tbody></table></div>
+          <div class="sigs">${_sigBlocks(Sv,'pautatrim')}</div></div>`;
+        totalPages++;
+      }
+    }
+
+    if (chkPG) {
+      logP('🗂️ Pauta Geral: '+cls_l+' T'+turma_l+'...');
+      let pgRows='';
+      for (let i=0; i<g.alunos.length; i++) {
+        const a=g.alunos[i]; let neg=0,sem=0;
+        const mfds=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); if(mfd===null){sem++;return'<td style="text-align:center">--</td>';} if(mfd<10)neg++; return`<td style="text-align:center;color:${mfd<10?'#dc2626':'#111'}">${parseFloat(mfd).toFixed(2)}</td>`; }).join('');
+        const sit=(sem>=5)?'Desistido/a':(neg>0)?((g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'):((g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita');
+        const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
+        pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+      }
+      const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
+      const _cabPG = (window.gerarCab||function(){return ''})(false,'pautageral',_cabInfo);
+      htmlCompleto+=`<div class="page" style="font-family:${docFF_pg}">
+        ${_cabPG}<h2>PAUTA GERAL ANUAL</h2>
+        <div style="overflow-x:auto"><table style="font-size:8px"><thead><tr><th style="width:28px">Nº</th><th style="min-width:100px">Nome</th>${thD}<th style="width:70px">Situação</th></tr></thead><tbody>${pgRows}</tbody></table></div>
+        <div class="sigs">${_sigBlocks(Sv,'pautageral')}</div></div>`;
+      totalPages++;
+    }
+
+    if (chkTer) {
+      logP('📜 Termos: '+cls_l+' T'+turma_l+'...');
+      for (const a of g.alunos) {
+        const sit=await (window.calcSit||async function(){return "?"})(a,todasNotas,anoSel);
+        const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
+        let dRows='';
+        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const fmt=v=>v!==null?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td><td style="font-weight:700;color:${mfd!==null&&mfd<10?'#dc2626':'#15803d'}">${fmt(mfd)}</td></tr>`; });
+        let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
+        htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
+          ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
+          <table style="margin:6px 0;font-size:9px"><tr><td style="border:none;width:50%"><strong>Nome:</strong> ${(a.nome||'').replace(/</g,'&lt;')}</td><td style="border:none"><strong>Classe:</strong> ${g.classe}</td><td style="border:none"><strong>Turma:</strong> ${g.turma}</td></tr><tr><td style="border:none"><strong>Nasc.:</strong> ${dn}</td><td style="border:none"><strong>Sexo:</strong> ${a.sexo||''}</td><td style="border:none"><strong>Período:</strong> ${a.periodo||''}</td></tr></table>
+          <table style="font-size:8px"><thead><tr style="background:#dde"><th rowspan="2" style="text-align:left">Disciplina</th><th colspan="3">1º Trim.</th><th colspan="3">2º Trim.</th><th colspan="3">3º Trim.</th><th rowspan="2">MFD</th></tr><tr style="background:#dde"><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th></tr></thead><tbody>${dRows}</tbody></table>
+          <div style="margin-top:6px;font-size:9px"><strong>Situação Final:</strong> <span style="color:${sitC};font-weight:700">${sit}</span></div>
+          <div class="sigs">${_sigBlocks(Sv,'termo')}</div></div>`;
+        totalPages++;
+      }
+    }
+
+    if (chkCert) {
+      logP('🎓 Certificados: '+cls_l+' T'+turma_l+'...');
+      for (const a of g.alunos) {
+        try {
+          const {ciclo,idxAtual,dd:ddC,npClasse,mFinais,mGeral}=await (window.calcNotasCiclo||calcNotasCiclo)(a);
+          const tabela=(window.buildTabela||buildTabela)(ciclo,idxAtual,ddC,npClasse,mFinais,mGeral);
+          const colegio=Sv.certColegio||Sv.cab5||'____'; const certBBranco=Sv.certBBranco||false;
+          const linhab=certBBranco?`b)&nbsp;<span style="display:inline-block;width:380px;border-bottom:1px solid #111">&nbsp;</span>`:`b)&nbsp;<em>${colegio}</em>`;
+          let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
+          htmlCompleto+=`<div class="page" style="font-family:${docFF_cert}">
+            ${cab}<div style="text-align:center;font-size:15px;font-weight:bold;letter-spacing:3px;margin:10px 0 4px">CERTIFICADO</div>
+            <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><div style="border:1.5px solid #333;padding:3px 12px;font-size:10px;font-weight:bold">Nº <span style="color:#c00">${Sv.certNum||'____'}</span></div></div>
+            <div style="font-size:10px;line-height:2.0;text-align:justify;margin-bottom:8px">a) <strong>${Sv.dir||'____'}</strong>, certifica que <strong style="color:#dc2626">${(a.nome||'').replace(/</g,'&lt;')}</strong>, filho(a) de <u>${(a.pai||'____').replace(/</g,'&lt;')}</u> e de <u>${(a.mae||'____').replace(/</g,'&lt;')}</u>, nascido(a) aos <u>${dn}</u>, concluiu no ano lectivo <u>${anoSel}</u> o <strong>${cicloTitulo(a.classe)}</strong>, com a Média Final de <strong>${mGeral!==null?(window.numExt||function(n){return n.toString();})(mGeral):'__'}</strong> valores.</div>
+            ${tabela}
+            <div style="font-size:10px;margin:6px 0">Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do processo individual n.º <u>${Sv.certProcessoNum||'____'}</u> e do livro de registo n.º <u>${Sv.certLivroNum||'____'}</u>.</div>
+            <div style="font-size:10px;margin-bottom:4px">${linhab}</div>
+            <div style="font-size:10px;text-align:center;margin-bottom:20px"><u>${Sv.certMunicipioEscola||'____'}</u>, aos <u>${Sv.pautaDia||'__'}</u> de <u>${Sv.pautaMes||'____'}</u> de <u>${Sv.pautaAno||'____'}</u></div>
+            <div style="display:flex;justify-content:space-between;margin-top:16px">
+              <div style="text-align:center;min-width:160px"><div style="font-size:9px;margin-bottom:22px;color:#555">Conferido por</div><div style="border-top:1px solid #333;padding-top:2px;font-size:9px;font-weight:700">${Sv.certConferido||'____'}</div></div>
+              <div style="text-align:center;min-width:160px"><div style="font-size:9px;margin-bottom:22px;color:#555">O/A Director(a)</div><div style="border-top:1px solid #333;padding-top:2px;font-size:9px;font-weight:700">${Sv.dir||'____'}</div></div>
+            </div></div>`;
+          totalPages++;
+        } catch(e){ logP('⚠️ Cert. '+a.nome+': '+e.message); }
+      }
+    }
+  }
+
+  htmlCompleto += '</body></html>';
+  logP('✅ '+totalPages+' páginas. A abrir janela de impressão...');
+
+  const blob=new Blob([htmlCompleto],{type:'text/html;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const win=window.open(url,'_blank','width=1000,height=800');
+  if (win) { setTimeout(()=>{ try{win.print();}catch(e){} URL.revokeObjectURL(url); }, 1500); }
+  return totalPages;
+}
+
+async function gerarPacoteAnoPDF() {
+  const anoSel = document.getElementById('exp-ano-sel')?.value;
+  if (!anoSel) { (window.toast||function(){})('Seleccione o ano lectivo.','error'); return; }
+
+  const chkLista = document.getElementById('exp-ano-chk-lista')?.checked !== false;
+  const chkPT    = document.getElementById('exp-ano-chk-pt')?.checked !== false;
+  const chkPG    = document.getElementById('exp-ano-chk-pg')?.checked !== false;
+  const chkMP    = document.getElementById('exp-ano-chk-mp')?.checked !== false;
+  const chkTer   = document.getElementById('exp-ano-chk-ter')?.checked !== false;
+  const chkCert  = document.getElementById('exp-ano-chk-cert')?.checked !== false;
+
+  const prog = document.getElementById('exp-ano-progress');
+  if (prog) { prog.innerHTML=''; prog.style.display='block'; }
+
+  const btnGerar = document.getElementById('btn-exp-ano-gerar');
+  if (btnGerar) { btnGerar.disabled=true; btnGerar.textContent='⏳ A gerar...'; }
+
+  try {
+    const totalPages = await _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer, chkCert, prog);
+    (window.toast||function(){})('Pacote gerado com '+totalPages+' páginas! Use Ctrl+P para guardar como PDF.','success',6000);
+  } catch(err) {
+    if (prog) prog.innerHTML += '<div style="color:#ef4444">❌ Erro: '+err.message+'</div>';
+    (window.toast||function(){})('Erro ao gerar pacote: '+err.message,'error');
+    console.error('[ExpAnoCompleto]', err);
+  } finally {
+    if (btnGerar) { btnGerar.disabled=false; btnGerar.innerHTML='📦 Gerar Pacote PDF'; }
+  }
+}
+
+
+// ========== IMPORTAR EXCEL ==========
+function abrirImpExcel(){
+  popClasses('imp-cls',false); popTurmas('imp-trm',false); openMo('mo-imp');
+}
+
+async function processarExcel(file){
+  const c=gv('imp-cls'), t=gv('imp-trm'), p=gv('imp-per'), l=gv('imp-lng');
+  if(!c||!t){ (window.toast||function(){})('Seleccione classe e turma.','error'); return; }
+  const r=new FileReader();
+  r.onload=async e=>{
+    try{
+      const wb = XLSX.read(e.target.result,{type:'array'});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws,{header:1});
+      let cnt=0;
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i]; if(!row||!row[1]) continue;
+        const nome=String(row[1]).trim();
+        const id=parseInt(row[2])||0;
+        const _sxRaw=String(row[3]||'').toUpperCase(); const sx=_sxRaw.includes('F')?'F':_sxRaw.includes('M')?'M':(_detectarSexo(nome)||'M');
+        const proc=await gerarProc();
+        const dnasc=id?String(new Date().getFullYear()-id)+'-01-01':'';
+        let masterId = await findMasterIdByNome(nome);
+        if(!masterId) masterId=uid();
+        const _aXls = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
+        fbWrite('alunos', _aXls.id, _aXls); // BD primeiro
+        await dbPut('alunos', _aXls);          // IndexedDB cache
+        cnt++;
+      }
+      _invalidarCache('alunos'); // OPT-2
+      scheduleAutoSync();
+      (window.toast||function(){})(cnt+' alunos importados!','success'); loadAlunos(); loadDash();
+    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
+  };
+  r.readAsArrayBuffer(file);
+}
+
+function abrirPasteLista(){
+  popClasses('pl-cls',false); popTurmas('pl-trm',false);
+  const ta=$('pl-textarea'); if(ta) ta.value='';
+  openMo('mo-paste-lista');
+}
+
+async function importarPasteLista(){
+  const c=gv('pl-cls'), t=gv('pl-trm'), p=gv('pl-per'), l=gv('pl-lng');
+  if(!c||!t){ (window.toast||function(){})('Seleccione classe e turma.','error'); return; }
+  const txt = ($('pl-textarea').value||'').trim();
+  if(!txt){ (window.toast||function(){})('Cole os dados primeiro.','error'); return; }
+  const linhas = txt.split('\n').filter(ln=>ln.trim());
+  let cnt=0, skip=0;
+  for(const ln of linhas){
+    const cols = ln.split('\t');
+    if(cols.length<2) continue;
+    const col0 = String(cols[0]||'').trim().toLowerCase();
+    if(col0==='nº'||col0==='no'||col0==='#'||col0==='nome'||col0==='número'){ skip++; continue; }
+    let nome, idadeV, sexoV;
+    const priColIsNum = !isNaN(parseInt(cols[0]));
+    if(priColIsNum){ nome=String(cols[1]||'').trim(); idadeV=parseInt(cols[2])||0; sexoV=String(cols[3]||'M').toUpperCase(); }
+    else{ nome=String(cols[0]||'').trim(); idadeV=parseInt(cols[1])||0; sexoV=String(cols[2]||'M').toUpperCase(); }
+    if(!nome) continue;
+    const sx = sexoV.includes('F')?'F':sexoV.includes('M')?'M':(_detectarSexo(nome)||'M');
+    // Verificar duplicado rápido (apenas 100% igual, sem modal em importação em massa)
+    const _todosAct = await getAllAlunosAno(); // OPT-1
+    const _isDup = _todosAct.some(a => _normalizarNomeComparacao(a.nome) === _normalizarNomeComparacao(nome) && a.anoLectivo === S.ano);
+    if (_isDup) { skip++; continue; }
+    const proc = await gerarProc();
+    const dnasc = idadeV ? String(new Date().getFullYear()-idadeV)+'-01-01' : '';
+    let masterId = await findMasterIdByNome(nome);
+    if(!masterId) masterId=uid();
+    const _aPaste = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
+    fbWrite('alunos', _aPaste.id, _aPaste); // BD primeiro
+    await dbPut('alunos', _aPaste);          // IndexedDB cache
+    cnt++;
+  }
+  _invalidarCache('alunos'); // OPT-2
+  scheduleAutoSync();
+  (window.toast||function(){})(cnt+' alunos importados'+(skip?' ('+skip+' linhas ignoradas)':'')+'!','success');
+  closeMo('mo-paste-lista'); loadAlunos(); loadDash();
+}
+
+function abrirPasteNotas(){
+  const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
+  const inf=$('pn-info'), ctx=$('pn-ctx-display'), ta=$('pn-textarea');
+  if(ta) ta.value='';
+  if(!c||!t||!d){
+    if(inf) inf.style.display='flex';
+    if(ctx) ctx.innerHTML='<span style="color:var(--wa-c)">⚠️ Seleccione Classe, Turma e Disciplina nas Mini-Pautas primeiro.</span>';
+    openMo('mo-paste-notas'); return;
+  }
+  if(inf) inf.style.display='none';
+  if(ctx) ctx.innerHTML='<strong>Contexto:</strong> '+cls(c)+' · Turma '+t+' · '+d+' · '+tri+'º Trimestre';
+  openMo('mo-paste-notas');
+}
+
+async function importarPasteNotas(){
+  const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
+  if(!c||!t||!d){ (window.toast||function(){})('Seleccione classe, turma e disciplina nas Mini-Pautas.','error'); closeMo('mo-paste-notas'); return; }
+  const txt = ($('pn-textarea').value||'').trim();
+  if(!txt){ (window.toast||function(){})('Cole os dados primeiro.','error'); return; }
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+  const linhas = txt.split('\n').filter(ln=>ln.trim());
+  let cnt=0, nf=0;
+  for(const ln of linhas){
+    const cols = ln.split('\t');
+    if(cols.length<1) continue;
+    const nomeRaw = String(cols[0]||'').trim().toLowerCase();
+    if(nomeRaw==='nome'||nomeRaw==='aluno'||!nomeRaw) continue;
+    const mac = cols[1]!==undefined && cols[1].trim()!=='' ? parseFloat(cols[1]) : null;
+    const npt = cols[2]!==undefined && cols[2].trim()!=='' ? parseFloat(cols[2]) : null;
+    const al = alunos.find(a=>a.nome.toLowerCase().includes(nomeRaw) || nomeRaw.includes(a.nome.toLowerCase().split(' ')[0].toLowerCase()));
+    if(al){
+      if(mac!==null) await saveNota(al.id, d, S.ano, 'mac'+tri, mac);
+      if(npt!==null) await saveNota(al.id, d, S.ano, 'npt'+tri, npt);
+      cnt++;
+    } else nf++;
+  }
+  (window.toast||function(){})(cnt+' notas importadas'+(nf?' ('+nf+' alunos não encontrados)':'')+'!', cnt>0?'success':'warning');
+  closeMo('mo-paste-notas'); loadMP();
+}
+
+async function importarNotasExcel(file){
+  const c=gv('mp-cls'), t=gv('mp-trm'), d=gv('mp-dis'), tri=gv('mp-tri')||'1';
+  if(!c||!t||!d){ (window.toast||function(){})('Seleccione classe, turma e disciplina.','error'); return; }
+  const r=new FileReader();
+  r.onload=async e=>{
+    try{
+      const wb = XLSX.read(e.target.result,{type:'array'});
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws,{header:1});
+      let alunos = await dbByIdx('alunos','ano',S.ano);
+      alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+      let cnt=0;
+      for(let i=1;i<rows.length;i++){
+        const row=rows[i]; if(!row||!row[0]) continue;
+        const nm=String(row[0]).trim().toLowerCase();
+        const mac=parseFloat(row[1])||null;
+        const npt=parseFloat(row[2])||null;
+        const al = alunos.find(a=>a.nome.toLowerCase().includes(nm));
+        if(al){ await saveNota(al.id, d, S.ano, 'mac'+tri, mac); await saveNota(al.id, d, S.ano, 'npt'+tri, npt); cnt++; }
+      }
+      (window.toast||function(){})(cnt+' notas importadas!','success'); loadMP();
+    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
+  };
+  r.readAsArrayBuffer(file);
+}
+
+
+// ── Detecção automática de sexo pelo primeiro nome ─────────────────────────
+// Base de dados de primeiros nomes comuns em Angola/Portugal
+const _NOMES_F = new Set([
+  'adelaide','adélia','adriana','agostinha','albertina','alcinda','alcione','alda','aldina',
+  'alessandra','alexandra','alice','aline','alzira','amália','amélia','ana','anabela','anália',
+  'anastácia','ângela','angelina','angelita','anita','antónia','araceli','arlete','armanda',
+  'aurora','beatriz','benedita','brenda','brígida','carina','carla','carlota','carmen',
+  'carolina','catarina','cecília','celeste','célia','céu','cidália','cláudia','conceição',
+  'cristiana','cristina','daniela','deolinda','diana','dilma','dina','domingas','dulce',
+  'edite','eduarda','eliana','elisa','elisabete','elizete','elvira','emília','eneida',
+  'esperança','eugénia','eva','fabiana','fátima','felicidade','fernanda','filomena','flor',
+  'florinda','francisca','gabriela','gilberta','glória','graça','helena','henedina','hermínia',
+  'ilda','inês','isabel','isaura','ivone','jacinta','jéssica','joana','joaquina','josefa',
+  'juliana','júlia','júlide','justina','kamila','katia','laura','laurinda','leandra','letícia',
+  'lídia','lilian','liliana','lina','lorena','lúcia','luciana','luísa','lurdes','madalena',
+  'manuela','marcelina','margarida','maria','mariana','marilene','marinela','marta','matilde',
+  'micaela','mila','míriam','mónica','natália','natali','nelsa','noémia','nora','odete',
+  'olga','olivia','orlanda','paula','paulina','perpétua','piedade','rachel','raquel','rebeca',
+  'regina','rosa','rosalina','rosário','rosita','ruth','sandra','sara','selma','sílvia',
+  'simone','sónia','sofia','susana','tatiana','teresa','tânia','úrsula','valéria','vanessa',
+  'vera','victoria','vitória','viviane','wanda','xana','yara','zita','zulmira',
+  // Nomes angolanos femininos comuns
+  'andresa','chitanda','chianga','kuanga','lueji','lupita','maísa','malaika','malonga',
+  'mariza','meijer','muanda','nafissa','ndaia','nela','nganga','ngola','nkossi','ntombi',
+  'nzinga','sanza','sengui','simba','talitha','tudia','weza','yolanda','zelda'
+]);
+const _NOMES_M = new Set([
+  'abílio','adão','adelino','adriano','agostinho','alberto','albino','alcides','aldo',
+  'alexandre','alfredo','almiro','álvaro','ambrósio','américo','amílcar','ângelo','aniceto',
+  'antónio','armando','arnaldo','artur','augusto','aurélico','baltazar','benedito','benjamim',
+  'bernardo','bráulio','calisto','caetano','carlos','celestino','cézar','cipriano','cláudio',
+  'constâncio','cristiano','danilo','david','delfim','domingos','duarte','edgar','edmundo',
+  'eduardo','elias','emídio','emílio','ernesto','estêvão','eugénio','evaristo','ezequiel',
+  'fábio','felisberto','félix','fernão','filipe','francisco','frederico','gabriel','gentil',
+  'geraldo','gil','gonçalo','graças','gregório','guilherme','gustavo','helder','hélio',
+  'herique','humberto','igor','ilídio','ismael','ivan','jacinto','jaime','januário',
+  'jerónimo','jesus','joel','jorge','josé','júlio','leandro','leonel','lino','lourenço',
+  'lucas','luís','luíz','manuel','marcos','mário','martinho','mateus','miguel','moisés',
+  'narciso','nelson','nicolau','nuno','onésimo','orlando','oscar','osvaldo','ovídio',
+  'paulo','pedro','quinzinho','rafael','ramiro','reinaldo','renato','ricardo','roberto',
+  'rodrigo','roque','rui','salvador','sandro','sérgio','silvestre','simão','tiago',
+  'timóteo','tomás','valdemar','valentim','vasco','victor','vitorino','waldo','zacarias',
+  // Nomes angolanos masculinos comuns
+  'acácio','afonso','agostino','angola','armindo','arnalda','avelino','azevedo','bela',
+  'bunga','calisto','cassule','cubango','cunene','damba','dande','dembele','dikembe',
+  'diogo','dombele','efraim','ekwensi','fundanga','hapunda','kalumba','kamuanga','kangamba',
+  'kaseke','kasule','kavango','kibala','kiluanje','kimbangu','kitoko','kizito','kota',
+  'kuando','kuanza','kuito','kwame','lunda','luvualu','malanje','malebo','malembe',
+  'mandume','mavinga','mbala','mbanga','muanda','muene','mukanda','mulundu','mussulo',
+  'muteba','nambwa','neto','ngola','njinga','nkamba','nkosi','nzau','quibala','samba',
+  'sangi','savimbi','sebastião','sousa','tchilemba','tombo','uamba','uige','vunge',
+  'zango','zeca','zompa'
+]);
+
+function _detectarSexo(nomeCompleto) {
+  if (!nomeCompleto || typeof nomeCompleto !== 'string') return '';
+  // Normalizar e pegar primeiro nome
+  const partes = nomeCompleto.trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z ]/g,'').trim().split(/\s+/);
+  const primeiro = partes[0] || '';
+  if (!primeiro) return '';
+  if (_NOMES_F.has(primeiro)) return 'F';
+  if (_NOMES_M.has(primeiro)) return 'M';
+  // Heurística por terminação: nomes a terminar em 'a' (excepções: luca, nikita, etc.)
+  const excepcoes_a_masc = new Set(['luca','nikita','costa','sousa','borba','vieira','silva','pereira','moreira']);
+  if (primeiro.endsWith('a') && !excepcoes_a_masc.has(primeiro)) return 'F';
+  if (primeiro.endsWith('ina') || primeiro.endsWith('ela') || primeiro.endsWith('ita')) return 'F';
+  if (primeiro.endsWith('o') || primeiro.endsWith('os') || primeiro.endsWith('ão')) return 'M';
+  return ''; // desconhecido — não assumir
+}
+
+// ══════════════════════════════════════════════════════════════════
+// MIGRAÇÃO DO SGE EXCEL (.xlsm) → SGE WEB
+// Lê: "Lista dos alunos" + folhas de disciplinas (MAC+NPT, 3 trimestres)
+// ══════════════════════════════════════════════════════════════════
+
+// Mapeamento: nome da folha no .xlsm → nome da disciplina no SGE Web
+const _MIGR_DISC_MAP = {
+  'língua portuguesa'    : 'Língua Portuguesa',
+  'l. portuguesa'        : 'Língua Portuguesa',
+  'l.portuguesa'         : 'Língua Portuguesa',
+  'port'                 : 'Língua Portuguesa',
+  'língua estrangeira'   : null,          // resolvido dinamicamente (Inglês/Francês)
+  'l. estrangeira'       : null,
+  'língua inglesa'       : 'Língua Inglesa',
+  'l. inglesa'           : 'Língua Inglesa',
+  'inglês'               : 'Língua Inglesa',
+  'ingles'               : 'Língua Inglesa',
+  'língua francesa'      : 'Língua Francesa',
+  'l. francesa'          : 'Língua Francesa',
+  'francês'              : 'Língua Francesa',
+  'frances'              : 'Língua Francesa',
+  'matemática'           : 'Matemática',
+  'matematica'           : 'Matemática',
+  'mat'                  : 'Matemática',
+  'biologia'             : 'Biologia',
+  'bio'                  : 'Biologia',
+  'física'               : 'Física',
+  'fisica'               : 'Física',
+  'fís'                  : 'Física',
+  'química'              : 'Química',
+  'quimica'              : 'Química',
+  'quím'                 : 'Química',
+  'geografia'            : 'Geografia',
+  'geo'                  : 'Geografia',
+  'história'             : 'História',
+  'historia'             : 'História',
+  'hist'                 : 'História',
+  'educação física'      : 'Ed. Física',
+  'educacao fisica'      : 'Ed. Física',
+  'ed. física'           : 'Ed. Física',
+  'ed. fisica'           : 'Ed. Física',
+  'ed.física'            : 'Ed. Física',
+  'ed fis'               : 'Ed. Física',
+  'emc'                  : 'E.M.C',
+  'e.m.c'                : 'E.M.C',
+  'e.m.c.'               : 'E.M.C',
+  'educação moral'       : 'E.M.C',
+  'moral e civica'       : 'E.M.C',
+  'evp'                  : 'E.V.P',
+  'e.v.p'                : 'E.V.P',
+  'e.v.p.'               : 'E.V.P',
+  'educação visual'      : 'E.V.P',
+  'visual e plastica'    : 'E.V.P',
+  'educação laboral'     : 'Ed. Laboral',
+  'educacao laboral'     : 'Ed. Laboral',
+  'ed. laboral'          : 'Ed. Laboral',
+  'ed.laboral'           : 'Ed. Laboral',
+  'e. lab'               : 'Ed. Laboral',
+  'e.lab'                : 'Ed. Laboral',
+};
+
+// Colunas no .xlsm para cada trimestre (índice 0-based dentro da linha de dados)
+// Estrutura da folha de disciplina (linha de dados começa na linha 15, índice 14):
+// col C(2)=Nº  D(3)=Nome  E(4)=MAC₁  F(5)=NPP₁  G(6)=NPT₁  H(7)=MT₁
+// I(8)=MAC₂  J(9)=NPP₂  K(10)=NPT₂  L(11)=MT₂
+// M(12)=MAC₃  N(13)=NPT₃  O(14)=MT₃
+// ATENÇÃO: índices reais após sheet_to_json header:1 → col A=idx0
+const _MIGR_COLS = {
+  1: { mac: 4, npt: 6 },   // T1: col E=MAC₁, col G=NPT₁
+  2: { mac: 8, npt: 10 },  // T2: col I=MAC₂, col K=NPT₂
+  3: { mac: 12, npt: 13 }, // T3: col M=MAC₃, col N=NPT₃
+};
+
+function _migLog(msg, tipo) {
+  const el = document.getElementById('mig-log');
+  if (!el) return;
+  el.style.display = 'block';
+  const cor = tipo==='ok'?'#22c55e': tipo==='er'?'#ef4444': tipo==='wa'?'#f59e0b':'var(--tx2)';
+  el.innerHTML += `<div style="color:${cor}">${msg}</div>`;
+  el.scrollTop = el.scrollHeight;
+}
+
+function _migClearLog() {
+  const el = document.getElementById('mig-log');
+  if (el) { el.innerHTML = ''; el.style.display = 'none'; }
+}
+
+function _migParseNota(val) {
+  if (val === null || val === undefined || val === '' || val === '—' || val === '-') return null;
+  if (typeof val === 'string') val = val.replace(',', '.').trim();
+  const n = parseFloat(val);
+  if (isNaN(n) || n < 0 || n > 20) return null;
+  return n;
+}
+
+// Normaliza nome para comparação fuzzy
+function _migNormNome(s) {
+  return String(s||'').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
+}
+
+// Match entre nome do xlsm e nome no SGE Web (primeira palavra ou substring)
+function _migMatchAluno(nomeXlsm, listaAlunos) {
+  const nx = _migNormNome(nomeXlsm);
+  if (!nx) return null;
+  // Tentativa 1: match exacto normalizado
+  let found = listaAlunos.find(a => _migNormNome(a.nome) === nx);
+  if (found) return found;
+  // Tentativa 2: nome do xlsm contém o nome do aluno (substring)
+  found = listaAlunos.find(a => nx.includes(_migNormNome(a.nome)));
+  if (found) return found;
+  // Tentativa 3: nome do aluno contém o nome do xlsm
+  found = listaAlunos.find(a => _migNormNome(a.nome).includes(nx));
+  if (found) return found;
+  // Tentativa 4: primeiras duas palavras coincidem
+  const nx2 = nx.split(' ').slice(0,2).join(' ');
+  found = listaAlunos.find(a => _migNormNome(a.nome).startsWith(nx2));
+  if (found) return found;
+  return null;
+}
+
+// Guardar nota durante migração:
+// - ignora silenciosamente alunos desistidos em trimestres anteriores
+// - usa saveNota com flag de migração para não mostrar toast de bloqueio
+async function _migSaveNota(aid, disc, ano, campo, val) {
+  if (!aid || !disc || !ano || !campo) return;
+  const id = (window.notaKey||function(a,d,y){return a+'__'+d+'__'+y.replace(/\//g,'_');})(aid, disc, ano);
+  let n = await (window.dbGet||async function(){return null})('notas', id).catch(()=>null);
+  if (!n || Array.isArray(n) || typeof n !== 'object') {
+    n = {id, alunoId:aid, disciplina:disc, anoLectivo:ano,
+         mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  }
+  ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(c=>{if(n[c]===undefined)n[c]=null;});
+  n.id = id; n[campo] = val;
+  if (campo !== 'ne' && campo !== 'rec') {
+    const t = campo.slice(-1);
+    n['mt'+t] = (window.calcMT||function(a,b){if(a===null&&b===null)return null;return Math.round(((a||0)+(b||0))/2*100)/100;})(n['mac'+t], n['npt'+t]);
+  }
+  n._updatedAt = Date.now(); n._syncPending = true;
+  (window.fbWrite||function(){})('notas', n.id, n);
+  await (window.dbPut||function(){return Promise.resolve();})('notas', n);
+}
+
+function abrirMigrarXlsm() {
+  _migClearLog();
+  const migCls = document.getElementById('mig-cls');
+  const migTrm = document.getElementById('mig-trm');
+  if (migCls) (window.popClasses||function(){})('mig-cls', false);
+  if (migTrm) {
+    migTrm.innerHTML = '<option value="">-- Selecionar --</option><option value="TODAS">🔀 Todas (identificar por nome)</option>';
+    TURMAS.forEach(t => { migTrm.innerHTML += `<option value="${t}">Turma ${t}</option>`; });
+  }
+  (window.openMo||function(){})('mo-migrar-xlsm');
+}
+
+async function processarMigracaoXlsm(file) {
+  const cls_dest  = document.getElementById('mig-cls')?.value;
+  const trm_dest  = document.getElementById('mig-trm')?.value;
+  const per_dest  = document.getElementById('mig-per')?.value  || 'Manhã';
+  const lng_dest  = document.getElementById('mig-lng')?.value  || 'Inglês';
+  const optAlunos = document.getElementById('mig-opt-alunos')?.checked !== false;
+  const optNotas  = document.getElementById('mig-opt-notas')?.checked !== false;
+  const todasTurmas = trm_dest === 'TODAS';
+
+  if (!cls_dest || !trm_dest) {
+    (window.toast||function(){})('Seleccione a Classe de destino e a Turma (ou "Todas").', 'error'); return;
+  }
+  if (!optAlunos && !optNotas) {
+    (window.toast||function(){})('Seleccione pelo menos uma opção de importação.', 'error'); return;
+  }
+
+  _migClearLog();
+  _migLog('📂 A ler o ficheiro…', 'info');
+  if (todasTurmas) _migLog('🔀 Modo "Todas as turmas": alunos identificados por nome em qualquer turma da classe ' + cls_dest + '.', 'info');
+
+  // Desabilitar botão durante processamento
+  const btnSel = document.getElementById('btn-mig-sel-file');
+  if (btnSel) btnSel.disabled = true;
+
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array', cellFormula: false });
+
+    _migLog(`✅ Ficheiro carregado. Folhas: ${wb.SheetNames.length}`, 'ok');
+
+    // ── FASE 1: Importar lista de alunos ──────────────────────────
+    let alunosImportados = []; // lista de {id, nome} dos alunos criados/existentes
+    const anoAtual = (window.S && window.S.ano) ? window.S.ano : '';
+
+    if (optAlunos && !todasTurmas) {
+      // Modo turma específica: importa lista de alunos normalmente
+      _migLog('', 'info');
+      _migLog('👥 A processar Lista dos Alunos…', 'info');
+
+      const wsListaNome = wb.SheetNames.find(n => n.toLowerCase().includes('lista'));
+      if (!wsListaNome) {
+        _migLog('⚠️ Folha "Lista dos alunos" não encontrada — a saltar.', 'wa');
+      } else {
+        const wsLista = wb.Sheets[wsListaNome];
+        const rowsLista = XLSX.utils.sheet_to_json(wsLista, { header: 1, defval: null });
+
+        let dataStartRow = -1;
+        for (let i = 0; i < rowsLista.length; i++) {
+          const r = rowsLista[i];
+          if (!r) continue;
+          const has = r.some(c => c && String(c).toLowerCase().includes('nome'));
+          const hasN = r.some(c => c && String(c).toLowerCase().replace(/[^a-z]/g,'') === 'n');
+          if (has && hasN) { dataStartRow = i + 1; break; }
+          if (r[2] !== null && !isNaN(parseInt(r[2])) && typeof r[3] === 'string' && r[3].length > 3) {
+            dataStartRow = i; break;
+          }
+        }
+        if (dataStartRow < 0) dataStartRow = 15;
+
+        let cntA = 0, cntASkip = 0;
+        for (let i = dataStartRow; i < rowsLista.length; i++) {
+          const row = rowsLista[i];
+          if (!row) continue;
+          const num  = row[2];
+          const nome = row[3];
+          if (!nome || typeof nome !== 'string' || nome.trim().length < 3) continue;
+          if (!num && isNaN(parseInt(num))) continue;
+
+          const nomeLimpo = nome.trim();
+          const idadeVal  = parseInt(row[4]) || 0;
+          const sexoRaw   = String(row[5]||'').trim().toUpperCase();
+          const sexo      = sexoRaw.startsWith('F') ? 'F' : sexoRaw.startsWith('M') ? 'M' : ((window._detectarSexo||function(){return "M"})(nomeLimpo)||'M');
+          const dnasc     = idadeVal ? String(new Date().getFullYear() - idadeVal) + '-01-01' : '';
+
+          const existing = (await (window.dbByIdx||function(){return Promise.resolve([])})("alunos","ano",anoAtual)).find(
+            a => a.classe === cls_dest && a.turma === trm_dest &&
+                 _migNormNome(a.nome) === _migNormNome(nomeLimpo)
+          );
+          if (existing) {
+            alunosImportados.push({ id: existing.id, nome: existing.nome });
+            cntASkip++;
+            continue;
+          }
+
+          let masterId = await (window.findMasterIdByNome||async function(){return null})(nomeLimpo).catch(()=>null);
+          if (!masterId) masterId = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
+          const proc = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
+
+          const novoAluno = {
+            id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: proc, nome: nomeLimpo, sexo, dnasc,
+            pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+            bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: trm_dest,
+            periodo: per_dest, lingua: lng_dest, foto:'',
+            anoLectivo: anoAtual, masterId,
+            criadoEm: new Date().toISOString(), _updatedAt: Date.now()
+          };
+          (window.fbWrite||function(){})('alunos', novoAluno.id, novoAluno);
+          await (window.dbPut||function(){return Promise.resolve()})('alunos', novoAluno);
+          alunosImportados.push({ id: novoAluno.id, nome: novoAluno.nome });
+          cntA++;
+        }
+        _migLog(`✅ Alunos: ${cntA} importados, ${cntASkip} já existiam (ignorados).`, 'ok');
+        (window.scheduleAutoSync||function(){})();
+        (window.loadAlunos||function(){})();
+        (window.loadDash||function(){})();
+      }
+    } else if (todasTurmas) {
+      _migLog('ℹ️ Modo "Todas as turmas": importação de alunos ignorada — apenas notas serão migradas por nome.', 'info');
+    }
+
+    // ── FASE 2: Importar notas ────────────────────────────────────
+    if (optNotas) {
+      _migLog('', 'info');
+      _migLog('📊 A processar Mini-Pautas (notas)…', 'info');
+
+      // Para modo "Todas": carregar TODOS os alunos da classe, independentemente da turma
+      let listaAlunos = await (window.dbByIdx||function(){return Promise.resolve([])})("alunos","ano",anoAtual);
+      if (todasTurmas) {
+        listaAlunos = listaAlunos.filter(a => a.classe === cls_dest);
+        _migLog(`ℹ️ ${listaAlunos.length} alunos encontrados na classe ${cls_dest} (todas as turmas).`, 'info');
+      } else {
+        listaAlunos = listaAlunos.filter(a => a.classe === cls_dest && a.turma === trm_dest);
+      }
+
+      // Em modo "Todas": se um aluno da pauta não existir no sistema, criar na turma padrão 'A'
+      // (o utilizador pode depois mover o aluno para a turma correcta)
+
+      if (listaAlunos.length === 0 && !todasTurmas) {
+        _migLog('⚠️ Nenhum aluno encontrado na turma de destino. Importe os alunos primeiro.', 'wa');
+      } else {
+        const nomeLingEst = lng_dest === 'Francês' ? 'Língua Francesa' : 'Língua Inglesa';
+
+        let totalNotasSalvas = 0;
+        let totalNaoEncontrados = 0;
+
+        for (const sheetName of wb.SheetNames) {
+          const sheetKey = sheetName.toLowerCase().replace(/\s+/g,' ').trim();
+          let discDestino = null;
+
+          if (sheetKey.includes('língua estrangeira') || sheetKey.startsWith('língua estr')) {
+            discDestino = nomeLingEst;
+          } else {
+            for (const [key, val] of Object.entries(_MIGR_DISC_MAP)) {
+              if (sheetKey.startsWith(key) || sheetKey === key) {
+                discDestino = val;
+                break;
+              }
+            }
+          }
+          if (!discDestino) continue;
+
+          const ws = wb.Sheets[sheetName];
+          const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+          let dataStart = -1;
+          for (let i = 0; i < rows.length; i++) {
+            const r = rows[i];
+            if (!r) continue;
+            if (r[2] !== null && !isNaN(parseInt(r[2])) &&
+                typeof r[3] === 'string' && r[3].length > 3 &&
+                !r[3].toLowerCase().includes('nome') && !r[3].toLowerCase().includes('aluno')) {
+              dataStart = i;
+              break;
+            }
+          }
+          if (dataStart < 0) {
+            _migLog(`⚠️ ${sheetName}: não encontrei linha de dados — a saltar.`, 'wa');
+            continue;
+          }
+
+          let cntN = 0, cntNF = 0;
+          for (let i = dataStart; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row) continue;
+            const numOrdem = row[2];
+            const nomeXlsm = row[3];
+            if (!nomeXlsm || typeof nomeXlsm !== 'string' || nomeXlsm.trim().length < 3) continue;
+            if (numOrdem === null || isNaN(parseInt(numOrdem))) continue;
+
+            let aluno = _migMatchAluno(nomeXlsm.trim(), listaAlunos);
+
+            // Se não encontrou e estamos em modo "Todas", criar o aluno automaticamente
+            if (!aluno && todasTurmas) {
+              // Verificar se existe noutro ano lectivo (masterId)
+              let masterIdNovo = await (window.findMasterIdByNome||async function(){return null})(nomeXlsm.trim()).catch(()=>null);
+              if (!masterIdNovo) masterIdNovo = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
+              const procNovo = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
+              const sexoNovo = (window._detectarSexo||function(){return "M"})(nomeXlsm.trim()) || 'M';
+              const novoAlunoMig = {
+                id: (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})(), processo: procNovo, nome: nomeXlsm.trim(), sexo: sexoNovo, dnasc: '',
+                pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+                bi:'', biLoc:'', biDat:'', classe: cls_dest, turma: 'A',
+                periodo: per_dest, lingua: lng_dest, foto:'',
+                anoLectivo: anoAtual, masterId: masterIdNovo,
+                criadoEm: new Date().toISOString(), _updatedAt: Date.now()
+              };
+              (window.fbWrite||function(){})('alunos', novoAlunoMig.id, novoAlunoMig);
+              await (window.dbPut||function(){return Promise.resolve()})('alunos', novoAlunoMig);
+              listaAlunos.push(novoAlunoMig);
+              aluno = novoAlunoMig;
+              _migLog(`  ➕ Aluno criado automaticamente: ${nomeXlsm.trim()} → ${cls_dest}ª T.A`, 'info');
+            }
+
+            if (!aluno) {
+              cntNF++;
+              continue;
+            }
+
+            for (const [tri, cols] of Object.entries(_MIGR_COLS)) {
+              const macVal = _migParseNota(row[cols.mac]);
+              const nptVal = _migParseNota(row[cols.npt]);
+
+              // Importar sempre as notas do Excel tal como estão.
+              // A lógica de "desistido" aplica-se apenas na visualização
+              // (Pauta Geral / Pauta Trimestral) — nunca durante a importação,
+              // pois quando se importa uma disciplina as restantes ainda não foram
+              // carregadas, o que causaria falsos positivos de desistência.
+              if (macVal !== null) {
+                await _migSaveNota(aluno.id, discDestino, anoAtual, 'mac' + tri, macVal);
+                cntN++;
+              }
+              if (nptVal !== null) {
+                await _migSaveNota(aluno.id, discDestino, anoAtual, 'npt' + tri, nptVal);
+                cntN++;
+              }
+            }
+          }
+
+          totalNotasSalvas += cntN;
+          totalNaoEncontrados += cntNF;
+          const cor = cntN > 0 ? 'ok' : 'wa';
+          _migLog(`  📖 ${discDestino}: ${cntN} notas salvas${cntNF > 0 ? ` (${cntNF} alunos não cruzados)` : ''}.`, cor);
+        }
+
+        (window.scheduleAutoSync||function(){})();
+        _migLog('', 'info');
+        _migLog(`✅ Total: ${totalNotasSalvas} notas importadas.${totalNaoEncontrados > 0 ? ` ⚠️ ${totalNaoEncontrados} alunos não cruzados (verificar nomes).` : ''}`, 'ok');
+        (window.loadMP||function(){})();
+      }
+    }
+
+    _migLog('', 'info');
+    _migLog('🎉 Migração concluída!', 'ok');
+    (window.toast||function(){})('Migração concluída!', 'success');
+
+  } catch(err) {
+    _migLog('❌ Erro: ' + err.message, 'er');
+    (window.toast||function(){})('Erro na migração: ' + err.message, 'error');
+    console.error('[Migração]', err);
+  } finally {
+    if (btnSel) btnSel.disabled = false;
+  }
+}
+
+async function exportarExcel(){
+  const c=gv('al-cls'), t=gv('al-trm');
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  if(c) alunos = alunos.filter(a=>a.classe===c);
+  if(t) alunos = alunos.filter(a=>a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  const data = alunos.map((a,i)=>[i+1, a.processo, a.nome, a.sexo, idade(a.dnasc), cls(a.classe), 'Turma '+a.turma, a.periodo||'']);
+  const ws = XLSX.utils.aoa_to_sheet([['Nº','Processo','Nome','Sexo','Idade','Classe','Turma','Período'], ...data]);
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Alunos');
+  XLSX.writeFile(wb, 'lista_alunos_'+S.ano.replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Exportado!','success');
+}
+
+// ========== EXPORTAR EXCEL — PAUTA TRIMESTRAL ==========
+async function exportarExcelPT(){
+  const c=gv('pt-cls'), t=gv('pt-trm'), tri=gv('pt-tri')||'1';
+  if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
+  const notas = await getAllNotasAno(); // OPT-5
+  const dd = discs(alunos[0]);
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+
+  const wb = XLSX.utils.book_new();
+  // Cabeçalho da escola
+  const aoa = [];
+  aoa.push([S.cab1||'']);
+  aoa.push([S.cab2||'']);
+  aoa.push([S.cab3||'']);
+  aoa.push([S.cab5||'']);
+  aoa.push([]);
+  aoa.push(['PAUTA TRIMESTRAL — '+tri+'º Trimestre']);
+  aoa.push([cls(c)+' · Turma '+t+(dtN?' · Dir. Turma: '+dtN:'')]);
+  aoa.push([]);
+  // Cabeçalho das colunas
+  aoa.push(['#','Nome do Aluno',...dd.map(d=>d+' (MT'+tri+')'),'Situação']);
+  // Linhas de alunos
+  for(let i=0;i<alunos.length;i++){
+    const a=alunos[i];
+    let negD=0, semN=0;
+    const cells=dd.map(d=>{
+      const n=getN(notas,a.id,d,S.ano);
+      const mt=n['mt'+tri];
+      if(mt===null){ semN++; return '--'; }
+      if(mt<10) negD++;
+      return parseFloat(mt).toFixed(2);
+    });
+    let sit;
+    if(semN>=5) sit='Desistido/a';
+    else if(negD>0) sit=(a.classe==='9'||a.classe==='EJA2')?'Não Apto/a':'Não Transita';
+    else sit=(a.classe==='9'||a.classe==='EJA2')?'Apto/a':'Transita';
+    aoa.push([i+1, a.nome, ...cells, sit]);
+  }
+  // Assinaturas
+  aoa.push([]);
+  (S.signatarios||[]).forEach(s=>aoa.push([s.cargo+': '+s.nome]));
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  // Larguras de coluna
+  ws['!cols'] = [{wch:4},{wch:30},...dd.map(()=>({wch:12})),{wch:14}];
+  // Estilos de cabeçalho (xls não suporta styles no xlsx.full.min.js gratuito, mas aplicamos merges)
+  ws['!merges'] = [
+    {s:{r:0,c:0},e:{r:0,c:dd.length+2}},
+    {s:{r:1,c:0},e:{r:1,c:dd.length+2}},
+    {s:{r:2,c:0},e:{r:2,c:dd.length+2}},
+    {s:{r:3,c:0},e:{r:3,c:dd.length+2}},
+    {s:{r:5,c:0},e:{r:5,c:dd.length+2}},
+    {s:{r:6,c:0},e:{r:6,c:dd.length+2}},
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Pauta T'+tri);
+  XLSX.writeFile(wb, 'pauta_trimestral_T'+tri+'_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Pauta Trimestral exportada!','success');
+}
+
+// ========== EXPORTAR EXCEL — PAUTA GERAL ==========
+async function exportarExcelPG(){
+  const c=gv('pg-cls'), t=gv('pg-trm');
+  if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
+  let alunos = await dbByIdx('alunos','ano',S.ano);
+  alunos = alunos.filter(a=>a.classe===c && a.turma===t);
+  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
+  const notas = await getAllNotasAno(); // OPT-5
+  const dd = discs(alunos[0]);
+  const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
+  const dtN=dt?dt.nome:'';
+  // Mapa pré-construído para lookups O(1) em turmas grandes
+  const notasMap = _buildNotasMap(notas);
+  aoa.push(['Classe: '+cls(c)+'   Turma: '+t+'   Ano Lectivo: '+S.ano+'   Total Alunos: '+alunos.length+(dtN?'   Dir. Turma: '+dtN:'')]);
+  aoa.push([]);
+  // Cabeçalho — linha 1: disciplinas
+  const hRow1=['#','Nome do Aluno'];
+  dd.forEach(d=>{ hRow1.push(d,'','',''); });
+  hRow1.push('Média','Situação');
+  aoa.push(hRow1);
+  // Cabeçalho — linha 2: MT1/MT2/MT3/MFD
+  const hRow2=['',''];
+  dd.forEach(()=>{ hRow2.push('MT1','MT2','MT3','MFD'); });
+  hRow2.push('','');
+  aoa.push(hRow2);
+  // Merges para disciplinas no cabeçalho
+  const merges=[
+    {s:{r:0,c:0},e:{r:0,c:dd.length*4+3}},
+    {s:{r:1,c:0},e:{r:1,c:dd.length*4+3}},
+    {s:{r:2,c:0},e:{r:2,c:dd.length*4+3}},
+    {s:{r:3,c:0},e:{r:3,c:dd.length*4+3}},
+    {s:{r:5,c:0},e:{r:5,c:dd.length*4+3}},
+    {s:{r:6,c:0},e:{r:6,c:dd.length*4+3}},
+    {s:{r:8,c:0},e:{r:9,c:0}}, // # rowspan
+    {s:{r:8,c:1},e:{r:9,c:1}}, // Nome rowspan
+  ];
+  dd.forEach((d,i)=>{
+    const col=2+i*4;
+    merges.push({s:{r:8,c:col},e:{r:8,c:col+3}});
+  });
+  merges.push({s:{r:8,c:dd.length*4+2},e:{r:9,c:dd.length*4+2}});
+  merges.push({s:{r:8,c:dd.length*4+3},e:{r:9,c:dd.length*4+3}});
+
+  // Linhas de alunos
+  for(let i=0;i<alunos.length;i++){
+    const a=alunos[i];
+    let neg=0, sem=0;
+    const cells=[];
+    dd.forEach(d=>{
+      const n=getN_map(notasMap,a.id,d,S.ano);
+      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+      if(mfd===null) sem++; else if(mfd<10) neg++;
+      cells.push(
+        n.mt1!=null?parseFloat(n.mt1).toFixed(2):'',
+        n.mt2!=null?parseFloat(n.mt2).toFixed(2):'',
+        n.mt3!=null?parseFloat(n.mt3).toFixed(2):'',
+        mfd!=null?parseFloat(mfd).toFixed(2):''
+      );
+    });
+    let sit;
+    if(sem>=5) sit='Desistido/a';
+    else{ const term=a.classe==='9'||a.classe==='EJA2'; sit=neg>0?(term?'Não Apto/a':'Não Transita'):(term?'Apto/a':'Transita'); }
+    const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
+    aoa.push([i+1, a.nome, ...cells, media, sit]);
+  }
+  // Assinaturas
+  aoa.push([]);
+  (S.signatarios||[]).forEach(s=>aoa.push([s.cargo+': '+s.nome]));
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols']=[{wch:4},{wch:30},...dd.flatMap(()=>[{wch:7},{wch:7},{wch:7},{wch:8}]),{wch:8},{wch:12}];
+  ws['!merges']=merges;
+  XLSX.utils.book_append_sheet(wb, ws, 'Pauta Geral');
+  XLSX.writeFile(wb, 'pauta_geral_'+cls(c)+'_'+t+'_'+S.ano.replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Pauta Geral exportada!','success');
+}
+
+// ========== EXPORTAR EXCEL — TERMO DE FREQUÊNCIA ==========
+async function exportarExcelTermo(){
+  if(!_terAidAtivo){ (window.toast||function(){})('Seleccione um aluno primeiro.','warning'); return; }
+  const aid=_terAidAtivo;
+  const alunos = await dbByIdx('alunos','ano',S.ano);
+  const a=alunos.find(x=>x.id===aid);
+  if(!a){ (window.toast||function(){})('Aluno não encontrado.','error'); return; }
+  const notas = await getAllNotasAno(); // OPT-5
+  const dd = discs(a);
+
+  const wb = XLSX.utils.book_new();
+  const aoa = [];
+  // Cabeçalho da escola
+  aoa.push([S.cab1||'']);
+  aoa.push([S.cab2||'']);
+  aoa.push([S.cab3||'']);
+  aoa.push([S.cab5||'']);
+  aoa.push([]);
+  aoa.push(['TERMO DE FREQUÊNCIA']);
+  aoa.push([]);
+  // Dados do aluno
+  aoa.push(['Nome:', a.nome, '', 'Nº Processo:', a.processo||'']);
+  aoa.push(['Classe:', cls(a.classe), '', 'Turma:', a.turma]);
+  aoa.push(['Sexo:', a.sexo==='M'?'Masculino':'Feminino', '', 'Data Nasc.:', a.dnasc||'']);
+  aoa.push(['Ano Lectivo:', S.ano]);
+  aoa.push([]);
+  // Tabela de notas
+  aoa.push(['Disciplina','MT1','MT2','MT3','MFD']);
+  dd.forEach(d=>{
+    const n=getN(notas,a.id,d,S.ano);
+    const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    aoa.push([
+      d,
+      n.mt1!=null?parseFloat(n.mt1).toFixed(2):'',
+      n.mt2!=null?parseFloat(n.mt2).toFixed(2):'',
+      n.mt3!=null?parseFloat(n.mt3).toFixed(2):'',
+      mfd!=null?parseFloat(mfd).toFixed(2):''
+    ]);
+  });
+  aoa.push([]);
+  // Média geral e situação
+  const media=calcMediaGeral(a,notas,S.ano);
+  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); return calcMFD(n.mt1,n.mt2,n.mt3); });
+  const neg=notas2.filter(x=>x!==null&&x<10).length;
+  const sem=notas2.filter(x=>x===null).length;
+  let sit;
+  if(sem>=5) sit='Desistido/a';
+  else{ const term=a.classe==='9'||a.classe==='EJA2'; sit=neg>0?(term?'Não Apto/a':'Não Transita'):(term?'Apto/a':'Transita'); }
+  aoa.push(['Média Geral:', media.toFixed(2), '', 'Situação:', sit]);
+  aoa.push([]);
+  // Assinaturas
+  (S.signatarios||[]).forEach(s=>aoa.push([s.cargo+': '+s.nome]));
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws['!cols']=[{wch:30},{wch:8},{wch:8},{wch:8},{wch:10}];
+  ws['!merges']=[
+    {s:{r:0,c:0},e:{r:0,c:4}},
+    {s:{r:1,c:0},e:{r:1,c:4}},
+    {s:{r:2,c:0},e:{r:2,c:4}},
+    {s:{r:3,c:0},e:{r:3,c:4}},
+    {s:{r:5,c:0},e:{r:5,c:4}},
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, 'Termo de Frequência');
+  XLSX.writeFile(wb, 'termo_'+a.nome.replace(/\s+/g,'_')+'_'+S.ano.replace('/','_')+'.xlsx');
+  (window.toast||function(){})('Termo de Frequência exportado!','success');
+}
+
+// ========== BACKUP ==========
+async function backup(auto){
+  const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
+  const data = { v:4, ts:new Date().toISOString(), ano:S.ano, settings:S, alunos, notas, users };
+  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const suffix = auto?'_auto_anoletivo':'';
+  a.download = 'sge_backup'+suffix+'_'+new Date().toISOString().slice(0,10)+'.json';
+  a.click(); URL.revokeObjectURL(url);
+  S.bkpDate = new Date().toISOString(); await saveCfg();
+  if(!auto) { logAction('backup','sistema','Backup local realizado'); (window.toast||function(){})('Backup realizado!','success'); }
+  return true;
+}
+
+async function restaurar(file){
+  if(!file) return;
+  if(!confirm('⚠️ Restaurar irá adicionar os dados do backup. Continua?')) return;
+  const r=new FileReader();
+  r.onload=async e=>{
+    try{
+      const data = JSON.parse(e.target.result);
+      for(const a of (data.alunos||[])) await dbPut('alunos', a);
+      for(const n of (data.notas||[])) await dbPut('notas', n);
+      for(const u of (data.users||[])) await dbPut('users', u);
+      if(data.settings){ S={...S,...data.settings}; await saveCfg(); applySettings(); }
+      scheduleAutoSync();
+      (window.toast||function(){})('Backup restaurado com sucesso!','success',5000);
+      loadDash();
+    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
+  };
+  r.readAsText(file);
+}
+
+// ========== CABEÇALHO E ASSINATURAS ==========
+// gerarCab(compact, docIdOverride, infoObj)
+// infoObj = { classe, turma, periodo, sala, dirTurma } — gera linha de info justificada
+function gerarCab(compact, docIdOverride, infoObj){
+  const _docId = docIdOverride || 'pautageral';
+  const _tf = (typeof getDocTypo === 'function')
+    ? getDocTypo(_docId)
+    : { fontFamily:'Arial,sans-serif', fontSize:'10px', fontSizeTable:'9px', fontSizeTitle:'13px' };
+  const _ff  = _tf.fontFamily    || 'Arial,sans-serif';
+  // BUG2-FIX: TODAS as linhas do cabeçalho usam a mesma fonte da tipografia
+  // cab1–cab4 usam fontSize (texto corrido), cab5 usa fontSizeTitle (títulos/cabeçalhos)
+  const _fst = _tf.fontSizeTitle || (compact ? '11px' : '13px'); // cab5 — nome da escola
+  const _fs  = _tf.fontSize      || (compact ? '8px'  : '9px');  // cab1–cab4 — linhas institucionais
+
+  const hSig = compact ? '36px' : '50px';
+  const sig = S.insignia
+    ? '<div style="text-align:center;margin-bottom:'+(compact?'3px':'5px')+'"><img src="'+S.insignia+'" style="height:'+hSig+';display:inline-block"></div>'
+    : '<div style="text-align:center;font-size:'+(compact?'28px':'36px')+';margin-bottom:4px">🏫</div>';
+
+  let html = '<div style="text-align:center;font-family:'+_ff+';border-bottom:2px solid #333;padding-bottom:'+(compact?'6px':'10px')+';margin-bottom:'+(compact?'6px':'10px')+';background:white;color:#111">'
+    + sig
+    // BUG2-FIX: cab1–cab4 agora usam _fs (fontSize da tipografia), não hardcoded
+    + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:bold;color:#111">'+(S.cab1||'')+'</div>'
+    + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab2||'')+'</div>'
+    + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab3||'')+'</div>'
+    + '<div style="font-size:'+_fs+';line-height:1.6;font-weight:600;color:#333">'+(S.cab4||'')+'</div>'
+    + '<div style="font-size:'+_fst+';font-weight:bold;margin-top:3px;letter-spacing:.5px;color:#111;border-bottom:1px solid #ccc;padding-bottom:3px">'+(S.cab5||'')+'</div>'
+    + '</div>';
+
+  // ── Cabeçalho especial para Pauta Geral ──────────────────────────────────
+  if (infoObj && infoObj._pautaGeral) {
+    const isExamePG = infoObj._isExame;
+    const tipoPauta = isExamePG
+      ? 'PAUTA DAS CLASSES DE EXAME DO ENSINO SECUNDÁRIO GERAL'
+      : 'PAUTA DAS CLASSES DE TRANSIÇÃO DO ENSINO SECUNDÁRIO GERAL';
+    const numPauta = (S.pautaNumero || '_____');
+    const anoLect = (S.ano || '____/____').toUpperCase();
+    const periodo  = (infoObj.periodo || '').toUpperCase();
+    const classeStr = cls(infoObj.classe).toUpperCase();
+    const turmaStr  = ('TURMA ' + infoObj.turma).toUpperCase();
+    const salaStr   = infoObj.sala ? ('SALA ' + infoObj.sala).toUpperCase() : '';
+    const _fsInfo = _tf.fontSize || '10px';
+
+    html += '<div style="background:white;color:#111;padding:0 0 6px 0;font-family:'+_ff+'">'
+      // Linha 1: tipo de pauta + número
+      + '<div style="text-align:center;font-weight:800;font-size:12px;letter-spacing:.6px;color:#111;margin-bottom:2px;text-transform:uppercase">'
+        + tipoPauta + ' NÚMERO &nbsp; ' + numPauta + ' &nbsp;/ &nbsp;' + anoLect
+      + '</div>'
+      // Linha 2: nome da escola (cab5)
+      + '<div style="text-align:center;font-weight:700;font-size:11px;letter-spacing:.4px;color:#111;margin-bottom:4px;border-bottom:1px solid #ccc;padding-bottom:4px;text-transform:uppercase">'
+        + (S.cab5||'').toUpperCase()
+      + '</div>'
+      // Linha 3: info da turma justificada
+      + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:'+_fsInfo+';font-weight:600;color:#111;padding:3px 0;flex-wrap:nowrap;gap:4px;text-transform:uppercase">'
+        + '<span>ANO LECTIVO: <strong>'+anoLect+'</strong></span>'
+        + (periodo?'<span>PERÍODO: <strong>'+periodo+'</strong></span>':'')
+        + '<span><strong>'+classeStr+'</strong></span>'
+        + '<span><strong>'+turmaStr+'</strong></span>'
+        + (salaStr?'<span><strong>'+salaStr+'</strong></span>':'')
+      + '</div>'
+    + '</div>';
+    return html;
+  }
+
+  // BUG1-FIX: linha de info da turma justificada horizontalmente, com tipografia do doc
+  // Para 'termo': omitir linha de info (classe/turma/ano/período já constam no cabeçalho interno)
+  if (infoObj && _docId !== 'termo') {
+    const _fsInfo = _tf.fontSize || '10px';
+    const itens = [];
+    if (infoObj.classe)   itens.push('<span><strong>'+cls(infoObj.classe)+'</strong></span>');
+    if (infoObj.turma)    itens.push('<span>Turma <strong>'+infoObj.turma+'</strong></span>');
+    if (S.ano)            itens.push('<span>Ano Lectivo: <strong>'+S.ano+'</strong></span>');
+    if (infoObj.periodo)  itens.push('<span>'+infoObj.periodo+'</span>');
+    if (infoObj.sala)     itens.push('<span>Sala <strong>'+infoObj.sala+'</strong></span>');
+    if (infoObj.dirTurma) itens.push('<span>Dir. Turma: <strong>'+infoObj.dirTurma+'</strong></span>');
+    if (itens.length) {
+      html += '<div style="display:flex;justify-content:space-between;align-items:center;'
+        + 'font-family:'+_ff+';font-size:'+_fsInfo+';color:#333;background:#f8fafc;'
+        + 'padding:5px 10px;border-bottom:1px solid #ddd;margin-bottom:6px;flex-wrap:nowrap;gap:4px">'
+        + itens.join('')
+        + '</div>';
+    }
+  }
+
+  return html;
+}
+window.gerarCab = gerarCab;
+
+// ── Pauta Trimestral: VISTO em posição relativa, cabeçalho sempre centrado ──
+function _gerarCabPautaTrimComVisto(htmlCab) {
+  const nomeDir = S.dir || '_________________________________';
+  // O VISTO fica em posição absoluta no canto esq, o cabeçalho mantém-se centrado
+  const vistoHtml =
+    '<div style="position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;width:160px;font-family:Arial,sans-serif;color:#111">'
+    + '<div style="font-size:8px;font-weight:700;letter-spacing:2px;margin-bottom:5px;text-align:center">VISTO</div>'
+    + '<div style="font-size:7.5px;margin-bottom:22px;text-align:center">O/A Director/a do Colégio</div>'
+    + '<div style="width:155px;border-top:1px solid #333;padding-top:2px;text-align:center;font-size:7px;font-weight:600">' + nomeDir + '</div>'
+    + '</div>';
+  return '<div style="position:relative;background:white">'
+    + vistoHtml
+    + htmlCab
+    + '</div>';
+}
+
+function gerarSigs(docId){
+  const cfg = (S.docSigs||{})[docId] || {dir:true};
+  const sigs=[];
+  const nm={dir:S.dir, sped:S.sped, sadm:S.sadm, csec:S.csec};
+  const cargo={ dir:'O/A Director/a', sped:'O/A Subdir. Pedagógico/a', sadm:'O/A Subdir. Administrativo/a', csec:'O/A Chefe Secretaria' };
+  Object.keys(cfg).forEach(k=>{ if(cfg[k] && nm[k]) sigs.push({ cargo:cargo[k], nome:nm[k], key:k }); });
+  if(!sigs.length) return '';
+
+  // ── Pauta Geral: layout especial fixo ──
+  if (docId === 'pautageral') {
+    return _gerarSigsPautaGeral(sigs);
+  }
+
+  // ── Pauta Trimestral: data por cima da assinatura ──
+  if (docId === 'pautatrim') {
+    return _gerarSigsPautaTrim(sigs);
+  }
+
+  // ── Data para todas as outras pautas ──
+  const local = S.pautaLocal || '';
+  const dia   = S.pautaDia   || '';
+  const mes   = S.pautaMes   || '';
+  const ano   = S.pautaAno   || '';
+  let linhaData = '';
+  if (local || dia || mes || ano) {
+    linhaData = (local && dia && mes && ano)
+      ? local + ', aos ' + dia + ' de ' + mes + ' de ' + ano
+      : '___________________________, aos _____ de _______________________ de _________';
+  }
+
+  // Bloco: data por cima → cargo → linha → nome
+  const sigHtmlComData = s =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;min-width:120px;color:#111">'
+    + (linhaData ? '<div style="font-size:9px;color:#333;margin-bottom:6px">' + linhaData + '</div>' : '')
+    + '<div style="margin-bottom:22px;font-size:8px;color:#333">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:3px;font-weight:600">' + s.nome + '</div>'
+    + '</div>';
+
+  const sigHtml = s =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;min-width:120px;color:#111">'
+    + '<div style="margin-bottom:22px;font-size:8px;color:#333">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:3px;font-weight:600">' + s.nome + '</div>'
+    + '</div>';
+
+  // Director (key=dir) recebe a data; os restantes não
+  if(sigs.length===1){
+    return '<div style="display:flex;justify-content:center;margin-top:8px">' + sigHtmlComData(sigs[0]) + '</div>';
+  } else if(sigs.length===2){
+    return '<div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px;width:100%">'
+      + sigHtmlComData(sigs[0])
+      + sigHtml(sigs[1])
+      + '</div>';
+  } else {
+    return '<div style="display:flex;justify-content:space-around;align-items:flex-end;margin-top:8px">'
+      + sigHtmlComData(sigs[0])
+      + sigs.slice(1).map(sigHtml).join('')
+      + '</div>';
+  }
+}
+
+// ── Pauta Geral: assinaturas com posições fixas + Júris + Data ──
+function _gerarSigsPautaGeral(sigs) {
+  const dirSig  = sigs.find(s => s.key === 'dir');
+  const spedSig = sigs.find(s => s.key === 'sped');
+
+  // Bloco Júris: título centrado + 3 linhas com espaço para assinar
+  const blocoJuris =
+    '<div style="display:flex;flex-direction:column;align-items:center;min-width:200px;max-width:220px">'
+    + '<div style="font-size:10px;font-weight:700;color:#111;margin-bottom:10px;font-family:Arial;text-align:center;width:200px">O Júri</div>'
+    + '<div style="width:200px;border-top:1px solid #333;margin-bottom:36px"></div>'
+    + '<div style="width:200px;border-top:1px solid #333;margin-bottom:36px"></div>'
+    + '<div style="width:200px;border-top:1px solid #333;margin-bottom:4px"></div>'
+    + '</div>';
+
+  // Data formatada
+  const local = S.pautaLocal || '';
+  const dia   = S.pautaDia   || '';
+  const mes   = S.pautaMes   || '';
+  const ano   = S.pautaAno   || '';
+  let linhaData;
+  if (local && dia && mes && ano) {
+    linhaData = local + ', aos ' + dia + ' de ' + mes + ' de ' + ano;
+  } else {
+    linhaData = '___________________________, aos _____ de _______________________ de _________';
+  }
+
+  // Bloco assinatura com data por cima (data → cargo → linha → nome)
+  const sigBlockComData = (s) =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;min-width:150px;color:#111">'
+    + '<div style="font-size:9px;color:#333;margin-bottom:6px">' + linhaData + '</div>'
+    + '<div style="margin-bottom:30px;font-size:8px;color:#444">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:4px;font-weight:700">' + s.nome + '</div>'
+    + '</div>';
+
+  // Bloco assinatura simples sem data (outros signatários)
+  const sigBlock = (s) =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;min-width:150px;color:#111">'
+    + '<div style="margin-bottom:30px;font-size:8px;color:#444">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:4px;font-weight:700">' + s.nome + '</div>'
+    + '</div>';
+
+  return '<div style="margin-top:8px;font-family:Arial,sans-serif;color:#111">'
+    + '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:16px">'
+    + blocoJuris
+    + (dirSig  ? sigBlockComData(dirSig)  : '<div style="min-width:150px"></div>')
+    + (spedSig ? sigBlock(spedSig) : '<div style="min-width:150px"></div>')
+    + '</div>'
+    + '</div>';
+}
+
+// ── Pauta Trimestral: data por cima da assinatura do Director/a ──
+function _gerarSigsPautaTrim(sigs) {
+  const local = S.pautaLocal || '';
+  const dia   = S.pautaDia   || '';
+  const mes   = S.pautaMes   || '';
+  const ano   = S.pautaAno   || '';
+  let linhaData;
+  if (local && dia && mes && ano) {
+    linhaData = local + ', aos ' + dia + ' de ' + mes + ' de ' + ano;
+  } else {
+    linhaData = '___________________________, aos _____ de _______________________ de _________';
+  }
+
+  // Bloco assinatura com data por cima — centrado
+  const sigBlockComData = (s) =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;color:#111;display:inline-block">'
+    + '<div style="font-size:9px;color:#333;margin-bottom:6px">' + linhaData + '</div>'
+    + '<div style="margin-bottom:26px;font-size:8px;color:#444">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:3px;font-weight:600">' + s.nome + '</div>'
+    + '</div>';
+
+  const sigSimples = (s) =>
+    '<div style="text-align:center;font-family:Arial,sans-serif;font-size:9px;color:#111;display:inline-block">'
+    + '<div style="margin-bottom:26px;font-size:8px;color:#444">' + s.cargo + '</div>'
+    + '<div style="border-top:1px solid #333;padding-top:3px;font-weight:600">' + s.nome + '</div>'
+    + '</div>';
+
+  if (sigs.length === 1) {
+    return '<div style="margin-top:14px;display:flex;justify-content:center">' + sigBlockComData(sigs[0]) + '</div>';
+  }
+  // Múltiplas assinaturas: data por cima do Director (primeiro), restantes sem data
+  return '<div style="margin-top:14px;display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px">'
+    + sigBlockComData(sigs[0])
+    + sigs.slice(1).map(sigSimples).join('')
+    + '</div>';
+}
+
+// ════════════════════════════════════════════════════════════════
+// FUNÇÃO printArea COMPLETA (substituir a existente)
+// ════════════════════════════════════════════════════════════════
+
+function printArea(id){
+    if (currentUser && currentUser.role !== 'admin') {
+        if (typeof toast === 'function') toast('Apenas administradores podem imprimir.', 'error');
+        return;
+    }
+    const el = $(id); 
+    if(!el){ 
+        if (typeof toast === 'function') toast('Nada para imprimir.', 'warning'); 
+        return; 
+    }
+    
+    // ══ ESTILOS ESPECÍFICOS PARA PAUTA TRIMESTRAL ══
+    if (id === 'pt-print-area') {
+        // Abrir janela de impressão com orientação paisagem
+        const win = window.open('', '_blank', 'width=1100,height=800');
+        if (!win) {
+            if (typeof toast === 'function') toast('Permita pop-ups para imprimir.', 'warning');
+            return;
+        }
+        
+        const mg = S.margens || { top:'8mm', bot:'8mm', left:'10mm', right:'10mm' };
+        
+        win.document.write(`<!DOCTYPE html><html><head>
+            <meta charset="UTF-8">
+            <title>Pauta Trimestral - ${S.ano || ''}</title>
+            <style>
+                @page { 
+                    margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; 
+                    size: A4 landscape;
+                }
+                * { 
+                    box-sizing: border-box;
+                    margin: 0;
+                    padding: 0;
+                }
+                body { 
+                    margin: 0; 
+                    padding: 8mm; 
+                    font-family: Arial, sans-serif; 
+                    background: white;
+                    color: #111;
+                }
+                .print-zone {
+                    background: white;
+                    padding: 5mm;
+                }
+                .no-print, .btn, button, [class*="no-print"] { 
+                    display: none !important; 
+                }
+                table { 
+                    border-collapse: collapse; 
+                    width: 100%; 
+                    font-size: 9pt;
+                }
+                th, td { 
+                    border: 1px solid #999; 
+                    padding: 4px 5px; 
+                }
+                th { 
+                    background: #e8e8e8; 
+                    font-weight: bold;
+                }
+                .tbl-wrap {
+                    overflow-x: visible;
+                }
+                @media print {
+                    body { margin: 0; padding: 0; }
+                    .print-zone { padding: 0; }
+                }
+            </style>
+        </head><body>${el.outerHTML}</body></html>`);
+        
+        win.document.close();
+        win.focus();
+        
+        setTimeout(() => {
+            win.print();
+            win.onafterprint = function() {
+                win.close();
+            };
+        }, 500);
+        return;
+    }
+    
+    // ══ PARA OS OUTROS DOCUMENTOS (usar o método normal com iframe) ══
+    const mg = S.margens || { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+    
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:absolute;width:0;height:0;border:none;';
+    document.body.appendChild(iframe);
+    
+    const iframeDoc = iframe.contentWindow.document;
+    iframeDoc.open();
+    
+    // Clonar o conteúdo e remover elementos não imprimíveis
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('.no-print, .btn, button').forEach(x => x.remove());
+    
+    iframeDoc.write(`<!DOCTYPE html><html><head>
+        <meta charset="UTF-8">
+        <title>SGE Escolar - Impressão</title>
+        <style>
+            @page { margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left}; size: A4; }
+            body { margin: 0; padding: 5mm; font-family: Arial, sans-serif; background: white; color: #111; }
+            * { color: #111 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .no-print, .btn, button { display: none !important; }
+            table { border-collapse: collapse; width: 100%; }
+            th, td { border: 1px solid #ccc; padding: 4px 6px; }
+        </style>
+    </head><body>${clone.outerHTML}</body></html>`);
+    iframeDoc.close();
+    
+    iframe.contentWindow.focus();
+    setTimeout(() => {
+        iframe.contentWindow.print();
+        setTimeout(() => { 
+            try { document.body.removeChild(iframe); } catch(e){} 
+        }, 1500);
+    }, 350);
+}
+
+function _executarImpressao(id, el) {
+  const mg = S.margens||{top:'10mm',bot:'10mm',left:'10mm',right:'10mm'};
+  const orient = document.querySelector('input[name="print-orient"]:checked')?.value || 'portrait';
+  const paper  = document.getElementById('print-paper')?.value || 'A4';
+  const fScale = parseInt(document.getElementById('print-font-scale')?.value || 100) / 100;
+
+  const _docIdMap = {
+    'al-tbody':'lista','mp-print-area':'minipauta','pt-print-area':'pautatrim',
+    'pg-print-area':'pautageral','bol-print-area':'boletim','ter-print-area':'termo',
+    'cert-print-area':'certificado','cart-print-area':'cartao',
+  };
+  const docId = _docIdMap[id] || 'lista';
+  const tf = (typeof getDocTypo === 'function') ? getDocTypo(docId) : {
+    fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'
+  };
+
+  // Scale font sizes
+  const scalePx = px => { const v = parseFloat(px); return isNaN(v) ? px : (v*fScale).toFixed(1)+'px'; };
+  const _ff  = tf.fontFamily;
+  const _fs  = scalePx(tf.fontSize);
+  const _fst = scalePx(tf.fontSizeTitle);
+  const _fstbl = scalePx(tf.fontSizeTable);
+
+  let bodyHtml = '';
+  if (id === 'al-tbody') {
+    const _S = S;
+    const rows = Array.from(el.querySelectorAll('tr'));
+    let tableRows = '', nRow = 0;
+    rows.forEach(tr => {
+      const cells = tr.querySelectorAll('td');
+      if (!cells.length) return;
+      nRow++;
+      const tdData = [];
+      for (let c = 0; c < Math.min(cells.length, 9); c++) {
+        let txt = cells[c].innerText || cells[c].textContent || '';
+        if (c === 3) txt = txt.replace(/[👨👩]/g,'').trim();
+        if (c === 8) txt = cells[c].querySelector('.badge') ? cells[c].querySelector('.badge').textContent : txt;
+        tdData.push('<td style="padding:3px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">'+txt+'</td>');
+      }
+      tableRows += '<tr style="background:'+(nRow%2===0?'#f9f9f9':'#fff')+'">'+tdData.join('')+'</tr>';
+    });
+    const cab = gerarCab(false,'lista', (function(){
+      const _clsV = (typeof gv==='function'?gv('al-cls'):'') || '';
+      const _trmV = (typeof gv==='function'?gv('al-trm'):'') || '';
+      const _dt = (_clsV && _trmV && S.directores) ? S.directores.find(function(d){return d.classe===_clsV&&d.turma===_trmV;}) : null;
+      if (!_clsV && !_trmV) return null;
+      return { classe:_clsV||'', turma:_trmV||'', periodo:_dt&&_dt.periodo?_dt.periodo:'', sala:_dt&&_dt.sala?_dt.sala:'', dirTurma:_dt?_dt.nome:'' };
+    })());
+    bodyHtml = cab + '<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#e8e8e8"><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">#</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Processo</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Nome</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Sexo</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Idade</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Classe</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Turma</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Período</th><th style="padding:4px 5px;border:1px solid #ccc;font-size:'+_fstbl+'">Situação</th></tr></thead><tbody>'+tableRows+'</tbody></table>';
+  } else {
+    // Clone and scale fonts
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('.no-print,.btn,button').forEach(x=>x.remove());
+    if (fScale !== 1) {
+      clone.querySelectorAll('*').forEach(e => {
+        if (e.style && e.style.fontSize && e.style.fontSize.includes('px')) {
+          const v = parseFloat(e.style.fontSize);
+          if (!isNaN(v)) e.style.fontSize = (v*fScale).toFixed(1)+'px';
+        }
+      });
+    }
+    bodyHtml = clone.innerHTML || el.innerHTML;
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:absolute;width:0;height:0;border:none;';
+  document.body.appendChild(iframe);
+  const iframeDoc = iframe.contentWindow.document;
+  iframeDoc.open();
+  iframeDoc.write(`<!DOCTYPE html><html><head>
+    <meta charset="UTF-8"><title>SGE Escolar</title>
+    <style>
+    @page { margin:${mg.top} ${mg.right} ${mg.bot} ${mg.left}; size:${paper} ${orient}; }
+    body { margin:0;padding:6px;font-family:${_ff};color:#111;font-size:${_fs};background:#fff; }
+    table { width:100%;border-collapse:collapse;font-size:${_fstbl}; }
+    th,td { border:1px solid #ccc;padding:3px 5px; }
+    th { background:#e8e8e8;font-size:${_fstbl}; }
+    h1,h2,h3,h4 { font-size:${_fst}; }
+    *{ color:#111!important;-webkit-print-color-adjust:exact;print-color-adjust:exact; }
+    .no-print,.btn,button{ display:none!important; }
+    </style>
+  </head><body>${bodyHtml}</body></html>`);
+  iframeDoc.close();
+  iframe.contentWindow.focus();
+  setTimeout(() => {
+    iframe.contentWindow.print();
+    setTimeout(() => { try { document.body.removeChild(iframe); } catch(e){} }, 1500);
+  }, 350);
+}
+
+function printCart(){
+  const el = $('cart-print-area'); if(!el){ (window.toast||function(){})('Nada para imprimir.','warning'); return; }
+  if (currentUser && currentUser.role !== 'admin') {
+    (window.toast||function(){})('Apenas administradores podem imprimir.', 'error');
+    return;
+  }
+  const mg = S.margens || {top:'5mm',bot:'5mm',left:'5mm',right:'5mm'};
+  const w = window.open('','_blank');
+  w.document.write(`<!DOCTYPE html><html><head>
+    <meta charset="UTF-8">
+    <style>
+      @page { 
+        size: A4; 
+        margin: ${mg.top} ${mg.right} ${mg.bot} ${mg.left};
+        @top-center { content: ""; }
+        @bottom-center { content: ""; }
+      }
+      * { 
+        box-sizing: border-box; 
+        margin: 0; 
+        padding: 0; 
+        color: #111 !important; 
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      body { 
+        font-family: Arial, Helvetica, sans-serif; 
+        background: white; 
+        margin: 0;
+        padding: 0;
+      }
+      .cartao-grid-page {
+        width: 210mm;
+        min-height: 297mm;
+        padding: 5mm;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4mm;
+        page-break-after: always;
+        margin: 0 auto;
+        grid-auto-rows: minmax(85mm, auto);
+      }
+      .cartao-grid-page:last-child { 
+        page-break-after: avoid; 
+      }
+      .cartao-item {
+        border: 1.5px solid #333;
+        border-radius: 2mm;
+        padding: 3mm;
+        background: white;
+        font-family: Arial, Helvetica, sans-serif;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        height: fit-content;
+        break-inside: avoid;
+      }
+      .cartao-item.empty-slot { 
+        border: 1.5px dashed #ccc; 
+        background: #f9f9f9; 
+      }
+      .cartao-top { 
+        text-align: center; 
+        border-bottom: 1px solid #bbb; 
+        padding-bottom: 2mm; 
+        margin-bottom: 2mm;
+        flex-shrink: 0;
+      }
+      .sig-img { 
+        height: 10mm; 
+        display: block; 
+        margin: 0 auto 1mm auto; 
+      }
+      .cab-line { 
+        font-size: 6px; 
+        line-height: 1.4; 
+        font-weight: 600; 
+        color: #111; 
+      }
+      .escola-line { 
+        font-size: 7px; 
+        font-weight: 800; 
+        color: #111; 
+        margin-top: 1mm;
+      }
+      .tipo-line { 
+        font-size: 6.5px; 
+        font-weight: 700; 
+        color: #1e40af; 
+        letter-spacing: 0.5px; 
+        margin-top: 1mm;
+      }
+      .cartao-body { 
+        display: flex; 
+        flex-direction: row-reverse;
+        gap: 3mm; 
+        align-items: flex-start; 
+        margin-bottom: 0;
+        flex: 0;
+      }
+      .cartao-foto { 
+        width: 22mm; 
+        height: 28mm; 
+        border: 1px solid #999; 
+        border-radius: 1mm; 
+        object-fit: cover; 
+        flex-shrink: 0; 
+      }
+      .cartao-foto-ph { 
+        width: 22mm; 
+        height: 28mm; 
+        border: 1px dashed #ccc; 
+        border-radius: 1mm; 
+        display: flex; 
+        align-items: center; 
+        justify-content: center; 
+        font-size: 14px; 
+        flex-shrink: 0; 
+        background: #f5f5f5;
+        color: #999;
+      }
+      .cartao-info { 
+        flex: 1; 
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        font-size: 8px; 
+        line-height: 1.5; 
+        overflow: hidden;
+        padding-right: 1mm;
+        height: 28mm;
+      }
+      .cartao-info .nome { 
+        font-weight: 800; 
+        font-size: 10px; 
+        color: #111; 
+        line-height: 1.3; 
+        margin-bottom: 2mm;
+        word-break: break-word;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .cartao-info .classe-info { 
+        font-size: 8.5px; 
+        color: #333; 
+        font-weight: 600; 
+        margin-bottom: 1.5mm;
+        word-break: break-word;
+      }
+      .cartao-info .detalhe { 
+        color: #333; 
+        font-size: 8px;
+        line-height: 1.4; 
+        word-break: break-word;
+        margin-bottom: 1mm;
+      }
+      .cartao-footer { 
+        border-top: 1px dashed #aaa; 
+        margin-top: 2mm; 
+        padding-top: 1.5mm; 
+        text-align: center; 
+        flex-shrink: 0;
+      }
+      .assin-label { 
+        font-size: 6px; 
+        color: #666; 
+        margin-bottom: 2mm; 
+      }
+      .assin-linha { 
+        border-top: 0.5px solid #333; 
+        margin: 0 8mm; 
+      }
+      @media print {
+        body { margin: 0; }
+        .cartao-grid-page { 
+          box-shadow: none; 
+          margin: 0; 
+          padding: 5mm;
+        }
+       /* Adicione no final do bloco de estilos (por volta da linha 1800) */
+#def-sub-sistema {
+  display: none !important;
+}
+
+#def-sub-sistema[style*="display: block"] {
+  display: block !important;
+}
+      }
+    </style>
+  </head><body>`);
+  w.document.write(el.outerHTML);
+  w.document.write('</body></html>');
+  w.document.close();
+  
+  setTimeout(() => {
+    w.print();
+    w.onafterprint = () => w.close();
+  }, 300);
+}
+
+// ========== BIND EVENTS ==========
+function bindEvents(){
+  // Login/Register tabs
+  document.querySelectorAll('.login-tab').forEach(tab => {
+    tab.addEventListener('click', () => showLoginTab(tab.dataset.login));
+  });
+  
+  // Register button
+  document.getElementById('btn-register').addEventListener('click', registerUser);
+  
+  // Login button
+  document.getElementById('btn-login').addEventListener('click', login);
+  
+  // Enter key on password fields
+  document.getElementById('login-password').addEventListener('keypress', e => {
+    if (e.key === 'Enter') login();
+  });
+  
+  // Show/hide professor disciplines based on cargo selection — handled by full handler below
+  
+  // Adicione no final da função bindEvents(), dentro do evento change do cargo:
+document.getElementById('reg-cargo').addEventListener('change', e => {
+  const div = document.getElementById('professor-disciplinas');
+  const isProfessor = e.target.value === 'Professor';
+  div.style.display = isProfessor ? 'block' : 'none';
+  
+  // Se for professor, fazer scroll suave para mostrar o botão
+  if (isProfessor) {
+    setTimeout(() => {
+      const loginBox = document.querySelector('.login-box');
+      const btnRegister = document.getElementById('btn-register');
+      if (loginBox && btnRegister) {
+        // Scroll para que o botão fique visível
+        btnRegister.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }, 100);
+  }
+});
+
+  // Logout
+  // Botão actualizar professores nas definições (VIP)
+  const btnRefreshProfs = document.getElementById('btn-refresh-profs-discs');
+  if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', loadDefProfDiscs);
+  const btnSalvarDiscsClasse = document.getElementById('btn-salvar-discs-classe');
+  if (btnSalvarDiscsClasse) btnSalvarDiscsClasse.addEventListener('click', () => {
+    // Use window version to pick up the VIP override if loaded
+    const fn = window.saveDiscsPorClasse || saveDiscsPorClasse;
+    fn();
+  });
+
+  document.getElementById('logout-btn').addEventListener('click', () => {
+    currentUser = null;
+    isVip = false;
+    localStorage.removeItem('sge_adm_session_id');
+    document.getElementById('login-email').value = '';
+    document.getElementById('login-password').value = '';
+    document.getElementById('login-error').textContent = '';
+    document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('main-system').style.display = 'none';
+  });
+  
+  document.querySelectorAll('.nav-btn').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
+  
+  // Histórico
+  const btnHistFiltrar = document.getElementById('btn-hist-filtrar');
+  if (btnHistFiltrar) btnHistFiltrar.addEventListener('click', applyHistFilters);
+  const btnLimparHist = document.getElementById('btn-limpar-hist');
+  if (btnLimparHist) btnLimparHist.addEventListener('click', limparHistorico);
+  const btnExportHist = document.getElementById('btn-export-hist');
+  if (btnExportHist) btnExportHist.addEventListener('click', exportHistorico);
+  document.querySelectorAll('.tdot').forEach(d=>d.addEventListener('click',()=>setTheme(d.dataset.theme)));
+  
+  const btnBackup = document.getElementById('btn-backup');
+  if (btnBackup) btnBackup.addEventListener('click',()=>backup(false));
+  
+  const btnAnosAnt = document.getElementById('btn-anos-ant');
+  if (btnAnosAnt) btnAnosAnt.addEventListener('click', showAnos);
+  
+  const btnGotoDef = document.getElementById('btn-goto-def');
+  if (btnGotoDef) btnGotoDef.addEventListener('click',()=>showTab('definicoes'));
+  
+  const btnConcluirAno = document.getElementById('btn-concluir-ano');
+  if (btnConcluirAno) btnConcluirAno.addEventListener('click', mostrarConcluirAno);
+  
+  const btnConcluirAnoDef = document.getElementById('btn-concluir-ano-def');
+  if (btnConcluirAnoDef) btnConcluirAnoDef.addEventListener('click', mostrarConcluirAno);
+  
+  const btnExecNovoAno = document.getElementById('btn-exec-novo-ano');
+  if (btnExecNovoAno) btnExecNovoAno.addEventListener('click', executarNovoAno);
+
+  // BD sync buttons
+  const btnSyncCloud = document.getElementById('btn-sync-cloud');
+  if (btnSyncCloud) btnSyncCloud.addEventListener('click',()=>syncToFirebase(false));
+  
+  const btnSyncUp = document.getElementById('btn-sync-up');
+  if (btnSyncUp) btnSyncUp.addEventListener('click',()=>syncToFirebase(false));
+  
+  const btnSyncDown = document.getElementById('btn-sync-down');
+  if (btnSyncDown) btnSyncDown.addEventListener('click', syncFromFirebase);
+
+  // Mudar Base de Dados — botão principal e mini-botão
+  const _abrirMudarBD = () => {
+    if (!isVip) { (window.toast||function(){})('🔒 Apenas o administrador VIP pode mudar a base de dados.', 'error'); return; }
+   if (typeof _escolherBaseDados === 'function') {
+    _escolherBaseDados();
+  } else {
+    (window.toast||function(){})('Função de mudança de BD não disponível', 'error');
+  }
+};
+  const btnTrocarBD = document.getElementById('btn-trocar-bd');
+  if (btnTrocarBD) btnTrocarBD.addEventListener('click', _abrirMudarBD);
+  const btnTrocarBDMini = document.getElementById('btn-trocar-bd-mini');
+  if (btnTrocarBDMini) btnTrocarBDMini.addEventListener('click', _abrirMudarBD);
+
+  // Mostrar label da BD activa na tab de definições
+  _actualizarLabelBDActiva();
+
+  // Matrícula
+  const mPai = document.getElementById('m-pai');
+  if (mPai) mPai.addEventListener('input', autoEnc);
+  
+  const mMae = document.getElementById('m-mae');
+  if (mMae) mMae.addEventListener('input', autoEnc);
+  
+  const mEnc = document.getElementById('m-enc');
+  if (mEnc) mEnc.addEventListener('input',()=>{ const e=$('m-enc'); if(e) e._manual=true; });
+  
+  const mFotoArea = document.getElementById('m-foto-area');
+  if (mFotoArea) mFotoArea.addEventListener('click',()=>$('m-foto-input').click());
+  
+  const mFotoInput = document.getElementById('m-foto-input');
+  if (mFotoInput) mFotoInput.addEventListener('change',()=>loadFoto('m-foto-input','m-foto-area','m-foto-data'));
+  
+  const btnMatricular = document.getElementById('btn-matricular');
+  if (btnMatricular) btnMatricular.addEventListener('click', matricular);
+  
+  const btnLimparMat = document.getElementById('btn-limpar-mat');
+  if (btnLimparMat) btnLimparMat.addEventListener('click', limparMat);
+  
+  // m-cls: sem turma obrigatória na matrícula (turma vem depois)
+
+  document.querySelectorAll('[data-group="mat"]').forEach(b=>{
+    b.addEventListener('click',()=>{
+      document.querySelectorAll('[data-group="mat"]').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      const matNova = document.getElementById('mat-nova');
+      const matConfirmar = document.getElementById('mat-confirmar');
+      if (matNova) matNova.style.display = b.dataset.sub==='nova'?'block':'none';
+      if (matConfirmar) matConfirmar.style.display = b.dataset.sub==='confirmar'?'block':'none';
+      if(b.dataset.sub==='confirmar') loadConf();
+    });
+  });
+
+  document.querySelectorAll('[data-conf]').forEach(b=>{
+    b.addEventListener('click',()=>{
+      document.querySelectorAll('[data-conf]').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      confirmarTipo = b.dataset.conf;
+      window._confirmarTipo = confirmarTipo;
+      // Esconder "Confirmar Todos" para desistidos
+      const btnCT = document.getElementById('btn-conf-todos');
+      if (btnCT) btnCT.style.display = confirmarTipo === 'desistidos' ? 'none' : '';
+      loadConf();
+    });
+  });
+  
+  const btnConfTodos = document.getElementById('btn-conf-todos');
+  if (btnConfTodos) btnConfTodos.addEventListener('click', confTodos);
+
+  // Exportar lista da confirmação como DOCX
+  const btnExpConfDocx = document.getElementById('btn-exp-conf-docx');
+  if (btnExpConfDocx) btnExpConfDocx.addEventListener('click', exportarConfDocx);
+  
+  const cfCls = document.getElementById('cf-cls');
+  if (cfCls) cfCls.addEventListener('change', loadConf);
+  
+  const cfTrm = document.getElementById('cf-trm');
+  if (cfTrm) cfTrm.addEventListener('change', loadConf);
+
+  // Lista alunos
+  // Exportar Excel — Dados Alunos
+  document.getElementById('btn-exp-dados-excel')?.addEventListener('click', async () => {
+    if (typeof XLSX==='undefined') { toast('Biblioteca XLSX não disponível.','error'); return; }
+    let lista = await dbByIdx('alunos','ano',S.ano);
+    const notas = await getAllNotasAno(); // OPT-5
+    const rows = [];
+    for (const a of lista) {
+      const sit = typeof _calcSitDA==='function'
+        ? _calcSitDA(a)
+        : (await calcSit(a,notas,S.ano));
+      rows.push({'Processo':a.processo,'Nome':a.nome,'Sexo':a.sexo,'Classe':cls(a.classe),'Turma':a.turma,'Período':a.periodo,'Situação':sit,'D.Nascimento':a.dnasc||''});
+    }
+    const ws=XLSX.utils.json_to_sheet(rows);
+    const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Dados');
+    XLSX.writeFile(wb,`dados_alunos_${S.ano||'sge'}.xlsx`);
+    toast('Excel exportado!','success');
+  });
+  document.getElementById('btn-print-dados')?.addEventListener('click', () => { window.print(); });
+  // Guardar config cartão
+  document.getElementById('btn-salvar-cartao-cfg')?.addEventListener('click', () => {
+    S.cartaoCor    = document.getElementById('d-cartao-cor')?.value    || '#1e3a5f';
+    S.cartaoCorTxt = document.getElementById('d-cartao-cor-txt')?.value || '#ffffff';
+    S.cartaoBi     = document.getElementById('d-cartao-bi')?.checked    || false;
+    S.cartaoQr     = document.getElementById('d-cartao-qr')?.checked !== false;
+    saveCfg(); toast('Configuração do cartão guardada!', 'success');
+  });
+  // Exportar Estatística
+  document.getElementById('btn-exp-excel-est')?.addEventListener('click', async () => {
+    if (typeof XLSX==='undefined') { toast('Biblioteca XLSX não disponível.','error'); return; }
+    const d = window._estDataAtual;
+    if (!d) { toast('Carregue primeiro a Estatística.','error'); return; }
+    const wb = XLSX.utils.book_new();
+
+    // Folha 1 — Resumo
+    const tbody = document.getElementById('est-tbody');
+    if (tbody) {
+      const ws1 = XLSX.utils.table_to_sheet(tbody.closest('table'));
+      XLSX.utils.book_append_sheet(wb, ws1, 'Resumo Geral');
+    }
+
+    // Folha 2 — Por Disciplina
+    const tdisc = document.getElementById('est-dis-tbody');
+    if (tdisc) {
+      const ws2 = XLSX.utils.table_to_sheet(tdisc.closest('table'));
+      XLSX.utils.book_append_sheet(wb, ws2, 'Por Disciplina');
+    }
+
+    // Folha 3 — Ranking de Turmas
+    if (d.turmasRank && d.turmasRank.length) {
+      const rows3 = [['Pos.','Classe','Turma','Alunos','Aprovados','Taxa Aprovação (%)','Média Geral']];
+      d.turmasRank.forEach((tr,i) => rows3.push([i+1, tr.classe, tr.turma, tr.alunos.length, tr.nAp, tr.taxaAp, tr.mediaGeral]));
+      const ws3 = XLSX.utils.aoa_to_sheet(rows3);
+      ws3['!cols'] = [{wch:6},{wch:12},{wch:8},{wch:8},{wch:10},{wch:20},{wch:14}];
+      XLSX.utils.book_append_sheet(wb, ws3, 'Ranking Turmas');
+    }
+
+    // Folha 4 — Alunos em Risco
+    if (d.riscoAlunos && d.riscoAlunos.length) {
+      const rows4 = [['Nome','Classe','Turma','Período','Nº Negativas']];
+      d.riscoAlunos.forEach(({a,neg}) => rows4.push([a.nome, a.classe, a.turma, a.periodo||'', neg]));
+      const ws4 = XLSX.utils.aoa_to_sheet(rows4);
+      ws4['!cols'] = [{wch:30},{wch:10},{wch:8},{wch:10},{wch:14}];
+      XLSX.utils.book_append_sheet(wb, ws4, 'Alunos em Risco');
+    }
+
+    XLSX.writeFile(wb, `estatistica_${S.ano||'sge'}.xlsx`);
+    toast('Estatística exportada com '+wb.SheetNames.length+' folhas!','success');
+  });
+
+  document.getElementById('btn-print-est')?.addEventListener('click', () => {
+    const d = window._estDataAtual;
+    const escola = (window.S && (window.S.cab5 || window.S.cab1)) || 'SGE Escolar';
+    const cab1 = window.S?.cab1||''; const cab2 = window.S?.cab2||''; const cab3 = window.S?.cab3||'';
+    const ano    = (window.S && window.S.ano) || '';
+    const clsV   = document.getElementById('est-cls')?.value || '';
+    const trmV   = document.getElementById('est-trm')?.value || '';
+    const triV   = document.getElementById('est-tri')?.value || '';
+    const clsLabel = clsV ? ('Classe: ' + clsV) : 'Todas as Classes';
+    const trmLabel = trmV ? ('Turma: ' + trmV) : 'Todas as Turmas';
+    const triLabel = triV ? (triV + 'º Trimestre') : 'Geral (Ano Lectivo)';
+    const sig = (window.S && window.S.insignia) ? '<img src="'+window.S.insignia+'" style="height:60px;display:block;margin:0 auto 6px">' : '';
+    const tbody   = document.getElementById('est-tbody');
+    const tdisc   = document.getElementById('est-dis-tbody');
+    const rankEl  = document.getElementById('est-ranking-turmas');
+    const riscoEl = document.getElementById('est-risco-lista');
+    const resumoHTML = tbody  ? tbody.innerHTML  : '';
+    const discHTML   = tdisc  ? tdisc.innerHTML  : '';
+    const rankHTML   = rankEl ? rankEl.innerHTML : '';
+    const riscoHTML  = riscoEl? riscoEl.innerHTML: '';
+
+    // KPI values
+    const kpiTotal  = document.getElementById('kpi-total')?.textContent  || '—';
+    const kpiTaxa   = document.getElementById('kpi-taxa-ap')?.textContent || '—';
+    const kpiMedia  = document.getElementById('kpi-media')?.textContent   || '—';
+    const kpiCrit   = document.getElementById('kpi-disc-crit')?.textContent|| '—';
+    const kpiCritSub= document.getElementById('kpi-disc-crit-sub')?.textContent||'';
+
+    const win = window.open('','_blank');
+    if (!win) { toast('Permite pop-ups para imprimir.','warning'); return; }
+    win.document.write(`<!DOCTYPE html><html lang="pt"><head><meta charset="UTF-8">
+<title>Relatório Estatístico — ${escola}</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Arial,sans-serif;font-size:10pt;color:#111;padding:12mm 18mm;background:#fff}
+  .cab{text-align:center;border-bottom:2.5px solid #1d4ed8;padding-bottom:10px;margin-bottom:14px}
+  .cab-line{font-size:9pt;font-weight:600;color:#444;line-height:1.7}
+  .cab .escola{font-size:13pt;font-weight:800;letter-spacing:.5px}
+  .cab p{font-size:9pt;color:#555;margin-top:4px}
+  h2{font-size:11pt;font-weight:800;margin:14px 0 6px;color:#1d4ed8;border-bottom:1px solid #e5e7eb;padding-bottom:3px}
+  .kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+  .kpi{border:1.5px solid #e5e7eb;border-radius:8px;padding:8px 10px;text-align:center}
+  .kpi-lbl{font-size:8pt;color:#555;font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+  .kpi-val{font-size:18pt;font-weight:800;color:#1d4ed8;margin:2px 0}
+  .kpi-sub{font-size:8pt;color:#888}
+  table{width:100%;border-collapse:collapse;margin-bottom:10px;font-size:9pt}
+  th{background:#1d4ed8;color:#fff;padding:5px 6px;text-align:center;border:1px solid #1d4ed8;white-space:nowrap}
+  th.left{text-align:left}
+  td{border:1px solid #ddd;padding:4px 6px}
+  td:first-child{font-weight:600}
+  tr:nth-child(even){background:#f8fafc}
+  .tc{text-align:center}
+  .fw7{font-weight:700}
+  .neg-txt{color:#dc2626;font-weight:700}
+  .ok-c{color:#16a34a;font-weight:700}
+  .er-c{color:#dc2626;font-weight:700}
+  .ac-c{color:#2563eb;font-weight:700}
+  .badge{padding:2px 7px;border-radius:10px;font-size:8pt;font-weight:600}
+  .b-ok{background:#dcfce7;color:#16a34a;border:1px solid #bbf7d0}
+  .b-er{background:#fee2e2;color:#dc2626;border:1px solid #fecaca}
+  .sit-ap{background:#dcfce7;color:#166534;padding:2px 6px;border-radius:6px;font-size:8pt;font-weight:700}
+  .sit-rep{background:#fee2e2;color:#991b1b;padding:2px 6px;border-radius:6px;font-size:8pt;font-weight:700}
+  .sit-des{background:#fef9c3;color:#713f12;padding:2px 6px;border-radius:6px;font-size:8pt;font-weight:700}
+  .page-break{page-break-before:always}
+  .rodape{margin-top:20px;text-align:center;font-size:8pt;color:#aaa;border-top:1px solid #e5e7eb;padding-top:6px}
+  @media print{body{padding:8mm 12mm} @page{margin:8mm 10mm} .page-break{page-break-before:always}}
+</style></head><body>
+<div class="cab">
+  ${sig}
+  ${cab1?`<div class="cab-line">${cab1}</div>`:''}
+  ${cab2?`<div class="cab-line">${cab2}</div>`:''}
+  ${cab3?`<div class="cab-line">${cab3}</div>`:''}
+  <div class="escola">${escola}</div>
+  <p>Ano Lectivo <strong>${ano}</strong> &nbsp;·&nbsp; ${clsLabel} &nbsp;·&nbsp; ${trmLabel} &nbsp;·&nbsp; ${triLabel}</p>
+  <p style="margin-top:3px;font-size:8pt;color:#888">Relatório gerado em ${new Date().toLocaleString('pt-AO')} · SGE Escolar</p>
+</div>
+
+<h2>📊 Indicadores Gerais</h2>
+<div class="kpi-grid">
+  <div class="kpi"><div class="kpi-lbl">Matriculados</div><div class="kpi-val">${kpiTotal}</div><div class="kpi-sub">total de alunos</div></div>
+  <div class="kpi"><div class="kpi-lbl">Taxa de Aprovação</div><div class="kpi-val" style="color:#16a34a">${kpiTaxa}</div><div class="kpi-sub">dos avaliados</div></div>
+  <div class="kpi"><div class="kpi-lbl">Média Geral</div><div class="kpi-val" style="color:#d97706">${kpiMedia}</div><div class="kpi-sub">valores</div></div>
+  <div class="kpi"><div class="kpi-lbl">Disc. Crítica</div><div class="kpi-val" style="font-size:12pt;color:#dc2626">${kpiCrit}</div><div class="kpi-sub">${kpiCritSub}</div></div>
+</div>
+
+<h2>📋 Resumo por Género</h2>
+<table>
+  <thead><tr><th class="left">Indicador</th><th>Masculino</th><th>Feminino</th><th>Total</th><th>%</th></tr></thead>
+  <tbody>${resumoHTML}</tbody>
+</table>
+
+<h2 class="page-break">📚 Desempenho por Disciplina</h2>
+<table>
+  <thead><tr>
+    <th class="left">Disciplina</th>
+    <th>Média T1</th><th>Média T2</th><th>Média T3</th><th>Média Final</th>
+    <th class="left">Melhor Aluno</th><th>Nota</th>
+    <th class="left">Pior Aluno</th><th>Nota</th>
+    <th>% Positivos</th><th>Negativas</th>
+  </tr></thead>
+  <tbody>${discHTML}</tbody>
+</table>
+
+<h2>🏫 Ranking de Turmas</h2>
+${rankHTML}
+
+<h2>🚨 Alunos em Risco (2+ Negativas)</h2>
+${riscoHTML}
+
+<div class="rodape">SGE Escolar · Relatório Estatístico · ${new Date().toLocaleDateString('pt-AO')}</div>
+<script>window.onload=function(){setTimeout(function(){window.print()},500)}<\/script>
+</body></html>`);
+    win.document.close();
+  });
+
+    const alSearch = document.getElementById('al-search');
+  if (alSearch) alSearch.addEventListener('input', loadAlunos);
+  
+  const alCls = document.getElementById('al-cls');
+  if (alCls) alCls.addEventListener('change',()=>{ popTurmas('al-trm',true); loadAlunos(); });
+  
+  const alTrm = document.getElementById('al-trm');
+  if (alTrm) alTrm.addEventListener('change', loadAlunos);
+  
+  const alPer = document.getElementById('al-per');
+  if (alPer) alPer.addEventListener('change', loadAlunos);
+  
+  const btnImpExcel = document.getElementById('btn-imp-excel');
+  if (btnImpExcel) btnImpExcel.addEventListener('click', abrirImpExcel);
+
+  // ── Botão de migração do SGE Excel (.xlsm) ──
+  const btnMigrarXlsm = document.getElementById('btn-migrar-xlsm');
+  if (btnMigrarXlsm) btnMigrarXlsm.addEventListener('click', abrirMigrarXlsm);
+
+  const migFileInput = document.getElementById('mig-file-input');
+  if (migFileInput) migFileInput.addEventListener('change', e => {
+    if (e.target.files[0]) processarMigracaoXlsm(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  const btnMigSelFile = document.getElementById('btn-mig-sel-file');
+  if (btnMigSelFile) btnMigSelFile.addEventListener('click', () => {
+    const c = document.getElementById('mig-cls')?.value;
+    const t = document.getElementById('mig-trm')?.value;
+    if (!c || !t) { (window.toast||function(){})('Seleccione Classe e Turma antes de continuar.', 'error'); return; }
+    document.getElementById('mig-file-input')?.click();
+  });
+
+  const migCls = document.getElementById('mig-cls');
+  if (migCls) migCls.addEventListener('change', () => popTurmas('mig-trm', false));
+  
+  const btnPasteLista = document.getElementById('btn-paste-lista');
+  if (btnPasteLista) btnPasteLista.addEventListener('click', abrirPasteLista);
+  
+  const btnImpGo = document.getElementById('btn-imp-go');
+  if (btnImpGo) btnImpGo.addEventListener('click',()=>{ closeMo('mo-imp'); $('excel-input').click(); });
+  
+  const excelInput = document.getElementById('excel-input');
+  if (excelInput) excelInput.addEventListener('change',e=>{ if(e.target.files[0]) processarExcel(e.target.files[0]); e.target.value=''; });
+  
+  const btnExpExcel = document.getElementById('btn-exp-excel');
+  if (btnExpExcel) btnExpExcel.addEventListener('click', exportarExcel);
+  
+  const btnPrintLista = document.getElementById('btn-print-lista');
+  if (btnPrintLista) btnPrintLista.addEventListener('click',()=>printArea('al-tbody'));
+  
+  const btnPlImport = document.getElementById('btn-pl-import');
+  if (btnPlImport) btnPlImport.addEventListener('click', importarPasteLista);
+  
+  const plCls = document.getElementById('pl-cls');
+  if (plCls) plCls.addEventListener('change',()=>popTurmas('pl-trm',false));
+  
+  // Limpar Lista button
+  const btnLimparLista = document.getElementById('btn-limpar-lista');
+  if (btnLimparLista) btnLimparLista.addEventListener('click', limparLista);
+
+  // Limpar dados de navegação
+  const btnLimparNav = document.getElementById('btn-limpar-navegacao');
+  if (btnLimparNav) btnLimparNav.addEventListener('click', limparDadosNavegacao);
+
+  // Sub-abas de alunos + sem turma
+  initAlSubtabs();
+
+  // Filtros da sub-aba sem turma
+  const stSearch = document.getElementById('st-search');
+  if (stSearch) stSearch.addEventListener('input', loadSemTurma);
+  const stCls = document.getElementById('st-cls');
+  if (stCls) stCls.addEventListener('change', loadSemTurma);
+  const stPer = document.getElementById('st-per');
+  if (stPer) stPer.addEventListener('change', loadSemTurma);
+
+  // Colar lista sem turma
+  const btnPasteListaST = document.getElementById('btn-paste-lista-st');
+  if (btnPasteListaST) btnPasteListaST.addEventListener('click', () => {
+    popClasses('pst-cls', false);
+    openMo('mo-paste-st');
+  });
+  const btnPstImport = document.getElementById('btn-pst-import');
+  if (btnPstImport) btnPstImport.addEventListener('click', importarPasteSTLista);
+
+  // Seleccionar alunos
+  const btnSelAlunosST = document.getElementById('btn-sel-alunos-st');
+  if (btnSelAlunosST) btnSelAlunosST.addEventListener('click', () => {
+    _modoSelST = !_modoSelST;
+    _selST.clear();
+    actualizarBtnAddSel();
+    btnSelAlunosST.classList.toggle('btn-p', _modoSelST);
+    btnSelAlunosST.classList.toggle('btn-yl', !_modoSelST);
+    btnSelAlunosST.textContent = _modoSelST ? '✕ Cancelar Selecção' : '☑️ Seleccionar Alunos';
+    const stca = document.getElementById('st-check-all');
+    if (stca) stca.style.display = _modoSelST ? '' : 'none';
+    loadSemTurma();
+  });
+
+  // Adicionar seleccionados
+  const btnAddSelST = document.getElementById('btn-add-sel-st');
+  if (btnAddSelST) btnAddSelST.addEventListener('click', abrirAddSelTurma);
+
+  // Confirmar add 1
+  const btnAdd1Conf = document.getElementById('btn-add1-confirmar');
+  if (btnAdd1Conf) btnAdd1Conf.addEventListener('click', confirmarAdd1Turma);
+
+  // Confirmar add seleccionados
+  const btnAddSelConf = document.getElementById('btn-addsel-confirmar');
+  if (btnAddSelConf) btnAddSelConf.addEventListener('click', confirmarAddSelTurma);
+
+  // Distribuir em turmas
+  const btnDistTurmas = document.getElementById('btn-add-turmas-st');
+  if (btnDistTurmas) btnDistTurmas.addEventListener('click', abrirDistTurmas);
+  const btnDistAleatoria = document.getElementById('btn-dist-aleatoria-st');
+  if (btnDistAleatoria) btnDistAleatoria.addEventListener('click', () => {
+    // Open distribution modal pre-configured for random
+    abrirDistTurmas();
+  });
+  const distCls = document.getElementById('dist-cls');
+  if (distCls) distCls.addEventListener('change', actualizarDistPreview);
+  const distNpt = document.getElementById('dist-npt');
+  if (distNpt) distNpt.addEventListener('input', actualizarDistPreview);
+  const btnDistConf = document.getElementById('btn-dist-confirmar');
+  if (btnDistConf) btnDistConf.addEventListener('click', confirmarDistTurmas);
+
+  // Dados
+  const daSearch = document.getElementById('da-search');
+  if (daSearch) daSearch.addEventListener('input', loadDados);
+  
+  const daCls = document.getElementById('da-cls');
+  if (daCls) daCls.addEventListener('change',()=>{ popTurmas('da-trm',true); loadDados(); });
+  
+  const daTrm = document.getElementById('da-trm');
+  if (daTrm) daTrm.addEventListener('change', loadDados);
+
+  // Mini-pautas
+  const mpCls = document.getElementById('mp-cls');
+  if (mpCls) mpCls.addEventListener('change',()=>{ _lastNotasSyncAt=0; popTurmas('mp-trm',false); popDiscs('mp-dis', mpCls.value); loadMP(); });
+  
+  const mpTrm = document.getElementById('mp-trm');
+  if (mpTrm) mpTrm.addEventListener('change', ()=>{ _lastNotasSyncAt=0; loadMP(); });
+  
+  const mpDis = document.getElementById('mp-dis');
+  if (mpDis) mpDis.addEventListener('change', ()=>{ _lastNotasSyncAt=0; loadMP(); });
+  
+  const mpTri = document.getElementById('mp-tri');
+  if (mpTri) mpTri.addEventListener('change', ()=>{ _lastNotasSyncAt=0; loadMP(); });
+  
+  const btnImpNotas = document.getElementById('btn-imp-notas');
+  if (btnImpNotas) btnImpNotas.addEventListener('click',()=>$('notas-input').click());
+  
+  const btnPasteNotas = document.getElementById('btn-paste-notas');
+  if (btnPasteNotas) btnPasteNotas.addEventListener('click', abrirPasteNotas);
+  
+  const notasInput = document.getElementById('notas-input');
+  if (notasInput) notasInput.addEventListener('change',e=>{ if(e.target.files[0]) importarNotasExcel(e.target.files[0]); e.target.value=''; });
+  
+  const btnPrintMp = document.getElementById('btn-print-mp');
+  if (btnPrintMp) btnPrintMp.addEventListener('click',()=>printArea('mp-print-area'));
+
+  // ══════════════════════════════════════════════════════════════════════
+  // BLOQUEIO DE DESISTIDOS — botão manual, tempo real, admin + professores
+  // ══════════════════════════════════════════════════════════════════════
+  (function _initBloqueioDesistidos() {
+    const btn = document.getElementById('btn-editar-desistidos');
+
+    // ── Actualiza o texto/cor do botão conforme o estado global ──
+    function _renderBtn() {
+      if (!btn) return;
+      if (window._mpDesistidosBloqueados) {
+        btn.textContent = '🔓 Desbloquear edição dos Desistidos';
+        btn.style.background = '#dc2626';
+        btn.style.color = '#fff';
+      } else {
+        btn.textContent = '🔒 Bloquear edição dos Desistidos';
+        btn.style.background = '#f59e0b';
+        btn.style.color = '#fff';
+      }
+    }
+
+    // ── Aplica novo estado: actualiza global + botão + mini-pauta ──
+    function _aplicarEstado(bloqueado, rerender) {
+      window._mpDesistidosBloqueados = !!bloqueado;
+      _renderBtn();
+      if (rerender) {
+        // Re-renderizar a mini-pauta activa em tempo real para todos
+        const activePane = document.querySelector('.tab-pane.active');
+        if (activePane && activePane.id === 'tab-minipautas') {
+          if (typeof loadMP === 'function') loadMP();
+        }
+      }
+    }
+
+    // ── Mostrar botão só para admins ──
+    if (btn) {
+      btn.style.display = (currentUser && currentUser.role === 'admin') ? '' : 'none';
+    }
+
+    // ── Ler estado inicial do IDB ──
+    dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
+      _aplicarEstado(!!(cfg && cfg.bloqueado), false);
+    }).catch(() => { _aplicarEstado(false, false); });
+
+    // ── Persistir no Supabase ──
+    async function _persistirNaBD(novoEstado) {
+      const cfgObj = {
+        k: 'desistidos_bloqueio',
+        bloqueado: novoEstado,
+        _updatedAt: Date.now(),
+        updatedBy: (currentUser && currentUser.id) || 'admin'
+      };
+      // IDB local
+      try { await dbPut('cfg', cfgObj); } catch(e) {}
+      // Supabase Realtime
+      if (FB && isOnline) {
+        try {
+          const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = FB;
+          await _setDoc(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), cfgObj);
+        } catch(e) {
+          console.warn('[SGE] Erro ao persistir bloqueio desistidos:', e.message || e);
+        }
+      }
+    }
+
+    // ── Click do botão: toggling imediato + persistência ──
+    if (btn) {
+      btn.addEventListener('click', async () => {
+        const novoEstado = !window._mpDesistidosBloqueados;
+        _aplicarEstado(novoEstado, true); // aplicar IMEDIATAMENTE na UI
+        toast(
+          novoEstado ? '🔒 Edição dos desistidos BLOQUEADA para todos.' : '🔓 Edição dos desistidos DESBLOQUEADA.',
+          novoEstado ? 'error' : 'success', 3500
+        );
+        await _persistirNaBD(novoEstado);
+      });
+    }
+
+    // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
+    // Aguarda até FB estar disponível (pode ser assíncrono)
+    function _iniciarListener() {
+      if (!FB || typeof FB.onSnapshot !== 'function') {
+        // Tentar novamente em 2 segundos
+        setTimeout(_iniciarListener, 2000);
+        return;
+      }
+      try {
+        const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = FB;
+        _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
+          try {
+            let cfgData = null;
+            // Compatível com Supabase onSnapshot
+            if (typeof snap.exists === 'function') {
+              if (snap.exists()) cfgData = (typeof snap.data === 'function') ? snap.data() : null;
+            } else if (snap && typeof snap.data === 'function') {
+              cfgData = snap.data();
+            }
+            const novoValor = !!(cfgData && cfgData.bloqueado);
+            // Persistir localmente
+            if (cfgData) {
+              await dbPut('cfg', { ...cfgData, k: 'desistidos_bloqueio' }).catch(() => {});
+            }
+            // Aplicar estado e re-renderizar SEMPRE (para professores e admins noutros dispositivos)
+            _aplicarEstado(novoValor, true);
+          } catch(e) {
+            console.warn('[SGE] Listener bloqueio desistidos erro interno:', e.message || e);
+          }
+        }, (err) => {
+          console.warn('[SGE] Listener bloqueio desistidos:', err.message || err);
+        });
+      } catch(e) {
+        console.warn('[SGE] _iniciarListener bloqueio desistidos:', e.message || e);
+      }
+    }
+
+    _iniciarListener();
+  })();
+  
+  const btnPnImport = document.getElementById('btn-pn-import');
+  if (btnPnImport) btnPnImport.addEventListener('click', importarPasteNotas);
+
+  // Pautas
+  const ptCls = document.getElementById('pt-cls');
+  if (ptCls) ptCls.addEventListener('change',()=>{ popTurmas('pt-trm',false); loadPT(); });
+  
+  const ptTrm = document.getElementById('pt-trm');
+  if (ptTrm) ptTrm.addEventListener('change', loadPT);
+  
+  const ptTri = document.getElementById('pt-tri');
+  if (ptTri) ptTri.addEventListener('change', loadPT);
+  
+  const btnPrintPt = document.getElementById('btn-print-pt');
+  if (btnPrintPt) btnPrintPt.addEventListener('click',()=>printArea('pt-print-area'));
+  
+  const btnExpExcelPt = document.getElementById('btn-exp-excel-pt');
+  if (btnExpExcelPt) btnExpExcelPt.addEventListener('click', exportarExcelPT);
+  
+  const pgCls = document.getElementById('pg-cls');
+  if (pgCls) pgCls.addEventListener('change',()=>{ popTurmas('pg-trm',false); loadPG(); });
+  const cnCls = document.getElementById('cn-cls');
+  if (cnCls) cnCls.addEventListener('change',()=>{ popTurmas('cn-trm',false); loadConselho(); });
+  const cnTrm = document.getElementById('cn-trm');
+  if (cnTrm) cnTrm.addEventListener('change', loadConselho);
+  const cnNeg = document.getElementById('cn-neg');
+  if (cnNeg) cnNeg.addEventListener('change', loadConselho);
+  const cnDisc = document.getElementById('cn-disc');
+  if (cnDisc) cnDisc.addEventListener('change', loadConselho);
+
+  // Botões admin do Conselho
+  const btnConcluirConselho = document.getElementById('btn-concluir-conselho');
+  const btnExportarActas = document.getElementById('btn-exportar-actas');
+  if (currentUser && currentUser.role === 'admin') {
+    if (btnConcluirConselho) { btnConcluirConselho.style.display=''; }
+    if (btnExportarActas) { btnExportarActas.style.display=''; btnExportarActas.addEventListener('click', _abrirModalExportarActas); }
+  }
+  
+  const pgTrm = document.getElementById('pg-trm');
+  if (pgTrm) pgTrm.addEventListener('change', loadPG);
+  
+  const btnPrintPg = document.getElementById('btn-print-pg');
+  if (btnPrintPg) btnPrintPg.addEventListener('click',()=>printArea('pg-print-area'));
+
+  const btnPrintConselho = document.getElementById('btn-print-conselho');
+  if (btnPrintConselho) btnPrintConselho.addEventListener('click',()=>printArea('cn-print-area'));
+
+  const btnExpExcelPg = document.getElementById('btn-exp-excel-pg');
+  if (btnExpExcelPg) btnExpExcelPg.addEventListener('click', exportarExcelPG);
+
+  // Boletim
+  const bolCls = document.getElementById('bol-cls');
+  if (bolCls) bolCls.addEventListener('change',()=>{ popTurmas('bol-trm',false); loadBol(); });
+  
+  const bolTrm = document.getElementById('bol-trm');
+  if (bolTrm) bolTrm.addEventListener('change', loadBol);
+  
+  const bolTri = document.getElementById('bol-tri');
+  if (bolTri) bolTri.addEventListener('change', loadBol);
+  
+  const btnPrintBol = document.getElementById('btn-print-bol');
+  if (btnPrintBol) btnPrintBol.addEventListener('click',()=>printArea('bol-print-area'));
+
+  // Termos
+  const terSearch = document.getElementById('ter-search');
+  if (terSearch) terSearch.addEventListener('input', loadTermos);
+  
+  const terCls = document.getElementById('ter-cls');
+  if (terCls) terCls.addEventListener('change',()=>{ popTurmas('ter-trm',true); loadTermos(); });
+  
+  const terTrm = document.getElementById('ter-trm');
+  if (terTrm) terTrm.addEventListener('change', loadTermos);
+  
+  const btnEditTer = document.getElementById('btn-edit-ter');
+  if (btnEditTer) btnEditTer.addEventListener('click', () => {
+    if (!_terAidAtivo) { (window.toast||function(){})('Seleccione um aluno primeiro.', 'warning'); return; }
+    previewTermo(_terAidAtivo, true); // true = modoEdicao
+  });
+  const btnPrintTer = document.getElementById('btn-print-ter');
+  if (btnPrintTer) btnPrintTer.addEventListener('click',()=>printArea('ter-print-area'));
+
+  const btnExpExcelTer = document.getElementById('btn-exp-excel-ter');
+  if (btnExpExcelTer) btnExpExcelTer.addEventListener('click', exportarExcelTermo);
+
+  // Cartão (custom print)
+  const cartSearch = document.getElementById('cart-search');
+  if (cartSearch) cartSearch.addEventListener('input', loadCart);
+  
+  const cartCls = document.getElementById('cart-cls');
+  if (cartCls) cartCls.addEventListener('change',()=>{ popTurmas('cart-trm',true); loadCart(); });
+  
+  const cartTrm = document.getElementById('cart-trm');
+  if (cartTrm) cartTrm.addEventListener('change', loadCart);
+  
+  const btnPrintCart = document.getElementById('btn-print-cart');
+  if (btnPrintCart) btnPrintCart.addEventListener('click', printCart);
+
+  // Estatística
+  const estCls = document.getElementById('est-cls');
+  if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); loadEst(); });
+  
+  const estTrm = document.getElementById('est-trm');
+  if (estTrm) estTrm.addEventListener('change', loadEst);
+  
+  const estTri = document.getElementById('est-tri');
+  if (estTri) estTri.addEventListener('change', loadEst);
+
+  document.querySelectorAll('[data-honra]').forEach(b=>{
+    b.addEventListener('click',()=>{
+      document.querySelectorAll('[data-honra]').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      honraTri = b.dataset.honra;
+      loadEst();
+    });
+  });
+
+  // Users management
+  const btnRefreshUsers = document.getElementById('btn-refresh-users');
+  if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', async () => {
+    if (FB && isOnline) {
+      (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
+      await syncFromFirebase();
+    }
+    loadUsers();
+  });
+
+  const btnSalvarControloReg = document.getElementById('btn-salvar-controlo-reg');
+  if (btnSalvarControloReg) btnSalvarControloReg.addEventListener('click', async () => {
+    if (!isVip) { (window.toast||function(){})('🔒 Apenas o Admin VIP pode alterar esta configuração.', 'error'); return; }
+    const chk = document.getElementById('d-bloquear-admin-reg');
+    S.bloquearAdminReg = chk ? chk.checked : false;
+    await saveCfg();
+    aplicarBloqueioAdminReg();
+    (window.toast||function(){})(S.bloquearAdminReg ? '🔒 Registo de Admins bloqueado!' : '🔓 Registo de Admins desbloqueado!', 'success');
+  });
+
+  // Sub-abas das Definições
+document.querySelectorAll('[data-defsub]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-defsub]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const sub = btn.dataset.defsub;
+    
+    // Escola - sempre visível para quem pode ver definições
+    document.getElementById('def-sub-escola').style.display = sub === 'escola' ? 'block' : 'none';
+    
+    // Sistema - apenas para admins VIP
+    const sistemaDiv = document.getElementById('def-sub-sistema');
+    if (sistemaDiv) {
+      const podeVerSistema = (currentUser && currentUser.role === 'admin' && isVip);
+      // Usar classe 'visible' — o CSS controla o display em conjunto com #tab-definicoes.active
+      if (sub === 'sistema' && podeVerSistema) {
+        sistemaDiv.classList.add('visible');
+      } else {
+        sistemaDiv.classList.remove('visible');
+      }
+    }
+  });
+});
+
+  // Definições
+  const btnSalvarDef = document.getElementById('btn-salvar-def');
+  if (btnSalvarDef) btnSalvarDef.addEventListener('click', saveSettings);
+  
+  const dEmoji = document.getElementById('d-emoji');
+  if (dEmoji) dEmoji.addEventListener('input',()=>{ S.emoji=gv('d-emoji'); const sn=$('s-name'); if(sn) sn.textContent=S.emoji+' '+S.sname; });
+  
+  const dSname = document.getElementById('d-sname');
+  if (dSname) dSname.addEventListener('input',()=>{ S.sname=gv('d-sname'); const sn=$('s-name'); if(sn) sn.textContent=S.emoji+' '+S.sname; });
+  
+  const btnSigLoad = document.getElementById('btn-sig-load');
+  if (btnSigLoad) btnSigLoad.addEventListener('click',()=>$('sig-input').click());
+  
+  const sigInput = document.getElementById('sig-input');
+  if (sigInput) sigInput.addEventListener('change',e=>{ loadSig(e.target); });
+  
+  const btnSigRm = document.getElementById('btn-sig-rm');
+  if (btnSigRm) btnSigRm.addEventListener('click',()=>{ S.insignia=null; updateSig(); saveCfg(); (window.toast||function(){})('Insígnia removida.','info'); });
+  
+  const btnAddDt = document.getElementById('btn-add-dt');
+if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
+  if(!S.directores) S.directores=[];
+  S.directores.push({classe:'7', turma:'A', nome:'', professorId:null});
+  await renderDT();
+});
+  
+  const btnBkpNow = document.getElementById('btn-bkp-now');
+  if (btnBkpNow) btnBkpNow.addEventListener('click',()=>backup(false));
+
+  // Auto-sync interval setting
+  const btnSalvarAutoSync = document.getElementById('btn-salvar-autosync');
+  if (btnSalvarAutoSync) {
+    btnSalvarAutoSync.addEventListener('click', () => {
+      const sel = document.getElementById('d-autosync-interval');
+      if (!sel) return;
+      const val = parseInt(sel.value);
+      _setAutoSyncInterval(val);
+      iniciarAutoSyncPeriodico();
+      _atualizarStatusAutoSync();
+      (window.toast||function(){})(val === 0 ? '🚫 Sincronização automática desactivada.' : '✅ Intervalo de sincronização actualizado!', val === 0 ? 'warning' : 'success');
+    });
+  }
+  
+  const btnRestore = document.getElementById('btn-restore');
+  if (btnRestore) btnRestore.addEventListener('click',()=>$('restore-input').click());
+  
+  const restoreInput = document.getElementById('restore-input');
+  if (restoreInput) restoreInput.addEventListener('change',e=>{ if(e.target.files[0]) restaurar(e.target.files[0]); e.target.value=''; });
+  
+  const btnSalvarEdit = document.getElementById('btn-salvar-edit');
+  if (btnSalvarEdit) btnSalvarEdit.addEventListener('click', salvarEdit);
+  
+  const btnExecConf = document.getElementById('btn-exec-conf');
+  if (btnExecConf) btnExecConf.addEventListener('click', execConf);
+
+  document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>closeMo(b.dataset.close)));
+  document.querySelectorAll('.mo').forEach(m=>m.addEventListener('click',e=>{ if(e.target===m) m.classList.remove('open'); }));
+
+  // Populate selects
+  const clsSels = ['m-cls','al-cls','da-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cert-cls','cart-cls','est-cls','cf-cls','mp-cls','imp-cls','pl-cls','st-cls','pst-cls'];
+  clsSels.forEach(id=>popClasses(id, ['al-cls','da-cls','ter-cls','cert-cls','cart-cls','est-cls','cf-cls'].includes(id)));
+  const trmSels = ['al-trm','da-trm','pt-trm','pg-trm','cn-trm','bol-trm','ter-trm','cert-trm','cart-trm','est-trm','cf-trm','pl-trm'];
+  trmSels.forEach(id=>popTurmas(id, true));
+  popDiscs('mp-dis');
+
+  // Certificados — eventos de filtro
+  const certCls = document.getElementById('cert-cls');
+  if (certCls) certCls.addEventListener('change', () => { popTurmas('cert-trm', true); const fn = window.loadCertificados; if(fn) fn(); });
+  const certTrm = document.getElementById('cert-trm');
+  if (certTrm) certTrm.addEventListener('change', () => { const fn = window.loadCertificados; if(fn) fn(); });
+  const certSearch = document.getElementById('cert-search');
+  if (certSearch) certSearch.addEventListener('input', () => { const fn = window.loadCertificados; if(fn) fn(); });
+
+  // Certificados — botões imprimir/exportar
+  const btnPrintCert = document.getElementById('btn-print-cert');
+  if (btnPrintCert) btnPrintCert.addEventListener('click', () => printArea('cert-print-area'));
+  const btnExpExcelCert = document.getElementById('btn-exp-excel-cert');
+  if (btnExpExcelCert) btnExpExcelCert.addEventListener('click', () => {
+    const fn = window.exportarCertExcel;
+    if (fn) fn(); else console.error('exportarCertExcel not loaded');
+  });
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// NOVAS FUNCIONALIDADES v2 – Limpeza, Anos Anteriores, Controlo de Acessos
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── PERMISSÕES DINÂMICAS (ACESSO vs EDIÇÃO) ───────────────────────────────
+
+const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
+const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
+const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','users','definicoes'];
+const ALL_BTNS = [
+  {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
+  {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
+  {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
+  {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
+  {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
+  {id:'btn-exp-excel-pt',   label:'Exportar Excel (Pauta Trimestral)'},
+  {id:'btn-limpar-lista',   label:'Limpar Lista'},
+  {id:'btn-print-lista',    label:'Imprimir Lista'},
+  {id:'btn-edit-aluno',     label:'Editar Dados do Aluno'},
+  {id:'btn-paste-notas',    label:'Colar Notas'},
+  {id:'btn-imp-notas',      label:'Importar Notas (Excel)'},
+  {id:'btn-print-mp',       label:'Imprimir Mini-Pauta'},
+  {id:'btn-print-pt',       label:'Imprimir Pauta Trimestral'},
+  {id:'btn-print-pg',       label:'Imprimir Pauta Geral'},
+  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
+  {id:'btn-print-bol',      label:'Imprimir Boletim'},
+  {id:'btn-print-ter',      label:'Imprimir Termos'},
+  {id:'btn-print-cart',     label:'Imprimir Cartão'},
+  {id:'btn-matricular',     label:'Matricular Aluno'},
+  {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
+  {id:'btn-backup',         label:'Fazer Backup'},
+  {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
+  {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
+  {id:'btn-print-cert',     label:'Imprimir Certificados'},
+  {id:'btn-exp-excel-cert', label:'Exportar Excel (Certificados)'},
+  {id:'btn-print-cart',     label:'Imprimir Cartões de Estudante'},
+  {id:'btn-print-honra',    label:'Imprimir Quadro de Honra'},
+  {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
+  {id:'btn-exp-dados-excel',label:'Exportar Excel (Dados Alunos)'},
+  {id:'btn-print-dados',    label:'Imprimir Dados Alunos'},
+  {id:'btn-exp-excel-est',  label:'Exportar Excel (Estatística)'},
+  {id:'btn-print-est',      label:'Imprimir Relatório Estatística'},
+];
+
+// Funções para obter permissões
+function getPermTabsAcesso() {
+  try {
+    const raw = localStorage.getItem('sge_adm_permissoes_tabs_acesso');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return [...DEFAULT_TEACHER_TABS_ACESSO];
+}
+
+function getPermTabsEdicao() {
+  try {
+    const raw = localStorage.getItem('sge_adm_permissoes_tabs_edicao');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return [...DEFAULT_TEACHER_TABS_EDICAO];
+}
+
+function getPermBtns() {
+  try {
+    const raw = localStorage.getItem('sge_adm_permissoes_btns');
+    if (raw) return JSON.parse(raw);
+  } catch(e) {}
+  return ALL_BTNS.map(b=>b.id); // todos permitidos por padrão
+}
+
+function setPermTabsAcesso(arr) {
+  localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(arr));
+}
+
+function setPermTabsEdicao(arr) {
+  localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(arr));
+}
+
+function setPermBtns(arr) {
+  localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(arr));
+}
+
+// Carregar permissões da BD
+async function carregarPermissoesDoFirebase() {
+  if (!FB || !isOnline) return;
+  try {
+    const { db, doc, collection, getDoc } = FB;
+    const permRef = doc(collection(db, 'config'), 'permissoes_professores');
+    const snap = await getDoc(permRef);
+    if (snap.exists()) {
+      const data = snap.data();
+      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
+      if (data.btns) localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+    }
+  } catch(e) {}
+}
+
+// Carregar aba de Controlo
+function loadControlTab() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    (window.toast||function(){})('Apenas administradores podem aceder ao Controlo de Acessos.','error');
+    return;
+  }
+  
+  const permTabsAcesso = getPermTabsAcesso();
+  const permTabsEdicao = getPermTabsEdicao();
+  const permBtns = getPermBtns();
+  
+  const TAB_LABELS = {
+    dashboard:'Menu Principal', matricula:'Nova Matrícula', alunos:'Lista dos Alunos',
+    dados:'Dados dos Alunos', minipautas:'Mini-Pautas', pautastrim:'Pautas Trimestrais',
+    pautageral:'Pauta Geral', conselho:'Conselho de Notas', boletim:'Boletim do Aluno',
+    termos:'Termos de Frequência', certificados:'Certificados',
+    cartao:'Cartão do Aluno', estatistica:'Estatística', users:'Gestão de Utilizadores',
+    definicoes:'Definições'
+  };
+
+  // Grid de abas ACESSÍVEIS
+  const gAcesso = document.getElementById('controlo-tabs-acesso-grid');
+  if (gAcesso) {
+    gAcesso.innerHTML = ALL_TABS.map(tab => {
+      const checked = permTabsAcesso.includes(tab) ? 'checked' : '';
+      return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:pointer;user-select:none">
+        <input type="checkbox" class="tab-acesso-cb" data-tab="${tab}" ${checked} style="width:16px;height:16px;cursor:pointer">
+        <span style="font-size:13px">${TAB_LABELS[tab]||tab}</span>
+      </label>`;
+    }).join('');
+  }
+
+  // Grid de abas EDITÁVEIS
+  const gEdicao = document.getElementById('controlo-tabs-edicao-grid');
+  if (gEdicao) {
+    gEdicao.innerHTML = ALL_TABS.map(tab => {
+      // Só pode ser editável se for acessível
+      const disabled = !permTabsAcesso.includes(tab) ? 'disabled' : '';
+      const checked = permTabsEdicao.includes(tab) ? 'checked' : '';
+      return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:${disabled ? 'not-allowed' : 'pointer'};user-select:none;opacity:${disabled ? '0.5' : '1'}">
+        <input type="checkbox" class="tab-edicao-cb" data-tab="${tab}" ${checked} ${disabled} style="width:16px;height:16px;cursor:${disabled ? 'not-allowed' : 'pointer'}">
+        <span style="font-size:13px">${TAB_LABELS[tab]||tab}</span>
+      </label>`;
+    }).join('');
+    
+    // Adicionar evento para desabilitar checkboxes quando a aba de acesso é desmarcada
+    document.querySelectorAll('.tab-acesso-cb').forEach(cb => {
+      cb.addEventListener('change', function() {
+        const tab = this.dataset.tab;
+        const edicaoCb = document.querySelector(`.tab-edicao-cb[data-tab="${tab}"]`);
+        const edicaoLabel = edicaoCb?.closest('label');
+        
+        if (!this.checked) {
+          // Se não tem acesso, não pode editar
+          if (edicaoCb) {
+            edicaoCb.checked = false;
+            edicaoCb.disabled = true;
+            if (edicaoLabel) {
+              edicaoLabel.style.opacity = '0.5';
+              edicaoLabel.style.cursor = 'not-allowed';
+            }
+          }
+        } else {
+          // Se tem acesso, pode escolher editar
+          if (edicaoCb) {
+            edicaoCb.disabled = false;
+            if (edicaoLabel) {
+              edicaoLabel.style.opacity = '1';
+              edicaoLabel.style.cursor = 'pointer';
+            }
+          }
+        }
+      });
+    });
+  }
+
+  // Grid de botões
+  const gB = document.getElementById('controlo-btns-grid');
+  if (gB) {
+    gB.innerHTML = ALL_BTNS.map(b => {
+      const checked = permBtns.includes(b.id) ? 'checked' : '';
+      return `<label style="display:flex;align-items:center;gap:8px;background:var(--bg2);padding:10px 12px;border-radius:8px;cursor:pointer;user-select:none">
+        <input type="checkbox" class="btn-cb" data-btn="${b.id}" ${checked} style="width:16px;height:16px;cursor:pointer">
+        <span style="font-size:13px">${b.label}</span>
+      </label>`;
+    }).join('');
+  }
+  // Carregar a secção de Júris do Conselho
+  loadJurisConselho();
+}
+
+// ── Júris do Conselho de Notas: carregar e renderizar ──────────────────────
+async function loadJurisConselho() {
+  const container = document.getElementById('controlo-juris-lista');
+  const emptyEl   = document.getElementById('controlo-juris-empty');
+  if (!container) return;
+
+  container.innerHTML = '<div style="font-size:12px;color:var(--tx2);padding:8px">A carregar professores...</div>';
+
+  const allUsers = await dbAll('users');
+  const profs = allUsers.filter(u => u.status === 'approved' && u.role === 'teacher');
+
+  if (!profs.length) {
+    container.innerHTML = '';
+    if (emptyEl) emptyEl.style.display = 'block';
+    return;
+  }
+  if (emptyEl) emptyEl.style.display = 'none';
+
+  container.innerHTML = profs.map(prof => {
+    const cn = prof.conselhoClasse || '';
+    const ct = prof.conselhoTurmas || [];
+
+    // Select de classe (1 única)
+    const clsOpts = '<option value="">-- Nenhuma --</option>' +
+      CLASSES_LIST.map(c => `<option value="${c}" ${cn === c ? 'selected' : ''}>${CLASSES_MAP[c]||c}</option>`).join('');
+
+    // Checkboxes de turmas (máx 6) — grid 3×3
+    const trmChecks = TURMAS.map(t => {
+      const chk = ct.includes(t) ? 'checked' : '';
+      return `<label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;padding:2px 6px;background:var(--bg1);border:1px solid var(--br);border-radius:5px;user-select:none">
+        <input type="checkbox" class="juris-trm-chk" data-uid="${prof.id}" value="${t}" ${chk} style="width:13px;height:13px;cursor:pointer"> ${t}
+      </label>`;
+    }).join('');
+
+    return `<div style="background:var(--bg2);border:1px solid var(--br);border-radius:10px;padding:12px 14px;margin-bottom:10px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+        <div style="font-weight:700;font-size:13px;flex:1">🎓 ${prof.nome}</div>
+        <span style="font-size:10px;color:var(--tx3)">${prof.email}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:start">
+        <div>
+          <div style="font-size:11px;font-weight:600;color:var(--tx2);margin-bottom:5px">Classe</div>
+          <select class="fc juris-cls-sel" data-uid="${prof.id}" style="font-size:12px;padding:5px 8px;min-width:140px">
+            ${clsOpts}
+          </select>
+        </div>
+        <div>
+          <div style="font-size:11px;font-weight:600;color:var(--tx2);margin-bottom:5px">Turmas (máx. 6)
+            <span id="juris-count-${prof.id}" style="font-size:10px;color:var(--tx3);margin-left:6px">${ct.length}/6</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:4px">${trmChecks}</div>
+        </div>
+      </div>
+      <div id="juris-status-${prof.id}" style="font-size:10px;color:#22c55e;margin-top:6px;display:none">✅ Guardado</div>
+    </div>`;
+  }).join('');
+
+  // Eventos: guardar automaticamente ao alterar, em tempo real na BD
+  container.querySelectorAll('.juris-cls-sel').forEach(sel => {
+    sel.addEventListener('change', () => _guardarJuriProf(sel.dataset.uid));
+  });
+
+  container.querySelectorAll('.juris-trm-chk').forEach(chk => {
+    chk.addEventListener('change', () => {
+      const uid = chk.dataset.uid;
+      // Limitar a 6 turmas
+      const checked = [...container.querySelectorAll(`.juris-trm-chk[data-uid="${uid}"]:checked`)];
+      if (checked.length > 6) {
+        chk.checked = false;
+        toast('Máximo de 6 turmas por professor.', 'warning');
+        return;
+      }
+      const countEl = document.getElementById('juris-count-' + uid);
+      if (countEl) countEl.textContent = checked.length + '/6';
+      _guardarJuriProf(uid);
+    });
+  });
+}
+
+async function _guardarJuriProf(uid) {
+  const container = document.getElementById('controlo-juris-lista');
+  if (!container) return;
+  const clsSel = container.querySelector(`.juris-cls-sel[data-uid="${uid}"]`);
+  const trmChks = [...container.querySelectorAll(`.juris-trm-chk[data-uid="${uid}"]:checked`)];
+  const classe = clsSel ? clsSel.value : '';
+  const turmas = trmChks.map(c => c.value);
+
+  // Guardar no user object
+  const user = await dbGet('users', uid);
+  if (!user) return;
+  user.conselhoClasse = classe;
+  user.conselhoTurmas = turmas;
+  user._updatedAt = Date.now();
+
+  // Guardar imediatamente na BD (tempo real)
+  if (FB && isOnline) {
+    try {
+      const { db, doc: _doc, setDoc, collection: _col } = FB;
+      await setDoc(_doc(_col(db, 'users'), uid), user);
+    } catch(e) {
+      fbWrite('users', uid, user);
+    }
+  } else {
+    fbWrite('users', uid, user);
+  }
+  await dbPut('users', user);
+
+  // Flash de confirmação
+  const statusEl = document.getElementById('juris-status-' + uid);
+  if (statusEl) {
+    statusEl.style.display = 'block';
+    clearTimeout(statusEl._t);
+    statusEl._t = setTimeout(() => { statusEl.style.display = 'none'; }, 2000);
+  }
+}
+
+// Salvar todas as permissões
+function salvarControlo() {
+  // Recolher abas de ACESSO
+  const tabsAcesso = ALL_TABS.filter(t => {
+    const el = document.querySelector(`.tab-acesso-cb[data-tab="${t}"]`);
+    return el && el.checked;
+  });
+  
+  // Recolher abas de EDIÇÃO (apenas as que são acessíveis)
+  const tabsEdicao = ALL_TABS.filter(t => {
+    const el = document.querySelector(`.tab-edicao-cb[data-tab="${t}"]`);
+    return el && el.checked && !el.disabled;
+  });
+  
+  // Recolher botões
+  const btns = ALL_BTNS.map(b=>b.id).filter(id => {
+    const el = document.querySelector(`.btn-cb[data-btn="${id}"]`);
+    return el && el.checked;
+  });
+  
+  // Garantir que dashboard sempre está acessível
+  if (!tabsAcesso.includes('dashboard')) tabsAcesso.unshift('dashboard');
+  
+  // Garantir que abas de edição são um subconjunto das de acesso
+  const tabsEdicaoFiltrado = tabsEdicao.filter(t => tabsAcesso.includes(t));
+  
+  // Guardar localmente
+  setPermTabsAcesso(tabsAcesso);
+  setPermTabsEdicao(tabsEdicaoFiltrado);
+  setPermBtns(btns);
+  
+  // Guardar na BD
+  if (FB && isOnline) {
+    const permissoes = {
+      tabsAcesso: tabsAcesso,
+      tabsEdicao: tabsEdicaoFiltrado,
+      btns: btns,
+      lastUpdated: new Date().toISOString(),
+      updatedBy: currentUser ? currentUser.id : 'unknown'
+    };
+    
+    FB.setDoc(
+      FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores'),
+      permissoes
+    ).then(() => {
+      (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success');
+    }).catch(err => {
+      console.error('Erro ao guardar na BD:', err);
+      (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
+      scheduleAutoSync();
+    });
+  } else {
+    (window.toast||function(){})('Permissões guardadas localmente. Sem ligação.', 'warning');
+    scheduleAutoSync();
+  }
+}
+
+// Configurar listener em tempo real
+let _unsubPermissoesListener = null;
+function setupPermissoesListener() {
+  // O sge-sync.js já gere o listener de permissões com broadcast completo.
+  // Esta função mantém o listener local como fallback caso o sge-sync.js não esteja carregado.
+  if (!FB || !FB.db) return;
+  if (_fbManualPaused || _isQuotaExcedida()) return;
+  // Se sge-sync.js já está activo, não criar listener duplicado
+  if (window.SGESync && window.SGESync.estaActivo()) {
+    console.log('[SGE] setupPermissoesListener: delegado ao sge-sync.js');
+    return;
+  }
+  // Cancelar listener anterior se existir
+  if (_unsubPermissoesListener) { try { _unsubPermissoesListener(); } catch(e) {} _unsubPermissoesListener = null; }
+  
+  try {
+    const { db, doc, collection, onSnapshot } = FB;
+    const permRef = doc(collection(db, 'config'), 'permissoes_professores');
+    
+    _unsubPermissoesListener = onSnapshot(permRef, (snapshot) => {
+      if (snapshot.exists()) {
+        const data = snapshot.data();
+        console.log('🔄 Permissões atualizadas:', data);
+        
+        if (data.tabsAcesso) {
+          localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
+        }
+        if (data.tabsEdicao) {
+          localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
+        }
+        if (data.btns) {
+          localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+        }
+        
+        // Aplicar em tempo real a professores activos
+        if (currentUser && currentUser.role === 'teacher') {
+          aplicarPermissoesUI(data.tabsAcesso||[], data.tabsEdicao||[], data.btns||[]);
+          if (typeof toast === 'function') toast('Permissões actualizadas pelo administrador.', 'info');
+        }
+        // Se for admin, atualizar a interface
+        if (currentUser && currentUser.role === 'admin') {
+          loadControlTab();
+        }
+        // Se for professor, aplicar novas permissões imediatamente
+        if (currentUser && currentUser.role === 'teacher') {
+          aplicarPermissoesParaProfessor();
+          (window.toast||function(){})('🔄 Permissões actualizadas pelo administrador', 'info', 3000);
+        }
+      }
+    }, (error) => {
+      console.warn('Erro no listener de permissões:', error);
+    });
+    
+    console.log('👂 Listener de permissões ativado');
+  } catch(e) {
+    console.warn('Erro no listener:', e);
+  }
+}
+
+// (Funções de permissões consolidadas acima)
+
+// Função melhorada para aplicar permissões ao professor
+function aplicarPermissoesParaProfessor() {
+  if (!currentUser || currentUser.role !== 'teacher') return;
+  
+  const permTabs = getPermTabsAcesso();
+  const permBtns = getPermBtns();
+  
+  console.log('Aplicando permissões para professor:', { permTabs, permBtns });
+  
+  // 1. Esconder/mostrar nav-btns
+  document.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
+    const tab = btn.dataset.tab;
+    
+    // Controlo nunca é mostrado para professores
+    if (tab === 'controlo') { 
+      btn.style.display = 'none'; 
+      return; 
+    }
+    
+    // Mostrar apenas tabs permitidas
+    if (permTabs.includes(tab)) {
+      btn.style.display = '';
+      btn.classList.remove('disabled');
+    } else {
+      btn.style.display = 'none'; // Esconder completamente
+      btn.classList.add('disabled');
+    }
+  });
+  
+  // 2. Desabilitar botões não permitidos
+  ALL_BTNS.forEach(b => {
+    const el = document.getElementById(b.id);
+    if (el) {
+      if (!permBtns.includes(b.id)) {
+        el.disabled = true;
+        el.title = 'Acesso restrito pelo administrador';
+        el.style.opacity = '0.4';
+        el.style.cursor = 'not-allowed';
+        el.style.pointerEvents = 'none';
+      } else {
+        el.disabled = false;
+        el.title = '';
+        el.style.opacity = '';
+        el.style.cursor = '';
+        el.style.pointerEvents = '';
+      }
+    }
+  });
+  
+  // 3. Bloquear botões específicos no dashboard
+  const btnConcluirAno = document.getElementById('btn-concluir-ano');
+  if (btnConcluirAno) {
+    if (!permBtns.includes('btn-concluir-ano')) {
+      btnConcluirAno.disabled = true;
+      btnConcluirAno.style.opacity = '0.5';
+      btnConcluirAno.style.pointerEvents = 'none';
+    }
+  }
+  
+  const btnAnosAnt = document.getElementById('btn-anos-ant');
+  if (btnAnosAnt) {
+    if (!permBtns.includes('btn-anos-ant')) {
+      btnAnosAnt.disabled = true;
+      btnAnosAnt.style.opacity = '0.5';
+      btnAnosAnt.style.pointerEvents = 'none';
+    }
+  }
+  
+  const btnGotoDef = document.getElementById('btn-goto-def');
+  if (btnGotoDef) {
+    btnGotoDef.disabled = true;
+    btnGotoDef.style.opacity = '0.5';
+    btnGotoDef.style.pointerEvents = 'none';
+  }
+  
+  // 4. Bloquear botões de backup/sync/print
+  const btnBackup = document.getElementById('btn-backup');
+  if (btnBackup) {
+    if (!permBtns.includes('btn-backup')) {
+      btnBackup.disabled = true;
+      btnBackup.style.opacity = '0.5';
+      btnBackup.style.pointerEvents = 'none';
+    }
+  }
+  
+  const btnSyncCloud = document.getElementById('btn-sync-cloud');
+  if (btnSyncCloud) {
+    if (!permBtns.includes('btn-sync-cloud')) {
+      btnSyncCloud.disabled = true;
+      btnSyncCloud.style.opacity = '0.5';
+      btnSyncCloud.style.pointerEvents = 'none';
+    }
+  }
+  
+  document.querySelectorAll('[id^="btn-print"]').forEach(btn => {
+    if (!permBtns.includes(btn.id)) {
+      btn.disabled = true;
+      btn.style.opacity = '0.5';
+      btn.style.pointerEvents = 'none';
+    }
+  });
+  
+  (window.toast||function(){})('🔒 Permissões aplicadas', 'info', 2000);
+
+  // Repopular selectores de classe com as classes atribuídas a este professor
+  const clsSels = ['mp-cls','pt-cls','pg-cls','cn-cls','bol-cls','ter-cls','cart-cls','est-cls','al-cls','da-cls','cf-cls','pst-cls','pl-cls'];
+  clsSels.forEach(id => popClasses(id, ['al-cls','da-cls','ter-cls','cart-cls','est-cls','cf-cls'].includes(id)));
+  popDiscs('mp-dis');
+}
+
+// ── LIMPEZA DE DADOS ──────────────────────────────────────────────────────
+
+async function confirmarLimpeza(mensagem) {
+  return new Promise(resolve => {
+    const r = window.confirm(mensagem + '\n\nEsta acção NÃO pode ser desfeita!');
+    resolve(r);
+  });
+}
+
+async function limparIDBStore(store) {
+  return new Promise((res, rej) => {
+    const t = DB.transaction(store, 'readwrite');
+    const r = t.objectStore(store).clear();
+    r.onsuccess = () => res();
+    r.onerror = () => rej(r.error);
+  });
+}
+
+// Limpeza de dados — gerida exclusivamente pelo Painel Master SGE
+// Funções removidas do SGE Escolar por segurança
+async function abrirModalLimpeza() { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
+async function acaoClearLocal()    { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
+async function acaoClearFirebase() { (window.toast||function(){})('🔒 Limpeza de dados gerida pelo Painel Master SGE.', 'error'); }
+
+// ── RESET SISTEMA COMPLETO ────────────────────────────────────────────────
+
+const _RESET_SENHA = ''; // [SGE-MASTER] senha removida — operação bloqueada
+
+// [SGE-MASTER] Lista de projectos e chaves BD removida por segurança.
+// A configuração Supabase é injectada pelo Painel Master via localStorage('sge_active_fb_config').
+const _FIREBASE_PROJECTS = []; // gerido exclusivamente pelo Painel Master
+const _FIREBASE_DBS = [];
+
+function _criarModalReset() {
+  const existing = document.getElementById('mo-reset-sistema');
+  if (existing) existing.remove();
+  const m = document.createElement('div');
+  m.id = 'mo-reset-sistema';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  document.body.appendChild(m);
+  return m;
+}
+
+function abrirResetSistema() {
+  // [SGE-MASTER] Reset bloqueado — apenas Painel Master pode resetar.
+  const m = _criarModalReset();
+  m.innerHTML = `
+    <div style="background:var(--bg1);border:2px solid rgba(245,158,11,.5);border-radius:14px;padding:30px;max-width:400px;width:100%;text-align:center">
+      <div style="font-size:48px;margin-bottom:12px">🔒</div>
+      <div style="font-size:17px;font-weight:700;color:#f59e0b;margin-bottom:8px">Acção restrita</div>
+      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px;line-height:1.6">
+        O reset do sistema só pode ser efectuado pelo<br>
+        <strong style="color:var(--tx)">Painel Master SGE</strong>.<br><br>
+        Contacte o administrador do sistema.
+      </div>
+      <button onclick="document.getElementById('mo-reset-sistema').remove()"
+        style="padding:10px 28px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">OK</button>
+    </div>`;
+}
+
+function _resetConfirmacao() {
+  // [SGE-MASTER] Bloqueado.
+  abrirResetSistema();
+}
+
+async function _executarResetTotal() {
+  // [SGE-MASTER] Bloqueado — apenas Painel Master pode apagar dados.
+  (window.toast||function(){})('Operação bloqueada. Esta acção só está disponível no Painel Master SGE.', 'error', 5000);
+}
+
+function _perguntarRecomecar() {
+  const m = _criarModalReset();
+  m.innerHTML = `
+    <div style="background:var(--bg1);border:2px solid var(--ac);border-radius:14px;padding:28px;max-width:420px;width:100%;text-align:center">
+      <div style="font-size:32px;margin-bottom:12px">✅</div>
+      <div style="font-size:16px;font-weight:600;color:var(--tx);margin-bottom:8px">Sistema resetado com sucesso!</div>
+      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px">Deseja recomeçar com uma nova base de dados do Supabase?</div>
+      <div style="display:flex;gap:10px">
+        <button id="reset-nao-recomecar"
+          style="flex:1;padding:10px;border-radius:8px;border:1px solid var(--br2);background:var(--bg2);color:var(--tx);cursor:pointer;font-size:13px">Não, recarregar</button>
+        <button id="reset-sim-recomecar"
+          style="flex:1;padding:10px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">Sim, escolher BD</button>
+      </div>
+    </div>`;
+  m.querySelector('#reset-nao-recomecar').addEventListener('click', () => { m.remove(); location.reload(); });
+  m.querySelector('#reset-sim-recomecar').addEventListener('click', () => { m.remove(); _escolherBaseDados(); });
+}
+
+
+// ── Gestão de BDs personalizadas guardadas ────────────────────────────────
+const _SAVED_DBS_KEY = 'sge_firebase_saved_dbs';
+
+function _getSavedDbs() {
+  // Ler das 3 camadas (multi-layer, resistente a limpeza de cache)
+  if (window._readSavedDbsAllLayers) return window._readSavedDbsAllLayers();
+  try { const v = localStorage.getItem(_SAVED_DBS_KEY); return v ? JSON.parse(v) : []; } catch(_) { return []; }
+}
+
+function _saveSavedDb(bd) {
+  const list = _getSavedDbs();
+  const idx = list.findIndex(x => x.config.appId === bd.config.appId);
+  if (idx >= 0) list[idx] = bd; else list.push(bd);
+  // Guardar nas 3 camadas
+  if (window._writeSavedDbsAllLayers) window._writeSavedDbsAllLayers(list);
+  else try { localStorage.setItem(_SAVED_DBS_KEY, JSON.stringify(list)); } catch(_) {}
+}
+
+function _deleteSavedDb(appId) {
+  const list = _getSavedDbs().filter(x => x.config.appId !== appId);
+  if (window._writeSavedDbsAllLayers) window._writeSavedDbsAllLayers(list);
+  else try { localStorage.setItem(_SAVED_DBS_KEY, JSON.stringify(list)); } catch(_) {}
+}
+
+// Parser inteligente — aceita qualquer formato de configuração Supabase/SDK legado
+function _parseFirebaseSnippet(raw) {
+  if (!raw || !raw.trim()) return null;
+  const text = raw.trim();
+
+  // Extrair campos com regex robusta (aceita: "key", 'key', key: "val", key: 'val', key: `val`)
+  const extract = (key) => {
+    const patterns = [
+      new RegExp(key + `\\s*:\\s*["'\`]([^"'\`]+)["'\`]`),          // key: "val"
+      new RegExp(`["']${key}["']\\s*:\\s*["'\`]([^"'\`]+)["'\`]`),  // "key": "val"
+    ];
+    for (const re of patterns) {
+      const m = text.match(re);
+      if (m) return m[1].trim();
+    }
+    return '';
+  };
+
+  const config = {
+    apiKey:            extract('apiKey'),
+    authDomain:        extract('authDomain'),
+    projectId:         extract('projectId'),
+    storageBucket:     extract('storageBucket'),
+    messagingSenderId: extract('messagingSenderId'),
+    appId:             extract('appId'),
+    measurementId:     extract('measurementId'), // ignorado mas extraído se presente
+  };
+
+  // Contar campos preenchidos (obrigatórios)
+  const required = ['apiKey','authDomain','projectId','appId'];
+  const found = Object.entries(config).filter(([k,v]) => v).length;
+  const missingRequired = required.filter(k => !config[k]);
+
+  return { config, found, missingRequired };
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
+
+// ── Quota tracking (por base de dados) ────────────────────────────────────────
+const _QUOTA_DAILY_MAX = 50000;                // Limite de leituras/dia (configurável)
+
+// Obter o appId da BD activa (para separar quotas por BD)
+function _getActiveBdAppId() {
+  try {
+    const v = localStorage.getItem('sge_firebase_config');
+    if (v) { const c = JSON.parse(v); return c.appId ? c.appId.replace(/[^a-zA-Z0-9]/g, '_') : 'default'; }
+  } catch(_) {}
+  return 'default';
+}
+
+// Chave de quota dinâmica por BD
+function _quotaKey() {
+  return 'sge_quota_ops__' + _getActiveBdAppId();
+}
+
+function _quotaOpsToday() {
+  try {
+    const raw = localStorage.getItem(_quotaKey());
+    if (!raw) return 0;
+    const d = JSON.parse(raw);
+    const today = new Date().toISOString().slice(0,10);
+    return d.date === today ? (d.ops || 0) : 0;
+  } catch(_) { return 0; }
+}
+
+function _quotaAddOps(n) {
+  try {
+    const today = new Date().toISOString().slice(0,10);
+    const key = _quotaKey();
+    const raw = localStorage.getItem(key);
+    let d = raw ? JSON.parse(raw) : { date: today, ops: 0 };
+    if (d.date !== today) d = { date: today, ops: 0 };
+    d.ops = (d.ops || 0) + n;
+    localStorage.setItem(key, JSON.stringify(d));
+    _actualizarBarraQuota();
+  } catch(_) {}
+}
+
+// Timer de actualização da barra de quota (arranca uma vez)
+let _quotaBarTimer = null;
+function _iniciarTimerQuota() {
+  if (_quotaBarTimer) return; // já a correr
+  _quotaBarTimer = setInterval(() => {
+    _actualizarBarraQuota();
+    // parar quando não há backoff activo e o painel não está visível
+    const sec = document.getElementById('section-firebase-bd');
+    if (sec && sec.style.display === 'none') return; // nada visível
+  }, 1000);
+}
+
+function _actualizarBarraQuota() {
+  const bar     = document.getElementById('quota-bar');
+  const pctLbl  = document.getElementById('quota-pct-label');
+  const opsLbl  = document.getElementById('quota-ops-label');
+  const alertEl = document.getElementById('quota-alert');
+  const backLbl = document.getElementById('quota-backoff-label');
+  const backBar = document.getElementById('quota-backoff-bar');
+  const backSec = document.getElementById('quota-backoff-section');
+  if (!bar) return;
+
+  const ops = _quotaOpsToday();
+  const pct = Math.min(100, Math.round(ops / _QUOTA_DAILY_MAX * 100));
+
+  bar.style.width = pct + '%';
+  if (pct < 50)      bar.style.background = 'linear-gradient(90deg,#22c55e,#3b82f6)';
+  else if (pct < 75) bar.style.background = 'linear-gradient(90deg,#f59e0b,#f97316)';
+  else if (pct < 90) bar.style.background = 'linear-gradient(90deg,#f97316,#ef4444)';
+  else               bar.style.background = '#ef4444';
+
+  if (pctLbl) pctLbl.textContent = pct + '%';
+  // Mostrar qual BD está a ser monitorizada
+  const bdId = _getActiveBdAppId();
+  if (opsLbl) opsLbl.textContent = ops.toLocaleString('pt-AO') + ' operações hoje (máx. ' + (_QUOTA_DAILY_MAX/1000).toFixed(0) + 'k) · BD: ...' + bdId.slice(-8);
+  if (alertEl) alertEl.style.display = (pct >= 90 || Date.now() < _quotaBackoffUntil) ? '' : 'none';
+
+  // Secção de backoff com barra de progresso de countdown
+  const backoffAtivo = Date.now() < _quotaBackoffUntil;
+  if (backSec) backSec.style.display = backoffAtivo ? '' : 'none';
+  if (backoffAtivo) {
+    const totalMs  = 30 * 60 * 1000; // 30 min (backoff base)
+    const restaMs  = Math.max(0, _quotaBackoffUntil - Date.now());
+    const restaSeg = Math.ceil(restaMs / 1000);
+    const mins = Math.floor(restaSeg / 60), secs = restaSeg % 60;
+    const pctBack = Math.round((restaMs / totalMs) * 100);
+    if (backLbl) backLbl.textContent = '⏳ Backoff activo — aguarde ' + mins + 'm ' + (secs < 10 ? '0' : '') + secs + 's';
+    if (backBar) {
+      backBar.style.width = pctBack + '%';
+      backBar.style.background = pctBack > 50 ? '#ef4444' : pctBack > 25 ? '#f97316' : '#f59e0b';
+    }
+  }
+
+  _iniciarTimerQuota(); // garantir que o timer está a correr
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _escolherBaseDados() {
+  // [SGE-MASTER] Troca de BD bloqueada — configuração vem do Painel Master.
+  const m = _criarModalReset();
+  m.innerHTML = `
+    <div style="background:var(--bg1);border:2px solid rgba(245,158,11,.5);border-radius:14px;padding:30px;max-width:400px;width:100%;text-align:center">
+      <div style="font-size:48px;margin-bottom:12px">🔒</div>
+      <div style="font-size:17px;font-weight:700;color:#f59e0b;margin-bottom:8px">Acção restrita</div>
+      <div style="color:var(--tx2);font-size:13px;margin-bottom:20px;line-height:1.6">
+        A base de dados é configurada pelo<br>
+        <strong style="color:var(--tx)">Painel Master SGE</strong>.
+      </div>
+      <button onclick="document.getElementById('mo-reset-sistema').remove()"
+        style="padding:10px 28px;border-radius:8px;border:none;background:var(--ac);color:#fff;cursor:pointer;font-weight:600;font-size:13px">OK</button>
+    </div>`;
+}
+
+function _inserirBaseDadosPersonalizada(prefillBd, preselProjectId) {
+  // [SGE-MASTER] Bloqueado.
+  _escolherBaseDados();
+}
+
+function _aplicarBaseDados(bd) {
+  // [SGE-MASTER] Aplicação de BD bloqueada — BD vem do Painel Master.
+  (window.toast||function(){})('A base de dados é gerida pelo Painel Master SGE.', 'info', 3000);
+}
+
+function _actualizarLabelBDActiva() {
+  var el = document.getElementById('bd-activa-label');
+  var elProject = document.getElementById('bd-activa-project');
+  if (!el) return;
+  try {
+    var cfg = null;
+    try { var v = localStorage.getItem('sge_firebase_config'); if (v) cfg = JSON.parse(v); } catch(_e) {}
+    if (!cfg) { try { var v2 = sessionStorage.getItem('sge_firebase_config'); if (v2) cfg = JSON.parse(v2); } catch(_e) {} }
+    if (!cfg || !cfg.appId) {
+      el.textContent = 'BD não configurada — contacte o administrador'; el.style.color = '#f59e0b';
+      if (elProject) elProject.textContent = 'Activação via Painel Master SGE';
+      return;
+    }
+    var storedLabel = localStorage.getItem('sge_firebase_active_label');
+    el.textContent = storedLabel || cfg.projectId || ('BD ...'+cfg.appId.slice(-10)); el.style.color = '';
+    if (elProject) elProject.textContent = cfg.projectId || '';
+  } catch(_e) { el.textContent = 'Erro ao ler config'; }
+}
+
+function bindClearButtons() {
+  // Limpeza de dados removida — gerida exclusivamente pelo Painel Master SGE
+  const secFirebaseBd = document.getElementById('section-firebase-bd');
+  if (secFirebaseBd) secFirebaseBd.style.display = isVip ? '' : 'none';
+  // Actualizar barra de quota e label BD
+  _actualizarBarraQuota();
+  _actualizarLabelBDActiva();
+  _atualizarStatusAutoSync();
+  // Resetar Sistema — protegido por senha com escolha de base de dados
+  const btnReset = document.getElementById('btn-reset-sistema');
+  if (btnReset) btnReset.addEventListener('click', () => abrirResetSistema());
+}
+
+// ── ANOS LECTIVOS ANTERIORES (EDIÇÃO VIP) ────────────────────────────────
+
+let _anoDetalheAtual = null;
+let _alunosAnoDetalhe = [];
+let _notasAnoDetalhe  = [];
+
+async function abrirConsultaAnos() {
+  if (!currentUser || currentUser.role !== 'admin') {
+    (window.toast||function(){})('Apenas administradores podem consultar anos anteriores.','error'); return;
+  }
+  const todos = await getAllAlunosAno(); // OPT-1
+  const anos  = [...new Set(todos.map(a=>a.anoLectivo))].sort().reverse();
+  const anteriores = anos.filter(a => a !== S.ano);
+
+  let html = '';
+  if (!anteriores.length) {
+    html = '<div class="empty" style="padding:30px"><div class="empty-ico">📅</div><h3>Sem anos anteriores registados</h3></div>';
+  } else {
+    html = anteriores.map(ano => {
+      const count = todos.filter(a=>a.anoLectivo===ano).length;
+      return `<div class="card mb" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px">
+        <div>
+          <strong>${ano}</strong>
+          <span style="color:var(--tx2);font-size:12px;margin-left:8px">· ${count} alunos</span>
+        </div>
+        <button class="btn btn-p btn-sm btn-abrir-ano" data-ano="${ano}">📂 Consultar / Editar</button>
+      </div>`;
+    }).join('');
+  }
+
+  // Mostrar também o ano actual para poder voltar
+  html += `<div class="card" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-color:var(--ac)">
+    <div><strong>${S.ano}</strong> <span class="badge b-ok" style="margin-left:6px">Activo</span></div>
+    <button class="btn btn-g btn-sm" id="btn-fechar-anos">✅ Já está no ano actual</button>
+  </div>`;
+
+  const body = document.getElementById('mo-anos-body');
+  body.innerHTML = html;
+
+  // Event listeners em vez de onclick inline
+  body.querySelectorAll('.btn-abrir-ano').forEach(btn => {
+    btn.addEventListener('click', () => abrirAnoDetalhe(btn.dataset.ano));
+  });
+  const btnFechar = body.querySelector('#btn-fechar-anos');
+  if (btnFechar) btnFechar.addEventListener('click', () => closeMo('mo-anos'));
+
+  openMo('mo-anos');
+}
+
+async function abrirAnoDetalhe(ano) {
+  _anoDetalheAtual = ano;
+  document.getElementById('mo-ano-detalhe-title').textContent = '📁 Ano Lectivo: ' + ano;
+  document.getElementById('mo-ano-detalhe-body').innerHTML = '<div style="padding:20px;text-align:center;color:var(--tx2)">⏳ A carregar dados...</div>';
+  openMo('mo-ano-detalhe');
+
+  const todos = await getAllAlunosAno(); // OPT-1
+  const todasNotas = await getAllNotasAno(); // OPT-5
+  _alunosAnoDetalhe = todos.filter(a => a.anoLectivo === ano);
+  window._alunosAnoDetalhe = _alunosAnoDetalhe;
+  _notasAnoDetalhe  = todasNotas.filter(n => n.anoLectivo === ano);
+  window._notasAnoDetalhe = _notasAnoDetalhe;
+
+  const isVipUser = currentUser && (currentUser.role === 'admin');
+  const btnSalvar = document.getElementById('btn-ano-detalhe-salvar');
+  const btnVoltar = document.getElementById('btn-ano-voltar-actual');
+  const btnTermo  = document.getElementById('btn-ano-detalhe-termo');
+  if (btnSalvar) btnSalvar.style.display = 'none';
+  if (btnVoltar) btnVoltar.style.display = 'none';
+  if (btnTermo)  { btnTermo.style.display = 'inline-flex'; btnTermo.onclick = () => imprimirTermoAnoAnt(ano); }
+
+  let html = `<div class="alert a-in" style="margin-bottom:12px">
+    📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
+    ${isVipUser ? '<span style="color:#fbbf24;margin-left:10px">✏️ Clique em ✏️ para editar dados e notas de cada aluno</span>' : ''}
+  </div>`;
+
+  html += `<div style="overflow-y:auto;max-height:420px">
+    <table style="width:100%;font-size:12px;border-collapse:collapse">
+      <thead><tr style="background:var(--bg2)">
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Nº</th>
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Nome</th>
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Classe</th>
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Turma</th>
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Período</th>
+        <th style="padding:6px 8px;text-align:left;position:sticky;top:0;background:var(--bg2);z-index:2">Situação</th>
+        <th style="padding:6px 8px;text-align:center;position:sticky;top:0;background:var(--bg2);z-index:2">Acções</th>
+      </tr></thead>
+      <tbody>`;
+
+  for (let i = 0; i < _alunosAnoDetalhe.length; i++) {
+    const a = _alunosAnoDetalhe[i];
+    const sit = await calcSit(a, todasNotas, ano);
+    const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#ef4444' : '#22c55e';
+    html += `<tr style="border-bottom:1px solid var(--br)">
+      <td style="padding:6px 8px">${i+1}</td>
+      <td style="padding:6px 8px;font-weight:600">${a.nome||''}</td>
+      <td style="padding:6px 8px">${a.classe||''}</td>
+      <td style="padding:6px 8px">${a.turma||''}</td>
+      <td style="padding:6px 8px">${a.periodo||''}</td>
+      <td style="padding:6px 8px;font-size:11px;font-weight:700;color:${sitColor}">${sit}</td>
+      <td style="padding:6px 8px;text-align:center">
+        <button class="btn btn-s btn-xs btn-termo-aluno-ant" data-id="${a.id}" title="Ver Termo de Frequência" style="background:linear-gradient(135deg,#0ea5e9,#0369a1);color:#fff;border:none;font-size:10px;padding:2px 6px">📜 Termo</button>
+        ${isVipUser ? `<button class="btn btn-p btn-xs btn-editar-aluno-ant" data-id="${a.id}" title="Editar dados e notas" style="margin-left:2px">✏️</button>` : ''}
+      </td>
+    </tr>`;
+  }
+  html += '</tbody></table></div>';
+
+  const detalheBody = document.getElementById('mo-ano-detalhe-body');
+  detalheBody.innerHTML = html;
+
+  // Wire Termo buttons (all users)
+  detalheBody.querySelectorAll('.btn-termo-aluno-ant').forEach(btn => {
+    btn.addEventListener('click', () => imprimirTermoUnicoAnoAnt(btn.dataset.id, ano));
+  });
+  if (isVipUser) {
+    detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn => {
+      btn.addEventListener('click', () => editarAlunoAnoAnt(btn.dataset.id));
+    });
+  }
+}
+
+async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
+  const _alunosAnt = window._alunosAnoDetalhe || [];
+  const a = _alunosAnt.find(x => x.id === alunoId);
+  if (!a) { (window.toast||function(){})('Aluno não encontrado.','error'); return; }
+
+  const todasNotas   = await (window.dbAll||function(){return Promise.resolve([])})('notas');
+  const todosAlunos  = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
+  const Sv = window.S || {};
+  const tf = (Sv.docTipografias && Sv.docTipografias['termo']) || {};
+  const docFF = tf.fontFamily || "'Times New Roman', Times, serif";
+  const docFS = tf.fontSize   || '8.5px';
+  const mg    = Sv.margens    || { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+
+  // Determinar ordem de classes igual ao loadTer
+  const isNoite = a.periodo === 'Noite';
+  const clsOrdem = isNoite ? ['EJA1','EJA2'] : ['7','8','9'];
+  const idxClsAtual = clsOrdem.indexOf(a.classe);
+  const dd = (window.discs||function(){return []})(a);
+
+  const getN = window.getN || function(){ return {mt1:null,mt2:null,mt3:null,mac1:null,npt1:null,mac2:null,npt2:null,mac3:null,npt3:null}; };
+  const calcMFD = window.calcMFD || function(){ return null; };
+  const cls_fn = window.cls || function(c){ return c+'ª'; };
+  const gerarCab_fn = window.gerarCab || function(){ return ''; };
+
+  // Número de ordem na turma
+  const turmaAlunos = todosAlunos.filter(x => x.anoLectivo===ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+  const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
+
+  // Build columns (same logic as loadTer)
+  let colsHtml = '';
+  for (let ci = 0; ci < clsOrdem.length; ci++) {
+    const cl = clsOrdem[ci];
+    const eColFutura = ci > idxClsAtual;
+    let aHist = null;
+    if (!eColFutura) {
+      if (ci === idxClsAtual) {
+        aHist = a;
+      } else {
+        if (a.masterId) aHist = todosAlunos.find(x => x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
+        if (!aHist && a.processo) aHist = todosAlunos.find(x => x.processo===a.processo && x.classe===cl && x.id!==a.id);
+        if (!aHist) aHist = todosAlunos.find(x => x.nome.trim().toLowerCase()===a.nome.trim().toLowerCase() && x.classe===cl && x.id!==a.id);
+      }
+    }
+    const titulo = isNoite ? (ci===0?'1º Ano EJA':'2º Ano EJA') : (cl+'ª Classe');
+    let nOrdem='--', anoH='---', trm='--';
+    if (aHist) {
+      anoH = aHist.anoLectivo || ano;
+      trm  = aHist.turma;
+      const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+      const pos = tAlunos.findIndex(x=>x.id===aHist.id);
+      nOrdem = pos>=0 ? String(pos+1) : '--';
+    }
+    let lns='';
+    dd.forEach(d => {
+      const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
+      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const neg = mfd!==null && Math.round(mfd)<10;
+      const fmt = v => v!==null ? parseFloat(v).toFixed(1) : '--';
+      lns += '<tr style="border-bottom:1px solid #e5e7eb">'
+        +'<td style="padding:1px 3px;font-size:'+docFS+';color:#111">'+d.slice(0,15)+'</td>'
+        +'<td style="text-align:center;padding:1px;font-size:'+docFS+';color:#555">'+fmt(n.mt1)+'</td>'
+        +'<td style="text-align:center;padding:1px;font-size:'+docFS+';color:#555">'+fmt(n.mt2)+'</td>'
+        +'<td style="text-align:center;padding:1px;font-size:'+docFS+';color:#555">'+fmt(n.mt3)+'</td>'
+        +'<td style="text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
+        +'</tr>';
+    });
+
+    // Situação final para esta coluna
+    let sitTxt = '', sitColor = '#111';
+    if (aHist && !eColFutura) {
+      const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); return calcMFD(n.mt1,n.mt2,n.mt3); });
+      const semNota = mfds.filter(v=>v===null).length;
+      const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
+      if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
+      else if (negCnt>0) { sitTxt=(cl==='9'||cl==='EJA2')?'Não Apto/a':'Não Transita'; sitColor='#dc2626'; }
+      else { sitTxt=(cl==='9'||cl==='EJA2')?'Apto/a':'Transita'; sitColor='#15803d'; }
+    }
+
+    const bgHeader = eColFutura ? '#f3f4f6' : (ci===idxClsAtual ? '#dbeafe' : '#e0f2fe');
+    const colW = clsOrdem.length===2 ? '48%' : '32%';
+    colsHtml += '<div style="width:'+colW+';border:1.5px solid #ccc;border-radius:4px;overflow:hidden;font-family:'+docFF+'">';
+    colsHtml += '<div style="background:'+bgHeader+';padding:3px 5px;border-bottom:1px solid #ccc;">';
+    colsHtml += '<div style="font-size:9px;font-weight:bold;color:#111">'+titulo+'</div>';
+    if (!eColFutura && aHist) {
+      colsHtml += '<div style="font-size:7.5px;color:#555">Ano: '+anoH+' · Turma '+trm+' · Nº '+nOrdem+'</div>';
+    } else {
+      colsHtml += '<div style="font-size:7.5px;color:#aaa">—</div>';
+    }
+    colsHtml += '</div>';
+    colsHtml += '<table style="width:100%;border-collapse:collapse">';
+    colsHtml += '<thead><tr style="background:#f9fafb"><th style="text-align:left;padding:1px 3px;font-size:7.5px">Disciplina</th>'
+      +'<th style="text-align:center;font-size:7.5px">1ºT</th><th style="text-align:center;font-size:7.5px">2ºT</th>'
+      +'<th style="text-align:center;font-size:7.5px">3ºT</th><th style="text-align:center;font-size:7.5px">MFD</th></tr></thead>';
+    colsHtml += '<tbody>'+lns+'</tbody>';
+    colsHtml += '</table>';
+    if (sitTxt) colsHtml += '<div style="padding:2px 5px;font-size:8px;font-weight:bold;color:'+sitColor+'">'+sitTxt+'</div>';
+    colsHtml += '</div>';
+  }
+
+  // Dados pessoais
+  let dnascFmt = '___/___/______';
+  if (a.dnasc) { const p=a.dnasc.split('-'); dnascFmt = p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc; }
+  const dt_dir = (Sv.directores||[]).find(x=>x.classe===a.classe && x.turma===a.turma);
+  const dtNome = dt_dir ? dt_dir.nome : '______________________';
+
+  const cab = gerarCab_fn(false,'termo', { classe:a.classe, turma:a.turma||'', periodo:a.periodo||'', sala:dt_dir&&dt_dir.sala?dt_dir.sala:'', dirTurma:dtNome!=='______________________'?dtNome:'' });
+
+  const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
+    <title>Termo de Frequência — ${a.nome} — ${ano}</title>
+    <style>
+      @page { margin:${mg.top||'10mm'} ${mg.right||'10mm'} ${mg.bot||'10mm'} ${mg.left||'10mm'} }
+      body { margin:0; background:white; font-family:${docFF}; color:#111; }
+      @media print { .no-print { display:none !important } }
+    </style>
+  </head><body>
+    <div style="padding:12px 16px;color:#111">
+      ${cab}
+      <div style="text-align:center;font-size:13px;font-weight:bold;margin:8px 0 3px;letter-spacing:1px">TERMO DE FREQUÊNCIA</div>
+      <div style="text-align:center;font-size:10px;margin-bottom:8px">Ano Lectivo consultado: <strong>${ano}</strong></div>
+      <div style="border:1px solid #ccc;border-radius:4px;padding:8px 10px;margin-bottom:8px;font-size:${docFS};line-height:1.9">
+        <div style="display:flex;flex-wrap:wrap;gap:0 20px">
+          <span><strong>Nome:</strong> ${a.nome||''}</span>
+          <span><strong>Classe:</strong> ${a.classe||''}</span>
+          <span><strong>Turma:</strong> ${a.turma||''}</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0 20px">
+          <span><strong>Nasc.:</strong> ${dnascFmt}</span>
+          <span><strong>Sexo:</strong> ${a.sexo||''}</span>
+          <span><strong>Período:</strong> ${a.periodo||''}</span>
+          <span><strong>Processo:</strong> ${a.processo||''}</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:0 20px">
+          <span><strong>Pai:</strong> ${a.pai||'___________________'}</span>
+          <span><strong>Mãe:</strong> ${a.mae||'___________________'}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:space-between;margin-bottom:10px">${colsHtml}</div>
+      <div style="display:flex;justify-content:space-between;margin-top:16px;padding-top:8px;border-top:1px solid #ccc">
+        <div style="text-align:center">
+          <div style="font-size:9px;margin-bottom:24px;color:#555">O/A Director(a) de Turma</div>
+          <div style="border-top:1px solid #333;width:180px;padding-top:2px;font-size:9px">${dtNome}</div>
+        </div>
+        <div style="text-align:center">
+          <div style="font-size:9px;margin-bottom:24px;color:#555">O/A Director(a)</div>
+          <div style="border-top:1px solid #333;width:180px;padding-top:2px;font-size:9px">${Sv.dir||'____________________'}</div>
+        </div>
+      </div>
+    </div>
+    <div class="no-print" style="text-align:center;padding:14px;background:#f5f5f5">
+      <button onclick="window.print()" style="padding:10px 24px;font-size:14px;background:#1d4ed8;color:white;border:none;border-radius:6px;cursor:pointer">🖨️ Imprimir / Guardar PDF</button>
+      <button onclick="window.close()" style="margin-left:10px;padding:10px 18px;font-size:14px;border:1px solid #ccc;border-radius:6px;cursor:pointer;background:#fff">✕ Fechar</button>
+    </div>
+  </body></html>`;
+
+  const win = window.open('','_blank','width=1000,height=750');
+  if (win) { win.document.write(html); win.document.close(); }
+}
+
+async function imprimirTermoAnoAnt(ano) {
+  // Abre uma janela de impressão com o Termo de Frequência do ano lectivo consultado
+  if (!_alunosAnoDetalhe || !_alunosAnoDetalhe.length) {
+    (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;
+  }
+  const todasNotas = await (window.dbAll||function(){return Promise.resolve([])})('notas');
+  const Sv = window.S || {};
+  const tf = (Sv.docTipografias && Sv.docTipografias['termo']) || {};
+  const docFF = tf.fontFamily || "'Times New Roman', Times, serif";
+  const docFS = tf.fontSize   || '11px';
+  // cab gerado por aluno dentro do loop (para infoObj correcto)
+
+  // Gerar o mesmo HTML do Termo de Frequência mas para os alunos do ano anterior
+  let termoHtml = '';
+  for (const a of _alunosAnoDetalhe) {
+    const dd = (window.discs||function(){return []})(a);
+    const notas = _notasAnoDetalhe || todasNotas.filter(n => n.anoLectivo === ano);
+    const sit = await (window.calcSit||async function(){return "?"})(a, todasNotas, ano);
+    const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#dc2626' : '#15803d';
+
+    let discRows = '';
+    dd.forEach(disc => {
+      const n = (window.getN||function(){return {mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null}})(todasNotas, a.id, disc, ano);
+      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+      const neg = mfd !== null && mfd < 10;
+      const fmt = v => v !== null ? parseFloat(v).toFixed(2) : '--';
+      discRows += `<tr>
+        <td style="border:1px solid #999;padding:2px 4px;font-size:${docFS}">${disc}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mac1)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.npt1)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mt1)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mac2)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.npt2)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mt2)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mac3)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.npt3)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mt3)}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS};font-weight:700;color:${neg?'#dc2626':'#15803d'}">${mfd !== null ? parseFloat(mfd).toFixed(2) : '--'}</td>
+      </tr>`;
+    });
+
+    const anoAntLabel = ano || a.anoLectivo || '___';
+    const dt = (Sv.directores||[]).find(x=>x.classe===a.classe && x.turma===a.turma);
+    const dtNome = dt ? dt.nome : '______________________';
+    let dnascFmt = '___/___/______';
+    if (a.dnasc) { const p = a.dnasc.split('-'); dnascFmt = p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : a.dnasc; }
+    const cab = (window.gerarCab||function(){return ''})(false,'termo', { classe:a.classe, turma:a.turma||'', periodo:a.periodo||'', sala:dt&&dt.sala||'', dirTurma:dt&&dt.nome||'' });
+
+    termoHtml += `
+      <div style="page-break-after:always;font-family:${docFF};background:white;color:#111;padding:18px 22px">
+        ${cab}
+        <div style="text-align:center;font-size:14px;font-weight:bold;margin:10px 0 4px">TERMO DE FREQUÊNCIA</div>
+        <div style="text-align:center;font-size:12px;margin-bottom:10px">Ano Lectivo: <strong>${anoAntLabel}</strong></div>
+        <table style="width:100%;border-collapse:collapse;font-size:${docFS};margin-bottom:8px">
+          <tr>
+            <td style="padding:3px;width:50%"><strong>Nome:</strong> ${a.nome||''}</td>
+            <td style="padding:3px;width:25%"><strong>Classe:</strong> ${a.classe||''}</td>
+            <td style="padding:3px;width:25%"><strong>Turma:</strong> ${a.turma||''}</td>
+          </tr>
+          <tr>
+            <td style="padding:3px"><strong>Nascido(a):</strong> ${dnascFmt}</td>
+            <td style="padding:3px"><strong>Sexo:</strong> ${a.sexo||''}</td>
+            <td style="padding:3px"><strong>Período:</strong> ${a.periodo||''}</td>
+          </tr>
+        </table>
+        <table style="width:100%;border-collapse:collapse;margin-bottom:8px">
+          <thead>
+            <tr style="background:#dde">
+              <th style="border:1px solid #999;padding:3px 4px;font-size:${docFS};text-align:left" rowspan="2">Disciplina</th>
+              <th style="border:1px solid #999;padding:3px 4px;font-size:${docFS};text-align:center" colspan="3">1º Trimestre</th>
+              <th style="border:1px solid #999;padding:3px 4px;font-size:${docFS};text-align:center" colspan="3">2º Trimestre</th>
+              <th style="border:1px solid #999;padding:3px 4px;font-size:${docFS};text-align:center" colspan="3">3º Trimestre</th>
+              <th style="border:1px solid #999;padding:3px 4px;font-size:${docFS};text-align:center" rowspan="2">MFD</th>
+            </tr>
+            <tr style="background:#dde">
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MAC</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">NPT</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MT</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MAC</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">NPT</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MT</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MAC</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">NPT</th>
+              <th style="border:1px solid #999;padding:2px;font-size:${docFS};text-align:center">MT</th>
+            </tr>
+          </thead>
+          <tbody>${discRows}</tbody>
+        </table>
+        <div style="font-size:${docFS};margin-bottom:16px">
+          <strong>Situação Final:</strong> <span style="font-weight:bold;color:${sitColor}">${sit}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;margin-top:20px">
+          <div style="text-align:center">
+            <div style="font-size:10px;margin-bottom:28px">O/A Director(a) de Turma</div>
+            <div style="border-top:1px solid #333;width:180px;padding-top:3px;font-size:10px">${dtNome}</div>
+          </div>
+          <div style="text-align:center">
+            <div style="font-size:10px;margin-bottom:28px">O/A Director(a)</div>
+            <div style="border-top:1px solid #333;width:180px;padding-top:3px;font-size:10px">${Sv.dir||'____________________'}</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const mg = Sv.margens || { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+  const win = window.open('','_blank','width=900,height=700');
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Termos de Frequência — ${ano}</title>
+    <style>@page{margin:${mg.top||'10mm'} ${mg.right||'10mm'} ${mg.bot||'10mm'} ${mg.left||'10mm'}}body{margin:0;background:white}@media print{.no-print{display:none!important}}</style>
+    </head><body>${termoHtml}
+    <div class="no-print" style="text-align:center;padding:16px"><button onclick="window.print()" style="padding:10px 24px;font-size:14px;cursor:pointer">🖨️ Imprimir</button></div>
+    </body></html>`);
+  win.document.close();
+}
+
+async function editarAlunoAnoAnt(alunoId) {
+  const aluno = _alunosAnoDetalhe.find(a => a.id === alunoId);
+  if (!aluno) return;
+
+  const todasNotas = await getAllNotasAno(); // OPT-5
+  const dd = discs(aluno);
+
+  // Construir linhas de notas editáveis
+  let notasHtml = '';
+  dd.forEach(disc => {
+    const n = getN(todasNotas, aluno.id, disc, _anoDetalheAtual);
+    const f = (campo, val) => `<input type="number" min="0" max="20" step="0.01"
+      style="width:52px;padding:3px 4px;background:var(--inp);border:1px solid var(--br);border-radius:4px;color:var(--tx);font-size:11px;text-align:center"
+      data-disc="${disc}" data-campo="${campo}" value="${val !== null ? val : ''}">`;
+    const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+    const neg = mfd !== null && mfd < 10;
+    notasHtml += `<tr style="border-bottom:1px solid var(--br)">
+      <td style="padding:4px 6px;font-size:11px">${disc.slice(0,18)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('mac1', n.mac1)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('npt1', n.npt1)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('mac2', n.mac2)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('npt2', n.npt2)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('mac3', n.mac3)}</td>
+      <td style="padding:4px 2px;text-align:center">${f('npt3', n.npt3)}</td>
+      <td style="padding:4px 6px;text-align:center;font-weight:700;font-size:12px;color:${neg?'#ef4444':'#22c55e'}" class="mfd-cel" data-disc="${disc}">
+        ${mfd != null ? parseFloat(mfd).toFixed(2) : '--'}
+      </td>
+    </tr>`;
+  });
+
+  // Modal de edição completo
+  const moEdit = document.createElement('div');
+  moEdit.className = 'mo open';
+  moEdit.id = 'mo-edit-ano-ant';
+  moEdit.style.zIndex = '10000';
+  moEdit.innerHTML = `
+    <div class="mo-box xl" style="max-height:90vh;overflow-y:auto">
+      <div class="mo-hd">
+        <div class="mo-title">✏️ Editar: ${aluno.nome} · ${aluno.classe}ª · ${_anoDetalheAtual}</div>
+        <button class="mo-close" id="btn-close-edit-ant">✕</button>
+      </div>
+
+      <!-- Dados Pessoais -->
+      <div style="margin-bottom:14px">
+        <div style="font-size:11px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">👤 Dados Pessoais</div>
+        <div class="g2">
+          <div class="fg"><label class="fl">Nome Completo</label><input class="fc" id="ea-nome" value="${aluno.nome||''}"></div>
+          <div class="fg"><label class="fl">Sexo</label>
+            <select class="fc" id="ea-sexo">
+              <option value="M" ${aluno.sexo==='M'?'selected':''}>Masculino</option>
+              <option value="F" ${aluno.sexo==='F'?'selected':''}>Feminino</option>
+            </select>
+          </div>
+          <div class="fg"><label class="fl">Data de Nascimento</label><input type="date" class="fc" id="ea-dnasc" value="${aluno.dnasc||''}"></div>
+          <div class="fg"><label class="fl">Naturalidade</label><input class="fc" id="ea-nat" value="${aluno.nat||''}"></div>
+          <div class="fg"><label class="fl">Município</label><input class="fc" id="ea-mun" value="${aluno.mun||''}"></div>
+          <div class="fg"><label class="fl">Província</label><input class="fc" id="ea-prov" value="${aluno.prov||''}"></div>
+          <div class="fg"><label class="fl">Nome do Pai</label><input class="fc" id="ea-pai" value="${aluno.pai||''}"></div>
+          <div class="fg"><label class="fl">Nome da Mãe</label><input class="fc" id="ea-mae" value="${aluno.mae||''}"></div>
+          <div class="fg"><label class="fl">Encarregado</label><input class="fc" id="ea-enc" value="${aluno.enc||''}"></div>
+          <div class="fg"><label class="fl">Contacto</label><input class="fc" id="ea-tel" value="${aluno.tel||''}"></div>
+          <div class="fg"><label class="fl">Nº BI</label><input class="fc" id="ea-bi" value="${aluno.bi||''}"></div>
+          <div class="fg"><label class="fl">Local Emissão BI</label><input class="fc" id="ea-biloc" value="${aluno.biLoc||''}"></div>
+        </div>
+      </div>
+
+      <!-- Notas -->
+      <div>
+        <div style="font-size:11px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📊 Notas — ${_anoDetalheAtual}</div>
+        <div style="overflow-x:auto">
+          <table style="width:100%;font-size:11px;border-collapse:collapse">
+            <thead>
+              <tr style="background:var(--bg2)">
+                <th style="padding:5px 6px;text-align:left">Disciplina</th>
+                <th style="padding:5px 2px;text-align:center;color:#60a5fa">MAC1</th>
+                <th style="padding:5px 2px;text-align:center;color:#60a5fa">NPT1</th>
+                <th style="padding:5px 2px;text-align:center;color:#34d399">MAC2</th>
+                <th style="padding:5px 2px;text-align:center;color:#34d399">NPT2</th>
+                <th style="padding:5px 2px;text-align:center;color:#f472b6">MAC3</th>
+                <th style="padding:5px 2px;text-align:center;color:#f472b6">NPT3</th>
+                <th style="padding:5px 6px;text-align:center">MFD</th>
+              </tr>
+            </thead>
+            <tbody id="ea-notas-tbody">${notasHtml}</tbody>
+          </table>
+        </div>
+        <div style="font-size:10px;color:var(--tx3);margin-top:6px">💡 MAC = Média das Avaliações Contínuas · NPT = Nota da Prova Trimestral · MFD actualiza automaticamente</div>
+      </div>
+
+      <div class="mo-ft" style="margin-top:16px">
+        <button class="btn btn-s" id="btn-cancel-edit-ant">Cancelar</button>
+        <button class="btn btn-p" id="btn-salvar-edit-ant">💾 Guardar Tudo</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(moEdit);
+
+  // Actualizar MFD em tempo real ao digitar
+  moEdit.querySelectorAll('input[data-disc]').forEach(inp => {
+    inp.addEventListener('input', () => {
+      const disc = inp.dataset.disc;
+      const row = moEdit.querySelector(`td.mfd-cel[data-disc="${disc}"]`);
+      if (!row) return;
+      const get = c => {
+        const el = moEdit.querySelector(`input[data-disc="${disc}"][data-campo="${c}"]`);
+        return el ? pNota(el.value) : null;
+      };
+      const mt1 = calcMT(get('mac1'), get('npt1'));
+      const mt2 = calcMT(get('mac2'), get('npt2'));
+      const mt3 = calcMT(get('mac3'), get('npt3'));
+      const mfd = calcMFD(mt1, mt2, mt3);
+      row.textContent = mfd != null ? parseFloat(mfd).toFixed(2) : '--';
+      row.style.color = (mfd !== null && mfd < 10) ? '#ef4444' : '#22c55e';
+    });
+  });
+
+  const fechar = () => { moEdit.remove(); };
+  moEdit.querySelector('#btn-close-edit-ant').addEventListener('click', fechar);
+  moEdit.querySelector('#btn-cancel-edit-ant').addEventListener('click', fechar);
+  moEdit.addEventListener('click', e => { if (e.target === moEdit) fechar(); });
+
+  moEdit.querySelector('#btn-salvar-edit-ant').addEventListener('click', async () => {
+    const btn = moEdit.querySelector('#btn-salvar-edit-ant');
+    btn.disabled = true; btn.textContent = '⏳ A guardar...';
+
+    // 1. Guardar dados pessoais
+    aluno.nome   = moEdit.querySelector('#ea-nome').value.trim()   || aluno.nome;
+    aluno.sexo   = moEdit.querySelector('#ea-sexo').value          || aluno.sexo;
+    aluno.dnasc  = moEdit.querySelector('#ea-dnasc').value         || aluno.dnasc;
+    aluno.nat    = moEdit.querySelector('#ea-nat').value.trim();
+    aluno.mun    = moEdit.querySelector('#ea-mun').value.trim();
+    aluno.prov   = moEdit.querySelector('#ea-prov').value.trim();
+    aluno.pai    = moEdit.querySelector('#ea-pai').value.trim();
+    aluno.mae    = moEdit.querySelector('#ea-mae').value.trim();
+    aluno.enc    = moEdit.querySelector('#ea-enc').value.trim();
+    aluno.tel    = moEdit.querySelector('#ea-tel').value.trim();
+    aluno.bi     = moEdit.querySelector('#ea-bi').value.trim();
+    aluno.biLoc  = moEdit.querySelector('#ea-biloc').value.trim();
+    aluno._updatedAt = Date.now();
+    fbWrite('alunos', aluno.id, aluno); // BD primeiro
+    await dbPut('alunos', aluno);
+
+    // Propagar dados pessoais ao registo do ano actual (se tiver masterId)
+    if (aluno.masterId) {
+      const todosAgora = await getAllAlunosAno(); // OPT-1
+      const registoActual = todosAgora.find(x => x.masterId === aluno.masterId && x.anoLectivo === S.ano);
+      if (registoActual) {
+        registoActual.nome  = aluno.nome;
+        registoActual.sexo  = aluno.sexo;
+        registoActual.dnasc = aluno.dnasc;
+        registoActual.nat   = aluno.nat;
+        registoActual.mun   = aluno.mun;
+        registoActual.prov  = aluno.prov;
+        registoActual.pai   = aluno.pai;
+        registoActual.mae   = aluno.mae;
+        registoActual.enc   = aluno.enc;
+        registoActual.tel   = aluno.tel;
+        registoActual.bi    = aluno.bi;
+        registoActual.biLoc = aluno.biLoc;
+        registoActual._updatedAt = Date.now();
+        fbWrite('alunos', registoActual.id, registoActual); // BD primeiro
+        await dbPut('alunos', registoActual);                  // IndexedDB cache
+      }
+    }
+
+    // 2. Guardar notas
+    for (const disc of dd) {
+      const get = c => {
+        const el = moEdit.querySelector(`input[data-disc="${disc}"][data-campo="${c}"]`);
+        return el ? pNota(el.value) : null;
+      };
+      const mac1=get('mac1'), npt1=get('npt1');
+      const mac2=get('mac2'), npt2=get('npt2');
+      const mac3=get('mac3'), npt3=get('npt3');
+      const id = notaKey(aluno.id, disc, _anoDetalheAtual);
+      let n = await dbGet('notas', id);
+      if (!n) n = {id, alunoId:aluno.id, disciplina:disc, anoLectivo:_anoDetalheAtual,
+                   mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null};
+      n.mac1=mac1; n.npt1=npt1; n.mt1=calcMT(mac1,npt1);
+      n.mac2=mac2; n.npt2=npt2; n.mt2=calcMT(mac2,npt2);
+      n.mac3=mac3; n.npt3=npt3; n.mt3=calcMT(mac3,npt3);
+      n._updatedAt = Date.now();
+      fbWrite('notas', n.id, n); // BD primeiro
+      await dbPut('notas', n);
+    }
+
+    scheduleAutoSync();
+    logAction('edicao','alunos','Editado (ano ant. '+_anoDetalheAtual+'): '+aluno.nome+' · dados pessoais + notas');
+    (window.toast||function(){})('Dados e notas guardados com sucesso!', 'success');
+    fechar();
+    await abrirAnoDetalhe(_anoDetalheAtual);
+  });
+}
+
+async function salvarAlteracoesAnoAnt() {
+  // Força sincronização dos alunos modificados
+  for (const a of _alunosAnoDetalhe) {
+    a._updatedAt = a._updatedAt || Date.now();
+    fbWrite('alunos', a.id, a); // BD primeiro
+    await dbPut('alunos', a);
+  }
+  scheduleAutoSync && scheduleAutoSync();
+  logAction('edicao','alunos','Guardadas alterações do ano anterior: '+_anoDetalheAtual+' ('+_alunosAnoDetalhe.length+' alunos)');
+  (window.toast||function(){})('Alterações guardadas e a sincronizar...','success');
+}
+
+async function voltarParaAnoActual() {
+  closeMo('mo-ano-detalhe');
+  closeMo('mo-anos');
+  (window.toast||function(){})('A trabalhar no ano activo: ' + S.ano,'info');
+  loadDash && loadDash();
+}
+
+function bindAnosAnteriores() {
+  const btnConsultar = document.getElementById('btn-consultar-anos');
+  if (btnConsultar) btnConsultar.addEventListener('click', abrirConsultaAnos);
+
+  const btnExpAnoCompleto = document.getElementById('btn-exp-ano-completo');
+  if (btnExpAnoCompleto) btnExpAnoCompleto.addEventListener('click', abrirExpAnoCompleto);
+
+  const btnAnoSalvar = document.getElementById('btn-ano-detalhe-salvar');
+  if (btnAnoSalvar) btnAnoSalvar.addEventListener('click', salvarAlteracoesAnoAnt);
+
+  const btnAnoVoltar = document.getElementById('btn-ano-voltar-actual');
+  if (btnAnoVoltar) btnAnoVoltar.addEventListener('click', voltarParaAnoActual);
+
+  // Substituir a função showAnos original (botão "Anos Anteriores" no dashboard)
+  const btnAnosAnt2 = document.getElementById('btn-anos-ant');
+  if (btnAnosAnt2) {
+    // Remover listener antigo clonando
+    const clone = btnAnosAnt2.cloneNode(true);
+    btnAnosAnt2.parentNode.replaceChild(clone, btnAnosAnt2);
+    clone.addEventListener('click', abrirConsultaAnos);
+  }
+}
+
+function bindControlTab() {
+  const btnSalvarCtrl = document.getElementById('btn-salvar-controlo');
+  if (btnSalvarCtrl) btnSalvarCtrl.addEventListener('click', salvarControlo);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// FIM NOVAS FUNCIONALIDADES v2
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ═══════════════════════════════════════════════════════════════════════════
+// NAVEGAÇÃO POR SECÇÕES (Melhoria 3)
+// ═══════════════════════════════════════════════════════════════════════════
+
+function toggleNavSection(section) {
+  const body = document.getElementById('nav-body-' + section);
+  const arr  = document.getElementById('nav-arr-'  + section);
+  if (!body) return;
+  body.classList.toggle('collapsed');
+  if (arr) arr.textContent = body.classList.contains('collapsed') ? '▸' : '▾';
+  try {
+    const states = JSON.parse(localStorage.getItem('sge_nav_sections') || '{}');
+    states[section] = body.classList.contains('collapsed');
+    localStorage.setItem('sge_nav_sections', JSON.stringify(states));
+  } catch(e) {}
+}
+
+function restoreNavSectionStates() {
+  try {
+    const states = JSON.parse(localStorage.getItem('sge_nav_sections') || '{}');
+    Object.entries(states).forEach(([section, collapsed]) => {
+      if (collapsed) {
+        const body = document.getElementById('nav-body-' + section);
+        const arr  = document.getElementById('nav-arr-'  + section);
+        if (body) body.classList.add('collapsed');
+        if (arr) arr.textContent = '▸';
+      }
+    });
+  } catch(e) {}
+}
+
+function abrirSeccaoDoTab(tabName) {
+  const MAP = {
+    minipautas:'academico', pautastrim:'academico', pautageral:'academico',
+    termos:'academico', boletim:'academico', certificados:'academico',
+    matricula:'administrativo', alunos:'administrativo', cartao:'administrativo',
+    estatistica:'administrativo', dados:'administrativo',
+    definicoes:'configuracoes', users:'configuracoes', controlo:'configuracoes',
+    historico:'logs'
+  };
+  const section = MAP[tabName];
+  if (section) {
+    const body = document.getElementById('nav-body-' + section);
+    if (body && body.classList.contains('collapsed')) toggleNavSection(section);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SISTEMA DE PRAZO DE LANÇAMENTO DE NOTAS
+// ═══════════════════════════════════════════════════════════════════════════
+
+let _prazoCheckTimer = null;
+
+// Retorna { dataTs, diasRestantes, expirado, encerradoOntem } ou null
+function _getPrazoInfo() {
+  const prazo = S.prazoLancamento;
+  if (!prazo) return null;
+  const prazoTs = new Date(prazo + 'T23:59:59').getTime();
+  const agora = Date.now();
+  const msRestantes = prazoTs - agora;
+  const diasRestantes = Math.ceil(msRestantes / (1000 * 60 * 60 * 24));
+  const expirado = diasRestantes < 0;
+  // "Prazo encerrado" mostra por 1 dia (no dia seguinte ao prazo)
+  const encerradoOntem = diasRestantes === -1;
+  return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem };
+}
+
+function atualizarBannerPrazo() {
+  const banner = document.getElementById('prazo-countdown-banner');
+  if (!banner) return;
+
+  // Só mostrar para admins no dashboard
+  const isDash = document.getElementById('tab-dashboard')?.classList.contains('active');
+
+  const info = _getPrazoInfo();
+
+  if (!info) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  const { diasRestantes, expirado, encerradoOntem } = info;
+
+  // Depois de 1 dia do prazo: limpar completamente
+  if (diasRestantes < -1) {
+    banner.style.display = 'none';
+    return;
+  }
+
+  banner.style.display = 'flex';
+
+  if (encerradoOntem || diasRestantes === 0 && expirado) {
+    banner.style.background = 'rgba(239,68,68,.15)';
+    banner.style.border = '1px solid rgba(239,68,68,.4)';
+    banner.style.color = '#fca5a5';
+    banner.innerHTML = '🔒 Prazo encerrado';
+    return;
+  }
+
+  if (diasRestantes === 0) {
+    banner.style.background = 'rgba(239,68,68,.15)';
+    banner.style.border = '1px solid rgba(239,68,68,.4)';
+    banner.style.color = '#fca5a5';
+    banner.innerHTML = '🚨 Último dia para lançamento de notas!';
+  } else if (diasRestantes <= 3) {
+    banner.style.background = 'rgba(239,68,68,.12)';
+    banner.style.border = '1px solid rgba(239,68,68,.35)';
+    banner.style.color = '#fca5a5';
+    banner.innerHTML = `⚠️ ${diasRestantes} dia${diasRestantes !== 1 ? 's' : ''} para o fim do lançamento de notas`;
+  } else {
+    banner.style.background = 'rgba(245,158,11,.12)';
+    banner.style.border = '1px solid rgba(245,158,11,.4)';
+    banner.style.color = '#fde68a';
+    banner.innerHTML = `⏰ ${diasRestantes} dias para o fim do lançamento de notas`;
+  }
+}
+
+// Bloquear/desbloquear Mini-Pautas dos professores automaticamente
+async function _aplicarBloqueioMiniPautasPorPrazo() {
+  const info = _getPrazoInfo();
+  const deveBloquear = info && info.expirado;
+
+  const permTabsAcesso = getPermTabsAcesso();
+  const jaEstaBloquado = !permTabsAcesso.includes('minipautas');
+
+  if (deveBloquear && !jaEstaBloquado) {
+    // Remover minipautas do acesso dos professores
+    const novasTabsAcesso = permTabsAcesso.filter(t => t !== 'minipautas');
+    setPermTabsAcesso(novasTabsAcesso);
+    // Também guardar na BD
+    if (FB && isOnline) {
+      try {
+        const permRef = FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores');
+        const snap = await FB.getDoc(permRef);
+        const data = snap.exists() ? snap.data() : {};
+        data.tabsAcesso = novasTabsAcesso;
+        data.miniPautasBloqueadasPorPrazo = true;
+        data.lastUpdated = new Date().toISOString();
+        await FB.setDoc(permRef, data);
+      } catch(e) { console.warn('[prazo] Erro ao bloquear Mini-Pautas:', e); }
+    }
+    logAction('edicao', 'sistema', 'Mini-Pautas bloqueadas automaticamente — prazo de lançamento expirado');
+    console.log('[prazo] Mini-Pautas bloqueadas por expiração do prazo');
+  }
+}
+
+function atualizarPreviewPrazo() {
+  const preview = document.getElementById('prazo-status-preview');
+  if (!preview) return;
+  const info = _getPrazoInfo();
+  if (!info) {
+    preview.style.background = 'var(--bg2)';
+    preview.style.color = 'var(--tx3)';
+    preview.innerHTML = '📅 Sem prazo definido. As Mini-Pautas ficam sempre acessíveis.';
+    return;
+  }
+  const dt = new Date(info.dataTs).toLocaleDateString('pt-AO');
+  if (info.expirado) {
+    preview.style.background = 'rgba(239,68,68,.1)';
+    preview.style.color = '#fca5a5';
+    preview.innerHTML = `🔒 Prazo expirado em ${dt}. Mini-Pautas bloqueadas para professores.`;
+  } else if (info.diasRestantes === 0) {
+    preview.style.background = 'rgba(239,68,68,.1)';
+    preview.style.color = '#fca5a5';
+    preview.innerHTML = `🚨 Último dia! Prazo: ${dt}`;
+  } else {
+    preview.style.background = 'rgba(245,158,11,.08)';
+    preview.style.color = '#fde68a';
+    preview.innerHTML = `⏰ Prazo activo: <strong>${dt}</strong> — restam <strong>${info.diasRestantes} dia(s)</strong>`;
+  }
+}
+
+function bindPrazoButtons() {
+  const btnDef = document.getElementById('btn-def-prazo');
+  const btnLimpar = document.getElementById('btn-limpar-prazo');
+  const inputData = document.getElementById('d-prazo-data');
+  const inputDias = document.getElementById('d-prazo-dias');
+
+  if (btnDef) btnDef.addEventListener('click', async () => {
+    let dataFinal = inputData ? inputData.value : '';
+    const dias = inputDias ? parseInt(inputDias.value) : NaN;
+    if (!dataFinal && !isNaN(dias) && dias > 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + dias);
+      dataFinal = d.toISOString().slice(0, 10);
+    }
+    if (!dataFinal) {
+      (window.toast||function(){})('Preencha a data ou o número de dias.', 'warning');
+      return;
+    }
+    S.prazoLancamento = dataFinal;
+    await saveCfg();
+    atualizarBannerPrazo();
+    atualizarPreviewPrazo();
+    await _aplicarBloqueioMiniPautasPorPrazo();
+    verificarNotificacoes();
+    logAction('edicao', 'sistema', 'Prazo de lançamento definido: ' + dataFinal);
+    (window.toast||function(){})('✅ Prazo definido: ' + new Date(dataFinal + 'T12:00:00').toLocaleDateString('pt-AO'), 'success');
+  });
+
+  if (btnLimpar) btnLimpar.addEventListener('click', async () => {
+    if (!confirm('Remover o prazo de lançamento? As Mini-Pautas voltarão a estar acessíveis para professores.')) return;
+    S.prazoLancamento = null;
+    // Re-activar minipautas nas permissões
+    const tabs = getPermTabsAcesso();
+    if (!tabs.includes('minipautas')) tabs.push('minipautas');
+    setPermTabsAcesso(tabs);
+    if (FB && isOnline) {
+      try {
+        const permRef = FB.doc(FB.collection(FB.db, 'config'), 'permissoes_professores');
+        const snap = await FB.getDoc(permRef);
+        const data = snap.exists() ? snap.data() : {};
+        data.tabsAcesso = tabs;
+        data.miniPautasBloqueadasPorPrazo = false;
+        await FB.setDoc(permRef, data);
+      } catch(e) {}
+    }
+    await saveCfg();
+    atualizarBannerPrazo();
+    atualizarPreviewPrazo();
+    verificarNotificacoes();
+    logAction('edicao', 'sistema', 'Prazo de lançamento removido');
+    (window.toast||function(){})('Prazo removido. Mini-Pautas acessíveis novamente.', 'info');
+  });
+
+  // Quando o user muda os dias, actualizar a data automaticamente
+  if (inputDias) inputDias.addEventListener('input', () => {
+    const dias = parseInt(inputDias.value);
+    if (!isNaN(dias) && dias > 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + dias);
+      if (inputData) inputData.value = d.toISOString().slice(0, 10);
+    }
+  });
+  // Quando muda a data, limpar dias
+  if (inputData) inputData.addEventListener('input', () => {
+    if (inputDias) inputDias.value = '';
+  });
+}
+
+function _iniciarCheckerPrazo() {
+  if (_prazoCheckTimer) clearInterval(_prazoCheckTimer);
+  atualizarBannerPrazo();
+  _aplicarBloqueioMiniPautasPorPrazo();
+  // Verificar a cada hora (e a cada mudança de dia)
+  _prazoCheckTimer = setInterval(() => {
+    atualizarBannerPrazo();
+    _aplicarBloqueioMiniPautasPorPrazo();
+  }, 60 * 60 * 1000);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SISTEMA DE NOTIFICAÇÕES (Melhoria 4 — corrigido e expandido)
+// ═══════════════════════════════════════════════════════════════════════════
+
+let _notificacoes = [];
+let _notifLidas = new Set();
+let _notifCheckTimer = null;
+
+function _carregarNotifLidas() {
+  try {
+    const raw = localStorage.getItem('sge_notif_lidas');
+    _notifLidas = raw ? new Set(JSON.parse(raw)) : new Set();
+  } catch(e) { _notifLidas = new Set(); }
+}
+
+function _guardarNotifLidas() {
+  try {
+    localStorage.setItem('sge_notif_lidas', JSON.stringify([..._notifLidas]));
+  } catch(e) {}
+}
+
+function marcarTodasLidas() {
+  _notificacoes.forEach(n => _notifLidas.add(n.id));
+  _guardarNotifLidas();
+  renderNotifPanel();
+  atualizarBadgeNotif();
+}
+
+function atualizarBadgeNotif() {
+  const badge = document.getElementById('notif-badge');
+  const naoLidas = _notificacoes.filter(n => !_notifLidas.has(n.id)).length;
+  if (badge) {
+    badge.textContent = naoLidas;
+    badge.style.display = naoLidas > 0 ? 'flex' : 'none';
+  }
+}
+
+function _toggleNotifPanel() {
+  const panel = document.getElementById('notif-panel');
+  if (!panel) return;
+  const isOpen = panel.style.display !== 'none';
+  panel.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) {
+    renderNotifPanel();
+    // Auto-marcar como lidas após 2s de visualização
+    setTimeout(() => {
+      if (panel.style.display !== 'none') {
+        marcarTodasLidas();
+      }
+    }, 2000);
+    // Parar piscar o título
+    if (window._sgeFlashTitleTimer) {
+      clearInterval(window._sgeFlashTitleTimer);
+      window._sgeFlashTitleTimer = null;
+    }
+    if (window._sgeOriginalTitle) document.title = window._sgeOriginalTitle;
+  }
+}
+
+function _setupNotifBellListener() {
+  const bell = document.getElementById('btn-notif-bell');
+  if (bell) {
+    bell.addEventListener('click', (e) => {
+      e.stopPropagation();
+      _toggleNotifPanel();
+    });
+  }
+  const markAll = document.getElementById('btn-notif-mark-all');
+  if (markAll) {
+    markAll.addEventListener('click', (e) => {
+      e.stopPropagation();
+      marcarTodasLidas();
+    });
+  }
+  // Fechar painel ao clicar fora
+  document.addEventListener('click', (e) => {
+    const panel = document.getElementById('notif-panel');
+    const bellEl = document.getElementById('btn-notif-bell');
+    if (panel && panel.style.display !== 'none' && bellEl) {
+      if (!panel.contains(e.target) && !bellEl.contains(e.target)) {
+        panel.style.display = 'none';
+      }
+    }
+  });
+}
+
+function renderNotifPanel() {
+  const list = document.getElementById('notif-panel-list');
+  if (!list) return;
+
+  _carregarNotifLidas();
+
+  if (!_notificacoes.length) {
+    list.innerHTML = '<div style="color:var(--tx3);font-size:12px;padding:20px;text-align:center">✅ Sem notificações pendentes</div>';
+    return;
+  }
+
+  const naoLidas = _notificacoes.filter(n => !_notifLidas.has(n.id));
+  const lidas    = _notificacoes.filter(n =>  _notifLidas.has(n.id));
+
+  const renderItem = (n) => {
+    const lida = _notifLidas.has(n.id);
+    const borderColors = { error:'#ef4444', warn:'#f59e0b', success:'#22c55e', info:'#3b82f6' };
+    const bgColors     = { error:'rgba(239,68,68,.07)', warn:'rgba(245,158,11,.07)', success:'rgba(34,197,94,.07)', info:'rgba(59,130,246,.07)' };
+    const bc  = borderColors[n.tipo||'info'] || '#3b82f6';
+    const bg  = bgColors[n.tipo||'info']     || 'rgba(59,130,246,.07)';
+    const opac = lida ? '0.55' : '1';
+    const ts = n.ts ? new Date(n.ts).toLocaleString('pt-AO', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+    return `<div class="notif-item-dyn" data-nid="${n.id}" style="padding:10px 12px;border-radius:10px;margin-bottom:6px;border-left:3px solid ${bc};background:${bg};cursor:pointer;transition:.2s;opacity:${opac}">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:6px">
+        <div style="display:flex;gap:8px;align-items:flex-start;flex:1">
+          <span style="font-size:16px;flex-shrink:0">${n.icone||'🔔'}</span>
+          <div>
+            <div style="font-size:12px;font-weight:700;color:var(--tx);margin-bottom:2px">${n.titulo}</div>
+            <div style="font-size:11px;color:var(--tx2);line-height:1.4">${n.corpo}</div>
+            ${ts ? `<div style="font-size:10px;color:var(--tx3);margin-top:4px">${ts}</div>` : ''}
+          </div>
+        </div>
+        ${!lida ? `<span style="width:8px;height:8px;border-radius:50%;background:${bc};flex-shrink:0;margin-top:4px"></span>` : ''}
+      </div>
+    </div>`;
+  };
+
+  let html = '';
+  if (naoLidas.length) {
+    html += `<div style="font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;padding:0 2px">Novas (${naoLidas.length})</div>`;
+    html += naoLidas.map(renderItem).join('');
+  }
+  if (lidas.length) {
+    if (naoLidas.length) html += `<div style="height:1px;background:var(--br);margin:8px 0"></div>`;
+    html += `<div style="font-size:10px;font-weight:700;color:var(--tx3);text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;padding:0 2px">Lidas (${lidas.length})</div>`;
+    html += lidas.map(renderItem).join('');
+  }
+
+  list.innerHTML = html;
+
+  // Clicar em notificação: abrir modal de detalhe
+  list.querySelectorAll('.notif-item-dyn').forEach(el => {
+    el.addEventListener('click', () => {
+      const nid = el.dataset.nid;
+      const notif = _notificacoes.find(n => n.id === nid);
+      if (!notif) return;
+
+      // Fechar painel
+      const panel = document.getElementById('notif-panel');
+      if (panel) panel.style.display = 'none';
+
+      // Preencher modal
+      const moTitulo  = document.getElementById('mo-notif-d-titulo');
+      const moCorpo   = document.getElementById('mo-notif-d-corpo');
+      const moDetalhe = document.getElementById('mo-notif-d-detalhe');
+      if (moTitulo)  moTitulo.textContent  = (notif.icone||'🔔') + ' ' + notif.titulo;
+      if (moCorpo)   moCorpo.textContent   = notif.corpo || '';
+      if (moDetalhe) {
+        if (notif.detalhe) {
+          moDetalhe.textContent = notif.detalhe;
+          moDetalhe.style.display = 'block';
+        } else {
+          moDetalhe.textContent = '';
+          moDetalhe.style.display = 'none';
+        }
+      }
+
+      // Guardar ID para marcar como lida ao fechar
+      const mo = document.getElementById('mo-notif-detalhe');
+      if (mo) mo.dataset.notifId = nid;
+
+      // Botão "Abrir Conversa": visível só para notificações de mensagens privadas
+      const btnAbrirConv = document.getElementById('btn-notif-d-abrir-conv');
+      if (btnAbrirConv) {
+        if (notif.convId) {
+          btnAbrirConv.style.display = '';
+          // Substituir listener para evitar duplicados
+          const novo = btnAbrirConv.cloneNode(true);
+          btnAbrirConv.parentNode.replaceChild(novo, btnAbrirConv);
+          novo.addEventListener('click', () => {
+            closeMo('mo-notif-detalhe');
+            // Navegar para tab Comunicados → sub-aba Conversas → abrir conversa
+            if (typeof showTab === 'function') showTab('comunicados');
+            setTimeout(() => {
+              // Activar sub-aba Conversas
+              document.querySelectorAll('[data-comsub]').forEach(b => b.classList.remove('active'));
+              const subBtn = document.querySelector('[data-comsub="conversas"]');
+              if (subBtn) subBtn.classList.add('active');
+              const painelCom = document.getElementById('com-painel-comunicados');
+              const painelConv = document.getElementById('com-painel-conversas');
+              if (painelCom)  painelCom.style.display  = 'none';
+              if (painelConv) painelConv.style.display  = '';
+              const btnNovaConv = document.getElementById('btn-nova-conversa');
+              if (btnNovaConv) btnNovaConv.style.display = '';
+              // Carregar lista de conversas e abrir a conversa correcta
+              if (typeof loadConversas === 'function') {
+                loadConversas().then(() => {
+                  if (typeof abrirConversa === 'function') abrirConversa(notif.convId, null);
+                }).catch(() => {
+                  if (typeof abrirConversa === 'function') abrirConversa(notif.convId, null);
+                });
+              } else if (typeof abrirConversa === 'function') {
+                abrirConversa(notif.convId, null);
+              }
+            }, 200);
+          });
+        } else {
+          btnAbrirConv.style.display = 'none';
+        }
+      }
+
+      openMo('mo-notif-detalhe');
+    });
+  });
+
+  // Botão OK e fechar: marcar como lida
+  const _marcarEFechar = () => {
+    const mo = document.getElementById('mo-notif-detalhe');
+    if (mo && mo.dataset.notifId) {
+      _notifLidas.add(mo.dataset.notifId);
+      _guardarNotifLidas();
+      atualizarBadgeNotif();
+      renderNotifPanel();
+    }
+    closeMo('mo-notif-detalhe');
+  };
+
+  // Religa sempre os botões para evitar duplicados
+  ['btn-notif-d-ok', 'btn-notif-d-close'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    const novo = btn.cloneNode(true);
+    btn.parentNode.replaceChild(novo, btn);
+    novo.addEventListener('click', _marcarEFechar);
+  });
+}
+
+// Verificar notificações
+async function verificarNotificacoes() {
+  if (!currentUser) return;
+  // Não fazer fetch à BD se pausada ou offline — evita consumo de quota silencioso
+  if (_fbManualPaused || _isQuotaExcedida() || !isOnline) {
+    renderNotifPanel();
+    atualizarBadgeNotif();
+    return;
+  }
+  _carregarNotifLidas();
+  const novas = [];
+  const agora = Date.now();
+  const isAdmin = currentUser.role === 'admin';
+  const isProf  = currentUser.role === 'teacher';
+
+  try {
+    // ════════════════════════════════════════════════════════════
+    // ADMIN: Novas mensagens + novos acessos + edições de notas/dados
+    // ════════════════════════════════════════════════════════════
+    if (isAdmin) {
+      const historico = await dbAll('historico');
+      const ultimoLogin = (() => {
+        const h = historico.filter(x => x.utilizadorId === currentUser.id && x.tipo === 'login')
+                           .sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+        return h.length > 1 ? h[1].timestamp : (agora - 24*60*60*1000);
+      })();
+
+      // 1. Novos acessos ao sistema desde o último login
+      const novosAcessos = historico.filter(h =>
+        h.tipo === 'login' &&
+        h.utilizadorId !== currentUser.id &&
+        (h.timestamp||0) > ultimoLogin
+      );
+      if (novosAcessos.length) {
+        const nomes = [...new Set(novosAcessos.map(h => h.utilizadorNome||'?'))];
+        novas.push({
+          id: 'adm_acessos_' + Math.floor(ultimoLogin/60000),
+          tipo: 'info', icone: '🔐',
+          titulo: `${novosAcessos.length} novo${novosAcessos.length>1?'s':''} acesso${novosAcessos.length>1?'s':''} ao sistema`,
+          corpo: nomes.slice(0,5).join(', ') + (nomes.length>5?'...':''),
+          detalhe: novosAcessos.slice(0,20).map(h =>
+            `• ${h.utilizadorNome||'?'} — ${h.descricao||'login'} — ${new Date(h.timestamp||0).toLocaleString('pt-AO')}`
+          ).join('\n'),
+          ts: Math.max(...novosAcessos.map(h=>h.timestamp||0))
+        });
+      }
+
+      // 2. Edições de notas desde o último login
+      const edicoesNotas = historico.filter(h =>
+        h.area === 'alunos' && h.tipo === 'edicao' &&
+        (h.descricao||'').toLowerCase().includes('nota') &&
+        (h.timestamp||0) > ultimoLogin &&
+        h.utilizadorId !== currentUser.id
+      );
+      if (edicoesNotas.length) {
+        const profs = [...new Set(edicoesNotas.map(h => h.utilizadorNome||'?'))];
+        novas.push({
+          id: 'adm_notas_' + Math.floor(ultimoLogin/60000),
+          tipo: 'warn', icone: '📝',
+          titulo: `${edicoesNotas.length} edição${edicoesNotas.length>1?'ções':''} de notas`,
+          corpo: 'Por: ' + profs.slice(0,4).join(', ') + (profs.length>4?'...':''),
+          detalhe: edicoesNotas.slice(0,20).map(h =>
+            `• ${h.utilizadorNome||'?'} — ${h.descricao||''} — ${new Date(h.timestamp||0).toLocaleString('pt-AO')}`
+          ).join('\n'),
+          ts: Math.max(...edicoesNotas.map(h=>h.timestamp||0))
+        });
+      }
+
+      // 3. Edições de dados de alunos (matrículas, perfis) desde o último login
+      const edicoesAlunos = historico.filter(h =>
+        h.area === 'alunos' && h.tipo === 'edicao' &&
+        !(h.descricao||'').toLowerCase().includes('nota') &&
+        (h.timestamp||0) > ultimoLogin &&
+        h.utilizadorId !== currentUser.id
+      );
+      if (edicoesAlunos.length) {
+        novas.push({
+          id: 'adm_dados_alunos_' + Math.floor(ultimoLogin/60000),
+          tipo: 'info', icone: '👤',
+          titulo: `${edicoesAlunos.length} alteração${edicoesAlunos.length>1?'ões':''} em dados de alunos`,
+          corpo: [...new Set(edicoesAlunos.map(h=>h.utilizadorNome||'?'))].slice(0,4).join(', '),
+          detalhe: edicoesAlunos.slice(0,20).map(h =>
+            `• ${h.utilizadorNome||'?'} — ${h.descricao||''} — ${new Date(h.timestamp||0).toLocaleString('pt-AO')}`
+          ).join('\n'),
+          ts: Math.max(...edicoesAlunos.map(h=>h.timestamp||0))
+        });
+      }
+
+      // 4. Novas mensagens de chat (comunicados + conversas privadas) desde o último login
+      const chatMsgs = await dbAll('chat_store').catch(()=>[]);
+      const convMsgs = await dbAll('conv_msgs_store').catch(()=>[]);
+      const todasMsgs = [...(chatMsgs||[]), ...(convMsgs||[])];
+      const novasMsgs = todasMsgs.filter(m =>
+        (m.ts||0) > ultimoLogin && m.autorId !== currentUser.id
+      );
+      if (novasMsgs.length) {
+        const autores = [...new Set(novasMsgs.map(m=>m.autorNome||'?'))];
+        novas.push({
+          id: 'adm_msgs_' + Math.floor(ultimoLogin/60000),
+          tipo: 'info', icone: '💬',
+          titulo: `${novasMsgs.length} nova${novasMsgs.length>1?'s':''} mensagem${novasMsgs.length>1?'ns':''} de chat`,
+          corpo: 'De: ' + autores.slice(0,4).join(', ') + (autores.length>4?'...':''),
+          detalhe: novasMsgs.slice(0,15).map(m =>
+            `• ${m.autorNome||'?'} — "${(m.texto||'').slice(0,60)}${(m.texto||'').length>60?'...':''}" — ${new Date(m.ts||0).toLocaleString('pt-AO')}`
+          ).join('\n'),
+          ts: Math.max(...novasMsgs.map(m=>m.ts||0))
+        });
+      }
+    }
+
+    // ════════════════════════════════════════════════════════════
+    // PROFESSOR: Novas mensagens + novos comunicados
+    // ════════════════════════════════════════════════════════════
+    if (isProf) {
+      const ultimoLoginTs = (() => {
+        try {
+          const raw = localStorage.getItem('sge_prof_last_notif_' + currentUser.id);
+          return raw ? parseInt(raw) : (agora - 24*60*60*1000);
+        } catch(e) { return agora - 24*60*60*1000; }
+      })();
+
+      // 1. Novos comunicados desde o último login
+      const comunicados = await dbAll('comunicados_store').catch(()=>[]);
+      const novosComs = comunicados.filter(c => {
+        if ((c.ts||0) <= ultimoLoginTs) return false;
+        if (c.publico === 'professores') return true;
+        if (c.publico === 'todos') return true;
+        if (c.publico === 'turma') {
+          const minhasTurmas = (currentUser.classes||[]);
+          return minhasTurmas.includes(c.turma);
+        }
+        return false;
+      });
+      if (novosComs.length) {
+        novas.push({
+          id: 'prof_coms_' + Math.floor(ultimoLoginTs/60000),
+          tipo: 'info', icone: '📢',
+          titulo: `${novosComs.length} novo${novosComs.length>1?'s':''} comunicado${novosComs.length>1?'s':''}`,
+          corpo: novosComs.slice(0,3).map(c=>c.titulo||'(sem título)').join(' · '),
+          detalhe: novosComs.slice(0,10).map(c =>
+            `📢 ${c.titulo||'(sem título)'}\nDe: ${c.autorNome||'?'} — ${new Date(c.ts||0).toLocaleString('pt-AO')}\n${(c.corpo||'').slice(0,100)}${(c.corpo||'').length>100?'...':''}`
+          ).join('\n\n'),
+          ts: Math.max(...novosComs.map(c=>c.ts||0))
+        });
+      }
+
+      // 2. Novas mensagens de chat dirigidas ao professor
+      const chatMsgs = await dbAll('chat_store').catch(()=>[]);
+      const convMsgs = await dbAll('conv_msgs_store').catch(()=>[]);
+      const todasMsgs = [...(chatMsgs||[]), ...(convMsgs||[])];
+      const novasMsgs = todasMsgs.filter(m =>
+        (m.ts||0) > ultimoLoginTs && m.autorId !== currentUser.id
+      );
+      if (novasMsgs.length) {
+        const autores = [...new Set(novasMsgs.map(m=>m.autorNome||'?'))];
+        novas.push({
+          id: 'prof_msgs_' + Math.floor(ultimoLoginTs/60000),
+          tipo: 'info', icone: '💬',
+          titulo: `${novasMsgs.length} nova${novasMsgs.length>1?'s':''} mensagem${novasMsgs.length>1?'ns':''}`,
+          corpo: 'De: ' + autores.slice(0,4).join(', ') + (autores.length>4?'...':''),
+          detalhe: novasMsgs.slice(0,15).map(m =>
+            `• ${m.autorNome||'?'} — "${(m.texto||'').slice(0,60)}${(m.texto||'').length>60?'...':''}" — ${new Date(m.ts||0).toLocaleString('pt-AO')}`
+          ).join('\n'),
+          ts: Math.max(...novasMsgs.map(m=>m.ts||0))
+        });
+      }
+
+      // Guardar timestamp para próxima verificação
+      try { localStorage.setItem('sge_prof_last_notif_' + currentUser.id, String(agora)); } catch(e) {}
+    }
+
+  } catch(e) { console.warn('[notificações]', e); }
+
+  _notificacoes = novas;
+  renderNotifPanel();
+  atualizarBadgeNotif();
+}
+
+function iniciarVerificacaoNotificacoes() {
+  verificarNotificacoes();
+  if (_notifCheckTimer) clearInterval(_notifCheckTimer);
+  // Intervalo reduzido para 30s — garante actualização quasi-instantânea
+  _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
+  // Iniciar notificações do browser em tempo real
+  _iniciarNotificacoesBrowser();
+}
+
+// ── NOTIFICAÇÕES DO BROWSER — delegadas ao sge-comunicados.js ──────────────
+// As funções abaixo são stubs de compatibilidade. A lógica real está em
+// sge-comunicados.js que gere watchers, badges e notificações do browser.
+let _browserNotifPermission = false;
+let _notifBrowserLastTs = {};
+
+async function _pedirPermissaoNotifBrowser() {
+  // Delegado ao sge-comunicados.js
+  if (typeof Notification === 'undefined') return false;
+  if (Notification.permission === 'granted') { _browserNotifPermission = true; return true; }
+  if (Notification.permission === 'denied') return false;
+  try { const p = await Notification.requestPermission(); _browserNotifPermission = p === 'granted'; return _browserNotifPermission; } catch(e) { return false; }
+}
+function _dispararNotifBrowser(titulo, corpo) {
+  if (!_browserNotifPermission || !('Notification' in window) || Notification.permission !== 'granted') return;
+  try { new Notification(titulo, { body: corpo, icon: '/favicon.ico' }); } catch(e) {}
+}
+// Handles dos watchers — geridos pelo sge-comunicados.js
+let _notifWatchers = {};
+function _pararWatchersNotificacao() {
+  Object.values(_notifWatchers).forEach(u => { if (u) try { u(); } catch(e) {} });
+  _notifWatchers = {};
+}
+function _iniciarNotificacoesBrowser() {
+  // Delegado a sge-comunicados.js — evitar duplicação de listeners
+  console.log('[SGE] _iniciarNotificacoesBrowser: delegado ao sge-comunicados.js');
+}
+function _adicionarNotifInterna(notif) {
+  // Manter compatibilidade com código existente
+  if (!notif || !notif.id) return;
+  if (!window._notificacoes) window._notificacoes = [];
+  if (window._notificacoes.find(n => n.id === notif.id)) return;
+  window._notificacoes.unshift(notif);
+  if (window._notificacoes.length > 50) window._notificacoes.length = 50;
+  if (typeof renderNotifPanel === 'function') renderNotifPanel();
+  if (typeof atualizarBadgeNotif === 'function') atualizarBadgeNotif();
+  _sgeFlashTitle('🔔 Nova notificação!');
+}
+function _incrementarBadgeComunicados() {
+  // Delegado ao sge-comunicados.js
+  if (typeof window._atualizarNavBadge === 'function') {
+    const badge = document.getElementById('com-badge');
+    const badgeSub = document.getElementById('com-badge-sub');
+    [badge, badgeSub].forEach(b => {
+      if (!b) return;
+      const n = (parseInt(b.textContent) || 0) + 1;
+      b.textContent = n; b.style.display = '';
+    });
+    window._atualizarNavBadge();
+  }
+  _sgeFlashTitle('🔔 Nova mensagem!');
+}
+let _sgeFlashTitleTimer = null;
+function _sgeFlashTitle(msg) {
+  if (_sgeFlashTitleTimer) return;
+  const orig = window._sgeOriginalTitle || document.title;
+  window._sgeOriginalTitle = orig;
+  let count = 0;
+  _sgeFlashTitleTimer = setInterval(() => {
+    document.title = count++ % 2 === 0 ? (msg || '🔔 Nova mensagem!') : orig;
+    if (count >= 12) { clearInterval(_sgeFlashTitleTimer); _sgeFlashTitleTimer = null; document.title = orig; }
+  }, 600);
+}
+async function detectarIP() {
+  try {
+    const resp = await fetch('https://api.ipify.org?format=json', {signal: AbortSignal.timeout(4000)});
+    const data = await resp.json();
+    window._clientIP = data.ip || null;
+  } catch(e) {
+    try {
+      const r2 = await fetch('https://api.my-ip.io/ip.json', {signal: AbortSignal.timeout(3000)});
+      const d2 = await r2.json();
+      window._clientIP = d2.ip || null;
+    } catch(e2) { window._clientIP = null; }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INÍCIO DA SECÇÃO INIT
+// ═══════════════════════════════════════════════════════════════════════════
+async function init(){
+  try{
+    // ── BLOQUEIO IMEDIATO se licença foi revogada na sessão anterior ──────────
+    try {
+      if (localStorage.getItem('sge_licence_revoked') === '1') {
+        // Verificar se continua revogado no servidor antes de bloquear permanentemente
+        // Por segurança, bloquear imediatamente e deixar o listener de licença desbloquear se necessário
+        document.getElementById('main-system') && (document.getElementById('main-system').style.display = 'none');
+        document.getElementById('sidebar') && (document.getElementById('sidebar').style.display = 'none');
+        document.getElementById('login-screen') && (document.getElementById('login-screen').style.display = 'none');
+        if (typeof _sgeShowBlockScreen === 'function') {
+          _sgeShowBlockScreen(
+            'A licença desta escola foi revogada pelo administrador.\nContacte o suporte SGE para renovação.',
+            '#ef4444', '🔒'
+          );
+        }
+        // O listener de licença (_iniciarListenerLicenca) vai limpar esta flag se a licença for reactivada
+      }
+    } catch(_) {}
+    // Detectar IP para auditoria (assíncrono, não bloqueia)
+    detectarIP();
+    // Restaurar estados das secções da navegação
+    restoreNavSectionStates();
+    // Ensure toast container exists
+    if (!document.getElementById('toasts')) {
+      const toastContainer = document.createElement('div');
+      toastContainer.id = 'toasts';
+      document.body.appendChild(toastContainer);
+    }
+    
+    // ── RESET DO INDEXEDDB QUANDO MUDA A ESCOLA ─────────────────────────────
+    // O IndexedDB 'SGEv4' é partilhado por todo o domínio. Se a escola activa
+    // mudou (projectId diferente do último registado), apagar o IDB inteiro antes
+    // de abrir, para que a nova escola comece com dados limpos da sua BD.
+    await (async function _resetIDBIfSchoolChanged() {
+      try {
+        // v6: usar sge_school_id como fonte de verdade (isolamento por escola)
+        // Fallback para sge_active_fb_config por retrocompatibilidade
+        let currentProjectId = localStorage.getItem('sge_school_id');
+        if (!currentProjectId) {
+          const activeCfgRaw = localStorage.getItem('sge_active_fb_config');
+          if (activeCfgRaw) {
+            try {
+              const activeCfg = JSON.parse(activeCfgRaw);
+              currentProjectId = activeCfg && activeCfg.projectId;
+            } catch(_e) {}
+          }
+        }
+        // Tentar obter via _SGE_ACTIVE_CFG (definido pelo supabase-init v6)
+        if (!currentProjectId && window._SGE_ACTIVE_CFG) {
+          currentProjectId = window._SGE_ACTIVE_CFG.projectId;
+        }
+        if (!currentProjectId) return;
+
+        const lastProjectId = localStorage.getItem('sge_last_project_id');
+
+        if (lastProjectId && lastProjectId !== currentProjectId) {
+          // Escola mudou — apagar IndexedDB desta escola anterior
+          console.log('[SGE] Escola mudou (' + lastProjectId + ' → ' + currentProjectId + ') — a limpar IndexedDB...');
+          await new Promise((resolve) => {
+            const req = indexedDB.deleteDatabase('SGEv4');
+            req.onsuccess = () => { console.log('[SGE] IndexedDB limpo para nova escola.'); resolve(); };
+            req.onerror   = () => { console.warn('[SGE] Erro ao limpar IDB:', req.error); resolve(); };
+            req.onblocked = () => { console.warn('[SGE] IDB bloqueado — feche outros separadores.'); resolve(); };
+          });
+          // Limpar sessão anterior (utilizadores da outra escola)
+          localStorage.removeItem('sge_adm_session_id');
+        }
+
+        // Registar o projectId activo
+        localStorage.setItem('sge_last_project_id', currentProjectId);
+      } catch(e) {
+        console.warn('[SGE] _resetIDBIfSchoolChanged erro:', e);
+      }
+    })();
+    // ────────────────────────────────────────────────────────────────────────
+
+    await initDB();
+    await _flushLogQueue(); // Processar histórico pendente
+    await loadCfg();
+    initFirebase();
+    setupPermissoesListener(); // única chamada — duplicata removida (causava 2 listeners na BD)
+    bindEvents();
+    bindClearButtons();
+    bindAnosAnteriores();
+    bindControlTab();
+    startClock();
+    await carregarPermissoesDoFirebase();
+
+    // INICIAR SINCRONIZAÇÃO AUTOMÁTICA A CADA 2 MINUTOS
+    if (typeof iniciarAutoSyncPeriodico === 'function') {
+      iniciarAutoSyncPeriodico();
+    }
+
+    // ── Restaurar sessão ao recarregar a página ──────────────────────────
+    // Validação SEMPRE feita no Supabase (nunca só IDB). sge_adm_session_id é
+    // apenas uma pista de qual user buscar; a validação final vem da BD.
+    const savedSessionId = localStorage.getItem('sge_adm_session_id');
+    if (savedSessionId) {
+      try {
+        let user = null;
+        if (FB && isOnline) {
+          // Verificar SEMPRE no Supabase primeiro
+          try {
+            const { db, doc: _docRef, getDoc: _getDoc } = FB;
+            const snap = await _getDoc(_docRef(db, 'users', savedSessionId));
+            const fbUser = (snap && snap.exists && snap.exists()) ? (snap.data ? snap.data() : snap) : null;
+            if (fbUser && fbUser.id) {
+              await dbPut('users', fbUser).catch(() => {});
+              user = fbUser;
+            }
+          } catch(eFB) {
+            // Supabase inacessivel: fallback IDB apenas para manter sessão activa
+            console.warn('[sessao] Supabase indisponivel na restauracao de sessao:', eFB);
+            user = await dbGet('users', savedSessionId).catch(() => null);
+          }
+        } else {
+          // Offline: permitir IDB para nao bloquear uso sem internet
+          user = await dbGet('users', savedSessionId).catch(() => null);
+        }
+
+        if (user && user.status === 'approved') {
+          currentUser = user;
+          isVip = await calcIsVip(user);
+          await iniciarSessaoUI(user);
+          await _flushLogQueue();
+          // Aplicar permissoes dinamicas se professor
+          if (currentUser.role === 'teacher') {
+            await carregarPermissoesDoFirebase();
+            aplicarPermissoesParaProfessor();
+          }
+          return; // Sessao restaurada, nao mostrar ecra de login
+        } else {
+          localStorage.removeItem('sge_adm_session_id');
+        }
+      } catch(e) {
+        console.warn('Erro ao restaurar sessao:', e);
+        localStorage.removeItem('sge_adm_session_id');
+      }
+    }
+    // Sem sessao valida — garantir que ecra de login esta visivel
+    document.getElementById('login-screen').style.display = 'flex';
+    // ────────────────────────────────────────────────────────────────────
+
+    // Controlo de acesso: sistema só acessível após activação via Janela de Licença
+    if (window._SGE_NOT_ACTIVATED || window._FB_CONFIG_MISSING) {
+      // v6: o supabase-init já tentou todas as fontes (URL, cookie, localStorage).
+      // Se chegou aqui, não há config válida — mostrar ecrã de activação.
+      // Verificar uma última vez via cookie sge_c_param (pode ter sido escrito
+      // pelo supabase-init mas ainda não relido neste ciclo).
+      const _gcCk = (n) => { try { const m = document.cookie.match('(?:^|;)\\s*'+n+'=([^;]*)'); return m ? decodeURIComponent(m[1]) : ''; } catch(e){ return ''; } };
+      const _savedC = _gcCk('sge_c_param');
+      if (_savedC) {
+        // Há um cookie válido — a config devia ter sido carregada. Recarregar.
+        console.warn('[SGE] Config em cookie mas não carregada — a recarregar...');
+        setTimeout(() => location.reload(), 500);
+        return;
+      }
+
+      document.getElementById('login-screen').style.display = 'none';
+      if (typeof _mostrarEcraConfiguracaoBD === 'function') {
+        _mostrarEcraConfiguracaoBD();
+      }
+      return;
+    }
+
+    // Check if first user
+    // Sem sessão guardada → mostrar ecrã de login
+    document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('main-system').style.display = 'none';
+
+    const isFirst = await checkFirstUser();
+    if (isFirst) {
+      (window.toast||function(){})('Bem-vindo! Crie o primeiro utilizador (será VIP).', 'info', 5000);
+    }
+    
+  }catch(e){
+    console.error(e);
+    alert('Erro ao iniciar: '+e.message);
+  }
+}
+
+// Após initFirebase, adicionar:
+// Restaurar estado de pausa manual se o utilizador a tinha activa
+try {
+  if (localStorage.getItem('sge_fb_manual_paused') === '1') {
+    _fbManualPaused = true;
+    console.log('[SGE] BD estava pausada manualmente — mantendo pausada.');
+  }
+} catch(_) {}
+iniciarAutoSyncPeriodico();
+// Actualizar botão de pausa quando o DOM estiver pronto
+setTimeout(_atualizarBotaoPausa, 1200);
+
+// Ensure DOM is loaded before init
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
+
+// ========== FUNÇÃO PARA GUARDAR DEFINIÇÕES ==========
+async function saveSettings() {
+  console.log('🔵 Função saveSettings chamada');
+  
+  try {
+    // Recolher valores dos campos
+    S.emoji = document.getElementById('d-emoji')?.value || '🏫';
+    S.sname = document.getElementById('d-sname')?.value || 'SGE Escolar';
+    S.escola = document.getElementById('d-escola')?.value || '';
+    S.ano = document.getElementById('d-ano')?.value || S.ano;
+    S.cab1 = document.getElementById('d-cab1')?.value || '';
+    S.cab2 = document.getElementById('d-cab2')?.value || '';
+    S.cab3 = document.getElementById('d-cab3')?.value || '';
+    S.cab4 = document.getElementById('d-cab4')?.value || '';
+    S.cab5 = document.getElementById('d-cab5')?.value || '';
+    S.dir = document.getElementById('d-dir')?.value || '';
+    S.sped = document.getElementById('d-sped')?.value || '';
+    S.sadm = document.getElementById('d-sadm')?.value || '';
+    S.csec = document.getElementById('d-csec')?.value || '';
+    // Data e local da pauta geral
+    S.pautaLocal = document.getElementById('d-pauta-local')?.value || '';
+    S.pautaDia   = document.getElementById('d-pauta-dia')?.value   || '';
+    S.pautaMes   = document.getElementById('d-pauta-mes')?.value   || '';
+    S.pautaAno   = document.getElementById('d-pauta-ano')?.value   || '';
+    S.pautaNumero= document.getElementById('d-pauta-numero')?.value|| '';
+    // Data do Conselho de Notas
+    S.conselhoLocal = document.getElementById('d-conselho-local')?.value || '';
+    S.conselhoDia   = document.getElementById('d-conselho-dia')?.value   || '';
+    S.conselhoMes   = document.getElementById('d-conselho-mes')?.value   || '';
+    S.conselhoAno   = document.getElementById('d-conselho-ano')?.value   || '';
+    // Configurações de Certificados
+    S.certNum               = document.getElementById('d-cert-num')?.value || '';
+    S.certDecretoNum        = document.getElementById('d-cert-decreto')?.value || '';
+    S.certProcessoNum       = document.getElementById('d-cert-processo')?.value || '';
+    S.certLivroNum          = document.getElementById('d-cert-livro')?.value || '';
+    S.certConferido         = document.getElementById('d-cert-conferido')?.value || '';
+    S.certColegio           = document.getElementById('d-cert-colegio')?.value || '';
+    S.certMunicipioEscola   = document.getElementById('d-cert-municipio-escola')?.value || '';
+    S.certConferido         = document.getElementById('d-cert-conferido')?.value || '';
+    S.certBBranco           = document.getElementById('d-cert-b-branco')?.checked || false;
+
+    // Tipografia por documento
+    if (typeof _saveDocTypoFromUI === 'function') _saveDocTypoFromUI();
+    else if (typeof window._saveDocTypoFromUI === 'function') window._saveDocTypoFromUI();
+    if (typeof _applyDocFont === 'function') _applyDocFont();
+    else if (typeof window._applyDocFont === 'function') window._applyDocFont();
+
+    // Dizeres do certificado — textarea única
+    S.certTextos = {
+      textoCompleto:   document.getElementById('d-cert-texto-completo')?.value || '',
+      cicloBasico:     document.getElementById('d-cert-ciclo-basico')?.value || '',
+      cicloEJA:        document.getElementById('d-cert-ciclo-eja')?.value || '',
+      labelConferido:  document.getElementById('d-cert-label-conferido')?.value || '',
+      labelDir:        document.getElementById('d-cert-label-dir')?.value || '',
+      rodapeA:         document.getElementById('d-cert-rodape-a')?.value || '',
+      rodapeB:         document.getElementById('d-cert-rodape-b')?.value || '',
+    };
+
+    // Margens
+    S.margens = {
+      top: document.getElementById('d-mg-top')?.value || '10mm',
+      bot: document.getElementById('d-mg-bot')?.value || '10mm',
+      left: document.getElementById('d-mg-left')?.value || '10mm',
+      right: document.getElementById('d-mg-right')?.value || '10mm'
+    };
+    
+    // Validar ano lectivo
+    if (!S.ano) {
+      (window.toast||function(){})('O ano lectivo é obrigatório.', 'error');
+      return;
+    }
+    
+    // Aplicar as configurações na interface
+    applySettings();
+    
+    // Guardar no IndexedDB
+    if (typeof saveCfg === 'function') {
+      await saveCfg();
+      console.log('✅ Configurações guardadas no IndexedDB');
+    } else {
+      console.warn('⚠️ Função saveCfg não encontrada');
+      // Fallback: guardar no localStorage
+      try {
+        localStorage.setItem('sge_settings', JSON.stringify(S));
+      } catch(e) {
+        console.error('Erro ao guardar no localStorage:', e);
+      }
+    }
+    
+    // Mostrar mensagem de sucesso
+    logAction('edicao','sistema','Definições do sistema guardadas.');
+    const msg = (typeof FB !== 'undefined' && FB && typeof isOnline !== 'undefined' && isOnline) 
+      ? 'Definições guardadas e sincronizadas! ☁️' 
+      : 'Definições guardadas localmente.';
+    (window.toast||function(){})(msg, 'success');
+    
+    // Registrar no histórico se disponível
+    if (typeof logAction === 'function') {
+      logAction('edicao', 'sistema', 'Definições actualizadas por ' + (window.currentUser ? window.currentUser.nome : 'sistema'));
+    }
+    
+  } catch (error) {
+    console.error('❌ Erro ao guardar definições:', error);
+    (window.toast||function(){})('Erro ao guardar definições: ' + error.message, 'error');
+  }
+}
+
+// Garantir que o botão tem o evento correto
+setTimeout(function() {
+  const btn = document.getElementById('btn-salvar-def');
+  if (btn) {
+    // Remover eventos antigos (se houver)
+    const novoBtn = btn.cloneNode(true);
+    btn.parentNode.replaceChild(novoBtn, btn);
+    
+    // Adicionar evento novo
+    novoBtn.addEventListener('click', saveSettings);
+    console.log('✅ Evento do botão Guardar Definições recarregado');
+  } else {
+    console.error('❌ Botão btn-salvar-def não encontrado no DOM');
+  }
+}, 1000);
+
+// ── Expor funções necessárias para o escopo global (chamadas via onclick em HTML) ──
+window.toggleNavSection = toggleNavSection;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MÓDULO: RECUPERAÇÃO / ALTERAÇÃO DE SENHA
+// ═══════════════════════════════════════════════════════════════════════════
+
+function initForgotPassword() {
+  const btnForgot = document.getElementById('btn-forgot-pw');
+  const overlay = document.getElementById('forgot-pw-overlay');
+  const btnClose = document.getElementById('btn-close-forgot');
+  const btnSend = document.getElementById('btn-send-forgot');
+  const msgEl = document.getElementById('forgot-msg');
+
+  // Usar flag para evitar duplicação de listeners se chamado mais que uma vez
+  if (overlay && overlay._forgotInited) return;
+  if (overlay) overlay._forgotInited = true;
+
+  if (btnForgot) btnForgot.addEventListener('click', () => {
+    overlay.style.display = 'flex';
+    const inp = document.getElementById('forgot-email');
+    // Pré-preencher com o email do campo de login, se existir
+    const loginEmail = document.getElementById('login-email');
+    if (inp && loginEmail && loginEmail.value.trim()) inp.value = loginEmail.value.trim();
+    else if (inp) inp.value = '';
+    if (msgEl) { msgEl.textContent = ''; msgEl.style.color = ''; }
+  });
+
+  if (btnClose) btnClose.addEventListener('click', () => {
+    overlay.style.display = 'none';
+  });
+
+  if (overlay) overlay.addEventListener('click', e => {
+    if (e.target === overlay) overlay.style.display = 'none';
+  });
+
+  if (btnSend) btnSend.addEventListener('click', async () => {
+    const emailInput = document.getElementById('forgot-email');
+    const email = (emailInput ? emailInput.value.trim() : '').toLowerCase();
+
+    if (!email || !email.includes('@')) {
+      if (msgEl) { msgEl.style.color = '#ef4444'; msgEl.textContent = 'Introduza um email válido.'; }
+      return;
+    }
+
+    if (btnSend) { btnSend.disabled = true; btnSend.textContent = 'A enviar...'; }
+
+    // Procurar utilizador (case-insensitive)
+    let user = null;
+    try {
+      const localUsers = await dbAll('users');
+      user = localUsers.find(u => u.email && u.email.toLowerCase() === email) || null;
+
+      if (!user && FB && isOnline) {
+        const { db, collection, getDocs } = FB;
+        const snap = await getDocs(collection(db, 'users'));
+        const fbUser = snap.docs.map(d => d.data()).find(u => u.email && u.email.toLowerCase() === email);
+        if (fbUser) {
+          await dbPutSafe('users', fbUser);
+          user = fbUser;
+        }
+      }
+    } catch(e) {
+      console.warn('[forgotPw] erro ao procurar utilizador:', e);
+    }
+
+    if (btnSend) { btnSend.disabled = false; btnSend.textContent = 'Enviar Pedido'; }
+
+    if (!user) {
+      // Por segurança, não revelar se o email existe ou não
+      if (msgEl) { msgEl.style.color = '#22c55e'; msgEl.textContent = '✅ Se o email existir no sistema, o administrador será notificado.'; }
+      setTimeout(() => { overlay.style.display = 'none'; }, 3000);
+      return;
+    }
+
+    // Marcar como solicitando reset
+    user.resetSolicitado = true;
+    user.resetAprovado = false;
+    user.resetSolicitadoEm = new Date().toISOString();
+    user._updatedAt = Date.now();
+    try {
+      fbWrite('users', user.id, user); // BD primeiro
+      await dbPut('users', user);
+      if (msgEl) { msgEl.style.color = '#22c55e'; msgEl.textContent = '✅ Pedido enviado! Aguarde aprovação do administrador.'; }
+    } catch(e) {
+      if (msgEl) { msgEl.style.color = '#ef4444'; msgEl.textContent = 'Erro ao enviar pedido. Tente novamente.'; }
+    }
+    setTimeout(() => { overlay.style.display = 'none'; }, 3000);
+  });
+}
+
+// Alterar senha pelo próprio utilizador
+function initChangePw() {
+  const btnOpen = document.getElementById('btn-change-pw-sidebar');
+  if (btnOpen) btnOpen.addEventListener('click', () => openMo('mo-change-pw'));
+
+  const btnSave = document.getElementById('btn-change-pw-save');
+  if (btnSave) btnSave.addEventListener('click', async () => {
+    const oldPw = document.getElementById('cp-old').value;
+    const newPw = document.getElementById('cp-new').value;
+    const conf = document.getElementById('cp-conf').value;
+    const errEl = document.getElementById('cp-error');
+    errEl.textContent = '';
+
+    if (!oldPw || !newPw || !conf) { errEl.textContent = 'Preencha todos os campos.'; return; }
+    if (newPw.length < 4) { errEl.textContent = 'A nova senha deve ter no mínimo 4 caracteres.'; return; }
+    if (newPw !== conf) { errEl.textContent = 'As senhas não coincidem.'; return; }
+
+    const oldHash = await hashPassword(oldPw);
+    const user = await dbGet('users', currentUser.id);
+    if (!user) { errEl.textContent = 'Utilizador não encontrado.'; return; }
+    // Aceitar tanto hash novo quanto btoa (legado)
+    if (user.senha !== oldHash && user.senha !== btoa(oldPw)) {
+      errEl.textContent = 'Senha actual incorrecta.';
+      return;
+    }
+    const newHash = await hashPassword(newPw);
+    user.senha = newHash;
+    user._updatedAt = Date.now();
+    fbWrite('users', user.id, user); // BD primeiro
+    await dbPut('users', user);
+    currentUser = user;
+    closeMo('mo-change-pw');
+    (window.toast||function(){})('✅ Senha alterada com sucesso!', 'success');
+    ['cp-old','cp-new','cp-conf'].forEach(id => { const el = document.getElementById(id); if(el) el.value=''; });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MÓDULO: FOTO DE PERFIL
+// ═══════════════════════════════════════════════════════════════════════════
+
+function initProfilePhoto() {
+  const input = document.getElementById('sidebar-foto-input');
+  const avatarEmoji = document.getElementById('sidebar-avatar-emoji');
+  const avatarImg = document.getElementById('sidebar-avatar-img');
+
+  if (input) input.addEventListener('change', async e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async ev => {
+      // Comprimir para 100x100
+      const img = new Image();
+      img.onload = async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 100; canvas.height = 100;
+        canvas.getContext('2d').drawImage(img, 0, 0, 100, 100);
+        const data = canvas.toDataURL('image/jpeg', 0.7);
+        // Save to user record
+        const user = await dbGet('users', currentUser.id);
+        if (user) {
+          user.fotoPerfil = data;
+          user._updatedAt = Date.now();
+          fbWrite('users', user.id, user); // BD primeiro
+          await dbPut('users', user);
+          currentUser = user;
+          _applySidebarAvatar(data);
+          (window.toast||function(){})('📷 Foto actualizada!', 'success');
+        }
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+}
+
+function _applySidebarAvatar(foto) {
+  const avatarEmoji = document.getElementById('sidebar-avatar-emoji');
+  const avatarImg = document.getElementById('sidebar-avatar-img');
+  if (!avatarImg) return;
+  if (foto) {
+    avatarImg.src = foto;
+    avatarImg.style.display = 'block';
+    if (avatarEmoji) avatarEmoji.style.display = 'none';
+  } else {
+    avatarImg.style.display = 'none';
+    if (avatarEmoji) avatarEmoji.style.display = 'block';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+// MÓDULO DE COMUNICADOS — movido para sge-comunicados.js
+// Todas as funções de comunicados, chat e conversas estão em sge-comunicados.js
+
+// MÓDULO: GESTÃO DE RESET DE SENHA NA ABA DE UTILIZADORES
+// ═══════════════════════════════════════════════════════════════════════════
+
+function _renderResetSenhaUsers(users) {
+  // Utilizadores com pedido pendente (ainda não aprovado)
+  const pendingReset = users.filter(u => u.resetSolicitado && !u.resetAprovado && u.status === 'approved');
+  // Utilizadores com reset já aprovado (aguardam novo login para definir senha)
+  const approvedReset = users.filter(u => u.resetAprovado === true && u.status === 'approved');
+
+  if (!pendingReset.length && !approvedReset.length) return '';
+
+  let html = '';
+
+  if (pendingReset.length) {
+    html += `<div class="card" style="border:1px solid rgba(245,158,11,.4);margin-bottom:14px" id="reset-pendentes-card">
+      <div class="card-title" style="color:#f59e0b;margin-bottom:10px">🔑 Solicitações de Nova Senha (${pendingReset.length})</div>
+      ${pendingReset.map(u => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${u.id}">
+          <div>
+            <div style="font-weight:600;font-size:13px">${u.nome}</div>
+            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-size:11px;color:#f59e0b;margin-top:2px">🔑 Pedido em: ${u.resetSolicitadoEm ? new Date(u.resetSolicitadoEm).toLocaleString('pt-AO') : 'data desconhecida'}</div>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${u.id}" data-nome="${u.nome}">✅ Aprovar</button>
+            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${u.id}" data-nome="${u.nome}">❌ Recusar</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>`;
+  }
+
+  if (approvedReset.length) {
+    html += `<div class="card" style="border:1px solid rgba(34,197,94,.3);margin-bottom:14px" id="reset-aprovados-card">
+      <div class="card-title" style="color:#22c55e;margin-bottom:10px">✅ Resets Aprovados — Aguardam Novo Login (${approvedReset.length})</div>
+      ${approvedReset.map(u => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-weight:600;font-size:13px">${u.nome}</div>
+            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-size:11px;color:#22c55e;margin-top:2px">✅ Reset aprovado — no próximo login a senha será redefinida</div>
+          </div>
+          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${u.id}" data-nome="${u.nome}" title="Cancelar aprovação">🚫 Cancelar</button>
+        </div>
+      `).join('')}
+    </div>`;
+  }
+
+  return html;
+}
+
+// Patch into loadUsers — inject reset requests section
+const _origLoadUsers = typeof loadUsers === 'function' ? loadUsers : null;
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MÓDULO: DASHBOARD — COMPARAÇÃO ENTRE TURMAS
+// ═══════════════════════════════════════════════════════════════════════════
+
+async function loadDashboardComparacaoTurmas() {
+  const container = document.getElementById('dash-comparacao-turmas');
+  if (!container) return;
+  const alunos = await dbByIdx('alunos', 'ano', S.ano);
+  const notas = await getAllNotasAno(); // OPT-5
+  if (!alunos.length) { container.innerHTML = ''; return; }
+
+  // Agrupar por classe+turma
+  const grupos = {};
+  alunos.forEach(a => {
+    if (!a.turma) return;
+    const key = (a.classe || '?') + '_' + a.turma;
+    if (!grupos[key]) grupos[key] = { classe: a.classe, turma: a.turma, alunos: [] };
+    grupos[key].alunos.push(a);
+  });
+
+  const stats = Object.values(grupos).map(g => {
+    const medias = g.alunos.map(a => {
+      const dd = discs(a);
+      const mfds = dd.map(d => {
+        const n = getN(notas, a.id, d, S.ano);
+        return calcMFD(n.mt1, n.mt2, n.mt3);
+      }).filter(v => v !== null);
+      return mfds.length ? mfds.reduce((s, v) => s + v, 0) / mfds.length : null;
+    }).filter(v => v !== null);
+    const media = medias.length ? medias.reduce((s, v) => s + v, 0) / medias.length : 0;
+    return { label: `${CLASSES_MAP[g.classe] || g.classe} – T.${g.turma}`, media: parseFloat(media.toFixed(2)), total: g.alunos.length };
+  }).filter(s => s.media > 0).sort((a, b) => b.media - a.media).slice(0, 10);
+
+  if (!stats.length) { container.innerHTML = ''; return; }
+
+  const max = Math.max(...stats.map(s => s.media), 20);
+  container.innerHTML = `
+    <div class="card mt" style="margin-top:14px">
+      <div class="card-title" style="margin-bottom:12px">📊 Comparação de Desempenho por Turma</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        ${stats.map((s, i) => {
+          const pct = (s.media / max * 100).toFixed(1);
+          const color = s.media >= 14 ? '#22c55e' : s.media >= 10 ? '#3b82f6' : '#ef4444';
+          const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : (i+1)+'º';
+          return `<div style="display:flex;align-items:center;gap:10px">
+            <div style="width:28px;text-align:center;font-size:13px;flex-shrink:0">${medal}</div>
+            <div style="flex:1;min-width:0">
+              <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+                <span style="font-size:12px;font-weight:600">${s.label}</span>
+                <span style="font-size:12px;font-weight:700;color:${color}">${s.media.toFixed(2)} val. · ${s.total} alunos</span>
+              </div>
+              <div style="background:var(--bg2);border-radius:4px;height:8px;overflow:hidden">
+                <div style="height:100%;background:${color};border-radius:4px;width:${pct}%;transition:.4s"></div>
+              </div>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INIT NOVOS MÓDULOS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// Inicializar módulos logo que o sistema estiver pronto
+// Re-expor após sessão iniciada
+const _origIniciarSessaoUI = iniciarSessaoUI;
+iniciarSessaoUI = async function(user) {
+  await _origIniciarSessaoUI(user);
+  // Re-expor globals após login
+  if (typeof _exposeGlobals === 'function') _exposeGlobals();
+  window.currentUser = currentUser;
+  // Inicializar novos módulos
+  initForgotPassword();
+  initChangePw();
+  initProfilePhoto();
+  _ensureComunicadosStore();
+  // Mostrar avatar
+  if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
+  // Carregar comparação de turmas no dashboard
+  setTimeout(loadDashboardComparacaoTurmas, 600);
+};
+
+// Patch loadDash para incluir comparação
+const _origLoadDash = typeof loadDash === 'function' ? loadDash : null;
+if (_origLoadDash) {
+  const _patchedLoadDash = async function() {
+    await _origLoadDash();
+    await loadDashboardComparacaoTurmas();
+  };
+  // Override via prototype trick isn't possible in IIFE scope, so we hook via tab load
+}
+
+// Hook tab change para comunicados e dashboard
+const _origShowTab = typeof showTab === 'function' ? showTab : null;
+if (_origShowTab) {
+  showTab = function(tab) {
+    _origShowTab(tab);
+    if (tab === 'comunicados') {
+      initComunicados();
+    } else if (tab === 'dashboard') {
+      setTimeout(loadDashboardComparacaoTurmas, 300);
+    }
+  };
+}
+
+// Também inicializar forgot password na tela de login
+initForgotPassword();
+
+// Patch loadUsers to show reset password requests
+const _origLoadUsersForPatch = typeof loadUsers === 'function' ? loadUsers : null;
+if (_origLoadUsersForPatch) {
+  loadUsers = async function() {
+    await _origLoadUsersForPatch();
+    await _injectResetSenhaSection();
+  };
+}
+
+async function _injectResetSenhaSection() {
+  const pane = document.getElementById('tab-users');
+  if (!pane || !currentUser || currentUser.role !== 'admin') return;
+
+  const users = await dbAll('users');
+  const html = _renderResetSenhaUsers(users);
+
+  // Criar ou actualizar a secção
+  let sec = pane.querySelector('#reset-senha-section');
+  if (!sec) {
+    sec = document.createElement('div');
+    sec.id = 'reset-senha-section';
+    pane.insertBefore(sec, pane.firstChild);
+  }
+
+  if (html) {
+    sec.innerHTML = html;
+    sec.style.display = '';
+  } else {
+    sec.innerHTML = '';
+    sec.style.display = 'none';
+    return;
+  }
+
+  // Handler: Aprovar reset
+  sec.querySelectorAll('.btn-aprovar-reset').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.uid;
+      const nome = btn.dataset.nome || '';
+      btn.disabled = true;
+      btn.textContent = '⏳';
+      try {
+        const u = await dbGet('users', uid);
+        if (!u) { (window.toast||function(){})('Utilizador não encontrado.', 'error'); return; }
+        u.resetAprovado = true;
+        u.resetSolicitado = false;
+        u._updatedAt = Date.now();
+        fbWrite('users', u.id, u); // BD primeiro
+        await dbPut('users', u);
+        (window.toast||function(){})(`✅ Reset aprovado para ${nome}. O utilizador pode redefinir a senha no próximo login.`, 'success');
+        // Actualizar a secção sem recarregar tudo
+        await _injectResetSenhaSection();
+      } catch(e) {
+        btn.disabled = false;
+        btn.textContent = '✅ Aprovar';
+        (window.toast||function(){})('Erro ao aprovar reset.', 'error');
+      }
+    });
+  });
+
+  // Handler: Recusar reset
+  sec.querySelectorAll('.btn-rejeitar-reset').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.uid;
+      const nome = btn.dataset.nome || '';
+      btn.disabled = true;
+      try {
+        const u = await dbGet('users', uid);
+        if (!u) return;
+        u.resetSolicitado = false;
+        u.resetAprovado = false;
+        u._updatedAt = Date.now();
+        fbWrite('users', u.id, u); // BD primeiro
+        await dbPut('users', u);
+        (window.toast||function(){})(`Pedido de reset recusado para ${nome}.`, 'info');
+        await _injectResetSenhaSection();
+      } catch(e) {
+        btn.disabled = false;
+        (window.toast||function(){})('Erro ao recusar reset.', 'error');
+      }
+    });
+  });
+
+  // Handler: Cancelar aprovação já dada
+  sec.querySelectorAll('.btn-cancelar-reset').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const uid = btn.dataset.uid;
+      const nome = btn.dataset.nome || '';
+      btn.disabled = true;
+      try {
+        const u = await dbGet('users', uid);
+        if (!u) return;
+        u.resetAprovado = false;
+        u.resetSolicitado = false;
+        u._updatedAt = Date.now();
+        fbWrite('users', u.id, u); // BD primeiro
+        await dbPut('users', u);
+        (window.toast||function(){})(`Aprovação de reset cancelada para ${nome}.`, 'info');
+        await _injectResetSenhaSection();
+      } catch(e) {
+        btn.disabled = false;
+        (window.toast||function(){})('Erro ao cancelar aprovação.', 'error');
+      }
+    });
+  });
+}
+
+// Add comunicados_store, chat_store, conv_msgs_store to IndexedDB if missing
+(async () => {
+  if (!DB) return;
+  const needed = ['comunicados_store','conversas_store','chat_store','conv_msgs_store'];
+  const missing = needed.filter(s => !DB.objectStoreNames.contains(s));
+  if (!missing.length) return;
+  const v = DB.version;
+  DB.close();
+  DB = null;
+  const newDB = await new Promise((res, rej) => {
+    const r = indexedDB.open('SGEv4', v + 1);
+    r.onupgradeneeded = e => {
+      const d = e.target.result;
+      needed.forEach(s => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); });
+    };
+    r.onsuccess = e => res(e.target.result);
+    r.onerror = () => rej(r.error);
+  });
+  DB = newDB;
+})().catch(e => console.warn('[stores] Erro ao criar stores:', e));
+
+})();
