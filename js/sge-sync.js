@@ -1006,15 +1006,43 @@
     const fb = _SB();
     if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
     const grouped = new Map();
+    let enviados = 0;
+    const falhas = [];
+
+    // Antes de enviar uma edição offline, comparar a versão do servidor.
+    // Se outro utilizador já gravou uma versão mais recente, preservar essa
+    // versão e actualizar o cache local em vez de a sobrescrever.
     for (const item of items) {
       if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
+      if (item.store !== '__custom_config__' && item.data && item.data._syncPending) {
+        try {
+          const remoteSnap = await fb.getDoc(fb.doc(fb.collection(fb.db, item.table), item.id));
+          const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists()
+            ? remoteSnap.data() : null;
+          const ts = value => typeof value === 'number' ? value : (Date.parse(value || '') || 0);
+          const localTs = ts(item.data._updatedAt || item.data.updatedAt || item.data.updated_at);
+          const remoteTs = remote ? ts(remote._updatedAt || remote.updatedAt || remote.updated_at) : 0;
+          if (remote && remoteTs > localTs) {
+            const localRecord = { ...remote, id: item.id };
+            if (item.store === 'cfg') localRecord.k = item.id;
+            await _dbPut(item.store, localRecord).catch(() => {});
+            const queued = _localWriteQueue.get(item.table + '/' + item.id);
+            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) {
+              _localWriteQueue.delete(item.table + '/' + item.id);
+            }
+            _invalidarCache(item.store);
+            console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + item.table + '/' + item.id);
+            continue;
+          }
+        } catch (error) {
+          falhas.push({ table: item.table, count: 1, error });
+          continue; // sem confirmação remota, não arriscar sobrescrever dados
+        }
+      }
       const key = item.table + '/' + item.id;
       if (!grouped.has(item.table)) grouped.set(item.table, new Map());
       grouped.get(item.table).set(key, item);
     }
-
-    let enviados = 0;
-    const falhas = [];
     for (const [table, map] of grouped) {
       const batchItems = [...map.values()];
       for (let offset = 0; offset < batchItems.length; offset += 80) {
