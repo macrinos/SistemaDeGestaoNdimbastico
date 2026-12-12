@@ -1741,6 +1741,10 @@ async function syncToSupabase(silent) {
     if (!silent) toast('⚠️ Quota excedida. Clique em "Tentar novamente" no painel de sync.', 'warning');
     return;
   }
+  if (window._isSupabaseManualPaused && window._isSupabaseManualPaused()) {
+    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning');
+    return;
+  }
   const ss = document.getElementById('sync-status');
   updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
@@ -1748,7 +1752,7 @@ async function syncToSupabase(silent) {
     // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
     if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
       const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
-      if (resultadoEnvio && resultadoEnvio.falhas) throw new Error('Alguns lotes não foram enviados; permanecem pendentes para nova tentativa.');
+      if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
     } else {
       await _syncAllUnsyncedDocs(true, true);
     }
