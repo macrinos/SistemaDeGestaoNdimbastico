@@ -36,7 +36,7 @@
   const MAX_RETRIES    = 3;    // tentativas por documento se falhar
 
   // ── Helpers ─────────────────────────────────────────────────────
-  function _FB()  { return window._FB; }
+  function _SB()  { return window._SB; }
   function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
   function _isOnline() { return window.isOnline !== false && navigator.onLine !== false; }
 
@@ -54,7 +54,7 @@
 
   // ════════════════════════════════════════════════════════════════
   // 1. ESCRITA DIRECTA AO SUPABASE COM BATCH E RETRY
-  //    Substitui o fbWrite() fire-and-forget para migrações.
+  //    Substitui a escrita em fila não aguardada por operações Supabase confirmadas.
   // ════════════════════════════════════════════════════════════════
 
   /**
@@ -67,17 +67,17 @@
    * @returns {Promise<{ok: number, fail: number}>}
    */
   async function sbBatchWrite(col, docs, onProgress) {
-    const fb = _FB();
-    if (!fb || !docs || docs.length === 0) return { ok: 0, fail: 0 };
+    const sb = _SB();
+    if (!sb || !docs || docs.length === 0) return { ok: 0, fail: 0 };
 
-    const { db, doc: _doc, collection: _col, setDoc } = fb;
+    const { db, doc: _doc, collection: _col, setDoc } = sb;
     if (!setDoc || !_col || !_doc || !db) {
       console.warn('[MIG-PATCH] API Supabase não disponível para batch write');
       return { ok: 0, fail: docs.length };
     }
 
-    const clean = typeof window.cleanForFirestore === 'function'
-      ? window.cleanForFirestore
+    const clean = typeof window.cleanSupabaseData === 'function'
+      ? window.cleanSupabaseData
       : (x => x);
 
     let ok = 0, fail = 0, done = 0;
@@ -202,7 +202,7 @@
     const _origProcessar = window.processarMigracaoXlsm;
 
     window.processarMigracaoXlsm = async function (file) {
-      const fb = _FB();
+      const fb = _SB();
       const online = _isOnline();
 
       // Verificar se o Supabase está configurado
@@ -389,7 +389,7 @@
     const _origImport = window.importarNotasExcel;
 
     window.importarNotasExcel = async function (file) {
-      const fb = _FB();
+      const fb = _SB();
       if (!fb || !_isOnline()) {
         return _origImport.call(this, file);
       }
@@ -441,7 +441,7 @@
 
         const _orig = window[fnName];
         window[fnName] = async function (...args) {
-          const fb = _FB();
+          const fb = _SB();
           if (!fb || !_isOnline()) return _orig.apply(this, args);
 
           const _buf = [];
