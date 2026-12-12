@@ -5618,6 +5618,10 @@ async function _sgeGetOwnMiniPautaAssignments(force){
  const user=currentUser;
  if(!user||user.role!=='teacher')return [];
  let assignments=Array.isArray(user.teacherAssignments)?user.teacherAssignments:[];
+ const cacheKey='sge_teacher_assignments_'+String(user.id||'');
+ if(!assignments.length){
+  try{const cached=JSON.parse(localStorage.getItem(cacheKey)||'[]');if(Array.isArray(cached))assignments=cached;}catch(e){}
+ }
  const client=window._SB&&window._SB._client;
  if(client){
   try{
@@ -5626,6 +5630,7 @@ async function _sgeGetOwnMiniPautaAssignments(force){
    const payload=data&&data.data?data.data:{};
    if(Array.isArray(payload.assignments))assignments=payload.assignments;
    user.teacherAssignments=assignments;
+   try{localStorage.setItem(cacheKey,JSON.stringify(assignments));}catch(e){}
    user.classes=Array.isArray(payload.classes)?payload.classes:[];
    user.turmas=Array.isArray(payload.turmas)?payload.turmas:[];
    if(Array.isArray(payload.disciplinas))user.disciplinas=payload.disciplinas;
@@ -5637,6 +5642,7 @@ async function _sgeGetOwnMiniPautaAssignments(force){
  }else if(!assignments.length&&Array.isArray(user.hor)){
   assignments=_sgeAssignmentsForTeacher(user);
   user.teacherAssignments=assignments;
+  try{localStorage.setItem(cacheKey,JSON.stringify(assignments));}catch(e){}
  }
  return assignments.filter(x=>x&&_sgeNormalizeClass(x.classe)&&String(x.turma||'').trim()&&_sgeCanonicalDisc(x.disciplina));
 }
