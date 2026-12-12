@@ -60,6 +60,7 @@ function canonicalTeacherDisc(value:any){
 function teacherAssignments(t:any){
  const assignments:any[]=[];
  const grid=Array.isArray(t?.hor)?t.hor:[];
+ const planned=new Set(arr(t?.ds).map(canonicalTeacherDisc));
  for(const line of grid){
   if(!Array.isArray(line))continue;
   for(const cell of line){
@@ -67,7 +68,7 @@ function teacherAssignments(t:any){
    const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
    if(!match)continue;
    const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
-   if(!classe||!disciplina)continue;
+   if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
    if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
     assignments.push({classe,turma,disciplina});
   }
