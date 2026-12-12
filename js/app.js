@@ -5001,6 +5001,7 @@ function autoEnc(){
 
 function limparMat(){
   ['m-nome','m-proc','m-pai','m-mae','m-enc','m-tel','m-email','m-nat','m-mun','m-prov','m-bi','m-biloc'].forEach(id=>sv(id,''));
+  sv('m-deficiencia','Não tem');
   sv('m-sexo',''); sv('m-cls',''); sv('m-dnasc',''); sv('m-bidat','');
   sv('m-per','Manhã'); sv('m-lng','Inglês'); sv('m-foto-data','');
   const a=$('m-foto-area'); if(a) a.innerHTML='<span style="font-size:28px">📷</span><span style="font-size:10px;color:var(--tx3);margin-top:3px">Clique</span>';
@@ -5166,7 +5167,7 @@ async function matricular(){
   const a = {
     id:uid(), processo:proc, nome, sexo, dnasc, masterId,
     pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
-    nat:gv('m-nat'), mun:gv('m-mun'), prov:gv('m-prov'),
+    nat:gv('m-nat'), mun:gv('m-mun'), prov:gv('m-prov'), deficiencia:gv('m-deficiencia')||'Não tem',
     bi:gv('m-bi'), biLoc:gv('m-biloc'), biDat:gv('m-bidat'),
     classe, turma:'', periodo:gv('m-per')||'Manhã', lingua:gv('m-lng')||'Inglês',
     foto:gv('m-foto-data'), anoLectivo:S.ano, criadoEm:new Date().toISOString(),
@@ -5425,6 +5426,8 @@ async function editarAluno(id){
   editId=id;
   const tOpts = TURMAS.map(t=>'<option value="'+t+'" '+(a.turma===t?'selected':'')+'>'+t+'</option>').join('');
   const cOpts = CLASSES_LIST.map(c=>'<option value="'+c+'" '+(a.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('');
+  const defVals=['Não tem','Auditiva','Visual','Motora','Transtorno de Espetro Autista','Altas Habilidades','Intelectuais'];
+  const defOpts=defVals.map(v=>'<option value="'+v+'" '+((a.deficiencia||'Não tem')===v?'selected':'')+'>'+v+'</option>').join('');
   $('mo-edit-body').innerHTML=
     '<div class="g2">'
     +'<div class="fg"><label class="fl">Nome *</label><input type="text" class="fc" id="ed-nome" value="'+escAttr(a.nome)+'"></div>'
@@ -5439,6 +5442,7 @@ async function editarAluno(id){
     +'<div class="fg"><label class="fl">Naturalidade</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.nat||'')+'"></div>'
     +'<div class="fg"><label class="fl">Município</label><input type="text" class="fc" id="ed-mun" value="'+escAttr(a.mun||'')+'"></div>'
     +'<div class="fg"><label class="fl">Província</label><input type="text" class="fc" id="ed-prov" value="'+escAttr(a.prov||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Necessidades Educativas Especiais / Deficiência</label><select class="fc" id="ed-deficiencia">'+defOpts+'</select></div>'
     +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
     +'<div class="fg"><label class="fl">Local Emissão BI</label><input type="text" class="fc" id="ed-biloc" value="'+escAttr(a.biLoc||'')+'"></div>'
     +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
@@ -5462,7 +5466,7 @@ async function salvarEdit(){
   const a = await dbGet('alunos',editId); if(!a) return;
   a.nome=gv('ed-nome'); a.processo=gv('ed-proc'); a.sexo=gv('ed-sexo'); a.dnasc=gv('ed-dnasc');
   a.pai=gv('ed-pai'); a.mae=gv('ed-mae'); a.enc=gv('ed-enc'); a.tel=gv('ed-tel'); a.email=gv('ed-email');
-  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
+  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
   a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
