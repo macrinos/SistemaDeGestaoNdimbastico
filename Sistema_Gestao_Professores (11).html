@@ -308,7 +308,7 @@ show();
   if(error)console.error('[SGE-TEACHERS]',message);
  }
  async function saveRemote(){
-  if(!booted||loading)return;
+  if(!booted)return;
   const payload={id:'main',data:DB,updated_at:new Date().toISOString()};
   const {error}=await client.from('teachers').upsert(payload,{onConflict:'id'});
   if(error)throw error;
