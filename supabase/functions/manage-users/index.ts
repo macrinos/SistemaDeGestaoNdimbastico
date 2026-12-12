@@ -33,17 +33,57 @@ function teacherIdentity(name:string){
  if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
  return {first,email:first+last+"@gmail.com",password:first+"12345"};
 }
+function normalizeTeacherClass(value:any){
+ const n=normalizedNamePart(str(value,80));
+ if(n.includes("eja")&&/^1/.test(n))return "EJA1";
+ if(n.includes("eja")&&/^2/.test(n))return "EJA2";
+ const m=n.match(/(?:^|[^0-9])([789])(?:$|[^0-9])/);
+ return m?m[1]:"";
+}
+function canonicalTeacherDisc(value:any){
+ const raw=str(value,100),n=normalizedNamePart(raw);
+ if(n.includes("port"))return "Língua Portuguesa";
+ if(n.includes("ingl"))return "Língua Inglesa";
+ if(n.includes("franc"))return "Língua Francesa";
+ if(n.includes("mat"))return "Matemática";
+ if(n.includes("biolog"))return "Biologia";
+ if(n.includes("quim"))return "Química";
+ if(n.startsWith("edf")||n==="educacaofisica")return "Ed. Física";
+ if(n.includes("fis"))return "Física";
+ if(n.includes("geo"))return "Geografia";
+ if(n.includes("hist"))return "História";
+ if(n.includes("laboral"))return "Ed. Laboral";
+ if(n.includes("evp")||n.includes("visual"))return "E.V.P";
+ if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";
+ return raw;
+}
 function teacherAssignments(t:any){
- const man=t&&t.man&&typeof t.man==="object"?t.man:{};
- const canonicalDisc=(value:any)=>{const raw=str(value,100),n=normalizedNamePart(raw);if(n.includes("port"))return "Língua Portuguesa";if(n.includes("ingl"))return "Língua Inglesa";if(n.includes("franc"))return "Língua Francesa";if(n.includes("mat"))return "Matemática";if(n.includes("biolog"))return "Biologia";if(n.includes("quim"))return "Química";if(n.startsWith("edf")||n==="educacaofisica")return "Ed. Física";if(n.startsWith("edf")||n==="educacaofisica")return "Ed. Física";if(n.includes("fis"))return "Física";if(n.includes("geo"))return "Geografia";if(n.includes("hist"))return "História";if(n.includes("laboral"))return "Ed. Laboral";if(n.includes("evp")||n.includes("visual"))return "E.V.P";if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";if(n.includes("educacaofisica")||n==="edf")return "Ed. Física";return raw;};
- const cls=str(man.classe,40).toLowerCase(),classes:string[]=[];
- if(/7/.test(cls))classes.push("7");
- if(/8/.test(cls))classes.push("8");
- if(/9/.test(cls))classes.push("9");
- if(/1º|1o|1\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA1");
- if(/2º|2o|2\s*ano/.test(cls)&&/eja/.test(cls))classes.push("EJA2");
- const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
- return {disciplinas:arr((Array.isArray(t.ds)?t.ds:[]).map(canonicalDisc)),classes:arr(classes),turmas:arr(turmas)};
+ const assignments:any[]=[];
+ const grid=Array.isArray(t?.hor)?t.hor:[];
+ for(const line of grid){
+  if(!Array.isArray(line))continue;
+  for(const cell of line){
+   if(typeof cell!=="string"||!cell.trim())continue;
+   const parts=cell.split(/\\r?\\n/),match=str(parts[0],100).match(/^(.+?)\\s*-\\s*([A-R])\\s*$/i);
+   if(!match)continue;
+   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
+   if(!classe||!disciplina)continue;
+   if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
+    assignments.push({classe,turma,disciplina});
+  }
+ }
+ if(!assignments.length){
+  const man=t?.man&&typeof t.man==="object"?t.man:{};
+  const classe=normalizeTeacherClass(man.classe);
+  const turmas=str(man.turma,300).split(/[,;\\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+  for(const turma of turmas)for(const d of arr(t.ds).map(canonicalTeacherDisc)){
+   if(classe&&d)assignments.push({classe,turma,disciplina:d});
+  }
+ }
+ const classes=arr(assignments.map((x:any)=>x.classe));
+ const turmas=arr(assignments.map((x:any)=>x.turma));
+ const disciplinas=arr(assignments.map((x:any)=>x.disciplina));
+ return {assignments,classes,turmas,disciplinas};
 }
 async function upsertTeacherProfile(t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
@@ -53,10 +93,38 @@ async function upsertTeacherProfile(t:any,id:string,email:string,preserveStatus=
   id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:accountStatus,disciplinas:a.disciplinas,updated_at:new Date().toISOString()
  },{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
  if(pe)throw pe;
- const extra={disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas};
+ const extra={teacherName:name,disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas,assignments:a.assignments};
  const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
  await saveMirror(p,extra);
  return {profile:p,extra};
+}
+async function syncTeacherRoster(roster:any){
+ const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+ const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
+ let synced=0,removed=0,failed:any[]=[];
+ const {data:linkedProfiles,error:linkedError}=await db.from("profiles").select("id,teacher_id,role").eq("role","teacher").not("teacher_id","is",null);
+ if(linkedError)throw linkedError;
+ for(const oldProfile of linkedProfiles||[]){
+  if(!oldProfile.teacher_id||liveIds.has(String(oldProfile.teacher_id)))continue;
+  try{
+   const {error:authDeleteError}=await db.auth.admin.deleteUser(oldProfile.id);
+   if(authDeleteError)throw authDeleteError;
+   const {error:permError}=await db.from("teacher_permissions").delete().eq("user_id",oldProfile.id);if(permError)throw permError;
+   const {error:profileError}=await db.from("profiles").delete().eq("id",oldProfile.id);if(profileError)throw profileError;
+   const {error:mirrorError}=await db.from("users").delete().eq("id",oldProfile.id);if(mirrorError)throw mirrorError;
+   removed++;
+  }catch(e){failed.push({teacherId:String(oldProfile.teacher_id),error:e instanceof Error?e.message:"Falha ao eliminar a conta do professor removido"});}
+ }
+ for(const t of liveTeachers){
+  if(!t.authUserId)continue;
+  try{
+   const {data:existing,error:xe}=await db.from("profiles").select("id,role,email").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
+   if(!existing||existing.role!=="teacher")continue;
+   await upsertTeacherProfile(t,String(t.authUserId),str(t.email||existing.email,254).toLowerCase(),true);
+   synced++;
+  }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
+ }
+ return {synced,removed,failed};
 }
 
 
@@ -66,31 +134,31 @@ Deno.serve(async(req:Request)=>{
  try{
   const actor=await requireAdmin(req), b=await req.json(), action=str(b.action,30);
 
+  if(action==="get_teacher_roster"){
+   const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
+   return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
+  }
+  if(action==="save_teacher_roster"){
+   const roster=b.roster;
+   if(!roster||typeof roster!=="object"||!Array.isArray(roster.profs))return response(400,{error:"Lista de professores inválida."});
+   if(roster.profs.length>1000)return response(400,{error:"A lista excede o limite de 1000 registos."});
+   const ids=new Set<string>();
+   for(const t of roster.profs){
+    if(!t||!str(t.id,100)||!str(t.nome,160))return response(400,{error:"Existe um registo de professor sem identificador ou nome."});
+    if(ids.has(String(t.id)))return response(400,{error:"Existem identificadores duplicados na lista de professores."});
+    ids.add(String(t.id));
+   }
+   const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
+   const result=await syncTeacherRoster(roster);
+   return response(result.failed.length?207:200,{saved:true,teachers:roster.profs.length,...result});
+  }
   if(action==="sync_teachers"){
-   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
-   if(!row?.data||!Array.isArray(row.data.profs))return response(200,{synced:0,message:"Ainda não existe uma lista partilhada de professores."});
-   let synced=0,removed=0,failed:any[]=[];
-   const liveTeacherIds=new Set(row.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
-   const {data:linkedProfiles,error:linkedError}=await db.from("profiles").select("id,teacher_id,status,role").eq("role","teacher").not("teacher_id","is",null);if(linkedError)throw linkedError;
-   for(const oldProfile of linkedProfiles||[]){
-    if(!oldProfile.teacher_id||liveTeacherIds.has(String(oldProfile.teacher_id)))continue;
-    try{
-     const {data:blocked,error:be}=await db.from("profiles").update({status:"blocked",updated_at:new Date().toISOString()}).eq("id",oldProfile.id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(be)throw be;
-     const {error:banError}=await db.auth.admin.updateUserById(oldProfile.id,{ban_duration:"876000h"});if(banError)throw banError;
-     const {data:perm,error:permError}=await db.from("teacher_permissions").select("data").eq("user_id",oldProfile.id).maybeSingle();if(permError)throw permError;
-     await saveMirror(blocked,perm?.data||{});removed++;
-    }catch(e){failed.push({teacherId:String(oldProfile.teacher_id),error:e instanceof Error?e.message:"Falha ao bloquear conta removida da lista"});}
-   }
-   for(const t of row.data.profs){
-    if(!t||!t.authUserId)continue;
-    try{
-     const {data:existing,error:xe}=await db.from("profiles").select("id,role,email").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
-     if(!existing||existing.role!=="teacher")continue;
-     const email=str(t.email||existing.email,254).toLowerCase();
-     await upsertTeacherProfile(t,String(t.authUserId),email,true);synced++;
-    }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
-   }
-   return response(200,{synced,removed,failed});
+   const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
+   if(!row?.data||!Array.isArray(row.data.profs))return response(404,{error:"Ainda não existe uma lista partilhada de professores."});
+   const result=await syncTeacherRoster(row.data);
+   return response(result.failed.length?207:200,result);
   }
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
@@ -176,8 +244,10 @@ Deno.serve(async(req:Request)=>{
    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});if(id===actor.id)return response(400,{error:"Não pode eliminar a sua própria conta."});
    await protectLastAdmin(id,"deleted","deleted");
    const {error:de}=await db.auth.admin.deleteUser(id);if(de)throw de;
+   const {error:pe}=await db.from("teacher_permissions").delete().eq("user_id",id);if(pe)throw pe;
+   const {error:pr}=await db.from("profiles").delete().eq("id",id);if(pr)throw pr;
    const {error:le}=await db.from("users").delete().eq("id",id);if(le)throw le;
-   return response(200,{deleted:id,message:"Conta removida do Supabase Auth."});
+   return response(200,{deleted:id,message:"Conta e perfil removidos do Supabase Auth e da base de dados."});
   }
   return response(400,{error:"Acção desconhecida."});
  }catch(e){const message=e instanceof Error?e.message:"Erro interno.";console.error("[manage-users]",message);return response(/Sessão|Administrador|autenticada|expirada/i.test(message)?403:400,{error:message});}
