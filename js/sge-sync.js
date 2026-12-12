@@ -43,7 +43,12 @@
   // ── Helpers de acesso ao ambiente SGE ───────────────────────────
   function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
-  function _dbPut(s, obj)  { return typeof window.dbPut === 'function'  ? window.dbPut(s, obj) : Promise.resolve(); }
+  function _dbPut(s, obj) {
+    if (typeof window.dbPut !== 'function') return Promise.resolve();
+    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC = true;
+    return Promise.resolve(window.dbPut(s, obj)).finally(() => { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; });
+  }
   function _dbDel(s, id)   { return typeof window.dbDel === 'function'  ? window.dbDel(s, id)  : Promise.resolve(); }
   function _dbAll(s)       { return typeof window.dbAll === 'function'  ? window.dbAll(s)       : Promise.resolve([]); }
   function _toast(m, t, d) { if (typeof window.toast === 'function') window.toast(m, t, d); }
@@ -51,6 +56,8 @@
   function _isAdmin()      { const u = _currentUser(); return u && u.role === 'admin'; }
   function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
   function _isOnline()     { return window.isOnline !== false; }
+  function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
+  function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
   function _setLastSyncAt(ts) {
     window._lastSyncAt = ts;
@@ -197,60 +204,33 @@
       _syncLog('✅', 'Conectado. A verificar dados locais...', 'success');
 
       // ────────────────────────────────────────────────────────────
-      // ETAPA 2 — Enviar dados locais pendentes (_syncPending)
-      // BATCH: agrupa por colecção → 1 setDoc por documento mas em
-      // paralelo dentro de cada colecção (Promise.all por grupo).
-      // Muito mais rápido que setDoc sequencial para turmas grandes.
+      // ETAPA 2 — Enviar alterações pendentes em lotes controlados.
+      // _sendLocalRecords confirma cada lote e só remove _syncPending após sucesso.
       // ────────────────────────────────────────────────────────────
-      const STORES_UP  = ['alunos','notas','users','cfg','historico',
-                          'comunicados_store','conversas_store','conv_msgs_store'];
-      const STORE_COL  = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas' };
-
-      // Recolher todos os pendentes de uma só vez (1 dbAll por store)
-      const pendentes  = [];
+      const STORES_UP = ['alunos','notas','users','cfg','historico',
+                         'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
+      const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
+      const pendentes = [];
       for (const store of STORES_UP) {
         const todos = await _dbAll(store).catch(() => []);
-        (todos || []).filter(o => o && o.id && o._syncPending)
-                     .forEach(o => pendentes.push({ store, obj: o }));
+        (todos || []).forEach(obj => {
+          const id = store === 'cfg' ? (obj && (obj.k || obj.id)) : (obj && obj.id);
+          if (obj && id && obj._syncPending) {
+            pendentes.push({ store, table: STORE_COL[store] || store, id: String(id), data: obj });
+          }
+        });
       }
 
       let enviados = 0;
-      if (pendentes.length > 0) {
-        _syncLog('📤', `A guardar ${pendentes.length} registo(s) local(is) no servidor...`, 'info');
-
-        // Agrupar por colecção Supabase
-        const porColeccao = new Map();
-        for (const { store, obj } of pendentes) {
-          const sbCol = STORE_COL[store] || store;
-          if (!porColeccao.has(sbCol)) porColeccao.set(sbCol, []);
-          porColeccao.get(sbCol).push({ store, obj });
-        }
-
-        // Enviar cada colecção em paralelo (Promise.all dentro do grupo)
-        for (const [sbCol, items] of porColeccao) {
-          await Promise.all(items.map(async ({ store, obj }) => {
-            try {
-              const clean = { ...obj }; delete clean._syncPending;
-              // Upsert idempotente: também actualiza registos que já existem no servidor.
-              // Só limpar a flag local depois de o servidor confirmar a escrita.
-              if (!setDoc) throw new Error('O adaptador Supabase não disponibiliza setDoc.');
-              await setDoc(doc(collection(db, sbCol), obj.id), clean);
-              enviados++;
-              await _dbPut(store, clean);
-            } catch(e) {
-              console.error('[SGE-SYNC] Falha ao enviar registo pendente ' + sbCol + '/' + obj.id + ':', e.message || e);
-              // Manter _syncPending para nova tentativa; nunca descartar uma escrita falhada.
-            }
-          }));
-        }
-
-        if (enviados > 0) {
-          _syncLog('✅', `${enviados} registo(s) guardado(s) com sucesso.`, 'success');
+      if (pendentes.length) {
+        _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
+        const resultadoPendentes = await _sendLocalRecords(pendentes);
+        enviados = resultadoPendentes.enviados;
+        if (resultadoPendentes.falhas.length) {
+          _syncLog('⚠️', enviados + ' enviados; ' + resultadoPendentes.falhas.length + ' lote(s) continuam pendentes.', 'warning');
         } else {
-          _syncLog('ℹ️', 'Dados locais já sincronizados — nada para enviar.', 'info');
+          _syncLog('✅', enviados + ' registo(s) enviado(s) com confirmação.', 'success');
         }
-        // Pausa curta para o utilizador ler a mensagem
-        await new Promise(r => setTimeout(r, 400));
       }
 
       // ────────────────────────────────────────────────────────────
@@ -957,6 +937,8 @@
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
     await sincronizacaoInicial();
     _iniciarTodosListeners();
+    // Recuperar registos locais antigos sem _syncPending depois do arranque.
+    setTimeout(() => sincronizarTudo({ silent: true }), 2500);
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -969,20 +951,274 @@
   // é automaticamente marcada como pendente.
   // ════════════════════════════════════════════════════════════════
 
-  function _hookDbPutOffline() {
-    const _origDbPut = window.dbPut;
-    if (!_origDbPut || _origDbPut._offlinePatched) return;
+  // ── Persistência universal de alterações locais ─────────────────────
+  // O mapeamento corresponde aos stores IndexedDB e às tabelas públicas.
+  const _STORE_TO_TABLE = {
+    alunos: 'alunos',
+    notas: 'notas',
+    users: 'users',
+    cfg: 'cfg',
+    historico: 'historico',
+    comunicados_store: 'comunicados_store',
+    conversas_store: 'conversas_privadas',
+    conv_msgs_store: 'msgs_conversas',
+    chat_store: 'chat_comunicados'
+  };
+  const _localWriteQueue = new Map();
+  let _localWriteTimer = null;
+  let _localWriteFlush = null;
+  let _fullSyncPromise = null;
 
-    window.dbPut = async function(store, obj) {
-      // Se offline e o registo tem id, marcar como pendente de sync
-      if (!_isOnline() && obj && obj.id &&
-          !['cfg','config','users'].includes(store)) { // cfg/users não precisam de fila offline
-        obj = { ...obj, _syncPending: true };
+  function _storeRecordId(store, obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    return store === 'cfg' ? (obj.k || obj.id || null) : (obj.id || null);
+  }
+
+  function _syncCleanRecord(obj) {
+    const clean = { ...obj };
+    delete clean._syncPending;
+    // Manter a política anterior de não enviar imagens de grande dimensão
+    // dentro do documento principal de definições.
+    if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
+        typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
+      clean.v = { ...clean.v };
+      delete clean.v.insignia;
+    }
+    return clean;
+  }
+
+  function _canSyncStore(store, obj) {
+    if (!_STORE_TO_TABLE[store]) return false;
+    // A tabela users só permite escrita a administradores; admitir apenas
+    // a criação inicial do primeiro Administrador antes do primeiro login.
+    if (store === 'users' && !_isAdmin()) {
+      const bootstrapAdmin = !_currentUser() && obj && obj.role === 'admin' && obj.status === 'approved';
+      if (!bootstrapAdmin) return false;
+    }
+    return true;
+  }
+
+  function _queueLocalRecord(store, obj) {
+    if (!_canSyncStore(store, obj)) return;
+    const id = _storeRecordId(store, obj);
+    if (!id) return;
+    const table = _STORE_TO_TABLE[store];
+    _localWriteQueue.set(table + '/' + id, { store, table, id, data: obj });
+    clearTimeout(_localWriteTimer);
+    _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
+  }
+
+  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
+
+  function registarConfigPendente(table, id, data) {
+    if (!_isAdmin() || !table || !id || !data) return false;
+    const key = _customConfigStorageKey(table, id);
+    try { localStorage.setItem(key, JSON.stringify(data)); }
+    catch (error) { console.error('[SGE-SYNC] Não foi possível persistir configuração pendente:', error); return false; }
+    const item = { store: '__custom_config__', table, id: String(id), data: { ...data } };
+    _localWriteQueue.set(table + '/' + id, item);
+    clearTimeout(_localWriteTimer);
+    _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
+    return true;
+  }
+
+  async function _clearLocalPending(item) {
+    if (item && item.store === '__custom_config__') {
+      try {
+        const key = _customConfigStorageKey(item.table, item.id);
+        const raw = localStorage.getItem(key);
+        if (raw && JSON.stringify(JSON.parse(raw)) === JSON.stringify(item.data)) localStorage.removeItem(key);
+      } catch(e) {}
+      return;
+    }
+    if (!item || !item.data || !item.data._syncPending) return;
+    const current = await _dbGet(item.store, item.id).catch(() => null);
+    if (!current || current._updatedAt !== item.data._updatedAt) return;
+    const clean = _syncCleanRecord(current);
+    await _dbPut(item.store, clean).catch(() => {});
+  }
+
+  async function _sendLocalRecords(items) {
+    const fb = _SB();
+    if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
+    const grouped = new Map();
+    for (const item of items) {
+      if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
+      const key = item.table + '/' + item.id;
+      if (!grouped.has(item.table)) grouped.set(item.table, new Map());
+      grouped.get(item.table).set(key, item);
+    }
+
+    let enviados = 0;
+    const falhas = [];
+    for (const [table, map] of grouped) {
+      const batchItems = [...map.values()];
+      for (let offset = 0; offset < batchItems.length; offset += 80) {
+        if (_isSyncPaused() || _isQuotaBlocked()) {
+          falhas.push({ table, count: batchItems.length - offset, error: new Error(_isSyncPaused() ? 'Sincronização pausada pelo utilizador.' : 'Limite de quota atingido.') });
+          break;
+        }
+        const lote = batchItems.slice(offset, offset + 80);
+        try {
+          if (typeof fb.writeBatch === 'function') {
+            const batch = fb.writeBatch();
+            lote.forEach(item => batch.set(
+              { col: table, id: item.id, _isDocRef: true },
+              _syncCleanRecord(item.data)
+            ));
+            await batch.commit();
+          } else {
+            for (const item of lote) {
+              await fb.setDoc(fb.doc(fb.collection(fb.db, table), item.id), _syncCleanRecord(item.data));
+            }
+          }
+          enviados += lote.length;
+          if (typeof window._quotaAddOps === 'function') window._quotaAddOps(lote.length);
+          for (const item of lote) {
+            const key = table + '/' + item.id;
+            const queued = _localWriteQueue.get(key);
+            // Não remover uma alteração mais recente que tenha entrado na fila durante o envio.
+            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
+            await _clearLocalPending(item);
+          }
+        } catch (error) {
+          falhas.push({ table, count: lote.length, error });
+          console.error('[SGE-SYNC] Falha no lote ' + table + ':', error.message || error);
+        }
+        // Libertar o ciclo de eventos entre lotes para não bloquear a interface.
+        await new Promise(resolve => setTimeout(resolve, 0));
       }
-      return _origDbPut(store, obj);
-    };
-    window.dbPut._offlinePatched = true;
-    console.log('[SGE-SYNC] ✅ dbPut com persistência offline activa — dados guardados offline serão sincronizados automaticamente.');
+    }
+    return { enviados, falhas };
+  }
+
+  async function _flushLocalWriteQueue(silent) {
+    if (_localWriteFlush) return _localWriteFlush;
+    if (_fullSyncPromise) {
+      clearTimeout(_localWriteTimer);
+      _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1800);
+      return { enviados: 0, falhas: [] };
+    }
+    if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
+    _localWriteFlush = (async () => {
+      const items = [..._localWriteQueue.values()];
+      const result = await _sendLocalRecords(items);
+      if (result.falhas.length) {
+        const transitiva = result.falhas.some(item => /fetch|network|timeout|offline|unavailable|temporar|502|503|429|resource/i.test((item.error && item.error.message) || ''));
+        console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
+        if (transitiva) {
+          clearTimeout(_localWriteTimer);
+          _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 20000);
+        }
+      }
+      if (result.enviados && !silent) _toast('☁️ ' + result.enviados + ' alteração(ões) guardada(s) no Supabase.', 'success', 3500);
+      return result;
+    })().finally(() => { _localWriteFlush = null; });
+    return _localWriteFlush;
+  }
+
+  function _prepareLocalWrite(store, obj) {
+    if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
+    const id = _storeRecordId(store, obj);
+    if (!id) return obj;
+    return { ...obj, _syncPending: true, _updatedAt: Date.now() };
+  }
+
+  function _registerLocalWrite(store, obj) {
+    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return;
+    _queueLocalRecord(store, obj);
+  }
+
+  // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
+  // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
+  async function sincronizarTudo(options) {
+    if (_fullSyncPromise) return _fullSyncPromise;
+    const opts = options || {};
+    const fb = _SB();
+    if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
+      if (!opts.silent) _toast('Sem ligação ou sessão autenticada. A sincronização ficou pendente.', 'warning');
+      return { enviados: 0, falhas: 0, offline: true };
+    }
+    if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
+    _fullSyncPromise = (async () => {
+      if (_localWriteFlush) await _localWriteFlush.catch(() => {});
+      const ss = document.getElementById('sync-status');
+      const stores = Object.keys(_STORE_TO_TABLE).filter(store => _canSyncStore(store));
+      const aEnviar = [];
+      let totalLocal = 0;
+
+      if (ss) ss.textContent = '☁️ A verificar dados locais e turmas...';
+      for (const store of stores) {
+        const table = _STORE_TO_TABLE[store];
+        const local = (await _dbAll(store).catch(() => [])) || [];
+        totalLocal += local.length;
+        if (ss) ss.textContent = '☁️ A verificar ' + store + ' (' + local.length + ' registo(s))...';
+        if (!local.length) continue;
+
+        // Uma leitura por tabela. Se falhar, não assumir que a tabela está vazia.
+        const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
+        const remotoPorId = new Map((snap.docs || []).map(d => {
+          const data = d.data ? d.data() : d;
+          return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
+        }).filter(entry => entry[0]));
+
+        for (const obj of local) {
+          const id = _storeRecordId(store, obj);
+          if (!id) continue;
+          const remoto = remotoPorId.get(String(id));
+          const pendente = !!obj._syncPending || _localWriteQueue.has(table + '/' + id);
+          const localTsRaw = obj._updatedAt || obj.updatedAt || obj.updated_at || 0;
+          const remoteTsRaw = remoto && (remoto._updatedAt || remoto.updatedAt || remoto.updated_at || 0);
+          const localTs = typeof localTsRaw === 'number' ? localTsRaw : (Date.parse(localTsRaw) || 0);
+          const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw) || 0);
+          const localMaisRecente = !!remoto && localTs > remoteTs;
+          if (pendente || !remoto || localMaisRecente) {
+            aEnviar.push({ store, table, id: String(id), data: obj });
+          }
+        }
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+
+      if (_isAdmin()) {
+        const customKey = _customConfigStorageKey('config', 'permissoes_professores');
+        try {
+          const raw = localStorage.getItem(customKey);
+          if (raw) aEnviar.push({ store: '__custom_config__', table: 'config', id: 'permissoes_professores', data: JSON.parse(raw) });
+        } catch(e) { console.warn('[SGE-SYNC] Configuração local pendente inválida:', e); }
+      }
+      if (ss) ss.textContent = '☁️ A enviar ' + aEnviar.length + ' registo(s) local(is)...';
+      const result = await _sendLocalRecords(aEnviar);
+      const enviados = result.enviados;
+      const falhas = result.falhas.length;
+
+      if (ss) ss.textContent = falhas
+        ? '⚠️ ' + enviados + ' enviados; ' + falhas + ' lote(s) pendentes de nova tentativa.'
+        : '✅ Sincronização concluída: ' + enviados + ' registo(s) enviados/verificados.';
+      if (!opts.silent) {
+        _toast(falhas
+          ? '⚠️ ' + enviados + ' registos enviados. ' + falhas + ' lote(s) ficaram pendentes.'
+          : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + ' locais verificados.',
+          falhas ? 'warning' : 'success', 6000);
+      }
+      return { enviados, falhas, totalLocal, pendentes: aEnviar.length };
+    })().catch(error => {
+      console.error('[SGE-SYNC] Sincronização completa falhou:', error);
+      const ss = document.getElementById('sync-status');
+      if (ss) ss.textContent = '❌ Sincronização interrompida: ' + (error.message || error);
+      if (!opts.silent) _toast('Erro na sincronização: ' + (error.message || error), 'error', 6000);
+      return { enviados: 0, falhas: 1, error };
+    }).finally(() => { _fullSyncPromise = null; });
+    return _fullSyncPromise;
+  }
+
+  function _hookDbPutOffline() {
+    // O dbPut lexical do app.js já chama prepararGravacaoLocal/registarAlteracao.
+    // Não o envolver novamente: isso duplicaria timestamps e itens na fila.
+    if (typeof window.dbPut !== 'function') {
+      setTimeout(_hookDbPutOffline, 300);
+      return;
+    }
+    console.log('[SGE-SYNC] ✅ dbPut integrado com a fila universal do Supabase.');
   }
 
   // Reconexão automática ao recuperar rede
@@ -990,6 +1226,7 @@
     console.log('[SGE-SYNC] Rede restaurada — a re-sincronizar…');
     clearTimeout(_tentativaReconexao);
     _tentativaReconexao = setTimeout(async () => {
+      await sincronizarTudo({ silent: true });
       await sincronizacaoInicial();
       _iniciarTodosListeners();
     }, _RECONEXAO_DELAY);
@@ -1002,6 +1239,7 @@
     setTimeout(async () => {
       await sincronizacaoInicial();
       _iniciarTodosListeners();
+      await sincronizarTudo({ silent: true });
     }, 1500);
   });
 
@@ -1018,6 +1256,11 @@
       console.log('[SGE-SYNC] Listeners parados (logout).');
     },
     sincronizarAgora: sincronizacaoInicial,
+    sincronizarTudo,
+    prepararGravacaoLocal: _prepareLocalWrite,
+    registarAlteracao: _registerLocalWrite,
+    registarConfigPendente,
+    flushPendentes: _flushLocalWriteQueue,
     reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
@@ -1053,13 +1296,13 @@
   }
 
   // Hooks aguardam app.js estar completamente carregado
-  document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(() => {
+  const _iniciarHooksSync = () => { setTimeout(() => {
       _hookSalvarControlo();
       _hookSaveSettings();
-      _hookDbPutOffline();   // persistência de fila offline
+      _hookDbPutOffline();
       _iniciarVisibilityHandler();
-    }, 800);
-  });
+    }, 800); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _iniciarHooksSync, { once: true });
+  else _iniciarHooksSync();
 
 })();

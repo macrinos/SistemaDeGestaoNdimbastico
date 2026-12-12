@@ -173,6 +173,13 @@ function fbWrite(col, id, data) {
     console.warn('[fbWrite] Ignorado após clean:', col + '/' + id);
     return;
   }
+  // Estas colecções são persistidas através de dbPut, que agora mantém uma
+  // fila durável e envia lotes confirmados ao Supabase. Evitar uma segunda
+  // escrita fire-and-forget para o mesmo registo.
+  if (['alunos','notas','users','cfg','historico'].includes(col)) {
+    console.log('[fbWrite] ' + col + '/' + id + ' delegado à fila durável de dbPut.');
+    return;
+  }
   _queueDoc(col, id, clean);
   if (!SB) return;
   if (_isQuotaExcedida()) return;
@@ -334,7 +341,17 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPut = (store, obj) => tx(store, 'readwrite', objectStore => objectStore.put(obj));
+const dbPut = async (store, obj) => {
+  const syncApi = window.SGESync;
+  const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
+  const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
+    ? syncApi.prepararGravacaoLocal(store, obj) : obj;
+  const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
+  if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
+    syncApi.registarAlteracao(store, preparado);
+  }
+  return result;
+};
 const dbDel = (store, key) => tx(store, 'readwrite', objectStore => objectStore.delete(key));
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
@@ -1731,14 +1748,26 @@ async function syncToSupabase(silent) {
     if (!silent) toast('⚠️ Quota excedida. Clique em "Tentar novamente" no painel de sync.', 'warning');
     return;
   }
+  if (window._isSupabaseManualPaused && window._isSupabaseManualPaused()) {
+    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning');
+    return;
+  }
   const ss = document.getElementById('sync-status');
   updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
     // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
-    await _syncAllUnsyncedDocs(true, true);
-    // 2. Receber dados novos do servidor (com dedup — só importa o que não existe localmente)
-    await syncFromSupabase(true);
+    if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+      const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
+      if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
+    } else {
+      await _syncAllUnsyncedDocs(true, true);
+    }
+    // 2. Receber dados novos sem os voltar a colocar na fila de saída.
+    const anteriorSupressao = window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC = true;
+    try { await syncFromSupabase(true); }
+    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anteriorSupressao || false; }
     if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
   } catch(e) {
@@ -1769,8 +1798,12 @@ async function dbPutSafe(store, obj) {
 
 // ── Download da BD — com dedup (não importa o que já existe localmente) ──
 async function syncFromSupabase(silent) {
-  if (!SB || !isOnline) { if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+  const _syncSuppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC = true;
+  if (!SB || !isOnline) {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
   if (_isQuotaExcedida()) {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
     return;
   }
@@ -1862,6 +1895,8 @@ async function syncFromSupabase(silent) {
       if (ss) ss.textContent = '❌ Erro: ' + e.message;
       if (!silent) toast('Erro ao receber dados: ' + e.message, 'error');
     }
+  } finally {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
   }
 }
 
@@ -3406,6 +3441,7 @@ function _exposeGlobals() {
   window._actualizarBarraQuota    = _actualizarBarraQuota;
   window._actualizarContadoresPausa = _actualizarContadoresPausa;
   window._isQuotaExcedida         = _isQuotaExcedida;
+  window._isSupabaseManualPaused = () => _sbManualPaused;
   window._quotaOpsToday           = _quotaOpsToday;
   window._quotaAddOps             = _quotaAddOps;
 }
@@ -11107,29 +11143,27 @@ function salvarControlo() {
   setPermTabsEdicao(tabsEdicaoFiltrado);
   setPermBtns(btns);
   
-  // Guardar na BD
-  if (SB && isOnline) {
-    const permissoes = {
-      tabsAcesso: tabsAcesso,
-      tabsEdicao: tabsEdicaoFiltrado,
-      btns: btns,
-      lastUpdated: new Date().toISOString(),
-      updatedBy: currentUser ? currentUser.id : 'unknown'
-    };
-    
+  // Guardar primeiro numa fila persistente local e enviar em segundo plano.
+  if (window.SGESync && typeof window.SGESync.registarConfigPendente === 'function') {
+    const aceite = window.SGESync.registarConfigPendente('config', 'permissoes_professores', permissoes);
+    if (aceite && typeof window.SGESync.flushPendentes === 'function') {
+      window.SGESync.flushPendentes(true).catch(err => console.warn('[SGE] Permissões pendentes:', err));
+    }
+    (window.toast||function(){})(
+      aceite ? '💾 Permissões guardadas. A enviar para o Supabase em segundo plano.' : '⚠️ Não foi possível colocar as permissões na fila de sincronização.',
+      aceite ? 'success' : 'warning'
+    );
+  } else if (SB && isOnline) {
     SB.setDoc(
       SB.doc(SB.collection(SB.db, 'config'), 'permissoes_professores'),
       permissoes
-    ).then(() => {
-      (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success');
-    }).catch(err => {
-      console.error('Erro ao guardar na BD:', err);
-      (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
-      scheduleAutoSync();
-    });
+    ).then(() => (window.toast||function(){})('✅ Permissões guardadas no servidor!', 'success'))
+     .catch(err => {
+       console.error('Erro ao guardar na BD:', err);
+       (window.toast||function(){})('Permissões guardadas localmente. Erro na nuvem.', 'warning');
+     });
   } else {
     (window.toast||function(){})('Permissões guardadas localmente. Sem ligação.', 'warning');
-    scheduleAutoSync();
   }
 }
 
