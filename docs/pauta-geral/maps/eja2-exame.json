@@ -387,5 +387,53 @@
     "lista": "A1:AB119",
     "mini": "A2:AC1317",
     "final": "A1:BX74"
+  },
+  "quarterSummarySheets": {
+    "names": [
+      "MT1",
+      "MT2",
+      "MT3"
+    ],
+    "firstStudentRow": 14,
+    "studentOrdinalColumn": "A",
+    "processNumberColumn": "B",
+    "studentNameColumn": "C",
+    "subjectColumns": [
+      "D",
+      "E",
+      "F",
+      "G",
+      "H",
+      "I",
+      "J",
+      "K",
+      "L",
+      "M",
+      "N",
+      "O"
+    ],
+    "sourceMiniGradesSheet": "Mini-Pautas",
+    "sourceMiniGradeColumns": {
+      "MT1": "E",
+      "MT2": "H",
+      "MT3": "J"
+    },
+    "sourceBlockRows": [
+      15,
+      123,
+      232,
+      341,
+      450,
+      559,
+      668,
+      777,
+      886,
+      995,
+      1104,
+      1213
+    ],
+    "preserveAllExistingFormulas": true,
+    "directWritesAllowed": false,
+    "note": "These sheets are formula-driven rollups from Mini-Pautas; preserve their formulas. The transition Pauta Final reads MT1/MT2/MT3 from these sheets."
   }
 }
