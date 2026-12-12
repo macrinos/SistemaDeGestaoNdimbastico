@@ -14,6 +14,7 @@ const avg=a=>{const x=a.filter(v=>v!=null&&Number.isFinite(Number(v))).map(Numbe
 const gender=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
 const obs=a=>a.observacao||a['observação']||a.obs||a.situacao||a['situação']||'';
 const toast=(m,t)=>window.toast?window.toast(m,t||'warning'):alert(m);
+function abortPrint(win,msg){if(win&&!win.closed)win.close();toast(msg);}
 const special=c=>CL.has(String(c));
 function dtInfo(c,t){return (S().directores||[]).find(x=>String(x.classe)===String(c)&&String(x.turma)===String(t))||{};}
 function header(title,meta,compact){
@@ -56,8 +57,8 @@ function miniPage(c,t,d,students,notes,dt,offset){
 }
 async function printMini(win){
  const c=window.gv('mp-cls'),t=window.gv('mp-trm'),d=window.gv('mp-dis');if(!special(c))return false;
- if(!c||!t||!d){toast('Seleccione classe, turma e disciplina antes de imprimir.');return true;}
- const x=await getClassData(c,t);if(!x.alunos.length){toast('Não existem alunos nesta turma.');return true;}
+ if(!c||!t||!d){abortPrint(win,'Seleccione classe, turma e disciplina antes de imprimir.');return true;}
+ const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=50)pages.push(miniPage(c,t,d,x.alunos.slice(i,i+50),x.notes,x.dt,i));
  openPrint('Mini-Pauta · '+cls(c)+' · Turma '+t,'A4','portrait',pages.join(),'.mini-table{font-size:6pt}.mini-table th{font-size:5.7pt;padding:.8mm .35mm}.mini-table td{font-size:5.8pt;height:5mm;padding:.4mm}.mini-table th:nth-child(2),.mini-table td:nth-child(2){text-align:left}.mini-table th:last-child,.mini-table td:last-child{font-size:5.2pt}',win);
  return true;
@@ -85,8 +86,8 @@ function pautaTrimPage(c,t,tri,students,notes,dd,dt,offset){
 }
 async function printPT(win){
  const c=window.gv('pt-cls'),t=window.gv('pt-trm'),tri=Number(window.gv('pt-tri')||1);if(!special(c))return false;
- if(!c||!t){toast('Seleccione classe e turma antes de imprimir.');return true;}
- const x=await getClassData(c,t);if(!x.alunos.length){toast('Não existem alunos nesta turma.');return true;}
+ if(!c||!t){abortPrint(win,'Seleccione classe e turma antes de imprimir.');return true;}
+ const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=60)pages.push(pautaTrimPage(c,t,tri,x.alunos.slice(i,i+60),x.notes,x.dd,x.dt,i));
  openPrint('Pauta do '+tri+'º Trimestre · '+cls(c),'A3','portrait',pages.join(),'.visto{position:absolute;left:0;top:0;width:30mm;text-align:center;font-size:6pt}.visto b{display:block;letter-spacing:2px;margin-bottom:2mm}.visto span{display:block;margin-bottom:9mm}.official{padding-left:30mm}.pt-table{font-size:5.2pt}.pt-table th{font-size:4.8pt;padding:.7mm .25mm}.pt-table td{font-size:4.8pt;padding:.6mm .25mm;height:4.5mm}.pt-table th:nth-child(3),.pt-table td:nth-child(3){width:42mm;text-align:left}.pt-table th:first-child{width:6mm}.pt-table th:nth-child(2){width:10mm}.pt-table th:nth-last-child(-n+8),.pt-table td:nth-last-child(-n+8){font-size:4.4pt}.sigs{margin-top:4mm}.sig-line{height:7mm}',win);
  return true;
@@ -110,16 +111,16 @@ function finalPage(c,t,students,notes,dd,dt,offset){
 }
 async function printFinal(win){
  const c=window.gv('pg-cls'),t=window.gv('pg-trm');if(!special(c))return false;
- if(!c||!t){toast('Seleccione classe e turma antes de imprimir.');return true;}
- const x=await getClassData(c,t);if(!x.alunos.length){toast('Não existem alunos nesta turma.');return true;}
+ if(!c||!t){abortPrint(win,'Seleccione classe e turma antes de imprimir.');return true;}
+ const x=await getClassData(c,t);if(!x.alunos.length){abortPrint(win,'Não existem alunos nesta turma.');return true;}
  const pages=[];for(let i=0;i<x.alunos.length;i+=60)pages.push(finalPage(c,t,x.alunos.slice(i,i+60),x.notes,x.dd,x.dt,i));
  openPrint('Pauta Final · '+cls(c)+' · Turma '+t,'A3','landscape',pages.join(),'.official{margin-bottom:2mm;padding-bottom:1mm}.school-lines{min-height:12mm}.sl{font-size:6.5pt;line-height:1.1}.s4{font-size:7.5pt}.doc-title{font-size:8pt;margin:1mm 0}.doc-meta{font-size:5.4pt}.final-table{font-size:4.1pt;table-layout:fixed}.final-table th{font-size:3.9pt;padding:.5mm .2mm;line-height:1.05}.final-table td{font-size:3.9pt;padding:.4mm .18mm;height:4mm}.final-table th:nth-child(1),.final-table td:nth-child(1){width:5mm}.final-table th:nth-child(2),.final-table td:nth-child(2){width:9mm}.final-table th:nth-child(3),.final-table td:nth-child(3){width:30mm;text-align:left}.final-table th:nth-last-child(-n+8),.final-table td:nth-last-child(-n+8){font-size:3.6pt}.sigs{margin-top:2mm}.sig b{min-height:5mm}.sig-line{height:5mm}',win);
  return true;
 }
 async function printTerm(win){
- const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'),aid=active&&active.dataset.id;if(!aid)return false;
+ const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'),aid=active&&active.dataset.id;if(!aid){abortPrint(win,'Seleccione um aluno para imprimir o termo.');return true;}
  const [allA,allN]=await Promise.all([window.dbAll('alunos'),window.dbAll('notas')]);
- const a=allA.find(x=>String(x.id)===String(aid));if(!a||!special(a.classe))return false;
+ const a=allA.find(x=>String(x.id)===String(aid));if(!a||!special(a.classe)){abortPrint(win,'O modelo de termo actual está disponível apenas para a 7.ª e 8.ª Classes.');return true;}
  const order=['7','8','9'],current=order.indexOf(String(a.classe)),hist={};
  order.forEach((cl,i)=>{if(i>current)return;let h=String(cl)===String(a.classe)?a:null;
   if(!h&&a.masterId)h=allA.find(x=>x.masterId===a.masterId&&String(x.classe)===cl&&x.id!==a.id);
@@ -136,7 +137,9 @@ async function printTerm(win){
  const title='TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO';
  const meta='<span>ANO LECTIVO: '+esc(S().ano||'')+'</span><span>'+esc(cls(a.classe))+' · TURMA '+esc(a.turma)+'</span><span>PERÍODO: '+esc(a.periodo||'')+'</span>';
  const personal='<div class="personal"><div><b>Nome do aluno:</b> '+esc(a.nome)+' <b>Processo Nº:</b> '+esc(a.processo||'________________')+'</div><div><b>Nascido aos:</b> '+esc(a.dnasc||'____________')+' <b>Natural de:</b> '+esc(a.naturalidade||a.mun||'____________')+' <b>Província de:</b> '+esc(a.prov||'____________')+'</div><div><b>Filho de:</b> '+esc(a.pai||'________________')+' <b>e de:</b> '+esc(a.mae||'________________')+'</div><div><b>Portador do BI/Passaporte/Cédula Nº:</b> '+esc(a.bi||'________________')+' <b>Emitido em:</b> '+esc(a.biDat||'________')+' <b>Local:</b> '+esc(a.biLoc||'____________')+'</div><div><b>Encarregado de educação:</b> '+esc(a.enc||'________________________________')+' <b>Contactos:</b> '+esc(a.tel||'________________')+'</div></div>';
- const body='<section class="page">'+header(title,meta,false)+personal+'<div class="term-panels">'+panels+'</div><div class="term-result"><b>Resultado Final:</b> ____________________________________</div><div class="term-info"><b>INFORMAÇÕES IMPORTANTES</b><div>Disciplina com maior aproveitamento: ____________________________________________</div><div>Tendências reveladas: _________________________________________________________</div><div>Aproveitamento final do I Ciclo: _________________________________________________</div><div>Data de conclusão do I Ciclo: _________________________________________________</div></div>'+signatures('term')+'</section>';
+ const finalMarks=disc(a).map(d=>{const n=note(allN,a,d,S().ano);return mfd(n);});
+ const finalStatus=status(a,finalMarks,3);
+ const body='<section class="page">'+header(title,meta,false)+personal+'<div class="term-panels">'+panels+'</div><div class="term-result"><b>Resultado Final:</b> '+esc(finalStatus)+'</div><div class="term-info"><b>INFORMAÇÕES IMPORTANTES</b><div>Disciplina com maior aproveitamento: ____________________________________________</div><div>Tendências reveladas: _________________________________________________________</div><div>Aproveitamento final do I Ciclo: _________________________________________________</div><div>Data de conclusão do I Ciclo: _________________________________________________</div></div>'+signatures('term')+'</section>';
  openPrint('Termo de Frequência · '+a.nome,'A4','landscape',body,'.official{margin-bottom:2mm}.school-lines{min-height:14mm}.personal{font-size:7pt;line-height:1.8;border:1px solid #555;padding:2mm 3mm;margin-bottom:2mm}.personal>div{border-bottom:.3px solid #bbb;padding:.5mm 0}.term-panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr),win);gap:2mm}.term-panel{border:1px solid #333;padding:1mm;min-width:0}.term-panel.future{opacity:.55}.term-panel-title{text-align:center;font-weight:800;font-size:6.5pt;border-bottom:1px solid #333;padding:1mm}.term-panel table{font-size:5.1pt}.term-panel th,.term-panel td{padding:.6mm .25mm;text-align:center}.term-panel td:first-child{text-align:left;width:23mm}.term-panel .mfd{font-weight:800}.director-sign{text-align:center;font-size:5.5pt;margin-top:2mm}.director-sign div{height:5mm;border-bottom:.5px solid #222;margin:0 4mm}.term-date{text-align:center;font-size:5pt;margin-top:1mm}.term-result{font-size:7pt;margin-top:2mm}.term-info{font-size:6pt;border-top:1px solid #333;margin-top:2mm;padding-top:1mm;line-height:1.8}.term-info b{display:block;text-align:center}.sigs{margin-top:2mm}.sig b{min-height:5mm}.sig-line{height:5mm}');
  return true;
 }
