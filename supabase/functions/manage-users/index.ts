@@ -211,7 +211,7 @@ Deno.serve(async(req:Request)=>{
    const pmap=new Map((permissions||[]).map((x:any)=>[x.user_id,x.data||{}]));
    const {data:auth,error:ae}=await db.auth.admin.listUsers({page:1,perPage:1000});if(ae)throw ae;
    const amap=new Map((auth.users||[]).map((x:any)=>[x.id,x]));
-   const users=(profiles||[]).map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},lastSignInAt:a.last_sign_in_at||null,invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
+   const users=(profiles||[]).map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
    return response(200,{users,actorId:actor.id});
   }
   if(action==="invite"){
