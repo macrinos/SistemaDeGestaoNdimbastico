@@ -106,6 +106,7 @@
       buttons+='<button class="btn btn-d btn-xs" data-user-reject="'+esc(user.id)+'">Rejeitar</button>';
     } else {
       buttons+='<button class="btn btn-s btn-xs" data-user-edit="'+esc(user.id)+'">✏️ Editar</button>';
+      if(role==='teacher') buttons+='<button class="btn btn-yl btn-xs" data-user-restore="'+esc(user.id)+'">↺ Restaurar 1.º acesso</button>';
       if(status==='blocked') buttons+='<button class="btn btn-g btn-xs" data-user-unblock="'+esc(user.id)+'">Desbloquear</button>';
       else buttons+='<button class="btn btn-s btn-xs" data-user-block="'+esc(user.id)+'">Bloquear</button>';
       buttons+='<button class="btn btn-d btn-xs" data-user-delete="'+esc(user.id)+'">Eliminar</button>';
@@ -139,6 +140,15 @@
     } finally {loading=false;}
   }
 
+  async function restoreTeacherSession(id){
+    if(!isAdmin())throw new Error('Apenas o Administrador pode restaurar o primeiro acesso.');
+    const user=cache.find(function(x){return x.id===id;});
+    if(!user||((user.profileRole||user.role)!=='teacher'))throw new Error('A restauração está disponível apenas para contas de professores.');
+    if(!confirm('Restaurar o primeiro acesso de '+user.nome+'? A palavra-passe pessoal será substituída pela palavra-passe inicial da conta e o professor terá de a alterar novamente.'))return;
+    const result=await invoke('restore_first_access',{id:id});
+    toast('Primeiro acesso restaurado para '+user.nome+'. Palavra-passe inicial: '+result.temporaryPassword+'. Entregue-a ao professor em privado.','success',9000);
+    await loadUsers();
+  }
   async function approveUser(id){await invoke('update',{id:id,status:'active'});toast('Utilizador aprovado e activado.','success');await loadUsers();}
   async function rejectUser(id){if(!confirm('Rejeitar o convite e eliminar a conta?'))return;await invoke('delete',{id:id});toast('Convite rejeitado e conta eliminada.','info');await loadUsers();}
   async function deleteUser(id){if(!confirm('Eliminar definitivamente esta conta e o respectivo acesso?'))return;await invoke('delete',{id:id});toast('Conta eliminada do Supabase Auth.','success');await loadUsers();}
@@ -195,9 +205,9 @@
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
     document.addEventListener('click',async function(e){
-      const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject]');
+      const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject],[data-user-restore]');
       if(!b)return;
-      const id=b.dataset.userApprove||b.dataset.userEdit||b.dataset.userBlock||b.dataset.userUnblock||b.dataset.userDelete||b.dataset.userReject;
+      const id=b.dataset.userApprove||b.dataset.userEdit||b.dataset.userBlock||b.dataset.userUnblock||b.dataset.userDelete||b.dataset.userReject||b.dataset.userRestore;
       b.disabled=true;
       try {
         if(b.dataset.userApprove)await approveUser(id);
@@ -206,6 +216,7 @@
         else if(b.dataset.userUnblock)await blockUser(id,false);
         else if(b.dataset.userDelete)await deleteUser(id);
         else if(b.dataset.userReject)await rejectUser(id);
+        else if(b.dataset.userRestore)await restoreTeacherSession(id);
       } catch(err){toast(err.message,'error');b.disabled=false;}
     });
 
@@ -236,7 +247,7 @@
     a.innerHTML=active.length?active.map(u=>card(u,false)).join(''):'<div class="empty"><h3>Não existem outros utilizadores</h3></div>';
   }
   window.loadUsers=loadUsers;
-  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,search:renderCached,generateTeacherAccounts:generateTeacherAccounts,exportCredentialsDocx:exportCredentialsDocx};
+  const api={loadUsers:loadUsers,approveUser:approveUser,rejectUser:rejectUser,deleteUser:deleteUser,restoreTeacherSession:restoreTeacherSession,search:renderCached,generateTeacherAccounts:generateTeacherAccounts,exportCredentialsDocx:exportCredentialsDocx};
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
