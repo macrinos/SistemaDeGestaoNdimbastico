@@ -303,6 +303,11 @@
     });
     client.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
+        window.__SGE_OFFLINE_MODE = false;
+        window.currentUser = null;
+        try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
+        const status = document.getElementById('sge-connection-status');
+        if (status) status.style.display = 'none';
         if (login) login.style.display = 'flex';
         if (main) main.style.display = 'none';
       }
