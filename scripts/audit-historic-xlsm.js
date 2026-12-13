@@ -60,6 +60,8 @@ for (const name of files) {
     const types = {};
     const disciplines = {};
     let duplicates = 0;
+    const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
+    if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
     for (const row of parsed.rows) {
       if (row.parser_duplicate) duplicates++;
       for (const grade of row.raw_student_data.grades || []) {
@@ -74,8 +76,10 @@ for (const name of files) {
       selectedSheet: parsed.sheetName,
       ignoredSheets: parsed.diagnostics.ignoredSheets.length,
       studentRows: parsed.rows.length,
-      rowsWithProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
+      rowsWithSourceProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
+      rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
+      syntheticOrderNumbers,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
       orderColumnStats,
