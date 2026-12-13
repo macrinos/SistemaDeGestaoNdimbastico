@@ -650,7 +650,7 @@ async function _sgeGetTeacherRoster(force) {
   return roster;
 }
 function _sgeNormTeacherName(v) {
-  return String(v||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 }
 function _sgeTeacherAssignments(p) {
   const out=[],seen=new Set(),add=(classe,turma,disc)=>{
@@ -662,7 +662,7 @@ function _sgeTeacherAssignments(p) {
   };
   (p.hor||[]).forEach(row=>(row||[]).forEach(cell=>{
     if(!cell||typeof cell!=='string')return;
-    const parts=cell.split('\\n'),m=(parts[0]||'').match(/^(.+?)\\s*-\\s*([A-Za-z])\\s*$/);
+    const parts=cell.split('\n'),m=(parts[0]||'').match(/^(.+?)\s*-\s*([A-Za-z])\s*$/);
     if(m)add(m[1],m[2],parts.slice(1).join(' ').trim());
   }));
   if(!out.length&&p.man){
@@ -10980,7 +10980,7 @@ function _sgeInitGlobalSearch() {
   input.dataset.bound='1';
   let timer=null,studentCache=null,studentCacheAt=0;
   const hide=()=>{box.style.display='none';box.innerHTML='';};
-  const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const render=(items)=>{
     if(!items.length){box.innerHTML='<div style="padding:12px;color:var(--tx3);font-size:12px">Nenhum resultado encontrado.</div>';box.style.display='block';return;}
     box.innerHTML=items.slice(0,30).map((x,i)=>'<button type="button" class="sge-search-result" data-i="'+i+'" style="display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid var(--br);background:transparent;color:var(--tx);cursor:pointer"><span style="font-size:10px;color:var(--ac2);font-weight:700">'+escHTML(x.type)+'</span><div style="font-size:13px;font-weight:600">'+escHTML(x.title)+'</div><div style="font-size:11px;color:var(--tx3)">'+escHTML(x.detail||'')+'</div></button>').join('');
