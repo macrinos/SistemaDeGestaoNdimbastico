@@ -376,7 +376,7 @@ begin
       v_student_id, p_import_id, v_row.id, v_curriculum_id,
       v_import.source_school_year, v_import.source_class_code,
       v_import.source_group, nullif(v_row.raw_student_data->>'order_number',''),
-      coalesce(nullif(v_row.raw_student_data->>'order_number_source',''),'row_sequence'),
+      nullif(v_row.raw_student_data->>'order_number_source',''),
       v_import.source_shift, v_learning_path,
       case lower(coalesce(v_row.raw_student_data->>'foreign_language',''))
         when 'francês' then 'frances' when 'frances' then 'frances'
@@ -583,15 +583,15 @@ begin
   if auth.uid() is null or not private.can_manage_academic_history() then
     raise exception 'Apenas a Administração ou a Secretaria podem verificar duplicados.';
   end if;
-  if nullif(p_process_normalized,'') is null or nullif(p_name_normalized,'') is null then
+  if nullif(p_name_normalized,'') is null then
     return;
   end if;
   return query
   select s.id,s.full_name,e.id,e.source_file_name,e.source_sheet,e.source_row
   from public.academic_history_students s
   join public.academic_history_enrollments e on e.academic_student_id=s.id
-  where s.process_number_normalized=p_process_normalized
-    and s.full_name_normalized=p_name_normalized
+  where s.full_name_normalized=p_name_normalized
+    and (nullif(p_process_normalized,'') is null or s.process_number_normalized=p_process_normalized)
     and e.class_code=p_class_code
     and e.school_year=p_school_year
   order by e.created_at desc;
