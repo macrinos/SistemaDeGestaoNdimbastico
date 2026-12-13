@@ -65,7 +65,7 @@
       '<div class="fg"><label class="fl">E-mail *</label><input class="fc" id="sge-user-email" type="email" maxlength="254" '+(editing?'disabled':'')+' value="'+esc(user && user.email)+'"></div>' +
       '<div class="fg"><label class="fl">Cargo</label><select class="fc" id="sge-user-role">'+roleOpts+'</select></div>' +
       '<div class="fg"><label class="fl">Estado</label><select class="fc" id="sge-user-status">'+statusOpts+'</select></div></div>' +
-      '<div class="card mt" id="sge-user-pedagogical" style="padding:12px;'+(role===\'teacher\'?'':'display:none;')+'"><div class="card-title">Atribuições pedagógicas (apenas para professores)</div>' +
+      '<div class="card mt" id="sge-user-pedagogical" style="padding:12px;'+(role==='teacher'?'':'display:none;')+'"><div class="card-title">Atribuições pedagógicas (apenas para professores)</div>' +
       '<div class="fg"><label class="fl">Disciplinas</label><div id="sge-user-discs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px">'+checks('disc',DISC,user?user.disciplinas||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Classes</label><div id="sge-user-classes" style="display:flex;flex-wrap:wrap;gap:10px">'+checks('classes',CLASSES,user?user.classes||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Turmas</label><div id="sge-user-turmas" style="display:flex;flex-wrap:wrap;gap:8px">'+checks('turmas',TURMAS,user?user.turmas||[]:[])+'</div></div></div>' +
