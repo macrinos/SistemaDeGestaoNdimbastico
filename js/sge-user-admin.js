@@ -35,7 +35,7 @@
     if (!actions || actions.querySelector('#btn-invite-user')) return;
     const button = document.createElement('button');
     button.id = 'btn-invite-user'; button.className = 'btn btn-p btn-sm';
-    button.textContent = '＋ Convidar utilizador';
+    button.textContent = '＋ Criar utilizador';
     button.addEventListener('click', function(){ editor(null); });
     actions.prepend(button);
   }
@@ -53,26 +53,31 @@
     const editing = !!user, modal = document.createElement('div');
     if (document.getElementById('sge-user-editor')) document.getElementById('sge-user-editor').remove();
     modal.id = 'sge-user-editor'; modal.className = 'mo open'; modal.style.zIndex = '10050';
-    const role = user ? (user.profileRole || user.role) : 'teacher';
+    const role = user ? (user.profileRole || user.role) : 'director';
     const roleOpts = Object.keys(ROLES).map(function(k){return '<option value="'+k+'" '+(role===k?'selected':'')+'>'+ROLES[k]+'</option>';}).join('');
     const status = user ? user.status : 'pending';
     const statusOpts = ['pending','active','blocked'].map(function(k){return '<option value="'+k+'" '+(status===k?'selected':'')+'>'+({pending:'Pendente',active:'Activo',blocked:'Bloqueado'}[k])+'</option>';}).join('');
     modal.innerHTML =
       '<div class="mo-box" style="max-width:700px;max-height:92vh;overflow:auto">' +
-      '<div class="mo-hd"><div class="mo-title">'+(editing?'✏️ Editar utilizador':'✉️ Convidar utilizador')+'</div><button class="mo-close" type="button" data-close-user>✕</button></div>' +
+      '<div class="mo-hd"><div class="mo-title">'+(editing?'✏️ Editar utilizador':'＋ Criar utilizador')+'</div><button class="mo-close" type="button" data-close-user>✕</button></div>' +
       '<div class="g2">' +
       '<div class="fg"><label class="fl">Nome completo *</label><input class="fc" id="sge-user-name" maxlength="160" value="'+esc(user && user.nome)+'"></div>' +
       '<div class="fg"><label class="fl">E-mail *</label><input class="fc" id="sge-user-email" type="email" maxlength="254" '+(editing?'disabled':'')+' value="'+esc(user && user.email)+'"></div>' +
       '<div class="fg"><label class="fl">Cargo</label><select class="fc" id="sge-user-role">'+roleOpts+'</select></div>' +
       '<div class="fg"><label class="fl">Estado</label><select class="fc" id="sge-user-status">'+statusOpts+'</select></div></div>' +
-      '<div class="card mt" style="padding:12px"><div class="card-title">Atribuições pedagógicas</div>' +
+      '<div class="card mt" id="sge-user-pedagogical" style="padding:12px;'+(role===\'teacher\'?'':'display:none;')+'"><div class="card-title">Atribuições pedagógicas (apenas para professores)</div>' +
       '<div class="fg"><label class="fl">Disciplinas</label><div id="sge-user-discs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px">'+checks('disc',DISC,user?user.disciplinas||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Classes</label><div id="sge-user-classes" style="display:flex;flex-wrap:wrap;gap:10px">'+checks('classes',CLASSES,user?user.classes||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Turmas</label><div id="sge-user-turmas" style="display:flex;flex-wrap:wrap;gap:8px">'+checks('turmas',TURMAS,user?user.turmas||[]:[])+'</div></div></div>' +
-      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será enviado um convite por e-mail. O utilizador define a própria palavra-passe.')+'</div>' +
+      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será enviado um convite por e-mail. Para membros da direcção e outros funcionários sem horário, seleccione o cargo correspondente e deixe as atribuições pedagógicas vazias.')+'</div>' +
       '<div class="mo-ft"><button class="btn btn-s" type="button" data-close-user>Cancelar</button><button class="btn btn-p" type="button" id="sge-user-save">'+(editing?'Guardar alterações':'Enviar convite')+'</button></div></div>';
     document.body.appendChild(modal);
     modal.querySelectorAll('[data-close-user]').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
+    const roleSelect=modal.querySelector('#sge-user-role');
+    if(roleSelect)roleSelect.addEventListener('change',function(){
+      const pedagogical=modal.querySelector('#sge-user-pedagogical');
+      if(pedagogical)pedagogical.style.display=this.value==='teacher'?'':'none';
+    });
     modal.querySelector('#sge-user-save').addEventListener('click',async function(){
       const button=this, name=modal.querySelector('#sge-user-name').value.trim();
       const email=modal.querySelector('#sge-user-email').value.trim().toLowerCase();
@@ -87,7 +92,7 @@
           toast('Utilizador actualizado.','success');
         } else {
           await invoke('invite',{full_name:name,email:email,role:roleValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
-          toast('Convite enviado para '+email+'.','success');
+          toast('Utilizador criado. Foi enviado um convite para '+email+'.','success');
         }
         modal.remove();await loadUsers();
       } catch(e){toast(e.message,'error');button.disabled=false;button.textContent=editing?'Guardar alterações':'Enviar convite';}
