@@ -273,7 +273,9 @@ create table if not exists public.academic_history_enrollments (
   updated_at timestamptz not null default now(),
   created_by uuid references auth.users(id) on delete set null,
   constraint academic_history_enrollments_source_row_check
-    check ((source_sheet is null and source_row is null) or (source_sheet is not null and source_row > 0))
+    check ((source_sheet is null and source_row is null) or (source_sheet is not null and source_row > 0)),
+  constraint academic_history_enrollments_student_class_year_unique
+    unique (academic_student_id, class_code, school_year)
 );
 
 create unique index if not exists academic_history_enrollments_import_row_unique
