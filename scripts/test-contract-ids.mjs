@@ -406,5 +406,42 @@ for (const generatedId of ['cn-print-area','cn-main-table','cn-acta-section','cn
   assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
 }
 
+
+
+// BOLETIM DO ALUNO — FASE 7, GRUPO 3A: contratos e apresentação apenas no ecrã.
+const boletimSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const boletimVisualStart = styles.indexOf('/* DOCUMENTOS — FASE 7 — GRUPO 3A: Boletim do Aluno */');
+assert.ok(boletimVisualStart >= 0, 'Os estilos do Boletim — FASE 7, Grupo 3A devem existir.');
+const boletimVisualCss = styles.slice(boletimVisualStart);
+assert.ok(boletimVisualCss.includes('@media screen'), 'Os estilos do Boletim devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-boletim > .sh',
+  '#tab-boletim > .fbar',
+  '#tab-boletim #bol-container > .empty',
+  '#tab-boletim #bol-print-area'
+]) {
+  assert.ok(boletimVisualCss.includes(selector), 'O Boletim deve uniformizar o componente: '+selector);
+}
+assert.ok(boletimVisualCss.includes('grid-template-columns:repeat(4,minmax(0,1fr))'), 'Os quatro filtros devem ficar alinhados em grelha no desktop.');
+assert.ok(boletimVisualCss.includes('@media screen and (max-width:768px)'), 'O Boletim deve adaptar-se a ecrãs móveis.');
+assert.ok(!boletimVisualCss.includes('@media print'), 'O Grupo 3A não pode acrescentar regras de impressão.');
+assert.ok(!/#[0-9a-f]{3,8}\b/i.test(boletimVisualCss), 'O CSS do Grupo 3A deve usar tokens de tema, sem cores hexadecimais fixas.');
+const boletimPrintOuter = (boletimVisualCss.match(/#tab-boletim #bol-print-area\s*\{[^}]*\}/g) || []).join('\n');
+assert.ok(boletimPrintOuter.includes('overflow-x:auto'), 'A área gerada deve permitir consulta horizontal no ecrã sem alterar os cartões.');
+assert.ok(!/background|border|padding|color\s*:/i.test(boletimPrintOuter), 'O CSS não pode substituir os estilos inline do boletim gerado.');
+const boletimGeneratedStart = boletimSource.indexOf("cont.innerHTML='<div id=\\"bol-print-area\\" class=\\"print-zone\\"");
+assert.ok(boletimGeneratedStart >= 0, 'A geração dinâmica de #bol-print-area deve continuar no app.js.');
+assert.ok(boletimSource.includes("style=\\"color:#111\\""), 'O contentor gerado deve conservar o estilo inline color:#111.');
+assert.ok(boletimSource.includes('grid-template-columns:repeat('+COLS+',1fr);grid-template-rows:repeat('+ROWS+',1fr);gap:3mm;height:285mm;'), 'A página A4 deve manter a grelha 3×3 original.');
+assert.ok(boletimSource.includes('width:202mm;box-sizing:border-box;display:grid;'), 'A página gerada deve manter a largura e o modelo de grelha originais.');
+for (const id of ['btn-print-bol','bol-cls','bol-trm','bol-tri','bol-search','bol-container']) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato do Boletim deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID do Boletim deve existir uma única vez: #'+id+'.');
+  assert.ok(document.querySelector('#tab-boletim').contains(node), '#'+id+' deve permanecer dentro de #tab-boletim.');
+}
+assert.equal(document.querySelector('#tab-boletim #btn-print-bol').parentElement.classList.contains('sh-actions'), true, '#btn-print-bol deve continuar filho directo de .sh-actions.');
+assert.equal(document.querySelectorAll('#bol-print-area').length, 0, '#bol-print-area é gerado em execução e não pode ser pré-criado no HTML.');
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
