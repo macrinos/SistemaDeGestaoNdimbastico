@@ -22,7 +22,7 @@ begin
   if nullif(p_metadata->>'file_sha256','') is not null and exists (
     select 1 from public.academic_history_imports i
     where i.file_sha256 = lower(p_metadata->>'file_sha256')
-      and i.import_status in ('review','validated','committed')
+      and i.import_status in ('parsing','review','validated','committed')
   ) then
     raise exception 'Este ficheiro já foi importado ou está em revisão (SHA-256 repetido).';
   end if;
