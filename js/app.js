@@ -1866,8 +1866,11 @@ async function _marcarDocsPendentes() {
 
 // syncToSupabase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
 async function syncToSupabase(silent) {
-  if (!SB || !isOnline) {
-    if (!silent) toast('Sem ligação à internet.', 'warning');
+  // A sincronização manual deve tentar o Supabase mesmo quando navigator.onLine
+  // deixou isOnline=false por engano (comum em PWA/redes móveis).
+  // A conectividade real será determinada pelo resultado das operações Supabase.
+  if (!SB) {
+    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning');
     return;
   }
   if (_isQuotaExcedida()) {
@@ -1926,8 +1929,13 @@ async function dbPutSafe(store, obj) {
 async function syncFromSupabase(silent) {
   const _syncSuppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
   window.__SGE_SUPPRESS_AUTO_SYNC = true;
-  if (!SB || !isOnline) {
-    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false; if (!silent) toast('Sem ligação à internet.', 'warning'); return; }
+  // Não bloquear a leitura manual por navigator.onLine/isOnline: essa indicação
+  // pode ser falsa em PWA. A consulta ao Supabase confirma a ligação efectiva.
+  if (!SB) {
+    window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
+    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning');
+    return;
+  }
   if (_isQuotaExcedida()) {
     window.__SGE_SUPPRESS_AUTO_SYNC = _syncSuppressAnterior || false;
     if (!silent) toast('⏳ Quota da BD excedida. Clique em "Tentar novamente".', 'warning');
