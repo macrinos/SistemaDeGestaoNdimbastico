@@ -51,7 +51,7 @@ A normalização da aplicação deve:
 - normalizar acentos e pontuação para pesquisa;
 - preservar sempre os valores originais da fonte para auditoria.
 
-### Correspondência automática permitida
+### Correspondência e confirmação de identidade
 
 A «Pauta Final» fornece o número de ordem, não o número de processo. Por isso, nenhuma correspondência pode ser automática a partir desta folha. O nome exacto e a ordem escolar servem apenas para apresentar candidatos; a Secretaria confirma manualmente a identidade. O número de processo pode existir nos dados actuais do aluno, mas não é inferido nem extraído da Pauta Final.
 
@@ -154,12 +154,12 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 ### 10.2 Revisão e identidade
 - O ecrã “Histórico Escolar” permite abrir importações e rever cada linha.
 - Mostra candidatos históricos, alunos actuais e pesquisa manual na lista actual.
-- Processo e nome são comparados em conjunto; correspondências aproximadas exigem confirmação humana.
+- A «Pauta Final» não fornece número de processo. O número de ordem é guardado apenas quando o cabeçalho da coluna o identifica; a identidade do aluno é sempre confirmada manualmente pelo nome e pelos dados da ficha actual.
 - O revisor pode associar a uma identidade existente, criar identidade nova, rejeitar ou marcar como duplicado.
 - Duplicados já existentes para a mesma identidade/classe/ano são apresentados antes da confirmação.
 
 ### 10.3 Gravação e consulta
-- A matrícula histórica conserva número de ordem, classe, ano lectivo, turma, turno/período e tentativa. O número de ordem é lido de uma coluna identificada no cabeçalho da «Pauta Final»; quando o modelo não a disponibiliza, é derivado pela sequência das linhas de alunos e essa origem fica registada.
+- A matrícula histórica conserva número de ordem, classe, ano lectivo, turma, turno/período e tentativa. O número de ordem só é preenchido quando é lido de uma coluna identificada no cabeçalho da «Pauta Final»; se não for possível identificá-lo, fica vazio. Nunca é derivado pela sequência das linhas.
 - A gravação definitiva é executada por commit_academic_history_import, numa única transacção PostgreSQL.
 - A função bloqueia a importação e as linhas durante a confirmação, valida que todas têm decisão, cria identidade/matrícula/classificações, regista auditoria e marca a importação como concluída.
 - Se qualquer linha falhar ou existir matrícula repetida para a mesma identidade/classe/ano, toda a transacção é revertida.
