@@ -132,7 +132,8 @@ async function renderImport(id){
  const result=await getImport(id);
  if(!result?.import) throw new Error('Importação não encontrada.');
  const rows=result.rows||[];
- const candidateSets=await Promise.all(rows.map(r=>searchCandidates(r,result.import)));
+ const currentRoster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
+ const candidateSets=await mapLimit(rows,4,r=>searchCandidates(r,result.import,currentRoster));
  host.innerHTML=
   '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+rows.length+' linhas</span><button class="btn btn-s btn-sm" id="ah-back-list">Voltar</button></div><p class="muted mt">Cada linha tem de ser confirmada, rejeitada ou marcada como duplicada. Um nome semelhante nunca é associado automaticamente.</p></div>'+
   '<div class="card"><div class="flex wrap gap"><strong>Linhas para revisão</strong><span class="muted">'+rows.filter(r=>!['candidate','pending'].includes(r.match_status)).length+' / '+rows.length+' revistas</span></div>'+
@@ -161,7 +162,7 @@ async function renderImport(id){
     const term=card.querySelector('.ah-current-search')?.value||'';
     const mn=matching().normalizeStudentName(term),mp=matching().normalizeProcessNumber(term);
     if(mn.length<2&&mp.length<2)throw new Error('Introduza pelo menos dois caracteres para pesquisar.');
-    const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.anoLectivo===currentYear());
+    const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
     const found=roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)||matching().normalizeProcessNumber(a.processo).includes(mp)).slice(0,50);
     const select=card.querySelector('.ah-choice');
     found.forEach(a=>{
