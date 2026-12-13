@@ -15,8 +15,8 @@ const disciplineNames={
  lingua_portuguesa:'Língua Portuguesa',lingua_estrangeira:'Língua Estrangeira',
  matematica:'Matemática',biologia:'Biologia',fisica:'Física',quimica:'Química',
  geografia:'Geografia',historia:'História',educacao_fisica:'Educação Física',
- educacao_moral_civica:'Educação Moral e Cívica',educacao_visual_plastica:'Educação Visual e Plástica',
- educacao_laboral_empreendedorismo:'Educação Laboral e Empreendedorismo'
+ educacao_moral_civica:'E.M.C',educacao_visual_plastica:'E.V.P',
+ educacao_fisica:'Ed. Física',educacao_laboral_empreendedorismo:'Ed. Laboral'
 };
 function isAdmin(){return !!(window.currentUser&&window.currentUser.role==='admin');}
 async function rpc(name,args){
@@ -67,8 +67,8 @@ async function importFiles(files){
   const file=files[i];
   if(!/\.xlsm$|\.xlsx$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM ou XLSX.');
   const buffer=await file.arrayBuffer();
-  const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name);
   const meta=metadataFromFile(file,defaults);
+  const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
   if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Preencha os valores por defeito e repita a importação.');
   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
   const hash=await sha256(buffer);
