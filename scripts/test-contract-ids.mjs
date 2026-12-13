@@ -442,5 +442,47 @@ for (const id of ['btn-print-bol','bol-cls','bol-trm','bol-tri','bol-search','bo
 assert.equal(document.querySelector('#tab-boletim #btn-print-bol').parentElement.classList.contains('sh-actions'), true, '#btn-print-bol deve continuar filho directo de .sh-actions.');
 assert.equal(document.querySelectorAll('#bol-print-area').length, 0, '#bol-print-area é gerado em execução e não pode ser pré-criado no HTML.');
 
+
+
+// TERMOS DE FREQUÊNCIA — FASE 7, GRUPO 3B: contratos e apresentação apenas no ecrã.
+const termosSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const termosPrintSource = readFileSync(new URL('../js/print-templates-78.js', import.meta.url), 'utf8');
+const termosVisualStart = styles.indexOf('/* DOCUMENTOS — FASE 7 — GRUPO 3B: Termos de Frequência */');
+assert.ok(termosVisualStart >= 0, 'Os estilos dos Termos — FASE 7, Grupo 3B devem existir.');
+const termosVisualCss = styles.slice(termosVisualStart);
+assert.ok(termosVisualCss.includes('@media screen'), 'Os estilos dos Termos devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-termos > .sh',
+  '#tab-termos > .fbar',
+  '#tab-termos #ter-lista > .card',
+  '#tab-termos #ter-lista .btn-ter.active',
+  '#tab-termos #ter-preview #ter-print-area',
+  '#tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"]'
+]) {
+  assert.ok(termosVisualCss.includes(selector), 'Os Termos devem uniformizar o componente: '+selector);
+}
+assert.ok(termosVisualCss.includes('grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))'), 'Os filtros dos Termos devem ter pesquisa larga e dois filtros.');
+assert.ok(termosVisualCss.includes('@media screen and (max-width:768px)'), 'Os Termos devem adaptar-se a ecrãs móveis.');
+assert.ok(!termosVisualCss.includes('@media print'), 'O Grupo 3B não pode acrescentar regras de impressão.');
+assert.ok(!/#[0-9a-f]{3,8}\b/i.test(termosVisualCss), 'O CSS do Grupo 3B deve usar tokens de tema, sem cores hexadecimais fixas.');
+const termosGeneratedOuter = (termosVisualCss.match(/#tab-termos #ter-preview #ter-print-area\s*\{[^}]*\}/g) || []).join('\n');
+assert.ok(termosGeneratedOuter.includes('max-width:100%'), 'O documento gerado deve caber no contentor de ecrã.');
+assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color)\s*:/i.test(termosGeneratedOuter), 'O CSS não pode substituir os estilos inline do documento gerado.');
+assert.ok(termosSource.includes('id="ter-print-area" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)"'), 'O contentor de impressão deve manter os estilos inline originais.');
+assert.ok(termosSource.includes('lista.innerHTML=h') && termosSource.includes("class=\"btn btn-s btn-sm btn-ter\"") && termosSource.includes('data-id=') && termosSource.includes('data-classe='), 'A lista dinâmica deve manter os botões .btn-ter e os seus atributos data-*.');
+assert.ok(termosPrintSource.includes("if(id==='ter-print-area')") && termosPrintSource.includes("const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'"), 'O modelo oficial deve continuar a localizar o aluno pela classe .btn-ter.active em #ter-lista.');
+for (const id of ['btn-edit-ter','btn-exp-excel-ter','btn-print-ter','ter-search','ter-cls','ter-trm','ter-lista','ter-preview']) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato dos Termos deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID dos Termos deve existir uma única vez: #'+id+'.');
+  assert.ok(document.querySelector('#tab-termos').contains(node), '#'+id+' deve permanecer dentro de #tab-termos.');
+}
+for (const id of ['btn-edit-ter','btn-exp-excel-ter','btn-print-ter']) {
+  assert.equal(document.querySelector('#tab-termos #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar filho directo de .sh-actions.');
+}
+for (const generatedId of ['ter-print-area','btn-ter-salvar','btn-ter-cancelar']) {
+  assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
+}
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();

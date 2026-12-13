@@ -1932,3 +1932,165 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     margin-top:12px;
   }
 }
+
+
+/* DOCUMENTOS — FASE 7 — GRUPO 3B: Termos de Frequência */
+@media screen {
+  #tab-termos > .sh {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    padding:15px 18px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:14px;
+    background:var(--bg1);
+  }
+  #tab-termos > .sh .sh-title {
+    color:var(--tx);
+    font-size:21px;
+    font-weight:800;
+    letter-spacing:-.025em;
+  }
+  #tab-termos > .sh .sh-actions {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  #tab-termos > .sh .sh-actions > .btn {
+    min-height:36px;
+    padding:8px 12px;
+    border-radius:9px;
+    font-weight:700;
+  }
+  #tab-termos > .fbar {
+    display:grid;
+    grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));
+    gap:12px;
+    padding:13px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-termos > .fbar .fg {
+    min-width:0;
+    margin:0;
+  }
+  #tab-termos > .fbar .fl {
+    display:block;
+    margin-bottom:6px;
+    color:var(--tx2);
+    font-size:10px;
+    font-weight:750;
+    line-height:1.35;
+  }
+  #tab-termos > .fbar .fc {
+    width:100%;
+    min-width:0;
+    min-height:39px;
+    border-radius:9px;
+  }
+  #tab-termos #ter-lista {
+    min-width:0;
+    margin-bottom:14px;
+  }
+  #tab-termos #ter-lista > .card {
+    padding:12px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-termos #ter-lista .flex.wrap.gap {
+    display:flex;
+    align-items:center;
+    gap:8px!important;
+  }
+  #tab-termos #ter-lista .btn-ter {
+    min-height:34px;
+    padding:7px 11px;
+    border:1px solid var(--br);
+    border-radius:9px;
+    background:var(--bg2);
+    color:var(--tx);
+    font-weight:650;
+    transition:background .15s,border-color .15s,box-shadow .15s;
+  }
+  #tab-termos #ter-lista .btn-ter:hover {
+    border-color:var(--ac);
+    box-shadow:0 0 0 2px var(--glow);
+  }
+  #tab-termos #ter-lista .btn-ter.active {
+    border-color:var(--ac);
+    background:var(--ac);
+    color:var(--bg1);
+  }
+  #tab-termos #ter-lista > .empty {
+    min-height:140px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    padding:24px 18px;
+    border:1px dashed var(--br2);
+    border-radius:12px;
+    background:var(--bg1);
+    color:var(--tx2);
+    text-align:center;
+  }
+  #tab-termos #ter-preview {
+    min-width:0;
+    width:100%;
+  }
+  #tab-termos #ter-preview #ter-print-area {
+    max-width:100%;
+    min-width:0;
+    overflow:visible;
+    margin:0 auto 18px;
+  }
+  #tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"] {
+    max-width:100%;
+    overflow-x:auto;
+    align-items:flex-start;
+    padding-bottom:8px;
+  }
+  #tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"] > div {
+    flex:1 0 150px;
+  }
+  #tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"] > div:has(table) {
+    min-width:150px;
+  }
+}
+@media screen and (max-width:768px) {
+  #tab-termos > .sh {
+    align-items:flex-start;
+    flex-direction:column;
+    padding:13px;
+    margin-bottom:11px;
+  }
+  #tab-termos > .sh .sh-title {
+    font-size:19px;
+  }
+  #tab-termos > .sh .sh-actions {
+    width:100%;
+    justify-content:flex-start;
+  }
+  #tab-termos > .sh .sh-actions > .btn {
+    flex:1 1 auto;
+  }
+  #tab-termos > .fbar {
+    grid-template-columns:minmax(0,1fr);
+    gap:9px;
+    padding:11px;
+  }
+  #tab-termos #ter-lista > .card {
+    padding:10px;
+  }
+  #tab-termos #ter-preview #ter-print-area {
+    padding:10px;
+  }
+}
