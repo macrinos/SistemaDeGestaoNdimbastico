@@ -36,6 +36,7 @@ for (const name of files) {
       studentRows: parsed.rows.length,
       rowsWithProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
+      orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
