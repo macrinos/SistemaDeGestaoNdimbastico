@@ -614,13 +614,16 @@
 
     global.addEventListener('data:notas:changed', () => {
       const tab = _tabActiva();
-      const tabsNotas = ['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard'];
+      const tabsNotas = ['alunos','dados','minipautas','pautastrim','pautageral','conselho','estatistica','boletim','dashboard'];
       if (tabsNotas.includes(tab)) {
         scheduleRender('ui:reload-notas-' + tab, () => {
           const fnMap = {
+            alunos:      'loadAlunos',
+            dados:       'loadDados',
             minipautas:  'loadMP',
             pautastrim:  'loadPT',
             pautageral:  'loadPG',
+            conselho:    'loadConselho',
             estatistica: 'loadEst',
             boletim:     'loadBol',
             dashboard:   'loadDash'
