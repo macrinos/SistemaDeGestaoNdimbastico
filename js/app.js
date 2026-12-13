@@ -7727,12 +7727,12 @@ async function previewTermo(aid, modoEdicao){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
-      nOrdem = pos>=0 ? String(pos+1) : '--';
+      nOrdem = aHist._historicoCentral ? '--' : (pos>=0 ? String(pos+1) : '--');
     }
     let lns='';
     dd.forEach((d,di)=>{
       const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
@@ -7774,7 +7774,7 @@ async function previewTermo(aid, modoEdicao){
       lnsExame = '';
       dd.forEach((d,di)=>{
         const n = getN(todasNotas, aHist.id, d, anoH);
-        const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
         const mt_calc = mfd!==null ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
