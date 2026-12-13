@@ -498,6 +498,34 @@ function _invalidarCache(store) {
 }
 window._invalidarCache = _invalidarCache;
 
+// Propaga uma nota confirmada/local para todos os consumidores da aplicação.
+// "realtime" é tratado pelo SGESync, que também recarrega a aba activa.
+function _sgeNotificarNotaActualizada(nota, origem) {
+  if (!nota || !nota.id) return;
+  try {
+    if (window.DataManager && typeof window.DataManager.onSupabaseChange === 'function') {
+      window.DataManager.onSupabaseChange('notas', {
+        type: 'modified',
+        new: nota
+      });
+    }
+    window.dispatchEvent(new CustomEvent('sge:notas-actualizadas', {
+      detail: { id: String(nota.id), origem: origem || 'local' }
+    }));
+    if (origem !== 'realtime') {
+      const activePane = document.querySelector('.tab-pane.active');
+      if (activePane && activePane.id === 'tab-pautastrim' && typeof window.loadPT === 'function') {
+        window.loadPT();
+      } else if (activePane && activePane.id === 'tab-pautageral' && typeof window.loadPG === 'function') {
+        window.loadPG();
+      }
+    }
+  } catch (error) {
+    console.warn('[SGE] Não foi possível propagar a alteração da nota:', error);
+  }
+}
+window._sgeNotificarNotaActualizada = _sgeNotificarNotaActualizada;
+
 // OPT-2: wrappers dbPut/dbDel com invalidação automática
 const _dbPutOrig = dbPut;
 const _dbDelOrig = dbDel;
@@ -3678,6 +3706,8 @@ function _exposeGlobals() {
   window.loadDash       = loadDash;
   window.loadAlunos     = loadAlunos;
   window.loadMP         = loadMP;
+  window.loadPT         = loadPT;
+  window.loadPG         = loadPG;
   window.gv             = gv;
   window.toast          = toast;
   window.fbWrite        = fbWrite;
@@ -3782,18 +3812,8 @@ async function _checkAlunoDesistido(aid, ano) {
     if (!aluno) return null;
     // PRIORIDADE ABSOLUTA: campo marcado explicitamente pelo admin
     if (aluno._desistidoTri) return parseInt(aluno._desistidoTri);
-    const dd = discs(aluno);
-    const notas = await getAllNotasAno(); // OPT-5
-    // Heurística consistente com calcSit e Pauta Geral:
-    // >= 5 disciplinas sem nota (mac E mt ambos null) num trimestre = desistido
-    for(const tri of ['1','2','3']) {
-      let semNota = 0;
-      dd.forEach(d=>{
-        const n=getN(notas,aid,d,ano);
-        if(n['mt'+tri]===null && n['mac'+tri]===null) semNota++;
-      });
-      if(semNota >= 5) return parseInt(tri);
-    }
+    // A ausência de notas num trimestre (sobretudo futuro) não prova desistência.
+    // Só a marcação explícita do administrador pode bloquear novos lançamentos.
     return null;
   } catch(e) { return null; }
 }
@@ -3859,6 +3879,7 @@ async function _guardarNotaNoServidor(nota) {
       if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
         window.DataManager.invalidar('notas');
       }
+      _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
       if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
       return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
     } catch (error) {
@@ -3869,6 +3890,7 @@ async function _guardarNotaNoServidor(nota) {
       if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
         window.DataManager.invalidar('notas');
       }
+      _sgeNotificarNotaActualizada(pendente, 'local-pendente');
       scheduleAutoSync();
       return { nota: pendente, synced: false, offline: false, error };
     }
@@ -3882,6 +3904,7 @@ async function _guardarNotaNoServidor(nota) {
   if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
     window.DataManager.invalidar('notas');
   }
+  _sgeNotificarNotaActualizada(pendente, 'local-offline');
   scheduleAutoSync();
   return { nota: pendente, synced: false, offline: true };
 }
@@ -3984,6 +4007,10 @@ async function saveNota(aid, disc, ano, campo, val) {
   if (campo.startsWith('mac') || campo.startsWith('npt')) {
     n._editadoNoTermo = false;
   }
+  // Identificar o autor da última alteração para auditoria e aviso em tempo real ao admin.
+  n._updatedBy = currentUser ? String(currentUser.id || '') : 'sistema';
+  n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
+  n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
@@ -4048,6 +4075,9 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
     const t = campo.slice(-1);
     n['mt'+t] = calcMT(n['mac'+t], n['npt'+t]);
   }
+  n._updatedBy = currentUser ? String(currentUser.id || '') : 'sistema';
+  n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
+  n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
   n = _resultadoGravacao.nota;
@@ -4088,15 +4118,9 @@ async function calcSit(aluno, notas, ano) {
   const dd = discs(aluno);
   const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
   const _isMap = notas instanceof Map;
-  // Heurística IDÊNTICA à Pauta Geral: >= 5 disciplinas sem nota em qualquer trimestre = Desistido/a
-  for (let t2=1; t2<=3; t2++) {
-    let sem2 = 0;
-    dd.forEach(d2 => {
-      const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
-      if (n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
-    });
-    if (sem2 >= 5) return 'Desistido/a';
-  }
+  // Não inferir desistência pela falta de notas num trimestre ainda em lançamento.
+  // A situação "Desistido/a" depende da marcação explícita do administrador
+  // ou da ausência total de classificações em todas as disciplinas.
   let neg=0, sem=0;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
@@ -5979,22 +6003,10 @@ async function loadMP(){
   const niClass = podeEditar ? 'ni' : 'ni calc';
   // Pre-calcular desistidos para o trimestre actual
   const _triNum = parseInt(tri);
-  const _notasMap_mp = _buildNotasMap(notas);
   function _isDesistidoAntesTri(a, triAtual) {
-    // Campo explícito tem prioridade absoluta
-    if (a._desistidoTri && parseInt(a._desistidoTri) <= triAtual) return true;
-    // Heurística consistente com calcSit e Pauta Geral:
-    // >= 5 disciplinas sem nota num trimestre = desistido
-    const dd2 = discs(a);
-    for(let t=1;t<=triAtual;t++) {
-      let semNota=0;
-      dd2.forEach(d2=>{
-        const n2=getN_map(_notasMap_mp,a.id,d2,S.ano);
-        if(n2['mt'+t]===null&&n2['mac'+t]===null)semNota++;
-      });
-      if(semNota >= 5) return true;
-    }
-    return false;
+    // A falta de notas de outras disciplinas não significa desistência.
+    // Só respeitar a marcação explícita feita pelo administrador.
+    return !!(a._desistidoTri && parseInt(a._desistidoTri) <= triAtual);
   }
   alunos.forEach((a,i)=>{
     const n = getN(notas,a.id,d,S.ano);
@@ -7010,20 +7022,12 @@ async function loadPT(){
   const _ptFs=_tPT.fontSizeTable||'9px';
   let heads='<th>#</th><th>Nome</th>'+dd.map(d=>'<th style="min-width:80px;font-size:'+_ptFs+'">'+d.slice(0,12)+(d.length>12?'..':'')+'<br>MT'+tri+'</th>').join('')+'<th>Situação</th>';
   
-  const _notasPTMap = _buildNotasMap(notas);
   const triNum = parseInt(tri);
 
-  // Helper: detecta se o aluno está desistido (retorna o trimestre ou null)
-  // PRIORIDADE ABSOLUTA: campo _desistidoTri marcado explicitamente pelo admin
-  // FALLBACK: heurística — todas as disciplinas sem nota num trimestre
+  // Só a marcação explícita do administrador permite ocultar as notas como desistência.
+  // Trimestres futuros sem classificações não podem apagar notas já lançadas.
   function _desistidoEmTriPT(a) {
-    if (a._desistidoTri) return parseInt(a._desistidoTri);
-    for(let t2=1;t2<=3;t2++){
-      let sem2=0; const dd2=discs(a);
-      dd2.forEach(d2=>{const n2=getN_map(_notasPTMap,a.id,d2,S.ano);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)sem2++;});
-      if(sem2>=dd2.length) return t2; // todas as disciplinas sem nota = desistido
-    }
-    return null;
+    return a._desistidoTri ? parseInt(a._desistidoTri) : null;
   }
 
   const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----<\/td>';
@@ -7155,16 +7159,10 @@ async function loadPG(){
   thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>';
 
-  // Helper to detect desistido trimestre — PRIORIDADE: campo _desistidoTri explícito
+  // A pauta geral só oculta classificações quando o administrador marcou
+  // explicitamente o aluno como desistente.
   function _desistidoTriPG(a) {
-    if (a._desistidoTri) return parseInt(a._desistidoTri);
-    // Mesma heurística da PT: >= 5 disciplinas sem MT em qualquer trimestre
-    for(let tri=1;tri<=3;tri++){
-      let sem2=0; const dd2=discs(a);
-      dd2.forEach(d2=>{const n2=getN_map(notasMap,a.id,d2,S.ano);if(n2['mt'+tri]===null&&n2['mac'+tri]===null)sem2++;});
-      if(sem2>=5) return tri;
-    }
-    return null;
+    return a._desistidoTri ? parseInt(a._desistidoTri) : null;
   }
   let rows='';
   for(let idx=0;idx<alunos.length;idx++){
