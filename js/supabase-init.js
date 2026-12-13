@@ -602,8 +602,16 @@ function _muxGetOrCreate(col) {
         // Listener numa query/colecção — re-fetch completo para garantir filtros correctos
         const snap = await getDocs(ref).catch(() => null);
         if (snap) {
-          const changes = snap.docs.map(d => ({ type: eventType, doc: d }));
-          cb({ ...snap, docChanges: () => changes });
+          // O listener legado espera tipos Firestore ('added'/'modified'/'removed'),
+        // enquanto o Supabase envia 'INSERT'/'UPDATE'/'DELETE'.
+        const changes = snap.docs.map(d => ({ type: 'modified', doc: d }));
+        if (eventType === 'DELETE' && oldDoc) {
+          changes.push({
+            type: 'removed',
+            doc: { id: oldDoc.id, data: () => oldDoc, exists: () => true }
+          });
+        }
+        cb({ ...snap, docChanges: () => changes });
         }
       } catch(e) {
         console.warn('[SGE-v6] Erro ao notificar listener:', e);

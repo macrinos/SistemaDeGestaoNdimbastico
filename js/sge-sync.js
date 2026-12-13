@@ -82,9 +82,12 @@
     const mapa = {
       dashboard:   ['loadDash'],
       alunos:      ['loadAlunos'],
+      alunos:      ['loadAlunos'],
+      dados:       ['loadDados'],
       minipautas:  ['loadMP'],
       pautastrim:  ['loadPT'],
       pautageral:  ['loadPG'],
+      conselho:    ['loadConselho'],
       estatistica: ['loadEst'],
       boletim:     ['loadBol'],
       users:       ['loadUsers'],

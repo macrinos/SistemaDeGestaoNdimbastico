@@ -3755,23 +3755,53 @@ async function _checkAlunoDesistido(aid, ano) {
 
 // Grava notas no Supabase antes de confirmar a operação ao utilizador.
 // O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
+// Grava notas directamente no Supabase autenticado e só confirma depois de
+// receber a linha persistida. A pausa/quota da sincronização em lote não bloqueia
+// o lançamento de notas: são dados académicos prioritários e têm escrita própria.
 async function _guardarNotaNoServidor(nota) {
   const cliente = SB || window._SB;
-  const pausado = !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused());
-  const quotaBloqueada = typeof _isQuotaExcedida === 'function' && _isQuotaExcedida();
-  const podeGravar = !!(
-    cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db &&
-    navigator.onLine !== false && !window.__SGE_OFFLINE_MODE && !pausado && !quotaBloqueada
+  const raw = cliente && (
+    cliente._clientWrite ||
+    cliente._client ||
+    (cliente.db && (cliente.db._supabaseClientWrite || cliente.db._supabaseClient))
+  );
+  const podeTentarServidor = !!(
+    raw && typeof raw.from === 'function' &&
+    !window.__SGE_OFFLINE_MODE
   );
 
-  if (podeGravar) {
+  if (podeTentarServidor) {
     const payload = { ...nota };
     delete payload._syncPending;
+    delete payload.id;
     try {
-      await cliente.setDoc(
-        cliente.doc(cliente.collection(cliente.db, 'notas'), String(nota.id)),
-        payload
-      );
+      // Confirmar que existe uma sessão Supabase válida; currentUser local não
+      // substitui a sessão Auth exigida pelas políticas RLS.
+      if (!raw.auth || typeof raw.auth.getSession !== 'function') {
+        throw new Error('O cliente Supabase não disponibiliza a sessão autenticada.');
+      }
+      const { data: authData, error: authError } = await raw.auth.getSession();
+      if (authError) throw authError;
+      if (!authData || !authData.session) {
+        throw new Error('Não existe uma sessão Supabase activa. Termine sessão e entre novamente.');
+      }
+
+      // Estrutura real da tabela: id (text) + data (jsonb).
+      // .select().single() obriga a confirmar que o servidor devolveu a linha.
+      const { data: gravada, error } = await raw
+        .from('notas')
+        .upsert(
+          { id: String(nota.id), data: payload },
+          { onConflict: 'id' }
+        )
+        .select('id,data,updated_at')
+        .single();
+
+      if (error) throw error;
+      if (!gravada || String(gravada.id) !== String(nota.id) || !gravada.data) {
+        throw new Error('O Supabase não devolveu a confirmação da nota gravada.');
+      }
+
       const confirmada = { ...nota, _syncPending: false };
       const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
       window.__SGE_SUPPRESS_AUTO_SYNC = true;
@@ -3781,23 +3811,32 @@ async function _guardarNotaNoServidor(nota) {
         window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
       }
       _invalidarCache('notas');
+      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+        window.DataManager.invalidar('notas');
+      }
       if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
-      return { nota: confirmada, synced: true, offline: false };
+      return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
     } catch (error) {
-      console.error('[SGE] O Supabase não confirmou a gravação da nota:', error);
+      console.error('[SGE] Falha ao gravar/confirmar nota no Supabase:', error);
       const pendente = { ...nota, _syncPending: true };
       await dbPut('notas', pendente);
       _invalidarCache('notas');
+      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+        window.DataManager.invalidar('notas');
+      }
       scheduleAutoSync();
       return { nota: pendente, synced: false, offline: false, error };
     }
   }
 
-  // Sem ligação, com pausa manual ou quota bloqueada: preservar a nota local
-  // e deixá-la na fila durável para envio quando a sincronização for retomada.
+  // Sem cliente/sessão (modo offline): preservar localmente para sincronizar
+  // quando a sessão e a ligação forem restabelecidas.
   const pendente = { ...nota, _syncPending: true };
   await dbPut('notas', pendente);
   _invalidarCache('notas');
+  if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+    window.DataManager.invalidar('notas');
+  }
   scheduleAutoSync();
   return { nota: pendente, synced: false, offline: true };
 }
@@ -3929,7 +3968,7 @@ async function saveNota(aid, disc, ano, campo, val) {
   return n;
 }
 
-// Função auxiliar para guardar apenas localmente (SEM sync automático)
+// Função auxiliar de lançamento: Supabase imediato, IndexedDB como cache/fila offline.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
@@ -6074,7 +6113,7 @@ async function loadMP(){
           if (v !== null && v > 20) { _mostrarErroNota(inp,'NPT Inválido','O NPT deve ser entre <strong>0 e 20</strong> valores.'); inp.value=''; return; }
         }
 
-        // Guardar apenas localmente (IndexedDB)
+        // Guardar a nota (Supabase imediato; IndexedDB como cache/fila offline).
         if(!inp.dataset.aid || !d || !S.ano || !inp.dataset.campo){
           toast('Erro: dados do campo inválidos.','error'); return;
         }
