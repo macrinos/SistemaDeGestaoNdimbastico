@@ -139,7 +139,7 @@ async function renderImport(id){
     '<div class="flex wrap gap aic"><select class="fc ah-choice" style="flex:2;min-width:260px"><option value="">— Seleccionar identidade existente —</option>'+choices.map(c=>'<option value="'+esc(c.value)+'" '+(c.value===pre?'selected':'')+'>'+esc(c.label)+'</option>').join('')+'</select>'+
     '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-g btn-sm ah-new">Criar identidade</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
     '<div class="flex wrap gap mt"><input class="fc ah-current-search" style="flex:1;min-width:220px" placeholder="Pesquisar aluno actual por nome ou processo"><button type="button" class="btn btn-s btn-sm ah-search-current">Procurar aluno actual</button></div>'+
-    (r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo processo/nome nesta folha. Verifique antes de confirmar.</div>':'')+
+    (r.raw_student_data?.grade_conflicts?.length?'<div class="alert a-w mt"><strong>Conflitos de classificações detectados:</strong> '+r.raw_student_data.grade_conflicts.map(g=>esc(g.discipline_name)+' / '+esc(g.grade_type)+': '+esc(g.first_value)+' versus '+esc(g.other_value)+' ('+esc(g.source_sheet)+'!'+esc(g.source_cell)+')').join('; ')+'</div><label class="flex gap aic mt"><input type="checkbox" class="ah-accept-conflicts"> Aceito manter a primeira ocorrência de cada classificação em conflito.</label>':r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo processo/nome nesta folha. Verifique antes de confirmar.</div>':'')+
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica desta identidade nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Marque como duplicado se for o mesmo registo.</div>':'')+
     '</article>';
   }).join('')+
@@ -170,6 +170,9 @@ async function renderImport(id){
   const save=async(action)=>{
    try{
     const selected=card.querySelector('.ah-choice').value;
+    const conflicts=row.raw_student_data?.grade_conflicts||[];
+    if(conflicts.length&&!card.querySelector('.ah-accept-conflicts')?.checked)
+     throw new Error('Esta linha tem classificações em conflito. Compare os valores e assinale a aceitação da primeira ocorrência, ou marque a linha como duplicada.');
     let studentId=null,currentStudent=null,newStudent=null;
     if(action==='confirmed_existing'){
      if(!selected) throw new Error('Seleccione a identidade que pretende associar.');
@@ -185,7 +188,7 @@ async function renderImport(id){
     await rpc('review_academic_history_row',{
      p_row_id:row.id,p_action:action,p_student_id:studentId,
      p_current_student:currentStudent,p_new_student:newStudent,
-     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':null
+     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
     });
     toast('Decisão guardada: '+rowStatusLabel({match_status:action}), 'success');
     await renderImport(idImportAtual);
