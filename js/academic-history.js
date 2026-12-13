@@ -16,7 +16,7 @@ const disciplineNames={
  matematica:'Matemática',biologia:'Biologia',fisica:'Física',quimica:'Química',
  geografia:'Geografia',historia:'História',educacao_fisica:'Educação Física',
  educacao_moral_civica:'E.M.C',educacao_visual_plastica:'E.V.P',
- educacao_fisica:'Ed. Física',educacao_laboral_empreendedorismo:'Ed. Laboral'
+ educacao_fisica:'Ed. Física',educacao_laboral:'Ed. Laboral',educacao_laboral_empreendedorismo:'Ed. Laboral'
 };
 function isAdmin(){return !!(window.currentUser&&window.currentUser.role==='admin');}
 async function rpc(name,args){
