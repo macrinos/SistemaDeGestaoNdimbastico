@@ -178,7 +178,7 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 ### 10.6 Estado observado da validação dos modelos
 - A conversão MarkItDown dos seis ficheiros XLSM terminou com sucesso; os conteúdos convertidos não foram escritos nos logs nem publicados como artefactos.
 - A primeira auditoria do parser não passou: em cinco modelos a heurística escolheu a folha “Termos de Frequência” e extraiu poucas classificações; o 1.º Ano EJA 2025/2026 não apresentou uma folha com cabeçalhos reconhecidos.
-- Em resposta, o parser foi alterado para excluir folhas documentais, combinar várias folhas de pauta, agrupar blocos repetidos por processo+nome, preservar zeros à esquerda, reconhecer cabeçalhos alternativos e assinalar conflitos.
+- Em resposta, o parser foi alterado para excluir folhas documentais, ler exclusivamente a «Pauta Final», agrupar blocos repetidos por nome e número de ordem, preservar zeros à esquerda nos números de ordem, reconhecer cabeçalhos alternativos e assinalar conflitos.
 - Depois destas alterações, a sintaxe dos seis ficheiros JavaScript foi verificada e os testes sintéticos de metadados, disciplinas, tipos de nota e exclusividade da «Pauta Final» foram actualizados; a execução CI desta versão está pendente. **A auditoria dos seis XLSM reais ainda não foi repetida com esta versão.**
 - A migração SQL não foi aplicada nem executada numa base Supabase de desenvolvimento; a validação PostgreSQL continua pendente.
 - O deploy preview do PR #28 terminou com sucesso. Não houve publicação em produção nem alteração da branch main.
