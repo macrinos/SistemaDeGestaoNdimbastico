@@ -113,10 +113,10 @@ test('reconhece número de ordem quando o cabeçalho real é apenas Nº',()=>{
 
 test('não inventa número de ordem quando a coluna não está identificada',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
-  '!ref':'A1:E2',A1:{v:'Nome do Aluno'},B1:{v:'Matemática'},C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},
+  '!ref':'A1:E3',A1:{v:'Nome do Aluno'},B1:{v:'Matemática'},C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},
   B2:{v:'MT1'},C2:{v:'MT2'},D2:{v:'MT3'},E2:{v:'MFD'},
-  A2:{v:'Ana Paula Silva'},B2:{v:12},C2:{v:13},D2:{v:14},E2:{v:13}
- }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:1,c:4}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+  A3:{v:'Ana Paula Silva'},B3:{v:12},C3:{v:13},D3:{v:14},E3:{v:13}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:4}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
  global.window={XLSX};
  try{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
