@@ -108,6 +108,12 @@ async function generatedDoc(classe,id) {
   const bodyText=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(' ');
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
+  const nomeAluno = classe==='9'?aluno9.nome:alunoEJA.nome;
+  const nomeRun = Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','r'))
+    .find(run => Array.from(run.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(node=>node.textContent).join('').includes(nomeAluno));
+  assert(nomeRun,'o nome do aluno deve estar num segmento próprio do DOCX');
+  assert(nomeRun.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','b').length>0,
+    'o nome do aluno deve estar formatado a negrito');
   assert(!bodyText.includes('Directora Teste'),'o conteúdo institucional do modelo deve permanecer inalterado');
   const paiEsperado = classe==='9'?'PAI DE TESTE':'PAI EJA';
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
