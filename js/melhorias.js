@@ -704,9 +704,10 @@ function _validarInputNota(inp) {
     setTimeout(() => { if (tip) tip.style.display = 'none'; }, 2500);
     return false;
   } else {
-    inp.style.borderColor = '#22c55e';
-    inp.style.background = 'rgba(34,197,94,.06)';
-    inp.title = '✅ Nota válida';
+    // Nota válida: manter o aspecto normal do campo, sem realce verde.
+    inp.style.borderColor = '';
+    inp.style.background = '';
+    inp.title = '';
     if (inp._sgeTip) inp._sgeTip.style.display = 'none';
     return true;
   }
