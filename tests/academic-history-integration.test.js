@@ -133,3 +133,39 @@ test('integração de Termos consulta o histórico central e apresenta a MFD ori
 test('importação nunca copia o número de processo do ficheiro histórico',()=>{
   assert.doesNotMatch(historyUiSource,/processo:\s*row\.source_process_number/);
 });
+
+
+test('Certificado da 9.ª Classe preserva a língua realmente frequentada em cada ano',async()=>{
+  const records=[
+    {enrollment:enrollment('7',{id:'enr7',school_year:'2023/2024',foreign_language:'frances'}),grades:[
+      grade('lingua_portuguesa','Língua Portuguesa','MT1',5),
+      grade('lingua_portuguesa','Língua Portuguesa','MT2',6),
+      grade('lingua_portuguesa','Língua Portuguesa','MT3',7),
+      grade('lingua_portuguesa','Língua Portuguesa','MFD',15),
+      grade('lingua_estrangeira','Língua Estrangeira','MFD',16,'frances'),
+      grade('educacao_fisica','Ed. Física','MFD',14)
+    ]},
+    {enrollment:enrollment('8',{id:'enr8',school_year:'2024/2025',foreign_language:'ingles'}),grades:[
+      grade('lingua_portuguesa','Língua Portuguesa','MFD',17),
+      grade('lingua_estrangeira','Língua Estrangeira','MFD',18,'ingles'),
+      grade('educacao_fisica','Ed. Física','MFD',16)
+    ]}
+  ];
+  const original=async()=>({
+    ciclo:['7','8','9'],idxAtual:2,npClasse:{'7':{},'8':{},'9':{'Língua Portuguesa':18}},
+    mFinais:{},mGeral:0,disciplinasPorClasse:{'7':[],'8':[],'9':['Língua Portuguesa']},dd:['Língua Portuguesa']
+  });
+  const {window,handlers}=makeHistoryContext(records,{calcNotasCiclo:original});
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'9'});
+  assert.equal(result.npClasse['7']['Língua Portuguesa'],15,'usa a MFD histórica do 7.º ano, não recalcula MT1–MT3');
+  assert.equal(result.npClasse['7']['Língua Francesa'],16);
+  assert.equal(result.npClasse['7']['Língua Inglesa'],undefined);
+  assert.equal(result.npClasse['8']['Língua Inglesa'],18);
+  assert.equal(result.npClasse['8']['Língua Francesa'],undefined);
+  assert.equal(result.npClasse['7']['Ed. Física'],14,'Educação Física continua aplicável no ciclo regular');
+  assert.equal(result.npClasse['8']['Ed. Física'],16);
+  assert.equal(result.dd.includes('Língua Francesa'),true);
+  assert.equal(result.dd.includes('Língua Inglesa'),true);
+  assert.equal(result.dd.includes('Ed. Física'),true);
+});
