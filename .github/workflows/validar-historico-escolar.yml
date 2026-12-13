@@ -116,7 +116,7 @@ jobs:
           for fn in [
               "create_academic_history_import", "stage_academic_history_rows",
               "search_academic_history_candidates", "review_academic_history_row",
-              "commit_academic_history_import", "get_academic_history_import",
+              "commit_academic_history_import", "fail_academic_history_import", "get_academic_history_import",
               "get_student_academic_history", "list_academic_history_imports",
               "check_academic_history_duplicate"
           ]:
