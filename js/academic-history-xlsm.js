@@ -281,7 +281,6 @@
     }
     if(filenameMeta.source_group && !workbookText.includes(norm('turma '+filenameMeta.source_group)) && !workbookText.includes(norm('grupo '+filenameMeta.source_group)))
       warnings.push('A turma indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
-      warnings.push('A turma indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
     if(filenameMeta.source_shift && !workbookText.includes(norm(filenameMeta.source_shift)))
       warnings.push('O turno indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
     return {metadata:meta,sheetName,rows,diagnostics:{
