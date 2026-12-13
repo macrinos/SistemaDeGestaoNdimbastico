@@ -109,6 +109,7 @@ async function generatedDoc(classe,id) {
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
   assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
+  if (!bodyText.includes('PAI DE TESTE') || !bodyText.includes('MAE DE TESTE')) console.log('DEBUG_PARENT_TEXT',bodyText.slice(bodyText.indexOf('filho(a)')-35,bodyText.indexOf('filho(a)')+220));
   assert(bodyText.includes('PAI DE TESTE') && bodyText.includes('MAE DE TESTE'),'os nomes dos pais devem ser substituídos');
   if (!bodyText.includes('PROC-2026-001') || !bodyText.includes('LIVRO-2026-001')) console.log('DEBUG_NUMEROS',bodyText.slice(bodyText.indexOf('processo individual')-50,bodyText.indexOf('processo individual')+300));
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
