@@ -702,25 +702,69 @@ function _sgeTeacherFilterAndSort(list,prefix) {
   });
   return a;
 }
-async function _sgeTeacherLaunchStatus(p) {
+function _sgeTeacherGradeValue(value) {
+  if (value === null || value === undefined || typeof value === 'object') return false;
+  const s = String(value).trim();
+  return !!s && !['-','—','–','null','undefined','n/a'].includes(s.toLowerCase());
+}
+function _sgeTeacherQuarter(note, quarter) {
+  const aliases = {
+    1:['MT1','MT_1','MT-1','T1','TRI1','TRIMESTRE1','1TRIM','1TRIMESTRE','MEDIA1','NOTA1'],
+    2:['MT2','MT_2','MT-2','T2','TRI2','TRIMESTRE2','2TRIM','2TRIMESTRE','MEDIA2','NOTA2'],
+    3:['MT3','MT_3','MT-3','T3','TRI3','TRIMESTRE3','3TRIM','3TRIMESTRE','MEDIA3','NOTA3']
+  };
+  const wanted = new Set(aliases[quarter]);
+  const norm = key => String(key||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const visit = (obj, depth) => {
+    if (!obj || typeof obj !== 'object' || depth > 4) return false;
+    for (const [key,value] of Object.entries(obj)) {
+      if (wanted.has(norm(key)) && _sgeTeacherGradeValue(value)) return true;
+      if (value && typeof value === 'object' && visit(value,depth+1)) return true;
+    }
+    return false;
+  };
+  return visit(note,0);
+}
+function _sgeTeacherRecordIds(record) {
+  return [record.id,record.aid,record.alunoId,record.idAluno,record.masterId]
+    .filter(v=>v!==null&&v!==undefined&&String(v).trim()!=='')
+    .map(v=>String(v).trim());
+}
+function _sgeTeacherLaunchStatus(p) {
   const assignments=_sgeTeacherAssignments(p);
-  if(!assignments.length)return [];
-  const [students,notes]=await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
-  const year=S.ano;
-  return assignments.map(as=>{
-    const turmaStudents=(students||[]).filter(a=>{
-      const c=String(a.classe||a.classeId||'');
-      const ck=c.toLowerCase().includes('eja')?(c.toLowerCase().includes('2')?'EJA2':'EJA1'):(c.match(/7|8|9/)||[])[0]||c;
-      return ck===as.classe && String(a.turma||'').toUpperCase()===as.turma && (!a.anoLectivo||a.anoLectivo===year);
+  if(!assignments.length)return Promise.resolve([]);
+  return Promise.all([getAllAlunosAno(),getAllNotasAno()]).then(([students,notes])=>{
+    const year=String(S.ano||'');
+    const normDisc=value=>{
+      const raw=String(value||'');
+      const canonical=typeof _sgeCanonicalDisc==='function'?_sgeCanonicalDisc(raw):raw;
+      const normalized=typeof _normDisc==='function'?_normDisc(canonical):canonical;
+      return String(normalized||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    };
+    return assignments.map(as=>{
+      const turmaStudents=(students||[]).filter(a=>{
+        const c=String(a.classe||a.classeId||'');
+        const ck=c.toLowerCase().includes('eja')?(c.toLowerCase().includes('2')?'EJA2':'EJA1'):(c.match(/7|8|9/)||[])[0]||c;
+        return ck===as.classe && String(a.turma||'').trim().toUpperCase()===String(as.turma||'').trim().toUpperCase() && (!a.anoLectivo||String(a.anoLectivo)===year);
+      });
+      const studentIds=new Set(turmaStudents.flatMap(_sgeTeacherRecordIds));
+      const matching=(notes||[]).filter(n=>{
+        const noteIds=_sgeTeacherRecordIds(n);
+        return noteIds.some(id=>studentIds.has(id)) &&
+          normDisc(n.disciplina||n.disc||n.disciplinaNome)===normDisc(as.disciplina) &&
+          (!n.anoLectivo||String(n.anoLectivo)===year);
+      });
+      const quarterCounts={1:new Set(),2:new Set(),3:new Set()};
+      matching.forEach(n=>{
+        const ids=_sgeTeacherRecordIds(n).filter(id=>studentIds.has(id));
+        [1,2,3].forEach(q=>{if(_sgeTeacherQuarter(n,q))ids.forEach(id=>quarterCounts[q].add(id));});
+      });
+      const quarters=[1,2,3].filter(q=>quarterCounts[q].size>0);
+      const marked=new Set(quarters.flatMap(q=>Array.from(quarterCounts[q])));
+      return {...as,total:turmaStudents.length,comNotas:marked.size,concluida:turmaStudents.length>0&&marked.size===turmaStudents.length,
+        trimestres:quarters,contagemTrimestres:{1:quarterCounts[1].size,2:quarterCounts[2].size,3:quarterCounts[3].size},
+        lancamentoIdentificado:quarters.length>0};
     });
-    const ids=new Set(turmaStudents.map(a=>String(a.id||a.aid||a.alunoId||'')));
-    const discNorm=typeof _normDisc==='function'?_normDisc(as.disciplina):as.disciplina;
-    const marked=new Set((notes||[]).filter(n=>{
-      const nd=typeof _normDisc==='function'?_normDisc(n.disciplina):n.disciplina;
-      return ids.has(String(n.alunoId||n.aid||n.idAluno||'')) && nd===discNorm && (!n.anoLectivo||n.anoLectivo===year) &&
-        ['mt1','mt2','mt3','ne','rec'].some(k=>n[k]!==null&&n[k]!==undefined&&n[k]!=='');
-    }).map(n=>String(n.alunoId||n.aid||n.idAluno||'')));
-    return {...as,total:turmaStudents.length,comNotas:marked.size,concluida:turmaStudents.length>0&&marked.size===turmaStudents.length};
   });
 }
 function _sgeOpenTeacherDetail(p) {
@@ -749,7 +793,7 @@ function _sgeOpenTeacherDetail(p) {
   mo.querySelectorAll('[data-close-teacher]').forEach(b=>b.addEventListener('click',()=>mo.remove()));
   _sgeTeacherLaunchStatus(p).then(status=>{
     const box=mo.querySelector('#teacher-launch-status');if(!box)return;
-    box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Alunos com notas</th><th>Estado</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+x.comNotas+'/'+x.total+'</td><td style="color:'+(x.concluida?'#16a34a':'#d97706')+'">'+(x.concluida?'✓ Completa':(x.comNotas===0?'Sem lançamento':'Em falta / parcial'))+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
+    box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Estado</th><th>Trimestres com notas</th><th>Alunos com notas</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+(x.lancamentoIdentificado?'<span style="color:#16a34a;font-weight:700">✓ Lançamento identificado</span>':'<span style="color:#d97706">Sem lançamento</span>')+'</td><td>'+(x.trimestres.length?x.trimestres.map(q=>q+'º trimestre ('+x.contagemTrimestres[q]+'/'+x.total+')').join(' · '):'—')+'</td><td>'+x.comNotas+'/'+x.total+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
   }).catch(e=>{const box=mo.querySelector('#teacher-launch-status');if(box)box.textContent='Não foi possível verificar as mini-pautas: '+e.message;});
 }
 async function loadDefProfDiscs() {
@@ -4738,79 +4782,79 @@ function renderDocSigs(){
 
 async function renderDT(){
   const cont=$('d-dt-list'); if(!cont) return;
-  if(!S.directores) S.directores=[];
-
-  // Buscar professores aprovados do IndexedDB
-  const users = await dbAll('users');
-  const professores = users.filter(u => u.status === 'approved' && u.role === 'teacher');
-
+  if(!Array.isArray(S.directores)) S.directores=[];
+  const users=await dbAll('users');
+  let roster=null;
+  try { roster=await _sgeGetTeacherRoster(true); }
+  catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
+  const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
+    .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
+  const professores=rosterTeachers.length?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):
+    users.filter(u=>(u.status==='approved'||u.status==='active')&&u.role==='teacher');
+  // O mapa DB.dtm do módulo Gestão de Professores é a fonte de verdade.
+  // As chaves têm o formato "9ª G", "7ª A" ou "1º Ano EJA A" e os valores são IDs de professores.
+  if(roster&&roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm)){
+    const anteriores=new Map(S.directores.map(x=>[String(x.classe)+'|'+String(x.turma),x]));
+    const automaticos=[];
+    Object.entries(roster.dtm).forEach(([label,profId])=>{
+      const key=String(label||'').trim();
+      let m=key.match(/^([789])ª?\s*(?:Classe\s*)?([A-R])$/i);
+      let classe=m?m[1]:null,turma=m?m[2].toUpperCase():null;
+      if(!m){
+        m=key.match(/^([12])º?\s*Ano\s*EJA\s*-?\s*([A-R])$/i);
+        if(m){classe='EJA'+m[1];turma=m[2].toUpperCase();}
+      }
+      if(!classe||!turma)return;
+      const prof=rosterTeachers.find(p=>String(p.id)===String(profId));
+      if(!prof)return;
+      const anterior=anteriores.get(classe+'|'+turma)||{};
+      automaticos.push({...anterior,classe,turma,nome:prof.nome,professorId:prof.id,origem:'gestao-professores'});
+    });
+    const antes=JSON.stringify(S.directores);
+    S.directores=automaticos;
+    if(JSON.stringify(S.directores)!==antes){
+      try{await saveCfg();}catch(error){console.warn('[SGE] Não foi possível guardar a distribuição automática de Directores de Turma:',error);}
+    }
+  }
   if(!S.directores.length){
-    cont.innerHTML='<div style="font-size:12px;color:var(--tx3)">Nenhum director definido. Clique em "Adicionar".</div>';
+    cont.innerHTML='<div style="font-size:12px;color:var(--tx3)">Nenhum Director de Turma definido no módulo Gestão de Professores.</div>';
     return;
   }
-
   let h='';
   S.directores.forEach((dt,i)=>{
-    // Opções dos professores para o select
-    const profOpts = professores.map(p=>
-      '<option value="'+p.nome+'" '+(dt.nome===p.nome?'selected':'')+'>'+p.nome+'</option>'
-    ).join('');
-
+    const profOpts=professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
     h+='<div class="flex gap aic mb wrap" style="gap:6px;background:var(--bg2);padding:8px;border-radius:8px">'
-      // Classe
       +'<select class="fc" style="max-width:110px" data-dti="'+i+'" data-dtf="classe">'
       +CLASSES_LIST.map(c=>'<option value="'+c+'" '+(dt.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('')
       +'</select>'
-      // Turma
       +'<select class="fc" style="max-width:90px" data-dti="'+i+'" data-dtf="turma">'
       +TURMAS.map(t=>'<option value="'+t+'" '+(dt.turma===t?'selected':'')+'>'+t+'</option>').join('')
       +'</select>'
-      // Língua estrangeira da turma
       +'<select class="fc" style="max-width:115px" data-dti="'+i+'" data-dtf="lingua" title="Língua estrangeira desta turma">'
       +'<option value="Inglês" '+((!dt.lingua||dt.lingua==='Inglês')?'selected':'')+'>🇬🇧 Inglesa</option>'
       +'<option value="Francês" '+(dt.lingua==='Francês'?'selected':'')+'>🇫🇷 Francesa</option>'
       +'</select>'
-      // Professor (select em vez de input texto)
       +'<select class="fc" data-dti="'+i+'" data-dtf="nome" style="flex:1">'
-      +'<option value="">-- Seleccionar Professor --</option>'
-      +profOpts
-      +'</select>'
-      +'<input type="number" class="fc" placeholder="Sala Nº" min="1" max="999" data-dti="'+i+'" data-dtf="sala" value="'+(dt.sala||'')+'" style="max-width:80px;padding:6px 8px" title="Número da Sala">'
-      +'<input type="text" class="fc" placeholder="Período" data-dti="'+i+'" data-dtf="periodo" value="'+(dt.periodo||'')+'" style="max-width:80px;padding:6px 8px" title="Período da Turma (Manhã/Tarde/Noite)">' 
-      +'<button class="btn btn-d btn-xs" data-rm-dt="'+i+'">🗑️</button>'
+      +'<option value="">-- Seleccionar Professor --</option>'+profOpts+'</select>'
+      +'<input type="number" class="fc" placeholder="Sala Nº" min="1" max="999" data-dti="'+i+'" data-dtf="sala" value="'+escAttr(dt.sala||'')+'" style="max-width:80px;padding:6px 8px" title="Número da Sala">'
+      +'<input type="text" class="fc" placeholder="Período" data-dti="'+i+'" data-dtf="periodo" value="'+escAttr(dt.periodo||'')+'" style="max-width:80px;padding:6px 8px" title="Período da Turma (Manhã/Tarde/Noite)">'
+      +'<span style="font-size:10px;color:var(--tx3)">Automático</span>'
       +'</div>';
   });
   cont.innerHTML=h;
-
   cont.querySelectorAll('[data-dti]').forEach(el=>{
-    el.addEventListener('change',async ()=>{
-      const i=+el.dataset.dti, f=el.dataset.dtf;
+    el.addEventListener('change',async()=>{
+      const i=+el.dataset.dti,f=el.dataset.dtf;
       S.directores[i][f]=el.value;
-
-      // Quando muda o professor, guardar também o seu ID para sincronizar com o link do professor
       if(f==='nome'){
-        const prof = professores.find(p=>p.nome===el.value);
-        S.directores[i].professorId = prof ? prof.id : null;
+        const prof=professores.find(p=>p.nome===el.value);
+        S.directores[i].professorId=prof?prof.id:null;
       }
-
-      // Guardar imediatamente nas definições e sincronizar à BD
       await saveCfg();
-
-      // Actualizar também o registo do professor na BD
-      // para que o link do professor saiba que é director desta turma
       await sincronizarDirectorAoSupabase(S.directores[i]);
     });
   });
-
-  cont.querySelectorAll('[data-rm-dt]').forEach(btn=>{
-    btn.addEventListener('click', async ()=>{
-      S.directores.splice(+btn.dataset.rmDt,1);
-      await saveCfg();
-      await renderDT();
-    });
-  });
 }
-
 async function sincronizarDirectorAoSupabase(dt) {
   if (!SB || !isOnline || !dt.professorId) return;
   try {
@@ -13613,6 +13657,11 @@ function renderNotifPanel() {
       const notif = _notificacoes.find(n => n.id === nid);
       if (!notif) return;
 
+      // Marcar como lida no momento em que é aberta. O painel fecha logo a seguir,
+      // pelo que depender apenas do temporizador de visualização deixava-a pendente.
+      _notifLidas.add(nid);
+      _guardarNotifLidas();
+      atualizarBadgeNotif();
       // Fechar painel
       const panel = document.getElementById('notif-panel');
       if (panel) panel.style.display = 'none';
