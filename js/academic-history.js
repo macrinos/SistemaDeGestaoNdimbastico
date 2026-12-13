@@ -400,7 +400,6 @@ function renderTab(){
   if(label)label.textContent=files.length?files.length+' ficheiro(s): '+files.map(f=>f.name).join(', '):'Nenhum ficheiro seleccionado.';
  });
  $('ah-import-btn')?.addEventListener('click',onImportClick);
- renderImportList().catch(e=>console.warn('[Histórico Escolar] Lista:',e));
 }
 async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
