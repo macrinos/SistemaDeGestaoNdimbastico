@@ -245,7 +245,7 @@ begin
 
   if v_pending>0 then
     update public.academic_history_audit_log
-    set action='partially_committed',
+    set action='updated',
         after_data=coalesce(after_data,'{}'::jsonb) || jsonb_build_object(
           'accepted_rows',v_accepted,
           'pending_rows',v_pending,
