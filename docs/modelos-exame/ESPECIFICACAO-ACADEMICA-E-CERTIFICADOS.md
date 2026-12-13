@@ -222,7 +222,17 @@ Os valores de exemplo que já aparecem nos DOCX (nomes, BI, números, directores
 
 A política de Educação Física no EJA está fechada. A selecção da língua estrangeira também fica especificada: deve ser baseada na disciplina oficialmente frequentada pelo aluno. A fórmula Excel que escolhe o maior valor é apenas um comportamento legado, não uma regra a reproduzir.
 
-## 9. Fontes técnicas
+## 9. Dados pessoais e identificação do aluno
+
+1. **Fonte única:** o registo individual do aluno, editado através de **✏️ Editar Aluno** na lista de alunos, é a fonte oficial dos dados pessoais. Os termos de frequência, certificados e restantes documentos devem ler o registo actualizado do mesmo aluno; não devem manter cópias independentes desses dados.
+2. **Persistência:** ao guardar a ficha, actualizar o registo local e a fila de sincronização, invalidar a cache de alunos e disponibilizar os novos dados aos módulos documentais. A edição deve funcionar também offline e sincronizar quando a ligação regressar.
+3. **Divisão administrativa:** usar a divisão político-administrativa oficial em vigor, com 21 províncias e 326 municípios, conforme a Lei n.º 14/24, de 5 de Setembro. O município apresentado deve ser filtrado pela província seleccionada.
+4. **Naturalidade:** preencher automaticamente com o município seleccionado e manter o campo sincronizado com esse valor.
+5. **Local de emissão do BI:** apresentar uma lista suspensa de municípios, agrupados por província. Valores antigos que não constem da lista actual devem ser preservados como opções legadas até o utilizador os substituir.
+6. **Encarregado:** preencher automaticamente com o nome do pai, quando existente; na ausência do nome do pai, utilizar o nome da mãe. O campo é derivado e não deve divergir dos nomes parentais.
+7. **Compatibilidade:** não apagar nem reescrever silenciosamente valores pessoais antigos durante a actualização da aplicação. Quando um valor legado não existir na nova lista administrativa, mantê-lo visível como opção anterior até à correcção manual.
+
+## 10. Fontes técnicas
 
 - XLSM 9.ª Classe: SHA-256 `beaf27f52047a1b920dd9fffc3543d629fceb2841f563f797522744bed9e5365`.
 - XLSM 2.º Ano EJA: SHA-256 `c6ccee0b4a20bd2705cab02241758453b32db0ff2d738823c5850666e7e4b354`.
