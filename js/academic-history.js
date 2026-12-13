@@ -362,25 +362,20 @@ async function onImportClick(){
   const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros Excel.');
   btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
   const result=await importFiles(files);
-  const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));
   const committed=result.filter(x=>x.commit);
   const pending=result.find(x=>x.pendingRows>0||x.error||x.commitError);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
-  const message=committed.length
-   ? result.length+' ficheiro(s) preparados; '+committedRows+' matrícula(s) e '+committedGrades+' classificação(ões) gravadas automaticamente.'
-   : result.length+' ficheiro(s) preparados; a validação automática terminou.';
-  const pendingDetail=pending?.error
-   ? ' A validação automática não pôde concluir: '+pending.error
-   : pending?.commitError
-    ? ' Os dados foram validados, mas a gravação automática falhou: '+pending.commitError
-    : pending
-     ? ' '+pending.file+': '+(pending.pendingRows||0)+' linha(s) precisam de revisão.'
-     : '';
-  toast(message+pendingDetail+(warnings.length?' Atenção: '+warnings.join(' | '):''),pending?'warning':'success',9000);
+  const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.';
   if(input)input.value='';
-  await renderImportList();
-  if(pending)await openImport(pending.id);
+  if(pending){
+   toast(message+' Apenas '+pending.pendingRows+' linha(s) precisam da sua intervenção.','warning',9000);
+   await openImport(pending.id);
+  }else{
+   const host=$('ah-review');
+   if(host)host.innerHTML='<div class="card"><strong>✓ Dados copiados com sucesso</strong><p>'+esc(message)+'</p><p class="muted">Foram lidas exclusivamente as folhas «Pauta Final». Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
+   toast(message,'success',9000);
+  }
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}
  finally{const b=$('ah-import-btn');if(b){b.disabled=false;b.textContent='Ler ficheiros e preparar revisão';}}
 }
