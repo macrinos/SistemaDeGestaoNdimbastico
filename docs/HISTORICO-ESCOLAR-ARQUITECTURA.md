@@ -177,18 +177,19 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 
 ### 10.6 Estado observado da validação dos modelos
 
-- Os seis ficheiros XLSM foram convertidos com MarkItDown sem publicar o conteúdo convertido nem dados pessoais nos logs.
-- Os seis ficheiros foram lidos exclusivamente pela folha «Pauta Final». Após excluir cabeçalhos e indicadores estatísticos que inicialmente estavam a ser confundidos com nomes, a validação estrutural identificou **308 linhas de alunos**. Os 308 nomes extraídos coincidem com as respectivas células físicas originais (308/308).
-- Foram lidos **290 números de ordem** directamente das células da coluna identificada pelo cabeçalho «Nº». Em **18 linhas** a célula de ordem está fisicamente vazia (3 por ficheiro); esses campos ficam vazios. Não é gerada qualquer sequência artificial. A auditoria confirma também que o parser extrai **zero números de processo**.
-- As 18 células de ordem vazias que exigem conferência nos modelos são: 1.º Ano EJA 2024/2025 — B70, B72, B74; 1.º Ano EJA 2025/2026 — B98, B100, B102; 7.ª Classe 2024/2025 — B70, B72, B74; 7.ª Classe 2025/2026 — B75, B77, B79; 8.ª Classe Manhã 2025/2026 — B75, B77, B79; 8.ª Classe Tarde 2024/2025 — B74, B76, B78.
-- Foram reconhecidas **14 447 células de classificação**: MT1 = 3 575, MT2 = 3 606, MT3 = 3 832 e MFD = 3 434. Todas as seis pautas têm os quatro tipos de classificação. A auditoria não detectou colisões de número de ordem, duplicações sinalizadas pelo parser nem avisos de metadados.
-- A auditoria estrutural não imprime nomes nem valores de notas. Confirma a localização, a quantidade e o tipo das classificações, mas **não equivale a uma comparação manual de cada nota com o resultado esperado no Excel**.
-- A suite automatizada passou com **20 testes e 0 falhas**. As duas migrações passaram a análise sintáctica PostgreSQL: 66 instruções SQL, 9 tabelas e 10 RPCs; passaram igualmente as verificações estáticas de RLS, permissões, unicidade, bloqueio de alterações após revisão e controlo transaccional.
-- O workflow também validou a sintaxe dos módulos JavaScript, o motor de pautas XLSM existente e os cinco mapas de integração. Os resultados são de CI/validação estática, não de execução numa base Supabase real.
-- Os modelos de 9.ª Classe e 2.º Ano EJA não fazem parte destes seis ficheiros e, por isso, ainda não foram auditados com dados reais.
-- As migrações continuam por aplicar numa base de desenvolvimento. Não houve alteração da `main`, migração para produção nem publicação de produção no Netlify.
+- Os seis ficheiros XLSM foram convertidos com MarkItDown antes da leitura estrutural. O texto convertido, nomes de alunos e valores de classificações não são publicados nos logs.
+- A leitura da folha única «Pauta Final» identificou inicialmente **308 linhas candidatas**; os 308 nomes coincidiram com as respectivas células físicas originais. Foram encontrados **290 números de ordem** na coluna identificada pelo cabeçalho «Nº» e 18 células vazias (3 por ficheiro). Esses 18 casos estão a ser distinguidos entre alunos sem número de ordem e linhas de resumo; não é criada qualquer sequência artificial.
+- O parser não tenta extrair número de processo da «Pauta Final». O número de ordem é preservado como metadado da matrícula e não é usado como identificador permanente do aluno.
+- A auditoria detectou cabeçalhos de estatísticas e colunas auxiliares que podiam contaminar a extracção. O parser foi alterado para identificar, pela densidade dos rótulos, a linha de disciplinas e a linha dos tipos MT1/MT2/MT3/MFD da tabela oficial. A nova leitura estrutural está em execução.
+- Cinco modelos apresentam dois blocos explicitamente intitulados «Educação Física»: T–W e AV–AY. Como ambos têm cabeçalhos oficiais, o sistema não escolhe arbitrariamente; valores divergentes são apresentados como conflito, com as duas células de origem, e exigem decisão explícita da Secretaria.
+- A auditoria passou a comparar cada classificação extraída com o valor/fórmula da célula física original e a identificar cabeçalhos duplicados, colunas ocultas e proporção de fórmulas, sem imprimir notas nem dados pessoais.
+- As classificações repetidas idênticas são consolidadas. Valores divergentes bloqueiam a confirmação até aceitação explícita da primeira ocorrência ou rejeição da linha.
+- O parser de Excel foi actualizado de SheetJS 0.18.5 para **0.20.3**, versão distribuída pelo CDN oficial, porque a versão antiga apresentava vulnerabilidades conhecidas ao ler ficheiros preparados. O CI confirma a versão instalada e a auditoria automática do npm.
+- Os testes automatizados, a análise sintáctica SQL, as invariantes RLS e a nova extracção estrutural ainda têm de ficar verdes no último commit para se considerar esta auditoria concluída. A validação estática não substitui execução numa base Supabase real nem testes ponta a ponta no navegador.
+- Os modelos de 9.ª Classe e 2.º Ano EJA não fazem parte dos seis ficheiros auditados e continuam pendentes.
+- As migrações não foram aplicadas numa base de desenvolvimento nem em produção. A `main` e o deploy de produção no Netlify permanecem sem alterações.
 
-**Limite de validação:** a leitura estrutural dos seis modelos está validada, mas ainda falta conferir as 18 células de ordem vazias, comparar as classificações com os valores oficiais, executar as migrações numa base Supabase de desenvolvimento e testar os fluxos completos no navegador.
+**Limite actual:** a identificação dos nomes e dos números de ordem está estruturalmente confirmada, mas a contagem final de classificações, a resolução dos blocos duplicados de Educação Física, a validação das 18 linhas sem ordem e a execução final do CI continuam pendentes.
 ## 11. Próxima etapa técnica
 1. Conferir manualmente as 18 células de número de ordem vazias, identificadas na secção 10.6, e decidir se são alunos sem ordem ou se os modelos têm dados em falta.
 2. Comparar as 14 447 classificações extraídas com os valores oficiais das seis folhas «Pauta Final», incluindo MT1, MT2, MT3 e MFD por aluno/disciplina.
