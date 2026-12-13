@@ -297,15 +297,29 @@ async function loadCertificados() {
     return;
   }
 
-  let h = '<div class="card"><div style="display:flex;flex-wrap:wrap;gap:6px">';
+  let h = '<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer"><input type="checkbox" id="cert-select-all"> Seleccionar todos os alunos apresentados</label><span id="cert-selected-count" style="font-size:11px;color:var(--tx3)">0 seleccionados</span></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
   alunos.forEach(a => {
     const nm = (a.nome||'Aluno').split(' ').slice(0,2).join(' ');
     const tl = a.turma ? ' · T'+a.turma : '';
-    h += '<button class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 10px">🎓 '+nm+tl+'</button>';
+    h += '<label style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--br);border-radius:8px;padding:4px 7px"><input type="checkbox" class="cert-aluno-check" data-id="'+a.id+'"><button type="button" class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 8px">🎓 '+nm+tl+'</button></label>';
   });
   h += '</div></div>';
   lista.innerHTML = h;
 
+  const actualizarContagem = () => {
+    const checks = Array.from(lista.querySelectorAll('.cert-aluno-check'));
+    const marcados = checks.filter(x => x.checked).length;
+    const contador = document.getElementById('cert-selected-count');
+    if (contador) contador.textContent = marcados + ' seleccionados';
+    const todos = document.getElementById('cert-select-all');
+    if (todos) { todos.checked = checks.length > 0 && marcados === checks.length; todos.indeterminate = marcados > 0 && marcados < checks.length; }
+  };
+  lista.querySelectorAll('.cert-aluno-check').forEach(ch => ch.addEventListener('change', actualizarContagem));
+  const selectAll = document.getElementById('cert-select-all');
+  if (selectAll) selectAll.addEventListener('change', () => {
+    lista.querySelectorAll('.cert-aluno-check').forEach(ch => { ch.checked = selectAll.checked; });
+    actualizarContagem();
+  });
   lista.querySelectorAll('.btn-cert').forEach(b => b.addEventListener('click', () => {
     lista.querySelectorAll('.btn-cert').forEach(x => x.classList.remove('active'));
     b.classList.add('active');
