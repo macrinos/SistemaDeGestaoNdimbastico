@@ -70,6 +70,21 @@ for (const name of files) {
     const types = {};
     const disciplines = {};
     let duplicates = 0;
+    let duplicateGradeKeys = 0;
+    let conflictingGradeKeys = 0;
+    for (const row of parsed.rows) {
+      const seenGrades = new Map();
+      for (const grade of row.raw_student_data.grades || []) {
+        const key = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type,grade.assessment_period||''].join('|');
+        if (seenGrades.has(key)) {
+          duplicateGradeKeys++;
+          const first = seenGrades.get(key);
+          const firstValue = first.grade_value == null ? String(first.raw_value ?? '') : String(first.grade_value);
+          const otherValue = grade.grade_value == null ? String(grade.raw_value ?? '') : String(grade.grade_value);
+          if (firstValue !== otherValue) conflictingGradeKeys++;
+        } else seenGrades.set(key,grade);
+      }
+    }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
     const rowsWithSourceProcessNumber = parsed.rows.filter(row => row.source_process_number).length;
@@ -122,6 +137,8 @@ for (const name of files) {
       gradeTypes: types,
       disciplineCodes: disciplines,
       duplicateRows: duplicates,
+      duplicateGradeKeys,
+      conflictingGradeKeys,
       metadataWarnings: parsed.diagnostics.metadataWarnings
     }) + '\n');
   } catch (error) {
