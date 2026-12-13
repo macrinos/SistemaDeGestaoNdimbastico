@@ -143,6 +143,27 @@ test('ignora texto de cabeçalho propagado como se fosse número de ordem',()=>{
  }finally{delete global.window;}
 });
 
+test('não duplica aluno quando o nome está mesclado verticalmente',()=>{
+ const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
+  '!ref':'A1:F4', '!merges':[{s:{r:2,c:1},e:{r:3,c:1}}],
+  A1:{v:'Nº'},B1:{v:'Nome do Aluno'},
+  C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},
+  C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},
+  A3:{v:1},B3:{v:'Ana Paula Silva'},C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13},
+  C4:{v:12},D4:{v:13},E4:{v:14},F4:{v:13}
+ }}}),utils:{
+  decode_range:()=>({s:{r:0,c:0},e:{r:3,c:5}}),
+  encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)
+ }};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].raw_student_data.source_name_cell,'B3');
+  assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
+ }finally{delete global.window;}
+});
+
 test('extrai situação final sem confundir aprovado e reprovado', () => {
   assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
