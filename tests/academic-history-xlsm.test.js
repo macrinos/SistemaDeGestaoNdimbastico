@@ -348,3 +348,9 @@ test('ignora a coluna de número de processo dos ficheiros históricos',()=>{
   assert.equal(parsed.rows[0].raw_student_data.source_process_cell,undefined);
  }finally{delete global.window;}
 });
+
+test('não confunde Nº de Ordem com o nome de um aluno',()=>{
+ for(const value of ['Nº de Ordem','N.º de Ordem','Número de Ordem','Nº de Processo','Nome do Aluno']){
+  assert.equal(xlsm.likelyStudentName(value),false,value);
+ }
+});
