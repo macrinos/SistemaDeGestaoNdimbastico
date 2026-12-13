@@ -467,27 +467,71 @@
 
     _unsubscribes['notas'] = onSnapshot(col, async (snap) => {
       let mudou = false;
+      const professoresQueAlteraram = new Set();
+      const camposNota = [
+        'alunoId','disciplina','anoLectivo',
+        'mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3',
+        'ne','rec','_updatedAt','_updatedBy','_updatedByName','_updatedByRole'
+      ];
+
       for (const ch of snap.docChanges()) {
         const data = ch.doc.data ? ch.doc.data() : ch.doc;
-        const id   = (data && data.id) ? data.id : ch.doc.id;
+        const id = (data && data.id) ? String(data.id) : String(ch.doc.id || '');
         if (!id) continue;
+
         if (ch.type === 'removed') {
-          await _dbDel('notas', id); mudou = true;
-        } else {
-          const local = await _dbGet('notas', id).catch(() => null);
-          const srvTs = data._updatedAt || 0;
-          const locTs = local ? (local._updatedAt || 0) : -1;
-          if (!local || srvTs >= locTs) { await _dbPut('notas', { ...data, id }); mudou = true; }
+          await _dbDel('notas', id);
+          if (window.DataManager && typeof window.DataManager.onSupabaseChange === 'function') {
+            window.DataManager.onSupabaseChange('notas', { type: 'removed', new: { id } });
+          }
+          mudou = true;
+          continue;
+        }
+
+        const notaServidor = { ...data, id };
+        const local = await _dbGet('notas', id).catch(() => null);
+        const srvTs = Number(notaServidor._updatedAt) || 0;
+        const locTs = local ? (Number(local._updatedAt) || 0) : -1;
+        const conteudoDiferente = !local || camposNota.some(campo => {
+          const remoto = notaServidor[campo] === undefined ? null : notaServidor[campo];
+          const guardado = local[campo] === undefined ? null : local[campo];
+          return String(remoto) !== String(guardado);
+        });
+        const precisaActualizar = !local ||
+          srvTs > locTs ||
+          (srvTs === locTs && conteudoDiferente) ||
+          !!(local && local._syncPending && srvTs >= locTs);
+
+        if (precisaActualizar) {
+          await _dbPut('notas', { ...notaServidor, _syncPending: false });
+          if (typeof window._sgeNotificarNotaActualizada === 'function') {
+            window._sgeNotificarNotaActualizada(notaServidor, 'realtime');
+          } else if (window.DataManager && typeof window.DataManager.onSupabaseChange === 'function') {
+            window.DataManager.onSupabaseChange('notas', { type: 'modified', new: notaServidor });
+          }
+          if (local && conteudoDiferente && _isAdmin() &&
+              notaServidor._updatedByRole === 'teacher' && notaServidor._updatedByName) {
+            professoresQueAlteraram.add(String(notaServidor._updatedByName));
+          }
+          mudou = true;
         }
       }
+
       if (!mudou) return;
       _invalidarCache('notas');
+
+      if (professoresQueAlteraram.size) {
+        const nomes = [...professoresQueAlteraram].slice(0, 3).join(', ');
+        const extra = professoresQueAlteraram.size > 3 ? ' e mais ' + (professoresQueAlteraram.size - 3) : '';
+        _toast('📚 Notas actualizadas por ' + nomes + extra + '.', 'info', 4000);
+      }
+
       const t = _activeTabId();
       _debounce('reload-notas', () => {
         if (['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard'].includes(t)) {
           _recarregarTabAtiva([t]);
         }
-      }, 200);
+      }, 120);
     }, err => console.warn('[SGE-SYNC] Listener notas:', err.message));
   }
 
