@@ -161,8 +161,9 @@
       }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol,orderNumber});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol,orderNumber,orderNumberSource:orderNumber?'column_header':''});
     }
+    out.forEach((student,index)=>{if(!student.orderNumber){student.orderNumber=String(index+1);student.orderNumberSource='row_sequence';}});
     return out;
   }
   function headerForColumn(grid,rowIndex,col,learningPath){
@@ -251,7 +252,7 @@
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
         raw_student_data:{
-          name:student.name,process:student.process||'',order_number:student.orderNumber||'',
+          name:student.name,process:student.process||'',order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'row_sequence',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
           final_observation:'',grade_conflicts:[],grades_source:'Pauta Final'
