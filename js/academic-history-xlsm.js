@@ -124,7 +124,7 @@
       const row=grid[r]||[];
       const candidates=[];
       for(let c=0;c<row.length;c++){
-        const v=row[c]?.v;
+        const v=row[c]?.w??row[c]?.v;
         if(likelyStudentName(v)) candidates.push({name:text(v),nameCol:c});
       }
       if(!candidates.length) continue;
@@ -201,7 +201,7 @@
   function parseWorkbookBuffer(buffer,fileName,metadataOverride){
     const XLSX=typeof window!=='undefined'?window.XLSX:null;
     if(!XLSX) throw new Error('A biblioteca XLSX não carregou. Actualize a página.');
-    const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,raw:true});
+    const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
     if(!workbook.SheetNames?.length) throw new Error('O ficheiro não contém folhas de cálculo legíveis.');
     const meta={...inferMetadata(fileName),...(metadataOverride||{})};
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
