@@ -375,9 +375,14 @@
       zip.file(name,new XMLSerializer().serializeToString(xml));
     }
     // Eliminar componentes explícitos de ligação a bases de dados/consultas, se existirem.
-    Object.keys(zip.files).filter(n=>
-      /(^|\\/)(connections\\.xml|queryTables\\/|queries\\/)/i.test(n)
-    ).forEach(n=>zip.remove(n));
+    Object.keys(zip.files).filter(n => {
+      const parts = n.split('/');
+      return parts.some(part =>
+        part.toLowerCase() === 'connections.xml' ||
+        part.toLowerCase() === 'querytables' ||
+        part.toLowerCase() === 'queries'
+      );
+    }).forEach(n => zip.remove(n));
     // Remover referências a componentes eliminados no [Content_Types].xml.
     const types=zip.file('[Content_Types].xml');
     if(types) {
