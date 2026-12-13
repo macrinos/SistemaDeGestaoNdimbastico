@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.4-academic-certificates-angola-dpa-syncfix-20261213';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
