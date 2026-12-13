@@ -64,36 +64,36 @@ async function importFiles(files){
   group:$('ah-default-group')?.value.trim()||'',
   shift:$('ah-default-shift')?.value||''
  };
- if(!files.length) throw new Error('Seleccione pelo menos um ficheiro XLSM.');
- const summary=[];
- for(let i=0;i<files.length;i++){
-  const file=files[i];
+ if(!files.length) throw new Error('Seleccione pelo menos um ficheiro Excel.');
+ const prepared=[];
+ for(const file of files){
   if(!/\.xlsm$|\.xlsx$|\.xls$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM, XLSX ou XLS.');
   const buffer=await file.arrayBuffer();
   const meta=metadataFromFile(file,defaults);
-  const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
-  if(parsed.diagnostics.metadataWarnings?.length){
-   const warningText=parsed.diagnostics.metadataWarnings.join('\\n• ');
-   if(!window.confirm('Confirme os metadados inferidos de "'+file.name+'":\\n• '+warningText+'\\n\\nContinuar com os valores identificados no nome do ficheiro?')) continue;
-  }
   if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Preencha os valores por defeito e repita a importação.');
+  const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
+  prepared.push({file,buffer,meta,parsed});
+ }
+ const warnings=prepared.flatMap(item=>(item.parsed.diagnostics.metadataWarnings||[]).map(w=>item.file.name+': '+w));
+ if(warnings.length&&!window.confirm('Alguns metadados foram inferidos do nome dos ficheiros e não puderam ser confirmados dentro das folhas Excel:\\n\\n• '+warnings.join('\\n• ')+'\\n\\nContinuar com estes valores para revisão?')) throw new Error('Importação cancelada: confirme os metadados antes de preparar os ficheiros.');
+ const summary=[];
+ for(const item of prepared){
+  const {file,buffer,meta,parsed}=item;
   const hash=await sha256(buffer);
-  const created=await rpc('create_academic_history_import',{p_metadata:{
+  const importId=await rpc('create_academic_history_import',{p_metadata:{
    file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
    source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
    source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
   }});
-  const importId=created;
   const payload=parsed.rows.map(row=>({...row,raw_student_data:{
    ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
    parser_duplicate:!!row.parser_duplicate,source_file:file.name
   }}));
-  // Um único RPC mantém o staging do ficheiro atómico: ou todas as linhas entram, ou nenhuma.
+  // Um único RPC mantém o staging de cada ficheiro atómico.
   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
   summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[]});
  }
- if(!summary.length) throw new Error('Nenhum ficheiro foi aceite para importação.');
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
