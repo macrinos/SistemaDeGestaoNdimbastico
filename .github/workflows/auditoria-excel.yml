@@ -1,0 +1,44 @@
+name: Extrair modelos Excel para auditoria
+
+on:
+  push:
+    branches:
+      - temp/auditoria-excel-historico
+    paths:
+      - ".github/workflows/auditoria-excel.yml"
+      - "modelos-historico-escolar/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  empacotar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter repositório
+        uses: actions/checkout@v4
+
+      - name: Validar e reunir os seis modelos
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/auditoria
+          find modelos-historico-escolar -maxdepth 1 -type f -iname '*.xlsm' -print
+          count=$(find modelos-historico-escolar -maxdepth 1 -type f -iname '*.xlsm' | wc -l)
+          if [ "$count" -ne 6 ]; then
+            echo "Esperados 6 ficheiros XLSM; encontrados: $count"
+            exit 1
+          fi
+          cp modelos-historico-escolar/*.xlsm /tmp/auditoria/
+          cd /tmp/auditoria
+          zip -9 modelos-excel-historico.zip ./*.xlsm
+          unzip -l modelos-excel-historico.zip
+
+      - name: Publicar ZIP como artefacto temporário
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelos-excel-historico
+          path: /tmp/auditoria/modelos-excel-historico.zip
+          if-no-files-found: error
+          retention-days: 1
