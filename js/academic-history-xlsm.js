@@ -118,7 +118,7 @@
     }
     return rows;
   }
-  function findStudentRows(grid){
+  function findStudentRows(grid,sheet,XLSX){
     const out=[];
     // Identificar o cabeçalho da coluna de ordem na mesma linha do cabeçalho
     // do nome. Não confundir "Nº de Negativas" ou outros indicadores estatísticos.
@@ -150,13 +150,15 @@
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
       const orderCol=orderColumns.find(col=>col<chosen.nameCol)??-1;
-      const rawOrderNumber=orderCol>=0&&row[orderCol]?text(row[orderCol].w??row[orderCol].v):'';
-      // A coluna pode conter células mescladas com o próprio rótulo «Nº».
+      const orderCellAddress=orderCol>=0?XLSX.utils.encode_cell({r,c:orderCol}):'';
+      // Ler a célula original, nunca o valor propagado artificialmente por uma mesclagem.
+      const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
+      const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
       // Só valores inteiros são números de ordem válidos.
       const orderNumber=/^\d+$/.test(rawOrderNumber)?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderNumberSource:orderNumber?'column_header':''});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':''});
     }
     return out;
   }
@@ -228,7 +230,7 @@
     if(finalSheets.length>1) throw new Error('Foram encontradas várias folhas «Pauta Final». Resolva a ambiguidade no ficheiro antes de importar.');
     const sheetName=finalSheets[0], grid=readSheetGrid(workbook.Sheets[sheetName],XLSX);
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
-    const students=findStudentRows(grid);
+    const students=findStudentRows(grid,workbook.Sheets[sheetName],XLSX);
     if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
     const rows=students.map(student=>{
       const grades=extractGrades(grid,student,learningPath,sheetName,XLSX);
@@ -248,7 +250,7 @@
         raw_student_data:{
           name:student.name,
           source_name_cell:XLSX.utils.encode_cell({r:student.rowIndex,c:student.nameCol}),
-          source_order_cell:student.orderCol>=0?XLSX.utils.encode_cell({r:student.rowIndex,c:student.orderCol}):'',
+          source_order_cell:student.orderCellAddress||'',
           order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
