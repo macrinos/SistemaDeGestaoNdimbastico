@@ -34,6 +34,8 @@ for (const name of files) {
       selectedSheet: parsed.sheetName,
       ignoredSheets: parsed.diagnostics.ignoredSheets.length,
       studentRows: parsed.rows.length,
+      rowsWithProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
+      rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
