@@ -281,7 +281,7 @@
             });
           }
         }
-        if(target.raw_student_data.source_rows.length>1 && added===0 && !s.grades.length) target.parser_duplicate=true;
+        if(target.raw_student_data.source_rows.length>1 && added===0) target.parser_duplicate=true;
         const rowLanguage=(sheet.grid[s.rowIndex]||[]).map(cell=>norm(cell?.v)).find(value=>value==='frances'||value==='ingles')||'';
         const gradeLanguage=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
         const language=gradeLanguage||rowLanguage;
