@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar dependência de leitura XLSM
-        run: python -m pip install --disable-pip-version-check openpyxl==3.1.5
+        run: python -m pip install --disable-pip-version-check openpyxl==3.1.5 oletools==0.60.2
       - name: Inspeccionar os cinco modelos sem os alterar
         run: python scripts/inspect_xlsm_templates.py
       - name: Publicar relatório estrutural
