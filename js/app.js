@@ -3542,7 +3542,9 @@ function calcMediaGeral(aluno, notas, ano) {
   const temLingua = dd.includes('Língua Inglesa') || dd.includes('Língua Francesa');
   const semLingua = dd.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
   const numDisc = semLingua + (temLingua ? 1 : 0) || (isEJA ? 11 : 12);
-  return Math.round(tot / numDisc * 100) / 100;
+  const media = tot / numDisc;
+  // Nos modelos de exame, a média geral oficial é arredondada a inteiro.
+  return isExame ? Math.round(media) : Math.round(media * 100) / 100;
 }
 
 function notaKey(aid,disc,ano) { return aid+'__'+disc+'__'+(ano||'').replace(/\//g,'_'); }
@@ -3603,10 +3605,10 @@ function getN_map(notasMap, aid, disc, ano) {
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
   if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
-  if(mfd === null) return null;
-  // O modelo arredonda a nota final ponderada a inteiro; NE vazio vale zero.
+  // Fórmula Excel: 60% da MFD (vazia = 0) + 40% da NE (vazia = 0).
+  const mf = (mfd !== null && mfd !== undefined && mfd !== '') ? Number(mfd) : 0;
   const ne = (nota.ne !== null && nota.ne !== undefined && nota.ne !== '') ? Number(nota.ne) : 0;
-  return Math.round(Math.round(mfd)*0.6 + ne*0.4);
+  return Math.round(Math.round(mf)*0.6 + ne*0.4);
 }
 
 // ── Exposição global para módulos externos (melhorias v3.3) ──────────────
