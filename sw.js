@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.2-official-exam-certificates-20261213';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-20261213';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -19,6 +19,7 @@ const PRECACHE_ASSETS = [
   '/js/supabase-init.js',
   '/js/sge-sync.js',
   '/js/certificados.js',
+  '/js/angola-locations.js',
   '/js/app.js',
   '/js/certificados-docx.js',
   '/docs/modelos-exame/MODELOS%20DE%20CERTIFICADOS%20-%209%C2%AA%20Classe%20-%20SEM%20EMPREEND..docx',
