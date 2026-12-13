@@ -260,6 +260,10 @@
       if(!workbookText.includes(norm(years))&&!workbookText.includes(norm(filenameMeta.source_school_year)))
         warnings.push('O ano lectivo indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
     }
+    if(filenameMeta.source_group && !new RegExp('\\\\b(?:turma|grupo)\\\\s+'+filenameMeta.source_group+'\\\\b','i').test(workbookText))
+      warnings.push('A turma indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
+    if(filenameMeta.source_shift && !workbookText.includes(norm(filenameMeta.source_shift)))
+      warnings.push('O turno indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
     return {metadata:meta,sheetName,rows,diagnostics:{
       sheetCount:workbook.SheetNames.length,studentRows:rows.length,
       gradeCells:rows.reduce((n,r)=>n+r.raw_student_data.grades.length,0),
