@@ -115,6 +115,9 @@ jobs:
           assert "revoke update, delete on table public.academic_history_audit_log" in core.lower()
           assert "unique (import_id, source_sheet, source_row)" in core.lower()
           assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type)" in core.lower()
+          assert "unique (academic_student_id, class_code, school_year)" in core.lower()
+          assert "from public.academic_history_students s" in workflow_sql
+          assert "for update" in workflow_sql.lower()
           workflow_sql = paths[1].read_text(encoding="utf-8")
           assert "Aceite explícito da primeira ocorrência%" in workflow_sql
           for fn in [
