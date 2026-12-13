@@ -72,17 +72,28 @@ for (const name of files) {
     let duplicates = 0;
     let duplicateGradeKeys = 0;
     let conflictingGradeKeys = 0;
+    let duplicateGradeSlots = 0;
+    let conflictingGradeSlots = 0;
+    const gradePeriodDistribution = {};
     for (const row of parsed.rows) {
-      const seenGrades = new Map();
+      const seenDbKeys = new Map();
+      const seenSlots = new Map();
       for (const grade of row.raw_student_data.grades || []) {
-        const key = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type].join('|');
-        if (seenGrades.has(key)) {
+        const dbKey = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type,grade.assessment_period||''].join('|');
+        const slotKey = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type].join('|');
+        const firstDb = seenDbKeys.get(dbKey);
+        const firstSlot = seenSlots.get(slotKey);
+        const valueOf = item => item.grade_value == null ? String(item.raw_value ?? '') : String(item.grade_value);
+        if (firstDb) {
           duplicateGradeKeys++;
-          const first = seenGrades.get(key);
-          const firstValue = first.grade_value == null ? String(first.raw_value ?? '') : String(first.grade_value);
-          const otherValue = grade.grade_value == null ? String(grade.raw_value ?? '') : String(grade.grade_value);
-          if (firstValue !== otherValue) conflictingGradeKeys++;
-        } else seenGrades.set(key,grade);
+          if (valueOf(firstDb) !== valueOf(grade)) conflictingGradeKeys++;
+        } else seenDbKeys.set(dbKey,grade);
+        if (firstSlot) {
+          duplicateGradeSlots++;
+          if (valueOf(firstSlot) !== valueOf(grade)) conflictingGradeSlots++;
+        } else seenSlots.set(slotKey,grade);
+        const periodKey = [grade.grade_type,grade.assessment_period||'(vazio)'].join('|');
+        gradePeriodDistribution[periodKey]=(gradePeriodDistribution[periodKey]||0)+1;
       }
     }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
@@ -139,6 +150,9 @@ for (const name of files) {
       duplicateRows: duplicates,
       duplicateGradeKeys,
       conflictingGradeKeys,
+      duplicateGradeSlots,
+      conflictingGradeSlots,
+      gradePeriodDistribution,
       metadataWarnings: parsed.diagnostics.metadataWarnings
     }) + '\n');
   } catch (error) {
