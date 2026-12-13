@@ -93,7 +93,7 @@ test('extrai o número de ordem original da coluna identificada',()=>{
   assert.equal(parsed.rows.length,1);
   assert.equal(parsed.rows[0].source_order_number,'7');
   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
-  assert.equal(parsed.rows[0].source_process_number,'');
+  assert.equal(parsed.rows[0].source_process_number,undefined);
  }finally{delete global.window;}
 });
 
@@ -329,10 +329,10 @@ test('não confunde variantes do cabeçalho de número de processo com nomes de 
 test('ignora a coluna de número de processo dos ficheiros históricos',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
   '!ref':'A14:G16',
-  A14:{v:'Nº Ordem'},B14:{v:'N.º Processo'},C14:{v:'Nome do Aluno'},
+  A14:{v:'N.º Processo'},B14:{v:'Nº Ordem'},C14:{v:'Nome do Aluno'},
   D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},G14:{v:'Matemática'},
   D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},G15:{v:'MFD'},
-  A16:{v:27,w:'027'},B16:{v:'001/2024'},C16:{v:'Ana Paula Silva'},
+  A16:{v:'001/2024'},B16:{v:27,w:'027'},C16:{v:'Ana Paula Silva'},
   D16:{v:12},E16:{v:13},F16:{v:14},G16:{v:13}
  }}}),utils:{
   decode_range:()=>({s:{r:13,c:0},e:{r:15,c:6}}),
