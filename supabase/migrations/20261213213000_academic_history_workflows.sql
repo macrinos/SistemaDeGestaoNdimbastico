@@ -305,8 +305,8 @@ begin
         process_number, process_number_normalized, full_name, full_name_normalized,
         birth_date, sex, identity_data, created_by
       ) values (
-        coalesce(v_new->>'process_number',v_row.source_process_number),
-        coalesce(v_new->>'process_number_normalized',v_row.source_process_normalized),
+        null,
+        null,
         coalesce(v_new->>'full_name',v_row.source_full_name),
         coalesce(v_new->>'full_name_normalized',v_row.source_name_normalized),
         nullif(coalesce(v_new->>'birth_date',v_row.source_birth_date::text),'')::date,
