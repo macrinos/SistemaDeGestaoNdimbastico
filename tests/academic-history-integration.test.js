@@ -1,0 +1,129 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const matching = require('../js/academic-history-matching.js');
+
+const historySource = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
+const appSource = fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
+
+function makeHistoryContext(records, options={}) {
+  const handlers = {};
+  const pane = {dataset:{},innerHTML:''};
+  const calls = [];
+  const document = {
+    getElementById(id) { return id==='tab-historicoescolar' ? pane : null; },
+    addEventListener(name,fn) { handlers['document:'+name]=fn; }
+  };
+  const window = {
+    currentUser:{role:'admin'},
+    AcademicHistoryMatching:matching,
+    _SB:{_client:{rpc:async(name,args)=>{
+      calls.push({name,args});
+      if(name==='get_student_academic_history') return {data:records,error:null};
+      return {data:[],error:null};
+    }}},
+    addEventListener(name,fn) { handlers[name]=fn; },
+    ...options
+  };
+  const context = {window,document,console,setTimeout:()=>0,clearTimeout:()=>{},Uint8Array,crypto:globalThis.crypto};
+  vm.runInNewContext(historySource,context,{filename:'academic-history.js'});
+  return {window,document,handlers,calls,pane};
+}
+
+function enrollment(classCode, overrides={}) {
+  return {
+    id:'enr-'+classCode, class_code:classCode, school_year:'2023/2024',
+    attempt_number:1, final_status:'aprovado', group_name:'A', shift:'Manhã',
+    order_number:'12', order_number_source:'fixed_column_B',
+    foreign_language:'frances', source_file_name:'modelo.xlsm',
+    source_sheet:'Pauta Final', source_row:16, ...overrides
+  };
+}
+
+function grade(code,name,type,value,variant='') {
+  return {discipline_code:code,discipline_name:name,discipline_variant:variant,grade_type:type,grade_value:value};
+}
+
+test('Termos recebe MFD histórica original, número de ordem da Pauta Final e processo do aluno actual',async()=>{
+  const records=[
+    {enrollment:enrollment('7',{id:'enr7-failed',school_year:'2024/2025',attempt_number:2,final_status:'reprovado',order_number:'18'}),grades:[grade('lingua_portuguesa','Língua Portuguesa','MFD',12)]},
+    {enrollment:enrollment('7',{id:'enr7-approved',school_year:'2023/2024',attempt_number:1,final_status:'aprovado'}),grades:[
+      grade('lingua_portuguesa','Língua Portuguesa','MT1',5),
+      grade('lingua_portuguesa','Língua Portuguesa','MT2',5),
+      grade('lingua_portuguesa','Língua Portuguesa','MT3',5),
+      grade('lingua_portuguesa','Língua Portuguesa','MFD',16),
+      grade('matematica','Matemática','MT1',15),
+      grade('matematica','Matemática','MT2',16),
+      grade('matematica','Matemática','MT3',17)
+    ]}
+  ];
+  const {window}=makeHistoryContext(records);
+  const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'8',periodo:'Manhã'});
+  assert.equal(result.students.length,1);
+  assert.equal(result.students[0].anoLectivo,'2023/2024','deve escolher a tentativa aprovada, não a repetência posterior reprovada');
+  assert.equal(result.students[0].ordem,'12');
+  assert.equal(result.students[0].processo,'009/2025','o processo vem do aluno actual, não do Excel histórico');
+  const lp=result.notes.find(n=>n.disciplina==='Língua Portuguesa');
+  assert.equal(lp.mt1,5);
+  assert.equal(lp.mt2,5);
+  assert.equal(lp.mt3,5);
+  assert.equal(lp._historicMFD,16,'MFD importada tem prioridade e não é recalculada a partir de MT1–MT3');
+  const math=result.notes.find(n=>n.disciplina==='Matemática');
+  assert.equal(math._historicMFD,null,'MFD em falta permanece vazia; não se calcula nem se converte em zero');
+});
+
+test('Termos só consulta classes anteriores e não mistura notas da matrícula actual',async()=>{
+  const records=[{enrollment:enrollment('7'),grades:[grade('lingua_portuguesa','Língua Portuguesa','MFD',16)]}];
+  const {window}=makeHistoryContext(records);
+  const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'7',periodo:'Manhã'});
+  assert.deepEqual(Array.from(result.students),[]);
+  assert.deepEqual(Array.from(result.notes),[]);
+});
+
+test('Certificados usa MFD histórica, língua da matrícula e exclui Educação Física no EJA',async()=>{
+  const disciplines=[
+    ['lingua_portuguesa','Língua Portuguesa',16],
+    ['lingua_estrangeira','Língua Estrangeira',15,'frances'],
+    ['matematica','Matemática',14],
+    ['biologia','Biologia',13],
+    ['fisica','Física',12],
+    ['quimica','Química',11],
+    ['geografia','Geografia',10],
+    ['historia','História',14],
+    ['educacao_moral_civica','E.M.C',15],
+    ['educacao_visual_plastica','E.V.P',16],
+    ['educacao_laboral_empreendedorismo','Ed. Laboral',17],
+    ['educacao_fisica','Ed. Física',20]
+  ];
+  const grades=[];
+  for(const [code,name,mfd,variant=''] of disciplines){
+    grades.push(grade(code,name,'MT1',5,variant),grade(code,name,'MT2',6,variant),grade(code,name,'MT3',7,variant),grade(code,name,'MFD',mfd,variant));
+  }
+  // Uma disciplina sem MFD não pode receber média calculada a partir das três MT.
+  grades.push(grade('matematica','Matemática','MT1',5),grade('matematica','Matemática','MT2',5),grade('matematica','Matemática','MT3',5));
+  const records=[{enrollment:enrollment('EJA1',{foreign_language:'frances'}),grades}];
+  const original=async()=>({
+    ciclo:['EJA1','EJA2'],idxAtual:1,npClasse:{EJA1:{},EJA2:{'Língua Portuguesa':18}},
+    mFinais:{},mGeral:0,disciplinasPorClasse:{EJA1:[],EJA2:['Língua Portuguesa']},dd:['Língua Portuguesa']
+  });
+  const {window,handlers}=makeHistoryContext(records,{calcNotasCiclo:original});
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
+  assert.equal(result.npClasse.EJA1['Língua Portuguesa'],16,'deve usar MFD importada, não a média 6 das MT');
+  assert.equal(result.npClasse.EJA1['Língua Francesa'],15,'a língua é determinada pela matrícula histórica');
+  assert.equal(result.npClasse.EJA1['Língua Inglesa'],undefined);
+  assert.equal(result.npClasse.EJA1['Matemática'],undefined,'sem MFD não se calcula uma nota histórica');
+  assert.equal(result.npClasse.EJA1['Ed. Física'],undefined,'Educação Física não entra no certificado EJA');
+  assert.equal(result.disciplinasPorClasse.EJA1.includes('Ed. Física'),false);
+  assert.equal(result.dd.includes('Ed. Física'),false);
+  assert.equal(result.dd.includes('Língua Francesa'),true);
+  assert.equal(result.dd.includes('Língua Inglesa'),false);
+});
+
+test('integração de Termos consulta o histórico central e apresenta a MFD original',()=>{
+  assert.match(appSource,/window\.AcademicHistory\.getTermData\(a\)/);
+  assert.match(appSource,/n\._historicMFD\s*\?\?\s*null/);
+  assert.match(appSource,/todosAlunos\s*=\s*\[\.\.\.\(await getAllAlunosAno\(\)\),\s*\.\.\.\(historicoCentral\.students\s*\|\|\s*\[\]\)\]/);
+});
