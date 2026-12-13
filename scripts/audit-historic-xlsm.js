@@ -81,6 +81,19 @@ for (const name of files) {
     if (nameCellMatches !== parsed.rows.length) {
       throw new Error('Nome extraído não corresponde à célula física original da Pauta Final.');
     }
+    let gradeSourceMismatches = 0;
+    for (const row of parsed.rows) {
+      for (const grade of row.raw_student_data.grades || []) {
+        const cell = grade.source_cell ? finalSheet[grade.source_cell] : null;
+        const expectedRaw = cell?.v == null ? (cell?.f ? '='+String(cell.f) : '') : String(cell.v);
+        const rawMatches = !!cell && String(grade.raw_value ?? '') === expectedRaw;
+        const formulaMatches = String(grade.raw_formula || '') === String(cell?.f || '');
+        const parsedNumber = expectedRaw === '' ? NaN : Number(expectedRaw.replace(',','.'));
+        const valueMatches = grade.grade_value == null || !Number.isFinite(parsedNumber) || Number(grade.grade_value) === parsedNumber;
+        if (!rawMatches || !formulaMatches || !valueMatches) gradeSourceMismatches++;
+      }
+    }
+    if (gradeSourceMismatches) throw new Error('Existem classificações cuja origem/valor não coincide com a célula física da «Pauta Final».');
     const types = {};
     const disciplines = {};
     let duplicates = 0;
@@ -200,6 +213,7 @@ for (const name of files) {
       nameCellMatches,
       orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
+      gradeSourceMismatches,
       collapsedDuplicateGradeCells: parsed.diagnostics.duplicateGradeCells,
       gradeConflicts: parsed.diagnostics.gradeConflicts,
       rowsWithGradeConflicts: parsed.rows.filter(row => (row.raw_student_data.grade_conflicts||[]).length>0).length,
