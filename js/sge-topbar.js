@@ -27,6 +27,31 @@
     if (!topbar || topbar.dataset.sgeTopbarReady === '1') return;
     topbar.dataset.sgeTopbarReady = '1';
 
+    // Ocultar categorias do dashboard sem atalhos autorizados.
+    // A visibilidade é lida exclusivamente do DOM; não depende do estado interno de app.js.
+    const dashboard = $('tab-dashboard');
+    if (dashboard) {
+      const updateShortcutCategories = () => {
+        dashboard.querySelectorAll('.dash-shortcut-category:not(.admin-only)').forEach((category) => {
+          const shortcuts = category.querySelectorAll('.dash-shortcut');
+          const hasVisibleShortcut = Array.from(shortcuts).some((shortcut) => {
+            return !shortcut.hidden &&
+              shortcut.style.display !== 'none' &&
+              !shortcut.classList.contains('hidden') &&
+              !shortcut.classList.contains('is-hidden') &&
+              !shortcut.classList.contains('d-none');
+          });
+          category.hidden = !hasVisibleShortcut;
+        });
+      };
+      updateShortcutCategories();
+      new MutationObserver(updateShortcutCategories).observe(dashboard, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['style', 'class']
+      });
+    }
+
     const yearSource = $('s-year');
     const yearTarget = $('tb-year-label');
     if (yearSource && yearTarget) {

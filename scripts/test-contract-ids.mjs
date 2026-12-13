@@ -107,5 +107,51 @@ assert.equal(userMenu.hidden, true, 'Terminar sessão deve fechar o menu do util
 assert.equal(logoutClicks, 1, 'Terminar sessão deve continuar a accionar o botão original.');
 behaviorDom.window.close();
 
+// Teste de visibilidade das categorias dos atalhos, usando o index.html real.
+async function flushMutationObservers(window) {
+  await Promise.resolve();
+  await new Promise(resolve => window.setTimeout(resolve, 0));
+}
+const categoryDom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
+const categoryWindow = categoryDom.window;
+const categoryDocument = categoryWindow.document;
+categoryWindow.eval(topbarSource);
+categoryDocument.dispatchEvent(new categoryWindow.Event('DOMContentLoaded'));
+const categories = [...categoryDocument.querySelectorAll('#tab-dashboard .dash-shortcut-category')];
+assert.equal(categories.length, 5, 'O dashboard deve conter cinco categorias de atalhos.');
+const categoryByName = Object.fromEntries(categories.map(category => [
+  category.querySelector('h3').textContent.trim(), category
+]));
+// Administrador: todos os cinco grupos permanecem visíveis, incluindo admin-only.
+await flushMutationObservers(categoryWindow);
+assert.ok(categories.every(category => !category.hidden), 'Administrador deve ver as cinco categorias.');
+
+// Professor: só Mini-Pautas e Comunicados autorizados; as restantes categorias desaparecem.
+for (const shortcut of categoryDocument.querySelectorAll('#tab-dashboard .dash-shortcut')) {
+  if (!['minipautas', 'comunicados'].includes(shortcut.dataset.tab)) {
+    shortcut.style.display = 'none';
+    shortcut.classList.add('d-none');
+  }
+}
+await flushMutationObservers(categoryWindow);
+assert.equal(categoryByName['Gestão Escolar'].hidden, false, 'Gestão Escolar deve permanecer visível enquanto Comunicados estiver visível.');
+assert.equal(categoryByName['Avaliação'].hidden, false, 'Avaliação deve permanecer visível com Mini-Pautas.');
+for (const name of ['Documentos', 'Relatórios']) {
+  assert.equal(categoryByName[name].hidden, true, name+' deve ficar oculta sem atalhos visíveis.');
+}
+assert.equal(categoryByName['Administração'].hidden, false, 'A categoria admin-only deve manter o comportamento original.');
+
+// Se Comunicados também ficar oculto, Gestão Escolar desaparece; ao restaurá-lo, reaparece.
+const comunicadosShortcut = categoryDocument.querySelector('#tab-dashboard .dash-shortcut[data-tab="comunicados"]');
+comunicadosShortcut.style.display = 'none';
+comunicadosShortcut.classList.add('d-none');
+await flushMutationObservers(categoryWindow);
+assert.equal(categoryByName['Gestão Escolar'].hidden, true, 'Gestão Escolar deve ocultar-se quando todos os seus atalhos ficam ocultos.');
+comunicadosShortcut.style.display = '';
+comunicadosShortcut.classList.remove('d-none');
+await flushMutationObservers(categoryWindow);
+assert.equal(categoryByName['Gestão Escolar'].hidden, false, 'Gestão Escolar deve reaparecer quando um atalho volta a ficar visível.');
+categoryWindow.close();
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
