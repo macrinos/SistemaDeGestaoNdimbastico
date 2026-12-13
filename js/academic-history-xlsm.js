@@ -165,34 +165,39 @@
     }
     return out;
   }
-  function headerForColumn(grid,student,col,learningPath){
-    let discipline=null,gradeType='',period='';
-    if(!Number.isInteger(student.headerRowIndex)||student.headerRowIndex<0)return {discipline,gradeType,period};
-    // Nos modelos auditados, a linha «Nome» contém as disciplinas e a
-    // linha imediatamente seguinte contém MT1/MT2/MT3/MFD. Não ler estatísticas
-    // nem cabeçalhos auxiliares que aparecem abaixo dessa banda.
-    const start=student.headerRowIndex;
-    const end=Math.min(student.rowIndex-1,student.headerRowIndex+1);
+  function detectHeaderRows(grid,student,learningPath){
+    if(!Number.isInteger(student.headerRowIndex)||student.headerRowIndex<0)return {disciplineRow:-1,gradeTypeRow:-1};
+    const start=Math.max(0,student.headerRowIndex-3);
+    const end=Math.min(grid.length-1,student.headerRowIndex+3);
+    let disciplineRow=-1,gradeTypeRow=-1,disciplineScore=0,gradeTypeScore=0;
     for(let r=start;r<=end;r++){
-      const cell=grid[r]?.[col];
-      const value=text(cell?.v);
-      if(!value)continue;
-      const d=classifyDiscipline(value,learningPath);
-      if(d)discipline=d;
-      const gt=classifyGradeType(value);
-      if(gt)gradeType=gt;
-      const p=value.match(/(?:tri(?:mestre)?\s*)?([123])(?:º|ª)?\s*(?:tri|trimestre)?/i);
-      if(p)period='T'+p[1];
+      const row=grid[r]||[];
+      let dCount=0,gCount=0;
+      for(const cell of row){
+        if(classifyDiscipline(cell?.v,learningPath))dCount++;
+        if(classifyGradeType(cell?.v))gCount++;
+      }
+      if(dCount>disciplineScore){disciplineScore=dCount;disciplineRow=r;}
+      if(gCount>gradeTypeScore){gradeTypeScore=gCount;gradeTypeRow=r;}
     }
+    return {disciplineRow,gradeTypeRow};
+  }
+  function headerForColumn(grid,headerRows,col,learningPath){
+    const disciplineCell=headerRows.disciplineRow>=0?grid[headerRows.disciplineRow]?.[col]:null;
+    const gradeCell=headerRows.gradeTypeRow>=0?grid[headerRows.gradeTypeRow]?.[col]:null;
+    const discipline=classifyDiscipline(disciplineCell?.v,learningPath);
+    const gradeType=classifyGradeType(gradeCell?.v);
+    const period=gradeType==='MT1'?'T1':gradeType==='MT2'?'T2':gradeType==='MT3'?'T3':'';
     return {discipline,gradeType,period};
   }
   function extractGrades(grid,student,learningPath,sheetName,XLSX){
     const row=grid[student.rowIndex]||[],grades=[];
+    const headerRows=detectHeaderRows(grid,student,learningPath);
     for(let col=0;col<row.length;col++){
       if(col===student.nameCol||col===student.orderCol)continue;
       const cell=row[col];
       if(!cell)continue;
-      const header=headerForColumn(grid,student,col,learningPath);
+      const header=headerForColumn(grid,headerRows,col,learningPath);
       if(!header.discipline||!header.gradeType)continue;
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
