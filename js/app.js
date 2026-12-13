@@ -1,6 +1,12 @@
 (function() {
 'use strict';
 
+// Estado inicializado antes de qualquer arranque de sessão ou evento.
+var _notificacoes = [];
+var _notifLidas = new Set();
+var _notifCheckTimer = null;
+var _pendingNotasImportConfig = null;
+
 // ========== VARIABLES GLOBAIS ==========
 const TURMAS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R'];
 const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'1º Ano EJA','EJA2':'2º Ano EJA'};
@@ -9156,7 +9162,6 @@ async function importarPasteNotas(){
   closeMo('mo-paste-notas'); loadMP();
 }
 
-let _pendingNotasImportConfig = null;
 var _importNotasAssignments = window._importNotasAssignments || [];
 
 function _sgeImportNormText(value){
@@ -13270,9 +13275,6 @@ function _iniciarCheckerPrazo() {
 // SISTEMA DE NOTIFICAÇÕES (Melhoria 4 — corrigido e expandido)
 // ═══════════════════════════════════════════════════════════════════════════
 
-let _notificacoes = [];
-let _notifLidas = new Set();
-let _notifCheckTimer = null;
 
 function _carregarNotifLidas() {
   try {
