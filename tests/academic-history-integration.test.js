@@ -102,7 +102,7 @@ test('Certificados usa MFD histórica, língua da matrícula e exclui Educação
     grades.push(grade(code,name,'MT1',5,variant),grade(code,name,'MT2',6,variant),grade(code,name,'MT3',7,variant),grade(code,name,'MFD',mfd,variant));
   }
   // Uma disciplina sem MFD não pode receber média calculada a partir das três MT.
-  grades.push(grade('matematica','Matemática','MT1',5),grade('matematica','Matemática','MT2',5),grade('matematica','Matemática','MT3',5));
+  grades.push(grade('disciplina_sem_mfd','Disciplina sem MFD','MT1',5),grade('disciplina_sem_mfd','Disciplina sem MFD','MT2',5),grade('disciplina_sem_mfd','Disciplina sem MFD','MT3',5));
   const records=[{enrollment:enrollment('EJA1',{foreign_language:'frances'}),grades}];
   const original=async()=>({
     ciclo:['EJA1','EJA2'],idxAtual:1,npClasse:{EJA1:{},EJA2:{'Língua Portuguesa':18}},
@@ -114,7 +114,7 @@ test('Certificados usa MFD histórica, língua da matrícula e exclui Educação
   assert.equal(result.npClasse.EJA1['Língua Portuguesa'],16,'deve usar MFD importada, não a média 6 das MT');
   assert.equal(result.npClasse.EJA1['Língua Francesa'],15,'a língua é determinada pela matrícula histórica');
   assert.equal(result.npClasse.EJA1['Língua Inglesa'],undefined);
-  assert.equal(result.npClasse.EJA1['Matemática'],undefined,'sem MFD não se calcula uma nota histórica');
+  assert.equal(result.npClasse.EJA1['Disciplina sem MFD'],undefined,'sem MFD não se calcula uma nota histórica');
   assert.equal(result.npClasse.EJA1['Ed. Física'],undefined,'Educação Física não entra no certificado EJA');
   assert.equal(result.disciplinasPorClasse.EJA1.includes('Ed. Física'),false);
   assert.equal(result.dd.includes('Ed. Física'),false);
