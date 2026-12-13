@@ -2890,7 +2890,7 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-historico #hist-stats {
     grid-template-columns:repeat(2,minmax(0,1fr));
   }
-  #tab-historico #hist-filtrar {
+  #tab-historico #btn-hist-filtrar {
     width:100%;
   }
 }

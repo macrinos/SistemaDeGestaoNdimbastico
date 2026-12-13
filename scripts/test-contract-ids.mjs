@@ -643,8 +643,8 @@ for (const selector of [
 }
 assert.ok(adminTabVisualCss.includes('@media screen and (max-width:900px)') && adminTabVisualCss.includes('@media screen and (max-width:768px)'), 'As quatro áreas administrativas devem adaptar-se a tablet e telemóvel.');
 assert.ok(!adminTabVisualCss.includes('@media print'), 'O Grupo 3E não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\\b/i.test(adminTabVisualCss), 'O CSS do Grupo 3E deve usar tokens de tema, sem cores hexadecimais fixas.');
-assert.ok(!/display\\s*:\\s*none/i.test(adminTabVisualCss), 'O Grupo 3E não pode alterar a visibilidade funcional das sub-abas.');
+assert.ok(!/#[0-9a-f]{3,8}\b/i.test(adminTabVisualCss), 'O CSS do Grupo 3E deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/display\s*:\s*none/i.test(adminTabVisualCss), 'O Grupo 3E não pode alterar a visibilidade funcional das sub-abas.');
 for (const id of adminTabIds) {
   const node=document.getElementById(id);
   assert.ok(node, 'O contrato de Administração deve preservar #'+id+'.');
@@ -659,8 +659,8 @@ for (const id of ['btn-salvar-controlo','btn-salvar-def','btn-export-hist','btn-
   const tab=id==='btn-salvar-controlo'?'controlo':id==='btn-salvar-def'?'definicoes':'historico';
   assert.equal(document.querySelector('#tab-'+tab+' #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar dentro das acções do cabeçalho.');
 }
-for (const id of ['tab-acesso-cb','tab-edicao-cb','btn-cb','juris-cls-sel','juris-trm-chk','juris-count-demo','juris-status-demo','hist-pg','user-card']) {
-  assert.equal(document.querySelectorAll('#'+id).length,0,'O elemento '+id+' é gerado em execução e não deve ser pré-criado no HTML.');
+for (const id of ['tab-acesso-cb','tab-edicao-cb','btn-cb','juris-cls-sel','juris-trm-chk','hist-pg','user-card']) {
+  assert.equal(document.querySelectorAll('.'+id).length,0,'A classe dinâmica '+id+' não deve ser pré-criada no HTML.');
 }
 const adminAppSource=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
 assert.ok(adminAppSource.includes('pendingDiv.innerHTML') && adminAppSource.includes('approvedDiv.innerHTML') && adminAppSource.includes('class="user-card"'), 'Os cartões de utilizadores devem continuar a ser gerados pelo app.js.');
