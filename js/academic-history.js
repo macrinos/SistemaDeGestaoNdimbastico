@@ -213,7 +213,7 @@ async function renderImport(id){
   return {options,duplicates:ctx.duplicates||[]};
  });
  host.innerHTML=
-  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+resolvedCount+' linha(s) já validadas automaticamente; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
+  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+resolvedCount+' linha(s) já copiadas ou resolvidas; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
   '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+resolvedCount+' / '+allRows.length+' validadas automaticamente</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
@@ -322,6 +322,7 @@ async function onImportClick(){
   const input=$('ah-files'),files=Array.from(input?.files||[]);
   const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros Excel.');
   btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
+  pendingImportQueue=[];
   const result=await importFiles(files);
   const committed=result.filter(x=>x.commit);
   const pendingImports=result.filter(x=>x.pendingRows>0||x.error||x.commitError);
@@ -332,7 +333,8 @@ async function onImportClick(){
   if(pendingImports.length){
    pendingImportQueue=pendingImports.map(x=>x.id);
    const totalPending=pendingImports.reduce((n,x)=>n+Number(x.pendingRows||0),0);
-   toast(message+' Apenas '+totalPending+' linha(s), distribuídas por '+pendingImports.length+' ficheiro(s), precisam da sua intervenção.','warning',9000);
+   const technicalFailure=pendingImports.some(x=>x.error||x.commitError);
+   toast(message+(totalPending?' Apenas '+totalPending+' linha(s), distribuídas por '+pendingImports.length+' ficheiro(s), precisam da sua intervenção.':technicalFailure?' A gravação automática encontrou uma falha técnica; tente novamente.':''),'warning',9000);
    await openImport(pendingImportQueue.shift());
   }else{
    const host=$('ah-review');
