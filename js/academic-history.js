@@ -273,6 +273,7 @@ function mapGrades(enrollment){
 }
 async function getTermData(student){
  const history=await getStudentHistory(student.id);
+ const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[];
@@ -290,7 +291,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=variant==='frances'?'Língua Francesa':'Língua Inglesa';
+   if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
@@ -349,6 +350,7 @@ function patchCertificateCalc(){
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
+  const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
   for(let i=0;i<idx;i++){
    const cl=cycle[i],item=chooseEnrollment(history,cl);
    if(!item)continue;
@@ -358,7 +360,7 @@ function patchCertificateCalc(){
     const [code,variant]=key.split('|');
     if(cl.startsWith('EJA')&&code==='educacao_fisica')return;
     let disc=disciplineNames[code]||g.discipline;
-    if(code==='lingua_estrangeira')disc=variant==='frances'?'Língua Francesa':'Língua Inglesa';
+    if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
     const mfd=g.mfd!=null?Number(g.mfd):(typeof window.calcMFD==='function'?window.calcMFD(g.mt1,g.mt2,g.mt3):null);
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
