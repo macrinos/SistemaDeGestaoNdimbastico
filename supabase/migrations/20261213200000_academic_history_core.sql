@@ -190,6 +190,13 @@ create unique index if not exists academic_history_imports_sha256_unique
 create index if not exists academic_history_imports_status_idx
   on public.academic_history_imports (import_status, created_at desc);
 
+-- A verificação na RPC fornece uma mensagem legível; o índice parcial fecha
+-- a janela de concorrência entre duas tentativas com o mesmo SHA-256.
+create unique index if not exists academic_history_imports_active_sha256_unique
+  on public.academic_history_imports (file_sha256)
+  where file_sha256 is not null
+    and import_status in ('parsing','review','validated','committed');
+
 create table if not exists public.academic_history_import_rows (
   id uuid primary key default gen_random_uuid(),
   import_id uuid not null references public.academic_history_imports(id) on delete restrict,
