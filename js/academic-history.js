@@ -339,7 +339,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant,activeLanguage)||(variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':'');
+   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant,activeLanguage);
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
