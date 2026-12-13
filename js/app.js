@@ -7035,7 +7035,7 @@ async function loadPT(){
   
   const triNum = parseInt(tri);
 
-  const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----<\\/td>';
+  const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----</td>';
 
   let rows='';
   
@@ -7044,11 +7044,11 @@ async function loadPT(){
     if (isDesistido && !window._sgeMostrarNotasDesistidos) {
       const cellsDesist = dd.map(()=>tdD).join('');
       rows += '<tr style="background:#fff5f5">'
-        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\\/td>'
-        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\\/td>'
+        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '</td>'
+        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '</td>'
         + cellsDesist
-        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\\/td>'
-        + '<\\/tr>';
+        + '<td style="font-weight:bold;color:#dc2626">Desistido/a</td>'
+        + '</tr>';
       continue;
     }
 
