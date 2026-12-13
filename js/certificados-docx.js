@@ -431,7 +431,7 @@
     updateBody(doc, aluno, dados, data.mGeral, isEJA);
     if (isEJA) fillTableEJA(doc, data);
     else fillTable9(doc, data);
-    appendSignatureBlock(doc, dados);
+    // Preservar integralmente a área de assinaturas do modelo DOCX oficial.
     await stripSqlAndExternalLinks(zip, doc);
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
