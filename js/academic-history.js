@@ -332,7 +332,14 @@ async function onImportClick(){
   const message=committed.length
    ? result.length+' ficheiro(s) preparados; '+committedRows+' matrícula(s) e '+committedGrades+' classificação(ões) gravadas automaticamente.'
    : result.length+' ficheiro(s) preparados; a validação automática terminou.';
-  toast(message+(pending?' '+pending.file+': '+(pending.pendingRows||0)+' linha(s) precisam de revisão.':'')+(warnings.length?' Atenção: '+warnings.join(' | '):''),pending?'warning':'success',9000);
+  const pendingDetail=pending?.error
+   ? ' A validação automática não pôde concluir: '+pending.error
+   : pending?.commitError
+    ? ' Os dados foram validados, mas a gravação automática falhou: '+pending.commitError
+    : pending
+     ? ' '+pending.file+': '+(pending.pendingRows||0)+' linha(s) precisam de revisão.'
+     : '';
+  toast(message+pendingDetail+(warnings.length?' Atenção: '+warnings.join(' | '):''),pending?'warning':'success',9000);
   if(input)input.value='';
   await renderImportList();
   if(pending)await openImport(pending.id);
