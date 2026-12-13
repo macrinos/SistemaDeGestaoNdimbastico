@@ -319,8 +319,6 @@
       return {
         source_sheet:sheetName,source_row:student.rowIndex+1,
         source_order_number:student.orderNumber||'',
-        source_process_number:student.processNumber||'',
-        source_process_normalized:student.processNormalized||'',
         source_full_name:student.name,
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
@@ -328,9 +326,6 @@
           name:student.name,
           source_name_cell:student.nameCellAddress||'',
           source_order_cell:student.orderCellAddress||'',
-          source_process_cell:student.processCellAddress||'',
-          process_number:student.processNumber||'',
-          process_number_source:student.processCellAddress?'Pauta Final':'',
           order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
