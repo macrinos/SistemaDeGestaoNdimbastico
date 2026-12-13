@@ -33,6 +33,20 @@ for (const name of files) {
       }
     }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
+    const learningPath = ['EJA1','EJA2'].includes(parser.inferMetadata(name).source_class_code) ? 'eja' : 'regular';
+    const recognizedHeaderRows = [];
+    if (range) {
+      for (let r = range.s.r; r <= range.e.r; r++) {
+        const cells = [];
+        for (let col = range.s.c; col <= range.e.c; col++) {
+          const value = String(finalSheet[XLSX.utils.encode_cell({r,c:col})]?.w ?? finalSheet[XLSX.utils.encode_cell({r,c:col})]?.v ?? '').trim();
+          const discipline = parser.classifyDiscipline(value, learningPath);
+          const gradeType = parser.classifyGradeType(value);
+          if (discipline || gradeType) cells.push({column:XLSX.utils.encode_col(col),discipline:discipline?.code||'',gradeType:gradeType||''});
+        }
+        if (cells.length) recognizedHeaderRows.push({row:r+1,cells});
+      }
+    }
     const normalizeCell = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase();
     const orderColumnStats = {};
     const candidateRows = parsed.rows.map(row => {
@@ -164,6 +178,7 @@ for (const name of files) {
       gradeConflicts: parsed.diagnostics.gradeConflicts,
       rowsWithGradeConflicts: parsed.rows.filter(row => (row.raw_student_data.grade_conflicts||[]).length>0).length,
       gradeConflictSamples,
+      recognizedHeaderRows,
       gradeTypes: types,
       disciplineCodes: disciplines,
       duplicateRows: duplicates,
