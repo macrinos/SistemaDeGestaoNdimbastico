@@ -263,6 +263,20 @@
         parser_duplicate:false
       };
     });
+    // Marcar colisões de número de ordem e repetições de nome sem ordem.
+    // Não eliminar linhas: a Secretaria decide se são duplicados ou homónimos.
+    const seenOrders=new Map(), seenUnnumberedNames=new Map();
+    rows.forEach((row,index)=>{
+      const name=norm(row.source_full_name).toUpperCase();
+      const order=String(row.source_order_number||'').trim();
+      const seen=order?seenOrders:seenUnnumberedNames;
+      const key=order||name;
+      if(!key)return;
+      if(seen.has(key)){
+        row.parser_duplicate=true;
+        rows[seen.get(key)].parser_duplicate=true;
+      }else seen.set(key,index);
+    });
     const requiredGradeTypes=['MT1','MT2','MT3','MFD'];
     const foundGradeTypes=new Set(rows.flatMap(row=>row.raw_student_data.grades.map(grade=>grade.grade_type)));
     const missingGradeTypes=requiredGradeTypes.filter(type=>!foundGradeTypes.has(type));
