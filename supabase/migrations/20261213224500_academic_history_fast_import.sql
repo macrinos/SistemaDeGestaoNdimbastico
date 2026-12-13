@@ -182,6 +182,7 @@ begin
     raise exception 'Importação inexistente ou fora do estado de revisão.';
   end if;
 
+  drop table if exists pg_temp._ah_ready_hold;
   create temporary table _ah_ready_hold (
     row_id uuid primary key,
     original_status text not null,
