@@ -144,6 +144,7 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 ## 10. FASE 3 — Implementação na branch
 
 ### 10.1 Leitura XLSM
+- A página carrega SheetJS Community Edition 0.20.3 do CDN oficial antes do parser; para operação totalmente offline, a biblioteca deve ser vendorizada no repositório.
 - A interface aceita ficheiros XLSM/XLSX/XLS em lote.
 - O leitor usa SheetJS no navegador, lê valores em cache e fórmulas e não executa VBA.
 - Classe, ano lectivo, turma e turno são inferidos do nome do ficheiro; existem valores por defeito quando o nome não é suficiente.
@@ -159,7 +160,7 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 - Duplicados já existentes para a mesma identidade/classe/ano são apresentados antes da confirmação.
 
 ### 10.3 Gravação e consulta
-- A matrícula histórica conserva número de ordem, classe, ano lectivo, turma, turno/período e tentativa.
+- A matrícula histórica conserva número de ordem, classe, ano lectivo, turma, turno/período e tentativa. O número de ordem é lido de uma coluna identificada no cabeçalho da «Pauta Final»; quando o modelo não a disponibiliza, é derivado pela sequência das linhas de alunos e essa origem fica registada.
 - A gravação definitiva é executada por commit_academic_history_import, numa única transacção PostgreSQL.
 - A função bloqueia a importação e as linhas durante a confirmação, valida que todas têm decisão, cria identidade/matrícula/classificações, regista auditoria e marca a importação como concluída.
 - Se qualquer linha falhar ou existir matrícula repetida para a mesma identidade/classe/ano, toda a transacção é revertida.
