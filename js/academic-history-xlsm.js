@@ -77,6 +77,7 @@
     const s=text(value);
     if(s.length<5||s.length>100||/[0-9]/.test(s)) return false;
     if(classifyDiscipline(s,'regular')) return false;
+    if(/colegio|escola|republica|governo|administracao|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe/.test(norm(s))) return false;
     const words=s.split(/\s+/).filter(Boolean);
     if(words.length<2) return false;
     const n=norm(s);
