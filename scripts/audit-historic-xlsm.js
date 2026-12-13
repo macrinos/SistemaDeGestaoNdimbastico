@@ -32,13 +32,13 @@ for (const name of files) {
       class: parsed.metadata.source_class_code,
       schoolYear: parsed.metadata.source_school_year,
       selectedSheet: parsed.sheetName,
-      sheetsWithStudents: parsed.diagnostics.availableCandidateSheets.length,
+      ignoredSheets: parsed.diagnostics.ignoredSheets.length,
       studentRows: parsed.rows.length,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
       duplicateRows: duplicates,
-      candidateSheets: parsed.diagnostics.availableCandidateSheets
+      metadataWarnings: parsed.diagnostics.metadataWarnings
     }) + '\n');
   } catch (error) {
     failed++;
