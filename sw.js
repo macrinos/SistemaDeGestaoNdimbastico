@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.1-official-print-templates-78-20261213-syncfix1';
+const SW_VERSION = 'sge-v6.1-official-print-templates-78-20261213-syncfix2';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
