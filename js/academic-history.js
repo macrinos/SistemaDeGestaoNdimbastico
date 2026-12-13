@@ -302,15 +302,6 @@ function historicalLanguageFor(enrollment,gradeVariant){
  if(variant==='ingles')return 'Língua Inglesa';
  return '';
 }
-function calcHistoricMFD(g){
- const values=[g.mt1,g.mt2,g.mt3].map(value=>{
-  if(value===null||value===undefined||value==='')return null;
-  const n=Number(String(value).replace(',','.'));
-  return Number.isFinite(n)?n:null;
- });
- if(values.every(value=>value===null))return null;
- return Math.round(values.reduce((sum,value)=>sum+(value||0),0)/3);
-}
 function mapGrades(enrollment){
  const by={};
  for(const g of enrollment.grades||[]){
