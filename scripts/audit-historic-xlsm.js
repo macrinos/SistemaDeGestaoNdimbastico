@@ -17,7 +17,7 @@ for (const name of files) {
   try {
     const buffer = fs.readFileSync(path.join(dir, name));
     const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: false, cellText: true });
-    const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
+    const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
     const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
     const identifierHeaders = [];
     const range = finalSheet && finalSheet['!ref'] ? XLSX.utils.decode_range(finalSheet['!ref']) : null;
@@ -26,13 +26,14 @@ for (const name of files) {
         for (let col = range.s.c; col <= range.e.c; col++) {
           const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
           const value = String(cell?.w ?? cell?.v ?? '').trim();
-          if (value && (/ordem|processo|nome|aluno|numero|nº|n.º|n°/i.test(value) || value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]/gi,'').toLowerCase()==='n') && value.length <= 60) {
+          if (value && (/ordem|processo|nome|aluno|numero|nº|n.º|n°/i.test(value) || value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/gi,'').toLowerCase()==='n') && value.length <= 60) {
             identifierHeaders.push({ cell: XLSX.utils.encode_cell({ r, c: col }), header: value });
           }
         }
       }
     }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
+    const normalizeCell = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase();
     const orderColumnStats = {};
     const candidateRows = parsed.rows.map(row => {
       const sourceRow = row.source_row - 1;
@@ -52,7 +53,7 @@ for (const name of files) {
       });
       const present = values.filter(Boolean);
       if (!present.length) continue;
-      const numbers = present.map(value => /^\\d+$/.test(value) ? Number(value) : NaN);
+      const numbers = present.map(value => /^\d+$/.test(value) ? Number(value) : NaN);
       const integerCount = numbers.filter(Number.isInteger).length;
       const uniqueCount = new Set(present).size;
       const monotonic = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.every((value, i) => i === 0 || value > numbers[i - 1]);
