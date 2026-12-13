@@ -638,6 +638,11 @@ async function gerarProcOpt() {
 }
 
 // ── Carregar lista de professores na aba Definições ──
+window.addEventListener('focus',()=>{
+  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+  if(isVip&&document.querySelector('#tab-definicoes.active'))loadDefProfDiscs();
+  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active'))loadUsers();
+});
 async function _sgeGetTeacherRoster(force) {
   if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
   const client = window._SB && window._SB._client;
@@ -718,20 +723,25 @@ async function _sgeTeacherLaunchStatus(p) {
 function _sgeOpenTeacherDetail(p) {
   const as=_sgeTeacherAssignments(p);
   const rows=as.map(x=>'<tr><td>'+escHTML(x.classeLabel)+'</td><td>'+escHTML(x.turma)+'</td><td>'+escHTML(x.disciplina||'—')+'</td></tr>').join('');
+  const _turmasUnicas=[...new Set(as.map(x=>x.classeLabel+' · '+x.turma))];
+  const _inicio=p.inicio?new Date(p.inicio+'T00:00:00'):null;
+  let _tempoServico='—';
+  if(_inicio&&!isNaN(_inicio.getTime())){const _hoje=new Date();let _anos=_hoje.getFullYear()-_inicio.getFullYear(),_meses=_hoje.getMonth()-_inicio.getMonth();if(_hoje.getDate()<_inicio.getDate())_meses--;if(_meses<0){_anos--;_meses+=12;}_tempoServico=Math.max(0,_anos)+' ano(s) e '+Math.max(0,_meses)+' mês(es)';}
   const fields=[
     ['N.º de agente',p.ag],['N.º Segurança Social',p.ss],['Sexo',p.sexo],['Categoria / Grau',p.cat],
     ['Habilitações',p.hab],['Instituição de formação',p.inst],['Especialidade',p.esp],
     ['Formação média',Array.isArray(p.fm)?p.fm.filter(Boolean).join(' · '):''],
     ['Formação superior',Array.isArray(p.fs)?p.fs.filter(Boolean).join(' · '):''],
     ['Formação adicional',Array.isArray(p.ms)?p.ms.filter(Boolean).join(' · '):''],
-    ['Especialidade média',p.espMed],['Especialidade superior',p.espFac],['Formação específica',p.fmed],
-    ['Contacto',p.cont1],['Contacto alternativo',p.cont2],['Início de funções',p.inicio],
-    ['Turno',p.turno],['Função / Cargo',p.func||p.coord],['Tempos lectivos',p.chc||p.man?.tl],
+    ['Especialidade média',p.espMed],['Especialidade superior',p.espFac],['Formação específica',Array.isArray(p.fmed)?p.fmed.filter(Boolean).join(' · '):p.fmed],
+    ['Contacto',p.cont1],['Contacto alternativo',p.cont2],['Início de funções',p.inicio],['Tempo de serviço',_tempoServico],
+    ['Turno',p.turno],['Função / Cargo',p.func||p.coord],['Tempos lectivos',p.chc||p.man?.tl],['Tempos de cargo',p.cargo],
+    ['Carga horária total',(+p.chc||0)+(+p.cargo||0)],['Número de turmas',_turmasUnicas.length],
     ['Classe indicada na ficha',p.man?.classe],['Turmas indicadas na ficha',p.man?.turma],['Tempos na ficha',p.man?.tl],
     ['Disciplina(s)',(p.ds||[]).join(', ')],['Disciplina adicional',p.adic],['Observações',p.obs],['Número de ordem',p.n]
   ].filter(x=>x[1]!==undefined&&x[1]!==null&&String(x[1]).trim()!=='');
   const mo=document.createElement('div');mo.className='mo';mo.style.display='flex';mo.id='mo-teacher-detail';
-  mo.innerHTML='<div class="mo-box" style="max-width:850px;max-height:90vh;overflow:auto"><div class="mo-hd"><div class="mo-title">👨‍🏫 '+escHTML(p.nome||'Professor')+'</div><button class="mo-close" data-close-teacher>✕</button></div><div style="padding:12px 0"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">'+fields.map(x=>'<div style="padding:8px;background:var(--bg2);border-radius:6px"><small style="color:var(--tx3)">'+escHTML(x[0])+'</small><div>'+escHTML(x[1])+'</div></div>').join('')+'</div><h3 style="margin:16px 0 8px">Classes, turmas e disciplinas</h3><table class="tbl"><thead><tr><th>Classe</th><th>Turma</th><th>Disciplina</th></tr></thead><tbody>'+rows+'</tbody></table><h3 style="margin:16px 0 8px">Estado das mini-pautas</h3><div id="teacher-launch-status" style="font-size:12px;color:var(--tx2)">A verificar os lançamentos de notas…</div></div><div class="mo-ft"><button class="btn btn-p" data-close-teacher>Fechar</button></div></div>';
+  mo.innerHTML='<div class="mo-box" style="max-width:850px;max-height:90vh;overflow:auto"><div class="mo-hd"><div class="mo-title">👨‍🏫 '+escHTML(p.nome||'Professor')+'</div><button class="mo-close" data-close-teacher>✕</button></div><div style="padding:12px 0"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">'+fields.map(x=>'<div style="padding:8px;background:var(--bg2);border-radius:6px"><small style="color:var(--tx3)">'+escHTML(x[0])+'</small><div>'+escHTML(x[1])+'</div></div>').join('')+'</div><h3 style="margin:16px 0 8px">Classes, turmas e disciplinas</h3><table class="tbl"><thead><tr><th>Classe</th><th>Turma</th><th>Disciplina</th></tr></thead><tbody>'+rows+'</tbody></table><h3 style="margin:16px 0 8px">Estado das mini-pautas</h3><div style="font-size:10px;color:var(--tx3);margin-bottom:7px">Uma turma é considerada completa quando todos os seus alunos têm pelo menos uma classificação registada (MT1, MT2, MT3, NE ou REC) no ano lectivo actual.</div><div id="teacher-launch-status" style="font-size:12px;color:var(--tx2)">A verificar os lançamentos de notas…</div></div><div class="mo-ft"><button class="btn btn-p" data-close-teacher>Fechar</button></div></div>';
   document.body.appendChild(mo);
   mo.querySelectorAll('[data-close-teacher]').forEach(b=>b.addEventListener('click',()=>mo.remove()));
   _sgeTeacherLaunchStatus(p).then(status=>{
