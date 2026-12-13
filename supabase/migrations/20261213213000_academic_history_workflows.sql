@@ -318,15 +318,16 @@ begin
           and coalesce(v_current->>'id','') <> '' then
       v_current_id := v_current->>'id';
 
-      -- Quando a Pauta Final fornece processo, exigir coincidência simultânea
-      -- de processo e nome. Sem processo na origem, usar nome exacto e único.
+      -- O processo vem exclusivamente do aluno actual seleccionado pela Secretaria,
+      -- nunca do ficheiro histórico. Reutilizar identidade apenas com nome e processo
+      -- do registo actual coincidentes; sem processo actual, exigir nome exacto e único.
       if v_student_id is null then
         select count(*) into v_name_matches
         from public.academic_history_students s
         where s.full_name_normalized = nullif(v_current->>'full_name_normalized','')
           and (
-            nullif(v_row.source_process_normalized,'') is null
-            or s.process_number_normalized = v_row.source_process_normalized
+            nullif(v_current->>'process_number_normalized','') is null
+             or s.process_number_normalized = v_current->>'process_number_normalized'
           );
         if v_name_matches > 1 then
           raise exception 'Existem várias identidades históricas com este nome exacto; a Secretaria deve resolver a correspondência manualmente.';
@@ -335,8 +336,8 @@ begin
           from public.academic_history_students s
           where s.full_name_normalized = nullif(v_current->>'full_name_normalized','')
             and (
-              nullif(v_row.source_process_normalized,'') is null
-              or s.process_number_normalized = v_row.source_process_normalized
+              nullif(v_current->>'process_number_normalized','') is null
+             or s.process_number_normalized = v_current->>'process_number_normalized'
             )
           limit 1;
         end if;
