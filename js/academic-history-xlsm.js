@@ -141,7 +141,7 @@
         let header='';
         for(let hr=Math.max(0,r-15);hr<r;hr++){
           const h=text(grid[hr]?.[c]?.v);
-          if(h&&/(?:n(?:º|°|o)?\\s*)?(?:ordem|ord\.?|aluno)/i.test(h)&&!/process/i.test(h)){header=h;break;}
+          if(h&&/(?:n(?:º|°|o)?\s*)?(?:ordem|ord\.?|aluno)/i.test(h)&&!/process/i.test(h)){header=h;break;}
         }
         if(header&&row[c]){orderNumber=text(row[c].w??row[c].v);break;}
       }
@@ -232,7 +232,7 @@
         source_sheet:sheetName,source_row:student.rowIndex+1,
         source_order_number:student.orderNumber||'',
         source_process_number:student.process||'',
-        source_process_normalized:student.process?String(student.process).normalize('NFKC').trim().toUpperCase().replace(/\\s+/g,''):'',
+        source_process_normalized:student.process?String(student.process).normalize('NFKC').trim().toUpperCase().replace(/\s+/g,''):'',
         source_full_name:student.name,
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
