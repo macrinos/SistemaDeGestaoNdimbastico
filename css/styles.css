@@ -1018,6 +1018,8 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
 #sge-profile-emoji-picker button:hover{border-color:var(--ac)!important;transform:translateY(-1px)}
 
 
+@media screen {
+
 /* ═══════════════════════════════════════════════════════════════════════
    CABEÇALHO DESKTOP — FASE 2 (769px+)
    ═══════════════════════════════════════════════════════════════════════ */
@@ -2893,4 +2895,5 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-historico #btn-hist-filtrar {
     width:100%;
   }
+}
 }
