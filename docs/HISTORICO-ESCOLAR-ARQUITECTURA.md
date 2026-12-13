@@ -165,7 +165,7 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 - Se qualquer linha falhar ou existir matrícula repetida para a mesma identidade/classe/ano, toda a transacção é revertida.
 - A ficha do aluno, acessível pela Lista dos Alunos, recebe o botão “Consultar Histórico Escolar” para Administração e Secretaria, com matrículas, tentativas, classificações e proveniência. A navegação da Secretaria inclui a entrada “Histórico Escolar” e permite importar vários ficheiros Excel.
 - Os Termos de Frequência consultam o histórico central ligado ao ID actual; as colunas históricas são só de leitura.
-- A rotina de Certificados consulta o histórico central para as classes anteriores, mantendo o modelo DOCX oficial. A língua estrangeira é consolidada numa única posição segundo a matrícula actual; Educação Física é excluída dos critérios EJA.
+- A rotina de Certificados consulta o histórico central para as classes anteriores, mantendo o modelo DOCX oficial. A língua estrangeira é consolidada numa única posição segundo a variante registada na matrícula histórica; se a variante não estiver identificada, não é inferida a partir da matrícula actual. Educação Física é excluída dos critérios EJA.
 
 ### 10.4 Migrações e RPCs
 - 20261213200000_academic_history_core.sql: tabelas, currículos, índices, RLS e privilégios.
