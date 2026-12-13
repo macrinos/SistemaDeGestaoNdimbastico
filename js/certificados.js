@@ -96,7 +96,7 @@ async function calcNotasCiclo(aAtual) {
 
     // Cada ano usa a língua realmente registada nessa matrícula/turma.
     // Não transportar a opção de língua do último ano para o histórico inteiro.
-    const listaAno = discs(aH).filter(d => !(isEJA && isEF(d)));
+    const listaAno = discs(aH).filter(d => !(isEJA && isEF(d)) && !(aAtual.classe === '9' && /empreendedorismo/i.test(String(d||''))));
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
