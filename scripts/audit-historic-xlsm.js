@@ -16,6 +16,22 @@ let failed = 0;
 for (const name of files) {
   try {
     const buffer = fs.readFileSync(path.join(dir, name));
+    const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: false, cellText: true });
+    const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
+    const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
+    const identifierHeaders = [];
+    if (finalSheet && finalSheet['!ref']) {
+      const range = XLSX.utils.decode_range(finalSheet['!ref']);
+      for (let r = range.s.r; r <= Math.min(range.e.r, 100); r++) {
+        for (let col = range.s.c; col <= range.e.c; col++) {
+          const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
+          const value = String(cell?.w ?? cell?.v ?? '').trim();
+          if (value && /ordem|processo|nome|aluno|n[.º°o]?\\s*(?:de\\s*)?(?:ordem|processo)?|numero/i.test(value) && value.length <= 60) {
+            identifierHeaders.push({ cell: XLSX.utils.encode_cell({ r, c: col }), header: value });
+          }
+        }
+      }
+    }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
     const types = {};
     const disciplines = {};
@@ -37,6 +53,7 @@ for (const name of files) {
       rowsWithProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
+      identifierHeaders,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
