@@ -34,13 +34,14 @@ for (const name of files) {
     }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
     const orderColumnStats = {};
-    const normalizeCell = value => String(value ?? '').normalize('NFD')
-      .replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
     const candidateRows = parsed.rows.map(row => {
       const sourceRow = row.source_row - 1;
       const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
-      const nameIndex = rowCells.findIndex(cell => normalizeCell(cell?.w ?? cell?.v) === normalizeCell(row.source_full_name));
-      return { sourceRow, rowCells, nameIndex };
+      const decodedName = row.raw_student_data.source_name_cell ? XLSX.utils.decode_cell(row.raw_student_data.source_name_cell) : null;
+      const nameIndex = decodedName ? decodedName.c - (range?.s.c || 0) : -1;
+      const actualName = decodedName && finalSheet[XLSX.utils.encode_cell(decodedName)];
+      const nameCellMatches = normalizeCell(actualName?.w ?? actualName?.v) === normalizeCell(row.source_full_name);
+      return { sourceRow, rowCells, nameIndex, nameCellMatches };
     });
     for (let offset = 0; range && offset < (range.e.c - range.s.c + 1); offset++) {
       const relevantRows = candidateRows.filter(item => item.nameIndex > offset);
@@ -87,6 +88,7 @@ for (const name of files) {
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
       nameMatchedRows: candidateRows.filter(item => item.nameIndex >= 0).length,
+      nameCellMatches: candidateRows.filter(item => item.nameCellMatches).length,
       orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
