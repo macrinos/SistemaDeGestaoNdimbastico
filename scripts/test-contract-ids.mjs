@@ -213,6 +213,12 @@ assert.ok(pgVisualCss.startsWith('/* PAUTA GERAL — FASE 6'));
 assert.ok(pgVisualCss.includes('@media screen'), 'Os novos estilos devem estar limitados ao ecrã.');
 assert.ok(pgVisualCss.includes('#tab-pautageral #pg-container .print-zone'), 'A apresentação deve actuar sobre o resultado dinâmico sem alterar o seu HTML.');
 assert.ok(pgVisualCss.includes('overflow-x:auto'), 'A tabela deve ter rolagem horizontal interna quando necessário.');
+const pgTableRule = pgVisualCss.match(/#tab-pautageral #pg-container \.print-zone table\s*\{([^}]*)\}/)?.[1] || '';
+assert.ok(pgTableRule.includes('border-collapse:collapse!important;'), 'A tabela deve preservar o border-collapse:collapse definido pelo app.js.');
+assert.ok(!pgTableRule.includes('border-spacing'), 'A tabela não deve introduzir espaçamento entre células.');
+const pgHoverRule = pgVisualCss.match(/#tab-pautageral #pg-container \.print-zone tbody tr:hover td\s*\{([^}]*)\}/)?.[1] || '';
+assert.ok(pgHoverRule.includes('box-shadow:inset 0 0 0 9999px rgba(37,99,235,.06);'), 'O hover deve realçar sem substituir cores inline de estado.');
+assert.ok(!/background-color\s*:[^;]*!important/i.test(pgHoverRule), 'O hover não deve sobrepor cores de estado definidas inline.');
 assert.ok(!pgVisualCss.includes('@media print'), 'A FASE 6 não deve acrescentar nem alterar regras de impressão.');
 for (const protectedId of ['pg-cls','pg-trm','pg-container','btn-edit-rec-pg','btn-exp-excel-pg','btn-gerar-pauta-xlsm','btn-print-pg']) {
   assert.equal(document.querySelectorAll('#'+protectedId).length, 1, 'A FASE 6 deve preservar #'+protectedId+'.');
