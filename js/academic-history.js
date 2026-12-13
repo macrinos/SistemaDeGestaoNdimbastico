@@ -137,7 +137,7 @@ function matchCurrentFast(sourceName,index){
  const similar=[];
  shortlist.forEach(item=>{
   const score=m.similarity(name,item.normalized);
-  if(score>=0.82)similar.push({student:item,score,reason:'similar_name_requires_review'});
+  if(score>=0.78)similar.push({student:item,score,reason:'similar_name_requires_review'});
  });
  similar.sort((a,b)=>b.score-a.score);
  return similar.length
@@ -163,7 +163,7 @@ async function autoReviewImport(importId,parsedRows){
   const conflicts=row.raw_student_data?.grade_conflicts||[];
   if(!name||row.parser_duplicate||conflicts.length||nameCounts.get(name)>1||(ctx.duplicates||[]).length)return;
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
-  const historyMatch=m.evaluateMatch({name:row.source_full_name},historyCandidates);
+  const historyMatch=m.evaluateMatch({name:row.source_full_name},historyCandidates,{similarityThreshold:0.78});
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
   if(historyMatch.decision==='auto_link'){
