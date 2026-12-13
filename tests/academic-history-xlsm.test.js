@@ -258,7 +258,7 @@ test('importa classificações exclusivamente da folha Pauta Final', () => {
 test('não reutiliza cabeçalhos antigos em colunas auxiliares da Pauta Final',()=>{
   const encode=({r,c})=>{let n=c+1,letters='';while(n){const rem=(n-1)%26;letters=String.fromCharCode(65+rem)+letters;n=Math.floor((n-1)/26);}return letters+(r+1);};
   const decodeCell=address=>{const m=address.match(/^([A-Z]+)(\d+)$/);let col=0;for(const ch of m[1])col=col*26+ch.charCodeAt(0)-64;return {r:Number(m[2])-1,c:col-1};};
-  const sheet={'!ref':'A1:G29','!merges':[{s:{r:27,c:2},e:{r:28,c:2}}],G1:{v:'Matemática'},G2:{v:'MT1'},A24:{v:'Nº'},B24:{v:'Nome do Aluno'},C24:{v:'Matemática'},D24:{v:'Matemática'},E24:{v:'Matemática'},F24:{v:'Matemática'},C25:{v:'MT1'},D25:{v:'MT2'},E25:{v:'MT3'},F25:{v:'MFD'},G26:{v:'Matemática'},G27:{v:'MFD'},A28:{v:'1'},B28:{v:'Ana Paula Silva'},C28:{v:12},D28:{v:13},E28:{v:14},F28:{v:13},G28:{v:19},A29:{v:'2'},B29:{v:'Beatriz Gomes'},D29:{v:15},E29:{v:16},F29:{v:15}};
+  const sheet={'!ref':'A1:G29','!merges':[{s:{r:23,c:2},e:{r:23,c:5}},{s:{r:27,c:2},e:{r:28,c:2}}],G1:{v:'Matemática'},G2:{v:'MT1'},A24:{v:'Nº'},B24:{v:'Nome do Aluno'},C24:{v:'Matemática'},C25:{v:'MT1'},D25:{v:'MT2'},E25:{v:'MT3'},F25:{v:'MFD'},G26:{v:'Matemática'},G27:{v:'MFD'},A28:{v:'1'},B28:{v:'Ana Paula Silva'},C28:{v:12},D28:{v:13},E28:{v:14},F28:{v:13},G28:{v:19},A29:{v:'2'},B29:{v:'Beatriz Gomes'},D29:{v:15},E29:{v:16},F29:{v:15}};
   const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':sheet}}),utils:{decode_range:ref=>({s:decodeCell(ref.split(':')[0]),e:decodeCell(ref.split(':')[1])}),encode_cell:encode}};
   global.window={XLSX};
   try{
