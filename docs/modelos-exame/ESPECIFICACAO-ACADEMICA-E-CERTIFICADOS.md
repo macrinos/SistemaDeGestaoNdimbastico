@@ -1,6 +1,6 @@
 # Especificação académica e de certificados — modelos oficiais
 
-**Estado:** análise documental concluída; existem duas decisões de política académica pendentes no modelo EJA.  
+**Estado:** especificação académica fechada após confirmação expressa da política EJA para Educação Física; a selecção da língua estrangeira continua definida por matrícula/currículo.  
 **Âmbito:** modelos XLSM e DOCX em `docs/modelos-exame/`.  
 **Regra de segurança:** os XLSM são referências de leitura; as macros não são executadas no navegador. Esta especificação descreve o comportamento encontrado, não certifica por si só a validade legal de regras que não estejam expressas nos modelos.
 
@@ -117,7 +117,7 @@ Estas parcelas correspondem a Português, Inglês, Matemática, Biologia, Físic
 
 Foram encontradas três representações incompatíveis:
 
-- A média geral `BR` divide por 11 e não inclui Educação Física.
+- A média geral `BR` divide por 11 e não inclui Educação Física. Esta exclusão fica confirmada como regra normativa do sistema Web.
 - A macro `TransferirNotas_TermosParaPauta` também exclui Educação Física e transfere 11 disciplinas.
 - A macro `PreencherNotasNosTermos` e a Pauta Final trabalham com 12 blocos, incluindo Educação Física.
 - Os contadores de negativas da Pauta Final incluem os 12 blocos, incluindo Educação Física.
@@ -207,7 +207,7 @@ Os valores de exemplo que já aparecem nos DOCX (nomes, BI, números, directores
 - Aluno em recurso aprovado e reprovado.
 - Aluno transferido, desistente ou falecido com situação explícita.
 - Média geral EJA calculada com Francês e com Inglês.
-- EJA com e sem Educação Física, depois de definida a política oficial.
+- EJA com notas de Educação Física diferentes (incluindo em falta), confirmando que o resultado, o número de negativas, a elegibilidade para recurso e a média geral permanecem rigorosamente iguais.
 - Comparação dos DOCX preenchidos com os originais, verificando paginação, tabela, imagem e formatação.
 
 ## 8. Decisões que bloqueiam o fecho normativo
