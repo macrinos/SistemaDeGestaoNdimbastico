@@ -67,6 +67,49 @@
     if (!match || match.index === undefined) return false;
     return replaceSpan(nodes, match.index, match[0].length, String(replacement == null ? '' : replacement));
   }
+  function createTextRun(doc, sourceRun, value, bold) {
+    const run = doc.createElementNS(W, 'w:r');
+    const properties = sourceRun.getElementsByTagNameNS(W, 'rPr')[0];
+    if (properties) run.appendChild(properties.cloneNode(true));
+    if (bold) {
+      let props = run.getElementsByTagNameNS(W, 'rPr')[0];
+      if (!props) {
+        props = doc.createElementNS(W, 'w:rPr');
+        run.insertBefore(props, run.firstChild);
+      }
+      for (const tag of ['b', 'bCs']) {
+        let mark = props.getElementsByTagNameNS(W, tag)[0];
+        if (!mark) {
+          mark = doc.createElementNS(W, 'w:' + tag);
+          props.appendChild(mark);
+        }
+        mark.removeAttributeNS(W, 'val');
+      }
+    }
+    const t = doc.createElementNS(W, 'w:t');
+    t.textContent = value;
+    if (/^\\s|\\s$/.test(value)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+    run.appendChild(t);
+    return run;
+  }
+  function boldExactText(paragraph, value) {
+    if (!value) return false;
+    const target = textNodes(paragraph).find(node => (node.textContent || '').includes(value));
+    if (!target) return false;
+    const sourceRun = target.parentNode;
+    if (!sourceRun || sourceRun.localName !== 'r') return false;
+    const runText = textNodes(sourceRun).map(node => node.textContent || '').join('');
+    const start = runText.indexOf(value);
+    if (start < 0) return false;
+    const before = runText.slice(0, start);
+    const after = runText.slice(start + value.length);
+    const parent = sourceRun.parentNode;
+    if (before) parent.insertBefore(createTextRun(paragraph.ownerDocument, sourceRun, before, false), sourceRun);
+    parent.insertBefore(createTextRun(paragraph.ownerDocument, sourceRun, value, true), sourceRun);
+    if (after) parent.insertBefore(createTextRun(paragraph.ownerDocument, sourceRun, after, false), sourceRun);
+    parent.removeChild(sourceRun);
+    return true;
+  }
   function parseXml(source) {
     const doc = new DOMParser().parseFromString(source, 'application/xml');
     if (doc.getElementsByTagName('parsererror').length) throw new Error('O XML interno do certificado está inválido.');
@@ -147,6 +190,7 @@
       // modelo oficial permanecem exactamente como estão no DOCX de origem.
       replaceRegex(p, /certifica que\s+[\s\S]*?,?\s+filho\(a\)/i,
         'certifica que ' + nome + ' filho(a)');
+      boldExactText(p, nome);
       replaceRegex(p, /filho\(a\) de[\s\S]*?nascido\(a\)/i,
         'filho(a) de ' + pai + ' e de ' + mae + ', nascido(a)');
       replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i,
