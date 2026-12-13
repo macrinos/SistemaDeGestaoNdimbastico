@@ -123,9 +123,11 @@ Foram encontradas três representações incompatíveis:
 - Os contadores de negativas da Pauta Final incluem os 12 blocos, incluindo Educação Física.
 - O certificado EJA não tem linha de Educação Física; tem uma linha “Educação Laboral e Empreendedorismo”.
 
-Logo, não é tecnicamente correcto afirmar que o modelo EJA tem uma regra única e coerente para Educação Física. A média e o certificado apontam para 11 disciplinas sem Educação Física; a Pauta Final e uma rotina VBA incluem Educação Física nos critérios de aprovação/recurso.
+O ficheiro Excel apresenta uma divergência interna: a média geral e o certificado excluem Educação Física, mas a Pauta Final e uma rotina VBA incluem-na nos contadores de negativas.
 
-**Decisão pendente antes de implementar:** confirmar se Educação Física deve contar para aprovação/reprovação/recurso no EJA, apesar de estar excluída da média geral e do certificado. Até essa confirmação, o sistema deve manter a regra como configuração explícita e não assumir que o bloco vazio de Educação Física é uma negativa real.
+**Decisão normativa confirmada pelo responsável do sistema:** Educação Física **não conta** para aprovação, reprovação ou recurso no EJA. Deve ser excluída integralmente dos critérios de resultado, da média geral e do certificado. Assim, o universo de disciplinas avaliáveis do EJA é de **11 disciplinas**, incluindo apenas a língua estrangeira efectivamente frequentada (Francês ou Inglês).
+
+**Regra de implementação:** qualquer nota ou bloco de Educação Física eventualmente existente nos dados importados pode ser conservado como dado histórico/técnico, mas não pode alterar o resultado, o número de negativas, a elegibilidade para recurso ou a média geral. A ausência de nota de Educação Física nunca pode reprovar o aluno nem gerar negativa. A disciplina não deve surgir no certificado EJA. Esta regra substitui, para o sistema Web, o comportamento divergente dos contadores da Pauta Final e da macro `PreencherNotasNosTermos`.
 
 ### 4.3 Certificado EJA — correspondência
 
@@ -210,13 +212,13 @@ Os valores de exemplo que já aparecem nos DOCX (nomes, BI, números, directores
 - EJA com notas de Educação Física diferentes (incluindo em falta), confirmando que o resultado, o número de negativas, a elegibilidade para recurso e a média geral permanecem rigorosamente iguais.
 - Comparação dos DOCX preenchidos com os originais, verificando paginação, tabela, imagem e formatação.
 
-## 8. Decisões que bloqueiam o fecho normativo
+## 8. Regras normativas fechadas e ponto de validação
 
-1. **EJA — Educação Física:** conta ou não para aprovação/reprovação/recurso? A média geral e o certificado excluem-na, mas a Pauta Final inclui-a nos contadores.
-2. **EJA — língua estrangeira:** a média geral deve usar a língua efectivamente frequentada (Francês ou Inglês), e não o campo Inglês fixo. A fórmula actual `BR` parece não usar o campo combinado `BQ`.
-3. **Línguas:** a selecção deve vir do currículo/matrícula do aluno, nunca do maior valor entre Francês e Inglês. Os modelos usam a função “máximo” como aproximação, que não é fiável se ambas as notas estiverem preenchidas.
+1. **EJA — Educação Física:** decisão confirmada: não conta para aprovação, reprovação, recurso ou média geral e não aparece no certificado. O motor académico deve ignorar Educação Física em todos os contadores e cálculos do EJA, mesmo que existam valores importados ou blocos residuais na pauta.
+2. **EJA — língua estrangeira:** a média geral deve usar a língua efectivamente frequentada (Francês ou Inglês), e não o campo Inglês fixo. A fórmula actual `BR` parece não usar o campo combinado `BQ`; esta divergência não deve ser reproduzida no sistema Web.
+3. **Línguas em ambos os modelos:** a selecção deve vir do currículo/matrícula do aluno, nunca do maior valor entre Francês e Inglês. Os modelos usam a função “máximo” como aproximação, que não é fiável se ambas as notas estiverem preenchidas.
 
-Até estas decisões serem confirmadas, a especificação descreve com precisão o que os ficheiros fazem e separa-o do comportamento recomendado para o sistema Web. Não se deve converter silenciosamente uma divergência dos modelos em regra de negócio.
+A política de Educação Física no EJA está fechada. A selecção da língua estrangeira também fica especificada: deve ser baseada na disciplina oficialmente frequentada pelo aluno. A fórmula Excel que escolhe o maior valor é apenas um comportamento legado, não uma regra a reproduzir.
 
 ## 9. Fontes técnicas
 
