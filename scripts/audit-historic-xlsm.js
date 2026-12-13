@@ -138,7 +138,14 @@ for (const name of files) {
     for (const [key,columns] of headerSlotColumns) {
       if (columns.size > 1) {
         const [discipline,variant,type] = key.split('|');
-        duplicateHeaderSlots.push({discipline,variant,type,columns:Array.from(columns)});
+        duplicateHeaderSlots.push({
+          discipline,variant,type,
+          columns:Array.from(columns).map(column=>{
+            const index=XLSX.utils.decode_col(column);
+            const meta=finalSheet['!cols']?.[index]||{};
+            return {column,hidden:!!meta.hidden,width:meta.wch??meta.width??null};
+          })
+        });
       }
     }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
