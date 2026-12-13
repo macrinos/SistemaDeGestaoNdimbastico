@@ -177,6 +177,10 @@ create table if not exists public.academic_history_imports (
     check (file_sha256 is null or file_sha256 ~ '^[0-9a-fA-F]{64}$')
 );
 
+create index if not exists academic_history_imports_sha256_idx
+  on public.academic_history_imports (file_sha256)
+  where file_sha256 is not null;
+
 create index if not exists academic_history_imports_status_idx
   on public.academic_history_imports (import_status, created_at desc);
 
@@ -240,6 +244,7 @@ create table if not exists public.academic_history_enrollments (
   academic_student_id uuid not null references public.academic_history_students(id) on delete restrict,
   import_id uuid references public.academic_history_imports(id) on delete restrict,
   import_row_id uuid references public.academic_history_import_rows(id) on delete restrict,
+  curriculum_id uuid not null references public.academic_history_curricula(id) on delete restrict,
   school_year text not null,
   class_code text not null,
   group_name text,
@@ -262,6 +267,10 @@ create table if not exists public.academic_history_enrollments (
   constraint academic_history_enrollments_source_row_check
     check ((source_sheet is null and source_row is null) or (source_sheet is not null and source_row > 0))
 );
+
+create unique index if not exists academic_history_enrollments_import_row_unique
+  on public.academic_history_enrollments (import_row_id)
+  where import_row_id is not null;
 
 create index if not exists academic_history_enrollments_student_idx
   on public.academic_history_enrollments (academic_student_id, school_year, class_code);
