@@ -408,7 +408,7 @@ function _initMobileNav() {
   });
   navSections.forEach(sec => {
     const hd = sec.querySelector('.nav-section-hd > span');
-    if (hd) navHTML += `<div class="msid-sec">${hd.textContent}</div>`;
+    if (hd) navHTML += `<div class="msid-sec" data-section="${sec.dataset.section}">${hd.textContent}</div>`;
     sec.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
       const icon = btn.querySelector('.nav-icon')?.textContent || '•';
       const tab = btn.dataset.tab;

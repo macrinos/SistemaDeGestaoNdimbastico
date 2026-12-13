@@ -216,58 +216,46 @@
   </div>
   
   <div class="s-nav" id="s-nav">
-    <!-- ── INÍCIO ── -->
     <button class="nav-btn active" data-tab="dashboard"><span class="nav-icon">🏠</span>Menu Principal</button>
     <button class="nav-btn" data-tab="comunicados"><span class="nav-icon">📢</span>Comunicados <span id="com-badge" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:4px">0</span></button>
-
-    <!-- ── SECÇÃO ACADÉMICA ── -->
-    <div class="nav-section" data-section="academico">
-      <div class="nav-section-hd" onclick="toggleNavSection('academico')">
-        <span>📚 ACADÉMICO</span><span class="nav-section-arrow" id="nav-arr-academico">▾</span>
+    <div class="nav-section" data-section="secretaria">
+      <div class="nav-section-hd" onclick="toggleNavSection('secretaria')"><span>🗂️ SECRETARIA</span><span class="nav-section-arrow" id="nav-arr-secretaria">▾</span></div>
+      <div class="nav-section-body" id="nav-body-secretaria">
+        <button class="nav-btn" data-tab="matricula"><span class="nav-icon">📝</span>Nova Matrícula</button>
+        <button class="nav-btn" data-tab="alunos"><span class="nav-icon">👥</span>Lista dos Alunos</button>
+        <button class="nav-btn" data-tab="dados"><span class="nav-icon">📋</span>Dados dos Alunos</button>
       </div>
-      <div class="nav-section-body" id="nav-body-academico">
+    </div>
+    <div class="nav-section" data-section="avaliacao">
+      <div class="nav-section-hd" onclick="toggleNavSection('avaliacao')"><span>📊 AVALIAÇÃO</span><span class="nav-section-arrow" id="nav-arr-avaliacao">▾</span></div>
+      <div class="nav-section-body" id="nav-body-avaliacao">
         <button class="nav-btn" data-tab="minipautas"><span class="nav-icon">📊</span>Mini-Pautas</button>
         <button class="nav-btn" data-tab="pautastrim"><span class="nav-icon">📈</span>Pautas Trimestrais</button>
         <button class="nav-btn" data-tab="pautageral"><span class="nav-icon">🗂️</span>Pauta Geral</button>
         <button class="nav-btn" data-tab="conselho"><span class="nav-icon">⚖️</span>Conselho de Notas</button>
-        <button class="nav-btn" data-tab="termos"><span class="nav-icon">📜</span>Termos de Frequência</button>
+      </div>
+    </div>
+    <div class="nav-section" data-section="documentos">
+      <div class="nav-section-hd" onclick="toggleNavSection('documentos')"><span>📄 DOCUMENTOS</span><span class="nav-section-arrow" id="nav-arr-documentos">▾</span></div>
+      <div class="nav-section-body" id="nav-body-documentos">
         <button class="nav-btn" data-tab="boletim"><span class="nav-icon">📄</span>Boletim do Aluno</button>
+        <button class="nav-btn" data-tab="termos"><span class="nav-icon">📜</span>Termos de Frequência</button>
         <button class="nav-btn" data-tab="certificados"><span class="nav-icon">🎓</span>Certificados</button>
-      </div>
-    </div>
-
-    <!-- ── SECÇÃO ADMINISTRATIVA ── -->
-    <div class="nav-section" data-section="administrativo">
-      <div class="nav-section-hd" onclick="toggleNavSection('administrativo')">
-        <span>🏛️ ADMINISTRATIVO</span><span class="nav-section-arrow" id="nav-arr-administrativo">▾</span>
-      </div>
-      <div class="nav-section-body" id="nav-body-administrativo">
-        <button class="nav-btn" data-tab="matricula"><span class="nav-icon">📝</span>Nova Matrícula</button>
-        <button class="nav-btn" data-tab="alunos"><span class="nav-icon">👥</span>Lista dos Alunos</button>
         <button class="nav-btn" data-tab="cartao"><span class="nav-icon">🪪</span>Cartões de Estudantes</button>
-        <button class="nav-btn" data-tab="estatistica"><span class="nav-icon">📉</span>Estatística</button>
-        <button class="nav-btn" data-tab="dados"><span class="nav-icon">📋</span>Dados dos Alunos</button>
       </div>
     </div>
-
-    <!-- ── SECÇÃO CONFIGURAÇÕES ── -->
-    <div class="nav-section admin-only" data-section="configuracoes" style="display:none">
-      <div class="nav-section-hd" onclick="toggleNavSection('configuracoes')">
-        <span>⚙️ CONFIGURAÇÕES</span><span class="nav-section-arrow" id="nav-arr-configuracoes">▾</span>
+    <div class="nav-section" data-section="relatorios">
+      <div class="nav-section-hd" onclick="toggleNavSection('relatorios')"><span>📉 RELATÓRIOS</span><span class="nav-section-arrow" id="nav-arr-relatorios">▾</span></div>
+      <div class="nav-section-body" id="nav-body-relatorios">
+        <button class="nav-btn" data-tab="estatistica"><span class="nav-icon">📉</span>Estatística</button>
       </div>
-      <div class="nav-section-body" id="nav-body-configuracoes">
+    </div>
+    <div class="nav-section admin-only" data-section="administracao" style="display:none">
+      <div class="nav-section-hd" onclick="toggleNavSection('administracao')"><span>⚙️ ADMINISTRAÇÃO</span><span class="nav-section-arrow" id="nav-arr-administracao">▾</span></div>
+      <div class="nav-section-body" id="nav-body-administracao">
         <button class="nav-btn" data-tab="definicoes"><span class="nav-icon">⚙️</span>Definições da Escola</button>
         <button class="nav-btn" data-tab="users"><span class="nav-icon">👤</span>Gestão de Utilizadores<span id="users-pending-badge" style="display:none;margin-left:auto;background:#ef4444;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700"></span></button>
         <button class="nav-btn" data-tab="controlo"><span class="nav-icon">🔐</span>Controlo de Acessos</button>
-      </div>
-    </div>
-
-    <!-- ── SECÇÃO LOGS ── -->
-    <div class="nav-section admin-only" data-section="logs" style="display:none">
-      <div class="nav-section-hd" onclick="toggleNavSection('logs')">
-        <span>📋 LOGS</span><span class="nav-section-arrow" id="nav-arr-logs">▾</span>
-      </div>
-      <div class="nav-section-body" id="nav-body-logs">
         <button class="nav-btn" data-tab="historico"><span class="nav-icon">🔍</span>Histórico de Auditoria</button>
       </div>
     </div>

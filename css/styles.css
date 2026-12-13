@@ -1,10 +1,10 @@
 @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
 
-body.t-blue  { --bg0:#0f172a;--bg1:#1e293b;--bg2:#334155;--ac:#3b82f6;--ac2:#60a5fa;--glow:rgba(59,130,246,.3);--tx:#f1f5f9;--tx2:#94a3b8;--tx3:#64748b;--br:#334155;--br2:#475569;--inp:#0f172a; }
-body.t-green { --bg0:#0a1a0f;--bg1:#132218;--bg2:#1e3a26;--ac:#22c55e;--ac2:#4ade80;--glow:rgba(34,197,94,.3);--tx:#f0fdf4;--tx2:#86efac;--tx3:#4ade80;--br:#1e3a26;--br2:#2d5a3d;--inp:#0a1a0f; }
-body.t-purple{ --bg0:#0d0a1a;--bg1:#1a1330;--bg2:#2d1f5e;--ac:#a855f7;--ac2:#c084fc;--glow:rgba(168,85,247,.3);--tx:#faf5ff;--tx2:#d8b4fe;--tx3:#a855f7;--br:#2d1f5e;--br2:#4c1d95;--inp:#0d0a1a; }
-body.t-orange{ --bg0:#1a0f00;--bg1:#2d1a00;--bg2:#4a2d00;--ac:#f97316;--ac2:#fb923c;--glow:rgba(249,115,22,.3);--tx:#fff7ed;--tx2:#fed7aa;--tx3:#fb923c;--br:#4a2d00;--br2:#7c3d00;--inp:#1a0f00; }
-body.t-light { --bg0:#f8fafc;--bg1:#fff;--bg2:#e2e8f0;--ac:#2563eb;--ac2:#3b82f6;--glow:rgba(37,235,90,.2);--tx:#0f172a;--tx2:#475569;--tx3:#94a3b8;--br:#e2e8f0;--br2:#cbd5e1;--inp:#f1f5f9; }
+body.t-blue  {--ok:#22c55e;--ok-soft:rgba(34,197,94,.14);--warn:#f59e0b;--warn-soft:rgba(245,158,11,.14);--danger:#ef4444;--danger-soft:rgba(239,68,68,.14);--info:#3b82f6;--info-soft:rgba(59,130,246,.14);  --bg0:#0f172a;--bg1:#1e293b;--bg2:#334155;--ac:#3b82f6;--ac2:#60a5fa;--glow:rgba(59,130,246,.3);--tx:#f1f5f9;--tx2:#94a3b8;--tx3:#64748b;--br:#334155;--br2:#475569;--inp:#0f172a; }
+body.t-green {--ok:#22c55e;--ok-soft:rgba(34,197,94,.14);--warn:#f59e0b;--warn-soft:rgba(245,158,11,.14);--danger:#ef4444;--danger-soft:rgba(239,68,68,.14);--info:#38bdf8;--info-soft:rgba(56,189,248,.14);  --bg0:#0a1a0f;--bg1:#132218;--bg2:#1e3a26;--ac:#22c55e;--ac2:#4ade80;--glow:rgba(34,197,94,.3);--tx:#f0fdf4;--tx2:#86efac;--tx3:#4ade80;--br:#1e3a26;--br2:#2d5a3d;--inp:#0a1a0f; }
+body.t-purple{--ok:#22c55e;--ok-soft:rgba(34,197,94,.14);--warn:#f59e0b;--warn-soft:rgba(245,158,11,.14);--danger:#ef4444;--danger-soft:rgba(239,68,68,.14);--info:#60a5fa;--info-soft:rgba(96,165,250,.14);  --bg0:#0d0a1a;--bg1:#1a1330;--bg2:#2d1f5e;--ac:#a855f7;--ac2:#c084fc;--glow:rgba(168,85,247,.3);--tx:#faf5ff;--tx2:#d8b4fe;--tx3:#a855f7;--br:#2d1f5e;--br2:#4c1d95;--inp:#0d0a1a; }
+body.t-orange{--ok:#22c55e;--ok-soft:rgba(34,197,94,.14);--warn:#f59e0b;--warn-soft:rgba(245,158,11,.14);--danger:#ef4444;--danger-soft:rgba(239,68,68,.14);--info:#38bdf8;--info-soft:rgba(56,189,248,.14);  --bg0:#1a0f00;--bg1:#2d1a00;--bg2:#4a2d00;--ac:#f97316;--ac2:#fb923c;--glow:rgba(249,115,22,.3);--tx:#fff7ed;--tx2:#fed7aa;--tx3:#fb923c;--br:#4a2d00;--br2:#7c3d00;--inp:#1a0f00; }
+body.t-light {--ok:#15803d;--ok-soft:rgba(21,128,61,.12);--warn:#b45309;--warn-soft:rgba(180,83,9,.12);--danger:#b91c1c;--danger-soft:rgba(185,28,28,.12);--info:#1d4ed8;--info-soft:rgba(29,78,216,.12);  --bg0:#f8fafc;--bg1:#fff;--bg2:#e2e8f0;--ac:#2563eb;--ac2:#3b82f6;--glow:rgba(37,235,90,.2);--tx:#0f172a;--tx2:#475569;--tx3:#94a3b8;--br:#e2e8f0;--br2:#cbd5e1;--inp:#f1f5f9; }
 
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 body{font-family:'Outfit',sans-serif;background:var(--bg0);color:var(--tx);min-height:100vh;display:flex;overflow:hidden;transition:background .3s,color .3s}
@@ -721,15 +721,6 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   flex-shrink: 0;
 }
 
-/* ── Overlay do sidebar mobile ── */
-#sidebar-overlay {
-  display: none;
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,.6);
-  z-index: 998;
-  backdrop-filter: blur(2px);
-}
 
 /* ── Bottom nav bar mobile ── */
 #mobile-bottom-nav {
@@ -784,36 +775,6 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     gap: 6px !important;
   }
 
-  /* ── Sidebar mobile (drawer) ── */
-  #sidebar {
-    position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    bottom: 0 !important;
-    width: 280px !important;
-    min-width: 0 !important;
-    height: 100dvh !important;
-    z-index: 999 !important;
-    transform: translateX(-100%);
-    transition: transform .3s cubic-bezier(.4,0,.2,1) !important;
-    box-shadow: 6px 0 40px rgba(0,0,0,.5) !important;
-  }
-
-  #sidebar.mob-open {
-    transform: translateX(0) !important;
-  }
-
-  #sidebar-overlay {
-    display: block;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .3s;
-  }
-
-  #sidebar-overlay.mob-open {
-    opacity: 1;
-    pointer-events: all;
-  }
 
   /* ── Área de conteúdo ── */
   #content {

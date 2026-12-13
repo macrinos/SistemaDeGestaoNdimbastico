@@ -3040,11 +3040,9 @@ function applyPermissions() {
 
   // Mostrar aba histórico só para admins
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
-  // Secções específicas de admin na sidebar
-  ['configuracoes','logs'].forEach(sec => {
-    const secEl = document.querySelector(`.nav-section[data-section="${sec}"]`);
-    if (secEl) secEl.style.display = isAdmin ? '' : 'none';
-  });
+  // A secção Administração mantém a classe admin-only e só aparece para administradores.
+  const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
+  if (secaoAdministracao) secaoAdministracao.style.display = isAdmin ? '' : 'none';
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
@@ -3081,6 +3079,9 @@ function applyPermissions() {
       }
     }
   });
+
+  // Ocultar também o título quando um perfil não tem qualquer aba visível no grupo.
+  atualizarVisibilidadeSecoesNav();
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
@@ -13398,14 +13399,33 @@ function restoreNavSectionStates() {
   } catch(e) {}
 }
 
+function atualizarVisibilidadeSecoesNav() {
+  document.querySelectorAll('#s-nav .nav-section[data-section]').forEach(section => {
+    const body = section.querySelector('.nav-section-body');
+    const botoes = body ? Array.from(body.querySelectorAll(':scope > .nav-btn[data-tab]')) : [];
+    const temAbaVisivel = botoes.some(btn => btn.style.display !== 'none' && getComputedStyle(btn).display !== 'none');
+    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !isAdmin;
+    section.style.display = temAbaVisivel && !eAdministracaoSemPermissao ? '' : 'none';
+  });
+
+  // A gaveta móvel é uma cópia do menu: espelhar nela as permissões aplicadas ao menu principal.
+  document.querySelectorAll('#sge-mob-sidebar .msid-item[data-tab]').forEach(item => {
+    const original = document.querySelector('#s-nav .nav-btn[data-tab="' + item.dataset.tab + '"]');
+    item.style.display = original && original.style.display !== 'none' && getComputedStyle(original).display !== 'none' ? '' : 'none';
+  });
+  document.querySelectorAll('#sge-mob-sidebar .msid-sec[data-section]').forEach(heading => {
+    const original = document.querySelector('#s-nav .nav-section[data-section="' + heading.dataset.section + '"]');
+    heading.style.display = original && original.style.display !== 'none' ? '' : 'none';
+  });
+}
+
 function abrirSeccaoDoTab(tabName) {
   const MAP = {
-    minipautas:'academico', pautastrim:'academico', pautageral:'academico',
-    termos:'academico', boletim:'academico', certificados:'academico',
-    matricula:'administrativo', alunos:'administrativo', cartao:'administrativo',
-    estatistica:'administrativo', dados:'administrativo',
-    definicoes:'configuracoes', users:'configuracoes', controlo:'configuracoes',
-    historico:'logs'
+    matricula:'secretaria', alunos:'secretaria', dados:'secretaria',
+    minipautas:'avaliacao', pautastrim:'avaliacao', pautageral:'avaliacao', conselho:'avaliacao',
+    boletim:'documentos', termos:'documentos', certificados:'documentos', cartao:'documentos',
+    estatistica:'relatorios',
+    definicoes:'administracao', users:'administracao', controlo:'administracao', historico:'administracao'
   };
   const section = MAP[tabName];
   if (section) {
