@@ -111,7 +111,7 @@
       // A linha de conferência é um campo próprio do certificado original.
       if (/^Conferido por\s*$/i.test(value.trim())) {
         const next = paragraphs[index + 1];
-        if (next) replaceRegex(next, /[_\\s]{3,}/, dados.conferido);
+        if (next) replaceRegex(next, /^[_\\s]{3,}$/, dados.conferido);
       }
 
       if (/^\\s*[12]\\.\\s/.test(value)) {
