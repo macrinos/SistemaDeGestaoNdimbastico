@@ -5,28 +5,26 @@ on:
     branches:
       - feat/historico-escolar-central
     paths:
-      - "supabase/migrations/20261213200000_academic_history_core.sql"
       - ".github/workflows/validar-historico-escolar.yml"
+      - "supabase/migrations/20261213200000_academic_history_core.sql"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
-      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
       - "js/academic-history*.js"
       - "js/app.js"
       - "js/certificados.js"
       - "index.html"
-      - "tests/academic-history-xlsm.test.js"
-      - "js/academic-history-matching.js"
-      - "tests/academic-history-matching.test.js"
-      - "tests/academic-history-xlsm.test.js"
-      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
-      - "js/academic-history*.js"
-      - "js/app.js"
-      - "js/certificados.js"
-      - "index.html"
+      - "tests/academic-history*.test.js"
   pull_request:
     paths:
-      - "supabase/migrations/20261213200000_academic_history_core.sql"
       - ".github/workflows/validar-historico-escolar.yml"
+      - "supabase/migrations/20261213200000_academic_history_core.sql"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
+      - "js/academic-history*.js"
+      - "js/app.js"
+      - "js/certificados.js"
+      - "index.html"
+      - "tests/academic-history*.test.js"
 
 permissions:
   contents: read
