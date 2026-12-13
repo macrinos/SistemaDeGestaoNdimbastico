@@ -16,7 +16,7 @@ let failed = 0;
 for (const name of files) {
   try {
     const buffer = fs.readFileSync(path.join(dir, name));
-    const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: false, cellText: true });
+    const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: true, cellText: true });
     const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
     const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
     const identifierHeaders = [];
