@@ -2996,6 +2996,7 @@ function exportHistorico() {
 
 function applyPermissions() {
   const isAdmin = currentUser.role === 'admin';
+  const isAcademicSecretary = ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(currentUser.profileRole||'').toLowerCase());
   const isTeacher = currentUser.role === 'teacher';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
@@ -3047,7 +3048,15 @@ function applyPermissions() {
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
-    
+
+    // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
+    // o perfil-base "teacher" usado pelo restante do sistema.
+    if (tab === 'historicoescolar' && isAcademicSecretary) {
+      btn.classList.remove('disabled');
+      btn.style.display = '';
+      return;
+    }
+
     // Admin access all tabs
     if (isAdmin) {
       btn.classList.remove('disabled');
