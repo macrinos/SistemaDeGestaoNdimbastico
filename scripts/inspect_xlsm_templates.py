@@ -9,6 +9,7 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from openpyxl import load_workbook
+from oletools.olevba import VBA_Parser
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = [
@@ -51,7 +52,30 @@ def inspect(path: Path) -> dict:
             "controls_and_activex": [n for n in names if n.startswith(("xl/activeX/", "xl/ctrlProps/"))],
         }
 
+    item["vba_modules"] = []
+    parser = None
+    try:
+        parser = VBA_Parser(str(path))
+        if parser.detect_vba_macros():
+            for container, stream_path, vba_filename, vba_code in parser.extract_macros():
+                code = vba_code.decode("utf-8", errors="replace") if isinstance(vba_code, bytes) else str(vba_code)
+                item["vba_modules"].append({
+                    "container": container,
+                    "stream_path": stream_path,
+                    "filename": vba_filename,
+                    "code": code,
+                })
+    except Exception as exc:
+        item["vba_extraction_error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        if parser is not None:
+            try:
+                parser.close()
+            except Exception:
+                pass
+
     wb = load_workbook(path, read_only=False, data_only=False, keep_vba=True, keep_links=True)
+    values_wb = load_workbook(path, read_only=False, data_only=True, keep_vba=True, keep_links=True)
     item["workbook"] = {
         "sheet_names": wb.sheetnames,
         "defined_names": [],
@@ -115,9 +139,11 @@ def inspect(path: Path) -> dict:
                     sheet["non_empty_cells"].append(record)
                 if cell.data_type == "f":
                     sheet["formula_count"] += 1
+                    cached = values_wb[ws.title][cell.coordinate].value
                     sheet["formula_cells"].append({
                         "cell": cell.coordinate,
                         "formula": str(cell.value),
+                        "cached_value": json_value(cached),
                         "style_id": cell.style_id,
                     })
                 if cell.hyperlink:
@@ -128,6 +154,7 @@ def inspect(path: Path) -> dict:
                     })
         item["workbook"]["sheets"].append(sheet)
     wb.close()
+    values_wb.close()
     return item
 
 
@@ -168,6 +195,17 @@ for result in results:
         f"- Elementos gráficos: {len(pkg['drawings'])} partes",
         "",
     ]
+    for module in result.get("vba_modules", []):
+        lines += [
+            f"### Macro VBA: {module['filename']} ({module['stream_path']})",
+            "",
+            "\u0060\u0060\u0060vb",
+            module["code"],
+            "\u0060\u0060\u0060",
+            "",
+        ]
+    if result.get("vba_extraction_error"):
+        lines += [f"**Erro na extracção VBA:** {result['vba_extraction_error']}", ""]
     for sheet in wb["sheets"]:
         lines += [
             f"### Folha: {sheet['name']}",
