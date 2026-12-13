@@ -110,6 +110,7 @@ async function generatedDoc(classe,id) {
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
   assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
   assert(bodyText.includes('PAI DE TESTE') && bodyText.includes('MAE DE TESTE'),'os nomes dos pais devem ser substituídos');
+  if (!bodyText.includes('PROC-2026-001') || !bodyText.includes('LIVRO-2026-001')) console.log('DEBUG_NUMEROS',bodyText.slice(bodyText.indexOf('processo individual')-50,bodyText.indexOf('processo individual')+300));
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
   assert(!bodyText.includes('Indicar a Instituição Privada') && !bodyText.includes('Nome do(a) Director(a).'),'as instruções do modelo não devem aparecer no certificado emitido');
   if(classe==='9') {
