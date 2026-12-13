@@ -3051,7 +3051,7 @@ function applyPermissions() {
 
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
-    if (tab === 'historicoescolar' && isAcademicSecretary) {
+    if (isAcademicSecretary && ['matricula','alunos','dados','historicoescolar','termos','certificados'].includes(tab)) {
       btn.classList.remove('disabled');
       btn.style.display = '';
       return;
