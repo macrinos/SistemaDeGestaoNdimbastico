@@ -456,7 +456,34 @@ begin
 end;
 $$;
 
-+fn+"create or replace function public.get_academic_history_import(p_import_id uuid)
+create or replace function public.fail_academic_history_import(
+  p_import_id uuid,
+  p_reason text default null
+)
+returns void
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $
+begin
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem encerrar uma importação com erro.';
+  end if;
+  update public.academic_history_imports
+  set import_status='failed',
+      notes=coalesce(nullif(left(p_reason,1000),''),notes),
+      updated_at=now()
+  where id=p_import_id and import_status in ('parsing','review');
+  if not found then
+    raise exception 'A importação não existe ou já não pode ser marcada como falhada.';
+  end if;
+end;
+$;
+
+revoke all on function public.fail_academic_history_import(uuid,text) from public, anon;
+grant execute on function public.fail_academic_history_import(uuid,text) to authenticated;
+
+create or replace function public.get_academic_history_import(p_import_id uuid)
 returns jsonb
 language plpgsql
 stable
