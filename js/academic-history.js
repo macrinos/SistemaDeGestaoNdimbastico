@@ -372,7 +372,8 @@ async function openImport(id){idImportAtual=id;await renderImport(id);}
 async function onImportClick(){
  try{
   const input=$('ah-files'),files=Array.from(input?.files||[]);
-  const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros Excel.');
+  const btn=$('ah-import-btn');
+  if(!files.length){toast('Seleccione pelo menos um ficheiro Excel antes de iniciar a importação.','warning');return;}
   btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
   pendingImportQueue=[];
   const result=await importFiles(files);
