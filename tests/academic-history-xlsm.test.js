@@ -276,3 +276,37 @@ test('não importa se não existir uma única folha Pauta Final',()=>{
  try{assert.throws(()=>xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A.xlsm'),/Pauta Final/);}
  finally{delete global.window;}
 });
+test('distingue Física de Educação Física e não as consolida como duplicados',()=>{
+ const physics={discipline_code:xlsm.classifyDiscipline('Física','regular').code,discipline_name:'Física',grade_type:'MT1',grade_value:12,raw_value:'12',source_cell:'T16'};
+ const physicalEducation={discipline_code:xlsm.classifyDiscipline('Educação Física','regular').code,discipline_name:'Educação Física',grade_type:'MT1',grade_value:15,raw_value:'15',source_cell:'AV16'};
+ assert.equal(physics.discipline_code,'fisica');
+ assert.equal(physicalEducation.discipline_code,'educacao_fisica');
+ const result=xlsm.reconcileGrades([physics,physicalEducation]);
+ assert.equal(result.grades.length,2);
+ assert.equal(result.duplicateCount,0);
+ assert.equal(result.conflicts.length,0);
+});
+
+test('lê o número de ordem directamente da coluna B a partir da linha 16',()=>{
+ const cells={
+  '!ref':'B15:F16',
+  B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
+  D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},
+  D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},
+  B16:{v:27,w:'027'},C16:{v:'Ana Paula Silva'},
+  D16:{v:12},E16:{v:13},F16:{v:14}
+ };
+ const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':cells}}),utils:{
+  decode_range:()=>({s:{r:13,c:1},e:{r:15,c:5}}),
+  encode_cell:({r,c})=>{let n=c+1,s='';while(n){const x=(n-1)%26;s=String.fromCharCode(65+x)+s;n=Math.floor((n-1)/26);}return s+(r+1);}
+ }};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].source_row,16);
+  assert.equal(parsed.rows[0].source_order_number,'027');
+  assert.equal(parsed.rows[0].raw_student_data.source_order_cell,'B16');
+  assert.equal(parsed.rows[0].raw_student_data.order_number_source,'fixed_column_B');
+ }finally{delete global.window;}
+});
