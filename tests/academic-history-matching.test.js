@@ -52,3 +52,35 @@ test('nome de origem em falta bloqueia associação', () => {
   assert.equal(result.decision, 'manual_review');
   assert.equal(result.reason, 'missing_source_name');
 });
+
+
+test('associa automaticamente apenas quando nome e número de processo coincidem',()=>{
+ const aluno={id:'a1',name:'João Manuel',process_number:'001/2024'};
+ const result=matching.evaluateMatch(
+  {name:'JOAO MANUEL',process_number:' 001/2024 '},
+  [aluno]
+ );
+ assert.equal(result.decision,'auto_link');
+ assert.equal(result.reason,'exact_name_and_process');
+ assert.equal(result.student.id,'a1');
+});
+
+test('mesmo processo com nome divergente exige revisão manual',()=>{
+ const result=matching.evaluateMatch(
+  {name:'João Manuel',process_number:'001/2024'},
+  [{id:'a1',name:'João Manel',process_number:'001/2024'}]
+ );
+ assert.equal(result.decision,'manual_review');
+ assert.equal(result.reason,'process_match_name_mismatch');
+});
+
+test('mesmo nome com processo diferente ou ausente exige revisão manual',()=>{
+ for(const process_number of ['002/2024','']){
+  const result=matching.evaluateMatch(
+   {name:'João Manuel',process_number:'001/2024'},
+   [{id:'a1',name:'João Manuel',process_number}]
+  );
+  assert.equal(result.decision,'manual_review');
+  assert.equal(result.reason,'name_match_process_mismatch_or_missing');
+ }
+});
