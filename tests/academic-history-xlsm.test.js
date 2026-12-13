@@ -354,3 +354,42 @@ test('não confunde Nº de Ordem com o nome de um aluno',()=>{
   assert.equal(xlsm.likelyStudentName(value),false,value);
  }
 });
+
+test('lê exclusivamente Pauta Final e ignora um !ref Excel gigantesco',()=>{
+ const sheet={'!ref':'A1:XFD1048576'};
+ const put=(address,value)=>{sheet[address]={v:value};};
+ put('B14','Nº de Ordem');put('C14','Nome');
+ for(const col of ['D','E','F','G'])put(col+'14','Língua Portuguesa');
+ for(const [col,type] of [['D','MT1'],['E','MT2'],['F','MT3'],['G','MFD']])put(col+'15',type);
+ put('B16',1);put('C16','Ana Paula Silva');put('D16',14);put('E16',15);put('F16',16);put('G16',15);
+ const calls=[];
+ const XLSX={
+  read:(buffer,options)=>{
+   calls.push(options);
+   return options.bookSheets
+    ? {SheetNames:['Lista','Pauta Final','Mini-Pauta']}
+    : {SheetNames:['Pauta Final'],Sheets:{'Pauta Final':sheet}};
+  },
+  utils:{
+   decode_cell:address=>{
+    const match=address.match(/^([A-Z]+)(\\d+)$/);
+    let col=0;for(const ch of match[1])col=col*26+ch.charCodeAt(0)-64;
+    return {r:Number(match[2])-1,c:col-1};
+   },
+   encode_cell:({r,c})=>{
+    let n=c+1,out='';
+    while(n){const rem=(n-1)%26;out=String.fromCharCode(65+rem)+out;n=Math.floor((n-1)/26);}
+    return out+(r+1);
+   }
+  }
+ };
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(calls.length,2);
+  assert.deepEqual(calls[1].sheets,['Pauta Final']);
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
+  assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
+ }finally{delete global.window;}
+});
