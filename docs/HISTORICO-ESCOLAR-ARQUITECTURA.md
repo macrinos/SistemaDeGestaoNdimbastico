@@ -139,17 +139,7 @@ O sistema actual usa as colecções operacionais `alunos` e `notas`, com registo
 
 A tabela `academic_history_student_links` liga o ID da colecção `alunos` à identidade histórica, por ano lectivo. A futura interface “Consultar Histórico Escolar” usa essa ligação para apresentar todas as classes, anos, tentativas, classificações e situações.
 
-## 10. Fases seguintes
 
-1. Validar a migração por parser SQL e revisão de constraints/RLS.
-2. Aplicar a migração apenas depois de revisão e autorização explícita.
-3. Criar o serviço de importação XLSM: extrair lista de alunos, folhas de notas, disciplinas e metadados, mantendo a origem por célula.
-4. Criar ecrã de revisão de correspondências e duplicados.
-5. Implementar commit transaccional da importação validada.
-6. Criar API de consulta e painel “Consultar Histórico Escolar”.
-7. Integrar Termos e Certificados, com testes de regressão dos modelos DOCX oficiais.
-
-**Critério de saída da FASE 2:** esquema versionado, currículos iniciais registados, regras de correspondência/repetição/proveniência documentadas e validação SQL concluída. Não inclui importação real de alunos nem alteração de documentos oficiais.
 
 ## 10. FASE 3 — Implementação na branch
 
