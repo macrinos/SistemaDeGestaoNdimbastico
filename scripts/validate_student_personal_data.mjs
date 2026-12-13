@@ -29,7 +29,7 @@ const context = {
 vm.runInNewContext(helpers, context);
 assert.match(context._sgeProvinceOptions('Benguela'), /value="Benguela" selected/);
 assert.match(context._sgeMunicipalityOptions('Benguela','Lobito'), /value="Lobito" selected/);
-assert.doesNotMatch(context._sgeMunicipalityOptions('Huambo','Lobito'), /value="Lobito" selected/);
+assert.match(context._sgeMunicipalityOptions('Huambo','Lobito'), /Registo anterior — Lobito/);\nassert.doesNotMatch(context._sgeMunicipalityOptions('Huambo',''), /value="Lobito"/);
 assert.match(context._sgeBiIssueOptions('Lobito'), /optgroup label="Benguela"/);
 assert.match(context._sgeBiIssueOptions('Lobito'), /value="Lobito" selected/);
 assert.match(context._sgeMunicipalityOptions('Benguela','Município legado'), /Registo anterior/);
