@@ -77,41 +77,88 @@ function encontrarHistorico(todos, aAtual, classeAlvo) {
   return todos.find(x => (x.nome||'').trim().toLowerCase()===nome && x.classe===classeAlvo && x.id!==aAtual.id) || null;
 }
 
-async function calcNotasCiclo(aAtual) {
-  const todos = await getAllAlunosAno(); // OPT-1
-  const notas = await getAllNotasAno(); // OPT-5
-  const ciclo     = cicloClasses(aAtual.classe);
-  const idxAtual  = ciclo.indexOf(aAtual.classe);
-  const dd        = discs(aAtual);
-  const npClasse  = {};
+function _sgeCanonicalCertSlot(disc, isEJA) {
+  const name = String(disc || '');
+  if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
+  if (/^(?:ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
+  if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
+  if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
+  if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
+  return name;
+}
 
-  for (let ci=0; ci<ciclo.length; ci++) {
+async function calcNotasCiclo(aAtual) {
+  const todos = await getAllAlunosAno();
+  const notas = await getAllNotasAno();
+  const ciclo = cicloClasses(aAtual.classe);
+  const idxAtual = ciclo.indexOf(aAtual.classe);
+  const npClasse = {};
+  const disciplinasPorClasse = {};
+  const ordem = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral','Educação Laboral e Empreendedorismo','Empreendedorismo'];
+  const isEJA = aAtual.classe === 'EJA1' || aAtual.classe === 'EJA2';
+  const isEF = d => /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(d||'').trim());
+
+  for (let ci=0; ci<=idxAtual; ci++) {
     const cl = ciclo[ci];
     npClasse[cl] = {};
-    let aH = ci===idxAtual ? aAtual : (ci<idxAtual ? encontrarHistorico(todos, aAtual, cl) : null);
-    if (aH) {
-      const ano = aH.anoLectivo || S().ano || '';
-      const isExameCl = cl==='9' || cl==='EJA2';
-      dd.forEach(disc => {
-        const n = getN(notas, aH.id, disc, ano);
-        const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
-        // Para 9ª/EJA2 usar MT = (MFD×0.6)+(NE×0.4), ou REC se existir
-        const _calcFinalEJA = (typeof window.calcNotaFinalEJA === "function") ? window.calcNotaFinalEJA : (typeof calcNotaFinalEJA === "function" ? calcNotaFinalEJA : (nota, mfd) => mfd);
-        npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
-      });
-    }
+    const aH = ci===idxAtual ? aAtual : encontrarHistorico(todos, aAtual, cl);
+    if (!aH) { disciplinasPorClasse[cl] = []; continue; }
+
+    // Cada ano usa a língua realmente registada nessa matrícula/turma.
+    // Não transportar a opção de língua do último ano para o histórico inteiro.
+    const listaAno = discs(aH).filter(d => !(isEJA && isEF(d)) && !(aAtual.classe === '9' && /empreendedorismo/i.test(String(d||''))));
+    disciplinasPorClasse[cl] = listaAno;
+    const ano = aH.anoLectivo || S().ano || '';
+    const isExameCl = cl==='9' || cl==='EJA2';
+    listaAno.forEach(disc => {
+      const n = getN(notas, aH.id, disc, ano);
+      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+      const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
+        ? window.calcNotaFinalEJA
+        : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
+      npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+    });
   }
+
+  const ddSet = new Set();
+  Object.values(disciplinasPorClasse).forEach(lista => lista.forEach(d => ddSet.add(d)));
+  const dd = [...ddSet].sort((a,b) => {
+    const ia = ordem.indexOf(a), ib = ordem.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+  });
 
   const mFinais = {};
   dd.forEach(disc => {
-    const vals = ciclo.slice(0, idxAtual+1).map(cl => npClasse[cl][disc]).filter(v => v!==null && v!==undefined && !isNaN(v));
-    mFinais[disc] = vals.length > 0 ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : null;
+    const vals = ciclo.slice(0, idxAtual+1)
+      .filter(cl => (disciplinasPorClasse[cl]||[]).includes(disc))
+      .map(cl => npClasse[cl][disc])
+      .filter(v => v!==null && v!==undefined && !isNaN(v));
+    mFinais[disc] = vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : null;
   });
 
-  const allM = Object.values(mFinais).filter(v => v!==null);
-  const mGeral = allM.length > 0 ? Math.round(allM.reduce((a,b)=>a+b,0)/allM.length) : null;
+  // A média geral conta uma única disciplina de Língua Estrangeira,
+  // mesmo que a opção linguística tenha mudado entre anos do histórico.
+  const slots = {};
+  const canonicalSlot = disc => _sgeCanonicalCertSlot(disc, isEJA);
+  ciclo.slice(0, idxAtual+1).forEach(cl => {
+    (disciplinasPorClasse[cl]||[]).forEach(disc => {
+      const slot = canonicalSlot(disc);
+      const v = npClasse[cl][disc];
+      if (v===null || v===undefined || isNaN(v)) return;
+      (slots[slot] ||= []).push(Number(v));
+    });
+  });
+  const slotsOficiais = isEJA
+    ? ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral']
+    : ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+  const mediasSlots = slotsOficiais.map(slot => {
+    const vals = slots[slot] || [];
+    return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : 0;
+  });
+  const temAlgumaNota = Object.values(slots).some(vals => vals.length > 0);
+  const mGeral = temAlgumaNota ? Math.round(mediasSlots.reduce((a,b)=>a+b,0)/slotsOficiais.length) : null;
 
-  return { ciclo, idxAtual, dd, npClasse, mFinais, mGeral };
+  return { ciclo, idxAtual, dd, npClasse, mFinais, mGeral, disciplinasPorClasse };
 }
 
 function buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral) {
@@ -939,6 +986,7 @@ document.addEventListener('change', e => {
   _saveDocTypoFromUI();
 });
 
+window.calcNotasCiclo     = calcNotasCiclo;
 window.previewCertificado  = previewCertificado;
 window.exportarCertExcel   = exportarCertExcel;
 window.numPorExtenso       = numPorExtenso;

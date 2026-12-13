@@ -1,0 +1,57 @@
+name: Validar regras académicas e certificados DOCX
+
+on:
+  push:
+    branches:
+      - docs/modelos-exame
+    paths:
+      - 'js/app.js'
+      - 'js/angola-locations.js'
+      - 'scripts/validate_student_personal_data.mjs'
+      - 'js/certificados.js'
+      - 'js/certificados-docx.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'scripts/validate_academic_rules.mjs'
+      - 'scripts/validate_docx_generation.mjs'
+      - '.github/workflows/validar-modelos-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependências de teste DOCX
+        run: npm install --no-save jszip @xmldom/xmldom
+      - name: Verificar sintaxe JavaScript
+        run: |
+          node --check js/app.js
+          node --check js/angola-locations.js
+          node --check scripts/validate_student_personal_data.mjs
+          node --check js/certificados.js
+          node --check js/certificados-docx.js
+          node --check sw.js
+          node --check scripts/validate_academic_rules.mjs
+          node --check scripts/validate_docx_generation.mjs
+      - name: Validar ficha pessoal e divisão administrativa de Angola
+        run: node scripts/validate_student_personal_data.mjs
+      - name: Testar regras académicas reais
+        run: node scripts/validate_academic_rules.mjs
+      - name: Gerar e reabrir os dois DOCX oficiais
+        run: node scripts/validate_docx_generation.mjs
+      - name: Verificar modelos e integração
+        run: |
+          test -f "docs/modelos-exame/MODELOS DE CERTIFICADOS - 9ª Classe - SEM EMPREEND..docx"
+          test -f "docs/modelos-exame/MODELOS DE CERTIFICADOS - EJA - Cópia.docx"
+          grep -q 'js/certificados-docx.js' index.html
+          grep -q 'js/angola-locations.js' index.html
+          grep -q 'certificados-docx.js' sw.js
