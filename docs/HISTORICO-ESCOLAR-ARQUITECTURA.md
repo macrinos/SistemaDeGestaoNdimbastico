@@ -57,12 +57,11 @@ A «Pauta Final» fornece o número de ordem, não o número de processo. Por is
 
 ### Correspondência que exige confirmação manual
 
-- número de processo igual, mas nome diferente;
-- nome igual, mas número de processo diferente ou ausente;
-- semelhança aproximada de nomes;
+- nome igual, mas com mais de uma identidade histórica possível;
+- nome semelhante, mas não exactamente igual;
 - duas ou mais identidades candidatas;
-- aluno com mudança de número de processo;
-- registo sem número de processo.
+- nome incompleto ou ausente;
+- número de ordem repetido ou inconsistente dentro da mesma pauta.
 
 **Não associar automaticamente por nome semelhante.** O revisor confirma uma identidade existente, cria uma nova identidade ou rejeita a linha. A decisão e o responsável ficam registados.
 
