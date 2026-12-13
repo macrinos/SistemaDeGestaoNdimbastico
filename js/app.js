@@ -7645,7 +7645,7 @@ async function loadBol(){
         pgs += '<div style="border:1.5px solid #333;border-radius:2mm;padding:2mm;background:white;color:#111;box-sizing:border-box;overflow:hidden;font-family:'+_ff+';display:flex;flex-direction:column;">';
         // Mini-cabeçalho compacto apenas com nome da escola e título
         pgs += '<div style="text-align:center;border-bottom:1px solid #bbb;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;">';
-        pgs += '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">'+(S.cab5||S.cab1||'SGE')+'</div>';
+        pgs += '<div style="font-weight:bold;font-size:7px;color:#111;line-height:1.2">'+(S.escola||S.sname||S.cab5||S.cab1||'Nome da Escola')+'</div>';
         pgs += '<div style="font-size:6.5px;font-weight:bold;color:#1e40af;letter-spacing:.3px">BOLETIM — '+tri+'º TRIMESTRE</div>';
         pgs += '</div>';
         // Dados do aluno
