@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.1-official-print-templates-78-20261212';
+const SW_VERSION = 'sge-v6.2-official-exam-certificates-20261213';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -20,6 +20,9 @@ const PRECACHE_ASSETS = [
   '/js/sge-sync.js',
   '/js/certificados.js',
   '/js/app.js',
+  '/js/certificados-docx.js',
+  '/docs/modelos-exame/MODELOS%20DE%20CERTIFICADOS%20-%209%C2%AA%20Classe%20-%20SEM%20EMPREEND..docx',
+  '/docs/modelos-exame/MODELOS%20DE%20CERTIFICADOS%20-%20EJA%20-%20C%C3%B3pia.docx',
   '/js/documents-models.js',
   '/js/print-templates-78.js',
   '/js/statistics-model-78.js',
@@ -167,7 +170,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   // Assets estáticos (JS, CSS, fontes, imagens) → Cache-first
-  const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico)(\?.*)?$/.test(url);
+  const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico|docx)(\?.*)?$/.test(url);
   if (isStatic) {
     event.respondWith(
       caches.match(req).then(function(cached) {
