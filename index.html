@@ -111,6 +111,11 @@
 <!-- Patch de integração: window.logout global + sge-login-ok + aprovação em tempo real (DEPOIS do app.js) -->
 <script defer src="js/sge-app-patch.js"></script>
 
+<!-- Histórico Escolar Central: normalização, leitura XLSM, revisão e consulta -->
+<script defer src="js/academic-history-matching.js"></script>
+<script defer src="js/academic-history-xlsm.js"></script>
+<script defer src="js/academic-history.js"></script>
+
 <!-- Importação de listas nominais com várias turmas (Lista dos Alunos) -->
 <script defer src="js/sge-import-modelo.js"></script>
 
@@ -453,6 +458,7 @@
           <div class="dash-shortcut-grid">
             <button type="button" class="nav-btn dash-shortcut" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições da Escola</strong><small>Configurar dados e parâmetros</small></span><span class="dash-shortcut-arrow">↗</span></button>
             <button type="button" class="nav-btn dash-shortcut" data-tab="users" data-dash-shortcut="users"><span class="dash-shortcut-icon">👤</span><span class="dash-shortcut-copy"><strong>Gestão de Utilizadores</strong><small>Gerir contas e permissões</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="historicoescolar" data-dash-shortcut="historicoescolar"><span class="dash-shortcut-icon">📚</span><span class="dash-shortcut-copy"><strong>Histórico Escolar</strong><small>Importar e consultar classificações anteriores</small></span><span class="dash-shortcut-arrow">↗</span></button>
           </div>
         </div>
       </section>
@@ -795,6 +801,12 @@
       </div>
       <div id="cert-lista" class="mb"></div>
       <div id="cert-preview"></div>
+    </div>
+
+    <!-- HISTÓRICO ESCOLAR CENTRAL -->
+    <div class="tab-pane" id="tab-historicoescolar">
+      <div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>
+      <div id="academic-history-workspace"></div>
     </div>
 
     <!-- CARTÃO -->
