@@ -129,6 +129,8 @@ jobs:
           assert "activeLanguage" not in history_js
           assert "certificateOrder" in history_js
           assert "historicalLanguageFor(e,variant)" in history_js
+          assert "choices.length===1&&choices[0].exact" in history_js
+          assert "exact:evalOne.decision==='auto_link'" in history_js
           commit_sql = workflow_sql.split("create or replace function public.commit_academic_history_import", 1)[1]
           assert "v_exact_matches" not in commit_sql
           assert "A «Pauta Final» não fornece número de processo." in commit_sql
