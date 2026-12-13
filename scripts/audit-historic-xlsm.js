@@ -208,7 +208,12 @@ for (const name of files) {
       };
     });
     const orderCellAudit = parsed.rows.map(row => {
-      const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
+      const expectedAddress = row.source_row >= 16 ? 'B' + row.source_row : row.raw_student_data.source_order_cell;
+      const actualAddress = row.raw_student_data.source_order_cell || '';
+      if (row.source_row >= 16 && actualAddress !== expectedAddress) {
+        throw new Error('Número de ordem não foi lido da coluna B na linha original ' + row.source_row + '.');
+      }
+      const cell = actualAddress ? finalSheet[actualAddress] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
       const numericOrderValue = Number(actual.replace(',','.'));
       const isValidOrder = actual!=='' && Number.isFinite(numericOrderValue) && Number.isInteger(numericOrderValue) && numericOrderValue>=0;
@@ -237,6 +242,8 @@ for (const name of files) {
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       missingOrderDetails,
       syntheticOrderNumbers,
+      officialOrderColumn:'B',
+      firstStudentRow:16,
       orderCellMatches,
       numericOrderCells,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
