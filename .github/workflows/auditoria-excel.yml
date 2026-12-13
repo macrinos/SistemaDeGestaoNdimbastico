@@ -22,7 +22,7 @@ jobs:
       - name: Instalar ferramentas de auditoria
         run: |
           python -m pip install --upgrade pip
-          python -m pip install markitdown openpyxl oletools
+          python -m pip install 'markitdown[xlsx]' openpyxl oletools
 
       - name: Converter folhas para Markdown e extrair VBA
         shell: bash
