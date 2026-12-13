@@ -75,8 +75,7 @@ async function importFiles(files){
   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
   prepared.push({file,buffer,meta,parsed});
  }
- const warnings=prepared.flatMap(item=>(item.parsed.diagnostics.metadataWarnings||[]).map(w=>item.file.name+': '+w));
- if(warnings.length&&!window.confirm('Alguns metadados foram inferidos do nome dos ficheiros e não puderam ser confirmados dentro das folhas Excel:\\n\\n• '+warnings.join('\\n• ')+'\\n\\nContinuar com estes valores para revisão?')) throw new Error('Importação cancelada: confirme os metadados antes de preparar os ficheiros.');
+ // Não interromper a importação com confirmações de metadados não essenciais.
  const summary=[];
  for(const item of prepared){
   const {file,buffer,meta,parsed}=item;
@@ -361,7 +360,7 @@ async function onImportClick(){
  try{
   const input=$('ah-files'),files=Array.from(input?.files||[]);
   const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros Excel.');
-  btn.disabled=true;btn.textContent='A ler e extrair…';
+  btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
   const result=await importFiles(files);
   const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));
   const committed=result.filter(x=>x.commit);
