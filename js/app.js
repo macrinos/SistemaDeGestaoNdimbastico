@@ -5821,7 +5821,7 @@ async function verAluno(id){
     +'<div><span style="color:var(--tx3)">Município:</span> '+(a.mun||'--')+'</div>'
     +'</div>'
     +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>'
-    +(window.currentUser&&window.currentUser.role==='admin' ? '<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div><div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>' : '');
+    +(window.currentUser&&(['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(window.currentUser.profileRole||window.currentUser.role||'').toLowerCase())) ? '<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div><div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>' : '');
   openMo('mo-ver');
 }
 
