@@ -3541,7 +3541,8 @@ function calcMediaGeral(aluno, notas, ano) {
   // Francês e Inglês são alternativas: apenas a língua matriculada ocupa um lugar.
   const temLingua = dd.includes('Língua Inglesa') || dd.includes('Língua Francesa');
   const semLingua = dd.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
-  const numDisc = semLingua + (temLingua ? 1 : 0) || (isEJA ? 11 : 12);
+  // Os modelos de exame têm divisores fixos: 12 disciplinas na 9.ª e 11 no EJA.
+  const numDisc = isEJA ? 11 : (aluno.classe === '9' ? 12 : (semLingua + (temLingua ? 1 : 0) || 12));
   const media = tot / numDisc;
   // Nos modelos de exame, a média geral oficial é arredondada a inteiro.
   return isExame ? Math.round(media) : Math.round(media * 100) / 100;
