@@ -48,8 +48,12 @@
           const variant=/frances/.test(n)?'frances':/ingles/.test(n)?'ingles':'';
           return {code,name:variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':name,applicable:true,variant};
         }
-        if(code==='educacao_laboral_empreendedorismo'&&learningPath!=='eja'&&/empreendedorismo/.test(n)&&!/laboral/.test(n)) return null;
-        return {code,name:learningPath==='eja'&&code==='educacao_laboral_empreendedorismo'?'Educação Laboral e Empreendedorismo':name,applicable:true,variant:''};
+        if(code==='educacao_laboral_empreendedorismo'){
+          if(learningPath==='eja') return {code,name:'Educação Laboral e Empreendedorismo',applicable:true,variant:''};
+          if(/empreendedorismo/.test(n)&&!/laboral/.test(n)) return null;
+          return {code:'educacao_laboral',name:'Educação Laboral',applicable:true,variant:''};
+        }
+        return {code,name,applicable:true,variant:''};
       }
     }
     return null;
