@@ -130,7 +130,7 @@
       if(!candidates.length) continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let orderNumber='';
+      let orderNumber='',orderCol=-1;
       const columnHeader=col=>{
         const parts=[];
         // Ler apenas células que parecem rótulos de cabeçalho; não concatenar
@@ -148,12 +148,12 @@
       for(let col=0;col<chosen.nameCol;col++){
         const header=columnHeader(col);
         if((/ordem|ordem do aluno|numero de ordem|^n$/.test(header)||/(?:^| )n (?:aluno|ordem)(?: |$)/.test(header))&&!/processo/.test(header)){
-          if(row[col]){orderNumber=text(row[col].w??row[col].v);break;}
+          if(row[col]){orderNumber=text(row[col].w??row[col].v);orderCol=col;break;}
         }
       }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderNumberSource:orderNumber?'column_header':''});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderNumberSource:orderNumber?'column_header':''});
     }
     return out;
   }
@@ -178,7 +178,7 @@
     const rowDiscipline=row.map(cell=>classifyDiscipline(cell?.v,learningPath)).find(Boolean)||null;
     const rowGradeType=row.map(cell=>classifyGradeType(cell?.v)).find(Boolean)||'';
     for(let c=0;c<row.length;c++){
-      if(c===student.nameCol) continue;
+      if(c===student.nameCol||c===student.orderCol) continue;
       const cell=row[c];
       if(!cell) continue;
       const header=headerForColumn(grid,student.rowIndex,c,learningPath);
