@@ -98,7 +98,14 @@ async function importFiles(files){
    catch(markError){console.warn('[Histórico Escolar] Não foi possível marcar importação falhada:',markError);}
    throw stageError;
   }
-  summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[]});
+  let automatic={autoReviewed:0,pendingRows:payload.length,commit:null,commitError:null,error:null};
+  try{
+   automatic=await autoReviewImport(importId,parsed.rows);
+  }catch(autoError){
+   automatic.error=String(autoError.message||autoError);
+   console.warn('[Histórico Escolar] Revisão automática indisponível; manter linhas para revisão manual.',autoError);
+  }
+  summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[],...automatic});
  }
  return summary;
 }
@@ -109,6 +116,64 @@ async function mapLimit(items,limit,worker){
   while(true){const i=next++;if(i>=items.length)break;output[i]=await worker(items[i],i);}
  }));
  return output;
+}
+async function autoReviewImport(importId,parsedRows){
+ const m=matching();
+ const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
+ const contextRows=Array.isArray(context?.rows)?context.rows:[];
+ if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
+ const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
+ const currentCandidates=roster.map(a=>({id:a.id,name:a.nome,process_number:a.processo||a.process_number||'',source:a}));
+ const nameCounts=new Map();
+ parsedRows.forEach(row=>{
+  const key=m.normalizeStudentName(row.source_full_name||'');
+  if(key)nameCounts.set(key,(nameCounts.get(key)||0)+1);
+ });
+ const decisions=[];
+ parsedRows.forEach((row,index)=>{
+  const ctx=contextRows[index]||{};
+  const name=m.normalizeStudentName(row.source_full_name||'');
+  const conflicts=row.raw_student_data?.grade_conflicts||[];
+  if(!name||row.parser_duplicate||conflicts.length||nameCounts.get(name)>1||(ctx.duplicates||[]).length)return;
+  const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
+  const historyMatch=m.evaluateMatch({name:row.source_full_name},historyCandidates);
+  const currentMatch=m.evaluateMatch({name:row.source_full_name},currentCandidates);
+  if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
+  if(historyMatch.decision==='auto_link'){
+   const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source||currentMatch.student):null;
+   decisions.push({
+    row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,
+    current_student:current,new_student:null,
+    note:'Correspondência automática por nome exacto e único; identidade histórica reutilizada.'
+   });
+   return;
+  }
+  if(currentMatch.decision==='auto_link'){
+   decisions.push({
+    row_id:ctx.row_id,action:'confirmed_existing',student_id:null,
+    current_student:normalizeStudent(currentMatch.student.source||currentMatch.student),new_student:null,
+    note:'Correspondência automática por nome exacto e único no registo actual.'
+   });
+   return;
+  }
+  if(historyMatch.decision==='no_candidate'&&currentMatch.decision==='no_candidate'){
+   decisions.push({
+    row_id:ctx.row_id,action:'create_new',student_id:null,current_student:null,
+    new_student:normalizeStudent({nome:row.source_full_name}),
+    note:'Nova identidade criada automaticamente; não foi encontrado candidato exacto ou suficientemente semelhante.'
+   });
+  }
+ });
+ if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
+ const reviewed=await getImport(importId);
+ const rows=reviewed?.rows||[];
+ const pendingRows=rows.filter(r=>['candidate','pending'].includes(r.match_status)).length;
+ let commit=null,commitError=null;
+ if(!pendingRows){
+  try{commit=await rpc('commit_academic_history_import',{p_import_id:importId});}
+  catch(error){commitError=String(error.message||error);}
+ }
+ return {autoReviewed:decisions.length,pendingRows,commit,commitError};
 }
 async function searchCandidates(row,meta,roster){
  const m=matching();
@@ -150,12 +215,14 @@ async function renderImport(id){
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
  const result=await getImport(id);
  if(!result?.import) throw new Error('Importação não encontrada.');
- const rows=result.rows||[];
+ const allRows=result.rows||[];
+ const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
+ const resolvedCount=allRows.length-rows.length;
  const currentRoster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
  const candidateSets=await mapLimit(rows,4,r=>searchCandidates(r,result.import,currentRoster));
  host.innerHTML=
-  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+rows.length+' linhas</span><button class="btn btn-s btn-sm" id="ah-back-list">Voltar</button></div><p class="muted mt">Cada linha tem de ser confirmada, rejeitada ou marcada como duplicada. Um nome semelhante nunca é associado automaticamente.</p></div>'+
-  '<div class="card"><div class="flex wrap gap"><strong>Linhas para revisão</strong><span class="muted">'+rows.filter(r=>!['candidate','pending'].includes(r.match_status)).length+' / '+rows.length+' revistas</span></div>'+
+  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span><button class="btn btn-s btn-sm" id="ah-back-list">Voltar</button></div><p class="muted mt">'+resolvedCount+' linha(s) já validadas automaticamente; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
+  '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+resolvedCount+' / '+allRows.length+' validadas automaticamente</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
    const pre=choices.length===1&&choices[0].exact?choices[0].value:'';
@@ -172,7 +239,7 @@ async function renderImport(id){
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica com este nome nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Verifique se é a mesma ocorrência.</div>':'')+
     '</article>';
   }).join('')+
-  '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">A gravação só é permitida quando todas as linhas tiverem uma decisão.</div></div><button class="btn btn-p" id="ah-commit">Confirmar e gravar transaccionalmente</button></div></div>';
+  '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">'+(rows.length?'Resolva apenas as inconsistências acima; as restantes linhas já foram validadas automaticamente.':'Todas as linhas estão validadas. Pode concluir a gravação transaccional.')+'</div></div><button class="btn btn-p" id="ah-commit" '+(rows.length?'disabled':'')+'>'+(rows.length?'A rever '+rows.length+' inconsistência(s)':'Confirmar e gravar transaccionalmente')+'</button></div></div>';
  host.querySelector('#ah-back-list')?.addEventListener('click',renderImportList);
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
@@ -258,10 +325,17 @@ async function onImportClick(){
   btn.disabled=true;btn.textContent='A ler e extrair…';
   const result=await importFiles(files);
   const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));
-  toast(result.length+' ficheiro(s) preparados a partir da folha Pauta Final.'+(warnings.length?' Atenção: '+warnings.join(' | '):''),'success');
+  const committed=result.filter(x=>x.commit);
+  const pending=result.find(x=>x.pendingRows>0||x.error||x.commitError);
+  const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
+  const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
+  const message=committed.length
+   ? result.length+' ficheiro(s) preparados; '+committedRows+' matrícula(s) e '+committedGrades+' classificação(ões) gravadas automaticamente.'
+   : result.length+' ficheiro(s) preparados; a validação automática terminou.';
+  toast(message+(pending?' '+pending.file+': '+(pending.pendingRows||0)+' linha(s) precisam de revisão.':'')+(warnings.length?' Atenção: '+warnings.join(' | '):''),pending?'warning':'success',9000);
   if(input)input.value='';
   await renderImportList();
-  if(result.length===1)await openImport(result[0].id);
+  if(pending)await openImport(pending.id);
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}
  finally{const b=$('ah-import-btn');if(b){b.disabled=false;b.textContent='Ler ficheiros e preparar revisão';}}
 }
