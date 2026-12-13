@@ -382,24 +382,16 @@ async function onImportClick(){
 function renderTab(){
  const pane=$('tab-historicoescolar');
  if(!pane)return;
- if(pane.dataset.ahReady==='1'){
-  if(sb())renderImportList().catch(e=>console.warn('[Histórico Escolar] Lista:',e));
-  return;
- }
+ if(pane.dataset.ahReady==='1')return;
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
-  '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione vários ficheiros Excel, incluindo os modelos descarregados da pasta «modelos-historico-escolar» do repositório. As classificações são importadas exclusivamente da folha «Pauta Final»; as restantes folhas servem apenas para validar metadados. As macros VBA nunca são executadas.</p>'+
-  '<div class="g2"><div class="fg"><label class="fl">Classe por defeito (se o nome do ficheiro não identificar)</label><select class="fc" id="ah-default-class"><option value="">— Detectar pelo nome —</option><option value="7">7.ª Classe</option><option value="8">8.ª Classe</option><option value="9">9.ª Classe</option><option value="EJA1">1.º Ano EJA</option><option value="EJA2">2.º Ano EJA</option></select></div>'+
-  '<div class="fg"><label class="fl">Ano lectivo por defeito</label><input class="fc" id="ah-default-year" placeholder="2024/2025"></div>'+
-  '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
-  '<div class="fg"><label class="fl">Turno por defeito</label><select class="fc" id="ah-default-shift"><option value="">— Detectar pelo nome —</option><option>Manhã</option><option>Tarde</option><option>Noite</option></select></div></div>'+
+  '<div class="card mb"><div class="card-title">Importar histórico escolar</div><p class="muted">Seleccione os ficheiros Excel. O sistema abre cada ficheiro, lê exclusivamente a folha «Pauta Final», extrai os alunos e classificações e copia os dados automaticamente. Só pedirá intervenção quando encontrar nomes ambíguos, duplicados ou dados inconsistentes.</p>'+
   '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label>'+
   '<input id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="Seleccionar ficheiros Excel do computador">'+
   '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">'+
   '<button type="button" class="btn btn-p" id="ah-choose-files">📂 Escolher ficheiros do computador</button>'+
   '<span class="muted" id="ah-files-label" aria-live="polite">Nenhum ficheiro seleccionado.</span></div>'+
-  '<small class="muted">Pode seleccionar um ou vários ficheiros XLSM, XLSX ou XLS.</small></div>'+
-  '<button type="button" class="btn btn-p mt" id="ah-import-btn">Ler ficheiros e preparar revisão</button></div>'+
+  '</div><button type="button" class="btn btn-p mt" id="ah-import-btn">Ler e copiar dados</button></div>'+
   '<div id="ah-review"></div>';
  $('ah-choose-files')?.addEventListener('click',()=>$('ah-files')?.click());
  $('ah-files')?.addEventListener('change',()=>{
