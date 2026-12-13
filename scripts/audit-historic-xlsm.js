@@ -147,13 +147,34 @@ for (const name of files) {
         gradeColumnSourceStats.set(column,stat);
       }
     }
+    // Detectar duplicações a partir dos cabeçalhos físicos, não das notas
+    // já deduplicadas pelo parser. Resolver células mescladas só para cabeçalhos.
+    const headerCellValue = (row, col) => {
+      const address = XLSX.utils.encode_cell({r:row,c:col});
+      const direct = finalSheet[address];
+      if (direct && (direct.v != null || direct.f || direct.w != null)) return direct;
+      const merge = (finalSheet['!merges'] || []).find(m => row >= m.s.r && row <= m.e.r && col >= m.s.c && col <= m.e.c);
+      return merge ? finalSheet[XLSX.utils.encode_cell({r:merge.s.r,c:merge.s.c})] || null : null;
+    };
+    const disciplineHeaderRow = recognizedHeaderRows.reduce((best,item) =>
+      !best || item.cells.filter(cell=>cell.discipline).length > best.cells.filter(cell=>cell.discipline).length ? item : best, null);
+    const gradeTypeHeaderRow = recognizedHeaderRows.reduce((best,item) =>
+      !best || item.cells.filter(cell=>cell.gradeType).length > best.cells.filter(cell=>cell.gradeType).length ? item : best, null);
     const headerSlotColumns = new Map();
-    for (const item of gradeColumnMap.values()) {
-      const key = [item.discipline,item.variant,item.type].join('|');
-      const columns = headerSlotColumns.get(key) || new Set();
-      columns.add(item.column);
-      headerSlotColumns.set(key,columns);
+    if (range && disciplineHeaderRow && gradeTypeHeaderRow) {
+      for (let col=range.s.c; col<=range.e.c; col++) {
+        const disciplineCell=headerCellValue(disciplineHeaderRow.row-1,col);
+        const gradeCell=headerCellValue(gradeTypeHeaderRow.row-1,col);
+        const discipline=parser.classifyDiscipline(disciplineCell?.v ?? disciplineCell?.w,learningPath);
+        const gradeType=parser.classifyGradeType(gradeCell?.v ?? gradeCell?.w);
+        if (!discipline || !gradeType) continue;
+        const key=[discipline.code,discipline.variant||'',gradeType].join('|');
+        const columns=headerSlotColumns.get(key)||new Set();
+        columns.add(XLSX.utils.encode_col(col));
+        headerSlotColumns.set(key,columns);
+      }
     }
+    const duplicateHeaderSlots = [];
     for (const [key,columns] of headerSlotColumns) {
       if (columns.size > 1) {
         const [discipline,variant,type] = key.split('|');
@@ -162,7 +183,7 @@ for (const name of files) {
           columns:Array.from(columns).map(column=>{
             const index=XLSX.utils.decode_col(column);
             const meta=finalSheet['!cols']?.[index]||{};
-            return {column,hidden:!!meta.hidden,width:meta.wch??meta.width??null,...(gradeColumnSourceStats.get(column)||{cells:0,formulaCells:0,numericCells:0})};
+            return {column,hidden:!!meta.hidden,width:meta.wch??meta.width??null};
           })
         });
       }
