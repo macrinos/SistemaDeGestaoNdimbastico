@@ -35,6 +35,8 @@ test('normaliza as disciplinas e exclui Educação Física dos critérios EJA', 
   const ef = xlsm.classifyDiscipline('Ed. Física','eja');
   assert.equal(ef.code,'educacao_fisica');
   assert.equal(ef.applicable,false);
+  assert.equal(xlsm.classifyDiscipline('Educação Laboral','regular').code,'educacao_laboral');
+  assert.equal(xlsm.classifyDiscipline('Educação Laboral e Empreendedorismo','eja').code,'educacao_laboral_empreendedorismo');
 });
 
 test('identifica aluno e classificações por cabeçalhos de coluna', () => {
@@ -68,4 +70,11 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
   } finally {
     delete global.window;
   }
+});
+
+test('extrai situação final sem confundir aprovado e reprovado', () => {
+  assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
+  assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
+  assert.equal(xlsm.extractFinalStatus([{v:'Em Recurso'}]),'recurso');
+  assert.equal(xlsm.extractFinalStatus([{v:'Transferido'}]),'transferido');
 });
