@@ -125,7 +125,8 @@ test('não inventa número de ordem quando a coluna não está identificada',()=
   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'');
  }finally{delete global.window;}
 });
-\ntest('extrai situação final sem confundir aprovado e reprovado', () => {
+
+test('extrai situação final sem confundir aprovado e reprovado', () => {
   assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Em Recurso'}]),'recurso');
