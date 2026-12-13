@@ -104,7 +104,7 @@ jobs:
           for name in required:
               assert f"public.{name}" in core, f"Missing table declaration: {name}"
               assert f"'{name}'" in core, f"Missing RLS registration: {name}"
-          assert "private.is_admin()" in core
+          assert "private.can_manage_academic_history()" in core
           assert "enable row level security" in core.lower()
           assert "revoke all on table" in core.lower()
           assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
@@ -124,7 +124,7 @@ jobs:
           assert workflow_sql.lower().count("security invoker") >= 9
           assert "security definer" not in workflow_sql.lower()
           assert "for update" in workflow_sql.lower()
-          assert "private.is_admin()" in workflow_sql
+          assert "private.can_manage_academic_history()" in workflow_sql
           print(f"SQL parse OK: {parsed_count} statements across {len(paths)} migrations")
           print(f"Security, RLS and transactional invariants OK: {len(required)} tables and 8 RPCs")
           PY
