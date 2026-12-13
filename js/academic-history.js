@@ -262,6 +262,15 @@ function chooseEnrollment(items,classCode){
     Number(b.enrollment.attempt_number||0)-Number(a.enrollment.attempt_number||0);
   })[0]||null;
 }
+function calcHistoricMFD(g){
+ const values=[g.mt1,g.mt2,g.mt3].map(value=>{
+  if(value===null||value===undefined||value==='')return null;
+  const n=Number(String(value).replace(',','.'));
+  return Number.isFinite(n)?n:null;
+ });
+ if(values.every(value=>value===null))return null;
+ return Math.round(values.reduce((sum,value)=>sum+(value||0),0)/3);
+}
 function mapGrades(enrollment){
  const by={};
  for(const g of enrollment.grades||[]){
@@ -368,7 +377,7 @@ function patchCertificateCalc(){
     let disc=disciplineNames[code]||g.discipline;
     if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
-    const mfd=g.mfd!=null?Number(g.mfd):(typeof window.calcMFD==='function'?window.calcMFD(g.mt1,g.mt2,g.mt3):null);
+    const mfd=g.mfd!=null?Number(g.mfd):calcHistoricMFD(g);
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
     result.npClasse[cl][disc]=Math.round(Number(mfd));
     disciplines.push(disc);
