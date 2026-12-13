@@ -304,13 +304,7 @@
   function appendSignatureBlock(doc, dados) {
     const body = doc.getElementsByTagNameNS(W, 'body')[0];
     if (!body) throw new Error('O modelo DOCX não contém o corpo do documento.');
-    // Evitar duplicação caso o modelo já tenha recebido este bloco.
-    const old = Array.from(body.getElementsByTagNameNS(W, 'tbl')).find(tbl =>
-      /SGE_CERT_SIGNATURES/.test(tbl.getAttributeNS(W, 'rsid') || '')
-    );
-    if (old) old.parentNode.removeChild(old);
     const tbl = xmlEl(doc, 'tbl');
-    tbl.setAttributeNS(W, 'w:rsid', 'SGE_CERT_SIGNATURES');
     const tblPr = xmlEl(doc, 'tblPr');
     const width = xmlEl(doc, 'tblW'); width.setAttributeNS(W, 'w:w', '5000'); width.setAttributeNS(W, 'w:type', 'pct'); tblPr.appendChild(width);
     const layout = xmlEl(doc, 'tblLayout'); layout.setAttributeNS(W, 'w:type', 'fixed'); tblPr.appendChild(layout);
@@ -320,14 +314,14 @@
     });
     tblPr.appendChild(borders); tbl.appendChild(tblPr);
     const grid = xmlEl(doc, 'tblGrid');
-    [5000,5000].forEach(w => { const col=xmlEl(doc,'gridCol'); col.setAttributeNS(W,'w:w',String(w)); grid.appendChild(col); });
+    [4500,4500].forEach(w => { const col=xmlEl(doc,'gridCol'); col.setAttributeNS(W,'w:w',String(w)); grid.appendChild(col); });
     tbl.appendChild(grid);
     const labels = [dados.conferidoLabel || 'Conferido por', dados.directorLabel || 'O/A Director(a)'];
     const names = [dados.conferido || '____________________', dados.director || '____________________'];
     const tr = xmlEl(doc, 'tr');
     for (let i=0;i<2;i++) {
       const tc=xmlEl(doc,'tc'), tcPr=xmlEl(doc,'tcPr'), tcW=xmlEl(doc,'tcW');
-      tcW.setAttributeNS(W,'w:w','5000'); tcW.setAttributeNS(W,'w:type','pct'); tcPr.appendChild(tcW); tc.appendChild(tcPr);
+      tcW.setAttributeNS(W,'w:w','4500'); tcW.setAttributeNS(W,'w:type','dxa'); tcPr.appendChild(tcW); tc.appendChild(tcPr);
       tc.appendChild(signatureParagraph(doc, labels[i], {italic:true}));
       tc.appendChild(signatureParagraph(doc, '', {spacing:900}));
       tc.appendChild(signatureParagraph(doc, '', {bottomBorder:true}));
@@ -341,7 +335,7 @@
   async function stripSqlAndExternalLinks(zip, doc) {
     // Elimina campos Word de mala directa/consulta que podem provocar pedidos de ligação SQL.
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
-    const sqlField = /\\b(DATABASE|SQL|DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK|RD|QUERY)\\b/i;
+    const sqlField = /\b(DATABASE|SQL|DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK|RD|QUERY)\b/i;
     paragraphs.forEach(p => {
       const children = Array.from(p.childNodes);
       for (let i=0;i<children.length;i++) {
