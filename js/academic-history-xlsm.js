@@ -91,7 +91,7 @@
     if(words.length<2) return false;
     const n=norm(s);
     return !/^(nome|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina)$/.test(n)
-      && !/(total de alunos|media da turma|director|professor|disciplina)/.test(n);
+      && !/(total de alunos|media da turma|director|professor|disciplina|^n processo$|^numero processo$|^n ordem$|^numero ordem$|^ordem$)/.test(n);
   }
   function likelyProcess(value){
     const s=text(value);
