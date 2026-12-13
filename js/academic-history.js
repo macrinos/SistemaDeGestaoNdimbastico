@@ -117,18 +117,19 @@ async function searchCandidates(row,meta,roster){
   p_name_normalized:m.normalizeStudentName(row.source_full_name||'')
  });
  const all=Array.isArray(data)?data:[];
- const match=m.evaluateMatch({name:row.source_full_name},[
-  ...all.map(x=>({id:x.id,name:x.full_name,kind:'history'})),
-  ...roster.map(x=>({id:x.id,name:x.nome,kind:'current',source:x}))
+ const sourceIdentity={name:row.source_full_name,process_number:row.source_process_number||''};
+ const match=m.evaluateMatch(sourceIdentity,[
+  ...all.map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||'',kind:'history'})),
+  ...roster.map(x=>({id:x.id,name:x.nome,process_number:x.processo||x.process_number||'',kind:'current',source:x}))
  ]);
  const options=[];
  all.forEach(x=>{
-  const evalOne=m.evaluateMatch({name:row.source_full_name},[{id:x.id,name:x.full_name}]);
+  const evalOne=m.evaluateMatch(sourceIdentity,[{id:x.id,name:x.full_name,process_number:x.process_number||''}]);
   if(evalOne.decision!=='no_candidate')
    options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,exact:evalOne.decision==='auto_link'});
  });
  roster.forEach(x=>{
-  const evalOne=m.evaluateMatch({name:row.source_full_name},[{id:x.id,name:x.nome}]);
+  const evalOne=m.evaluateMatch(sourceIdentity,[{id:x.id,name:x.nome,process_number:x.processo||x.process_number||''}]);
   if(evalOne.decision==='auto_link'||evalOne.decision==='manual_review')
    options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome,kind:'current',item:x,exact:evalOne.decision==='auto_link'});
  });
