@@ -163,6 +163,20 @@
         const hasNameHeader=(grid[hr]||[]).some(cell=>/^(?:nome|nome completo|nome do aluno|aluno)$/.test(norm(cell?.v)));
         if(hasNameHeader){headerRowIndex=hr;break;}
       }
+      // O número de processo só é lido se existir cabeçalho explícito na
+      // própria Pauta Final. Nunca confundir Nº/ordem com número de processo.
+      const processHeaders=new Set(['processo','n processo','n de processo','numero processo','numero de processo','numero do processo']);
+      let processCol=-1;
+      if(headerRowIndex>=0){
+        const header=grid[headerRowIndex]||[];
+        for(let col=0;col<header.length;col++){
+          if(processHeaders.has(norm(header[col]?.v))){processCol=col;break;}
+        }
+      }
+      const processCellAddress=processCol>=0?XLSX.utils.encode_cell({r,c:processCol}):'';
+      const rawProcessCell=processCellAddress?sheet[processCellAddress]:null;
+      const processNumber=text(rawProcessCell?.w??rawProcessCell?.v);
+      const processNormalized=processNumber.normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\\s+/g,'');
       // Ler a célula original, nunca o valor propagado artificialmente por uma mesclagem.
       const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
       const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
@@ -171,7 +185,7 @@
       const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,processNumber,processNormalized,processCol,processCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
     }
     return out;
   }
@@ -319,8 +333,8 @@
       return {
         source_sheet:sheetName,source_row:student.rowIndex+1,
         source_order_number:student.orderNumber||'',
-        source_process_number:'',
-        source_process_normalized:'',
+        source_process_number:student.processNumber||'',
+        source_process_normalized:student.processNormalized||'',
         source_full_name:student.name,
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
@@ -328,6 +342,9 @@
           name:student.name,
           source_name_cell:student.nameCellAddress||'',
           source_order_cell:student.orderCellAddress||'',
+          source_process_cell:student.processCellAddress||'',
+          process_number:student.processNumber||'',
+          process_number_source:student.processCellAddress?'Pauta Final':'',
           order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
