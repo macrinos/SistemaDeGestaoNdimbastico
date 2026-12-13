@@ -260,7 +260,8 @@ for (const name of files) {
     }) + '\n');
   } catch (error) {
     failed++;
-    process.stderr.write(JSON.stringify({file:name,error:String(error.message||error)})+'\n');
+    const stack=String(error.stack||'').split('\n').slice(0,4).map(line=>line.replace(process.cwd(),'').replace(/\s+/g,' ').trim());
+    process.stderr.write(JSON.stringify({file:name,error:String(error.message||error),stack})+'\n');
   }
 }
 if (failed) process.exitCode = 1;
