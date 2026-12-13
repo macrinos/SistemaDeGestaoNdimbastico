@@ -109,6 +109,7 @@ for (const name of files) {
       rowsWithSourceProcessNumber,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
+      missingOrderDetails,
       syntheticOrderNumbers,
       orderCellMatches,
       numericOrderCells,
