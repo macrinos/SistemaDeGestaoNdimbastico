@@ -3966,7 +3966,7 @@ async function calcSit(aluno, notas, ano) {
     let sem2 = 0;
     dd.forEach(d2 => {
       const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
-      if (n2['mt'+t2]===null && n2['mt'+t2]===undefined && n2['mac'+t2]===null) sem2++;
+      if ((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
     });
     if (sem2 >= 5) return 'Desistido/a';
   }
