@@ -104,9 +104,20 @@
     const biData = formatDate(aluno.biDat);
     const media = extenso(mediaGeral);
 
-    paragraphs.forEach(p => {
+    paragraphs.forEach((p, index) => {
       let value = textOf(p);
       if (!value) return;
+
+      // A linha de conferência é um campo próprio do certificado original.
+      if (/^Conferido por\s*$/i.test(value.trim())) {
+        const next = paragraphs[index + 1];
+        if (next) replaceRegex(next, /[_\\s]{3,}/, dados.conferido);
+      }
+
+      if (/^\\s*[12]\\.\\s/.test(value)) {
+        p.parentNode && p.parentNode.removeChild(p); // instruções do modelo, não integram o certificado emitido
+        return;
+      }
 
       if (value.includes('certifica que')) {
         replaceRegex(p, /Director\s*\(a\)\s*do\s+(Colégio\/\s*Complexo Escolar)\s+.*?,\s*criado sob/i,
@@ -272,6 +283,7 @@
     const Sv = state();
     const dados = {
       director: getStudentValue(Sv, ['dir'], '____________________'),
+      conferido: getStudentValue(Sv, ['certConferido'], '____________________'),
       colegio: getStudentValue(Sv, ['certColegio','cab5','escola'], '____________________'),
       decreto: getStudentValue(Sv, ['certDecretoNum'], '____'),
       processo: getStudentValue(Sv, ['certProcessoNum'], getStudentValue(aluno,['processo'],'__________')),
