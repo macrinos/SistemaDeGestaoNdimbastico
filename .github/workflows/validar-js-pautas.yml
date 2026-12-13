@@ -1,0 +1,27 @@
+name: Validar JavaScript das pautas
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'js/app.js'
+      - 'js/sge-sync.js'
+      - '.github/workflows/validar-js-pautas.yml'
+  pull_request:
+    branches: [main]
+
+jobs:
+  syntax:
+    name: Verificar sintaxe JavaScript
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validar módulo principal
+        run: node --check js/app.js
+      - name: Validar sincronização Supabase
+        run: node --check js/sge-sync.js
