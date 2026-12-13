@@ -288,6 +288,12 @@ begin
       continue;
     end if;
 
+    if jsonb_typeof(v_row.raw_student_data->'grade_conflicts') = 'array'
+       and jsonb_array_length(v_row.raw_student_data->'grade_conflicts') > 0
+       and coalesce(v_row.review_note,'') not like 'Aceite explícito da primeira ocorrência%' then
+      raise exception 'A linha % contém classificações divergentes; a Secretaria tem de aceitar explicitamente a primeira ocorrência ou rejeitar a linha.', v_row.id;
+    end if;
+
     v_review := coalesce(v_row.raw_student_data->'review','{}'::jsonb);
     v_current := v_review->'current_student';
     v_new := v_review->'new_student';
