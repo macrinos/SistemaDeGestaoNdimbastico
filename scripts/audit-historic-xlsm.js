@@ -20,8 +20,8 @@ for (const name of files) {
     const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
     const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
     const identifierHeaders = [];
-    if (finalSheet && finalSheet['!ref']) {
-      const range = XLSX.utils.decode_range(finalSheet['!ref']);
+    const range = finalSheet && finalSheet['!ref'] ? XLSX.utils.decode_range(finalSheet['!ref']) : null;
+    if (range) {
       for (let r = range.s.r; r <= range.e.r; r++) {
         for (let col = range.s.c; col <= range.e.c; col++) {
           const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
@@ -36,11 +36,11 @@ for (const name of files) {
     const orderColumnStats = {};
     const candidateRows = parsed.rows.map(row => {
       const sourceRow = row.source_row - 1;
-      const rowCells = finalSheet ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
+      const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
       const nameIndex = rowCells.findIndex(cell => String(cell?.w ?? cell?.v ?? '').trim() === row.source_full_name);
       return { sourceRow, rowCells, nameIndex };
     });
-    for (let offset = 0; offset < (range.e.c - range.s.c + 1); offset++) {
+    for (let offset = 0; range && offset < (range.e.c - range.s.c + 1); offset++) {
       const values = candidateRows.map(item => {
         const cell = item.rowCells[offset];
         return cell ? String(cell.w ?? cell.v ?? '').trim() : '';
