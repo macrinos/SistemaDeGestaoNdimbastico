@@ -126,6 +126,23 @@ test('não inventa número de ordem quando a coluna não está identificada',()=
  }finally{delete global.window;}
 });
 
+
+test('ignora texto de cabeçalho propagado como se fosse número de ordem',()=>{
+ const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
+  '!ref':'A1:F3',A1:{v:'Nº'},B1:{v:'Nome do Aluno'},
+  C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},
+  C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},
+  A3:{v:'Nº'},B3:{v:'Ana Paula Silva'},C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:5}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].source_order_number,'');
+  assert.equal(parsed.rows[0].raw_student_data.order_number_source,'');
+ }finally{delete global.window;}
+});
+
 test('extrai situação final sem confundir aprovado e reprovado', () => {
   assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
