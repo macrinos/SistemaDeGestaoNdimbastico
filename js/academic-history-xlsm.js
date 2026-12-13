@@ -155,7 +155,8 @@
       const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
       const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
       // Só valores inteiros são números de ordem válidos.
-      const orderNumber=/^\d+$/.test(rawOrderNumber)?rawOrderNumber:'';
+      const numericOrderValue=Number(rawOrderNumber.replace(',','.'));
+      const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
       out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':''});
