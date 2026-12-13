@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.0.0';
+const VERSION='academic-history-ui/1.1.0-pautafinal-fastcopy';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -70,7 +70,7 @@ async function importFiles(files){
   if(!/\.xlsm$|\.xlsx$|\.xls$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM, XLSX ou XLS.');
   const buffer=await file.arrayBuffer();
   const meta=metadataFromFile(file,defaults);
-  if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Preencha os valores por defeito e repita a importação.');
+  if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Renomeie o ficheiro indicando a classe e o ano lectivo (ex.: 7ª Classe A - Manhã 2024 a 2025.xlsm).');
   const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
   prepared.push({file,buffer,meta,parsed});
