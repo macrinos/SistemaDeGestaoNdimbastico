@@ -319,6 +319,10 @@
   let _unsubWatcherCom  = null;
   let _unsubWatcherChat = null;
   let _unsubWatcherConv = null;
+  let _unsubWatcherMembership = null;
+  let _userConvIds = new Set();
+  let _privateMessagesSnapshot = [];
+  let _visibleComIds = new Set();
   let _browserNotifPermission = false;
   // O primeiro snapshot contém o histórico existente; não é uma chegada nova.
   let _primeiraCargaCom = true;
@@ -379,7 +383,8 @@ function _iniciarWatchersComunicados() {
             const notificarNovos = !_primeiraCargaCom;
             _primeiraCargaCom = false;
             const all = snap.docs.map(d => d.data ? d.data() : d).filter(Boolean);
-            const visible = all.filter(item => _comVisivelPara(item, me));
+            const visible = all.filter(item => _comVisivelPara(item, me) && _hasComunicadoContent(item));
+            _visibleComIds = new Set(visible.map(item => String(item.id || item.comId || '')).filter(Boolean));
             _officialUnreadCount = visible.filter(item => !(item.visualizacoes && item.visualizacoes[me.id])).length;
             _refreshUnreadBadges();
 
@@ -410,6 +415,7 @@ function _iniciarWatchersComunicados() {
             _primeiraCargaChat = false;
             const messages = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
             _chatUnreadCount = messages.filter(m =>
+                _visibleComIds.has(String(m.comId || '')) &&
                 m.autorId !== me.id &&
                 m.comId !== _currentChatComId &&
                 !!m.ts &&
@@ -436,21 +442,30 @@ function _iniciarWatchersComunicados() {
         });
     } catch(e) { console.warn('[SGE-COM] Watcher chat:', e.message); }
     
+    // ── Watcher: conversas a que este utilizador pertence ─────────
+    // O contador privado só pode considerar mensagens destas conversas.
+    _userConvIds = new Set();
+    _privateMessagesSnapshot = [];
+    if (_unsubWatcherMembership) try { _unsubWatcherMembership(); } catch(e) {}
+    try {
+        _unsubWatcherMembership = onSnapshot(
+            query(collection(db, 'conversas_privadas'), where('membros', 'array-contains', me.id)),
+            snap => {
+                _userConvIds = new Set(snap.docs.map(d => String((d.data ? d.data() : d).id || d.id)));
+                _recountPrivateUnread(me);
+            },
+            err => console.warn('[SGE-COM] Watcher de pertença às conversas:', err.message)
+        );
+    } catch(e) { console.warn('[SGE-COM] Watcher de pertença às conversas:', e.message); }
+
     // ── Watcher: conversas privadas (novas mensagens) ─────────────
     if (_unsubWatcherConv) try { _unsubWatcherConv(); } catch(e) {}
     try {
         _unsubWatcherConv = onSnapshot(collection(db, 'msgs_conversas'), (snap) => {
             const notificarNovos = !_primeiraCargaConv;
             _primeiraCargaConv = false;
-            const messages = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
-            _convUnreadCount = messages.filter(m =>
-                m.autorId !== me.id &&
-                m.convId !== _currentConvId &&
-                !!m.ts &&
-                String(m.texto || '').trim() &&
-                !(m.lidoPor && m.lidoPor[me.id])
-            ).length;
-            _refreshUnreadBadges();
+            _privateMessagesSnapshot = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
+            _recountPrivateUnread(me);
 
             snap.docChanges().forEach(ch => {
                 if (ch.type !== 'added') return;
@@ -483,12 +498,15 @@ function _iniciarWatchersComunicados() {
   function _pararWatchersComunicados() {
     _watchersAtivos = false;
     _primeiraCargaCom = _primeiraCargaChat = _primeiraCargaConv = true;
+    _userConvIds = new Set();
+    _privateMessagesSnapshot = [];
+    _visibleComIds = new Set();
     _officialUnreadCount = _chatUnreadCount = _convUnreadCount = 0;
     _refreshUnreadBadges();
-    [_unsubWatcherCom, _unsubWatcherChat, _unsubWatcherConv].forEach(u => {
+    [_unsubWatcherCom, _unsubWatcherChat, _unsubWatcherConv, _unsubWatcherMembership].forEach(u => {
       if (u) try { u(); } catch(e) {}
     });
-    _unsubWatcherCom = _unsubWatcherChat = _unsubWatcherConv = null;
+    _unsubWatcherCom = _unsubWatcherChat = _unsubWatcherConv = _unsubWatcherMembership = null;
   }
 
   function _activeTab() {
@@ -499,6 +517,24 @@ function _iniciarWatchersComunicados() {
   // ─────────────────────────────────────────────────────────────────
   // VERIFICAR VISIBILIDADE DO COMUNICADO
   // ─────────────────────────────────────────────────────────────────
+
+  function _hasComunicadoContent(com) {
+    return !!(String(com && com.titulo || '').trim() ||
+      String(com && com.corpo || '').trim() ||
+      (com && com.anexo && String(com.anexo.nome || '').trim()));
+  }
+
+  function _recountPrivateUnread(me) {
+    _convUnreadCount = _privateMessagesSnapshot.filter(m =>
+      _userConvIds.has(String(m.convId || '')) &&
+      m.autorId !== me.id &&
+      m.convId !== _currentConvId &&
+      !!m.ts &&
+      String(m.texto || '').trim() &&
+      !(m.lidoPor && m.lidoPor[me.id])
+    ).length;
+    _refreshUnreadBadges();
+  }
 
   function _comVisivelPara(com, user) {
     if (!com || !user) return false;
@@ -777,7 +813,7 @@ function _iniciarWatchersComunicados() {
     } else { coms = await _getLocalComunicados(); }
 
     coms.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const visibleAll = coms.filter(c => _comVisivelPara(c, _user()));
+    const visibleAll = coms.filter(c => _comVisivelPara(c, _user()) && _hasComunicadoContent(c));
     _officialUnreadCount = visibleAll.filter(c => !(c.visualizacoes && c.visualizacoes[_user().id])).length;
     _refreshUnreadBadges();
     let visible = visibleAll;
