@@ -197,12 +197,14 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
+  const conflictNote=conflicts.length
+   ? ' Conflito de classificação registado para auditoria; mantida automaticamente a primeira ocorrência da Pauta Final.'
+   : '';
   if(!name||row.parser_duplicate||nameCounts.get(name)>1)return;
   if((ctx.duplicates||[]).length){
    decisions.push({row_id:ctx.row_id,action:'duplicate',note:'Matrícula histórica desta classe/ano já existente.'});
    return;
   }
-  if(conflicts.length)return;
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
   const historyMatch=promoteStrongUniqueMatch(m.evaluateMatch({name:row.source_full_name},historyCandidates,{similarityThreshold:0.78}));
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
@@ -210,17 +212,17 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(historyMatch.decision==='auto_link'){
    const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source):null;
    decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,current_student:current,new_student:null,
-    note:'Correspondência automática por nome exacto e único.'});
+    note:'Correspondência automática por nome exacto e único.'+conflictNote});
    return;
   }
   if(currentMatch.decision==='auto_link'){
    decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(currentMatch.student.source),new_student:null,
-    note:'Correspondência automática por nome exacto e único na lista actual.'});
+    note:'Correspondência automática por nome exacto e único na lista actual.'+conflictNote});
    return;
   }
   if(historyMatch.decision==='no_candidate'&&currentMatch.decision==='no_candidate'){
    decisions.push({row_id:ctx.row_id,action:'create_new',student_id:null,current_student:null,
-    new_student:normalizeStudent({nome:row.source_full_name}),note:'Nova identidade histórica criada automaticamente.'});
+    new_student:normalizeStudent({nome:row.source_full_name}),note:'Nova identidade histórica criada automaticamente.'+conflictNote});
   }
  });
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
