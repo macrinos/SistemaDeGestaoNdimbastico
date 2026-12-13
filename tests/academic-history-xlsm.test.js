@@ -289,15 +289,15 @@ test('distingue Física de Educação Física e não as consolida como duplicado
 
 test('lê o número de ordem directamente da coluna B a partir da linha 16',()=>{
  const cells={
-  '!ref':'B15:F16',
+  '!ref':'B15:G16',
   B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
-  D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},
-  D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},
+  D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},G14:{v:'Matemática'},
+  D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},G15:{v:'MFD'},
   B16:{v:27,w:'027'},C16:{v:'Ana Paula Silva'},
-  D16:{v:12},E16:{v:13},F16:{v:14}
+  D16:{v:12},E16:{v:13},F16:{v:14},G16:{v:13}
  };
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':cells}}),utils:{
-  decode_range:()=>({s:{r:13,c:1},e:{r:15,c:5}}),
+  decode_range:()=>({s:{r:13,c:1},e:{r:15,c:6}}),
   encode_cell:({r,c})=>{let n=c+1,s='';while(n){const x=(n-1)%26;s=String.fromCharCode(65+x)+s;n=Math.floor((n-1)/26);}return s+(r+1);}
  }};
  global.window={XLSX};
