@@ -139,6 +139,9 @@ jobs:
           assert "security definer" not in workflow_sql.lower()
           assert "for update" in workflow_sql.lower()
           assert "private.can_manage_academic_history()" in workflow_sql
+          index_html = Path("index.html").read_text(encoding="utf-8")
+          assert "xlsx-0.20.3/package/dist/xlsx.full.min.js" in index_html
+          assert "xlsx/0.18.5" not in index_html
           history_js = Path("js/academic-history.js").read_text(encoding="utf-8")
           assert "activeLanguage" not in history_js
           assert "certificateOrder" in history_js
