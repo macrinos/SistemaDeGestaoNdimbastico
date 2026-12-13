@@ -53,11 +53,11 @@ A normalização da aplicação deve:
 
 ### Correspondência e confirmação de identidade
 
-A «Pauta Final» fornece o número de ordem, não o número de processo. Por isso, nenhuma correspondência pode ser automática a partir desta folha. O nome exacto e a ordem escolar servem apenas para apresentar candidatos; a Secretaria confirma manualmente a identidade. O número de processo pode existir nos dados actuais do aluno, mas não é inferido nem extraído da Pauta Final.
+A «Pauta Final» fornece o número de ordem, não o número de processo. O parser ignora totalmente o número de processo na origem. Um nome normalizado exacto pode ser sugerido como correspondência automática apenas quando é único entre os candidatos; nomes repetidos ou apenas semelhantes exigem revisão. Mesmo uma sugestão exacta só é gravada após confirmação explícita da Secretaria. O número de ordem é preservado como metadado da matrícula e não é usado como identificador permanente do aluno.
 
 ### Correspondência que exige confirmação manual
 
-- nome igual, mas com mais de uma identidade histórica possível;
+- nome exacto repetido em mais de uma identidade histórica ou aluno actual;
 - nome semelhante, mas não exactamente igual;
 - duas ou mais identidades candidatas;
 - nome incompleto ou ausente;
@@ -143,7 +143,7 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 ## 10. FASE 3 — Implementação na branch
 
 ### 10.1 Leitura XLSM
-- A página carrega SheetJS Community Edition 0.20.3 do CDN oficial antes do parser; para operação totalmente offline, a biblioteca deve ser vendorizada no repositório.
+- A página carrega SheetJS Community Edition 0.18.5 (cdnjs) antes do parser; para operação totalmente offline, a biblioteca deve ser vendorizada no repositório.
 - A interface aceita ficheiros XLSM/XLSX/XLS em lote.
 - O leitor usa SheetJS no navegador, lê valores em cache e fórmulas e não executa VBA.
 - Classe, ano lectivo, turma e turno são inferidos do nome do ficheiro; existem valores por defeito quando o nome não é suficiente.
@@ -153,8 +153,8 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 
 ### 10.2 Revisão e identidade
 - O ecrã “Histórico Escolar” permite abrir importações e rever cada linha.
-- Mostra candidatos históricos, alunos actuais e pesquisa manual na lista actual.
-- A «Pauta Final» não fornece número de processo. O número de ordem é guardado apenas quando o cabeçalho da coluna o identifica; a identidade do aluno é sempre confirmada manualmente pelo nome e pelos dados da ficha actual.
+- Mostra candidatos históricos, alunos actuais e pesquisa manual na lista actual. Nomes exactos e únicos podem ser pré-seleccionados como sugestão, mas a Secretaria tem sempre de confirmar explicitamente a associação.
+- A «Pauta Final» não fornece número de processo e o parser não o tenta extrair nem utiliza na correspondência. O número de ordem é guardado apenas quando o cabeçalho da coluna o identifica; não é usado para identificar o aluno entre anos lectivos. A associação por nome exacto e único é apenas uma sugestão pré-seleccionada e exige confirmação explícita; nomes repetidos ou semelhantes exigem escolha manual.
 - O revisor pode associar a uma identidade existente, criar identidade nova, rejeitar ou marcar como duplicado.
 - Duplicados já existentes para a mesma identidade/classe/ano são apresentados antes da confirmação.
 
