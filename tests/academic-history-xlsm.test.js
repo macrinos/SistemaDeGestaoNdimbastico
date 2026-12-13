@@ -39,6 +39,13 @@ test('normaliza as disciplinas e exclui Educação Física dos critérios EJA', 
   assert.equal(xlsm.classifyDiscipline('Educação Laboral e Empreendedorismo','eja').code,'educacao_laboral_empreendedorismo');
 });
 
+test('não confunde cabeçalhos e indicadores estatísticos com nomes de alunos',()=>{
+ for(const value of ['Nome completo','Nº de Negativas','Número de Negativas','Alunos Matriculados','Alunos Avaliados','Alunos desistidos']){
+  assert.equal(xlsm.likelyStudentName(value),false,value);
+ }
+ assert.equal(xlsm.likelyStudentName('Ana Paula Silva'),true);
+});
+
 test('identifica aluno e classificações por cabeçalhos de coluna', () => {
   const XLSX = {
     read: () => ({
