@@ -109,9 +109,9 @@ async function generatedDoc(classe,id) {
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
   assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
-  if (!bodyText.includes('PAI DE TESTE') || !bodyText.includes('MAE DE TESTE')) console.log('DEBUG_PARENT_TEXT',bodyText.slice(bodyText.indexOf('filho(a)')-35,bodyText.indexOf('filho(a)')+220));
-  assert(bodyText.includes('PAI DE TESTE') && bodyText.includes('MAE DE TESTE'),'os nomes dos pais devem ser substituídos');
-  if (!bodyText.includes('PROC-2026-001') || !bodyText.includes('LIVRO-2026-001')) console.log('DEBUG_NUMEROS',bodyText.slice(bodyText.indexOf('processo individual')-50,bodyText.indexOf('processo individual')+300));
+  const paiEsperado = classe==='9'?'PAI DE TESTE':'PAI EJA';
+  const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
+  assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
   assert(!bodyText.includes('Indicar a Instituição Privada') && !bodyText.includes('Nome do(a) Director(a).'),'as instruções do modelo não devem aparecer no certificado emitido');
   if(classe==='9') {
