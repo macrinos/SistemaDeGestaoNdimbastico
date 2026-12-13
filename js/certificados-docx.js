@@ -260,6 +260,140 @@
     setCellText(mediaCells[mediaCells.length - 1], extenso(data.mGeral));
   }
 
+
+  function xmlEl(doc, name) { return doc.createElementNS(W, 'w:' + name); }
+  function xmlTextRun(doc, value, options = {}) {
+    const r = xmlEl(doc, 'r');
+    if (options.italic || options.bold) {
+      const rp = xmlEl(doc, 'rPr');
+      if (options.italic) rp.appendChild(xmlEl(doc, 'i'));
+      if (options.bold) rp.appendChild(xmlEl(doc, 'b'));
+      r.appendChild(rp);
+    }
+    const t = xmlEl(doc, 't');
+    t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+    t.textContent = String(value == null ? '' : value);
+    r.appendChild(t);
+    return r;
+  }
+  function signatureParagraph(doc, value, opts = {}) {
+    const p = xmlEl(doc, 'p');
+    const pPr = xmlEl(doc, 'pPr');
+    const jc = xmlEl(doc, 'jc'); jc.setAttributeNS(W, 'w:val', 'center'); pPr.appendChild(jc);
+    if (opts.spacing) {
+      const sp = xmlEl(doc, 'spacing');
+      sp.setAttributeNS(W, 'w:before', '0');
+      sp.setAttributeNS(W, 'w:after', '0');
+      sp.setAttributeNS(W, 'w:line', String(opts.spacing));
+      sp.setAttributeNS(W, 'w:lineRule', 'exact');
+      pPr.appendChild(sp);
+    }
+    if (opts.bottomBorder) {
+      const pBdr = xmlEl(doc, 'pBdr');
+      const bottom = xmlEl(doc, 'bottom');
+      bottom.setAttributeNS(W, 'w:val', 'single');
+      bottom.setAttributeNS(W, 'w:sz', '6');
+      bottom.setAttributeNS(W, 'w:space', '1');
+      bottom.setAttributeNS(W, 'w:color', '333333');
+      pBdr.appendChild(bottom); pPr.appendChild(pBdr);
+    }
+    p.appendChild(pPr);
+    if (value) p.appendChild(xmlTextRun(doc, value, { italic: !!opts.italic, bold: !!opts.bold }));
+    return p;
+  }
+  function appendSignatureBlock(doc, dados) {
+    const body = doc.getElementsByTagNameNS(W, 'body')[0];
+    if (!body) throw new Error('O modelo DOCX não contém o corpo do documento.');
+    // Evitar duplicação caso o modelo já tenha recebido este bloco.
+    const old = Array.from(body.getElementsByTagNameNS(W, 'tbl')).find(tbl =>
+      /SGE_CERT_SIGNATURES/.test(tbl.getAttributeNS(W, 'rsid') || '')
+    );
+    if (old) old.parentNode.removeChild(old);
+    const tbl = xmlEl(doc, 'tbl');
+    tbl.setAttributeNS(W, 'w:rsid', 'SGE_CERT_SIGNATURES');
+    const tblPr = xmlEl(doc, 'tblPr');
+    const width = xmlEl(doc, 'tblW'); width.setAttributeNS(W, 'w:w', '5000'); width.setAttributeNS(W, 'w:type', 'pct'); tblPr.appendChild(width);
+    const layout = xmlEl(doc, 'tblLayout'); layout.setAttributeNS(W, 'w:type', 'fixed'); tblPr.appendChild(layout);
+    const borders = xmlEl(doc, 'tblBorders');
+    ['top','left','bottom','right','insideH','insideV'].forEach(side => {
+      const edge = xmlEl(doc, side); edge.setAttributeNS(W, 'w:val', 'nil'); borders.appendChild(edge);
+    });
+    tblPr.appendChild(borders); tbl.appendChild(tblPr);
+    const grid = xmlEl(doc, 'tblGrid');
+    [5000,5000].forEach(w => { const col=xmlEl(doc,'gridCol'); col.setAttributeNS(W,'w:w',String(w)); grid.appendChild(col); });
+    tbl.appendChild(grid);
+    const labels = [dados.conferidoLabel || 'Conferido por', dados.directorLabel || 'O/A Director(a)'];
+    const names = [dados.conferido || '____________________', dados.director || '____________________'];
+    const tr = xmlEl(doc, 'tr');
+    for (let i=0;i<2;i++) {
+      const tc=xmlEl(doc,'tc'), tcPr=xmlEl(doc,'tcPr'), tcW=xmlEl(doc,'tcW');
+      tcW.setAttributeNS(W,'w:w','5000'); tcW.setAttributeNS(W,'w:type','pct'); tcPr.appendChild(tcW); tc.appendChild(tcPr);
+      tc.appendChild(signatureParagraph(doc, labels[i], {italic:true}));
+      tc.appendChild(signatureParagraph(doc, '', {spacing:900}));
+      tc.appendChild(signatureParagraph(doc, '', {bottomBorder:true}));
+      tc.appendChild(signatureParagraph(doc, names[i], {bold:true}));
+      tr.appendChild(tc);
+    }
+    tbl.appendChild(tr);
+    const sectPr = Array.from(body.childNodes).find(n => n.nodeType===1 && n.localName==='sectPr');
+    body.insertBefore(tbl, sectPr || null);
+  }
+  function stripSqlAndExternalLinks(zip, doc) {
+    // Elimina campos Word de mala directa/consulta que podem provocar pedidos de ligação SQL.
+    const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
+    const sqlField = /\\b(DATABASE|SQL|DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK|RD|QUERY)\\b/i;
+    paragraphs.forEach(p => {
+      const children = Array.from(p.childNodes);
+      for (let i=0;i<children.length;i++) {
+        const node=children[i];
+        if (node.nodeType!==1) continue;
+        const instrs=Array.from(node.getElementsByTagNameNS(W,'instrText'));
+        const simple=Array.from(node.getElementsByTagNameNS(W,'fldSimple'));
+        const hasSql=instrs.some(x=>sqlField.test(x.textContent||'')) ||
+          (node.localName==='fldSimple' && sqlField.test(node.getAttributeNS(W,'instr')||''));
+        if (!hasSql) continue;
+        let start=i;
+        while(start>=0) {
+          const fc=children[start].nodeType===1 ? children[start].getElementsByTagNameNS(W,'fldChar') : [];
+          if (Array.from(fc).some(x=>x.getAttributeNS(W,'fldCharType')==='begin')) break;
+          start--;
+        }
+        let end=i;
+        while(end<children.length) {
+          const fc=children[end].nodeType===1 ? children[end].getElementsByTagNameNS(W,'fldChar') : [];
+          if (end>i && Array.from(fc).some(x=>x.getAttributeNS(W,'fldCharType')==='end')) break;
+          end++;
+        }
+        if (start>=0 && end<children.length) {
+          for(let j=end;j>=start;j--) if(children[j].parentNode===p) p.removeChild(children[j]);
+          i=start-1;
+        } else if(node.parentNode===p) p.removeChild(node);
+      }
+    });
+    // Remove relações com destinos externos (incluindo fontes de dados e ficheiros vinculados).
+    Object.keys(zip.files).filter(n=>n.endsWith('.rels')).forEach(async name=>{
+      const file=zip.file(name); if(!file) return;
+      const xml=parseXml(await file.async('text'));
+      Array.from(xml.getElementsByTagName('*')).filter(el=>
+        el.getAttribute('TargetMode')==='External'
+      ).forEach(el=>el.parentNode.removeChild(el));
+      zip.file(name,new XMLSerializer().serializeToString(xml));
+    });
+    // Eliminar componentes explícitos de ligação a bases de dados/consultas, se existirem.
+    Object.keys(zip.files).filter(n=>
+      /(^|\\/)(connections\\.xml|queryTables\\/|queries\\/)/i.test(n)
+    ).forEach(n=>zip.remove(n));
+    // Remover referências a componentes eliminados no [Content_Types].xml.
+    const types=zip.file('[Content_Types].xml');
+    if(types) types.async('text').then(source=>{
+      const xml=parseXml(source);
+      Array.from(xml.getElementsByTagName('*')).filter(el=>
+        /connections|queryTables|queries/i.test(el.getAttribute('PartName')||'')
+      ).forEach(el=>el.parentNode.removeChild(el));
+      zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(xml));
+    });
+  }
+
   async function emitDocx(alunoId) {
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível. Actualize a página e tente novamente.');
     if (typeof window.dbGet !== 'function' || typeof window.calcNotasCiclo !== 'function') {
@@ -280,6 +414,9 @@
     const Sv = state();
     const dados = {
       director: getStudentValue(Sv, ['dir'], '____________________'),
+      conferido: getStudentValue(Sv, ['certConferido'], '____________________'),
+      conferidoLabel: getStudentValue(Sv.certTextos || {}, ['labelConferido'], 'Conferido por'),
+      directorLabel: getStudentValue(Sv.certTextos || {}, ['labelDir'], 'O/A Director(a)'),
       colegio: getStudentValue(Sv, ['certColegio','cab5','escola'], '____________________'),
       decreto: getStudentValue(Sv, ['certDecretoNum'], '____'),
       processo: getStudentValue(Sv, ['certProcessoNum'], getStudentValue(aluno,['processo'],'__________')),
@@ -294,6 +431,8 @@
     updateBody(doc, aluno, dados, data.mGeral, isEJA);
     if (isEJA) fillTableEJA(doc, data);
     else fillTable9(doc, data);
+    appendSignatureBlock(doc, dados);
+    stripSqlAndExternalLinks(zip, doc);
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
       type: 'blob',
