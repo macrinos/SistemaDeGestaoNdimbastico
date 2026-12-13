@@ -179,7 +179,7 @@ create table if not exists public.academic_history_imports (
 
 create unique index if not exists academic_history_imports_sha256_unique
   on public.academic_history_imports (file_sha256)
-  where file_sha256 is not null;
+  where file_sha256 is not null and import_status not in ('failed','cancelled');
 
 create index if not exists academic_history_imports_status_idx
   on public.academic_history_imports (import_status, created_at desc);
