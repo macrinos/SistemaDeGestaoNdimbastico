@@ -197,9 +197,9 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
-  if(!name||nameCounts.get(name)>1)return;
-  if(row.parser_duplicate||(ctx.duplicates||[]).length){
-   decisions.push({row_id:ctx.row_id,action:'duplicate',note:row.parser_duplicate?'Linha repetida identificada automaticamente no ficheiro.':'Matrícula histórica desta classe/ano já existente.'});
+  if(!name||row.parser_duplicate||nameCounts.get(name)>1)return;
+  if((ctx.duplicates||[]).length){
+   decisions.push({row_id:ctx.row_id,action:'duplicate',note:'Matrícula histórica desta classe/ano já existente.'});
    return;
   }
   if(conflicts.length)return;
