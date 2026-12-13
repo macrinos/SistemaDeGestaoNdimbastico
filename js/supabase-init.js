@@ -789,26 +789,9 @@ window.cleanSupabaseData = cleanSupabaseData;
   // 3. Escritas usam o mesmo cliente autenticado; nunca existe service_role no browser.
   _supabaseWrite = _supabaseClient;
 
-  // 4. Testar ligação à BD da escola
-  try {
-    const { error } = await _supabaseClient.from('cfg').select('id').limit(1);
-    if (error) {
-      if (error.code === '42P01') {
-        // Tabela não existe ainda — normal em projecto novo
-        console.info('[SGE-v6] Tabela "cfg" não existe ainda (projecto novo) — OK');
-      } else {
-        console.warn('[SGE-v6] Erro ao testar ligação:', error.message,
-                     '| Código:', error.code);
-      }
-    } else {
-      console.log('[SGE-v6] ✅ Ligação à BD da escola confirmada');
-    }
-  } catch(eTest) {
-    console.warn('[SGE-v6] Aviso: não foi possível testar ligação:', eTest.message);
-    // Continuar mesmo assim — pode ser problema temporário de rede
-  }
-
-  // 5. Expor API global (compatível com Supabase)
+  // 4. Publicar o cliente ANTES de qualquer pedido de rede.
+  // A verificação de conectividade pode ficar pendurada em certas redes/PWA;
+  // ela nunca deve impedir o app.js de receber window._SB e iniciar o Sync.
   window._SB = {
     // Meta
     _isSupabase:       true,
@@ -827,11 +810,31 @@ window.cleanSupabaseData = cleanSupabaseData;
     onSnapshot, query, where, orderBy, limit, startAfter,
     enableNetwork, disableNetwork, terminate
   };
+  window._SB_CONFIG_MISSING = false;
+  window._SB_INIT_ERROR = null;
 
-  console.log('[SGE-v6] ✅ Supabase inicializado | Escola:', supabaseConfig.label,
-              '| URL:', supabaseConfig.supabaseUrl);
-
+  console.log('[SGE-v6] ✅ Cliente Supabase criado e disponibilizado | Escola:', supabaseConfig.label);
+  // Avisar imediatamente: o app.js já pode usar o cliente autenticado.
   window.dispatchEvent(new Event('supabase-ready'));
+
+  // 5. Verificar a BD em segundo plano. Não bloquear a inicialização do cliente.
+  (async function _testarLigacaoSupabase() {
+    try {
+      const { error } = await _supabaseClient.from('cfg').select('id').limit(1);
+      if (error) {
+        if (error.code === '42P01') {
+          console.info('[SGE-v6] Tabela "cfg" não existe ainda (projecto novo) — OK');
+        } else {
+          console.warn('[SGE-v6] Erro ao testar ligação:', error.message,
+                       '| Código:', error.code);
+        }
+      } else {
+        console.log('[SGE-v6] ✅ Ligação à BD da escola confirmada');
+      }
+    } catch(eTest) {
+      console.warn('[SGE-v6] Aviso: não foi possível testar ligação:', eTest.message);
+    }
+  })();
 
 })().catch(err => {
   console.error('[SGE-v6] Erro crítico na inicialização:', err);
