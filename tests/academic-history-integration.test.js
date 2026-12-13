@@ -7,6 +7,7 @@ const matching = require('../js/academic-history-matching.js');
 
 const historySource = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
 const appSource = fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
+const historyUiSource = historySource;
 
 function makeHistoryContext(records, options={}) {
   const handlers = {};
@@ -126,4 +127,9 @@ test('integração de Termos consulta o histórico central e apresenta a MFD ori
   assert.match(appSource,/window\.AcademicHistory\.getTermData\(a\)/);
   assert.match(appSource,/n\._historicMFD\s*\?\?\s*null/);
   assert.match(appSource,/todosAlunos\s*=\s*\[\.\.\.\(await getAllAlunosAno\(\)\),\s*\.\.\.\(historicoCentral\.students\s*\|\|\s*\[\]\)\]/);
+});
+
+
+test('importação nunca copia o número de processo do ficheiro histórico',()=>{
+  assert.doesNotMatch(historyUiSource,/processo:\s*row\.source_process_number/);
 });
