@@ -91,6 +91,25 @@ test('separa o número de ordem do número de processo',()=>{
  }finally{delete global.window;}
 });
 
+test('reconhece número de ordem quando o cabeçalho real é apenas Nº',()=>{
+ const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
+  '!ref':'A1:G4',A1:{v:'Nº'},B1:{v:'Nº Processo'},C1:{v:'Nome do Aluno'},
+  D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},G1:{v:'Matemática'},
+  D2:{v:'MT1'},E2:{v:'MT2'},F2:{v:'MT3'},G2:{v:'MFD'},
+  A3:{v:7},B3:{v:'001'},C3:{v:'Ana Paula Silva'},D3:{v:12},E3:{v:13},F3:{v:14},G3:{v:13},
+  A4:{v:8},B4:{v:'002'},C4:{v:'Maria Paula Silva'},D4:{v:14},E4:{v:15},F4:{v:16},G4:{v:15}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:3,c:6}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(parsed.rows.length,2);
+  assert.equal(parsed.rows[0].source_order_number,'7');
+  assert.equal(parsed.rows[1].source_order_number,'8');
+  assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
+  assert.equal(parsed.rows[0].source_process_number,'001');
+ }finally{delete global.window;}
+});
+
 test('extrai situação final sem confundir aprovado e reprovado', () => {
   assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
