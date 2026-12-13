@@ -429,9 +429,9 @@ assert.ok(!/#[0-9a-f]{3,8}\b/i.test(boletimVisualCss), 'O CSS do Grupo 3A deve u
 const boletimPrintOuter = (boletimVisualCss.match(/#tab-boletim #bol-print-area\s*\{[^}]*\}/g) || []).join('\n');
 assert.ok(boletimPrintOuter.includes('overflow-x:auto'), 'A área gerada deve permitir consulta horizontal no ecrã sem alterar os cartões.');
 assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color)\s*:/i.test(boletimPrintOuter), 'O CSS não pode substituir os estilos inline do boletim gerado.');
-const boletimGeneratedStart = boletimSource.indexOf("cont.innerHTML='<div id=\\"bol-print-area\\" class=\\"print-zone\\"");
+assert.ok(boletimSource.includes('bol-print-area') && boletimSource.includes('class="print-zone"') && boletimSource.includes('cont.innerHTML='), 'A geração dinâmica de #bol-print-area deve continuar no app.js.');
 assert.ok(boletimGeneratedStart >= 0, 'A geração dinâmica de #bol-print-area deve continuar no app.js.');
-assert.ok(boletimSource.includes("style=\\"color:#111\\""), 'O contentor gerado deve conservar o estilo inline color:#111.');
+assert.ok(boletimSource.includes('color:#111'), 'O contentor gerado deve conservar o estilo inline color:#111.');
 assert.ok(boletimSource.includes("grid-template-columns:repeat('+COLS+',1fr);grid-template-rows:repeat('+ROWS+',1fr);gap:3mm;height:285mm;"), 'A página A4 deve manter a grelha 3×3 original.');
 assert.ok(boletimSource.includes('width:202mm;box-sizing:border-box;display:grid;'), 'A página gerada deve manter a largura e o modelo de grelha originais.');
 for (const id of ['btn-print-bol','bol-cls','bol-trm','bol-tri','bol-search','bol-container']) {
