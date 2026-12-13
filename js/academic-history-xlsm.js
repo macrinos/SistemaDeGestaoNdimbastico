@@ -221,7 +221,7 @@
         sn.includes('mini pauta')||sn.includes('minipauta')?900:
         sn.includes('pauta geral')?800:sn.includes('pauta')?600:
         sn.includes('notas')||sn.includes('classificacao')?300:0;
-      candidates.push({sheetName,students:extracted,gradeCount,priority,
+      candidates.push({sheetName,grid,students:extracted,gradeCount,priority,
         score:priority+gradeCount*10+Math.min(extracted.length,300)*0.1});
     }
     if(!candidates.length) throw new Error('Não foi encontrada uma folha com linhas nominais de alunos. Verifique o modelo e a folha de pauta.');
@@ -239,7 +239,7 @@
           name:s.name,process:s.process,grades:[],
           source_rows:[],
           foreign_language:'',
-          final_status:extractFinalStatus((readSheetGrid(workbook.Sheets[best.sheetName],XLSX)[s.rowIndex]||[])),
+          final_status:extractFinalStatus(best.grid[s.rowIndex]||[]),
           final_observation:'',
           grade_conflicts:[],
           parser_sheet_candidates:candidates.slice(0,5).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
