@@ -85,7 +85,7 @@ jobs:
           path: historic-xlsm-audit.json
           retention-days: 3
       - name: Testar correspondência e leitura XLSM
-        run: node --test tests/academic-history-matching.test.js tests/academic-history-xlsm.test.js
+        run: node --test tests/academic-history-matching.test.js tests/academic-history-xlsm.test.js tests/academic-history-integration.test.js
       - name: Validar sintaxe SQL e invariantes de segurança
         run: |
           python - <<'PY'
