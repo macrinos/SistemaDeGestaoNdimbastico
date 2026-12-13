@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const improvements = readFileSync(new URL('../js/melhorias.js', import.meta.url), 'utf8');
+const styles = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
 const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
 const { document, Event } = dom.window;
 
@@ -202,6 +203,20 @@ await flushMutationObservers(categoryWindow);
 assert.equal(categoryByName['Gestão Escolar'].hidden, false, 'Gestão Escolar deve reaparecer quando um atalho volta a ficar visível.');
 stopCategoryDomObservers();
 categoryWindow.close();
+
+// FASE 6 — a Pauta Geral recebe apenas apresentação CSS no ecrã.
+// O conteúdo de #pg-container continua a ser gerado exclusivamente pelo módulo funcional.
+const pgVisualStart = styles.indexOf('/* PAUTA GERAL — FASE 6: apresentação do conteúdo no ecrã */');
+assert.ok(pgVisualStart >= 0, 'Os estilos visuais da Pauta Geral — FASE 6 devem existir.');
+const pgVisualCss = styles.slice(pgVisualStart);
+assert.ok(pgVisualCss.startsWith('/* PAUTA GERAL — FASE 6'));
+assert.ok(pgVisualCss.includes('@media screen'), 'Os novos estilos devem estar limitados ao ecrã.');
+assert.ok(pgVisualCss.includes('#tab-pautageral #pg-container .print-zone'), 'A apresentação deve actuar sobre o resultado dinâmico sem alterar o seu HTML.');
+assert.ok(pgVisualCss.includes('overflow-x:auto'), 'A tabela deve ter rolagem horizontal interna quando necessário.');
+assert.ok(!pgVisualCss.includes('@media print'), 'A FASE 6 não deve acrescentar nem alterar regras de impressão.');
+for (const protectedId of ['pg-cls','pg-trm','pg-container','btn-edit-rec-pg','btn-exp-excel-pg','btn-gerar-pauta-xlsm','btn-print-pg']) {
+  assert.equal(document.querySelectorAll('#'+protectedId).length, 1, 'A FASE 6 deve preservar #'+protectedId+'.');
+}
 
 // Contratos e estrutura visual da Lista dos Alunos — FASE 4.
 const alunosTab = document.getElementById('tab-alunos');
