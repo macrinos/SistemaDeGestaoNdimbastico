@@ -110,15 +110,15 @@
       // Só são preenchidos os dados pessoais do aluno. O texto institucional,
       // numeração, datas de emissão, assinaturas e restantes elementos do
       // modelo oficial permanecem exactamente como estão no DOCX de origem.
-      replaceRegex(p, /certifica que\\s+[\\s\\S]*?,?\\s+filho\\(a\\)/i,
+      replaceRegex(p, /certifica que\s+[\s\S]*?,?\s+filho\(a\)/i,
         'certifica que ' + nome + ' filho(a)');
-      replaceRegex(p, /filho\\(a\\) de[\\s\\S]*?nascido\\(a\\)/i,
+      replaceRegex(p, /filho\(a\) de[\s\S]*?nascido\(a\)/i,
         'filho(a) de ' + pai + ' e de ' + mae + ', nascido(a)');
-      replaceRegex(p, /nascido\\(a\\) aos\\s+\\d{2}\\/\\d{2}\\/\\d{4}/i,
+      replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i,
         'nascido(a) aos ' + nascimento);
-      replaceRegex(p, /natural\\s+(?:do|da|de)\\s+.+?\\s+Município\\s+(?:do|da|de)\\s+.+?,\\s*Província\\s+(?:do|da|de)\\s+.+?,/i,
+      replaceRegex(p, /natural\s+(?:do|da|de)\s+.+?\s+Município\s+(?:do|da|de)\s+.+?,\s*Província\s+(?:do|da|de)\s+.+?,/i,
         'natural ' + natural + ' Município ' + municipio + ', Província ' + provincia + ',');
-      replaceRegex(p, /portador\\(a\\) do B\\.I\\.\\/Passaporte nº.*?,\\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
+      replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
         'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
     });
   }
