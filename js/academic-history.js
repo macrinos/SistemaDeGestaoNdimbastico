@@ -259,7 +259,7 @@ function renderTab(){
  if(!pane||pane.dataset.ahReady==='1')return;
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
-  '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione vários ficheiros Excel. As classificações são importadas exclusivamente da folha «Pauta Final»; as restantes folhas são usadas apenas para validação de metadados. As macros VBA nunca são executadas.</p>'+
+  '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione vários ficheiros Excel, incluindo os modelos descarregados da pasta «modelos-historico-escolar» do repositório. As classificações são importadas exclusivamente da folha «Pauta Final»; as restantes folhas servem apenas para validar metadados. As macros VBA nunca são executadas.</p>'+
   '<div class="g2"><div class="fg"><label class="fl">Classe por defeito (se o nome do ficheiro não identificar)</label><select class="fc" id="ah-default-class"><option value="">— Detectar pelo nome —</option><option value="7">7.ª Classe</option><option value="8">8.ª Classe</option><option value="9">9.ª Classe</option><option value="EJA1">1.º Ano EJA</option><option value="EJA2">2.º Ano EJA</option></select></div>'+
   '<div class="fg"><label class="fl">Ano lectivo por defeito</label><input class="fc" id="ah-default-year" placeholder="2024/2025"></div>'+
   '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
