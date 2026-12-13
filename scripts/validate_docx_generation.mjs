@@ -127,4 +127,17 @@ async function generatedDoc(classe,id) {
 }
 await generatedDoc('9','aluno-9');
 await generatedDoc('EJA2','aluno-eja');
-console.log('2 certificados DOCX gerados e reabertos; estrutura, campos, imagens e tabelas validados.');
+capturedBlob = null;
+const batchResult = await windowObject.sgeExportarCertificadosLote(['aluno-9','aluno-eja']);
+assert.equal(batchResult.count,2,'o ZIP deve incluir todos os alunos seleccionados');
+assert(capturedBlob,'a exportação em lote deve produzir um Blob ZIP');
+const batchZip = await JSZip.loadAsync(capturedBlob,{checkCRC32:true});
+const docxEntries = Object.keys(batchZip.files).filter(name=>name.toLowerCase().endsWith('.docx'));
+assert.equal(docxEntries.length,2,'o ZIP deve conter um DOCX individual por aluno');
+for (const name of docxEntries) {
+  const docxBlob = await batchZip.file(name).async('nodebuffer');
+  const docxZip = await JSZip.loadAsync(docxBlob,{checkCRC32:true});
+  assert(docxZip.file('word/document.xml'),'cada entrada do ZIP deve ser um DOCX válido');
+  assert(docxZip.file('word/styles.xml'),'cada DOCX do ZIP deve preservar os estilos originais');
+}
+console.log('2 certificados DOCX gerados e reabertos; ZIP com 2 documentos individuais validado.');
