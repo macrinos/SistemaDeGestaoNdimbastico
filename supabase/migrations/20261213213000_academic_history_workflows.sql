@@ -513,3 +513,35 @@ grant execute on function public.review_academic_history_row(uuid,text,uuid,json
 grant execute on function public.commit_academic_history_import(uuid) to authenticated;
 grant execute on function public.get_academic_history_import(uuid) to authenticated;
 grant execute on function public.get_student_academic_history(text) to authenticated;
+
+
+create or replace function public.list_academic_history_imports()
+returns table (
+  id uuid,
+  file_name text,
+  source_school_year text,
+  source_class_code text,
+  import_status text,
+  total_rows integer,
+  created_at timestamptz
+)
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas administradores podem listar importações.';
+  end if;
+  return query
+  select i.id,i.file_name,i.source_school_year,i.source_class_code,
+         i.import_status,i.total_rows,i.created_at
+  from public.academic_history_imports i
+  order by i.created_at desc
+  limit 30;
+end;
+$$;
+
+revoke all on function public.list_academic_history_imports() from public, anon;
+grant execute on function public.list_academic_history_imports() to authenticated;
