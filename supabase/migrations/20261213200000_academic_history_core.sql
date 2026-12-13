@@ -7,7 +7,13 @@
 -- 2. Cada repetição gera uma nova matrícula; nunca substitui a anterior.
 -- 3. Cada classificação mantém proveniência até ao ficheiro/folha/linha/célula.
 -- 4. Linhas importadas ficam em revisão até haver correspondência confirmada.
--- 5. Apenas administradores podem consultar ou alterar o histórico nesta fase.
+-- 5. Apenas Administração e perfis autorizados da Secretaria podem operar o histórico.
+
+-- O schema privado não é garantido em projectos Supabase novos.
+-- As RPCs SECURITY INVOKER precisam de USAGE e EXECUTE para chamar este helper.
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
 
 create table if not exists public.academic_history_curricula (
   id uuid primary key default gen_random_uuid(),
