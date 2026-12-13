@@ -37,7 +37,8 @@ for (const name of files) {
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
-      duplicateRows: duplicates
+      duplicateRows: duplicates,
+      candidateSheets: parsed.diagnostics.availableCandidateSheets
     }) + '\n');
   } catch (error) {
     failed++;
