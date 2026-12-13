@@ -63,6 +63,10 @@ for (const name of files) {
         orderColumnStats[col] = { present: present.length, integerCount, uniqueCount, monotonic, exactSequence, rowsWithNameToRight: relevantRows.length };
       }
     }
+    const nameCellMatches = candidateRows.filter(item => item.nameCellMatches).length;
+    if (nameCellMatches !== parsed.rows.length) {
+      throw new Error('Nome extraído não corresponde à célula física original da Pauta Final.');
+    }
     const types = {};
     const disciplines = {};
     let duplicates = 0;
@@ -103,7 +107,7 @@ for (const name of files) {
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
       nameMatchedRows: candidateRows.filter(item => item.nameIndex >= 0).length,
-      nameCellMatches: candidateRows.filter(item => item.nameCellMatches).length,
+      nameCellMatches,
       orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
