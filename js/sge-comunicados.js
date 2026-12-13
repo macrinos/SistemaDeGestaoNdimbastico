@@ -278,7 +278,8 @@
 
   /** O watcher das mensagens privadas recalcula o contador após a marcação como lida. */
   function _limparBadgeConversa() {
-    _refreshUnreadBadges();
+    if (_user()) _recountPrivateUnread(_user());
+    else _refreshUnreadBadges();
   }
 
   // ─────────────────────────────────────────────────────────────────
