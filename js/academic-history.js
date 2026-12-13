@@ -396,7 +396,7 @@ function patchCertificateCalc(){
     const [code,variant]=key.split('|');
     if(cl.startsWith('EJA')&&code==='educacao_fisica')return;
     let disc=disciplineNames[code]||g.discipline;
-    if(code==='lingua_estrangeira')disc=(e.foreign_language==='frances'||variant==='frances')?'Língua Francesa':(e.foreign_language==='ingles'||variant==='ingles')?'Língua Inglesa':activeLanguage;
+    if(code==='lingua_estrangeira')disc=activeLanguage||(e.foreign_language==='frances'||variant==='frances'?'Língua Francesa':'Língua Inglesa');
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
     const mfd=g.mfd!=null?Number(g.mfd):null;
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
