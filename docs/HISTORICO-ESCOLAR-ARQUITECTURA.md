@@ -174,6 +174,15 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 ### 10.5 Validação automatizada
 O workflow valida sintaxe JavaScript, testes de correspondência e parser, conversão dos seis XLSM com MarkItDown e auditoria estrutural que não imprime nomes, números de processo ou classificações. O parser PostgreSQL valida as duas migrações e invariantes de segurança.
 
+### 10.6 Estado observado da validação dos modelos
+- A conversão MarkItDown dos seis ficheiros XLSM terminou com sucesso; os conteúdos convertidos não foram escritos nos logs nem publicados como artefactos.
+- A primeira auditoria do parser não passou: em cinco modelos a heurística escolheu a folha “Termos de Frequência” e extraiu poucas classificações; o 1.º Ano EJA 2025/2026 não apresentou uma folha com cabeçalhos reconhecidos.
+- Em resposta, o parser foi alterado para excluir folhas documentais, combinar várias folhas de pauta, agrupar blocos repetidos por processo+nome, preservar zeros à esquerda, reconhecer cabeçalhos alternativos e assinalar conflitos.
+- Depois destas alterações, a sintaxe dos seis ficheiros JavaScript foi verificada e os testes sintéticos de metadados, disciplinas, tipos de nota e consolidação Mini-Pauta/Pauta Final passaram no ambiente de execução. **A auditoria dos seis XLSM reais ainda não foi repetida com esta versão.**
+- A migração SQL não foi aplicada nem executada numa base Supabase de desenvolvimento; a validação PostgreSQL continua pendente.
+- O deploy preview do PR #28 terminou com sucesso. Não houve publicação em produção nem alteração da branch main.
+
+
 **Limite de validação:** até o workflow terminar com sucesso e as migrações serem executadas numa base de dados Supabase de desenvolvimento, não se deve considerar a importação real nem os documentos oficiais validados. A migração continua por aplicar; main e Netlify não são alterados.
 
 ## 11. Próxima etapa técnica
