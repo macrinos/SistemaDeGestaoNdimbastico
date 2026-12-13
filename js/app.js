@@ -7768,7 +7768,7 @@ async function previewTermo(aid, modoEdicao){
     let lns='';
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
-      const mfd = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
+      const mfd = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
