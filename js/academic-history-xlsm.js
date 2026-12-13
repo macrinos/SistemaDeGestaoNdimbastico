@@ -286,7 +286,7 @@
         const gradeLanguage=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
         const language=gradeLanguage||rowLanguage;
         if(language){
-          target.raw_student_data.foreign_language=language;
+          if(!target.raw_student_data.foreign_language) target.raw_student_data.foreign_language=language;
           target.gradeMap.forEach(grade=>{
             if(grade.discipline_code==='lingua_estrangeira'&&!grade.discipline_variant) grade.discipline_variant=language;
           });
@@ -294,6 +294,22 @@
       }
     }
     rows.forEach(row=>{
+      const languageGrades=Array.from(row.gradeMap.values()).filter(g=>g.discipline_code==='lingua_estrangeira');
+      const variants=Array.from(new Set(languageGrades.map(g=>g.discipline_variant).filter(Boolean)));
+      if(variants.length>1){
+        row.parser_duplicate=true;
+        row.raw_student_data.grade_conflicts.push({
+          discipline_name:'Língua Estrangeira',grade_type:'VARIANTE',
+          first_value:variants[0],other_value:variants[1],
+          source_sheet:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_sheet||row.source_sheet,
+          source_row:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_row||row.source_row,
+          source_cell:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_cell||''
+        });
+        row.raw_student_data.foreign_language=variants[0];
+        for(const [key,grade] of row.gradeMap.entries()){
+          if(grade.discipline_code==='lingua_estrangeira'&&grade.discipline_variant!==variants[0]) row.gradeMap.delete(key);
+        }
+      }
       row.raw_student_data.grades=Array.from(row.gradeMap.values());
       delete row.gradeMap;
     });
