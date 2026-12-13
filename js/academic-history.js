@@ -152,13 +152,13 @@ async function renderImport(id){
    const gradeSummary=grades.slice(0,8).map(g=>esc(g.discipline_name)+' '+esc(g.grade_type)+': '+esc(g.raw_value)).join(' · ');
    const status=rowStatusLabel(r);
    return '<article class="ah-review-row" data-row="'+esc(r.id)+'" style="border-top:1px solid var(--br);padding:12px 0">'+
-    '<div class="flex wrap gap aic"><div style="flex:1;min-width:220px"><strong>'+esc(r.source_full_name||'Nome em falta')+'</strong><div class="muted">Processo: '+esc(r.source_process_number||'não indicado')+' · '+esc(r.source_sheet)+' · Linha '+esc(r.source_row)+'</div><div class="muted">'+grades.length+' classificações extraídas</div></div><span class="badge">'+esc(status)+'</span></div>'+
+    '<div class="flex wrap gap aic"><div style="flex:1;min-width:220px"><strong>'+esc(r.source_full_name||'Nome em falta')+'</strong><div class="muted">N.º de ordem: '+esc(r.source_order_number||'não identificado')+' · '+esc(r.source_sheet)+' · Linha '+esc(r.source_row)+'</div><div class="muted">'+grades.length+' classificações extraídas</div></div><span class="badge">'+esc(status)+'</span></div>'+
     '<div class="muted" style="margin:6px 0">'+(gradeSummary||'Sem classificações reconhecidas nesta linha')+(grades.length>8?' · …':'')+'</div>'+
     '<div class="flex wrap gap aic"><select class="fc ah-choice" style="flex:2;min-width:260px"><option value="">— Seleccionar identidade existente —</option>'+choices.map(c=>'<option value="'+esc(c.value)+'" '+(c.value===pre?'selected':'')+'>'+esc(c.label)+'</option>').join('')+'</select>'+
     '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-g btn-sm ah-new">Criar identidade</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
-    '<div class="flex wrap gap mt"><input class="fc ah-current-search" style="flex:1;min-width:220px" placeholder="Pesquisar aluno actual por nome ou processo"><button type="button" class="btn btn-s btn-sm ah-search-current">Procurar aluno actual</button></div>'+
+    '<div class="flex wrap gap mt"><input class="fc ah-current-search" style="flex:1;min-width:220px" placeholder="Pesquisar aluno actual por nome"><button type="button" class="btn btn-s btn-sm ah-search-current">Procurar aluno actual</button></div>'+
     (r.raw_student_data?.grade_conflicts?.length?'<div class="alert a-w mt"><strong>Conflitos de classificações detectados:</strong> '+r.raw_student_data.grade_conflicts.map(g=>esc(g.discipline_name)+' / '+esc(g.grade_type)+': '+esc(g.first_value)+' versus '+esc(g.other_value)+' ('+esc(g.source_sheet)+'!'+esc(g.source_cell)+')').join('; ')+'</div><label class="flex gap aic mt"><input type="checkbox" class="ah-accept-conflicts"> Aceito manter a primeira ocorrência de cada classificação em conflito.</label>':r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo processo/nome nesta folha. Verifique antes de confirmar.</div>':'')+
-    (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica desta identidade nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Marque como duplicado se for o mesmo registo.</div>':'')+
+    (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica com este nome nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Verifique se é a mesma ocorrência.</div>':'')+
     '</article>';
   }).join('')+
   '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">A gravação só é permitida quando todas as linhas tiverem uma decisão.</div></div><button class="btn btn-p" id="ah-commit">Confirmar e gravar transaccionalmente</button></div></div>';
@@ -168,16 +168,16 @@ async function renderImport(id){
   card.querySelector('.ah-search-current')?.addEventListener('click',async()=>{
    try{
     const term=card.querySelector('.ah-current-search')?.value||'';
-    const mn=matching().normalizeStudentName(term),mp=matching().normalizeProcessNumber(term);
-    if(mn.length<2&&mp.length<2)throw new Error('Introduza pelo menos dois caracteres para pesquisar.');
+    const mn=matching().normalizeStudentName(term);
+    if(mn.length<2)throw new Error('Introduza pelo menos dois caracteres do nome para pesquisar.');
     const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
-    const found=roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)||matching().normalizeProcessNumber(a.processo).includes(mp)).slice(0,50);
+    const found=roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)).slice(0,50);
     const select=card.querySelector('.ah-choice');
     found.forEach(a=>{
      const value='current:'+a.id;
      if(!Array.from(select.options).some(o=>o.value===value)){
       const option=document.createElement('option');option.value=value;
-      option.textContent='Aluno actual (pesquisa manual): '+a.nome+' · Processo '+(a.processo||'--');
+      option.textContent='Aluno actual (pesquisa manual): '+a.nome;
       select.appendChild(option);
      }
     });
