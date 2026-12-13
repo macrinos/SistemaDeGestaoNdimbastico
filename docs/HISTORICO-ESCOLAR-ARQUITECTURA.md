@@ -1,7 +1,7 @@
 # FASE 2 — Arquitectura do Histórico Escolar Central
 
 **Branch:** `feat/historico-escolar-central`  
-**Estado:** implementação da FASE 3 na branch `feat/historico-escolar-central`; aguarda auditoria dos seis modelos reais, execução das migrações em desenvolvimento e testes ponta a ponta.  
+**Estado:** FASE 3 implementada na branch `feat/historico-escolar-central`; auditoria estrutural dos seis modelos e validações automatizadas concluídas. Falta executar as migrações numa base Supabase de desenvolvimento e realizar os testes ponta a ponta.  
 **Regra de publicação:** não alterar `main`, não publicar no Netlify e não executar migrações na base de dados de produção nesta fase.
 
 ## 1. Objectivo
@@ -176,16 +176,17 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 O workflow valida sintaxe JavaScript, testes de correspondência e parser, conversão dos seis XLSM com MarkItDown e auditoria estrutural que não imprime nomes, números de processo ou classificações. O parser PostgreSQL valida as duas migrações e invariantes de segurança.
 
 ### 10.6 Estado observado da validação dos modelos
-- A conversão MarkItDown dos seis ficheiros XLSM terminou com sucesso; os conteúdos convertidos não foram escritos nos logs nem publicados como artefactos.
-- A primeira auditoria do parser não passou: em cinco modelos a heurística escolheu a folha “Termos de Frequência” e extraiu poucas classificações; o 1.º Ano EJA 2025/2026 não apresentou uma folha com cabeçalhos reconhecidos.
-- Em resposta, o parser foi alterado para excluir folhas documentais, ler exclusivamente a «Pauta Final», identificar nome e número de ordem, preservar zeros à esquerda nos números de ordem, reconhecer cabeçalhos alternativos e assinalar conflitos de classificações.
-- Depois destas alterações, a sintaxe dos seis ficheiros JavaScript foi verificada e os testes sintéticos de metadados, disciplinas, tipos de nota e exclusividade da «Pauta Final» foram actualizados; a execução CI desta versão está pendente. **A auditoria dos seis XLSM reais ainda não foi repetida com esta versão.**
-- A migração SQL não foi aplicada nem executada numa base Supabase de desenvolvimento; a validação PostgreSQL continua pendente.
-- O deploy preview do PR #28 terminou com sucesso. Não houve publicação em produção nem alteração da branch main.
 
+- Os seis ficheiros XLSM foram convertidos com MarkItDown sem publicar o conteúdo convertido nem dados pessoais nos logs.
+- Os seis ficheiros foram lidos exclusivamente pela folha «Pauta Final». A validação estrutural identificou **320 linhas de alunos**; os 320 nomes extraídos coincidem com as respectivas células físicas originais (320/320), sem duplicação provocada por células mescladas.
+- Foram lidos **290 números de ordem** directamente das células da coluna identificada pelo cabeçalho «Nº». Em **30 linhas** não foi encontrado um número de ordem numérico válido (5 por ficheiro); esses campos ficam vazios. Não é gerada qualquer sequência artificial. A auditoria confirma também que o parser extrai **zero números de processo**.
+- Foram reconhecidas **14 447 células de classificação**: MT1 = 3 575, MT2 = 3 606, MT3 = 3 832 e MFD = 3 434. Todas as seis pautas têm os quatro tipos de classificação e não foram detectados conflitos estruturais nem avisos de metadados.
+- A auditoria estrutural não imprime nomes nem valores de notas. Confirma a localização, a quantidade e o tipo das classificações, mas **não equivale a uma comparação manual de cada nota com o resultado esperado no Excel**.
+- A suite automatizada passou com **18 testes e 0 falhas**. As duas migrações passaram a análise sintáctica PostgreSQL: 66 instruções SQL, 9 tabelas e 10 RPCs; passaram igualmente as verificações estáticas de RLS, permissões, unicidade e controlo transaccional.
+- O workflow também validou a sintaxe dos módulos JavaScript, o motor de pautas XLSM existente e os cinco mapas de integração. Os resultados são de CI/validação estática, não de execução numa base Supabase real.
+- As migrações continuam por aplicar numa base de desenvolvimento. Não houve alteração da `main`, migração para produção nem publicação de produção no Netlify.
 
-**Limite de validação:** até o workflow terminar com sucesso e as migrações serem executadas numa base de dados Supabase de desenvolvimento, não se deve considerar a importação real nem os documentos oficiais validados. A migração continua por aplicar; main e Netlify não são alterados.
-
+**Limite de validação:** a leitura estrutural dos seis modelos está validada, mas ainda falta confirmar visualmente as 30 linhas sem número de ordem, comparar as classificações com os valores oficiais, executar as migrações numa base Supabase de desenvolvimento e testar os fluxos completos no navegador.
 ## 11. Próxima etapa técnica
 1. Confirmar que o parser identifica correctamente as folhas e colunas nos seis modelos XLSM reais.
 2. Corrigir mapas de disciplinas/cabeçalhos que a auditoria real revelar.
