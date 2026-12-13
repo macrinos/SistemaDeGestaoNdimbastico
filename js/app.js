@@ -3962,21 +3962,25 @@ async function calcSit(aluno, notas, ano) {
   const isExame = aluno.classe === '9' || isEJA;
   const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
   const _isMap = notas instanceof Map;
-  for (let t2=1; t2<=3; t2++) {
-    let sem2 = 0;
-    dd.forEach(d2 => {
-      const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
-      if ((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
-    });
-    if (sem2 >= 5) return 'Desistido/a';
+  // A heurística trimestral de desistência aplica-se às classes regulares.
+  // Nos modelos de exame, notas em falta são negativas e entram nos critérios
+  // de reprovação/recurso; só uma situação explícita (_desistidoTri) substitui o resultado.
+  if (!isExame) {
+    for (let t2=1; t2<=3; t2++) {
+      let sem2 = 0;
+      dd.forEach(d2 => {
+        const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
+        if ((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
+      });
+      if (sem2 >= 5) return 'Desistido/a';
+    }
   }
 
   if (isExame) {
-    let negativas=0, directas=0, nucleares=0, sem=0, temRecurso=false;
+    let negativas=0, directas=0, nucleares=0, temRecurso=false;
     dd.forEach(d => {
       const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
       const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
-      if (mfd === null) sem++;
       if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
       const notaFinal = calcNotaFinalEJA(n, mfd);
       const emFalta = notaFinal === null || notaFinal === undefined;
@@ -3985,7 +3989,6 @@ async function calcSit(aluno, notas, ano) {
       if (emFalta || Number(notaFinal) < 6) directas++;
       if ((d === 'Língua Portuguesa' || d === 'Matemática') && negativa) nucleares++;
     });
-    if (sem >= dd.length) return 'Desistido/a';
     // Depois de recurso, a aprovação exige zero negativas remanescentes.
     if (temRecurso) return negativas === 0 ? 'Apto/a' : 'Não Apto/a';
     if (negativas === 0) return 'Apto/a';
