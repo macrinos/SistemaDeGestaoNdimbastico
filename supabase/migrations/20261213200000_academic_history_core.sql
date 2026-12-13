@@ -393,7 +393,19 @@ begin
       table_name || '_admin_all', table_name
     );
   end loop;
-end $$;
+end $;
+
+-- Os dados históricos confirmados são append-only nesta fase. As RPCs podem
+-- criar matrículas/notas, mas os perfis da Secretaria não podem apagar ou
+-- reescrever directamente os registos já confirmados.
+revoke update, delete on table public.academic_history_curricula from authenticated;
+revoke update, delete on table public.academic_history_curriculum_disciplines from authenticated;
+revoke update, delete on table public.academic_history_students from authenticated;
+revoke update, delete on table public.academic_history_student_links from authenticated;
+revoke update, delete on table public.academic_history_enrollments from authenticated;
+revoke update, delete on table public.academic_history_grades from authenticated;
+revoke delete on table public.academic_history_imports from authenticated;
+revoke delete on table public.academic_history_import_rows from authenticated;
 
 -- O registo de auditoria é append-only para clientes autenticados:
 -- a política administrativa acima não concede UPDATE/DELETE depois do revoke específico.
