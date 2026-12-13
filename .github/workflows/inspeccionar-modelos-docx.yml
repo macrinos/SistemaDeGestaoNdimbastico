@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar MarkItDown e leitor DOCX
-        run: python -m pip install --upgrade pip markitdown python-docx
+        run: python -m pip install --upgrade pip 'markitdown[docx]' python-docx
       - name: Converter e inspeccionar os modelos
         run: |
           mkdir -p analise-docx
