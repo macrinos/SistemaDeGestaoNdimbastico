@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+const source = fs.readFileSync('js/app.js', 'utf8');
+function extract(name) {
+  const start = source.indexOf('function ' + name + '(');
+  if (start < 0) throw new Error('Função não encontrada: ' + name);
+  const end = source.indexOf('\n}', start);
+  if (end < 0) throw new Error('Fim não encontrado: ' + name);
+  return source.slice(start, end + 2);
+}
+const context = {
+  S: { directores: [], discsPorClasse: {} },
+  DISC_BASE: ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'],
+  getN(notas, id, disc) {
+    return notas.find(n => n.disciplina === disc) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
+  },
+  getN_map() { throw new Error('O teste usa Array.'); }
+};
+const names = ['pNota','discs','calcMT','calcMFD','_sgeIsEducacaoFisica','calcMediaGeral','calcNotaFinalEJA','calcSit'];
+vm.createContext(context);
+vm.runInContext(names.map(extract).join('\n') + '\nthis.api={discs,calcMT,calcMFD,calcMediaGeral,calcNotaFinalEJA,calcSit};', context);
+const api = context.api;
+function marks(subjects, changes = {}) {
+  return subjects.map(d => Object.assign({disciplina:d,mt1:12,mt2:12,mt3:12,mac1:12,mac2:12,mac3:12,ne:12,rec:null}, changes[d] || {}));
+}
+const subjects9 = ['Língua Portuguesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const subjectsEJA = ['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+assert.equal(api.calcMT(10,11),11);
+assert.equal(api.calcMFD(9,10,11),10);
+assert.equal(api.calcNotaFinalEJA({ne:9,rec:null},10),10);
+context.S.directores = [{classe:'9',turma:'A',lingua:'Língua Francesa'}];
+let selected = api.discs({classe:'9',turma:'A'});
+assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
+context.S.directores = [];
+selected = api.discs({classe:'9',turma:'B',lingua:'Francês'});
+assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
+let n = marks(subjects9);
+assert.equal(api.calcSit({id:'1',classe:'9',turma:'A'},n,'2025/2026'),'Apto/a');
+n = marks(subjects9, {'Língua Portuguesa':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9}});
+assert.equal(api.calcSit({id:'2',classe:'9',turma:'A'},n,'2025/2026'),'Recurso');
+n = marks(subjects9, {'Biologia':{mt1:5,mt2:5,mt3:5,mac1:5,mac2:5,mac3:5,ne:5}});
+assert.equal(api.calcSit({id:'3',classe:'9',turma:'A'},n,'2025/2026'),'Não Apto/a');
+n = marks(subjects9, {'Língua Portuguesa':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9},'Matemática':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9}});
+assert.equal(api.calcSit({id:'4',classe:'9',turma:'A'},n,'2025/2026'),'Não Apto/a');
+n = marks(subjects9, {'Biologia':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9},'Física':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9},'Química':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9},'Geografia':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9}});
+assert.equal(api.calcSit({id:'5',classe:'9',turma:'A'},n,'2025/2026'),'Não Apto/a');
+n = marks(subjects9, {'Língua Portuguesa':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9,rec:10}});
+assert.equal(api.calcSit({id:'6',classe:'9',turma:'A'},n,'2025/2026'),'Apto/a');
+n = marks(subjectsEJA, {'Ed. Física':{mt1:0,mt2:0,mt3:0,mac1:0,mac2:0,mac3:0,ne:0}});
+assert.equal(api.calcSit({id:'7',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a');
+assert.equal(api.calcMediaGeral({id:'8',classe:'EJA2',turma:'A'},n,'2025/2026'),12);
+n = marks(subjectsEJA).filter(x => x.disciplina !== 'Ed. Física');
+assert.equal(api.calcSit({id:'9',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a');
+console.log('9 verificações académicas passaram.');
