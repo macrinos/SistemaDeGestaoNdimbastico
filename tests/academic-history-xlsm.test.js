@@ -173,6 +173,18 @@ test('assinala valores divergentes na mesma disciplina e tipo de classificação
  assert.equal(result.conflicts[0].source_cell,'G3');
 });
 
+test('sinaliza duas variantes de língua e mantém apenas a primeira para revisão',()=>{
+ const english={discipline_code:'lingua_estrangeira',discipline_name:'Língua Inglesa',discipline_variant:'ingles',grade_type:'MT1',grade_value:14,raw_value:'14',source_sheet:'Pauta Final',source_cell:'H3'};
+ const french={...english,discipline_name:'Língua Francesa',discipline_variant:'frances',grade_value:16,raw_value:'16',source_cell:'L3'};
+ const result=xlsm.reconcileGrades([english,french]);
+ assert.equal(result.grades.length,1);
+ assert.equal(result.grades[0].discipline_variant,'ingles');
+ assert.equal(result.conflicts.length,1);
+ assert.equal(result.conflicts[0].grade_type,'VARIANTE');
+ assert.equal(result.conflicts[0].first_value,'ingles');
+ assert.equal(result.conflicts[0].other_value,'frances');
+});
+
 test('não duplica aluno quando o nome está mesclado verticalmente',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
   '!ref':'A1:F4', '!merges':[{s:{r:2,c:1},e:{r:3,c:1}}],
