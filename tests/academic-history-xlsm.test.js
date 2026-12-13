@@ -150,6 +150,29 @@ test('ignora texto de cabeçalho propagado como se fosse número de ordem',()=>{
  }finally{delete global.window;}
 });
 
+test('colapsa classificações repetidas idênticas sem criar conflito',()=>{
+ const grade={discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',assessment_period:'T1',grade_value:12,raw_value:'12',source_cell:'C3'};
+ const repeated={...grade,assessment_period:'T2',source_cell:'G3'};
+ const result=xlsm.reconcileGrades([grade,repeated]);
+ assert.equal(result.grades.length,1);
+ assert.equal(result.duplicateCount,1);
+ assert.equal(result.conflicts.length,0);
+});
+
+test('assinala valores divergentes na mesma disciplina e tipo de classificação',()=>{
+ const first={discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',assessment_period:'T1',grade_value:12,raw_value:'12',source_sheet:'Pauta Final',source_cell:'C3'};
+ const second={...first,assessment_period:'T2',grade_value:10,raw_value:'10',source_cell:'G3'};
+ const result=xlsm.reconcileGrades([first,second]);
+ assert.equal(result.grades.length,1);
+ assert.equal(result.grades[0].grade_value,12);
+ assert.equal(result.duplicateCount,1);
+ assert.equal(result.conflicts.length,1);
+ assert.equal(result.conflicts[0].first_value,12);
+ assert.equal(result.conflicts[0].other_value,10);
+ assert.equal(result.conflicts[0].first_source_cell,'C3');
+ assert.equal(result.conflicts[0].source_cell,'G3');
+});
+
 test('não duplica aluno quando o nome está mesclado verticalmente',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
   '!ref':'A1:F4', '!merges':[{s:{r:2,c:1},e:{r:3,c:1}}],
