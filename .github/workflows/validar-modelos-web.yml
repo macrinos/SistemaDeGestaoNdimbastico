@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - docs/modelos-exame
+      - main
     paths:
       - 'js/app.js'
       - 'js/angola-locations.js'
