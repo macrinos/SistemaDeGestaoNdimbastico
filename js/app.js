@@ -512,14 +512,6 @@ function _sgeNotificarNotaActualizada(nota, origem) {
     window.dispatchEvent(new CustomEvent('sge:notas-actualizadas', {
       detail: { id: String(nota.id), origem: origem || 'local' }
     }));
-    if (origem !== 'realtime') {
-      const activePane = document.querySelector('.tab-pane.active');
-      if (activePane && activePane.id === 'tab-pautastrim' && typeof window.loadPT === 'function') {
-        window.loadPT();
-      } else if (activePane && activePane.id === 'tab-pautageral' && typeof window.loadPG === 'function') {
-        window.loadPG();
-      }
-    }
   } catch (error) {
     console.warn('[SGE] Não foi possível propagar a alteração da nota:', error);
   }
@@ -3800,12 +3792,8 @@ document.addEventListener('change', function(e) {
   }
 });
 
-// Verifica se aluno foi marcado como desistido num trimestre anterior
-// Retorna o trimestre em que desistiu, ou null se não desistiu
-// FIX3: _checkAlunoDesistido — identifica desistidos para visualização e bloqueio manual.
-// Considera desistido o aluno cujo campo _desistidoTri foi explicitamente marcado pelo admin,
-// OU quando TODAS as disciplinas estão sem nota num trimestre (evitar falsos positivos
-// em alunos recém-matriculados que ainda não têm nenhuma nota lançada).
+// Verifica se o administrador marcou explicitamente o aluno como desistente.
+// A falta de notas num trimestre aberto ou futuro nunca é usada para bloquear lançamentos.
 async function _checkAlunoDesistido(aid, ano) {
   try {
     const aluno = await dbGet('alunos', aid).catch(()=>null);
