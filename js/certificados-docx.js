@@ -458,9 +458,13 @@
     btn.textContent = '📄 Exportar DOCX oficial';
     area.insertBefore(btn, area.firstChild);
   }
-  document.addEventListener('click', async function (event) {
-    const btn = event.target && event.target.closest ? event.target.closest('#btn-exportar-certificado-docx') : null;
-    if (!btn) return;
+  // Handler global chamado directamente pelo botão. Evita que listeners globais
+  // de outros módulos interrompam a propagação do clique antes da delegação.
+  async function handleDocxExportClick(event) {
+    const btn = event && event.currentTarget
+      ? event.currentTarget
+      : document.getElementById('btn-exportar-certificado-docx');
+    if (!btn || btn.disabled) return;
     const active = document.querySelector('#cert-lista .btn-cert.active');
     const alunoId = active && active.dataset.id;
     if (!alunoId) {
@@ -481,7 +485,8 @@
       btn.disabled = false;
       btn.textContent = label;
     }
-  });
+  }
+  window.sgeExportarCertificadoDOCX = handleDocxExportClick;
 
   const observer = new MutationObserver(injectButton);
   function startObserver() {
