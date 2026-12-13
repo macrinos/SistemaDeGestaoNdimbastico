@@ -224,6 +224,33 @@ for (const protectedId of ['pg-cls','pg-trm','pg-container','btn-edit-rec-pg','b
   assert.equal(document.querySelectorAll('#'+protectedId).length, 1, 'A FASE 6 deve preservar #'+protectedId+'.');
 }
 
+// SECRETARIA — FASE 7, GRUPO 1: uniformização visual de Matrícula e Dados dos Alunos.
+const secretariaVisualStart = styles.indexOf('/* SECRETARIA — FASE 7 — GRUPO 1: matrícula e dados dos alunos */');
+assert.ok(secretariaVisualStart >= 0, 'Os estilos da Secretaria — FASE 7, Grupo 1 devem existir.');
+const secretariaVisualCss = styles.slice(secretariaVisualStart);
+assert.ok(secretariaVisualCss.includes('@media screen'), 'Os estilos da FASE 7 devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-matricula #mat-nova > .card',
+  '#tab-matricula #mat-confirmar .tbl-wrap',
+  '#tab-dados > .fbar',
+  '#tab-dados #da-list > .card',
+  '#tab-dados #da-list > .empty'
+]) {
+  assert.ok(secretariaVisualCss.includes(selector), 'A Secretaria deve uniformizar o componente: '+selector);
+}
+assert.ok(secretariaVisualCss.includes('@media screen and (max-width:768px)'), 'Matrícula e Dados dos Alunos devem ter adaptação móvel.');
+assert.ok(!secretariaVisualCss.includes('@media print'), 'A FASE 7 não deve alterar regras de impressão.');
+for (const id of [
+  'tab-matricula','mat-nova','mat-confirmar','m-nome','m-proc','m-sexo','m-dnasc','m-pai','m-mae',
+  'm-enc','m-tel','m-email','m-nat','m-mun','m-prov','m-deficiencia','m-bi','m-biloc','m-bidat',
+  'm-cls','m-per','m-lng','m-foto-area','m-foto-input','m-foto-data','btn-matricular','btn-limpar-mat',
+  'cf-cls','cf-trm','btn-conf-todos','btn-exp-conf-docx','cf-tbody',
+  'tab-dados','da-search','da-cls','da-trm','da-list','btn-exp-dados-excel','btn-print-dados'
+]) {
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'A FASE 7 deve preservar o contrato da Secretaria: #'+id+'.');
+}
+assert.ok(document.querySelector('#tab-alunos .alunos-header'), 'A FASE 7 deve preservar a reformulação da Lista dos Alunos da FASE 4.');
+
 // Contratos e estrutura visual da Lista dos Alunos — FASE 4.
 const alunosTab = document.getElementById('tab-alunos');
 assert.ok(alunosTab, 'A Lista dos Alunos deve manter #tab-alunos.');

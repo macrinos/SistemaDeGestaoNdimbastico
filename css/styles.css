@@ -1431,3 +1431,249 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     min-width:980px;
   }
 }
+
+
+/* SECRETARIA — FASE 7 — GRUPO 1: matrícula e dados dos alunos */
+@media screen {
+  #tab-matricula > .sh,
+  #tab-dados > .sh {
+    align-items:center;
+    gap:14px;
+    padding:15px 18px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:14px;
+    background:var(--bg1);
+    box-shadow:0 5px 18px rgba(15,23,42,.045);
+  }
+  #tab-matricula > .sh .sh-title,
+  #tab-dados > .sh .sh-title {
+    font-size:21px;
+    font-weight:800;
+    letter-spacing:-.025em;
+  }
+  #tab-matricula > .itabs {
+    gap:5px;
+    padding:4px;
+    margin:0 0 14px;
+    border:1px solid var(--br);
+    border-radius:11px;
+    background:var(--bg1);
+  }
+  #tab-matricula > .itabs .itab {
+    min-height:36px;
+    padding:8px 14px;
+    border-radius:8px;
+    font-size:11px;
+    font-weight:700;
+  }
+  #tab-matricula #mat-nova > .card {
+    padding:19px;
+    border:1px solid var(--br);
+    border-radius:15px;
+    background:var(--bg1);
+    box-shadow:0 8px 24px rgba(15,23,42,.055);
+  }
+  #tab-matricula #mat-nova .card-title {
+    margin-bottom:17px;
+    padding-bottom:12px;
+    border-bottom:1px solid var(--br);
+    font-size:15px;
+    font-weight:800;
+    letter-spacing:-.015em;
+  }
+  #tab-matricula #mat-nova .g2 {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:13px 15px;
+  }
+  #tab-matricula #mat-nova .fg {
+    min-width:0;
+    margin-bottom:1px;
+  }
+  #tab-matricula #mat-nova .fl {
+    display:block;
+    margin-bottom:6px;
+    color:var(--tx2);
+    font-size:10px;
+    font-weight:750;
+    line-height:1.35;
+  }
+  #tab-matricula #mat-nova .fc {
+    min-height:40px;
+    border-radius:9px;
+    font-size:12px;
+  }
+  #tab-matricula #mat-nova .photo-area {
+    width:112px;
+    height:138px;
+    border-radius:12px;
+    background:var(--bg2);
+  }
+  #tab-matricula #mat-nova > .card > .flex.gap.mt {
+    align-items:center;
+    padding-top:15px;
+    margin-top:18px;
+    border-top:1px solid var(--br);
+  }
+  #tab-matricula #mat-nova > .card > .flex.gap.mt .btn {
+    min-height:39px;
+    padding:9px 16px;
+    border-radius:9px;
+    font-weight:750;
+  }
+  #tab-matricula #mat-confirmar .fbar {
+    gap:12px;
+    padding:13px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-matricula #mat-confirmar .fbar .fc {
+    min-height:38px;
+  }
+  #tab-matricula #mat-confirmar .tbl-wrap {
+    margin-top:12px;
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-matricula #mat-confirmar .tbl-wrap table {
+    min-width:650px;
+  }
+  #tab-dados > .fbar {
+    display:grid;
+    grid-template-columns:minmax(220px,2fr) repeat(2,minmax(145px,1fr));
+    gap:12px;
+    padding:13px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-dados > .fbar .fg {
+    min-width:0;
+    margin:0;
+  }
+  #tab-dados > .fbar .fl {
+    display:block;
+    margin-bottom:6px;
+    color:var(--tx2);
+    font-size:10px;
+    font-weight:750;
+  }
+  #tab-dados > .fbar .fc {
+    min-width:0;
+    min-height:39px;
+    border-radius:9px;
+  }
+  #tab-dados #da-list {
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));
+    align-items:stretch;
+    gap:12px!important;
+  }
+  #tab-dados #da-list > .card {
+    min-width:0;
+    padding:14px;
+    border-top:1px solid var(--br)!important;
+    border-right:1px solid var(--br)!important;
+    border-bottom:1px solid var(--br)!important;
+    border-left-width:3px!important;
+    border-left-style:solid!important;
+    border-radius:13px;
+    background:var(--bg1);
+    box-shadow:0 5px 17px rgba(15,23,42,.045);
+    transition:box-shadow .15s ease,transform .15s ease;
+  }
+  #tab-dados #da-list > .card:hover {
+    box-shadow:0 9px 24px rgba(15,23,42,.085);
+    transform:translateY(-1px);
+  }
+  #tab-dados #da-list > .card > .flex.gap.aic {
+    min-width:0;
+    gap:12px!important;
+  }
+  #tab-dados #da-list > .card > .flex.gap.aic > div[style*="flex:1"] {
+    min-width:0;
+  }
+  #tab-dados #da-list > .card > .flex.gap.aic > div[style*="flex:1"] > div:first-child {
+    overflow-wrap:anywhere;
+    color:var(--tx);
+    font-size:14px!important;
+    line-height:1.35;
+  }
+  #tab-dados #da-list .btn-ver-d,
+  #tab-dados #da-list .btn-edit-d {
+    min-height:34px;
+    padding:7px 10px;
+    border-radius:8px;
+    white-space:nowrap;
+  }
+  #tab-dados #da-list > .empty {
+    min-height:150px;
+    grid-column:1/-1;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    padding:25px 18px;
+    border:1px dashed var(--br2);
+    border-radius:13px;
+    background:var(--bg1);
+    color:var(--tx2);
+    text-align:center;
+  }
+}
+@media screen and (max-width:768px) {
+  #tab-matricula > .sh,
+  #tab-dados > .sh {
+    align-items:flex-start;
+    flex-direction:column;
+    padding:13px!important;
+    margin-bottom:11px;
+  }
+  #tab-matricula > .sh .sh-title,
+  #tab-dados > .sh .sh-title {
+    font-size:19px;
+  }
+  #tab-matricula #mat-nova > .card {
+    padding:13px;
+  }
+  #tab-matricula #mat-nova > .card > .flex.gap.wrap {
+    flex-direction:column;
+    gap:12px;
+  }
+  #tab-matricula #mat-nova > .card > .flex.gap.wrap > div:first-child {
+    width:100%;
+    min-width:0!important;
+  }
+  #tab-matricula #mat-nova > .card > .flex.gap.wrap > div:nth-child(2) {
+    display:flex;
+    align-items:center;
+    gap:12px;
+    padding-top:0!important;
+  }
+  #tab-matricula #mat-nova .g2 {
+    grid-template-columns:minmax(0,1fr);
+    gap:10px;
+  }
+  #tab-matricula #mat-nova .photo-area {
+    width:78px;
+    height:96px;
+  }
+  #tab-matricula #mat-confirmar .fbar {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+  }
+  #tab-dados > .fbar {
+    grid-template-columns:minmax(0,1fr);
+    gap:9px;
+    padding:11px;
+  }
+  #tab-dados #da-list {
+    grid-template-columns:minmax(0,1fr);
+    gap:9px!important;
+  }
+  #tab-dados #da-list > .card > .flex.gap.aic {
+    flex-wrap:wrap;
+  }
+}
