@@ -108,14 +108,24 @@
       const value = textOf(p);
       if (!value) return;
 
-      // Preenche o número do processo individual apenas quando o aluno
-      // tem esse dado registado; caso contrário, mantém o texto do modelo.
-      if (numeroProcesso && /processo individual\\s+n(?:\\.?\\s*[º°]|º)/i.test(value)) {
+      // Preenche apenas o número do processo individual, preservando
+      // o prefixo e o texto institucional do modelo, mesmo com variantes de n.º.
+      if (numeroProcesso) {
         const nodes = textNodes(p);
         const full = nodes.map(n => n.textContent || '').join('');
-        const match = full.match(/(processo individual\\s+n(?:\\.?\\s*[º°]|º)\\s*)(.*?)(?=\\s+e do livro de registo)/i);
-        if (match && match.index !== undefined) {
-          replaceSpan(nodes, match.index + match[1].length, match[2].length, numeroProcesso);
+        const lower = full.toLocaleLowerCase();
+        const marker = lower.indexOf('processo individual');
+        const bookMarker = marker >= 0 ? lower.indexOf('e do livro', marker) : -1;
+        if (marker >= 0 && bookMarker > marker) {
+          const prefix = full.slice(marker, bookMarker).match(/^processo individual\\s+n[.º°]*\\s*/i);
+          if (prefix) {
+            const numberStart = marker + prefix[0].length;
+            let numberEnd = bookMarker;
+            while (numberEnd > numberStart && /\\s/.test(full[numberEnd - 1])) numberEnd--;
+            if (numberEnd >= numberStart) {
+              replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
+            }
+          }
         }
       }
 
