@@ -276,7 +276,8 @@ function mapGrades(enrollment){
 }
 async function getTermData(student){
  if(!isAdmin()) return {students:[],notes:[]};
- const history=await getStudentHistory(student.id);
+ let history=[];
+ try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
  const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
@@ -350,7 +351,8 @@ function patchCertificateCalc(){
  const original=window.calcNotasCiclo;
  window.calcNotasCiclo=async function(student){
   const result=await original(student);
-  const history=await getStudentHistory(student.id);
+  let history=[];
+  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Histórico central indisponível; certificado mantém cálculo anterior.',error);return result;}
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
