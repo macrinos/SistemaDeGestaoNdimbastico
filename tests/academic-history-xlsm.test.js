@@ -372,7 +372,7 @@ test('lê exclusivamente Pauta Final e ignora um !ref Excel gigantesco',()=>{
   },
   utils:{
    decode_cell:address=>{
-    const match=address.match(/^([A-Z]+)(\\d+)$/);
+    const match=address.match(/^([A-Z]+)(\d+)$/);
     let col=0;for(const ch of match[1])col=col*26+ch.charCodeAt(0)-64;
     return {r:Number(match[2])-1,c:col-1};
    },
