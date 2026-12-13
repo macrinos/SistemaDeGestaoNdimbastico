@@ -726,7 +726,12 @@ function _sgeTeacherQuarter(note, quarter) {
   return visit(note,0);
 }
 function _sgeTeacherRecordIds(record) {
-  return [record.id,record.aid,record.alunoId,record.idAluno,record.masterId]
+  return [record.id,record.aid,record.alunoId,record.idAluno,record.masterId,record.studentId]
+    .filter(v=>v!==null&&v!==undefined&&String(v).trim()!=='')
+    .map(v=>String(v).trim());
+}
+function _sgeTeacherNoteStudentIds(note) {
+  return [note.alunoId,note.aid,note.idAluno,note.masterId,note.studentId]
     .filter(v=>v!==null&&v!==undefined&&String(v).trim()!=='')
     .map(v=>String(v).trim());
 }
@@ -749,7 +754,7 @@ function _sgeTeacherLaunchStatus(p) {
       });
       const studentIds=new Set(turmaStudents.flatMap(_sgeTeacherRecordIds));
       const matching=(notes||[]).filter(n=>{
-        const noteIds=_sgeTeacherRecordIds(n);
+        const noteIds=_sgeTeacherNoteStudentIds(n);
         return noteIds.some(id=>studentIds.has(id)) &&
           normDisc(n.disciplina||n.disc||n.disciplinaNome)===normDisc(as.disciplina) &&
           (!n.anoLectivo||String(n.anoLectivo)===year);
