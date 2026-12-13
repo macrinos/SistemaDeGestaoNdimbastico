@@ -5491,7 +5491,7 @@ function _sgeMunicipalityOptions(province, selected) {
   const names = Array.isArray(_SGE_DPA[province]) ? _SGE_DPA[province] : [];
   let html = '<option value="">-- Seleccionar município --</option>';
   if (selected && !names.includes(selected)) {
-    html += '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+    html += '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>';
   }
   html += names.map(m => '<option value="'+_sgeOptionText(m)+'" '+(m===selected?'selected':'')+'>'+_sgeOptionText(m)+'</option>').join('');
   return html;
