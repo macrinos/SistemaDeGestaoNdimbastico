@@ -15,7 +15,10 @@ const context = {
   getN(notas, id, disc) {
     return notas.find(n => n.disciplina === disc) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
   },
-  getN_map() { throw new Error('O teste usa Array.'); }
+  getN_map(notasMap, id, disc, ano) {
+    const key = id + '__' + disc + '__' + String(ano || '').replace(/\\//g,'_');
+    return notasMap.get(key) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
+  }
 };
 const names = ['pNota','discs','calcMT','calcMFD','_sgeIsEducacaoFisica','calcMediaGeral','calcNotaFinalEJA','calcSit'];
 vm.createContext(context);
@@ -63,4 +66,6 @@ assert.equal(api.calcSit({id:'9',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a
 n = marks(subjectsEJA, {'Ed. Física':{mt1:0,mt2:0,mt3:0,mac1:0,mac2:0,mac3:0,ne:0}});
 assert.equal(api.calcSit({id:'10',classe:'EJA1',turma:'A'},n,'2025/2026'),'Transita','Educação Física também não pode afectar a transição do 1.º Ano EJA');
 assert.equal(api.calcMediaGeral({id:'11',classe:'EJA1',turma:'A'},n,'2025/2026'),12,'Educação Física deve ser excluída da média do 1.º Ano EJA');
-console.log('14 verificações académicas passaram.');
+const mapNotes = new Map(n.map(x => ['12__'+x.disciplina+'__2025_2026',x]));
+assert.equal(api.calcSit({id:'12',classe:'EJA2',turma:'A'},mapNotes,'2025/2026'),'Apto/a','o caminho Map usado pelas vistas deve aplicar os mesmos critérios oficiais');
+console.log('15 verificações académicas passaram.');
