@@ -438,8 +438,13 @@ function patchCertificateCalc(){
     /Educação Física|Ed\. Física/i.test(d)?'Ed. Física':d;
    const v=result.npClasse[cl]?.[d];if(v==null)return;(valuesBySlot[slot] ||= []).push(Number(v));
   }));
-  const averages=slots.map(slot=>{const v=valuesBySlot[slot]||[];return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):0;});
-  result.mGeral=Object.values(valuesBySlot).some(v=>v.length)?Math.round(averages.reduce((a,b)=>a+b,0)/slots.length):null;
+  // Ausência de MFD não é zero: só entram na média as disciplinas com
+  // classificação histórica oficial efectivamente registada.
+  const averages=slots.map(slot=>{
+   const v=valuesBySlot[slot]||[];
+   return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):null;
+  }).filter(value=>value!==null);
+  result.mGeral=averages.length?Math.round(averages.reduce((a,b)=>a+b,0)/averages.length):null;
   return result;
  };
  window._ahCertPatched=true;
