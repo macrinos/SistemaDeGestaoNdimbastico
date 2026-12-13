@@ -340,7 +340,10 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant);
+   if(code==='lingua_estrangeira'){
+    disc=historicalLanguageFor(e,variant);
+    if(!disc)return;
+   }
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
@@ -413,7 +416,10 @@ function patchCertificateCalc(){
     const [code,variant]=key.split('|');
     if(cl.startsWith('EJA')&&code==='educacao_fisica')return;
     let disc=disciplineNames[code]||g.discipline;
-    if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant,activeLanguage);
+    if(code==='lingua_estrangeira'){
+     disc=historicalLanguageFor(e,variant);
+     if(!disc)return;
+    }
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
     const mfd=g.mfd!=null?Number(g.mfd):null;
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
