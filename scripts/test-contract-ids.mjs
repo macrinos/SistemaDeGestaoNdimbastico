@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const improvements = readFileSync(new URL('../js/melhorias.js', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
-const redesignCssMarker = '/* ═══════════════════════════════════════════════════════════════════════\\n   CABEÇALHO DESKTOP — FASE 2 (769px+)';
+const redesignCssMarker = '/* ═══════════════════════════════════════════════════════════════════════\n   CABEÇALHO DESKTOP — FASE 2 (769px+)';
 const redesignCssStart = styles.indexOf(redesignCssMarker);
 assert.ok(redesignCssStart > 0 && styles.slice(0, redesignCssStart).trimEnd().endsWith('@media screen {'), 'Todo o CSS acrescentado no redesign deve estar isolado em @media screen.');
 assert.ok(styles.trimEnd().endsWith('}'), 'O bloco global @media screen do redesign deve estar correctamente fechado.');
