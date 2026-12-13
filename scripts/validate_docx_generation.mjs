@@ -103,6 +103,10 @@ async function generatedDoc(classe,id) {
   assert(names.includes('word/styles.xml'),'os estilos originais devem ser preservados');
   assert(names.some(n=>n.startsWith('word/media/')),'a insígnia/imagens originais devem ser preservadas');
   const xml=await zip.file('word/document.xml').async('text');
+  for (const partName of names.filter(n=>n.endsWith('.xml'))) {
+    const partText=await zip.file(partName).async('text');
+    if (partText.includes('Conferido') || partText.includes('conferido')) console.log('DEBUG_XML_PART',partName,partText.slice(Math.max(0,partText.toLowerCase().indexOf('conferido')-180),partText.toLowerCase().indexOf('conferido')+350));
+  }
   const doc=new DOMParser().parseFromString(xml,'application/xml');
   const rows=doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','tr');
   const bodyText=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(' ');
