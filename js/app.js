@@ -3525,10 +3525,23 @@ function _sgeIsEducacaoFisica(disc) {
   return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
 }
 
+// Currículos fixos dos dois modelos oficiais de exame.
+// A língua é a opção já resolvida por discs(); PE não entra no EJA.
+function _sgeDiscsResultado(aluno) {
+  const lista = discs(aluno);
+  const lingua = lista.find(d => d === 'Língua Inglesa' || d === 'Língua Francesa') || 'Língua Inglesa';
+  if (aluno && aluno.classe === '9') {
+    return ['Língua Portuguesa',lingua,'Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+  }
+  if (aluno && (aluno.classe === 'EJA1' || aluno.classe === 'EJA2')) {
+    return ['Língua Portuguesa',lingua,'Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
+  }
+  return lista;
+}
+
 function calcMediaGeral(aluno, notas, ano) {
   const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
-  // Educação Física não integra o percurso avaliável EJA.
-  const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
+  const dd = _sgeDiscsResultado(aluno);
   let tot = 0;
   const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
   const _isMap = notas instanceof Map;
@@ -3976,7 +3989,7 @@ function calcSit(aluno, notas, ano) {
   if (aluno._desistidoTri) return 'Desistido/a';
   const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
   const isExame = aluno.classe === '9' || aluno.classe === 'EJA2';
-  const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
+  const dd = _sgeDiscsResultado(aluno);
   const _isMap = notas instanceof Map;
   // A heurística trimestral de desistência aplica-se às classes regulares.
   // Nos modelos de exame, notas em falta são negativas e entram nos critérios
@@ -6321,7 +6334,7 @@ async function loadConselho(){
   const notas = notasCN;
   const notasMap = _buildNotasMap(notas);
   const isEJAClass = c==='EJA1' || c==='EJA2';
-  const dd = discs(alunos[0]).filter(d => !(isEJAClass && _sgeIsEducacaoFisica(d)));
+  const dd = _sgeDiscsResultado(alunos[0]);
   const isExame = c==='9'||c==='EJA2';
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
@@ -6332,8 +6345,7 @@ async function loadConselho(){
   // A elegibilidade é calculada pelo mesmo motor usado nas pautas e nas confirmações.
   const candidatos = [];
   alunos.forEach(a => {
-    const isEJAAluno = a.classe==='EJA1' || a.classe==='EJA2';
-    const ddAluno = discs(a).filter(d => !(isEJAAluno && _sgeIsEducacaoFisica(d)));
+    const ddAluno = _sgeDiscsResultado(a);
     const discsNeg = [];
     if (a.classe==='9' || a.classe==='EJA2') {
       if (calcSit(a,notasMap,S.ano) !== 'Recurso') return;
@@ -6865,8 +6877,7 @@ function _abrirModalExportarActas() {
         alunosTurma.forEach(a=>{
           const situacao = calcSit(a,nMapT,S.ano);
           if (situacao !== 'Recurso') return;
-          const isEJA = a.classe==='EJA1'||a.classe==='EJA2';
-          const ddAluno = discs(a).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
+          const ddAluno = _sgeDiscsResultado(a);
           const dNeg = [];
           ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
@@ -7703,8 +7714,7 @@ async function loadEst(){
   // Situação de um trimestre: Educação Física não entra nos dois anos EJA.
   function _calcSitTriEst(a, triNum) {
     if (_isDesistidoEst(a)) return 'Desistido/a';
-    const isEJA = a.classe==='EJA1' || a.classe==='EJA2';
-    const dd2 = discs(a).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
+    const dd2 = _sgeDiscsResultado(a);
     const isEx2 = a.classe==='9'||a.classe==='EJA2';
     let neg2=0, semNota=0;
     dd2.forEach(d2=>{
