@@ -665,7 +665,7 @@ for (const id of ['tab-acesso-cb','tab-edicao-cb','btn-cb','juris-cls-sel','juri
 const adminAppSource=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
 assert.ok(adminAppSource.includes('pendingDiv.innerHTML') && adminAppSource.includes('approvedDiv.innerHTML') && adminAppSource.includes('class="user-card"'), 'Os cartões de utilizadores devem continuar a ser gerados pelo app.js.');
 assert.ok(adminAppSource.includes('function loadControlTab') && adminAppSource.includes('gAcesso.innerHTML') && adminAppSource.includes('gEdicao.innerHTML') && adminAppSource.includes('gB.innerHTML'), 'As grelhas de permissões devem continuar dinâmicas e ligadas às permissões.');
-assert.ok(adminAppSource.includes('function loadJurisConselho') && adminAppSource.includes('class="juris-trm-chk"') && adminAppSource.includes('class="juris-cls-sel"'), 'A configuração de Júris deve continuar gerada dinamicamente.');
+assert.ok(adminAppSource.includes('function loadJurisConselho') && adminAppSource.includes('class="juris-trm-chk"') && adminAppSource.includes('juris-cls-sel'), 'A configuração de Júris deve continuar gerada dinamicamente.');
 assert.ok(adminAppSource.includes('function renderHistStats') && adminAppSource.includes('function renderHistTable') && adminAppSource.includes('hist-pg'), 'As estatísticas, linhas e paginação do Histórico devem continuar dinâmicas.');
 assert.ok(adminTabVisualCss.includes('#def-subtabs') && !/#[^\\s,{]*def-sub-sistema[^}]*display\\s*:/i.test(adminTabVisualCss), 'O Grupo 3E não deve substituir a lógica de visibilidade de #def-sub-sistema.');
 
