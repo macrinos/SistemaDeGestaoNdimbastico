@@ -120,39 +120,39 @@
   }
   function findStudentRows(grid){
     const out=[];
+    // Identificar o cabeçalho da coluna de ordem na mesma linha do cabeçalho
+    // do nome. Não confundir "Nº de Negativas" ou outros indicadores estatísticos.
+    const orderHeaderColumns=new Set();
+    for(let hr=0;hr<grid.length;hr++){
+      const headerRow=grid[hr]||[];
+      const nameHeaderCols=[];
+      for(let col=0;col<headerRow.length;col++){
+        const label=norm(headerRow[col]?.v);
+        if(/^(?:nome|nome completo|nome do aluno|aluno)$/.test(label))nameHeaderCols.push(col);
+      }
+      if(!nameHeaderCols.length)continue;
+      const firstNameCol=Math.min(...nameHeaderCols);
+      for(let col=0;col<firstNameCol;col++){
+        const label=norm(headerRow[col]?.v);
+        const isOrderHeader=['n','no','num','numero','n ordem','n de ordem','numero de ordem','numero ordem','n aluno','n de aluno'].includes(label)||(/ordem/.test(label)&&!/processo/.test(label));
+        if(isOrderHeader)orderHeaderColumns.add(col);
+      }
+    }
+    const orderColumns=[...orderHeaderColumns].sort((a,b)=>a-b);
     for(let r=0;r<grid.length;r++){
       const row=grid[r]||[];
       const candidates=[];
       for(let c=0;c<row.length;c++){
         const v=row[c]?.w??row[c]?.v;
-        if(likelyStudentName(v)) candidates.push({name:text(v),nameCol:c});
+        if(likelyStudentName(v))candidates.push({name:text(v),nameCol:c});
       }
-      if(!candidates.length) continue;
+      if(!candidates.length)continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let orderNumber='',orderCol=-1;
-      const columnHeader=col=>{
-        const parts=[];
-        // Ler apenas células que parecem rótulos de cabeçalho; não concatenar
-        // os números/nomes das linhas anteriores, que anulavam o cabeçalho "Nº".
-        for(let hr=0;hr<r;hr++){
-          const h=norm(grid[hr]?.[col]?.v);
-          if(!h)continue;
-          if(/processo|ordem/.test(h)||/^(?:n|no|num|numero)$/.test(h)||/^n (?:de )?(?:aluno|ordem|processo)$/.test(h))
-            parts.push(h);
-        }
-        return parts.join(' ');
-      };
-      // A «Pauta Final» contém Nº de Ordem, não Nº de Processo.
-      // Não inferir nem procurar número de processo nesta fonte.
-      for(let col=0;col<chosen.nameCol;col++){
-        const header=columnHeader(col);
-        if((/ordem|ordem do aluno|numero de ordem|^n$/.test(header)||/(?:^| )n (?:aluno|ordem)(?: |$)/.test(header))&&!/processo/.test(header)){
-          if(row[col]){orderNumber=text(row[col].w??row[col].v);orderCol=col;break;}
-        }
-      }
+      const orderCol=orderColumns.find(col=>col<chosen.nameCol)??-1;
+      const orderNumber=orderCol>=0&&row[orderCol]?text(row[orderCol].w??row[orderCol].v):'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
-      if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
+      if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
       out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderNumberSource:orderNumber?'column_header':''});
     }
     return out;
