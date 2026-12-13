@@ -63,6 +63,10 @@
 
   // ── Fila offline ──────────────────────────────────────────────────
   const _offlineQueue = { chat: [], conv: [] };
+  // Contadores derivados dos snapshots completos, nunca de incrementos/decrementos isolados.
+  let _officialUnreadCount = 0;
+  let _chatUnreadCount = 0;
+  let _convUnreadCount = 0;
 
   // ── Typing indicator ──────────────────────────────────────────────
   let _typingTimerChat    = null;
@@ -218,66 +222,63 @@
   // BADGE GLOBAL NO NAV (comunicados não lidos)
   // ─────────────────────────────────────────────────────────────────
 
+  function _setBadgeCount(id, count) {
+    const badge = document.getElementById(id);
+    if (!badge) return;
+    const value = Math.max(0, Number(count) || 0);
+    badge.textContent = String(value);
+    badge.style.display = value > 0 ? '' : 'none';
+  }
+
+  function _refreshUnreadBadges() {
+    // O badge principal agrega comunicados oficiais e mensagens dos chats.
+    // As conversas privadas ficam no contador próprio para evitar dupla contagem.
+    const comCount = _officialUnreadCount + _chatUnreadCount;
+    _setBadgeCount('com-badge', comCount);
+    _setBadgeCount('com-badge-sub', comCount);
+    _setBadgeCount('conv-badge', _convUnreadCount);
+    _atualizarNavBadge();
+  }
+
   function _atualizarNavBadge() {
     const navBtn = document.querySelector('.nav-btn[data-tab="comunicados"]');
     if (!navBtn) return;
     let badge = navBtn.querySelector('.nav-chat-badge');
-    let total = 0;
-    const comBadge  = document.getElementById('com-badge');
-    const convBadge = document.getElementById('conv-badge');
-    if (comBadge) total += Math.max(0, parseInt(comBadge.textContent, 10) || 0);
-    if (convBadge) total += Math.max(0, parseInt(convBadge.textContent, 10) || 0);
+    const total = Math.max(0,_officialUnreadCount) + Math.max(0,_chatUnreadCount) + Math.max(0,_convUnreadCount);
     if (total > 0) {
       if (!badge) {
         badge = document.createElement('span');
         badge.className = 'nav-chat-badge';
-        // Estilos inline para garantir visibilidade mesmo sem CSS extra
         badge.style.cssText = 'position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;display:flex;align-items:center;justify-content:center;font-weight:700;animation:sge-badge-pulse 1.6s ease-in-out infinite';
         navBtn.style.position = 'relative';
         navBtn.appendChild(badge);
       }
-      badge.textContent = total > 99 ? '99+' : total;
+      badge.textContent = total > 99 ? '99+' : String(total);
       badge.style.display = '';
-    } else {
-      if (badge) badge.style.display = 'none';
+    } else if (badge) {
+      badge.remove();
     }
   }
 
-  /** Incrementar badge globalmente (chamado por watcher de notificações) */
+  /** Compatibilidade com chamadas externas antigas; o próximo snapshot reconcilia o total real. */
   function _incrementarBadgeComunicados() {
-    const badge    = document.getElementById('com-badge');
-    const badgeSub = document.getElementById('com-badge-sub');
-    [badge, badgeSub].forEach(b => {
-      if (!b) return;
-      const n = (parseInt(b.textContent) || 0) + 1;
-      b.textContent = n;
-      b.style.display = '';
-    });
-    _atualizarNavBadge();
+    _chatUnreadCount += 1;
+    _refreshUnreadBadges();
   }
 
-  /** Limpar badge de um comunicado ao abrir */
-  function _limparBadgeComunicado(comId) {
-    const badge    = document.getElementById('com-badge');
-    const badgeSub = document.getElementById('com-badge-sub');
-    [badge, badgeSub].forEach(b => {
-      if (!b) return;
-      const n = Math.max(0, (parseInt(b.textContent) || 1) - 1);
-      b.textContent = n;
-      b.style.display = n > 0 ? '' : 'none';
-    });
-    _atualizarNavBadge();
-  }
-
-  /** Limpar badge de uma conversa ao abrir */
-  function _limparBadgeConversa(convId) {
-    const convBadge = document.getElementById('conv-badge');
-    if (convBadge) {
-      const n = Math.max(0, (parseInt(convBadge.textContent) || 1) - 1);
-      convBadge.textContent = n;
-      convBadge.style.display = n > 0 ? '' : 'none';
+  /** Recalcular a partir dos dados persistidos, sem subtracções aproximadas. */
+  function _limparBadgeComunicado() {
+    if (typeof global.loadComunicados === 'function') {
+      Promise.resolve(global.loadComunicados()).catch(() => {});
+    } else {
+      _officialUnreadCount = 0;
+      _refreshUnreadBadges();
     }
-    _atualizarNavBadge();
+  }
+
+  /** O watcher das mensagens privadas recalcula o contador após a marcação como lida. */
+  function _limparBadgeConversa() {
+    _refreshUnreadBadges();
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -361,11 +362,10 @@ function _iniciarWatchersComunicados() {
     _primeiraCargaCom = true;
     _primeiraCargaChat = true;
     _primeiraCargaConv = true;
-    ['com-badge','com-badge-sub','conv-badge'].forEach(id => {
-      const b = document.getElementById(id);
-      if (b) { b.textContent = '0'; b.style.display = 'none'; }
-    });
-    _atualizarNavBadge();
+    _officialUnreadCount = 0;
+    _chatUnreadCount = 0;
+    _convUnreadCount = 0;
+    _refreshUnreadBadges();
     
     _pedirPermissaoNotifBrowser();
     
@@ -378,24 +378,23 @@ function _iniciarWatchersComunicados() {
         _unsubWatcherCom = onSnapshot(collection(db, 'comunicados_store'), (snap) => {
             const notificarNovos = !_primeiraCargaCom;
             _primeiraCargaCom = false;
+            const all = snap.docs.map(d => d.data ? d.data() : d).filter(Boolean);
+            const visible = all.filter(item => _comVisivelPara(item, me));
+            _officialUnreadCount = visible.filter(item => !(item.visualizacoes && item.visualizacoes[me.id])).length;
+            _refreshUnreadBadges();
+
             snap.docChanges().forEach(ch => {
                 if (ch.type !== 'added') return;
-                const c = ch.doc.data ? ch.doc.data() : ch.doc;
-                if (!c || !c.ts) return;
-                
-                // Só notificar se NÃO fui eu que publiquei
-                if (notificarNovos && c.autorId !== me.id && _comVisivelPara(c, me)) {
-                    // Verificar se já foi visualizado
-                    const jaVisto = c.visualizacoes && c.visualizacoes[me.id];
+                const item = ch.doc.data ? ch.doc.data() : ch.doc;
+                if (!item || !item.ts) return;
+                if (notificarNovos && item.autorId !== me.id && _comVisivelPara(item, me)) {
+                    const jaVisto = item.visualizacoes && item.visualizacoes[me.id];
                     if (!jaVisto) {
-                        _incrementarBadgeComunicados();
-                        _dispararNotifBrowser('📢 ' + (c.titulo || 'Novo Comunicado'), 
-                            c.corpo ? c.corpo.slice(0, 80) : '');
+                        _dispararNotifBrowser('📢 ' + (item.titulo || 'Novo Comunicado'),
+                            item.corpo ? item.corpo.slice(0, 80) : '');
                         _sgeFlashTitle('📢 Novo comunicado!');
                     }
                 }
-                
-                // Actualizar lista se a aba estiver aberta
                 if (_activeTab() === 'comunicados' && typeof global.loadComunicados === 'function') {
                     global.loadComunicados();
                 }
@@ -409,25 +408,29 @@ function _iniciarWatchersComunicados() {
         _unsubWatcherChat = onSnapshot(collection(db, 'chat_comunicados'), (snap) => {
             const notificarNovos = !_primeiraCargaChat;
             _primeiraCargaChat = false;
+            const messages = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
+            _chatUnreadCount = messages.filter(m =>
+                m.autorId !== me.id &&
+                m.comId !== _currentChatComId &&
+                !!m.ts &&
+                (String(m.texto || '').trim() || (m.anexo && m.anexo.nome)) &&
+                !(m.lidoPor && m.lidoPor[me.id])
+            ).length;
+            _refreshUnreadBadges();
+
             snap.docChanges().forEach(ch => {
                 if (ch.type !== 'added') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!m || !m.ts || !(String(m.texto || '').trim() || (m.anexo && m.anexo.nome))) return;
-                
-                // Só notificar alterações posteriores ao snapshot inicial.
-                if (notificarNovos && m.autorId !== me.id && _currentChatComId !== m.comId) {
-                    _incrementarBadgeComunicados();
-                    _dispararNotifBrowser('💬 ' + (m.autorNome || '?'), 
+                const unread = !(m.lidoPor && m.lidoPor[me.id]);
+                if (notificarNovos && unread && m.autorId !== me.id && _currentChatComId !== m.comId) {
+                    _dispararNotifBrowser('💬 ' + (m.autorNome || '?'),
                         m.texto ? m.texto.slice(0, 80) : '');
                     _sgeFlashTitle('💬 Nova mensagem!');
                 }
-                
-                // Se o chat está aberto, actualizar em tempo real
-                if (_currentChatComId === m.comId) {
-                    if (!_chatComAllMsgs.find(x => x.id === m.id)) {
-                        _chatComAllMsgs.push(m);
-                        _renderMensagensChat(_chatComAllMsgs.length - 1);
-                    }
+                if (_currentChatComId === m.comId && !_chatComAllMsgs.find(x => x.id === m.id)) {
+                    _chatComAllMsgs.push(m);
+                    _renderMensagensChat(_chatComAllMsgs.length - 1);
                 }
             });
         });
@@ -439,34 +442,31 @@ function _iniciarWatchersComunicados() {
         _unsubWatcherConv = onSnapshot(collection(db, 'msgs_conversas'), (snap) => {
             const notificarNovos = !_primeiraCargaConv;
             _primeiraCargaConv = false;
+            const messages = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
+            _convUnreadCount = messages.filter(m =>
+                m.autorId !== me.id &&
+                m.convId !== _currentConvId &&
+                !!m.ts &&
+                String(m.texto || '').trim() &&
+                !(m.lidoPor && m.lidoPor[me.id])
+            ).length;
+            _refreshUnreadBadges();
+
             snap.docChanges().forEach(ch => {
                 if (ch.type !== 'added') return;
                 const m = ch.doc.data ? ch.doc.data() : ch.doc;
                 if (!m || !m.ts || !String(m.texto || '').trim()) return;
-                
-                // Só notificar alterações posteriores ao snapshot inicial.
-                if (notificarNovos && m.autorId !== me.id && _currentConvId !== m.convId) {
-                    _incrementarBadgeComunicados();
-                    const convBadge = document.getElementById('conv-badge');
-                    if (convBadge) {
-                        const n = (parseInt(convBadge.textContent) || 0) + 1;
-                        convBadge.textContent = n;
-                        convBadge.style.display = '';
-                    }
-                    _atualizarNavBadge();
-                    _dispararNotifBrowser('💬 Mensagem privada de ' + (m.autorNome || '?'), 
+                const unread = !(m.lidoPor && m.lidoPor[me.id]);
+                if (notificarNovos && unread && m.autorId !== me.id && _currentConvId !== m.convId) {
+                    _dispararNotifBrowser('💬 Mensagem privada de ' + (m.autorNome || '?'),
                         m.texto ? m.texto.slice(0, 80) : '');
                     _sgeFlashTitle('💬 Nova mensagem privada!');
                 }
-                
-                // Se a conversa está aberta, actualizar em tempo real
                 if (_currentConvId === m.convId) {
                     if (!_convAllMsgs.find(x => x.id === m.id)) {
                         _convAllMsgs.push(m);
                         _renderMensagensConversa(_convAllMsgs.length - 1);
                     }
-                    
-                    // Marcar como lida automaticamente
                     if (m.autorId !== me.id && SB && _online()) {
                         SB.updateDoc(SB.doc(SB.db, 'msgs_conversas', m.id), {
                             [`lidoPor.${me.id}`]: Date.now()
@@ -483,6 +483,8 @@ function _iniciarWatchersComunicados() {
   function _pararWatchersComunicados() {
     _watchersAtivos = false;
     _primeiraCargaCom = _primeiraCargaChat = _primeiraCargaConv = true;
+    _officialUnreadCount = _chatUnreadCount = _convUnreadCount = 0;
+    _refreshUnreadBadges();
     [_unsubWatcherCom, _unsubWatcherChat, _unsubWatcherConv].forEach(u => {
       if (u) try { u(); } catch(e) {}
     });
@@ -775,16 +777,12 @@ function _iniciarWatchersComunicados() {
     } else { coms = await _getLocalComunicados(); }
 
     coms.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    let visible = coms.filter(c => _comVisivelPara(c, _user()));
+    const visibleAll = coms.filter(c => _comVisivelPara(c, _user()));
+    _officialUnreadCount = visibleAll.filter(c => !(c.visualizacoes && c.visualizacoes[_user().id])).length;
+    _refreshUnreadBadges();
+    let visible = visibleAll;
     const _comQ = (document.getElementById('com-search')?.value||'').toLowerCase().trim();
     if (_comQ) visible = visible.filter(c => (c.titulo||'').toLowerCase().includes(_comQ)||(c.corpo||'').toLowerCase().includes(_comQ));
-
-    // Badge de não lidos
-    const badge    = document.getElementById('com-badge');
-    const badgeSub = document.getElementById('com-badge-sub');
-    const naoLidos = visible.filter(c => !(c.visualizacoes && c.visualizacoes[_user().id])).length;
-    [badge, badgeSub].forEach(b => { if (b) { b.textContent = naoLidos; b.style.display = naoLidos > 0 ? '' : 'none'; } });
-    _atualizarNavBadge();
 
     if (!visible.length) {
       container.innerHTML = '<div class="empty"><div class="empty-ico">📭</div><h3>Sem comunicados</h3><p>Nenhum comunicado disponível para si.</p></div>';
