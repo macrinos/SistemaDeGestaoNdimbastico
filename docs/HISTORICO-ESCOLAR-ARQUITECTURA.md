@@ -33,7 +33,7 @@ academic_history_audit_log (registo append-only)
 
 | Tabela | Responsabilidade |
 |---|---|
-| `academic_history_students` | Identidade histórica canónica; número de processo normalizado, nome, nascimento e dados de identificação |
+| `academic_history_students` | Identidade histórica canónica; número de processo (quando obtido de outra fonte autorizada), nome, nascimento e dados de identificação |
 | `academic_history_student_links` | Liga uma identidade histórica ao ID do aluno na colecção operacional `alunos`, por ano lectivo |
 | `academic_history_imports` | Ficheiro de origem, SHA-256, ano/classe/turma, estado e contadores da importação |
 | `academic_history_import_rows` | Linha extraída do Excel, dados originais, estado de correspondência e decisão do revisor |
@@ -53,7 +53,7 @@ A normalização da aplicação deve:
 
 ### Correspondência automática permitida
 
-Apenas quando **número de processo normalizado e nome normalizado coincidem exactamente** com uma identidade histórica existente e única. O ecrã apresenta a correspondência como candidata recomendada, mas exige confirmação explícita do administrador antes da gravação.
+A «Pauta Final» fornece o número de ordem, não o número de processo. Por isso, nenhuma correspondência pode ser automática a partir desta folha. O nome exacto e a ordem escolar servem apenas para apresentar candidatos; a Secretaria confirma manualmente a identidade. O número de processo pode existir nos dados actuais do aluno, mas não é inferido nem extraído da Pauta Final.
 
 ### Correspondência que exige confirmação manual
 
