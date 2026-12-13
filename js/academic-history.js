@@ -262,6 +262,12 @@ function chooseEnrollment(items,classCode){
     Number(b.enrollment.attempt_number||0)-Number(a.enrollment.attempt_number||0);
   })[0]||null;
 }
+function currentLanguageFor(student){
+ const directors=window.S?.directores||[];
+ const group=directors.find(d=>d.classe===(student&&student.classe)&&d.turma===(student&&student.turma));
+ const raw=(group&&group.lingua)||(student&&student.lingua)||'';
+ return /fran[cç]/i.test(String(raw))?'Língua Francesa':'Língua Inglesa';
+}
 function calcHistoricMFD(g){
  const values=[g.mt1,g.mt2,g.mt3].map(value=>{
   if(value===null||value===undefined||value==='')return null;
@@ -287,7 +293,7 @@ async function getTermData(student){
  if(!isAdmin()) return {students:[],notes:[]};
  let history=[];
  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
- const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
+ const activeLanguage=currentLanguageFor(student);
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[];
@@ -365,7 +371,7 @@ function patchCertificateCalc(){
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
-  const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
+  const activeLanguage=currentLanguageFor(student);
   for(let i=0;i<idx;i++){
    const cl=cycle[i],item=chooseEnrollment(history,cl);
    if(!item)continue;
