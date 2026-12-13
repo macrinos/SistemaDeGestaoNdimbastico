@@ -131,14 +131,22 @@ async function calcNotasCiclo(aAtual) {
   const slots = {};
   ciclo.slice(0, idxAtual+1).forEach(cl => {
     (disciplinasPorClasse[cl]||[]).forEach(disc => {
-      const slot = (disc === 'Língua Inglesa' || disc === 'Língua Francesa') ? 'Língua Estrangeira' : disc;
+      let slot = (disc === 'Língua Inglesa' || disc === 'Língua Francesa') ? 'Língua Estrangeira' : disc;
+      if (isEJA && /laboral|empreendedorismo/i.test(String(disc||''))) slot = 'Ed. Laboral';
       const v = npClasse[cl][disc];
       if (v===null || v===undefined || isNaN(v)) return;
       (slots[slot] ||= []).push(Number(v));
     });
   });
-  const mediasSlots = Object.values(slots).map(vals => Math.round(vals.reduce((a,b)=>a+b,0)/vals.length));
-  const mGeral = mediasSlots.length ? Math.round(mediasSlots.reduce((a,b)=>a+b,0)/mediasSlots.length) : null;
+  const slotsOficiais = isEJA
+    ? ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral']
+    : ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+  const mediasSlots = slotsOficiais.map(slot => {
+    const vals = slots[slot] || [];
+    return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : 0;
+  });
+  const temAlgumaNota = Object.values(slots).some(vals => vals.length > 0);
+  const mGeral = temAlgumaNota ? Math.round(mediasSlots.reduce((a,b)=>a+b,0)/slotsOficiais.length) : null;
 
   return { ciclo, idxAtual, dd, npClasse, mFinais, mGeral, disciplinasPorClasse };
 }
