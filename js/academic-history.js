@@ -461,14 +461,33 @@ function patchCertificateCalc(){
 }
 function install(){
  if(!document.getElementById('tab-historicoescolar'))return;
- if(!canManageHistory())return;
- const nav=document.getElementById('nav-body-secretaria');
- if(nav&&!nav.querySelector('[data-tab="historicoescolar"]')){
-  const b=document.createElement('button');b.className='nav-btn';b.dataset.tab='historicoescolar';
-  b.innerHTML='<span class="nav-icon">📚</span>Importar Histórico Escolar';
-  b.style.display='';nav.appendChild(b);
+ // A sessão Supabase pode ser restaurada depois do DOMContentLoaded. Não
+ // abandonar a instalação por ainda não existir currentUser nesse instante.
+ if(canManageHistory()){
+  const nav=document.getElementById('nav-body-secretaria');
+  if(nav&&!nav.querySelector('[data-tab="historicoescolar"]')){
+   const b=document.createElement('button');b.className='nav-btn';b.dataset.tab='historicoescolar';
+   b.innerHTML='<span class="nav-icon">📚</span>Importar Histórico Escolar';
+   b.style.display='';nav.appendChild(b);
+  }
+  renderTab();
+  patchGetN();patchCertificateCalc();attachHistoryButton();
  }
- renderTab();patchGetN();patchCertificateCalc();attachHistoryButton();
+}
+// Revalidar quando o utilizador abre a aba: cobre sessões restauradas sem
+// depender exclusivamente de eventos emitidos durante o login.
+if(!window._academicHistoryTabClickBound){
+ window._academicHistoryTabClickBound=true;
+ document.addEventListener('click',event=>{
+  const trigger=event.target&&event.target.closest&&event.target.closest('[data-tab="historicoescolar"]');
+  if(!trigger)return;
+  setTimeout(()=>{
+   if(canManageHistory()){
+    install();
+    renderTab();
+   }
+  },0);
+ });
 }
 window.AcademicHistory={
  version:VERSION,
