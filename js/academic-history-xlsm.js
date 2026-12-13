@@ -185,7 +185,7 @@
       const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,processNumber,processNormalized,processCol,processCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
     }
     return out;
   }
