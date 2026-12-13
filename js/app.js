@@ -571,7 +571,7 @@ function _renderPaginaAlunos() {
       + '<td style="padding:6px 8px;'+sitC+'">'+escHTML(sit)+'</td>'
       + '<td style="padding:6px 8px">'
         + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
-        + ((window.currentUser && (window.currentUser.role==='admin' || ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(window.currentUser.profileRole||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
+        + ((window.currentUser && [window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
         + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
       + '</td>'
       + '</tr>';
@@ -3004,7 +3004,7 @@ function exportHistorico() {
 }
 
 function applyPermissions() {
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = currentUser.role === 'teacher';
@@ -5840,7 +5840,7 @@ async function verAluno(id){
     +'<div><span style="color:var(--tx3)">Município:</span> '+(a.mun||'--')+'</div>'
     +'</div>'
     +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>'
-    +(window.currentUser&&(['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(window.currentUser.profileRole||window.currentUser.role||'').toLowerCase())) ? '<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div><div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>' : '');
+    +(window.currentUser&&[window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase())) ? '<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div><div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>' : '');
   openMo('mo-ver');
 }
 
