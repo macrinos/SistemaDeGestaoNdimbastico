@@ -125,7 +125,8 @@
     // Identificar o cabeçalho da coluna de ordem na mesma linha do cabeçalho
     // do nome. Não confundir "Nº de Negativas" ou outros indicadores estatísticos.
     const orderHeaderColumns=new Set();
-    for(let hr=0;hr<grid.length;hr++){
+    const populatedRows=Object.keys(grid).map(Number).sort((a,b)=>a-b);
+    for(const hr of populatedRows){
       const headerRow=grid[hr]||[];
       const nameHeaderCols=[];
       for(let col=0;col<headerRow.length;col++){
@@ -141,7 +142,7 @@
       }
     }
     const orderColumns=[...orderHeaderColumns].sort((a,b)=>a-b);
-    for(let r=0;r<grid.length;r++){
+    for(const r of populatedRows){
       const row=grid[r]||[];
       const candidates=[];
       for(let c=0;c<row.length;c++){
