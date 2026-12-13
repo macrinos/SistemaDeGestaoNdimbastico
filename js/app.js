@@ -9157,7 +9157,7 @@ async function importarPasteNotas(){
 }
 
 let _pendingNotasImportConfig = null;
-let _importNotasAssignments = [];
+var _importNotasAssignments = window._importNotasAssignments || [];
 
 function _sgeImportNormText(value){
   return String(value==null?'':value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
