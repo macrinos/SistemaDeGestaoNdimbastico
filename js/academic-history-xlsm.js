@@ -39,8 +39,9 @@
   function classifyDiscipline(value,learningPath){
     const n=norm(value);
     if(!n) return null;
-    // Evitar que "Ed. Física" seja confundida com a disciplina genérica Física.
-    if(/^(?:ed )?fisica$|^educacao fisica$/.test(n)) return {code:'educacao_fisica',name:'Educação Física',applicable:learningPath!=='eja',variant:''};
+    // Física e Educação Física são disciplinas distintas.
+    if(n==='ed fisica'||n==='educacao fisica') return {code:'educacao_fisica',name:'Educação Física',applicable:learningPath!=='eja',variant:''};
+    if(n==='fisica') return {code:'fisica',name:'Física',applicable:true,variant:''};
     for(const [code,name,aliases] of DISCIPLINES){
       if(aliases.some(alias=>n===norm(alias)||n.includes(norm(alias)))) {
         if(code==='educacao_fisica'&&learningPath==='eja') return {code,name,applicable:false,variant:''};
@@ -148,7 +149,12 @@
       if(!candidates.length)continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      const orderCol=orderColumns.find(col=>col<chosen.nameCol)??-1;
+      // Regra oficial dos seis modelos auditados: número de ordem na coluna B,
+      // com a primeira linha de alunos na linha 16. Não depender do texto do cabeçalho.
+      // Mantém-se o reconhecimento por cabeçalho apenas para fixtures/formatos antigos
+      // anteriores à linha 16; nunca se calcula uma sequência artificial.
+      const fixedOrderColumn = r >= 15 ? 1 : -1;
+      const orderCol=fixedOrderColumn>=0?fixedOrderColumn:(orderColumns.find(col=>col<chosen.nameCol)??-1);
       const orderCellAddress=orderCol>=0?XLSX.utils.encode_cell({r,c:orderCol}):'';
       let headerRowIndex=-1;
       for(let hr=r-1;hr>=Math.max(0,r-60);hr--){
@@ -163,7 +169,7 @@
       const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':'',headerRowIndex});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
     }
     return out;
   }
