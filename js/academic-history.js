@@ -117,13 +117,48 @@ async function mapLimit(items,limit,worker){
  }));
  return output;
 }
+function buildCurrentIndex(roster){
+ const m=matching(),byName=new Map(),byToken=new Map(),all=[];
+ (roster||[]).forEach(source=>{
+  const name=m.normalizeStudentName(source.nome||source.full_name||'');
+  if(!name)return;
+  const item={id:String(source.id||''),name:source.nome||source.full_name||'',normalized:name,process_number:source.processo||source.process_number||'',source};
+  all.push(item);
+  if(!byName.has(name))byName.set(name,[]);
+  byName.get(name).push(item);
+  const tokens=[...new Set(name.split(' ').filter(token=>token.length>=3))];
+  tokens.forEach(token=>{if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(item);});
+ });
+ return {byName,byToken,all};
+}
+function matchCurrentFast(sourceName,index){
+ const m=matching(),name=m.normalizeStudentName(sourceName||'');
+ if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
+ const exact=index.byName.get(name)||[];
+ if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:exact};
+ if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact};
+ // Só comparar nomes que partilham pelo menos um token significativo. Evita
+ // recalcular Levenshtein contra toda a lista de alunos para cada linha Excel.
+ const shortlist=new Map();
+ const tokens=[...new Set(name.split(' ').filter(token=>token.length>=3))];
+ tokens.forEach(token=>(index.byToken.get(token)||[]).forEach(item=>shortlist.set(item.id,item)));
+ const similar=[];
+ shortlist.forEach(item=>{
+  const score=m.similarity(name,item.normalized);
+  if(score>=0.82)similar.push({student:item,score,reason:'similar_name_requires_review'});
+ });
+ similar.sort((a,b)=>b.score-a.score);
+ return similar.length
+  ? {decision:'manual_review',reason:'candidate_requires_human_confirmation',candidates:similar}
+  : {decision:'no_candidate',reason:'no_safe_match_found',candidates:[]};
+}
 async function autoReviewImport(importId,parsedRows){
  const m=matching();
  const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
  const contextRows=Array.isArray(context?.rows)?context.rows:[];
  if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
  const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
- const currentCandidates=roster.map(a=>({id:a.id,name:a.nome,process_number:a.processo||a.process_number||'',source:a}));
+ const currentIndex=buildCurrentIndex(roster);
  const nameCounts=new Map();
  parsedRows.forEach(row=>{
   const key=m.normalizeStudentName(row.source_full_name||'');
@@ -137,37 +172,26 @@ async function autoReviewImport(importId,parsedRows){
   if(!name||row.parser_duplicate||conflicts.length||nameCounts.get(name)>1||(ctx.duplicates||[]).length)return;
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
   const historyMatch=m.evaluateMatch({name:row.source_full_name},historyCandidates);
-  const currentMatch=m.evaluateMatch({name:row.source_full_name},currentCandidates);
+  const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
   if(historyMatch.decision==='auto_link'){
-   const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source||currentMatch.student):null;
-   decisions.push({
-    row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,
-    current_student:current,new_student:null,
-    note:'Correspondência automática por nome exacto e único; identidade histórica reutilizada.'
-   });
+   const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source):null;
+   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,current_student:current,new_student:null,
+    note:'Correspondência automática por nome exacto e único.'});
    return;
   }
   if(currentMatch.decision==='auto_link'){
-   decisions.push({
-    row_id:ctx.row_id,action:'confirmed_existing',student_id:null,
-    current_student:normalizeStudent(currentMatch.student.source||currentMatch.student),new_student:null,
-    note:'Correspondência automática por nome exacto e único no registo actual.'
-   });
+   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(currentMatch.student.source),new_student:null,
+    note:'Correspondência automática por nome exacto e único na lista actual.'});
    return;
   }
   if(historyMatch.decision==='no_candidate'&&currentMatch.decision==='no_candidate'){
-   decisions.push({
-    row_id:ctx.row_id,action:'create_new',student_id:null,current_student:null,
-    new_student:normalizeStudent({nome:row.source_full_name}),
-    note:'Nova identidade criada automaticamente; não foi encontrado candidato exacto ou suficientemente semelhante.'
-   });
+   decisions.push({row_id:ctx.row_id,action:'create_new',student_id:null,current_student:null,
+    new_student:normalizeStudent({nome:row.source_full_name}),note:'Nova identidade histórica criada automaticamente.'});
   }
  });
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
- const reviewed=await getImport(importId);
- const rows=reviewed?.rows||[];
- const pendingRows=rows.filter(r=>['candidate','pending'].includes(r.match_status)).length;
+ const pendingRows=contextRows.length-decisions.length;
  let commit=null,commitError=null;
  if(!pendingRows){
   try{commit=await rpc('commit_academic_history_import',{p_import_id:importId});}
@@ -213,15 +237,30 @@ async function renderImport(id){
  const host=$('ah-review');
  if(!host) return;
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
- const result=await getImport(id);
+ const [result,context]=await Promise.all([
+  getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
+ ]);
  if(!result?.import) throw new Error('Importação não encontrada.');
  const allRows=result.rows||[];
  const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
  const resolvedCount=allRows.length-rows.length;
  const currentRoster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
- const candidateSets=await mapLimit(rows,4,r=>searchCandidates(r,result.import,currentRoster));
+ const currentIndex=buildCurrentIndex(currentRoster);
+ const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
+ const candidateSets=rows.map(row=>{
+  const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
+  const history=(ctx.candidates||[]).map(x=>({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,
+   exact:matching().normalizeStudentName(x.full_name)===matching().normalizeStudentName(sourceName)}));
+  const currentMatch=matchCurrentFast(sourceName,currentIndex);
+  const current=(currentMatch.candidates||[]).map(x=>{
+   const item=x.student||x;
+   return {value:'current:'+item.id,label:'Aluno actual: '+item.name,kind:'current',item:item.source||item,exact:currentMatch.decision==='auto_link'};
+  });
+  const options=Array.from(new Map([...history,...current].map(x=>[x.value,x])).values());
+  return {options,duplicates:ctx.duplicates||[]};
+ });
  host.innerHTML=
-  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span><button class="btn btn-s btn-sm" id="ah-back-list">Voltar</button></div><p class="muted mt">'+resolvedCount+' linha(s) já validadas automaticamente; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
+  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+resolvedCount+' linha(s) já validadas automaticamente; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
   '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+resolvedCount+' / '+allRows.length+' validadas automaticamente</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
@@ -240,7 +279,7 @@ async function renderImport(id){
     '</article>';
   }).join('')+
   '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">'+(rows.length?'Resolva apenas as inconsistências acima; as restantes linhas já foram validadas automaticamente.':'Todas as linhas estão validadas. Pode concluir a gravação transaccional.')+'</div></div><button class="btn btn-p" id="ah-commit" '+(rows.length?'disabled':'')+'>'+(rows.length?'A rever '+rows.length+' inconsistência(s)':'Confirmar e gravar transaccionalmente')+'</button></div></div>';
- host.querySelector('#ah-back-list')?.addEventListener('click',renderImportList);
+
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
   card.querySelector('.ah-search-current')?.addEventListener('click',async()=>{
