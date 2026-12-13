@@ -37,6 +37,7 @@ selected = api.discs({classe:'9',turma:'B',lingua:'Francês'});
 assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
 let n = marks(subjects9);
 assert.equal(api.calcSit({id:'1',classe:'9',turma:'A'},n,'2025/2026'),'Apto/a');
+assert.equal(api.calcSit({id:'1b',classe:'9',turma:'A'},[],'2025/2026'),'Não Apto/a','notas em falta no modelo de exame contam como negativas, não como desistência automática');
 n = marks(subjects9, {'Língua Portuguesa':{mt1:9,mt2:9,mt3:9,mac1:9,mac2:9,mac3:9,ne:9}});
 assert.equal(api.calcSit({id:'2',classe:'9',turma:'A'},n,'2025/2026'),'Recurso');
 n = marks(subjects9, {'Biologia':{mt1:5,mt2:5,mt3:5,mac1:5,mac2:5,mac3:5,ne:5}});
