@@ -249,13 +249,14 @@
   }
 
 
-  async function emitDocx(alunoId) {
+  async function emitDocx(alunoId, options) {
+    options = options || {};
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível. Actualize a página e tente novamente.');
     if (typeof window.dbGet !== 'function' || typeof window.calcNotasCiclo !== 'function') {
       throw new Error('O módulo académico ainda não está pronto. Aguarde alguns segundos e tente novamente.');
     }
     const aluno = await window.dbGet('alunos', alunoId);
-    if (!aluno) throw new Error('Aluno não encontrado na base de dados local.');
+    if (!aluno) throw new Error('Aluno não encontrado na base de dados local: ' + alunoId);
     const isEJA = aluno.classe === 'EJA2';
     if (aluno.classe !== '9' && !isEJA) throw new Error('Os modelos oficiais disponíveis são para a 9.ª Classe e o 2.º Ano EJA.');
     const data = await window.calcNotasCiclo(aluno);
@@ -269,8 +270,6 @@
     updateBody(doc, aluno);
     if (isEJA) fillTableEJA(doc, data);
     else fillTable9(doc, data);
-    // Não limpar relações, campos ou componentes do pacote: o DOCX oficial
-    // é preservado e apenas os dados pessoais e as notas são preenchidos.
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
       type: 'blob',
@@ -278,8 +277,9 @@
       compression: 'DEFLATE',
       compressionOptions: { level: 6 }
     });
-    const safeName = String(aluno.nome || 'Aluno').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
+    const safeName = String(aluno.nome || 'Aluno').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
     const fileName = 'Certificado_' + (isEJA ? 'EJA2_' : '9Classe_') + safeName + '.docx';
+    if (options.download === false) return { blob, fileName };
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -290,6 +290,36 @@
     setTimeout(() => URL.revokeObjectURL(url), 30000);
     return fileName;
   }
+
+  async function exportarCertificadosLote(alunoIds) {
+    if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível.');
+    const ids = Array.from(new Set((alunoIds || []).map(String).filter(Boolean)));
+    if (!ids.length) throw new Error('Seleccione pelo menos um aluno.');
+    const pacote = new window.JSZip();
+    const usados = new Set();
+    for (let i = 0; i < ids.length; i++) {
+      const item = await emitDocx(ids[i], { download: false });
+      let name = item.fileName, n = 2;
+      while (usados.has(name.toLowerCase())) {
+        const dot = name.lastIndexOf('.');
+        name = name.slice(0, dot) + '_' + n++ + name.slice(dot);
+      }
+      usados.add(name.toLowerCase());
+      pacote.file(name, item.blob);
+      if (typeof window.toast === 'function') window.toast('Certificados: ' + (i + 1) + '/' + ids.length + ' preparados.', 'info');
+    }
+    const blob = await pacote.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Certificados_' + new Date().toISOString().slice(0,10) + '.zip';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return {count:ids.length, fileName:link.download};
+  }
+  window.sgeExportarCertificadosLote = exportarCertificadosLote;
 
   function injectButton() {
     const area = document.querySelector('#cert-print-area .no-print');
