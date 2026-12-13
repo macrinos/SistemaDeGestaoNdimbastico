@@ -260,7 +260,7 @@ function renderTab(){
   '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
   '<div class="fg"><label class="fl">Turno por defeito</label><select class="fc" id="ah-default-shift"><option value="">— Detectar pelo nome —</option><option>Manhã</option><option>Tarde</option><option>Noite</option></select></div></div>'+
   '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label><input class="fc" id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple></div>'+
-  '<button type="button" class="btn btn-p mt" id="ah-import-btn">Ler ficheiros e preparar revisão</button></div>'+
+  '<button type="button" class="btn btn-p mt" id="ah-import-btn">Importar Histórico Escolar</button></div>'+
   '<div id="ah-review"></div>';
  $('ah-import-btn')?.addEventListener('click',onImportClick);
  renderImportList().catch(e=>console.warn('[Histórico Escolar] Lista:',e));
@@ -437,7 +437,7 @@ function install(){
  const nav=document.getElementById('nav-body-secretaria');
  if(nav&&!nav.querySelector('[data-tab="historicoescolar"]')){
   const b=document.createElement('button');b.className='nav-btn';b.dataset.tab='historicoescolar';
-  b.innerHTML='<span class="nav-icon">📚</span>Histórico Escolar';
+  b.innerHTML='<span class="nav-icon">📚</span>Importar Histórico Escolar';
   b.style.display='';nav.appendChild(b);
  }
  renderTab();patchGetN();patchCertificateCalc();attachHistoryButton();
