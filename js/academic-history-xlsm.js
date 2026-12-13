@@ -57,7 +57,7 @@
     const m=n.match(/(?:^|\b)(mt[123]|mfd|mfed|ne|rec|final)(?:\b|$)/i);
     if(m) return m[1].toUpperCase();
     if(/mediafinaldisciplinar|mediafinaldoano/.test(n)) return 'MFD';
-    if(/notaexame/.test(n)) return 'NE';
+    if(/notadeexame|notaexame/.test(n)) return 'NE';
     if(/recuperacao/.test(n)) return 'REC';
     return '';
   }
@@ -76,6 +76,7 @@
   function likelyStudentName(value){
     const s=text(value);
     if(s.length<5||s.length>100||/[0-9]/.test(s)) return false;
+    if(classifyDiscipline(s,'regular')) return false;
     const words=s.split(/\s+/).filter(Boolean);
     if(words.length<2) return false;
     const n=norm(s);
