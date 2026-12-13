@@ -464,7 +464,7 @@ returns void
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 begin
   if auth.uid() is null or not private.can_manage_academic_history() then
     raise exception 'Apenas a Administração ou a Secretaria podem encerrar uma importação com erro.';
@@ -478,7 +478,7 @@ begin
     raise exception 'A importação não existe ou já não pode ser marcada como falhada.';
   end if;
 end;
-$;
+$$;
 
 revoke all on function public.fail_academic_history_import(uuid,text) from public, anon;
 grant execute on function public.fail_academic_history_import(uuid,text) to authenticated;
