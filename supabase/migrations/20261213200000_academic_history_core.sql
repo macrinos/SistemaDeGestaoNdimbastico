@@ -335,7 +335,7 @@ language sql
 stable
 security definer
 set search_path = public, private, pg_temp
-as $
+as $$
   select exists (
     select 1 from public.profiles p
     where p.id = auth.uid()
@@ -343,9 +343,11 @@ as $
         'admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'
       )
   );
-$;
+$$;
+revoke all on function private.can_manage_academic_history() from public, anon;
+grant execute on function private.can_manage_academic_history() to authenticated;
 
-do $
+do $$
 declare
   table_name text;
 begin
