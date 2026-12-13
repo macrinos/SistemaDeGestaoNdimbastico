@@ -223,6 +223,42 @@
     if(values.some(v=>v.includes('aprovado')||v==='apto'||v==='transita')) return 'aprovado';
     return '';
   }
+  function reconcileGrades(grades){
+    const firstBySlot=new Map(), uniqueGrades=[], conflicts=[];
+    let duplicateCount=0;
+    const comparable=value=>{
+      if(value==null)return '';
+      const n=Number(String(value).replace(',','.'));
+      return Number.isFinite(n)?String(n):String(value).trim();
+    };
+    for(const grade of grades||[]){
+      const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type].join('|');
+      const first=firstBySlot.get(key);
+      if(!first){
+        firstBySlot.set(key,grade);
+        uniqueGrades.push(grade);
+        continue;
+      }
+      duplicateCount++;
+      const firstValue=first.grade_value==null?first.raw_value:first.grade_value;
+      const otherValue=grade.grade_value==null?grade.raw_value:grade.grade_value;
+      if(comparable(firstValue)!==comparable(otherValue)){
+        conflicts.push({
+          discipline_name:grade.discipline_name||first.discipline_name,
+          grade_type:grade.grade_type,
+          first_value:firstValue??'',
+          other_value:otherValue??'',
+          first_source_sheet:first.source_sheet||'',
+          first_source_cell:first.source_cell||'',
+          source_sheet:grade.source_sheet||'',
+          source_cell:grade.source_cell||'',
+          first_period:first.assessment_period||'',
+          other_period:grade.assessment_period||''
+        });
+      }
+    }
+    return {grades:uniqueGrades,conflicts,duplicateCount};
+  }
   function parseWorkbookBuffer(buffer,fileName,metadataOverride){
     const XLSX=typeof window!=='undefined'?window.XLSX:null;
     if(!XLSX) throw new Error('A biblioteca XLSX não carregou. Actualize a página.');
@@ -237,7 +273,9 @@
     const students=findStudentRows(grid,workbook.Sheets[sheetName],XLSX);
     if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
     const rows=students.map(student=>{
-      const grades=extractGrades(grid,student,learningPath,sheetName,XLSX);
+      const extractedGrades=extractGrades(grid,student,learningPath,sheetName,XLSX);
+      const reconciled=reconcileGrades(extractedGrades);
+      const grades=reconciled.grades;
       const row=grid[student.rowIndex]||[];
       const language=(row.map(cell=>norm(cell?.v)).find(value=>value==='frances'||value==='ingles')||'');
       const gradeLanguage=grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
@@ -258,7 +296,7 @@
           order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
-          final_observation:'',grade_conflicts:[],grades_source:'Pauta Final'
+          final_observation:'',grade_conflicts:reconciled.conflicts,grade_duplicate_count:reconciled.duplicateCount,grades_source:'Pauta Final'
         },
         parser_duplicate:false
       };
@@ -303,6 +341,8 @@
     return {metadata:meta,sheetName,rows,diagnostics:{
       sheetCount:workbook.SheetNames.length,studentRows:rows.length,
       gradeCells:rows.reduce((n,r)=>n+r.raw_student_data.grades.length,0),
+      duplicateGradeCells:rows.reduce((n,r)=>n+Number(r.raw_student_data.grade_duplicate_count||0),0),
+      gradeConflicts:rows.reduce((n,r)=>n+r.raw_student_data.grade_conflicts.length,0),
       selectedSheet:sheetName,gradesSource:'Pauta Final',
       metadataWarnings:warnings,
       ignoredSheets:workbook.SheetNames.filter(name=>name!==sheetName)
@@ -311,5 +351,5 @@
   function classNamesForMetadata(code){
     return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano EJA',EJA2:'2º Ano EJA'})[code]||code;
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,parseWorkbookBuffer});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,reconcileGrades,parseWorkbookBuffer});
 });
