@@ -75,7 +75,15 @@ jobs:
           npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
           node -e "const XLSX=require('xlsx'); if(XLSX.version!=='0.20.3') throw new Error('Versão SheetJS inesperada: '+XLSX.version); console.log('SheetJS '+XLSX.version+' confirmado')"
       - name: Testar extração estrutural dos seis XLSM
-        run: node scripts/audit-historic-xlsm.js
+        run: |
+          set -o pipefail
+          node scripts/audit-historic-xlsm.js | tee historic-xlsm-audit.json
+      - name: Publicar relatório estrutural sanitizado
+        uses: actions/upload-artifact@v4
+        with:
+          name: historic-xlsm-audit
+          path: historic-xlsm-audit.json
+          retention-days: 3
       - name: Testar correspondência e leitura XLSM
         run: node --test tests/academic-history-matching.test.js tests/academic-history-xlsm.test.js
       - name: Validar sintaxe SQL e invariantes de segurança
