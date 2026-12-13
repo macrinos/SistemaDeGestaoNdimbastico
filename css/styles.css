@@ -2090,3 +2090,177 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     padding:10px;
   }
 }
+
+
+/* DOCUMENTOS — FASE 7 — GRUPO 3C: Certificados e Cartões */
+@media screen {
+  #tab-certificados > .sh,
+  #tab-cartao > .sh {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    padding:15px 18px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:14px;
+    background:var(--bg1);
+  }
+  #tab-certificados > .sh .sh-title,
+  #tab-cartao > .sh .sh-title {
+    color:var(--tx);
+    font-size:21px;
+    font-weight:800;
+    letter-spacing:-.025em;
+  }
+  #tab-certificados > .sh .sh-actions,
+  #tab-cartao > .sh .sh-actions {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  #tab-certificados > .sh .sh-actions > .btn,
+  #tab-cartao > .sh .sh-actions > .btn {
+    min-height:36px;
+    padding:8px 12px;
+    border-radius:9px;
+    font-weight:700;
+  }
+  #tab-certificados > .fbar,
+  #tab-cartao > .fbar {
+    display:grid;
+    grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));
+    gap:12px;
+    padding:13px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-certificados > .fbar .fg,
+  #tab-cartao > .fbar .fg {
+    min-width:0;
+    margin:0;
+  }
+  #tab-certificados > .fbar .fl,
+  #tab-cartao > .fbar .fl {
+    display:block;
+    margin-bottom:6px;
+    color:var(--tx2);
+    font-size:10px;
+    font-weight:750;
+    line-height:1.35;
+  }
+  #tab-certificados > .fbar .fc,
+  #tab-cartao > .fbar .fc {
+    width:100%;
+    min-width:0;
+    min-height:39px;
+    border-radius:9px;
+  }
+  #tab-certificados #cert-lista {
+    min-width:0;
+    margin-bottom:14px;
+  }
+  #tab-certificados #cert-lista > .card {
+    padding:13px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-certificados #cert-select-all {
+    accent-color:var(--ac);
+  }
+  #tab-certificados .cert-aluno-check {
+    accent-color:var(--ac);
+  }
+  #tab-certificados #cert-selected-count {
+    color:var(--tx2);
+    font-weight:650;
+  }
+  #tab-certificados .btn-cert {
+    min-height:34px;
+    padding:7px 10px;
+    border:1px solid var(--br);
+    border-radius:9px;
+    background:var(--bg2);
+    color:var(--tx);
+    font-weight:650;
+    transition:background .15s,border-color .15s,box-shadow .15s;
+  }
+  #tab-certificados .btn-cert:hover {
+    border-color:var(--ac);
+    box-shadow:0 0 0 2px var(--glow);
+  }
+  #tab-certificados .btn-cert.active {
+    background:var(--bg2);
+    color:var(--tx);
+    border-color:var(--ac);
+    box-shadow:inset 0 0 0 1px var(--ac);
+    font-weight:750;
+  }
+  #tab-certificados .btn-cert.active::before {
+    content:"✓ ";
+  }
+  #tab-certificados #cert-preview {
+    min-width:0;
+    width:100%;
+  }
+  #tab-certificados #cert-preview #cert-print-area {
+    max-width:100%;
+    overflow-x:auto;
+  }
+  #tab-cartao #cart-container {
+    min-width:0;
+    max-width:100%;
+    overflow-x:auto;
+    -webkit-overflow-scrolling:touch;
+  }
+  #tab-cartao #cart-container > .empty {
+    min-height:140px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    padding:24px 18px;
+    border:1px dashed var(--br2);
+    border-radius:12px;
+    background:var(--bg1);
+    color:var(--tx2);
+    text-align:center;
+  }
+}
+@media screen and (max-width:768px) {
+  #tab-certificados > .sh,
+  #tab-cartao > .sh {
+    align-items:flex-start;
+    flex-direction:column;
+    padding:13px;
+    margin-bottom:11px;
+  }
+  #tab-certificados > .sh .sh-title,
+  #tab-cartao > .sh .sh-title {
+    font-size:19px;
+  }
+  #tab-certificados > .sh .sh-actions,
+  #tab-cartao > .sh .sh-actions {
+    width:100%;
+    justify-content:flex-start;
+  }
+  #tab-certificados > .sh .sh-actions > .btn,
+  #tab-cartao > .sh .sh-actions > .btn {
+    flex:1 1 auto;
+  }
+  #tab-certificados > .fbar,
+  #tab-cartao > .fbar {
+    grid-template-columns:minmax(0,1fr);
+    gap:9px;
+    padding:11px;
+  }
+  #tab-certificados #cert-lista > .card {
+    padding:10px;
+  }
+}

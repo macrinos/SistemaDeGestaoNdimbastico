@@ -517,5 +517,58 @@ for (const generatedId of ['ter-print-area','btn-ter-salvar','btn-ter-cancelar']
   assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
 }
 
+
+
+// CERTIFICADOS E CARTÕES — FASE 7, GRUPO 3C: contratos e apresentação apenas no ecrã.
+const certificadosSource = readFileSync(new URL('../js/certificados.js', import.meta.url), 'utf8');
+const cartoesSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const documentosVisualStart = styles.indexOf('/* DOCUMENTOS — FASE 7 — GRUPO 3C: Certificados e Cartões */');
+assert.ok(documentosVisualStart >= 0, 'Os estilos dos Certificados e Cartões — FASE 7, Grupo 3C devem existir.');
+const documentosVisualCss = styles.slice(documentosVisualStart);
+assert.ok(documentosVisualCss.includes('@media screen'), 'Os estilos dos Certificados e Cartões devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-certificados > .sh',
+  '#tab-cartao > .sh',
+  '#tab-certificados > .fbar',
+  '#tab-cartao > .fbar',
+  '#tab-certificados #cert-lista > .card',
+  '#tab-certificados .btn-cert.active',
+  '#tab-certificados #cert-preview #cert-print-area',
+  '#tab-cartao #cart-container'
+]) {
+  assert.ok(documentosVisualCss.includes(selector), 'O Grupo 3C deve uniformizar o componente: '+selector);
+}
+assert.ok(documentosVisualCss.includes('grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))'), 'Os filtros devem ter pesquisa larga e dois filtros.');
+assert.ok(documentosVisualCss.includes('@media screen and (max-width:768px)'), 'Certificados e Cartões devem adaptar-se a ecrãs móveis.');
+assert.ok(!documentosVisualCss.includes('@media print'), 'O Grupo 3C não pode acrescentar regras de impressão.');
+assert.ok(!/#[0-9a-f]{3,8}\b/i.test(documentosVisualCss), 'O CSS do Grupo 3C deve usar tokens de tema, sem cores hexadecimais fixas.');
+const certOuter = (documentosVisualCss.match(/#tab-certificados #cert-preview #cert-print-area\s*\{[^}]*\}/g)||[]).join('\n');
+assert.ok(certOuter.includes('max-width:100%') && certOuter.includes('overflow-x:auto'), 'A pré-visualização deve caber no ecrã sem alterar o documento certificado.');
+assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color|font(?:-family|-size|-weight)?)\s*:/i.test(certOuter), 'O CSS não pode substituir os estilos inline do certificado oficial.');
+assert.ok(certificadosSource.includes('id="cert-print-area" class="print-zone"') && certificadosSource.includes('background:white;color:#111;padding:24px 28px') && certificadosSource.includes('max-width:820px'), 'O certificado gerado deve conservar o seu contentor e modelo inline.');
+assert.ok(certificadosSource.includes('class="btn btn-s btn-sm btn-cert"') && certificadosSource.includes('class="cert-aluno-check"') && certificadosSource.includes('id="cert-select-all"'), 'A lista dinâmica deve manter os botões, caixas de selecção e selecção global.');
+assert.ok(certificadosSource.includes('id="btn-exportar-certificado-docx"') && certificadosSource.includes('id="cert-print-area"'), 'A exportação DOCX deve continuar ligada ao certificado gerado.');
+assert.ok(cartoesSource.includes("let html = '<div id=\"cart-print-area\">'") && cartoesSource.includes('class="cartao-grid-page"') && cartoesSource.includes('class="cartao-item"'), 'A grelha de cartões deve continuar a ser gerada dinamicamente pelo app.js.');
+assert.ok(!documentosVisualCss.includes('.cartao-grid-page') && !documentosVisualCss.includes('.cartao-item'), 'O Grupo 3C não deve alterar a estrutura visual interna dos cartões de impressão.');
+for (const id of ['btn-exp-excel-cert','btn-print-cert','btn-certificados-zip','cert-search','cert-cls','cert-trm','cert-lista','cert-preview']) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato dos Certificados deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID dos Certificados deve existir uma única vez: #'+id+'.');
+  assert.ok(document.querySelector('#tab-certificados').contains(node), '#'+id+' deve permanecer dentro de #tab-certificados.');
+}
+for (const id of ['btn-exp-excel-cert','btn-print-cert','btn-certificados-zip']) {
+  assert.equal(document.querySelector('#tab-certificados #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar filho directo de .sh-actions.');
+}
+for (const id of ['btn-print-cart','cart-search','cart-cls','cart-trm','cart-container']) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato dos Cartões deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID dos Cartões deve existir uma única vez: #'+id+'.');
+  assert.ok(document.querySelector('#tab-cartao').contains(node), '#'+id+' deve permanecer dentro de #tab-cartao.');
+}
+assert.equal(document.querySelector('#tab-cartao #btn-print-cart').parentElement.classList.contains('sh-actions'), true, '#btn-print-cart deve continuar filho directo de .sh-actions.');
+for (const generatedId of ['cert-print-area','btn-exportar-certificado-docx','cart-print-area']) {
+  assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
+}
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
