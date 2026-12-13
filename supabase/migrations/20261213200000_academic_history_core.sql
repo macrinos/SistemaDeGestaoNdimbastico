@@ -177,7 +177,7 @@ create table if not exists public.academic_history_imports (
     check (file_sha256 is null or file_sha256 ~ '^[0-9a-fA-F]{64}$')
 );
 
-create index if not exists academic_history_imports_sha256_idx
+create unique index if not exists academic_history_imports_sha256_unique
   on public.academic_history_imports (file_sha256)
   where file_sha256 is not null;
 
@@ -275,6 +275,11 @@ create unique index if not exists academic_history_enrollments_import_row_unique
   where import_row_id is not null;
 
 create index if not exists academic_history_enrollments_student_idx
+  on public.academic_history_enrollments (academic_student_id, school_year, class_code);
+
+-- Impede duplicados concorrentes da mesma identidade/classe/ano.
+-- Repetências continuam permitidas em anos lectivos diferentes.
+create unique index if not exists academic_history_enrollments_student_year_class_unique
   on public.academic_history_enrollments (academic_student_id, school_year, class_code);
 
 create index if not exists academic_history_enrollments_class_idx
