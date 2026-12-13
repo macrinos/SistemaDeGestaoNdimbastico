@@ -54,7 +54,7 @@
   }
   function classifyGradeType(value){
     const n=norm(value).replace(/\s/g,'');
-    const m=n.match(/\b?(mt[123]|mfd|mfed|ne|rec|final)\b?/i);
+    const m=n.match(/(?:^|\b)(mt[123]|mfd|mfed|ne|rec|final)(?:\b|$)/i);
     if(m) return m[1].toUpperCase();
     if(/mediafinaldisciplinar|mediafinaldoano/.test(n)) return 'MFD';
     if(/notaexame/.test(n)) return 'NE';
