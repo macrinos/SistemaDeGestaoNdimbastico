@@ -89,7 +89,14 @@ async function importFiles(files){
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
-async function searchCandidates(row,meta){
+async function mapLimit(items,limit,worker){
+ const output=new Array(items.length);let next=0;
+ await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
+  while(true){const i=next++;if(i>=items.length)break;output[i]=await worker(items[i],i);}
+ }));
+ return output;
+}
+async function searchCandidates(row,meta,roster){
  const m=matching();
  const data=await rpc('search_academic_history_candidates',{
   p_process_normalized:m.normalizeProcessNumber(row.source_process_number||''),
