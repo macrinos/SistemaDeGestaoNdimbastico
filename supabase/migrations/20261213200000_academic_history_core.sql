@@ -333,12 +333,12 @@ create or replace function private.can_manage_academic_history()
 returns boolean
 language sql
 stable
-security definer
-set search_path = public, private, pg_temp
+security invoker
+set search_path = ''
 as $$
   select exists (
     select 1 from public.profiles p
-    where p.id = auth.uid()
+    where p.id = (select auth.uid())
       and lower(coalesce(p.role,'')) in (
         'admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'
       )
@@ -346,7 +346,6 @@ as $$
 $$;
 revoke all on function private.can_manage_academic_history() from public, anon;
 grant execute on function private.can_manage_academic_history() to authenticated;
-
 do $$
 declare
   table_name text;
