@@ -172,12 +172,12 @@
     }
     return grades;
   }
-  function parseWorkbookBuffer(buffer,fileName){
+  function parseWorkbookBuffer(buffer,fileName,metadataOverride){
     const XLSX=typeof window!=='undefined'?window.XLSX:null;
     if(!XLSX) throw new Error('A biblioteca XLSX não carregou. Actualize a página.');
     const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,raw:true});
     if(!workbook.SheetNames?.length) throw new Error('O ficheiro não contém folhas de cálculo legíveis.');
-    const meta=inferMetadata(fileName);
+    const meta={...inferMetadata(fileName),...(metadataOverride||{})};
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
     const candidates=[];
     for(const sheetName of workbook.SheetNames){
