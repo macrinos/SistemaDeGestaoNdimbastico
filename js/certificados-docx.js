@@ -138,8 +138,8 @@
       }
 
       if (value.includes('processo individual') || value.includes('livro de registo')) {
-        replaceRegex(p, /processo individual n\.º\s*[^,]+/i, 'processo individual n.º ' + dados.processo);
-        replaceRegex(p, /livro de registo n\.º\s*[^,]+/i, 'livro de registo n.º ' + dados.livro);
+        replaceRegex(p, /processo individual n\.º\s*[\s\S]*?(?=\s+e do livro de registo)/i, 'processo individual n.º ' + dados.processo);
+        replaceRegex(p, /livro de registo n\.º\s*[^,.;]+/i, 'livro de registo n.º ' + dados.livro);
       }
 
       value = textOf(p);
