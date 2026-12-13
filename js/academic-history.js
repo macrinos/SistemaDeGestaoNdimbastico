@@ -269,7 +269,7 @@ async function renderImport(id){
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica com este nome nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Verifique se é a mesma ocorrência.</div>':'')+
     '</article>';
   }).join('')+
-  '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">'+(rows.length?'Resolva apenas as inconsistências acima; as restantes linhas já foram validadas automaticamente.':'Todas as linhas estão validadas. Pode concluir a gravação transaccional.')+'</div></div><button class="btn btn-p" id="ah-commit" '+(rows.length?'disabled':'')+'>'+(rows.length?'A rever '+rows.length+' inconsistência(s)':'Confirmar e gravar transaccionalmente')+'</button></div></div>';
+  '</div><div class="card mt"><strong>'+(rows.length?'A aguardar apenas a sua confirmação dos nomes assinalados.':'A cópia está pronta para ser concluída.')+'</strong><p class="muted">As restantes linhas consistentes já foram copiadas automaticamente para o Histórico Escolar.</p></div>';
 
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
@@ -335,17 +335,7 @@ async function renderImport(id){
   card.querySelector('.ah-reject')?.addEventListener('click',()=>save('rejected'));
   card.querySelector('.ah-duplicate')?.addEventListener('click',()=>save('duplicate'));
  });
- host.querySelector('#ah-commit')?.addEventListener('click',async()=>{
-  const btn=host.querySelector('#ah-commit');btn.disabled=true;btn.textContent='A validar e gravar…';
-  try{
-   const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
-   if(Number(outcome.pending_rows||0)>0)throw new Error('Ainda existem '+outcome.pending_rows+' linha(s) por rever.');
-   const host=$('ah-review');
-   const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
-   if(host)host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p></div>';
-   toast('Importação concluída: '+msg,'success');
-  }catch(e){btn.disabled=false;btn.textContent='Tentar copiar novamente';toast(e.message,'error');}
- });
+
 }
 let idImportAtual=null;
 async function openImport(id){idImportAtual=id;await renderImport(id);}
