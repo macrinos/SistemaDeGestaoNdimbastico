@@ -9,6 +9,41 @@
 -- 4. Linhas importadas ficam em revisão até haver correspondência confirmada.
 -- 5. Apenas administradores podem consultar ou alterar o histórico nesta fase.
 
+create table if not exists public.academic_history_curricula (
+  id uuid primary key default gen_random_uuid(),
+  curriculum_key text not null unique,
+  curriculum_name text not null,
+  learning_path text not null check (learning_path in ('regular','eja')),
+  class_code text not null,
+  certificate_template_key text,
+  valid_from_school_year text,
+  valid_to_school_year text,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  created_by uuid references auth.users(id) on delete set null
+);
+
+create table if not exists public.academic_history_curriculum_disciplines (
+  id uuid primary key default gen_random_uuid(),
+  curriculum_id uuid not null references public.academic_history_curricula(id) on delete restrict,
+  discipline_code text not null,
+  discipline_name text not null,
+  aliases text[] not null default '{}',
+  sort_order integer not null,
+  required_for_enrollment boolean not null default true,
+  counts_in_average boolean not null default true,
+  counts_in_final_result boolean not null default true,
+  appears_on_certificate boolean not null default true,
+  is_foreign_language_slot boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint academic_history_curriculum_disciplines_unique unique (curriculum_id, discipline_code),
+  constraint academic_history_curriculum_disciplines_order_unique unique (curriculum_id, sort_order),
+  constraint academic_history_curriculum_disciplines_name_nonempty check (length(trim(discipline_name)) > 0)
+);
+
+create index if not exists academic_history_curricula_class_idx
+  on public.academic_history_curricula (learning_path, class_code, is_active);
+
 create table if not exists public.academic_history_students (
   id uuid primary key default gen_random_uuid(),
   process_number text,
@@ -165,7 +200,8 @@ create table if not exists public.academic_history_grades (
   discipline_name text not null,
   grade_type text not null
     check (grade_type in ('MT1','MT2','MT3','MFD','NE','MFED','REC','FINAL','OTHER')),
-  assessment_period text,
+  assessment_period text not null default '',
+  discipline_variant text not null default '' check (discipline_variant in ('','frances','ingles')),
   grade_value numeric(5,2)
     check (grade_value is null or (grade_value >= 0 and grade_value <= 20)),
   raw_value text,
@@ -179,7 +215,7 @@ create table if not exists public.academic_history_grades (
   constraint academic_history_grades_discipline_nonempty
     check (length(trim(discipline_code)) > 0 and length(trim(discipline_name)) > 0),
   constraint academic_history_grades_unique
-    unique (enrollment_id, discipline_code, grade_type, assessment_period)
+    unique (enrollment_id, discipline_code, discipline_variant, grade_type, assessment_period)
 );
 
 create index if not exists academic_history_grades_enrollment_idx
@@ -207,6 +243,8 @@ declare
   table_name text;
 begin
   foreach table_name in array array[
+    'academic_history_curricula',
+    'academic_history_curriculum_disciplines',
     'academic_history_students',
     'academic_history_imports',
     'academic_history_import_rows',
