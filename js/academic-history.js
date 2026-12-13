@@ -72,6 +72,10 @@ async function importFiles(files){
   const buffer=await file.arrayBuffer();
   const meta=metadataFromFile(file,defaults);
   const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
+  if(parsed.diagnostics.metadataWarnings?.length){
+   const warningText=parsed.diagnostics.metadataWarnings.join('\\n• ');
+   if(!window.confirm('Confirme os metadados inferidos de "'+file.name+'":\\n• '+warningText+'\\n\\nContinuar com os valores identificados no nome do ficheiro?')) continue;
+  }
   if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Preencha os valores por defeito e repita a importação.');
   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
   const hash=await sha256(buffer);
@@ -89,6 +93,7 @@ async function importFiles(files){
   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
   summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[]});
  }
+ if(!summary.length) throw new Error('Nenhum ficheiro foi aceite para importação.');
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
