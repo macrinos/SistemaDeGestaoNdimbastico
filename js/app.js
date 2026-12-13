@@ -3369,6 +3369,36 @@ async function loadUsers() {
     pending = pending.filter(_uf);
     approved = approved.filter(_uf);
   }
+  let _rosterForUsers=null;
+  try{_rosterForUsers=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Pesquisa de professores indisponível:',e.message);}
+  approved=approved.map(u=>{
+    const p=(u.role==='teacher'&&_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===_sgeNormTeacherName(u.nome));
+    const assignments=p?_sgeTeacherAssignments(p):[];
+    return {...u,_teacherRoster:p||null,_assignments:assignments,sexo:u.sexo||(p&&p.sexo)||''};
+  });
+  const _usSort=document.getElementById('users-sort'),_usClass=document.getElementById('users-filter-class'),_usTurma=document.getElementById('users-filter-turma'),_usGender=document.getElementById('users-filter-gender');
+  const _sortVal=_usSort?.value||'alpha',_classVal=_usClass?.value||'',_turmaVal=_usTurma?.value||'',_genderVal=_usGender?.value||'';
+  const _cmpUser=(a,b)=>String(a||'').localeCompare(String(b||''),'pt',{numeric:true,sensitivity:'base'});
+  const _classes=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.classe)))].sort(_cmpUser);
+  const _turmas=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.turma)))].sort(_cmpUser);
+  if(_usClass)_usClass.innerHTML='<option value="">Todas as classes</option>'+_classes.map(c=>'<option value="'+c+'">'+escHTML(CLASSES_MAP[c]||c)+'</option>').join('');
+  if(_usTurma)_usTurma.innerHTML='<option value="">Todas as turmas</option>'+_turmas.map(t=>'<option value="'+t+'">Turma '+t+'</option>').join('');
+  if(_usClass)_usClass.value=_classVal;
+  if(_usTurma)_usTurma.value=_turmaVal;
+  if(_usSort)_usSort.value=_sortVal;
+  if(_usGender)_usGender.value=_genderVal;
+  approved=approved.filter(u=>
+    (!_classVal||(u._assignments||[]).some(x=>x.classe===_classVal)||(u.classes||[]).includes(_classVal))&&
+    (!_turmaVal||(u._assignments||[]).some(x=>x.turma===_turmaVal)||(u.turmas||[]).includes(_turmaVal))&&
+    (!_genderVal||String(u.sexo||'').toUpperCase()===_genderVal)
+  );
+  approved.sort((a,b)=>{
+    if(_sortVal==='class')return _cmpUser((a._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
+    if(_sortVal==='turma')return _cmpUser((a._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
+    if(_sortVal==='gender')return _cmpUser(a.sexo||'',b.sexo||'')||_cmpUser(a.nome,b.nome);
+    return _cmpUser(a.nome,b.nome);
+  });
+  [_usSort,_usClass,_usTurma,_usGender].forEach(el=>{if(el&&el.dataset.bound!=='1'){el.dataset.bound='1';el.addEventListener('change',loadUsers);}});
   
   const pendingDiv = document.getElementById('users-pending');
   const approvedDiv = document.getElementById('users-approved');
@@ -3410,7 +3440,7 @@ async function loadUsers() {
       : '<span style="font-size:10px;color:#f59e0b;padding:2px 6px;background:rgba(245,158,11,.12);border-radius:6px" title="Conta protegida — apenas VIP pode eliminar">👑 VIP</span>';
     return '<div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'
       + '<div style="flex:1;min-width:0">'
-      + '<div style="font-weight:700;font-size:13px">'+u.nome+' '+profBadge+(isThisUserVip ? ' <span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">👑 VIP</span>' : '')+'</div>'
+      + '<div style="font-weight:700;font-size:13px">'+(u.role==='teacher'&&u._teacherRoster?'<button type="button" class="btn-link btn-approved-teacher" data-teacher="'+escAttr(_sgeNormTeacherName(u.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(u.nome)+'</button>':escHTML(u.nome))+' '+profBadge+(isThisUserVip ? ' <span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">👑 VIP</span>' : '')+'</div>'
       + '<div style="font-size:11px;color:var(--tx3)">'+u.email+'</div>'
       + '<div style="font-size:11px;color:var(--tx3)">'+u.cargo+'</div>'
       + discTag
@@ -3424,6 +3454,10 @@ async function loadUsers() {
       + '</div>';
   }).join('') : '<div class="empty"><div class="empty-ico">👤</div><h3>Nenhum aprovado</h3></div>';
   
+  document.querySelectorAll('.btn-approved-teacher').forEach(btn=>btn.addEventListener('click',()=>{
+    const p=(_rosterForUsers?.profs||[]).find(x=>_sgeNormTeacherName(x.nome)===btn.dataset.teacher);
+    if(p)_sgeOpenTeacherDetail(p);
+  }));
   document.querySelectorAll('.approve-btn').forEach(btn => {
     btn.addEventListener('click', () => approveUser(btn.dataset.user));
   });
