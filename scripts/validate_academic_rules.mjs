@@ -2,13 +2,15 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 const source = fs.readFileSync('js/app.js', 'utf8');
-function extract(name) {
-  const start = source.indexOf('function ' + name + '(');
+const certSource = fs.readFileSync('js/certificados.js', 'utf8');
+function extractFrom(src, name) {
+  const start = src.indexOf('function ' + name + '(');
   if (start < 0) throw new Error('Função não encontrada: ' + name);
-  const end = source.indexOf('\n}', start);
+  const end = src.indexOf('\n}', start);
   if (end < 0) throw new Error('Fim não encontrado: ' + name);
-  return source.slice(start, end + 2);
+  return src.slice(start, end + 2);
 }
+function extract(name) { return extractFrom(source, name); }
 const context = {
   Map,
   S: { directores: [], discsPorClasse: {} },
@@ -24,6 +26,7 @@ const context = {
 const names = ['pNota','discs','calcMT','calcMFD','_sgeIsEducacaoFisica','calcMediaGeral','calcNotaFinalEJA','calcSit'];
 vm.createContext(context);
 vm.runInContext(names.map(extract).join('\n') + '\nthis.api={discs,calcMT,calcMFD,calcMediaGeral,calcNotaFinalEJA,calcSit};', context);
+vm.runInContext(extractFrom(certSource,'_sgeCanonicalCertSlot') + '\nthis.certSlot=_sgeCanonicalCertSlot;', context);
 const api = context.api;
 function marks(subjects, changes = {}) {
   return subjects.map(d => Object.assign({disciplina:d,mt1:12,mt2:12,mt3:12,mac1:12,mac2:12,mac3:12,ne:12,rec:null}, changes[d] || {}));
@@ -69,4 +72,9 @@ assert.equal(api.calcSit({id:'10',classe:'EJA1',turma:'A'},n,'2025/2026'),'Trans
 assert.equal(api.calcMediaGeral({id:'11',classe:'EJA1',turma:'A'},n,'2025/2026'),12,'Educação Física deve ser excluída da média do 1.º Ano EJA');
 const mapNotes = new Map(n.map(x => ['12__'+x.disciplina+'__2025_2026',x]));
 assert.equal(api.calcSit({id:'12',classe:'EJA2',turma:'A'},mapNotes,'2025/2026'),'Apto/a','o caminho Map usado pelas vistas deve aplicar os mesmos critérios oficiais');
-console.log('15 verificações académicas passaram.');
+assert.equal(context.certSlot('Física',false),'Física','Física (disciplina) não pode ser confundida com Educação Física');
+assert.equal(context.certSlot('Ed. Física',false),'Ed. Física','a abreviatura de Educação Física deve ser normalizada');
+assert.equal(context.certSlot('Educação Física',true),'Ed. Física','a designação completa de Educação Física deve ser normalizada');
+assert.equal(context.certSlot('Língua Francesa',false),'Língua Estrangeira','Francês e Inglês ocupam uma única parcela na média do ciclo');
+assert.equal(context.certSlot('Educação Laboral e Empreendedorismo',true),'Ed. Laboral','a disciplina combinada EJA deve ocupar uma única parcela');
+console.log('20 verificações académicas passaram.');
