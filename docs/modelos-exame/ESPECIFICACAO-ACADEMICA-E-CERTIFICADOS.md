@@ -9,7 +9,7 @@
 | Modelo | Folhas / estrutura relevante | Resultado da inspecção |
 |---|---|---|
 | `9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm` | 19 folhas; Mini-Pautas, MT1/MT2/MT3, MFD, Pauta Final, Pauta - Recurso, Termos de Frequência | 12 disciplinas activas no cálculo final; duas línguas alternativas; Empreendedorismo não integrado no modelo “Sem Empreend.” |
-| `2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm` | 18 folhas; Mini-Pautas, MT1/MT2/MT3, MFD, Pauta Final, Pauta - Recurso, Termos de Frequência | 11 disciplinas na média geral de uma folha; Pauta Final com 12 blocos; duas línguas alternativas; divergência de inclusão de Educação Física |
+| `2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm` | 18 folhas; Mini-Pautas, MT1/MT2/MT3, MFD, Pauta Final, Pauta - Recurso, Termos de Frequência | 11 disciplinas no percurso EJA após decisão normativa; o modelo Excel tem 12 blocos na Pauta Final, mas Educação Física é excluída no sistema Web; duas línguas alternativas |
 | `MODELOS DE CERTIFICADOS - 9ª Classe - SEM EMPREEND..docx` | A4 vertical; 1 tabela, 16 linhas × 5 colunas | Notas da 7.ª, 8.ª e 9.ª; linhas distintas para Francês e Inglês; Empreendedorismo com traços |
 | `MODELOS DE CERTIFICADOS - EJA - Cópia.docx` | A4 vertical; 1 tabela, 14 linhas × 5 colunas | Notas do 1.º e 2.º Ano; linhas distintas para Francês e Inglês; Educação Laboral e Empreendedorismo numa única linha |
 
@@ -26,7 +26,7 @@ Nas Mini-Pautas dos dois modelos:
 
 A pauta final apresenta os campos MFD, NE/MEC, MFED, Recurso e Nota. A nota final é calculada com ponderação de 60% para MFD e 40% para NE/MEC, com arredondamento a inteiro, quando existe nota de exame/MEC. Na ausência desta, a folha usa a MFD como valor de fallback em determinadas fórmulas da Pauta Final.
 
-**Implementação:** preservar os valores intermédios e a precisão de cálculo; arredondar nos mesmos pontos do modelo, não apenas no resultado final. Um valor em falta não pode ser silenciosamente convertido em zero durante a gravação de notas.
+**Implementação Web:** reproduzir os arredondamentos explícitos das fórmulas: MT1/MT2 e MFD a inteiro; MFED = `ROUND(0,6 × MFD + 0,4 × NE, 0)`. Se MFD e NE estiverem ambas vazias, MFED permanece vazia; se apenas uma existir, a parcela em falta vale zero no cálculo. A gravação continua a distinguir campo vazio de nota zero.
 
 ### 2.2 Aprovação, reprovação e recurso
 
@@ -150,6 +150,8 @@ A tabela DOCX tem 5 colunas físicas: Disciplina, 1.º Ano, 2.º Ano, uma coluna
 | Média Geral | Média geral EJA validada | Mostrar uma única média geral por extenso na última célula |
 
 A tabela do certificado EJA não contém Educação Física. A linha da língua não frequentada não é uma disciplina negativa: deve apresentar traços. A coluna intermédia vazia faz parte da estrutura visual do DOCX e deve ser preservada.
+
+**Implementação Web:** a média geral EJA usa 11 parcelas curriculares fixas, com a língua efectivamente frequentada como uma única parcela. Educação Física é excluída mesmo que existam registos importados. O certificado DOCX é gerado sobre o ficheiro original, preenchendo apenas o XML do documento e preservando os restantes componentes do pacote Word.
 
 ## 5. Campos variáveis dos certificados
 
