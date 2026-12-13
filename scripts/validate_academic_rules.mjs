@@ -78,7 +78,11 @@ assert.equal(context.certSlot('Educação Física',true),'Ed. Física','a design
 assert.equal(context.certSlot('Língua Francesa',false),'Língua Estrangeira','Francês e Inglês ocupam uma única parcela na média do ciclo');
 assert.equal(context.certSlot('Educação Laboral e Empreendedorismo',true),'Ed. Laboral','a disciplina combinada EJA deve ocupar uma única parcela');
 context.S.discsPorClasse.EJA2=['Língua Portuguesa','Matemática','Biologia','Física','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
-assert.equal(api.calcMediaGeral({id:'13',classe:'EJA2',turma:'A'},marks(subjectsEJA),'2025/2026'),11,'o divisor EJA deve permanecer 11 mesmo que a configuração local omita uma disciplina');
+const notasEJASemQuimica=marks(subjectsEJA).filter(x=>x.disciplina!=='Química');
+assert.equal(api.calcMediaGeral({id:'13',classe:'EJA2',turma:'A'},notasEJASemQuimica,'2025/2026'),11,'a disciplina EJA em falta deve valer zero no divisor fixo de 11');
+assert.equal(api.calcSit({id:'13',classe:'EJA2',turma:'A'},notasEJASemQuimica,'2025/2026'),'Não Apto/a','uma disciplina oficial EJA sem qualquer nota não pode desaparecer dos critérios de aprovação');
 context.S.discsPorClasse['9']=['Língua Portuguesa','Matemática','Biologia','Física','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
-assert.equal(api.calcMediaGeral({id:'14',classe:'9',turma:'A'},marks(subjects9),'2025/2026'),11,'o divisor da 9.ª deve permanecer 12 mesmo que a configuração local omita uma disciplina');
-console.log('22 verificações académicas passaram.');
+const notas9SemQuimica=marks(subjects9).filter(x=>x.disciplina!=='Química');
+assert.equal(api.calcMediaGeral({id:'14',classe:'9',turma:'A'},notas9SemQuimica,'2025/2026'),11,'a disciplina da 9.ª em falta deve valer zero no divisor fixo de 12');
+assert.equal(api.calcSit({id:'14',classe:'9',turma:'A'},notas9SemQuimica,'2025/2026'),'Não Apto/a','uma disciplina oficial da 9.ª sem qualquer nota não pode desaparecer dos critérios de aprovação');
+console.log('24 verificações académicas passaram.');
