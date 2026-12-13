@@ -324,44 +324,27 @@ test('não confunde variantes do cabeçalho de número de processo com nomes de 
 });
 
 
-test('extrai número de processo da Pauta Final apenas quando existe cabeçalho próprio',()=>{
+
+
+test('ignora a coluna de número de processo dos ficheiros históricos',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
-  '!ref':'A15:G16',
-  A15:{v:'N.º Processo'},B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
+  '!ref':'A14:G16',
+  A14:{v:'Nº Ordem'},B14:{v:'N.º Processo'},C14:{v:'Nome do Aluno'},
   D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},G14:{v:'Matemática'},
   D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},G15:{v:'MFD'},
-  A16:{v:' 001/2024 '},B16:{v:27,w:'027'},C16:{v:'Ana Paula Silva'},
+  A16:{v:27,w:'027'},B16:{v:'001/2024'},C16:{v:'Ana Paula Silva'},
   D16:{v:12},E16:{v:13},F16:{v:14},G16:{v:13}
  }}}),utils:{
-  decode_range:()=>({s:{r:14,c:0},e:{r:15,c:6}}),
+  decode_range:()=>({s:{r:13,c:0},e:{r:15,c:6}}),
   encode_cell:({r,c})=>{let n=c+1,s='';while(n){const x=(n-1)%26;s=String.fromCharCode(65+x)+s;n=Math.floor((n-1)/26);}return s+(r+1);}
  }};
  global.window={XLSX};
  try{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
   assert.equal(parsed.rows.length,1);
-  assert.equal(parsed.rows[0].source_process_number,'001/2024');
-  assert.equal(parsed.rows[0].source_process_normalized,'001/2024');
-  assert.equal(parsed.rows[0].raw_student_data.source_process_cell,'A16');
   assert.equal(parsed.rows[0].source_order_number,'027');
-  assert.equal(parsed.rows[0].raw_student_data.source_order_cell,'B16');
- }finally{delete global.window;}
-});
-
-test('não confunde número de ordem com número de processo quando não há cabeçalho de processo',()=>{
- const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
-  '!ref':'B15:F16',B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
-  D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},
-  D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},
-  B16:{v:27,w:'027'},C16:{v:'Ana Paula Silva'},D16:{v:12},E16:{v:13},F16:{v:14}
- }}}),utils:{
-  decode_range:()=>({s:{r:14,c:1},e:{r:15,c:5}}),
-  encode_cell:({r,c})=>{let n=c+1,s='';while(n){const x=(n-1)%26;s=String.fromCharCode(65+x)+s;n=Math.floor((n-1)/26);}return s+(r+1);}
- }};
- global.window={XLSX};
- try{
-  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
-  assert.equal(parsed.rows[0].source_process_number,'');
-  assert.equal(parsed.rows[0].source_order_number,'027');
+  assert.equal(parsed.rows[0].source_process_number,undefined);
+  assert.equal(parsed.rows[0].raw_student_data.process_number,undefined);
+  assert.equal(parsed.rows[0].raw_student_data.source_process_cell,undefined);
  }finally{delete global.window;}
 });
