@@ -243,7 +243,7 @@
             name:s.name,process:s.process,grades:[],
             source_rows:[],
             foreign_language:'',
-            final_status:extractFinalStatus(sheet.grid[s.rowIndex]||[]),
+            final_status:/pauta final|pauta geral/.test(norm(sheet.sheetName))?extractFinalStatus(sheet.grid[s.rowIndex]||[]):'',
             final_observation:'',
             grade_conflicts:[],
             parser_sheet_candidates:candidates.slice(0,10).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
@@ -263,7 +263,7 @@
           rows.push(target);
         }
         target.raw_student_data.source_rows.push({sheet:sheet.sheetName,row:s.rowIndex+1});
-        const status=extractFinalStatus(sheet.grid[s.rowIndex]||[]);
+        const status=/pauta final|pauta geral/.test(norm(sheet.sheetName))?extractFinalStatus(sheet.grid[s.rowIndex]||[]):'';
         if(status) target.raw_student_data.final_status=status;
         let added=0;
         for(const grade of s.grades){
