@@ -77,41 +77,88 @@ function encontrarHistorico(todos, aAtual, classeAlvo) {
   return todos.find(x => (x.nome||'').trim().toLowerCase()===nome && x.classe===classeAlvo && x.id!==aAtual.id) || null;
 }
 
-async function calcNotasCiclo(aAtual) {
-  const todos = await getAllAlunosAno(); // OPT-1
-  const notas = await getAllNotasAno(); // OPT-5
-  const ciclo     = cicloClasses(aAtual.classe);
-  const idxAtual  = ciclo.indexOf(aAtual.classe);
-  const dd        = discs(aAtual);
-  const npClasse  = {};
+function _sgeCanonicalCertSlot(disc, isEJA) {
+  const name = String(disc || '');
+  if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
+  if (/^(?:ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
+  if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
+  if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
+  if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
+  return name;
+}
 
-  for (let ci=0; ci<ciclo.length; ci++) {
+async function calcNotasCiclo(aAtual) {
+  const todos = await getAllAlunosAno();
+  const notas = await getAllNotasAno();
+  const ciclo = cicloClasses(aAtual.classe);
+  const idxAtual = ciclo.indexOf(aAtual.classe);
+  const npClasse = {};
+  const disciplinasPorClasse = {};
+  const ordem = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral','Educação Laboral e Empreendedorismo','Empreendedorismo'];
+  const isEJA = aAtual.classe === 'EJA1' || aAtual.classe === 'EJA2';
+  const isEF = d => /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(d||'').trim());
+
+  for (let ci=0; ci<=idxAtual; ci++) {
     const cl = ciclo[ci];
     npClasse[cl] = {};
-    let aH = ci===idxAtual ? aAtual : (ci<idxAtual ? encontrarHistorico(todos, aAtual, cl) : null);
-    if (aH) {
-      const ano = aH.anoLectivo || S().ano || '';
-      const isExameCl = cl==='9' || cl==='EJA2';
-      dd.forEach(disc => {
-        const n = getN(notas, aH.id, disc, ano);
-        const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
-        // Para 9ª/EJA2 usar MT = (MFD×0.6)+(NE×0.4), ou REC se existir
-        const _calcFinalEJA = (typeof window.calcNotaFinalEJA === "function") ? window.calcNotaFinalEJA : (typeof calcNotaFinalEJA === "function" ? calcNotaFinalEJA : (nota, mfd) => mfd);
-        npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
-      });
-    }
+    const aH = ci===idxAtual ? aAtual : encontrarHistorico(todos, aAtual, cl);
+    if (!aH) { disciplinasPorClasse[cl] = []; continue; }
+
+    // Cada ano usa a língua realmente registada nessa matrícula/turma.
+    // Não transportar a opção de língua do último ano para o histórico inteiro.
+    const listaAno = discs(aH).filter(d => !(isEJA && isEF(d)) && !(aAtual.classe === '9' && /empreendedorismo/i.test(String(d||''))));
+    disciplinasPorClasse[cl] = listaAno;
+    const ano = aH.anoLectivo || S().ano || '';
+    const isExameCl = cl==='9' || cl==='EJA2';
+    listaAno.forEach(disc => {
+      const n = getN(notas, aH.id, disc, ano);
+      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+      const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
+        ? window.calcNotaFinalEJA
+        : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
+      npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+    });
   }
+
+  const ddSet = new Set();
+  Object.values(disciplinasPorClasse).forEach(lista => lista.forEach(d => ddSet.add(d)));
+  const dd = [...ddSet].sort((a,b) => {
+    const ia = ordem.indexOf(a), ib = ordem.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+  });
 
   const mFinais = {};
   dd.forEach(disc => {
-    const vals = ciclo.slice(0, idxAtual+1).map(cl => npClasse[cl][disc]).filter(v => v!==null && v!==undefined && !isNaN(v));
-    mFinais[disc] = vals.length > 0 ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : null;
+    const vals = ciclo.slice(0, idxAtual+1)
+      .filter(cl => (disciplinasPorClasse[cl]||[]).includes(disc))
+      .map(cl => npClasse[cl][disc])
+      .filter(v => v!==null && v!==undefined && !isNaN(v));
+    mFinais[disc] = vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : null;
   });
 
-  const allM = Object.values(mFinais).filter(v => v!==null);
-  const mGeral = allM.length > 0 ? Math.round(allM.reduce((a,b)=>a+b,0)/allM.length) : null;
+  // A média geral conta uma única disciplina de Língua Estrangeira,
+  // mesmo que a opção linguística tenha mudado entre anos do histórico.
+  const slots = {};
+  const canonicalSlot = disc => _sgeCanonicalCertSlot(disc, isEJA);
+  ciclo.slice(0, idxAtual+1).forEach(cl => {
+    (disciplinasPorClasse[cl]||[]).forEach(disc => {
+      const slot = canonicalSlot(disc);
+      const v = npClasse[cl][disc];
+      if (v===null || v===undefined || isNaN(v)) return;
+      (slots[slot] ||= []).push(Number(v));
+    });
+  });
+  const slotsOficiais = isEJA
+    ? ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral']
+    : ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+  const mediasSlots = slotsOficiais.map(slot => {
+    const vals = slots[slot] || [];
+    return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length) : 0;
+  });
+  const temAlgumaNota = Object.values(slots).some(vals => vals.length > 0);
+  const mGeral = temAlgumaNota ? Math.round(mediasSlots.reduce((a,b)=>a+b,0)/slotsOficiais.length) : null;
 
-  return { ciclo, idxAtual, dd, npClasse, mFinais, mGeral };
+  return { ciclo, idxAtual, dd, npClasse, mFinais, mGeral, disciplinasPorClasse };
 }
 
 function buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral) {
@@ -222,6 +269,18 @@ async function loadCertificados() {
   // Actualizar Sv após eventuais actualizações
   Sv = S();
 
+  // A emissão oficial está limitada às classes com modelos DOCX aprovados.
+  const classesComCertificado = new Set(['9', 'EJA2']);
+  const filtroClasse = document.getElementById('cert-cls');
+  if (filtroClasse) {
+    const valorAnterior = filtroClasse.value;
+    filtroClasse.innerHTML = '<option value="">Todas as classes elegíveis</option>'
+      + '<option value="9">9.ª Classe</option>'
+      + '<option value="EJA2">2.º Ano EJA</option>';
+    filtroClasse.value = classesComCertificado.has(valorAnterior) ? valorAnterior : '';
+  }
+  alunos = (alunos || []).filter(a => classesComCertificado.has(String(a.classe)));
+
   const srch = (document.getElementById('cert-search')?.value||'').toLowerCase().trim();
   const cls  = document.getElementById('cert-cls')?.value  || '';
   const trm  = document.getElementById('cert-trm')?.value  || '';
@@ -238,15 +297,29 @@ async function loadCertificados() {
     return;
   }
 
-  let h = '<div class="card"><div style="display:flex;flex-wrap:wrap;gap:6px">';
+  let h = '<div class="card"><div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap"><label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer"><input type="checkbox" id="cert-select-all"> Seleccionar todos os alunos apresentados</label><span id="cert-selected-count" style="font-size:11px;color:var(--tx3)">0 seleccionados</span></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
   alunos.forEach(a => {
     const nm = (a.nome||'Aluno').split(' ').slice(0,2).join(' ');
     const tl = a.turma ? ' · T'+a.turma : '';
-    h += '<button class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 10px">🎓 '+nm+tl+'</button>';
+    h += '<div style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--br);border-radius:8px;padding:4px 7px"><input type="checkbox" class="cert-aluno-check" data-id="'+a.id+'" aria-label="Seleccionar '+nm+'"><button type="button" class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 8px">🎓 '+nm+tl+'</button></div>';
   });
   h += '</div></div>';
   lista.innerHTML = h;
 
+  const actualizarContagem = () => {
+    const checks = Array.from(lista.querySelectorAll('.cert-aluno-check'));
+    const marcados = checks.filter(x => x.checked).length;
+    const contador = document.getElementById('cert-selected-count');
+    if (contador) contador.textContent = marcados + ' seleccionados';
+    const todos = document.getElementById('cert-select-all');
+    if (todos) { todos.checked = checks.length > 0 && marcados === checks.length; todos.indeterminate = marcados > 0 && marcados < checks.length; }
+  };
+  lista.querySelectorAll('.cert-aluno-check').forEach(ch => ch.addEventListener('change', actualizarContagem));
+  const selectAll = document.getElementById('cert-select-all');
+  if (selectAll) selectAll.addEventListener('change', () => {
+    lista.querySelectorAll('.cert-aluno-check').forEach(ch => { ch.checked = selectAll.checked; });
+    actualizarContagem();
+  });
   lista.querySelectorAll('.btn-cert').forEach(b => b.addEventListener('click', () => {
     lista.querySelectorAll('.btn-cert').forEach(x => x.classList.remove('active'));
     b.classList.add('active');
@@ -362,11 +435,29 @@ async function previewCertificado(aid) {
     + '<div style="margin-top:20px;font-size:9px;color:#666;border-top:1px dashed #bbb;padding-top:6px;font-family:Arial,sans-serif">a)&nbsp;'+rodapeA+'&nbsp;&nbsp;&nbsp;&nbsp;b)&nbsp;'+rodapeB+'</div>'
     + '<div class="no-print" style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--br)">'
     + '<button class="btn btn-g btn-sm" onclick="window.exportarCertExcel&&window.exportarCertExcel()">📊 Exportar Excel</button>'
+    + '<button type="button" class="btn btn-g btn-sm" id="btn-exportar-certificado-docx">📄 Exportar DOCX oficial</button>'
     + '<button class="btn btn-p btn-sm" onclick="window.printArea&&window.printArea(&quot;cert-print-area&quot;)">🖨️ Imprimir</button>'
     + '</div>'
     + '</div>';
 
-  if (pv) pv.innerHTML = html;
+  if (pv) {
+    pv.innerHTML = html;
+    // Associar o evento depois de inserir o HTML no DOM. Não usar onclick inline:
+    // políticas CSP podem bloquear handlers inline em conteúdo criado dinamicamente.
+    const docxButton = pv.querySelector('#btn-exportar-certificado-docx');
+    if (docxButton) {
+      docxButton.addEventListener('click', function (event) {
+        event.preventDefault();
+        const exportar = window.sgeExportarCertificadoDOCX || window.exportarCertificadoDOCX;
+        if (typeof exportar !== 'function') {
+          console.error('[SGE DOCX] O módulo de exportação não está disponível.');
+          if (window.toast) window.toast('O módulo DOCX não carregou. Actualize a página e tente novamente.','error');
+          return;
+        }
+        exportar(event);
+      });
+    }
+  }
 }
 
 async function exportarCertExcel() {
@@ -374,6 +465,8 @@ async function exportarCertExcel() {
 
   const Sv = S();
   let alunos = await getAllAlunosAno(); // OPT-1
+  // A exportação em lote respeita os mesmos dois modelos oficiais disponíveis.
+  alunos = (alunos || []).filter(a => ['9','EJA2'].includes(String(a.classe)));
   // getAllAlunosAno já filtra por ano activo
   const clsF = document.getElementById('cert-cls')?.value || '';
   const trmF = document.getElementById('cert-trm')?.value || '';
@@ -939,6 +1032,7 @@ document.addEventListener('change', e => {
   _saveDocTypoFromUI();
 });
 
+window.calcNotasCiclo     = calcNotasCiclo;
 window.previewCertificado  = previewCertificado;
 window.exportarCertExcel   = exportarCertExcel;
 window.numPorExtenso       = numPorExtenso;

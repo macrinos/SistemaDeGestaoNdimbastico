@@ -1,0 +1,40 @@
+name: Analisar modelos XLSM (sem alterar originais)
+on:
+  push:
+    branches:
+      - docs/modelos-exame
+    paths:
+      - .github/workflows/analisar-modelos-xlsm.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Obter branch de análise
+        uses: actions/checkout@v4
+        with:
+          ref: docs/modelos-exame
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar ferramentas de análise
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "markitdown[xlsx]" openpyxl oletools
+      - name: Confirmar modelos e executar análise
+        run: |
+          test -s "docs/modelos-exame/2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm"
+          test -s "docs/modelos-exame/9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm"
+          python scripts/analise_modelos_xlsm.py
+      - name: Publicar relatórios como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-modelos-exame
+          path: analise-gerada/
+          if-no-files-found: error
+          retention-days: 30

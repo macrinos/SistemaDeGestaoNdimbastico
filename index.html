@@ -79,8 +79,12 @@
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
 <script defer src="js/certificados.js"></script>
 
+<!-- Dados territoriais oficiais de Angola (21 províncias / 326 municípios) -->
+<script defer src="js/angola-locations.js"></script>
+
 <!-- Lógica principal -->
 <script defer src="js/app.js"></script>
+<script defer src="js/certificados-docx.js"></script>
 <script defer src="js/pauta-xlsm-engine.js"></script>
 
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
@@ -644,6 +648,7 @@
         <div class="sh-actions">
           <button class="btn btn-g btn-sm" id="btn-exp-excel-cert">📊 Exportar Excel</button>
           <button class="btn btn-p btn-sm" id="btn-print-cert">🖨️ Imprimir</button>
+          <button class="btn btn-g btn-sm" id="btn-certificados-zip" type="button">📦 Exportar seleccionados (ZIP)</button>
         </div>
       </div>
       <div class="fbar">

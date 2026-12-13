@@ -3731,14 +3731,12 @@ function discs(aluno) {
   // Ordem oficial das disciplinas
   const DISC_ORDER = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 
-  // 1ª prioridade: língua definida nas definições da turma (Director de Turma)
+  // A língua é determinada pela matrícula da turma; na ausência desta,
+  // usa-se a opção registada no aluno. Normalizar rótulos evita tratar
+  // "Língua Francesa" como Inglês por não ser exactamente "Francês".
   const dtTurma = (S.directores||[]).find(d => d.classe === (aluno&&aluno.classe) && d.turma === (aluno&&aluno.turma));
-  const linguaTurma = dtTurma?.lingua || null;
-
-  // 2ª prioridade: língua do aluno individualmente; 3ª padrão: Inglês
-  const lng = linguaTurma
-    ? (linguaTurma === 'Francês' ? 'Língua Francesa' : 'Língua Inglesa')
-    : ((aluno && aluno.lingua === 'Francês') ? 'Língua Francesa' : 'Língua Inglesa');
+  const linguaRaw = (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
+  const lng = /fran[cç]/i.test(String(linguaRaw)) ? 'Língua Francesa' : 'Língua Inglesa';
 
   let lista;
   if (aluno && S.discsPorClasse && S.discsPorClasse[aluno.classe] && S.discsPorClasse[aluno.classe].length > 0) {
@@ -3749,10 +3747,19 @@ function discs(aluno) {
     if (temIng || temFra) {
       lista = lista.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa');
       lista.push(lng); // adicionar apenas a língua correcta
+    } else if (aluno && ['9','EJA1','EJA2'].includes(aluno.classe)) {
+      // Os modelos oficiais destes ciclos exigem uma língua estrangeira activa.
+      lista.push(lng);
     }
   } else {
     lista = [...DISC_BASE];
     lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
+  }
+
+  // O modelo oficial da 9.ª Classe analisado é a variante "Sem Empreend.".
+  // Não deixar uma disciplina configurada localmente alterar esse currículo.
+  if (aluno && aluno.classe === '9') {
+    lista = lista.filter(d => !/empreendedorismo/i.test(String(d||'')));
   }
 
   // Reordenar pela ordem oficial
@@ -3776,20 +3783,40 @@ function pNota(v) {
 function calcMT(mac, npt) {
   const m = pNota(mac), n = pNota(npt);
   if(m===null && n===null) return null;
-  return Math.round(((m||0)+(n||0))/2*100)/100;
+  // Os modelos oficiais arredondam cada MT a inteiro.
+  return Math.round(((m||0)+(n||0))/2);
 }
 
 function calcMFD(t1,t2,t3) {
   const v1=pNota(t1),v2=pNota(t2),v3=pNota(t3);
   if(v1===null&&v2===null&&v3===null) return null;
-  return Math.round(((v1||0)+(v2||0)+(v3||0))/3*100)/100;
+  // A MFD é a média das três MT, arredondada a inteiro.
+  return Math.round(((v1||0)+(v2||0)+(v3||0))/3);
+}
+
+function _sgeIsEducacaoFisica(disc) {
+  return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
+}
+
+// Currículos fixos dos dois modelos oficiais de exame.
+// A língua é a opção já resolvida por discs(); PE não entra no EJA.
+function _sgeDiscsResultado(aluno) {
+  const lista = discs(aluno);
+  const lingua = lista.find(d => d === 'Língua Inglesa' || d === 'Língua Francesa') || 'Língua Inglesa';
+  if (aluno && aluno.classe === '9') {
+    return ['Língua Portuguesa',lingua,'Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+  }
+  if (aluno && (aluno.classe === 'EJA1' || aluno.classe === 'EJA2')) {
+    return ['Língua Portuguesa',lingua,'Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
+  }
+  return lista;
 }
 
 function calcMediaGeral(aluno, notas, ano) {
-  const dd = discs(aluno);
+  const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
+  const dd = _sgeDiscsResultado(aluno);
   let tot = 0;
   const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
-  // Aceitar tanto Array (compatibilidade) como Map pré-construído (performance em turmas grandes)
   const _isMap = notas instanceof Map;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
@@ -3797,11 +3824,14 @@ function calcMediaGeral(aluno, notas, ano) {
     const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
     tot += (mark !== null ? mark : 0);
   });
-  // Língua Inglesa e Língua Francesa contam como 1 slot na divisão
+  // Francês e Inglês são alternativas: apenas a língua matriculada ocupa um lugar.
   const temLingua = dd.includes('Língua Inglesa') || dd.includes('Língua Francesa');
   const semLingua = dd.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
-  const numDisc = semLingua + (temLingua ? 1 : 0) || 12;
-  return Math.round(tot / numDisc * 100) / 100;
+  // Os modelos de exame têm divisores fixos: 12 disciplinas na 9.ª e 11 no EJA.
+  const numDisc = isEJA ? 11 : (aluno.classe === '9' ? 12 : (semLingua + (temLingua ? 1 : 0) || 12));
+  const media = tot / numDisc;
+  // Nos modelos de exame, a média geral oficial é arredondada a inteiro.
+  return isExame ? Math.round(media) : Math.round(media * 100) / 100;
 }
 
 function notaKey(aid,disc,ano) { return aid+'__'+disc+'__'+(ano||'').replace(/\//g,'_'); }
@@ -3861,11 +3891,15 @@ function getN_map(notasMap, aid, disc, ano) {
 // ── EJA/9ª: nota final efectiva (REC > MT_exame > MFD) ──────────────────────
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
-  if(nota.rec !== null && nota.rec !== undefined) return nota.rec;
-  if(mfd === null) return null; // sem MFD = sem nota
-  // NE null = 0 (espaço em branco conta como 0)
-  const ne = (nota.ne !== null && nota.ne !== undefined) ? nota.ne : 0;
-  return Math.round((mfd*0.6 + ne*0.4)*100)/100;
+  if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
+  // Fórmula Excel: se MFD e NE estão ambas vazias, MFED fica vazia;
+  // se apenas uma existe, a parcela em falta vale zero na ponderação 60/40.
+  const temMFD = mfd !== null && mfd !== undefined && mfd !== '';
+  const temNE = nota.ne !== null && nota.ne !== undefined && nota.ne !== '';
+  if (!temMFD && !temNE) return null;
+  const mf = temMFD ? Number(mfd) : 0;
+  const ne = temNE ? Number(nota.ne) : 0;
+  return Math.round(Math.round(mf)*0.6 + ne*0.4);
 }
 
 // ── Exposição global para módulos externos (melhorias v3.3) ──────────────
@@ -4308,34 +4342,50 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   return n;
 }
 
-async function calcSit(aluno, notas, ano) {
-  // Prioridade absoluta: campo _desistidoTri marcado explicitamente pelo admin
+function calcSit(aluno, notas, ano) {
   if (aluno._desistidoTri) return 'Desistido/a';
-  const dd = discs(aluno);
-  const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
+  const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
+  const isExame = aluno.classe === '9' || aluno.classe === 'EJA2';
+  const dd = _sgeDiscsResultado(aluno);
   const _isMap = notas instanceof Map;
   // Não inferir desistência pela falta de notas num trimestre ainda em lançamento.
-  // A situação "Desistido/a" depende da marcação explícita do administrador
-  // ou da ausência total de classificações em todas as disciplinas.
+  // A situação "Desistido/a" depende da marcação explícita do administrador.
+  if (isExame) {
+    let negativas=0, directas=0, nucleares=0, temRecurso=false;
+    dd.forEach(d => {
+      const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
+      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
+      const notaFinal = calcNotaFinalEJA(n, mfd);
+      const emFalta = notaFinal === null || notaFinal === undefined;
+      const negativa = emFalta || Number(notaFinal) < 9.5;
+      if (negativa) negativas++;
+      if (emFalta || Number(notaFinal) < 6) directas++;
+      if ((d === 'Língua Portuguesa' || d === 'Matemática') && negativa) nucleares++;
+    });
+    // Depois de recurso, a aprovação exige zero negativas remanescentes.
+    if (temRecurso) return negativas === 0 ? 'Apto/a' : 'Não Apto/a';
+    if (negativas === 0) return 'Apto/a';
+    if (directas > 0 || nucleares > 1 || negativas > 3) return 'Não Apto/a';
+    return 'Recurso';
+  }
+
   let neg=0, sem=0;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
     const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
     if(mfd===null) { sem++; neg++; return; }
-    const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
-    if(mark===null || Math.round(mark)<10) neg++;
+    if(Math.round(mfd)<10) neg++;
   });
   if(sem>=dd.length) return 'Desistido/a';
-  const term = isExame;
-  if(neg>0) return term ? 'Não Apto/a' : 'Não Transita';
-  return term ? 'Apto/a' : 'Transita';
+  return neg>0 ? 'Não Transita' : 'Transita';
 }
 
 function sitBadge(s) {
   if(!s) return '';
   if(s==='Transita'||s==='Apto/a') return '<span class="badge b-ok">'+s+'</span>';
   if(s==='Não Transita'||s==='Não Apto/a') return '<span class="badge b-er">'+s+'</span>';
-  if(s==='Desistido/a') return '<span class="badge b-wa">'+s+'</span>';
+  if(s==='Desistido/a'||s==='Recurso') return '<span class="badge b-wa">'+s+'</span>';
   return '<span class="badge b-mu">'+s+'</span>';
 }
 
@@ -5656,17 +5706,7 @@ async function loadAlunos(){
 
   // Calcular situação usando mapa (performance)
   function _calcSitRapido(a) {
-    const dd2=discs(a); let neg2=0,sem2=0;
-    const isExame2=a.classe==='9'||a.classe==='EJA2';
-    dd2.forEach(d2=>{
-      const n2=getN_map(notasMap,a.id,d2,S.ano);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mark2=isExame2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mark2===null||Math.round(mark2)<10)neg2++;
-    });
-    if(sem2>=dd2.length)return'Desistido/a';
-    return neg2>0?(isExame2?'Não Apto/a':'Não Transita'):(isExame2?'Apto/a':'Transita');
+    return calcSit(a, notasMap, S.ano);
   }
 
   // OPT-3: guardar lista filtrada globalmente; renderizar apenas a página actual
@@ -5781,6 +5821,67 @@ async function verAluno(id){
   openMo('mo-ver');
 }
 
+const _SGE_DPA = window.SGE_ANGOLA_DPA || {};
+
+function _sgeOptionText(value) {
+  return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function _sgeProvinceOptions(selected) {
+  const names = Object.keys(_SGE_DPA);
+  let html = '<option value="">-- Seleccionar província --</option>';
+  if (selected && !names.includes(selected)) {
+    html += '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+  }
+  html += names.map(p => '<option value="'+_sgeOptionText(p)+'" '+(p===selected?'selected':'')+'>'+_sgeOptionText(p)+'</option>').join('');
+  return html;
+}
+function _sgeMunicipalityOptions(province, selected) {
+  const names = Array.isArray(_SGE_DPA[province]) ? _SGE_DPA[province] : [];
+  let html = '<option value="">-- Seleccionar município --</option>';
+  if (selected && !names.includes(selected)) {
+    html += '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+  }
+  html += names.map(m => '<option value="'+_sgeOptionText(m)+'" '+(m===selected?'selected':'')+'>'+_sgeOptionText(m)+'</option>').join('');
+  return html;
+}
+function _sgeBiIssueOptions(selected) {
+  let html = '<option value="">-- Seleccionar local de emissão --</option>';
+  let found = false;
+  Object.entries(_SGE_DPA).forEach(([province, municipalities]) => {
+    const options = municipalities.map(m => {
+      const isSelected = !found && m === selected;
+      if (isSelected) found = true;
+      return '<option value="'+_sgeOptionText(m)+'" '+(isSelected?'selected':'')+'>'+_sgeOptionText(m)+'</option>';
+    }).join('');
+    html += '<optgroup label="'+_sgeOptionText(province)+'">'+options+'</optgroup>';
+  });
+  if (selected && !found) {
+    html = html.replace('<option value="">-- Seleccionar local de emissão --</option>',
+      '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>');
+  }
+  return html;
+}
+function _sgeBindEditPersonalFields() {
+  const prov = $('ed-prov'), mun = $('ed-mun'), nat = $('ed-nat');
+  const pai = $('ed-pai'), mae = $('ed-mae'), enc = $('ed-enc');
+  if (prov && mun) {
+    prov.addEventListener('change', () => {
+      mun.innerHTML = _sgeMunicipalityOptions(prov.value, '');
+      if (nat) nat.value = '';
+    });
+    mun.addEventListener('change', () => {
+      if (nat) nat.value = mun.value;
+    });
+    if (nat) nat.value = mun.value || nat.value || '';
+  }
+  const syncEncarregado = () => {
+    if (enc) enc.value = (pai && pai.value.trim()) || (mae && mae.value.trim()) || '';
+  };
+  if (pai) pai.addEventListener('input', syncEncarregado);
+  if (mae) mae.addEventListener('input', syncEncarregado);
+  syncEncarregado();
+}
+
 async function editarAluno(id){
   const a = await dbGet('alunos',id); if(!a) return;
   editId=id;
@@ -5796,15 +5897,15 @@ async function editarAluno(id){
     +'<div class="fg"><label class="fl">Nascimento</label><input type="date" class="fc" id="ed-dnasc" value="'+(a.dnasc||'')+'"></div>'
     +'<div class="fg"><label class="fl">Pai</label><input type="text" class="fc" id="ed-pai" value="'+escAttr(a.pai||'')+'"></div>'
     +'<div class="fg"><label class="fl">Mãe</label><input type="text" class="fc" id="ed-mae" value="'+escAttr(a.mae||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Encarregado</label><input type="text" class="fc" id="ed-enc" value="'+escAttr(a.enc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Encarregado (automático)</label><input type="text" class="fc" id="ed-enc" value="'+escAttr(a.pai||a.mae||'')+'" readonly></div>'
     +'<div class="fg"><label class="fl">Tel.</label><input type="text" class="fc" id="ed-tel" value="'+(a.tel||'')+'"></div>'
     +'<div class="fg"><label class="fl">Email</label><input type="email" class="fc" id="ed-email" value="'+(a.email||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Naturalidade</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.nat||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Município</label><input type="text" class="fc" id="ed-mun" value="'+escAttr(a.mun||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Província</label><input type="text" class="fc" id="ed-prov" value="'+escAttr(a.prov||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Província</label><select class="fc" id="ed-prov">'+_sgeProvinceOptions(a.prov||'')+'</select></div>'
+    +'<div class="fg"><label class="fl">Município</label><select class="fc" id="ed-mun">'+_sgeMunicipalityOptions(a.prov||'',a.mun||a.nat||'')+'</select></div>'
+    +'<div class="fg"><label class="fl">Naturalidade (automática)</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.mun||a.nat||'')+'" readonly></div>'
     +'<div class="fg"><label class="fl">Necessidades Educativas Especiais / Deficiência</label><select class="fc" id="ed-deficiencia">'+defOpts+'</select></div>'
     +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Local Emissão BI</label><input type="text" class="fc" id="ed-biloc" value="'+escAttr(a.biLoc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Local Emissão BI (município)</label><select class="fc" id="ed-biloc">'+_sgeBiIssueOptions(a.biLoc||'')+'</select></div>'
     +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
     +'<div class="fg"><label class="fl">Classe</label><select class="fc" id="ed-cls">'+cOpts+'</select></div>'
     +'<div class="fg"><label class="fl">Turma</label><select class="fc" id="ed-trm">'+tOpts+'</select></div>'
@@ -5816,6 +5917,7 @@ async function editarAluno(id){
     +(a.foto?'<img src="'+a.foto+'" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:24px">📷</span>')
     +'</div><input type="file" id="ed-foto-input" accept="image/*"><input type="hidden" id="ed-foto-data" value="'+(a.foto||'')+'">'
     +'<button class="btn btn-s btn-sm" id="ed-foto-btn">📁 Foto</button></div></div>';
+  _sgeBindEditPersonalFields();
   const fBtn=$('ed-foto-btn'); if(fBtn) fBtn.addEventListener('click',()=>$('ed-foto-input').click());
   const fInp=$('ed-foto-input'); if(fInp) fInp.addEventListener('change',()=>loadFoto('ed-foto-input','ed-foto-area','ed-foto-data'));
   openMo('mo-edit');
@@ -5825,8 +5927,10 @@ async function salvarEdit(){
   if(!editId) return;
   const a = await dbGet('alunos',editId); if(!a) return;
   a.nome=gv('ed-nome'); a.processo=gv('ed-proc'); a.sexo=gv('ed-sexo'); a.dnasc=gv('ed-dnasc');
-  a.pai=gv('ed-pai'); a.mae=gv('ed-mae'); a.enc=gv('ed-enc'); a.tel=gv('ed-tel'); a.email=gv('ed-email');
-  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
+  a.pai=gv('ed-pai').trim(); a.mae=gv('ed-mae').trim();
+  a.enc=a.pai || a.mae || ''; // Pai tem prioridade; sem pai, usar a mãe.
+  a.tel=gv('ed-tel'); a.email=gv('ed-email');
+  a.prov=gv('ed-prov'); a.mun=gv('ed-mun'); a.nat=a.mun || ''; // Naturalidade acompanha sempre o município seleccionado. a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
   a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
@@ -5835,8 +5939,11 @@ async function salvarEdit(){
   _invalidarCache('alunos'); // OPT-2: invalidar cache após escrita
   scheduleAutoSync();
   logAction('edicao','alunos','Editado: '+a.nome+' · '+cls(a.classe)+' T'+a.turma);
-  closeMo('mo-edit'); toast('Aluno actualizado!','success');
+  closeMo('mo-edit'); toast('Dados pessoais do aluno actualizados em todo o sistema!','success');
   loadAlunos(); loadDados();
+  // Termos e certificados consultam o mesmo registo do aluno; recarregar prévias abertas/listas.
+  if (typeof loadTermos === 'function') loadTermos();
+  if (typeof loadCertificados === 'function') loadCertificados();
 }
 window.salvarEdit = salvarEdit;
 
@@ -5853,17 +5960,7 @@ async function loadDados(){
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📋</div><h3>Nenhum aluno</h3></div>'; return; }
   const _notasMapDA = _buildNotasMap(notas);
   function _calcSitDA(a){
-    const dd2=discs(a); let neg2=0,sem2=0;
-    const isEx2=a.classe==='9'||a.classe==='EJA2';
-    dd2.forEach(d2=>{
-      const n2=getN_map(_notasMapDA,a.id,d2,S.ano);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mk2===null||Math.round(mk2)<10)neg2++;
-    });
-    if(sem2>=dd2.length)return'Desistido/a';
-    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+    return calcSit(a, _notasMapDA, S.ano);
   }
   let h='';
   for(const a of alunos){
@@ -6628,29 +6725,40 @@ async function loadConselho(){
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">⚖️</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
   const notas = notasCN;
   const notasMap = _buildNotasMap(notas);
-  const dd = discs(alunos[0]);
+  const isEJAClass = c==='EJA1' || c==='EJA2';
+  const dd = _sgeDiscsResultado(alunos[0]);
   const isExame = c==='9'||c==='EJA2';
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   const _tPG=(typeof getDocTypo==='function')?getDocTypo('pautageral'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
   const _pgFs=_tPG.fontSizeTable||'9px', _pgFsS=_tPG.fontSize||'10px';
 
-  // Filtrar: apenas Não Transita / Não Apto com 1-3 disciplinas negativas
+  // No 9.º ano e EJA2, só entram no Conselho os alunos formalmente elegíveis para Recurso.
+  // A elegibilidade é calculada pelo mesmo motor usado nas pautas e nas confirmações.
   const candidatos = [];
   alunos.forEach(a => {
-    let neg=0, sem=0;
+    const ddAluno = _sgeDiscsResultado(a);
     const discsNeg = [];
-    dd.forEach(d => {
-      const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-      if(mfd===null){sem++;neg++;return;}
-      const mark=isExame?calcNotaFinalEJA(n,mfd):mfd;
-      if(mark===null||Math.round(mark)<10){neg++;discsNeg.push(d);}
-    });
-    if(sem>=dd.length) return; // desistido
-    if(neg===0) return; // passou
-    if(neg<1||neg>3) return; // mais de 3 negativas = não vai ao conselho
-    candidatos.push({a, neg, discsNeg});
+    if (a.classe==='9' || a.classe==='EJA2') {
+      if (calcSit(a,notasMap,S.ano) !== 'Recurso') return;
+      ddAluno.forEach(d => {
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mark=calcNotaFinalEJA(n,mfd);
+        if(mark===null || mark===undefined || Number(mark)<9.5) discsNeg.push(d);
+      });
+    } else {
+      let neg=0, sem=0;
+      ddAluno.forEach(d => {
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        if(mfd===null){sem++;neg++;discsNeg.push(d);return;}
+        if(Math.round(mfd)<10){neg++;discsNeg.push(d);}
+      });
+      if(sem>=ddAluno.length || neg===0 || neg>3) return;
+    }
+    if (!discsNeg.length) return;
+    candidatos.push({a,neg:discsNeg.length,discsNeg});
   });
 
   // Popular dropdown de disciplinas filtrado pelo nº de negativas seleccionado
@@ -6700,7 +6808,7 @@ async function loadConselho(){
         +'<th style="text-align:center;border:1px solid #bbb;background:#dbeafe;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MFD</th>';
     }
   });
-  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
+  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷'+(isEJAClass?11:12)+')</span></th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#fef9c3;font-size:'+_pgFs+';padding:5px 3px;min-width:60px">NEG.</th>';
 
@@ -6712,12 +6820,11 @@ async function loadConselho(){
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const ne=n.ne, rec=n.rec;
-        const ne_v2=(ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc=mfd!==null?Math.round((mfd*0.6+ne_v2*0.4)*100)/100:null;
-        const markEfect=rec!==null?rec:(mt_calc!==null?mt_calc:mfd);
-        const isNegDisc=markEfect===null||Math.round(markEfect||0)<10;
+        const mt_calc=calcNotaFinalEJA({...n,rec:null},mfd);
+        const markEfect=(rec!==null&&rec!==undefined&&rec!=='')?Math.round(Number(rec)):mt_calc;
+        const isNegDisc=markEfect===null||markEfect===undefined||Number(markEfect)<9.5;
         const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
-        const mtClr=(mt_calc===null||Math.round(mt_calc||0)<10)?'#dc2626':'#15803d';
+        const mtClr=(markEfect===null||markEfect===undefined||Number(markEfect)<9.5)?'#dc2626':'#15803d';
         cellsHtml+='<td style="text-align:center;border:1px solid '+(isNegDisc?'#fca5a5':'#ddd')+';font-size:8px;padding:2px;background:'+(isNegDisc?'#fee2e2':'')+';color:'+mfdClr+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(ne!=null?(ne<10?'#dc2626':'#b45309'):'#555')+'">'+(ne!=null?parseFloat(ne).toFixed(2):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
@@ -6739,14 +6846,15 @@ async function loadConselho(){
     }
     const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
     const mediaClr=parseFloat(media)<10?'#dc2626':'#1d4ed8';
-    const sit=isExame?'Não Apto/a':'Não Transita';
+    const sit=isExame?'Recurso':'Não Transita';
     const rowBg=idx%2===0?'#fff':'#f8fafc';
     const discsNegJson = encodeURIComponent(JSON.stringify(discsNeg));
     const notasNegJson = encodeURIComponent(JSON.stringify(
       discsNeg.reduce((acc,d)=>{
         const n2=getN_map(notasMap,a.id,d,S.ano);
         const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-        acc[d]=mfd2!==null?Math.round(mfd2):0; return acc;
+        const mark2=isExame?calcNotaFinalEJA(n2,mfd2):mfd2;
+        acc[d]=mark2!==null&&mark2!==undefined?Math.round(mark2):0; return acc;
       },{})
     ));
     rows+='<tr style="background:'+rowBg+'" id="cn-row-'+a.id+'">'
@@ -7155,20 +7263,21 @@ function _abrirModalExportarActas() {
         const todasN = await getAllNotasAno(); // OPT-5
         const alunosTurma = todosA.filter(a=>a.anoLectivo===S.ano&&a.classe===cSel&&a.turma===tSel);
         if (!alunosTurma.length) continue;
-        const ddT = discs(alunosTurma[0]);
         const nMapT = _buildNotasMap(todasN);
         const isExameT=cSel==='9'||cSel==='EJA2';
         const candidatosT=[];
         alunosTurma.forEach(a=>{
-          let neg=0,sem=0; const dNeg=[];
-          ddT.forEach(d=>{
+          const situacao = calcSit(a,nMapT,S.ano);
+          if (situacao !== 'Recurso') return;
+          const ddAluno = _sgeDiscsResultado(a);
+          const dNeg = [];
+          ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
             const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-            if(mfd2===null){sem++;neg++;return;}
-            if(Math.round(mfd2)<10){neg++;dNeg.push(d);}
+            const mark = calcNotaFinalEJA(n2,mfd2);
+            if(mark===null || mark===undefined || Number(mark)<9.5) dNeg.push(d);
           });
-          if(sem>=ddT.length||neg===0||neg>3)return;
-          candidatosT.push({a,neg,discsNeg:dNeg});
+          candidatosT.push({a,neg:dNeg.length,discsNeg:dNeg});
         });
         const dtT=(S.directores||[]).find(x=>x.classe===cSel&&x.turma===tSel);
         const dtNT=dtT?dtT.nome:'___________________';
@@ -7962,31 +8071,33 @@ async function loadEst(){
   // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
   function _isDesistidoEst(a) {
     if (a._desistidoTri) return true;
-    const dd2 = discs(a);
+    // Nas classes de exame, notas em falta são negativas, não desistência automática.
+    if (a.classe==='9' || a.classe==='EJA2') return false;
+    const dd2 = _sgeDiscsResultado(a);
     for (let t2=1; t2<=3; t2++) {
       let sem2=0;
       dd2.forEach(d2=>{
         const n2=getN_map(notasMap,a.id,d2,S.ano);
-        if(n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+        if((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
       });
       if(sem2>=5) return true;
     }
     return false;
   }
 
-  // ── Helper: situação baseada na Pauta Trimestral de um trimestre específico ──
+  // Situação de um trimestre: Educação Física não entra nos dois anos EJA.
   function _calcSitTriEst(a, triNum) {
     if (_isDesistidoEst(a)) return 'Desistido/a';
-    const dd2 = discs(a);
+    const dd2 = _sgeDiscsResultado(a);
     const isEx2 = a.classe==='9'||a.classe==='EJA2';
     let neg2=0, semNota=0;
     dd2.forEach(d2=>{
       const n2=getN_map(notasMap,a.id,d2,S.ano);
       const v=n2['mt'+triNum];
-      if(v===null){semNota++;neg2++;return;}
+      if(v===null || v===undefined){semNota++;neg2++;return;}
       if(v<10) neg2++;
     });
-    if(semNota>=5) return 'Desistido/a';
+    if(!isEx2 && semNota>=5) return 'Desistido/a';
     if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
     return isEx2?'Apto/a':'Transita';
   }
@@ -8531,20 +8642,7 @@ async function loadConf(){
 
   // Helper: calcular situação na Pauta Geral (usando notasMap para performance)
   function _calcSitConfPG(a) {
-    if (_isDesistidoConf(a)) return 'Desistido/a';
-    const dd2 = discs(a);
-    const isEx2 = a.classe==='9'||a.classe==='EJA2';
-    let neg2=0, sem2=0;
-    dd2.forEach(d2=>{
-      const n2=getN_map(notasMapConf,a.id,d2,a.anoLectivo);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mark2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mark2===null||Math.round(mark2)<10) neg2++;
-    });
-    if(sem2>=dd2.length) return 'Desistido/a';
-    if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
-    return isEx2?'Apto/a':'Transita';
+    return calcSit(a, notasMapConf, a.anoLectivo);
   }
 
   let rows='';
@@ -8630,12 +8728,7 @@ async function confTodos(){
     return false;
   }
   function _calcSitCT(a){
-    if(_isDesCT(a)) return 'Desistido/a';
-    const dd2=discs(a); const isEx2=a.classe==='9'||a.classe==='EJA2';
-    let neg2=0,sem2=0;
-    dd2.forEach(d2=>{const n2=getN_map(notasMapCT,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});
-    if(sem2>=dd2.length) return 'Desistido/a';
-    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+    return calcSit(a, notasMapCT, a.anoLectivo);
   }
 
   let n=0;
@@ -8673,8 +8766,8 @@ async function exportarConfDocx() {
   if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
   if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
 
-  function _isDesECD(a){if(a._desistidoTri)return true;const dd2=discs(a);for(let t2=1;t2<=3;t2++){let s=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)s++;});if(s>=5)return true;}return false;}
-  function _calcSitECD(a){if(_isDesECD(a))return'Desistido/a';const dd2=discs(a);const isEx2=a.classe==='9'||a.classe==='EJA2';let neg2=0,sem2=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});if(sem2>=dd2.length)return'Desistido/a';return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');}
+  function _isDesECD(a){return !!a._desistidoTri;}
+  function _calcSitECD(a){return calcSit(a,notasMapECD,a.anoLectivo);}
 
   const lista = [];
   for(const a of aAnt){
