@@ -35,6 +35,29 @@ assert.match(context._sgeBiIssueOptions('Lobito'), /optgroup label="Benguela"/);
 assert.match(context._sgeBiIssueOptions('Lobito'), /value="Lobito" selected/);
 assert.match(context._sgeMunicipalityOptions('Benguela','Município legado'), /Registo anterior/);
 
+// Simular os eventos da ficha: pai prioritário, mãe como alternativa,
+// município dependente da província e naturalidade sincronizada.
+function fakeInput(value='') {
+  return { value, innerHTML:'', listeners:{}, addEventListener(type,fn){this.listeners[type]=fn;} };
+}
+for (const [id,value] of Object.entries({
+  'ed-prov':'Benguela','ed-mun':'Lobito','ed-nat':'Lobito',
+  'ed-pai':'Pai Teste','ed-mae':'Mãe Teste','ed-enc':''
+})) mockElements[id]=fakeInput(value);
+context._sgeBindEditPersonalFields();
+assert.equal(mockElements['ed-enc'].value,'Pai Teste','o pai deve ter prioridade como encarregado');
+mockElements['ed-pai'].value='';
+mockElements['ed-pai'].listeners.input();
+assert.equal(mockElements['ed-enc'].value,'Mãe Teste','a mãe deve ser encarregada quando o pai está ausente');
+mockElements['ed-prov'].value='Huambo';
+mockElements['ed-prov'].listeners.change();
+assert.match(mockElements['ed-mun'].innerHTML,/value="Huambo"/);
+assert.doesNotMatch(mockElements['ed-mun'].innerHTML,/value="Lobito"/);
+assert.equal(mockElements['ed-nat'].value,'','a naturalidade deve ser limpa ao mudar de província');
+mockElements['ed-mun'].value='Huambo';
+mockElements['ed-mun'].listeners.change();
+assert.equal(mockElements['ed-nat'].value,'Huambo','a naturalidade deve acompanhar o município');
+
 assert.match(app, /a\.enc=a\.pai \|\| a\.mae \|\| ''/);
 assert.match(app, /a\.nat=a\.mun \|\| ''/);
 assert.match(app, /a\.biLoc=gv\('ed-biloc'\)/);
