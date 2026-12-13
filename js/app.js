@@ -2684,6 +2684,7 @@ async function iniciarSessaoUI(user) {
   // Apenas actualizar o título e carregar os dados do dashboard
   const _pt = document.getElementById('page-title');
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
+  if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
   onLoad('dashboard');
   if (currentUser.role === 'admin') loadUsers();
   // Iniciar sistema de notificações e prazo
@@ -4541,6 +4542,7 @@ function showTab(name){
   const pane=$('tab-'+name); if(pane) pane.classList.add('active');
   const btn=document.querySelector('.nav-btn[data-tab="'+name+'"]'); if(btn) btn.classList.add('active');
   const pt=$('page-title'); if(pt) pt.textContent=TAB_TITLES[name]||name;
+  if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas(name);
   // Expandir secção da sidebar correspondente
   abrirSeccaoDoTab(name);
   onLoad(name);

@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -29,6 +29,7 @@ const PRECACHE_ASSETS = [
   '/js/statistics-model-78.js',
   '/js/sge-migration-patch.js',
   '/js/melhorias.js',
+  '/js/sge-topbar.js',
   '/js/mobile.js',
   '/js/utils.js',
   '/js/sge-comunicados.js',

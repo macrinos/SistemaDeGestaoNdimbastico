@@ -6,6 +6,12 @@ on:
     paths:
       - 'index.html'
       - 'js/app.js'
+      - 'js/melhorias.js'
+      - 'js/sge-topbar.js'
+      - 'css/styles.css'
+      - 'sw.js'
+      - 'scripts/test-contract-ids.mjs'
+      - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
@@ -13,6 +19,12 @@ on:
     paths:
       - 'index.html'
       - 'js/app.js'
+      - 'js/melhorias.js'
+      - 'js/sge-topbar.js'
+      - 'css/styles.css'
+      - 'sw.js'
+      - 'scripts/test-contract-ids.mjs'
+      - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
       - '.github/workflows/test-nav-visibility.yml'
 
@@ -30,3 +42,7 @@ jobs:
         run: npm install --no-save --no-package-lock jsdom@26
       - name: Testar permissões e visibilidade do menu
         run: node scripts/test-nav-visibility.mjs
+      - name: Testar contratos de IDs e pesquisa avançada
+        run: node scripts/test-contract-ids.mjs
+      - name: Testar migalhas nas 18 abas
+        run: node scripts/test-topbar-breadcrumbs.mjs

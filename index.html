@@ -97,6 +97,7 @@
 
 <!-- Módulos -->
 <script defer src="js/melhorias.js"></script>
+<script defer src="js/sge-topbar.js"></script>
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
 <script defer src="js/mobile.js"></script>
@@ -298,36 +299,65 @@
 </nav>
 
 <div id="main">
-  <header id="topbar">
-    <div class="tb-title" id="page-title">Menu Principal</div>
-    <div style="position:relative;flex:1;max-width:360px;margin:0 12px"><input id="sge-global-search" class="fc" type="search" placeholder="🔎 Pesquisar alunos, professores, disciplinas, classes…" autocomplete="off" style="width:100%;padding:8px 11px;font-size:12px"><div id="sge-global-results" style="display:none;position:absolute;top:42px;left:0;right:0;max-height:420px;overflow:auto;background:var(--bg1);border:1px solid var(--br2);border-radius:10px;box-shadow:0 12px 30px #0004;z-index:10020"></div></div>
+  <header id="topbar" class="sge-topbar">
+    <div class="tb-left">
+      <div class="tb-breadcrumb" aria-label="Localização actual">
+        <span id="tb-section-crumb" class="tb-section-crumb"></span>
+        <span id="tb-crumb-separator" class="tb-crumb-separator" aria-hidden="true">›</span>
+        <span class="tb-title" id="page-title">Menu Principal</span>
+      </div>
+    </div>
+    <div class="tb-search-wrap">
+      <span class="tb-search-icon" aria-hidden="true">⌕</span>
+      <input id="sge-global-search" class="fc tb-search-input" type="search" placeholder="Pesquisar alunos, professores, disciplinas…" autocomplete="off" aria-label="Pesquisa rápida">
+      <div id="sge-global-results" class="tb-search-results" role="listbox" aria-label="Resultados da pesquisa rápida"></div>
+    </div>
     <div class="tb-right">
-      <!-- 🔔 Sistema de Notificações -->
-      <div style="position:relative">
-        <button id="btn-notif-bell" style="background:var(--bg2);border:1px solid var(--br);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--tx);font-size:16px;position:relative;transition:.2s" title="Notificações">
-          🔔
-          <span id="notif-badge" style="display:none;position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;font-size:9px;font-weight:700;border-radius:50%;width:16px;height:16px;align-items:center;justify-content:center;line-height:1">0</span>
+      <span id="tb-year-label" class="tb-year-label" aria-label="Ano lectivo"></span>
+      <button type="button" id="tb-sync-pill" class="tb-sync-pill" role="status" aria-live="polite" aria-label="Estado da sincronização">
+        <span class="tb-sync-dot" aria-hidden="true"></span><span id="tb-sync-label">A verificar…</span>
+      </button>
+      <div class="tb-notif-wrap">
+        <button type="button" id="btn-notif-bell" class="tb-icon-btn" title="Notificações" aria-label="Abrir notificações" aria-expanded="false" aria-controls="notif-panel">
+          <span aria-hidden="true">🔔</span><span id="notif-badge" class="tb-notif-badge">0</span>
         </button>
-        <div id="notif-panel" style="display:none;position:absolute;top:46px;right:0;width:380px;background:var(--bg1);border:1px solid var(--br2);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.5);z-index:9999;max-height:520px;overflow-y:auto">
-          <div style="padding:12px 16px;border-bottom:1px solid var(--br);display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:var(--bg1);z-index:2;border-radius:14px 14px 0 0">
-            <span style="font-weight:700;font-size:14px">🔔 Notificações</span>
-            <button id="btn-notif-mark-all" style="font-size:11px;background:transparent;border:none;color:var(--ac);cursor:pointer;font-weight:600">✓ Marcar todas como lidas</button>
+        <div id="notif-panel" class="tb-notif-panel" style="display:none" role="region" aria-label="Notificações" aria-hidden="true">
+          <div class="tb-notif-head">
+            <span>🔔 Notificações</span>
+            <button type="button" id="btn-notif-mark-all">✓ Marcar todas como lidas</button>
           </div>
-          <div id="notif-panel-list" style="padding:10px">
-            <div style="color:var(--tx3);font-size:12px;padding:16px;text-align:center">Sem notificações</div>
+          <div id="notif-panel-list" class="tb-notif-list">
+            <div class="tb-notif-empty">Sem notificações pendentes.</div>
           </div>
         </div>
       </div>
-      <div id="clock">00:00:00</div>
-      <div class="theme-dots">
-        <div class="tdot blue active" data-theme="t-blue" title="Azul"></div>
-        <div class="tdot green" data-theme="t-green" title="Verde"></div>
-        <div class="tdot purple" data-theme="t-purple" title="Roxo"></div>
-        <div class="tdot orange" data-theme="t-orange" title="Laranja"></div>
-        <div class="tdot light" data-theme="t-light" title="Claro"></div>
+      <div class="tb-user-menu-wrap">
+        <button type="button" id="tb-user-menu-toggle" class="tb-user-trigger" aria-label="Abrir menu do utilizador" aria-expanded="false" aria-controls="tb-user-menu">
+          <span class="tb-user-avatar"><img id="tb-user-avatar-img" alt="" hidden><span id="tb-user-avatar-fallback" aria-hidden="true">👤</span></span>
+          <span class="tb-user-identity"><span id="tb-user-name">Utilizador</span><span id="tb-user-role">---</span></span>
+          <span class="tb-user-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div id="tb-user-menu" class="tb-user-menu" hidden>
+          <button type="button" id="tb-change-photo" class="tb-menu-item">📷 Alterar foto</button>
+          <div class="tb-menu-section">
+            <span class="tb-menu-label">Tema</span>
+            <div class="theme-dots" aria-label="Escolher tema">
+              <div class="tdot blue active" data-theme="t-blue" title="Azul" role="button" tabindex="0" aria-label="Tema azul"></div>
+              <div class="tdot green" data-theme="t-green" title="Verde" role="button" tabindex="0" aria-label="Tema verde"></div>
+              <div class="tdot purple" data-theme="t-purple" title="Roxo" role="button" tabindex="0" aria-label="Tema roxo"></div>
+              <div class="tdot orange" data-theme="t-orange" title="Laranja" role="button" tabindex="0" aria-label="Tema laranja"></div>
+              <div class="tdot light" data-theme="t-light" title="Claro" role="button" tabindex="0" aria-label="Tema claro"></div>
+            </div>
+          </div>
+          <div class="tb-menu-item-row"><span>🕒 Hora</span><span id="clock">00:00:00</span></div>
+          <div class="tb-menu-item-row"><span>📅 Data</span><span id="tb-date"></span></div>
+          <button type="button" class="tb-menu-item" id="btn-backup">💾 Backup</button>
+          <button type="button" id="tb-user-logout" class="tb-menu-item tb-menu-danger">🚪 Terminar sessão</button>
+        </div>
       </div>
-      <button class="btn btn-g btn-sm" id="btn-sync-cloud" title="Sincronizar com Supabase">☁️ Sync</button>
-      <button class="btn btn-s btn-sm" id="btn-backup">💾 Backup</button>
+      <div class="tb-hidden-source" aria-hidden="true">
+        <button class="btn btn-g btn-sm" id="btn-sync-cloud" title="Sincronizar com Supabase">☁️ Sync</button>
+      </div>
     </div>
   </header>
 
