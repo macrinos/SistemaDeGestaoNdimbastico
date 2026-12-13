@@ -3968,7 +3968,7 @@ async function saveNota(aid, disc, ano, campo, val) {
   return n;
 }
 
-// Função auxiliar para guardar apenas localmente (SEM sync automático)
+// Função auxiliar de lançamento: Supabase imediato, IndexedDB como cache/fila offline.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
@@ -6113,7 +6113,7 @@ async function loadMP(){
           if (v !== null && v > 20) { _mostrarErroNota(inp,'NPT Inválido','O NPT deve ser entre <strong>0 e 20</strong> valores.'); inp.value=''; return; }
         }
 
-        // Guardar apenas localmente (IndexedDB)
+        // Guardar a nota (Supabase imediato; IndexedDB como cache/fila offline).
         if(!inp.dataset.aid || !d || !S.ano || !inp.dataset.campo){
           toast('Erro: dados do campo inválidos.','error'); return;
         }
