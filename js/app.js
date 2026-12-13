@@ -673,7 +673,10 @@ function _sgeTeacherAssignments(p) {
   if(!out.length&&p.man){
     const cl=String(p.man.classe||'').trim();
     const cls=cl.includes('1º')?'EJA1':cl.includes('2º')?'EJA2':(cl.match(/7|8|9/)||[])[0]||cl;
-    const tr=String(p.man.turma||'').match(/[A-R]/g)||[];
+    const rawTurmas=String(p.man.turma||'');
+    const grupos=[...rawTurmas.matchAll(/\\(([A-R,\\s]+)\\)/g)].map(m=>m[1]);
+    const fonte=grupos.length?grupos.join(','):rawTurmas;
+    const tr=[...new Set(fonte.match(/[A-R]/g)||[])];
     tr.forEach(t=>(p.ds||[]).forEach(d=>add(cls,t,d)));
   }
   return out;
@@ -692,8 +695,8 @@ function _sgeTeacherFilterAndSort(list,prefix) {
   });
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   a.sort((x,y)=>{
-    if(sort==='class')return cmp((x._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
-    if(sort==='turma')return cmp((x._assignments||[]).map(z=>z.turma).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.turma).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
+    if(sort==='class')return cmp((x._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(x.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.classeLabel).sort(cmp)[0]||(y.classes||[]).map(z=>CLASSES_MAP[z]||z).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
+    if(sort==='turma')return cmp((x._assignments||[]).map(z=>z.turma).sort(cmp)[0]||(x.turmas||[]).sort(cmp)[0]||'',(y._assignments||[]).map(z=>z.turma).sort(cmp)[0]||(y.turmas||[]).sort(cmp)[0]||'')||cmp(x.nome,y.nome);
     if(sort==='gender')return cmp(x.sexo||'',y.sexo||'')||cmp(x.nome,y.nome);
     return cmp(x.nome,y.nome);
   });
@@ -757,7 +760,7 @@ async function loadDefProfDiscs() {
   let profs=(roster&&roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
     const classes=[...new Set(assignments.map(x=>x.classe))],turmas=[...new Set(assignments.map(x=>x.turma))];
-    const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome));
+    const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   });
   if(!profs.length)profs=accountUsers.map(u=>({...u,_assignments:[],_uid:u.id,_account:u}));
@@ -3405,8 +3408,8 @@ async function loadUsers() {
     (!_genderVal||String(u.sexo||'').toUpperCase()===_genderVal)
   );
   approved.sort((a,b)=>{
-    if(_sortVal==='class')return _cmpUser((a._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
-    if(_sortVal==='turma')return _cmpUser((a._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
+    if(_sortVal==='class')return _cmpUser((a._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||(a.classes||[]).map(x=>CLASSES_MAP[x]||x).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.classeLabel).sort(_cmpUser)[0]||(b.classes||[]).map(x=>CLASSES_MAP[x]||x).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
+    if(_sortVal==='turma')return _cmpUser((a._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||(a.turmas||[]).sort(_cmpUser)[0]||'',(b._assignments||[]).map(x=>x.turma).sort(_cmpUser)[0]||(b.turmas||[]).sort(_cmpUser)[0]||'')||_cmpUser(a.nome,b.nome);
     if(_sortVal==='gender')return _cmpUser(a.sexo||'',b.sexo||'')||_cmpUser(a.nome,b.nome);
     return _cmpUser(a.nome,b.nome);
   });
