@@ -138,6 +138,7 @@ async function renderImport(id){
     '<div class="muted" style="margin:6px 0">'+(gradeSummary||'Sem classificações reconhecidas nesta linha')+(grades.length>8?' · …':'')+'</div>'+
     '<div class="flex wrap gap aic"><select class="fc ah-choice" style="flex:2;min-width:260px"><option value="">— Seleccionar identidade existente —</option>'+choices.map(c=>'<option value="'+esc(c.value)+'" '+(c.value===pre?'selected':'')+'>'+esc(c.label)+'</option>').join('')+'</select>'+
     '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-g btn-sm ah-new">Criar identidade</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
+    '<div class="flex wrap gap mt"><input class="fc ah-current-search" style="flex:1;min-width:220px" placeholder="Pesquisar aluno actual por nome ou processo"><button type="button" class="btn btn-s btn-sm ah-search-current">Procurar aluno actual</button></div>'+
     (r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo processo/nome nesta folha. Verifique antes de confirmar.</div>':'')+
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica desta identidade nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Marque como duplicado se for o mesmo registo.</div>':'')+
     '</article>';
@@ -146,6 +147,26 @@ async function renderImport(id){
  host.querySelector('#ah-back-list')?.addEventListener('click',renderImportList);
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
+  card.querySelector('.ah-search-current')?.addEventListener('click',async()=>{
+   try{
+    const term=card.querySelector('.ah-current-search')?.value||'';
+    const mn=matching().normalizeStudentName(term),mp=matching().normalizeProcessNumber(term);
+    if(mn.length<2&&mp.length<2)throw new Error('Introduza pelo menos dois caracteres para pesquisar.');
+    const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.anoLectivo===currentYear());
+    const found=roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)||matching().normalizeProcessNumber(a.processo).includes(mp)).slice(0,50);
+    const select=card.querySelector('.ah-choice');
+    found.forEach(a=>{
+     const value='current:'+a.id;
+     if(!Array.from(select.options).some(o=>o.value===value)){
+      const option=document.createElement('option');option.value=value;
+      option.textContent='Aluno actual (pesquisa manual): '+a.nome+' · Processo '+(a.processo||'--');
+      select.appendChild(option);
+     }
+    });
+    if(!found.length)toast('Nenhum aluno actual encontrado com esse critério.','info');
+    else toast(found.length+' aluno(s) encontrado(s). Seleccione a identidade correcta.','success');
+   }catch(e){toast(e.message,'warning');}
+  });
   const save=async(action)=>{
    try{
     const selected=card.querySelector('.ah-choice').value;
