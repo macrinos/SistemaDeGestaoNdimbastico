@@ -3971,7 +3971,7 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   return n;
 }
 
-async function calcSit(aluno, notas, ano) {
+function calcSit(aluno, notas, ano) {
   if (aluno._desistidoTri) return 'Desistido/a';
   const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
   const isExame = aluno.classe === '9' || aluno.classe === 'EJA2';
@@ -5344,17 +5344,7 @@ async function loadAlunos(){
 
   // Calcular situação usando mapa (performance)
   function _calcSitRapido(a) {
-    const dd2=discs(a); let neg2=0,sem2=0;
-    const isExame2=a.classe==='9'||a.classe==='EJA2';
-    dd2.forEach(d2=>{
-      const n2=getN_map(notasMap,a.id,d2,S.ano);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mark2=isExame2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mark2===null||Math.round(mark2)<10)neg2++;
-    });
-    if(sem2>=dd2.length)return'Desistido/a';
-    return neg2>0?(isExame2?'Não Apto/a':'Não Transita'):(isExame2?'Apto/a':'Transita');
+    return calcSit(a, notasMap, S.ano);
   }
 
   // OPT-3: guardar lista filtrada globalmente; renderizar apenas a página actual
@@ -5541,17 +5531,7 @@ async function loadDados(){
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📋</div><h3>Nenhum aluno</h3></div>'; return; }
   const _notasMapDA = _buildNotasMap(notas);
   function _calcSitDA(a){
-    const dd2=discs(a); let neg2=0,sem2=0;
-    const isEx2=a.classe==='9'||a.classe==='EJA2';
-    dd2.forEach(d2=>{
-      const n2=getN_map(_notasMapDA,a.id,d2,S.ano);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mk2===null||Math.round(mk2)<10)neg2++;
-    });
-    if(sem2>=dd2.length)return'Desistido/a';
-    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+    return calcSit(a, _notasMapDA, S.ano);
   }
   let h='';
   for(const a of alunos){
@@ -8260,20 +8240,7 @@ async function loadConf(){
 
   // Helper: calcular situação na Pauta Geral (usando notasMap para performance)
   function _calcSitConfPG(a) {
-    if (_isDesistidoConf(a)) return 'Desistido/a';
-    const dd2 = discs(a);
-    const isEx2 = a.classe==='9'||a.classe==='EJA2';
-    let neg2=0, sem2=0;
-    dd2.forEach(d2=>{
-      const n2=getN_map(notasMapConf,a.id,d2,a.anoLectivo);
-      const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-      if(mfd2===null){sem2++;neg2++;return;}
-      const mark2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;
-      if(mark2===null||Math.round(mark2)<10) neg2++;
-    });
-    if(sem2>=dd2.length) return 'Desistido/a';
-    if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
-    return isEx2?'Apto/a':'Transita';
+    return calcSit(a, notasMapConf, a.anoLectivo);
   }
 
   let rows='';
@@ -8359,12 +8326,7 @@ async function confTodos(){
     return false;
   }
   function _calcSitCT(a){
-    if(_isDesCT(a)) return 'Desistido/a';
-    const dd2=discs(a); const isEx2=a.classe==='9'||a.classe==='EJA2';
-    let neg2=0,sem2=0;
-    dd2.forEach(d2=>{const n2=getN_map(notasMapCT,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});
-    if(sem2>=dd2.length) return 'Desistido/a';
-    return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');
+    return calcSit(a, notasMapCT, a.anoLectivo);
   }
 
   let n=0;
@@ -8402,8 +8364,8 @@ async function exportarConfDocx() {
   if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
   if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
 
-  function _isDesECD(a){if(a._desistidoTri)return true;const dd2=discs(a);for(let t2=1;t2<=3;t2++){let s=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);if(n2['mt'+t2]===null&&n2['mac'+t2]===null)s++;});if(s>=5)return true;}return false;}
-  function _calcSitECD(a){if(_isDesECD(a))return'Desistido/a';const dd2=discs(a);const isEx2=a.classe==='9'||a.classe==='EJA2';let neg2=0,sem2=0;dd2.forEach(d2=>{const n2=getN_map(notasMapECD,a.id,d2,a.anoLectivo);const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);if(mfd2===null){sem2++;neg2++;return;}const mk2=isEx2?calcNotaFinalEJA(n2,mfd2):mfd2;if(mk2===null||Math.round(mk2)<10)neg2++;});if(sem2>=dd2.length)return'Desistido/a';return neg2>0?(isEx2?'Não Apto/a':'Não Transita'):(isEx2?'Apto/a':'Transita');}
+  function _isDesECD(a){return !!a._desistidoTri || (!(a.classe==='9'||a.classe==='EJA2') && discs(a).filter(d=>!(a.classe==='EJA1'&&_sgeIsEducacaoFisica(d))).every(d=>d!==null));}
+  function _calcSitECD(a){return calcSit(a,notasMapECD,a.anoLectivo);}
 
   const lista = [];
   for(const a of aAnt){
