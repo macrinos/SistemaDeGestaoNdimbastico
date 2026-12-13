@@ -7762,7 +7762,7 @@ async function previewTermo(aid, modoEdicao){
       const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
       if(!aHist) return empty;
       if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
-      const normDisc = value=>String(value||'').normalize('NFD').replace(/\\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const normDisc = value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
       const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
       return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&
         (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
