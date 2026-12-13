@@ -132,7 +132,7 @@ async function calcNotasCiclo(aAtual) {
   const canonicalSlot = disc => {
     const name = String(disc||'');
     if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
-    if (/^(?:ed\\.?\\s*f[ií]sica|educa[cç][aã]o\\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
+    if (/^(?:ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
     if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
     if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
     if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
