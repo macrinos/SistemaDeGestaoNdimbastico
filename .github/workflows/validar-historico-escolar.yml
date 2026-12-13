@@ -1,6 +1,10 @@
 name: Validar migração do Histórico Escolar
 # Revisão de estrutura: as saídas de auditoria omitem todos os dados pessoais e valores de notas.
 
+concurrency:
+  group: validar-historico-escolar-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches:
