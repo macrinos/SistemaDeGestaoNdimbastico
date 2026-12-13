@@ -8,8 +8,20 @@ on:
       - "supabase/migrations/20261213200000_academic_history_core.sql"
       - ".github/workflows/validar-historico-escolar.yml"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "js/academic-history*.js"
+      - "js/app.js"
+      - "js/certificados.js"
+      - "index.html"
+      - "tests/academic-history-xlsm.test.js"
       - "js/academic-history-matching.js"
       - "tests/academic-history-matching.test.js"
+      - "tests/academic-history-xlsm.test.js"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "js/academic-history*.js"
+      - "js/app.js"
+      - "js/certificados.js"
+      - "index.html"
   pull_request:
     paths:
       - "supabase/migrations/20261213200000_academic_history_core.sql"
@@ -26,17 +38,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Instalar parser PostgreSQL
         run: python -m pip install pglast
-      - name: Testar correspondência segura de alunos
-        run: node --test tests/academic-history-matching.test.js
+      - name: Verificar sintaxe dos módulos JavaScript
+        run: |
+          node --check js/academic-history-matching.js
+          node --check js/academic-history-xlsm.js
+          node --check js/academic-history.js
+          node --check js/app.js
+          node --check js/certificados.js
+      - name: Testar correspondência e leitura XLSM
+        run: node --test tests/academic-history-matching.test.js tests/academic-history-xlsm.test.js
       - name: Validar sintaxe SQL e invariantes de segurança
         run: |
           python - <<'PY'
           from pathlib import Path
           from pglast import parse_sql
 
-          path = Path("supabase/migrations/20261213200000_academic_history_core.sql")
-          sql = path.read_text(encoding="utf-8")
-          statements = parse_sql(sql)
+          paths = [
+              Path("supabase/migrations/20261213200000_academic_history_core.sql"),
+              Path("supabase/migrations/20261213213000_academic_history_workflows.sql"),
+          ]
+          parsed_count = 0
+          for path in paths:
+              sql = path.read_text(encoding="utf-8")
+              statements = parse_sql(sql)
+              parsed_count += len(statements)
+              print(f"{path.name}: {len(statements)} statements — syntax OK")
+
+          core = paths[0].read_text(encoding="utf-8")
           required = [
               "academic_history_curricula",
               "academic_history_curriculum_disciplines",
@@ -49,15 +77,28 @@ jobs:
               "academic_history_audit_log",
           ]
           for name in required:
-              assert f"public.{name}" in sql, f"Missing table declaration: {name}"
-              assert f"'{name}'" in sql, f"Missing RLS registration: {name}"
-          assert "private.is_admin()" in sql
-          assert "enable row level security" in sql.lower()
-          assert "revoke all on table" in sql.lower()
-          assert "grant select, insert on table public.academic_history_audit_log" in sql.lower()
-          assert "revoke update, delete on table public.academic_history_audit_log" in sql.lower()
-          assert "unique (import_id, source_sheet, source_row)" in sql.lower()
-          assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type, assessment_period)" in sql.lower()
-          print(f"SQL parse OK: {len(statements)} statements")
-          print(f"Security and provenance invariants OK: {len(required)} tables")
+              assert f"public.{name}" in core, f"Missing table declaration: {name}"
+              assert f"'{name}'" in core, f"Missing RLS registration: {name}"
+          assert "private.is_admin()" in core
+          assert "enable row level security" in core.lower()
+          assert "revoke all on table" in core.lower()
+          assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
+          assert "revoke update, delete on table public.academic_history_audit_log" in core.lower()
+          assert "unique (import_id, source_sheet, source_row)" in core.lower()
+          assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type, assessment_period)" in core.lower()
+
+          workflow_sql = paths[1].read_text(encoding="utf-8")
+          for fn in [
+              "create_academic_history_import", "stage_academic_history_rows",
+              "search_academic_history_candidates", "review_academic_history_row",
+              "commit_academic_history_import", "get_academic_history_import",
+              "get_student_academic_history", "list_academic_history_imports"
+          ]:
+              assert f"function public.{fn}" in workflow_sql.lower(), f"Missing RPC: {fn}"
+          assert workflow_sql.lower().count("security invoker") >= 8
+          assert "security definer" not in workflow_sql.lower()
+          assert "for update" in workflow_sql.lower()
+          assert "private.is_admin()" in workflow_sql
+          print(f"SQL parse OK: {parsed_count} statements across {len(paths)} migrations")
+          print(f"Security, RLS and transactional invariants OK: {len(required)} tables and 8 RPCs")
           PY
