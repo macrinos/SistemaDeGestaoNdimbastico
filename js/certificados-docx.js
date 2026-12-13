@@ -113,12 +113,12 @@
           'Director (a) do Colégio/ Complexo Escolar ' + dados.colegio + ', criado sob');
         replaceRegex(p, /criado sob o Decreto Executivo nº.*?,\s*certifica que/i,
           'criado sob o Decreto Executivo nº ' + dados.decreto + ', certifica que');
-        replaceRegex(p, /certifica que\s+.*?,\s*filho\(a\)/i, 'certifica que ' + nome + ', filho(a)');
+        replaceRegex(p, /certifica que\s+.*?,?\s+filho\(a\)/i, 'certifica que ' + nome + ' filho(a)');
         replaceRegex(p, /filho\(a\) de\s+.*?\s+e de\s+.*?,\s*nascido/i,
           'filho(a) de ' + pai + ' e de ' + mae + ', nascido');
         replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i, 'nascido(a) aos ' + nascimento);
-        replaceRegex(p, /natural\s+(?:do|da|de)\s+.+?\s+Município\s+(?:do|da|de)\s+.+?,\s*Província\s+de\s+.+?,/i,
-          'natural de ' + natural + ' Município de ' + municipio + ', Província de ' + provincia + ',');
+        replaceRegex(p, /natural\s+(?:do|da|de)\s+.+?\s+Município\s+(?:do|da|de)\s+.+?,\s*Província\s+(?:do|da|de)\s+.+?,/i,
+          'natural ' + natural + ' Município ' + municipio + ', Província ' + provincia + ',');
         replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
           'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
         replaceRegex(p, /no ano lectivo\s+\d{4}\/\d{4}/i, 'no ano lectivo ' + dados.anoLectivo);
