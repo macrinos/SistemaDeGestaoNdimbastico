@@ -23,7 +23,7 @@ const context = {
     return notasMap.get(key) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
   }
 };
-const names = ['pNota','discs','calcMT','calcMFD','_sgeIsEducacaoFisica','calcMediaGeral','calcNotaFinalEJA','calcSit'];
+const names = ['pNota','discs','_sgeIsEducacaoFisica','_sgeDiscsResultado','calcMT','calcMFD','calcMediaGeral','calcNotaFinalEJA','calcSit'];
 vm.createContext(context);
 vm.runInContext(names.map(extract).join('\n') + '\nthis.api={discs,calcMT,calcMFD,calcMediaGeral,calcNotaFinalEJA,calcSit};', context);
 vm.runInContext(extractFrom(certSource,'_sgeCanonicalCertSlot') + '\nthis.certSlot=_sgeCanonicalCertSlot;', context);
