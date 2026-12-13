@@ -39,6 +39,8 @@
   function classifyDiscipline(value,learningPath){
     const n=norm(value);
     if(!n) return null;
+    // Evitar que "Ed. Física" seja confundida com a disciplina genérica Física.
+    if(/^(?:ed )?fisica$|^educacao fisica$/.test(n)) return {code:'educacao_fisica',name:'Educação Física',applicable:learningPath!=='eja',variant:''};
     for(const [code,name,aliases] of DISCIPLINES){
       if(aliases.some(alias=>n===norm(alias)||n.includes(norm(alias)))) {
         if(code==='educacao_fisica'&&learningPath==='eja') return {code,name,applicable:false,variant:''};
