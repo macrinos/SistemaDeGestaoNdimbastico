@@ -456,7 +456,7 @@ begin
 end;
 $$;
 
-create or replace function public.get_academic_history_import(p_import_id uuid)
++fn+"create or replace function public.get_academic_history_import(p_import_id uuid)
 returns jsonb
 language plpgsql
 stable
