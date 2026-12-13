@@ -434,7 +434,11 @@ function patchCertificateCalc(){
   }
   const all=new Set();
   Object.values(result.disciplinasPorClasse||{}).forEach(ds=>(ds||[]).forEach(d=>all.add(d)));
-  result.dd=Array.from(all);
+  // Preservar a ordem oficial das linhas do certificado; a RPC devolve
+  // classificações ordenadas por código técnico, não pela sequência curricular.
+  const certificateOrder=['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral','Educação Laboral e Empreendedorismo','Empreendedorismo'];
+  const rank=d=>{const i=certificateOrder.indexOf(d);return i<0?999:i;};
+  result.dd=Array.from(all).sort((a,b)=>rank(a)-rank(b)||String(a).localeCompare(String(b),'pt-PT'));
   result.mFinais={};
   result.dd.forEach(d=>{
    const values=cycle.slice(0,idx+1).filter(cl=>(result.disciplinasPorClasse[cl]||[]).includes(d))
