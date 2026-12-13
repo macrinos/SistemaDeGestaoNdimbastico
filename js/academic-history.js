@@ -275,6 +275,7 @@ function mapGrades(enrollment){
  return by;
 }
 async function getTermData(student){
+ if(!isAdmin()) return {students:[],notes:[]};
  const history=await getStudentHistory(student.id);
  const activeLanguage=(window.discs?window.discs(student):[]).find(d=>/Língua (?:Inglesa|Francesa)/i.test(d))||'';
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
