@@ -1,0 +1,48 @@
+name: Teste de visibilidade do menu
+
+on:
+  push:
+    branches: [redesign]
+    paths:
+      - 'index.html'
+      - 'js/app.js'
+      - 'js/melhorias.js'
+      - 'js/sge-topbar.js'
+      - 'css/styles.css'
+      - 'sw.js'
+      - 'scripts/test-contract-ids.mjs'
+      - 'scripts/test-topbar-breadcrumbs.mjs'
+      - 'scripts/test-nav-visibility.mjs'
+      - '.github/workflows/test-nav-visibility.yml'
+  pull_request:
+    branches: [redesign]
+    paths:
+      - 'index.html'
+      - 'js/app.js'
+      - 'js/melhorias.js'
+      - 'js/sge-topbar.js'
+      - 'css/styles.css'
+      - 'sw.js'
+      - 'scripts/test-contract-ids.mjs'
+      - 'scripts/test-topbar-breadcrumbs.mjs'
+      - 'scripts/test-nav-visibility.mjs'
+      - '.github/workflows/test-nav-visibility.yml'
+
+jobs:
+  jsdom-menu:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar jsdom
+        run: npm install --no-save --no-package-lock jsdom@26
+      - name: Testar permissões e visibilidade do menu
+        run: node scripts/test-nav-visibility.mjs
+      - name: Testar contratos de IDs e pesquisa avançada
+        run: node scripts/test-contract-ids.mjs
+      - name: Testar migalhas nas 18 abas
+        run: node scripts/test-topbar-breadcrumbs.mjs

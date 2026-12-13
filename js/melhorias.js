@@ -772,7 +772,7 @@ let _globalSearchOverlay = null;
 function _criarPesquisaGlobal() {
   if (_globalSearchOverlay) return;
   const ov = document.createElement('div');
-  ov.id = 'sge-global-search';
+  ov.id = 'sge-global-search-overlay';
   ov.style.cssText = [
     'position:fixed;inset:0;z-index:99990',
     'background:rgba(0,0,0,.75)',
