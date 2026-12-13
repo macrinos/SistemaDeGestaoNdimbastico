@@ -34,27 +34,31 @@ for (const name of files) {
     }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
     const orderColumnStats = {};
+    const normalizeCell = value => String(value ?? '').normalize('NFD')
+      .replace(/[\\u0300-\\u036f]/g, '').replace(/\\s+/g, ' ').trim().toUpperCase();
     const candidateRows = parsed.rows.map(row => {
       const sourceRow = row.source_row - 1;
       const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
-      const nameIndex = rowCells.findIndex(cell => String(cell?.w ?? cell?.v ?? '').trim() === row.source_full_name);
+      const nameIndex = rowCells.findIndex(cell => normalizeCell(cell?.w ?? cell?.v) === normalizeCell(row.source_full_name));
       return { sourceRow, rowCells, nameIndex };
     });
     for (let offset = 0; range && offset < (range.e.c - range.s.c + 1); offset++) {
-      const values = candidateRows.map(item => {
+      const relevantRows = candidateRows.filter(item => item.nameIndex > offset);
+      if (!relevantRows.length) continue;
+      const values = relevantRows.map(item => {
         const cell = item.rowCells[offset];
         return cell ? String(cell.w ?? cell.v ?? '').trim() : '';
       });
       const present = values.filter(Boolean);
-      if (!present.length || !candidateRows.some(item => item.nameIndex > offset)) continue;
+      if (!present.length) continue;
       const numbers = present.map(value => /^\\d+$/.test(value) ? Number(value) : NaN);
       const integerCount = numbers.filter(Number.isInteger).length;
       const uniqueCount = new Set(present).size;
       const monotonic = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.every((value, i) => i === 0 || value > numbers[i - 1]);
       const exactSequence = numbers.length === parsed.rows.length && numbers.every((value, i) => value === i + 1);
-      if (integerCount >= Math.max(3, Math.ceil(parsed.rows.length * 0.7))) {
+      if (integerCount > 0) {
         const col = XLSX.utils.encode_col(range.s.c + offset);
-        orderColumnStats[col] = { present: present.length, integerCount, uniqueCount, monotonic, exactSequence };
+        orderColumnStats[col] = { present: present.length, integerCount, uniqueCount, monotonic, exactSequence, rowsWithNameToRight: relevantRows.length };
       }
     }
     const types = {};
@@ -82,6 +86,7 @@ for (const name of files) {
       syntheticOrderNumbers,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
+      nameMatchedRows: candidateRows.filter(item => item.nameIndex >= 0).length,
       orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
