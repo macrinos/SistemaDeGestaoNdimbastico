@@ -111,7 +111,12 @@ async function searchCandidates(row,meta){
    options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome+' · Processo '+(x.processo||'--'),kind:'current',item:x});
  });
  const unique=Array.from(new Map(options.map(x=>[x.value,x])).values());
- return {options,match};
+ const duplicates=meta?await rpc('check_academic_history_duplicate',{
+  p_process_normalized:m.normalizeProcessNumber(row.source_process_number||''),
+  p_name_normalized:m.normalizeStudentName(row.source_full_name||''),
+  p_class_code:meta.source_class_code,p_school_year:meta.source_school_year
+ }):[];
+ return {options:unique,match,duplicates:Array.isArray(duplicates)?duplicates:[]};
 }
 function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
@@ -214,8 +219,9 @@ async function renderImportList(){
  const host=$('ah-review');if(!host)return;
  const client=sb();
  if(!client){host.innerHTML='<div class="alert a-w">Supabase não está disponível.</div>';return;}
- const {data,error}=await client.from('academic_history_imports').select('id,file_name,source_school_year,source_class_code,import_status,total_rows,created_at').order('created_at',{ascending:false}).limit(30);
- if(error){host.innerHTML='<div class="alert a-w">Não foi possível listar importações. '+esc(error.message)+'</div>';return;}
+ let data;
+ try{data=await rpc('list_academic_history_imports',{});}
+ catch(error){host.innerHTML='<div class="alert a-w">Não foi possível listar importações. '+esc(error.message)+'</div>';return;}
  host.innerHTML='<div class="card"><strong>Importações recentes</strong><div class="muted">Seleccione uma importação para rever correspondências e duplicados.</div>'+
   (data||[]).map(x=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:10px 0"><div style="flex:1"><strong>'+esc(x.file_name)+'</strong><div class="muted">'+esc(x.source_school_year)+' · '+esc(classNames[x.source_class_code]||x.source_class_code)+' · '+esc(x.total_rows)+' linhas · '+esc(x.import_status)+'</div></div><button class="btn btn-s btn-sm" data-open-import="'+esc(x.id)+'">Abrir revisão</button></div>').join('')+
   '</div>';
