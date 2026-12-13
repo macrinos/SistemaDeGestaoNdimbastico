@@ -145,6 +145,10 @@ jobs:
           assert "activeLanguage" not in history_js
           assert "certificateOrder" in history_js
           assert "historicalLanguageFor(e,variant)" in history_js
+          assert "calcHistoricMFD" not in history_js
+          assert "const mfd=g.mfd!=null?Number(g.mfd):null" in history_js
+          app_js = Path("js/app.js").read_text(encoding="utf-8")
+          assert "n._historicMFD ?? null" in app_js
           assert "choices.length===1&&choices[0].exact" in history_js
           assert "exact:evalOne.decision==='auto_link'" in history_js
           commit_sql = workflow_sql.split("create or replace function public.commit_academic_history_import", 1)[1]
