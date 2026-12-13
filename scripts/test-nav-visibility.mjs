@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const start = app.indexOf('function atualizarVisibilidadeSecoesNav()');
-const endMarker = '\\n}\\n\\nfunction abrirSeccaoDoTab';
+const endMarker = '\n}\n\nfunction abrirSeccaoDoTab';
 const end = app.indexOf(endMarker, start);
 assert.notEqual(start, -1, 'Função atualizarVisibilidadeSecoesNav não encontrada.');
 assert.notEqual(end, -1, 'Limite da função de visibilidade não encontrado.');
