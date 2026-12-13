@@ -110,10 +110,10 @@
 
       // Preenche o número do processo individual apenas quando o aluno
       // tem esse dado registado; caso contrário, mantém o texto do modelo.
-      if (numeroProcesso && /processo individual\\s+n\\.º/i.test(value)) {
+      if (numeroProcesso && /processo individual\\s+n(?:\\.?\\s*[º°]|º)/i.test(value)) {
         const nodes = textNodes(p);
         const full = nodes.map(n => n.textContent || '').join('');
-        const match = full.match(/(processo individual\\s+n\\.º\\s*)(.*?)(?=\\s+e do livro de registo)/i);
+        const match = full.match(/(processo individual\\s+n(?:\\.?\\s*[º°]|º)\\s*)(.*?)(?=\\s+e do livro de registo)/i);
         if (match && match.index !== undefined) {
           replaceSpan(nodes, match.index + match[1].length, match[2].length, numeroProcesso);
         }
