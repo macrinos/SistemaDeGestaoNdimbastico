@@ -37,7 +37,7 @@ academic_history_audit_log (registo append-only)
 | `academic_history_student_links` | Liga uma identidade histórica ao ID do aluno na colecção operacional `alunos`, por ano lectivo |
 | `academic_history_imports` | Ficheiro de origem, SHA-256, ano/classe/turma, estado e contadores da importação |
 | `academic_history_import_rows` | Linha extraída do Excel, dados originais, estado de correspondência e decisão do revisor |
-| `academic_history_enrollments` | Matrícula/ocorrência escolar por aluno, ano lectivo, classe, turma, turno e tentativa |
+| `academic_history_enrollments` | Matrícula/ocorrência escolar por aluno, ano lectivo, classe, turma, turno, tentativa e versão curricular exacta (`curriculum_id`) |
 | `academic_history_grades` | Classificações com disciplina, tipo de nota, variante linguística e localização exacta da origem |
 | `academic_history_curricula` | Versão curricular aplicável a cada percurso/classe |
 | `academic_history_curriculum_disciplines` | Disciplinas, aliases, ordem e participação na média, resultado e certificado |
