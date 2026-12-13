@@ -1,7 +1,7 @@
 # FASE 2 — Arquitectura do Histórico Escolar Central
 
 **Branch:** `feat/historico-escolar-central`  
-**Estado:** modelo de dados e contrato de integração preparados; migração versionada ainda não aplicada; importação e interface ainda não implementadas.  
+**Estado:** implementação da FASE 3 na branch `feat/historico-escolar-central`; aguarda auditoria dos seis modelos reais, execução das migrações em desenvolvimento e testes ponta a ponta.  
 **Regra de publicação:** não alterar `main`, não publicar no Netlify e não executar migrações na base de dados de produção nesta fase.
 
 ## 1. Objectivo
@@ -126,7 +126,7 @@ O modelo DOCX oficial continua a ser a fonte do layout: preencher os campos vari
 ## 8. Segurança
 
 - RLS activa em todas as tabelas.
-- Nesta primeira fase, apenas `private.is_admin()` autoriza acesso.
+- A Administração e os perfis `chefe_secretaria`, `secretario_administrativo` e `secretario_pedagogico` podem operar o Histórico Escolar através de `private.can_manage_academic_history()`.
 - `anon` não recebe privilégios.
 - O histórico não é exposto a professores nem a utilizadores comuns até serem definidos âmbitos e autorizações específicos.
 - A interface actual lê o XLSM no navegador e conserva nome, SHA-256, tamanho, folha, linha e célula de origem; não envia nem armazena o binário original. `storage_path` fica vazio nesta versão. Se for activado arquivo do original, deverá ser num bucket privado, sem URL pública.
@@ -144,10 +144,10 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 ## 10. FASE 3 — Implementação na branch
 
 ### 10.1 Leitura XLSM
-- A interface aceita ficheiros XLSM/XLSX em lote.
+- A interface aceita ficheiros XLSM/XLSX/XLS em lote.
 - O leitor usa SheetJS no navegador, lê valores em cache e fórmulas e não executa VBA.
 - Classe, ano lectivo, turma e turno são inferidos do nome do ficheiro; existem valores por defeito quando o nome não é suficiente.
-- O parser selecciona a folha com maior evidência de lista nominal e classificações, privilegiando “Pauta Final” e “Pauta Geral”.
+- O parser exige uma única folha «Pauta Final». Só dessa folha importa MT1, MT2, MT3 e MFD. «Mini-Pauta», «Pauta Geral», Termos, Certificados e restantes folhas nunca são fontes de classificações.
 - Cada classificação conserva tipo, disciplina, variante linguística, valor, fórmula e coordenada de origem.
 - O binário original não é enviado nem armazenado no servidor nesta versão.
 
@@ -159,17 +159,18 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 - Duplicados já existentes para a mesma identidade/classe/ano são apresentados antes da confirmação.
 
 ### 10.3 Gravação e consulta
+- A matrícula histórica conserva número de ordem, classe, ano lectivo, turma, turno/período e tentativa.
 - A gravação definitiva é executada por commit_academic_history_import, numa única transacção PostgreSQL.
 - A função bloqueia a importação e as linhas durante a confirmação, valida que todas têm decisão, cria identidade/matrícula/classificações, regista auditoria e marca a importação como concluída.
 - Se qualquer linha falhar ou existir matrícula repetida para a mesma identidade/classe/ano, toda a transacção é revertida.
-- A ficha do aluno recebe o botão “Consultar Histórico Escolar”, com matrículas, tentativas, classificações e proveniência.
+- A ficha do aluno, acessível pela Lista dos Alunos, recebe o botão “Consultar Histórico Escolar” para Administração e Secretaria, com matrículas, tentativas, classificações e proveniência. A navegação da Secretaria inclui a entrada “Histórico Escolar” e permite importar vários ficheiros Excel.
 - Os Termos de Frequência consultam o histórico central ligado ao ID actual; as colunas históricas são só de leitura.
 - A rotina de Certificados consulta o histórico central para as classes anteriores, mantendo o modelo DOCX oficial. A língua estrangeira é consolidada numa única posição segundo a matrícula actual; Educação Física é excluída dos critérios EJA.
 
 ### 10.4 Migrações e RPCs
 - 20261213200000_academic_history_core.sql: tabelas, currículos, índices, RLS e privilégios.
 - 20261213213000_academic_history_workflows.sql: RPCs de criação/preparação de importação, pesquisa, revisão, verificação de duplicados, commit transaccional e consulta.
-- Todas as RPCs são SECURITY INVOKER, exigem sessão autenticada e private.is_admin(). Não existe service_role no navegador.
+- As RPCs são SECURITY INVOKER, exigem sessão autenticada e validam `private.can_manage_academic_history()`; a função de autorização consulta os perfis efectivos na tabela `profiles`. Não existe service_role no navegador.
 
 ### 10.5 Validação automatizada
 O workflow valida sintaxe JavaScript, testes de correspondência e parser, conversão dos seis XLSM com MarkItDown e auditoria estrutural que não imprime nomes, números de processo ou classificações. O parser PostgreSQL valida as duas migrações e invariantes de segurança.
@@ -178,7 +179,7 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 - A conversão MarkItDown dos seis ficheiros XLSM terminou com sucesso; os conteúdos convertidos não foram escritos nos logs nem publicados como artefactos.
 - A primeira auditoria do parser não passou: em cinco modelos a heurística escolheu a folha “Termos de Frequência” e extraiu poucas classificações; o 1.º Ano EJA 2025/2026 não apresentou uma folha com cabeçalhos reconhecidos.
 - Em resposta, o parser foi alterado para excluir folhas documentais, combinar várias folhas de pauta, agrupar blocos repetidos por processo+nome, preservar zeros à esquerda, reconhecer cabeçalhos alternativos e assinalar conflitos.
-- Depois destas alterações, a sintaxe dos seis ficheiros JavaScript foi verificada e os testes sintéticos de metadados, disciplinas, tipos de nota e consolidação Mini-Pauta/Pauta Final passaram no ambiente de execução. **A auditoria dos seis XLSM reais ainda não foi repetida com esta versão.**
+- Depois destas alterações, a sintaxe dos seis ficheiros JavaScript foi verificada e os testes sintéticos de metadados, disciplinas, tipos de nota e exclusividade da «Pauta Final» foram actualizados; a execução CI desta versão está pendente. **A auditoria dos seis XLSM reais ainda não foi repetida com esta versão.**
 - A migração SQL não foi aplicada nem executada numa base Supabase de desenvolvimento; a validação PostgreSQL continua pendente.
 - O deploy preview do PR #28 terminou com sucesso. Não houve publicação em produção nem alteração da branch main.
 
