@@ -227,67 +227,70 @@
     if(!candidates.length) throw new Error('Não foi encontrada uma folha com linhas nominais de alunos. Verifique o modelo e a folha de pauta.');
     candidates.sort((a,b)=>b.score-a.score);
     const best=candidates[0];
-    if(!best.gradeCount) throw new Error('Foram encontrados alunos, mas não foram reconhecidas colunas de classificações (MT1, MT2, MT3, MFD, NE ou REC).');
+    const totalGradeCells=candidates.reduce((sum,item)=>sum+item.gradeCount,0);
     const grouped=new Map(), rows=[];
-    for(const s of best.students){
-      const pn=norm(s.process).toUpperCase().replace(/\s+/g,'');
-      const nn=norm(s.name).toUpperCase();
-      const key=pn&&nn?pn+'|'+nn:'row:'+best.sheetName+':'+(s.rowIndex+1);
-      let target=grouped.get(key);
-      if(!target){
-        const raw={
-          name:s.name,process:s.process,grades:[],
-          source_rows:[],
-          foreign_language:'',
-          final_status:extractFinalStatus(best.grid[s.rowIndex]||[]),
-          final_observation:'',
-          grade_conflicts:[],
-          parser_sheet_candidates:candidates.slice(0,5).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
-        };
-        target={
-          source_sheet:best.sheetName,source_row:s.rowIndex+1,
-          source_process_number:s.process||'',
-          source_process_normalized:s.process?String(s.process).normalize('NFKC').trim().toUpperCase().replace(/\s+/g,''):'',
-          source_full_name:s.name,
-          source_name_normalized:nn,
-          source_birth_date:null,source_sex:null,
-          raw_student_data:raw,
-          parser_duplicate:false,
-          gradeMap:new Map()
-        };
-        grouped.set(key,target);
-        rows.push(target);
-      }
-      target.raw_student_data.source_rows.push({sheet:best.sheetName,row:s.rowIndex+1});
-      let added=0;
-      for(const grade of s.grades){
-        const gradeKey=[grade.discipline_code,grade.discipline_variant,grade.grade_type,grade.assessment_period].join('|');
-        const previous=target.gradeMap.get(gradeKey);
-        if(!previous){
-          target.gradeMap.set(gradeKey,grade);
-          added++;
-        }else if(previous.grade_value!==grade.grade_value || previous.raw_value!==grade.raw_value){
-          target.parser_duplicate=true;
-          target.raw_student_data.grade_conflicts.push({
-            discipline_name:grade.discipline_name,grade_type:grade.grade_type,
-            first_value:previous.raw_value,other_value:grade.raw_value,
-            source_sheet:grade.source_sheet,source_row:grade.source_row,source_cell:grade.source_cell
-          });
+    for(const sheet of candidates){
+      for(const s of sheet.students){
+        const pn=norm(s.process).toUpperCase().replace(/\s+/g,'');
+        const nn=norm(s.name).toUpperCase();
+        const key=pn&&nn?pn+'|'+nn:'row:'+sheet.sheetName+':'+(s.rowIndex+1);
+        let target=grouped.get(key);
+        if(!target){
+          const raw={
+            name:s.name,process:s.process,grades:[],
+            source_rows:[],
+            foreign_language:'',
+            final_status:extractFinalStatus(sheet.grid[s.rowIndex]||[]),
+            final_observation:'',
+            grade_conflicts:[],
+            parser_sheet_candidates:candidates.slice(0,10).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
+          };
+          target={
+            source_sheet:sheet.sheetName,source_row:s.rowIndex+1,
+            source_process_number:s.process||'',
+            source_process_normalized:s.process?String(s.process).normalize('NFKC').trim().toUpperCase().replace(/\s+/g,''):'',
+            source_full_name:s.name,
+            source_name_normalized:nn,
+            source_birth_date:null,source_sex:null,
+            raw_student_data:raw,
+            parser_duplicate:false,
+            gradeMap:new Map()
+          };
+          grouped.set(key,target);
+          rows.push(target);
         }
+        target.raw_student_data.source_rows.push({sheet:sheet.sheetName,row:s.rowIndex+1});
+        const status=extractFinalStatus(sheet.grid[s.rowIndex]||[]);
+        if(status) target.raw_student_data.final_status=status;
+        let added=0;
+        for(const grade of s.grades){
+          const gradeKey=[grade.discipline_code,grade.discipline_variant,grade.grade_type,grade.assessment_period].join('|');
+          const previous=target.gradeMap.get(gradeKey);
+          if(!previous){
+            target.gradeMap.set(gradeKey,grade);
+            added++;
+          }else if(previous.grade_value!==grade.grade_value || previous.raw_value!==grade.raw_value){
+            target.parser_duplicate=true;
+            target.raw_student_data.grade_conflicts.push({
+              discipline_name:grade.discipline_name,grade_type:grade.grade_type,
+              first_value:previous.raw_value,other_value:grade.raw_value,
+              source_sheet:grade.source_sheet,source_row:grade.source_row,source_cell:grade.source_cell
+            });
+          }
+        }
+        if(target.raw_student_data.source_rows.length>1 && added===0 && !s.grades.length) target.parser_duplicate=true;
+        const language=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant;
+        if(language) target.raw_student_data.foreign_language=language;
       }
-      // Uma repetição sem novas colunas de avaliação pode ser uma duplicação real,
-      // ao contrário da repetição normal dos alunos nos blocos de várias disciplinas.
-      if(target.raw_student_data.source_rows.length>1 && added===0 && !s.grades.length) target.parser_duplicate=true;
-      const language=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant;
-      if(language) target.raw_student_data.foreign_language=language;
     }
     rows.forEach(row=>{
       row.raw_student_data.grades=Array.from(row.gradeMap.values());
       delete row.gradeMap;
     });
     return {metadata:meta,sheetName:best.sheetName,rows,diagnostics:{
-      sheetCount:workbook.SheetNames.length,studentRows:rows.length,gradeCells:best.gradeCount,
-      selectedSheet:best.sheetName,availableCandidateSheets:candidates.slice(0,5).map(x=>({name:x.sheetName,students:x.students.length,grades:x.gradeCount}))
+      sheetCount:workbook.SheetNames.length,studentRows:rows.length,gradeCells:totalGradeCells,
+      selectedSheet:best.sheetName,
+      availableCandidateSheets:candidates.slice(0,10).map(x=>({name:x.sheetName,students:x.students.length,grades:x.gradeCount}))
     }};
   }
   return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,parseWorkbookBuffer});
