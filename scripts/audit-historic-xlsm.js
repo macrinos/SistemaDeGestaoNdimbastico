@@ -72,6 +72,14 @@ for (const name of files) {
     let duplicates = 0;
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
+    const rowsWithSourceProcessNumber = parsed.rows.filter(row => row.source_process_number).length;
+    if (rowsWithSourceProcessNumber) throw new Error('A Pauta Final não contém número de processo; o parser não pode extrair esse campo.');
+    const missingOrderDetails = parsed.rows.filter(row => !row.source_order_number).map(row => {
+      const cellAddress = row.raw_student_data.source_order_cell || '';
+      const cell = cellAddress ? finalSheet[cellAddress] : null;
+      const raw = String(cell?.w ?? cell?.v ?? '').trim();
+      return { sourceRow: row.source_row, cell: cellAddress || null, reason: cellAddress ? (raw ? 'non_numeric' : 'blank') : 'order_column_not_identified' };
+    });
     const orderCellAudit = parsed.rows.map(row => {
       const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
@@ -98,7 +106,7 @@ for (const name of files) {
       selectedSheet: parsed.sheetName,
       ignoredSheets: parsed.diagnostics.ignoredSheets.length,
       studentRows: parsed.rows.length,
-      rowsWithSourceProcessNumber: parsed.rows.filter(row => row.source_process_number).length,
+      rowsWithSourceProcessNumber,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       syntheticOrderNumbers,
