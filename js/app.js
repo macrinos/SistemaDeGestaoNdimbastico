@@ -7762,7 +7762,7 @@ async function previewTermo(aid, modoEdicao){
       const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
       if(!aHist) return empty;
       if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
-      const normDisc = value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const normDisc = value=>String(value||'').normalize('NFD').replace(/\\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
       const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
       return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&
         (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
@@ -7786,7 +7786,7 @@ async function previewTermo(aid, modoEdicao){
           +'</tr>';
       } else {
         lns+='<tr style="border-bottom:1px solid #e5e7eb">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(2):'--')+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(2):'--')+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(2):'--')+'</td>'
