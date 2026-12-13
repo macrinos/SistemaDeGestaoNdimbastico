@@ -333,7 +333,7 @@ create table if not exists public.academic_history_audit_log (
 create index if not exists academic_history_audit_entity_idx
   on public.academic_history_audit_log (entity_type, entity_id, occurred_at desc);
 
--- Todas as tabelas são privadas por política: apenas administradores nesta fase.
+-- Todas as tabelas são privadas por política: apenas Administração e perfis autorizados da Secretaria.
 -- Administração e Secretaria podem operar o Histórico Escolar.
 create or replace function private.can_manage_academic_history()
 returns boolean
