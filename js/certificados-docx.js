@@ -125,8 +125,8 @@
         replaceRegex(p, /criado sob o Decreto Executivo nº.*?,\s*certifica que/i,
           'criado sob o Decreto Executivo nº ' + dados.decreto + ', certifica que');
         replaceRegex(p, /certifica que\s+[\s\S]*?,?\s+filho\(a\)/i, 'certifica que ' + nome + ' filho(a)');
-        replaceRegex(p, /filho\(a\) de[\s\S]*?e de[\s\S]*?,\s*nascido/i,
-          'filho(a) de ' + pai + ' e de ' + mae + ', nascido');
+        replaceRegex(p, /filho\(a\) de[\s\S]*?nascido\(a\)/i,
+          'filho(a) de ' + pai + ' e de ' + mae + ', nascido(a)');
         replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i, 'nascido(a) aos ' + nascimento);
         replaceRegex(p, /natural\s+(?:do|da|de)\s+.+?\s+Município\s+(?:do|da|de)\s+.+?,\s*Província\s+(?:do|da|de)\s+.+?,/i,
           'natural ' + natural + ' Município ' + municipio + ', Província ' + provincia + ',');
