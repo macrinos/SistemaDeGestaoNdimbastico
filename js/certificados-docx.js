@@ -88,7 +88,7 @@
     }
     const t = doc.createElementNS(W, 'w:t');
     t.textContent = value;
-    if (/^\\s|\\s$/.test(value)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+    if (/^\s|\s$/.test(value)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     run.appendChild(t);
     return run;
   }
