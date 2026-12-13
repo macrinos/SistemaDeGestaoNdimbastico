@@ -150,7 +150,10 @@
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
       const orderCol=orderColumns.find(col=>col<chosen.nameCol)??-1;
-      const orderNumber=orderCol>=0&&row[orderCol]?text(row[orderCol].w??row[orderCol].v):'';
+      const rawOrderNumber=orderCol>=0&&row[orderCol]?text(row[orderCol].w??row[orderCol].v):'';
+      // A coluna pode conter células mescladas com o próprio rótulo «Nº».
+      // Só valores inteiros são números de ordem válidos.
+      const orderNumber=/^\\d+$/.test(rawOrderNumber)?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
       out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderNumberSource:orderNumber?'column_header':''});
