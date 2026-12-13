@@ -248,6 +248,7 @@ create table if not exists public.academic_history_enrollments (
   school_year text not null,
   class_code text not null,
   group_name text,
+  order_number text,
   shift text,
   learning_path text not null default 'regular'
     check (learning_path in ('regular','eja')),
@@ -327,7 +328,24 @@ create index if not exists academic_history_audit_entity_idx
   on public.academic_history_audit_log (entity_type, entity_id, occurred_at desc);
 
 -- Todas as tabelas são privadas por política: apenas administradores nesta fase.
-do $$
+-- Administração e Secretaria podem operar o Histórico Escolar.
+create or replace function private.can_manage_academic_history()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, private, pg_temp
+as $
+  select exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid()
+      and lower(coalesce(p.role,'')) in (
+        'admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'
+      )
+  );
+$;
+
+do $
 declare
   table_name text;
 begin
@@ -348,7 +366,7 @@ begin
     execute format('grant select, insert, update, delete on table public.%I to authenticated', table_name);
     execute format('drop policy if exists %I on public.%I', table_name || '_admin_all', table_name);
     execute format(
-      'create policy %I on public.%I for all to authenticated using (private.is_admin()) with check (private.is_admin())',
+      'create policy %I on public.%I for all to authenticated using (private.can_manage_academic_history()) with check (private.can_manage_academic_history())',
       table_name || '_admin_all', table_name
     );
   end loop;
@@ -363,10 +381,10 @@ drop policy if exists academic_history_audit_log_admin_insert on public.academic
 create policy academic_history_audit_log_admin_insert
   on public.academic_history_audit_log
   for insert to authenticated
-  with check (private.is_admin());
+  with check (private.can_manage_academic_history());
 
 drop policy if exists academic_history_audit_log_admin_select on public.academic_history_audit_log;
 create policy academic_history_audit_log_admin_select
   on public.academic_history_audit_log
   for select to authenticated
-  using (private.is_admin());
+  using (private.can_manage_academic_history());
