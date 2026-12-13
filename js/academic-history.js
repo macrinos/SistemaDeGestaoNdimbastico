@@ -82,9 +82,8 @@ async function importFiles(files){
    ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
    parser_duplicate:!!row.parser_duplicate,source_file:file.name
   }}));
-  for(let start=0;start<payload.length;start+=60){
-   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload.slice(start,start+60)});
-  }
+  // Um único RPC mantém o staging do ficheiro atómico: ou todas as linhas entram, ou nenhuma.
+  await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
   summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta});
  }
  return summary;
