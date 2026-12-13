@@ -109,7 +109,8 @@
   }
   function headerCell(sheet,row,col,XLSX){
     const address=XLSX.utils.encode_cell({r:row,c:col});
-    if(sheet[address])return sheet[address];
+    const direct=sheet[address];
+    if(direct&&(direct.v!=null||direct.f||direct.w!=null))return direct;
     const merge=(sheet['!merges']||[]).find(m=>row>=m.s.r&&row<=m.e.r&&col>=m.s.c&&col<=m.e.c);
     return merge?sheet[XLSX.utils.encode_cell({r:merge.s.r,c:merge.s.c})]||null:null;
   }
