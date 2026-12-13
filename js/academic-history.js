@@ -103,8 +103,6 @@ async function searchCandidates(row,meta,roster){
   p_name_normalized:m.normalizeStudentName(row.source_full_name||'')
  });
  const all=Array.isArray(data)?data:[];
- const roster=(await (window.dbAll?window.dbAll('alunos'):Promise.resolve([])))
-  .filter(a=>!currentYear()||a.anoLectivo===currentYear());
  const match=m.evaluateMatch({process:row.source_process_number,name:row.source_full_name},[
   ...all.map(x=>({id:x.id,process:x.process_number,name:x.full_name,kind:'history'})),
   ...roster.map(x=>({id:x.id,process:x.processo,name:x.nome,kind:'current',source:x}))
