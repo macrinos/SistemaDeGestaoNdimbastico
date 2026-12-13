@@ -1006,6 +1006,9 @@ function _iniciarWatchersComunicados() {
       m.comId!==_currentChatComId&&m.ts&&(String(m.texto||'').trim()||(m.anexo&&m.anexo.nome))&&
       !(m.lidoPor&&m.lidoPor[me.id])).length;
     _refreshUnreadBadges();
+    if(_activeTab()==='comunicados'&&typeof global.loadComunicados==='function'){
+      Promise.resolve(global.loadComunicados()).catch(()=>{});
+    }
   }
 
   function abrirChatComunicado(comId, titulo) {
