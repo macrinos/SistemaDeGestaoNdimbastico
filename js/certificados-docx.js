@@ -102,10 +102,24 @@
     const arquivo = getStudentValue(aluno, ['biLoc', 'biArquivo', 'arquivoBI']);
     const nascimento = formatDate(aluno.dnasc);
     const biData = formatDate(aluno.biDat);
+    const numeroProcesso = getStudentValue(aluno, ['processo'], '');
 
     paragraphs.forEach(p => {
       const value = textOf(p);
-      if (!value || !value.includes('certifica que')) return;
+      if (!value) return;
+
+      // Preenche o número do processo individual apenas quando o aluno
+      // tem esse dado registado; caso contrário, mantém o texto do modelo.
+      if (numeroProcesso && /processo individual\\s+n\\.º/i.test(value)) {
+        const nodes = textNodes(p);
+        const full = nodes.map(n => n.textContent || '').join('');
+        const match = full.match(/(processo individual\\s+n\\.º\\s*)(.*?)(?=\\s+e do livro de registo)/i);
+        if (match && match.index !== undefined) {
+          replaceSpan(nodes, match.index + match[1].length, match[2].length, numeroProcesso);
+        }
+      }
+
+      if (!value.includes('certifica que')) return;
 
       // Só são preenchidos os dados pessoais do aluno. O texto institucional,
       // numeração, datas de emissão, assinaturas e restantes elementos do
