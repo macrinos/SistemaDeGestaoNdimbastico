@@ -308,6 +308,7 @@
 <div id="main">
   <header id="topbar">
     <div class="tb-title" id="page-title">Menu Principal</div>
+    <div style="position:relative;flex:1;max-width:360px;margin:0 12px"><input id="sge-global-search" class="fc" type="search" placeholder="🔎 Pesquisar alunos, professores, disciplinas, classes…" autocomplete="off" style="width:100%;padding:8px 11px;font-size:12px"><div id="sge-global-results" style="display:none;position:absolute;top:42px;left:0;right:0;max-height:420px;overflow:auto;background:var(--bg1);border:1px solid var(--br2);border-radius:10px;box-shadow:0 12px 30px #0004;z-index:10020"></div></div>
     <div class="tb-right">
       <!-- 🔔 Sistema de Notificações -->
       <div style="position:relative">
@@ -791,6 +792,7 @@
       </div>
       <div class="card mt">
         <div class="card-title mb">Utilizadores Aprovados</div>
+        <div id="users-approved-controls" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><select class="fc" id="users-sort" style="max-width:170px"><option value="alpha">Ordenar: Alfabética</option><option value="class">Por classe</option><option value="turma">Por turma</option><option value="gender">Por género</option></select><select class="fc" id="users-filter-class" style="max-width:150px"><option value="">Todas as classes</option></select><select class="fc" id="users-filter-turma" style="max-width:140px"><option value="">Todas as turmas</option></select><select class="fc" id="users-filter-gender" style="max-width:140px"><option value="">Todos os géneros</option><option value="M">Masculino</option><option value="F">Feminino</option></select></div>
         <div id="users-approved"></div>
       </div>
     </div>
