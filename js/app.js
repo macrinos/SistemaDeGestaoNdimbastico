@@ -18,7 +18,7 @@ const TOTAL_DISC = 12;
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
 const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
 const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
-const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','users','definicoes'];
+const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
 const ALL_BTNS = [
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
@@ -71,7 +71,7 @@ const TAB_TITLES = {
   dashboard:'Menu Principal',matricula:'Nova Matrícula',alunos:'Lista dos Alunos',
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
-  certificados:'Certificados',
+  certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
   cartao:'Cartão do Aluno',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
   comunicados:'📢 Comunicados e Avisos'
 };
@@ -5820,7 +5820,9 @@ async function verAluno(id){
     +'<div><span style="color:var(--tx3)">BI:</span> '+(a.bi||'--')+'</div>'
     +'<div><span style="color:var(--tx3)">Município:</span> '+(a.mun||'--')+'</div>'
     +'</div>'
-    +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>';
+    +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>'
+    +'<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div>'
+    +'<div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>';
   openMo('mo-ver');
 }
 
@@ -7696,8 +7698,9 @@ async function previewTermo(aid, modoEdicao){
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
   const idxClsAtual = clsOrdem.indexOf(a.classe);
   const dd = discs(a);
-  const todosAlunos = await getAllAlunosAno(); // OPT-1
-  const todasNotas = await getAllNotasAno(); // OPT-5
+  const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
+  const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
+  const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
   const turmaAlunos = todosAlunos.filter(x=>x.anoLectivo===S.ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
   const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
   let cols='';
@@ -7716,9 +7719,18 @@ async function previewTermo(aid, modoEdicao){
       } else {
         // Coluna PASSADA (ci < idxClsAtual): buscar registo histórico desta classe
         // DEVE ser um registo de ano lectivo diferente do actual para evitar duplicados
-        if(a.masterId) aHist = todosAlunos.find(x=>x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
-        if(!aHist && a.processo) aHist = todosAlunos.find(x=>x.processo===a.processo && x.classe===cl && x.id!==a.id);
-        if(!aHist) aHist = todosAlunos.find(x=>x.nome.trim().toLowerCase()===a.nome.trim().toLowerCase() && x.classe===cl && x.id!==a.id);
+        // Prioridade ao histórico central, já ligado por decisão humana à identidade actual.
+        aHist = todosAlunos.find(x=>x._historicoCentral && x.classe===cl) || null;
+        // Compatibilidade com registos antigos: só aceitar masterId ou par processo+nome exacto e único.
+        if(!aHist && a.masterId) {
+          const exactMaster = todosAlunos.filter(x=>!x._historicoCentral && x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
+          if(exactMaster.length===1) aHist=exactMaster[0];
+        }
+        if(!aHist && a.processo) {
+          const normName = v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+          const exactPair = todosAlunos.filter(x=>!x._historicoCentral && x.classe===cl && x.id!==a.id && x.processo===a.processo && normName(x.nome)===normName(a.nome));
+          if(exactPair.length===1) aHist=exactPair[0];
+        }
       }
     }
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
@@ -7736,7 +7748,7 @@ async function previewTermo(aid, modoEdicao){
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
-      if (modoEdicao && ci <= idxClsAtual && aHist) {
+      if (modoEdicao && ci <= idxClsAtual && aHist && !aHist._historicoCentral) {
         // Células editáveis em todas as colunas não-futuras (actual e passadas)
         lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
           +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
@@ -7762,10 +7774,12 @@ async function previewTermo(aid, modoEdicao){
     if (aHist && !eColFutura) {
       const notasCol = todasNotas.filter(n => n.anoLectivo === anoH);
       // Usar exactamente a mesma lógica da Pauta Geral (considera REC, NE, MFD)
-      const sitCalc = await calcSit(aHist, notasCol, anoH);
-      // OBSERVAÇÃO deve ser EXACTAMENTE igual à SITUAÇÃO da Pauta Geral — maiúsculas
+      const sitCalc = aHist._historicoCentral
+        ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[aHist._historicoStatus] || 'Por Apurar')
+        : await calcSit(aHist, notasCol, anoH);
+      // A situação arquivada não deve ser recalculada com regras de outro ano lectivo.
       sitCol = sitCalc.toUpperCase();
-      sitColColor = (sitCalc.includes('Não') || sitCalc === 'Desistido/a') ? '#dc2626' : '#15803d';
+      sitColColor = (sitCalc.includes('Não') || sitCalc === 'Desistente') ? '#dc2626' : '#15803d';
     }
     const isExameCl_ter = cl==='9' || cl==='EJA2';
     // Construir células de dados com colunas extra para 9ª/EJA2
