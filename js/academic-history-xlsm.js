@@ -133,11 +133,15 @@
       let process='',processCol=-1,orderNumber='',orderCol=-1;
       const columnHeader=col=>{
         const parts=[];
-        for(let hr=Math.max(0,r-120);hr<r;hr++){
-          const h=text(grid[hr]?.[col]?.v);
-          if(h)parts.push(h);
+        // Ler apenas células que parecem rótulos de cabeçalho; não concatenar
+        // os números/nomes das linhas anteriores, que anulavam o cabeçalho "Nº".
+        for(let hr=0;hr<r;hr++){
+          const h=norm(grid[hr]?.[col]?.v);
+          if(!h)continue;
+          if(/processo|ordem/.test(h)||/^(?:n|no|num|numero)$/.test(h)||/^n (?:de )?(?:aluno|ordem|processo)$/.test(h))
+            parts.push(h);
         }
-        return norm(parts.join(' '));
+        return parts.join(' ');
       };
       for(let col=0;col<chosen.nameCol;col++){
         const header=columnHeader(col);
