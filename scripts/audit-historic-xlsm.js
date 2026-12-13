@@ -71,7 +71,8 @@ for (const name of files) {
     const orderCellAudit = parsed.rows.map(row => {
       const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
-      const isValidOrder = /^\d+$/.test(actual);
+      const numericOrderValue = Number(actual.replace(',','.'));
+      const isValidOrder = actual!=='' && Number.isFinite(numericOrderValue) && Number.isInteger(numericOrderValue) && numericOrderValue>=0;
       return { isValidOrder, matches: isValidOrder ? String(row.source_order_number || '') === actual : !row.source_order_number };
     });
     const orderCellMatches = orderCellAudit.filter(item => item.matches).length;
