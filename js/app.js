@@ -12526,7 +12526,7 @@ function _actualizarBarraQuota() { return; }
 function bindClearButtons() {
   const reset = document.getElementById('btn-reset-sistema');
   if (reset) reset.remove();
-  _actualizarStatusAutoSync();
+  _atualizarStatusAutoSync();
 }
 // ── ANOS LECTIVOS ANTERIORES (EDIÇÃO VIP) ────────────────────────────────
 
