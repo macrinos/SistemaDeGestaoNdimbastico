@@ -52,75 +52,49 @@
     const threshold = Number.isFinite(options?.similarityThreshold)
       ? Math.min(1, Math.max(0, options.similarityThreshold))
       : 0.82;
-    const process = normalizeProcessNumber(source?.process ?? source?.process_number);
     const name = normalizeStudentName(source?.name ?? source?.full_name);
     if (!name) {
       return { decision: 'manual_review', reason: 'missing_source_name', candidates: [] };
     }
 
+    // A folha oficial «Pauta Final» não contém número de processo.
+    // A associação automática só é segura quando o nome exacto é único.
     const normalized = (Array.isArray(existingStudents) ? existingStudents : [])
       .filter(Boolean)
-      .map(student => ({
-        student,
-        process: normalizeProcessNumber(student.process ?? student.process_number),
-        name: normalizeStudentName(student.name ?? student.full_name)
-      }))
+      .map(student => ({ student, name: normalizeStudentName(student.name ?? student.full_name) }))
       .filter(item => item.name);
 
-    const exactPair = normalized.filter(item =>
-      process && item.process === process && item.name === name
-    );
-    if (exactPair.length === 1) {
+    const exactNames = normalized.filter(item => item.name === name);
+    if (exactNames.length === 1) {
       return {
         decision: 'auto_link',
-        reason: 'exact_process_and_name',
-        student: exactPair[0].student,
-        candidates: [{ student: exactPair[0].student, score: 1, reason: 'exact_process_and_name' }]
+        reason: 'exact_unique_name',
+        student: exactNames[0].student,
+        candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }]
       };
     }
-    if (exactPair.length > 1) {
+    if (exactNames.length > 1) {
       return {
         decision: 'manual_review',
-        reason: 'duplicate_exact_identities',
-        candidates: exactPair.map(item => ({
-          student: item.student, score: 1, reason: 'duplicate_exact_identity'
+        reason: 'duplicate_exact_names',
+        candidates: exactNames.map(item => ({
+          student: item.student, score: 1, reason: 'duplicate_exact_name'
         }))
       };
     }
 
-    const candidates = [];
-    for (const item of normalized) {
-      const sameProcess = Boolean(process && item.process && item.process === process);
-      const sameName = item.name === name;
-      const score = similarity(name, item.name);
-      if (sameProcess) {
-        candidates.push({
-          student: item.student,
-          score,
-          reason: sameName ? 'same_process_and_name_duplicate' : 'same_process_name_mismatch'
-        });
-      } else if (sameName) {
-        candidates.push({
-          student: item.student,
-          score: 1,
-          reason: 'same_name_process_mismatch'
-        });
-      } else if (score >= threshold) {
-        candidates.push({
-          student: item.student,
-          score,
-          reason: 'similar_name_requires_review'
-        });
-      }
-    }
+    const candidates = normalized
+      .map(item => ({ ...item, score: similarity(name, item.name) }))
+      .filter(item => item.score >= threshold)
+      .map(item => ({
+        student: item.student,
+        score: item.score,
+        reason: 'similar_name_requires_review'
+      }))
+      .sort((a, b) => b.score - a.score);
 
-    candidates.sort((a, b) => b.score - a.score);
     if (candidates.length) {
-      return {
-        decision: 'manual_review',
-        reason: 'candidate_requires_human_confirmation',
-        candidates
-      };
+      return { decision: 'manual_review', reason: 'candidate_requires_human_confirmation', candidates };
     }
     return {
       decision: 'no_candidate',
