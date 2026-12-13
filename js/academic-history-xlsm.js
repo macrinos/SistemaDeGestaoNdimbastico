@@ -146,7 +146,7 @@
     }
     return {discipline,gradeType,period};
   }
-  function extractGrades(grid,student,learningPath,sheetName){
+  function extractGrades(grid,student,learningPath,sheetName,XLSX){
     const row=grid[student.rowIndex]||[], grades=[];
     for(let c=0;c<row.length;c++){
       if(c===student.nameCol||c===student.processCol) continue;
@@ -186,7 +186,7 @@
       if(!students.length) continue;
       let gradeCount=0;
       const extracted=students.map(student=>{
-        const grades=extractGrades(grid,student,learningPath,sheetName);
+        const grades=extractGrades(grid,student,learningPath,sheetName,XLSX);
         gradeCount+=grades.length;
         return {...student,grades};
       });
