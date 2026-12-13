@@ -109,8 +109,8 @@
       if (!value) return;
 
       if (value.includes('certifica que')) {
-        replaceRegex(p, /Director\s*\(a\)\s*do\s+Colégio\/\s*Complexo Escolar.*?,\s*criado sob/i,
-          'Director (a) do ' + dados.colegio + ', criado sob');
+        replaceRegex(p, /Director\s*\(a\)\s*do\s+(Colégio\/\s*Complexo Escolar)\s+.*?,\s*criado sob/i,
+          'Director (a) do ' + '$1' + ' ' + dados.colegio + ', criado sob');
         replaceRegex(p, /criado sob o Decreto Executivo nº.*?,\s*certifica que/i,
           'criado sob o Decreto Executivo nº ' + dados.decreto + ', certifica que');
         replaceRegex(p, /certifica que\s+.*?,\s*filho\(a\)/i, 'certifica que ' + nome + ', filho(a)');
