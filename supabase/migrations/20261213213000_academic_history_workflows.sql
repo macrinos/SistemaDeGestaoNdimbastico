@@ -68,7 +68,7 @@ begin
   where id = p_import_id
   for update;
 
-  if not found or v_import.import_status not in ('parsing','review') then
+  if not found or v_import.import_status <> 'parsing' then
     raise exception 'Importação inexistente ou num estado que não permite preparação.';
   end if;
   if coalesce(jsonb_typeof(p_rows),'') <> 'array' then
@@ -170,6 +170,8 @@ set search_path = public, pg_temp
 as $$
 declare
   v_row public.academic_history_import_rows%rowtype;
+  v_import_id uuid;
+  v_import_status text;
 begin
   if auth.uid() is null or not private.can_manage_academic_history() then
     raise exception 'Apenas a Administração ou a Secretaria podem rever correspondências.';
@@ -178,9 +180,23 @@ begin
     raise exception 'Decisão de revisão inválida.';
   end if;
 
+  select import_id into v_import_id
+  from public.academic_history_import_rows
+  where id = p_row_id;
+  if not found then raise exception 'Linha de importação não encontrada.'; end if;
+
+  -- Mesma ordem de bloqueio do commit: primeiro importação, depois linha.
+  select import_status into v_import_status
+  from public.academic_history_imports
+  where id = v_import_id
+  for update;
+  if not found or v_import_status <> 'review' then
+    raise exception 'A importação já não está em revisão; a decisão não pode ser alterada.';
+  end if;
+
   select * into v_row
   from public.academic_history_import_rows
-  where id = p_row_id
+  where id = p_row_id and import_id = v_import_id
   for update;
   if not found then raise exception 'Linha de importação não encontrada.'; end if;
 
