@@ -7671,31 +7671,34 @@ async function loadEst(){
   // ── Helper: detectar desistido com heurística IDÊNTICA à Pauta Geral (>=5 disc sem nota num tri) ──
   function _isDesistidoEst(a) {
     if (a._desistidoTri) return true;
-    const dd2 = discs(a);
+    // Nas classes de exame, notas em falta são negativas, não desistência automática.
+    if (a.classe==='9' || a.classe==='EJA2') return false;
+    const dd2 = discs(a).filter(d => !(a.classe==='EJA1' && _sgeIsEducacaoFisica(d)));
     for (let t2=1; t2<=3; t2++) {
       let sem2=0;
       dd2.forEach(d2=>{
         const n2=getN_map(notasMap,a.id,d2,S.ano);
-        if(n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+        if((n2['mt'+t2]===null || n2['mt'+t2]===undefined) && (n2['mac'+t2]===null || n2['mac'+t2]===undefined)) sem2++;
       });
       if(sem2>=5) return true;
     }
     return false;
   }
 
-  // ── Helper: situação baseada na Pauta Trimestral de um trimestre específico ──
+  // Situação de um trimestre: Educação Física não entra nos dois anos EJA.
   function _calcSitTriEst(a, triNum) {
     if (_isDesistidoEst(a)) return 'Desistido/a';
-    const dd2 = discs(a);
+    const isEJA = a.classe==='EJA1' || a.classe==='EJA2';
+    const dd2 = discs(a).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
     const isEx2 = a.classe==='9'||a.classe==='EJA2';
     let neg2=0, semNota=0;
     dd2.forEach(d2=>{
       const n2=getN_map(notasMap,a.id,d2,S.ano);
       const v=n2['mt'+triNum];
-      if(v===null){semNota++;neg2++;return;}
+      if(v===null || v===undefined){semNota++;neg2++;return;}
       if(v<10) neg2++;
     });
-    if(semNota>=5) return 'Desistido/a';
+    if(!isEx2 && semNota>=5) return 'Desistido/a';
     if(neg2>0) return isEx2?'Não Apto/a':'Não Transita';
     return isEx2?'Apto/a':'Transita';
   }
@@ -8364,7 +8367,7 @@ async function exportarConfDocx() {
   if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
   if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
 
-  function _isDesECD(a){return !!a._desistidoTri || (!(a.classe==='9'||a.classe==='EJA2') && discs(a).filter(d=>!(a.classe==='EJA1'&&_sgeIsEducacaoFisica(d))).every(d=>d!==null));}
+  function _isDesECD(a){return !!a._desistidoTri;}
   function _calcSitECD(a){return calcSit(a,notasMapECD,a.anoLectivo);}
 
   const lista = [];
