@@ -224,7 +224,7 @@
       candidates.push({sheetName,grid,students:extracted,gradeCount,priority,
         score:priority+gradeCount*10+Math.min(extracted.length,300)*0.1});
     }
-    if(!candidates.length) throw new Error('Não foi encontrada uma folha com linhas nominais de alunos. Verifique o modelo e a folha de pauta.');
+    if(!candidates.length) throw new Error('Não foi encontrada uma folha de pauta com classificações reconhecidas. Folhas disponíveis: '+workbook.SheetNames.join(' | ')+'.');
     candidates.sort((a,b)=>b.score-a.score);
     const best=candidates[0];
     const totalGradeCells=candidates.reduce((sum,item)=>sum+item.gradeCount,0);
