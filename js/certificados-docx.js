@@ -232,7 +232,9 @@
       setCellText(cellAt(rows,row,3), key ? mark(data.npClasse,'9',key) : '--');
       setCellText(cellAt(rows,row,4), key ? finalText(data.mFinais,key) : '--');
     });
-    setCellText(cellAt(rows,15,4), extenso(data.mGeral));
+    const mediaCells = cellsOf(rows[15]);
+    if (!mediaCells.length) throw new Error('A linha da média geral da 9.ª Classe está vazia.');
+    setCellText(mediaCells[mediaCells.length - 1], extenso(data.mGeral));
   }
   function fillTableEJA(doc, data) {
     const rows = rowsOf(doc);
@@ -259,8 +261,9 @@
       setCellText(cellAt(rows,row,3), '');
       setCellText(cellAt(rows,row,4), finalText(data.mFinais,key));
     });
-    setCellText(cellAt(rows,13,3), '');
-    setCellText(cellAt(rows,13,4), extenso(data.mGeral));
+    const mediaCells = cellsOf(rows[13]);
+    if (!mediaCells.length) throw new Error('A linha da média geral EJA está vazia.');
+    setCellText(mediaCells[mediaCells.length - 1], extenso(data.mGeral));
   }
 
   async function emitDocx(alunoId) {
