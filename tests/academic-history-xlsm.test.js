@@ -255,6 +255,20 @@ test('importa classificações exclusivamente da folha Pauta Final', () => {
    assert.equal(parsed.rows[0].raw_student_data.grades.every(g=>g.source_sheet==='Pauta Final'),true);
   }finally{delete global.window;}
 });
+test('não reutiliza cabeçalhos antigos em colunas auxiliares da Pauta Final',()=>{
+  const encode=({r,c})=>{let n=c+1,letters='';while(n){const rem=(n-1)%26;letters=String.fromCharCode(65+rem)+letters;n=Math.floor((n-1)/26);}return letters+(r+1);};
+  const decodeCell=address=>{const m=address.match(/^([A-Z]+)(\d+)$/);let col=0;for(const ch of m[1])col=col*26+ch.charCodeAt(0)-64;return {r:Number(m[2])-1,c:col-1};};
+  const sheet={'!ref':'A1:G26',G1:{v:'Matemática'},G2:{v:'MT1'},A24:{v:'Nº'},B24:{v:'Nome do Aluno'},C24:{v:'Matemática'},C25:{v:'MT1'},A26:{v:'1'},B26:{v:'Ana Paula Silva'},C26:{v:12},G26:{v:19}};
+  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':sheet}}),utils:{decode_range:ref=>({s:decodeCell(ref.split(':')[0]),e:decodeCell(ref.split(':')[1])}),encode_cell:encode}};
+  global.window={XLSX};
+  try{
+   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+   assert.equal(parsed.rows.length,1);
+   assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.source_cell),['C26']);
+   assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_value),[12]);
+  }finally{delete global.window;}
+});
+
 test('não importa se não existir uma única folha Pauta Final',()=>{
  const XLSX={read:()=>({SheetNames:['Mini-Pauta'],Sheets:{'Mini-Pauta':{'!ref':'A1:A1',A1:{v:'x'}}}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:0,c:0}}),encode_cell:()=> 'A1'}};
  global.window={XLSX};
