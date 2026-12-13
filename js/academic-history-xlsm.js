@@ -177,7 +177,7 @@
     // Usar apenas o cabeçalho da tabela a que a linha pertence. A pesquisa
     // antiga até 120 linhas atrás reutilizava títulos em colunas auxiliares.
     const start=Math.max(0,student.headerRowIndex-20);
-    for(let r=start;r<=student.headerRowIndex;r++){
+    for(let r=start;r<student.rowIndex;r++){
       const cell=grid[r]?.[col];
       const value=text(cell?.v);
       if(!value)continue;
