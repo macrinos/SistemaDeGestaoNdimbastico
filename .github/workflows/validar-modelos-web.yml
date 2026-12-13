@@ -1,0 +1,40 @@
+name: Validar regras académicas e certificados DOCX
+
+on:
+  push:
+    branches:
+      - docs/modelos-exame
+    paths:
+      - 'js/app.js'
+      - 'js/certificados.js'
+      - 'js/certificados-docx.js'
+      - 'index.html'
+      - 'sw.js'
+      - '.github/workflows/validar-modelos-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar sintaxe JavaScript
+        run: |
+          node --check js/app.js
+          node --check js/certificados.js
+          node --check js/certificados-docx.js
+          node --check sw.js
+      - name: Verificar modelos e integração
+        run: |
+          test -f "docs/modelos-exame/MODELOS DE CERTIFICADOS - 9ª Classe - SEM EMPREEND..docx"
+          test -f "docs/modelos-exame/MODELOS DE CERTIFICADOS - EJA - Cópia.docx"
+          grep -q 'js/certificados-docx.js' index.html
+          grep -q 'certificados-docx.js' sw.js
