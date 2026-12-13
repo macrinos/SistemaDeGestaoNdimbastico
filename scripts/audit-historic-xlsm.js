@@ -75,7 +75,7 @@ for (const name of files) {
     for (const row of parsed.rows) {
       const seenGrades = new Map();
       for (const grade of row.raw_student_data.grades || []) {
-        const key = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type,grade.assessment_period||''].join('|');
+        const key = [grade.discipline_code,grade.discipline_variant||'',grade.grade_type].join('|');
         if (seenGrades.has(key)) {
           duplicateGradeKeys++;
           const first = seenGrades.get(key);
