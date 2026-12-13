@@ -24,7 +24,7 @@ test('reconhece os tipos de classificação usados nos termos e certificados', (
   for (const [value, expected] of [
     ['MT1','MT1'],['MT2','MT2'],['MT3','MT3'],['MFD','MFD'],
     ['MFED','MFED'],['NE','NE'],['REC','REC'],['Nota de Exame','NE'],
-    ['Média Final Disciplinar','MFD']
+    ['Média Final Disciplinar','MFD'],['1º Trimestre','MT1'],['2º Trimestre','MT2'],['3º Trimestre','MT3'],['Média do 1º Trimestre','MT1']
   ]) assert.equal(xlsm.classifyGradeType(value), expected, value);
 });
 
