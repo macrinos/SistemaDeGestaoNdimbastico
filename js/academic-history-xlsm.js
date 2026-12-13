@@ -93,12 +93,6 @@
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
       && !/(total de alunos|media da turma|director|professor|disciplina|^n processo$|^numero processo$|^n ordem$|^numero ordem$|^ordem$)/.test(n);
   }
-  function likelyProcess(value){
-    const s=text(value);
-    if(!s) return false;
-    if(typeof value==='number') return Number.isInteger(value)&&value>=1;
-    return /^[A-Z0-9][A-Z0-9 ./_-]{1,24}$/i.test(s) && /\d/.test(s);
-  }
   function readSheetGrid(sheet,XLSX){
     if(!sheet||!sheet['!ref']) return [];
     const range=XLSX.utils.decode_range(sheet['!ref']);
@@ -374,5 +368,5 @@
   function classNamesForMetadata(code){
     return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano EJA',EJA2:'2º Ano EJA'})[code]||code;
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,reconcileGrades,parseWorkbookBuffer});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,findStudentRows,headerForColumn,extractFinalStatus,reconcileGrades,parseWorkbookBuffer});
 });
