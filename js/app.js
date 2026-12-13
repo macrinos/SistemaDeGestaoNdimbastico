@@ -7741,9 +7741,16 @@ async function previewTermo(aid, modoEdicao){
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? '--' : (pos>=0 ? String(pos+1) : '--');
     }
+    const getTermNote = disc => {
+      const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
+      if(!aHist) return empty;
+      if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
+      const normDisc = value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+      return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&normDisc(n.disciplina)===normDisc(disc)) || empty;
+    };
     let lns='';
     dd.forEach((d,di)=>{
-      const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
+      const n = getTermNote(d);
       const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
@@ -7787,7 +7794,7 @@ async function previewTermo(aid, modoEdicao){
     if (isExameCl_ter && !eColFutura && aHist) {
       lnsExame = '';
       dd.forEach((d,di)=>{
-        const n = getN(todasNotas, aHist.id, d, anoH);
+        const n = getTermNote(d);
         const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
