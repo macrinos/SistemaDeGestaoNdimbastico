@@ -345,6 +345,7 @@ as $$
   select exists (
     select 1 from public.profiles p
     where p.id = (select auth.uid())
+      and p.status = 'active'
       and lower(coalesce(p.role,'')) in (
         'admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'
       )
