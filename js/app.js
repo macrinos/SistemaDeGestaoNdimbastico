@@ -3753,6 +3753,55 @@ async function _checkAlunoDesistido(aid, ano) {
   } catch(e) { return null; }
 }
 
+// Grava notas no Supabase antes de confirmar a operação ao utilizador.
+// O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
+async function _guardarNotaNoServidor(nota) {
+  const cliente = SB || window._SB;
+  const pausado = !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused());
+  const quotaBloqueada = typeof _isQuotaExcedida === 'function' && _isQuotaExcedida();
+  const podeGravar = !!(
+    cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db &&
+    navigator.onLine !== false && !window.__SGE_OFFLINE_MODE && !pausado && !quotaBloqueada
+  );
+
+  if (podeGravar) {
+    const payload = { ...nota };
+    delete payload._syncPending;
+    try {
+      await cliente.setDoc(
+        cliente.doc(cliente.collection(cliente.db, 'notas'), String(nota.id)),
+        payload
+      );
+      const confirmada = { ...nota, _syncPending: false };
+      const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+      window.__SGE_SUPPRESS_AUTO_SYNC = true;
+      try {
+        await dbPut('notas', confirmada);
+      } finally {
+        window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
+      }
+      _invalidarCache('notas');
+      if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
+      return { nota: confirmada, synced: true, offline: false };
+    } catch (error) {
+      console.error('[SGE] O Supabase não confirmou a gravação da nota:', error);
+      const pendente = { ...nota, _syncPending: true };
+      await dbPut('notas', pendente);
+      _invalidarCache('notas');
+      scheduleAutoSync();
+      return { nota: pendente, synced: false, offline: false, error };
+    }
+  }
+
+  // Sem ligação, com pausa manual ou quota bloqueada: preservar a nota local
+  // e deixá-la na fila durável para envio quando a sincronização for retomada.
+  const pendente = { ...nota, _syncPending: true };
+  await dbPut('notas', pendente);
+  _invalidarCache('notas');
+  scheduleAutoSync();
+  return { nota: pendente, synced: false, offline: true };
+}
+
 async function saveNota(aid, disc, ano, campo, val) {
   // Validar parâmetros obrigatórios antes de qualquer operação
   if (!aid || !disc || !ano || !campo) {
@@ -3853,11 +3902,11 @@ async function saveNota(aid, disc, ano, campo, val) {
   }
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
-  n._syncPending = true; // Marcar para reconciliação caso o batch falhe
-  fbWrite('notas', n.id, n); // BD primeiro
-  await dbPut('notas', n);  // IndexedDB cache
-  _invalidarCache('notas'); // OPT-2: invalidar cache após escrita de nota
-  scheduleAutoSync();
+  const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  n = _resultadoGravacao.nota;
+  if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
+    toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Verifique as permissões e tente sincronizar novamente.', 'warning', 7000);
+  }
   // Auditoria rica: registar nome do aluno, nota anterior, nova nota, editor, hora e data
   const _alunoLog = await dbGet('alunos', aid).catch(() => null);
   const _nomeAluno = _alunoLog ? (_alunoLog.nome || aid) : aid;
@@ -3916,13 +3965,11 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
     n['mt'+t] = calcMT(n['mac'+t], n['npt'+t]);
   }
   n._updatedAt = Date.now();
-  n._syncPending = true;
-  if (typeof SB !== 'undefined' && SB && navigator.onLine) {
-    fbWrite('notas', n.id, n);
-  } else if (typeof _queueDoc === 'function') {
-    _queueDoc('notas', n.id, n);
+  const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  n = _resultadoGravacao.nota;
+  if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
+    toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Será necessário sincronizar novamente.', 'warning', 7000);
   }
-  await dbPut('notas', n);
   // Flash visual na célula activa
   if (typeof _flashCell === 'function') {
     const _el = document.activeElement;
@@ -5892,8 +5939,8 @@ async function loadMP(){
   const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor não identificado no horário';
   
   // Botão "Salvar Notas" (apenas para quem pode editar)
-  const botaoSalvar = podeEditar 
-    ? '<button class="btn btn-p btn-sm" id="btn-salvar-notas-mp" style="margin-left:10px">💾 Salvar Notas (local) · ☁️ Sync a cada 2min</button>'
+  const botaoSalvar = podeEditar
+    ? '<button class="btn btn-p btn-sm" id="btn-salvar-notas-mp" style="margin-left:10px">☁️ Sincronizar notas pendentes</button>'
     : '';
   
   // Botão "Lançar Nota do Exame" (só para 9ª Classe e 2º Ano EJA)
@@ -6058,33 +6105,22 @@ async function loadMP(){
         btnSalvar.disabled = true;
         btnSalvar.textContent = '⏳ A sincronizar...';
         
-        if (!SB || !isOnline) {
-          toast('⚠️ Offline. Notas guardadas localmente. Serão sincronizadas automaticamente quando online.', 'warning');
-          btnSalvar.disabled = false;
-          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync pendente...';
-          return;
-        }
-        if (_isQuotaExcedida()) {
-          toast('⚠️ Quota excedida. Notas guardadas localmente.', 'warning');
-          btnSalvar.disabled = false;
-          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync pendente...';
-          return;
-        }
-        
         try {
-          // flushSyncQueue é agora fire-and-forget: retorna imediatamente
-          // Os dados já foram guardados no IndexedDB local ao sair de cada campo (onChange)
-          // O Supabase sincroniza com o servidor em background automaticamente
-          await flushSyncQueue(true);
+          if (!window.SGESync || typeof window.SGESync.flushPendentes !== 'function') {
+            throw new Error('O serviço de sincronização ainda não está disponível.');
+          }
+          const resultado = await window.SGESync.flushPendentes(false);
+          const falhas = resultado && resultado.alteracoes && resultado.alteracoes.falhas
+            ? resultado.alteracoes.falhas.length : 0;
+          if (falhas) throw new Error(falhas + ' lote(s) continuam pendentes. Verifique a ligação e as permissões.');
           notasAlteradas.clear();
-          toast('✅ Notas guardadas e enviadas para sincronizar!', 'success');
+          toast('✅ Notas pendentes sincronizadas com o Supabase.', 'success');
         } catch(e) {
           console.error('[btnSalvar]', e);
-          toast('Erro ao guardar: ' + (e.message || e), 'error');
+          toast('Não foi possível sincronizar todas as notas: ' + (e.message || e), 'error', 7000);
         } finally {
-          // SEMPRE restaurar o botão
           btnSalvar.disabled = false;
-          btnSalvar.textContent = '💾 Salvar Notas (local) · ☁️ Sync a cada 2min';
+          btnSalvar.textContent = '☁️ Sincronizar notas pendentes';
         }
       });
     }
