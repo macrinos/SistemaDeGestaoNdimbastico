@@ -79,6 +79,12 @@ async function importFiles(files){
    summary.push({file:file.name,rows:0,pendingRows:0,error:String(error.message||error)});
   }
  }
+ // A lista de alunos actuais é carregada e indexada uma única vez para todos os ficheiros.
+ let currentIndex=null;
+ try{
+  const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
+  currentIndex=buildCurrentIndex(roster);
+ }catch(error){console.warn('[Histórico Escolar] Não foi possível pré-carregar a lista actual; a revisão tentará novamente por ficheiro.',error);}
  // Cada ficheiro é independente: um modelo inválido não impede os restantes.
  for(const item of prepared){
   const {file,buffer,meta,parsed}=item;
@@ -95,7 +101,7 @@ async function importFiles(files){
    },p_rows:payload});
    let automatic={autoReviewed:0,pendingRows:payload.length,commit:null,commitError:null,error:null};
    try{
-    automatic=await autoReviewImport(importId,parsed.rows);
+    automatic=await autoReviewImport(importId,parsed.rows,currentIndex);
    }catch(autoError){
     automatic.error=String(autoError.message||autoError);
     console.warn('[Histórico Escolar] Revisão automática indisponível; manter linhas para revisão manual.',autoError);
@@ -143,13 +149,15 @@ function matchCurrentFast(sourceName,index){
   ? {decision:'manual_review',reason:'candidate_requires_human_confirmation',candidates:similar}
   : {decision:'no_candidate',reason:'no_safe_match_found',candidates:[]};
 }
-async function autoReviewImport(importId,parsedRows){
+async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
  const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
  const contextRows=Array.isArray(context?.rows)?context.rows:[];
  if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
- const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
- const currentIndex=buildCurrentIndex(roster);
+ if(!currentIndex){
+  const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
+  currentIndex=buildCurrentIndex(roster);
+ }
  const nameCounts=new Map();
  parsedRows.forEach(row=>{
   const key=m.normalizeStudentName(row.source_full_name||'');
