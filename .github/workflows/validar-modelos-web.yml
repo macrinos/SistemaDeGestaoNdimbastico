@@ -10,6 +10,7 @@ on:
       - 'js/certificados-docx.js'
       - 'index.html'
       - 'sw.js'
+      - 'scripts/validate_academic_rules.mjs'
       - '.github/workflows/validar-modelos-web.yml'
   workflow_dispatch:
 
@@ -32,6 +33,8 @@ jobs:
           node --check js/certificados.js
           node --check js/certificados-docx.js
           node --check sw.js
+      - name: Testar regras académicas reais
+        run: node scripts/validate_academic_rules.mjs
       - name: Verificar modelos e integração
         run: |
           test -f "docs/modelos-exame/MODELOS DE CERTIFICADOS - 9ª Classe - SEM EMPREEND..docx"
