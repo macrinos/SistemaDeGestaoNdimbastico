@@ -65,16 +65,6 @@ function colTitulo(cls) {
 }
 
 function encontrarHistorico(todos, aAtual, classeAlvo) {
-  // Histórico central ligado à identidade actual tem prioridade sobre registos legados.
-  const central = todos.filter(x => x._historicoCentral && x.classe===classeAlvo && x.id!==aAtual.id);
-  if (central.length===1) return central[0];
-  if (central.length>1) {
-    central.sort((a,b)=>{
-      const approved=x=>x._historicoStatus==='aprovado'?1:0;
-      return approved(b)-approved(a)||String(b.anoLectivo||'').localeCompare(String(a.anoLectivo||''));
-    });
-    return central[0];
-  }
   if (aAtual.masterId) {
     const matches = todos.filter(x => x.masterId===aAtual.masterId && x.classe===classeAlvo && x.id!==aAtual.id);
     if (matches.length===1) return matches[0];
@@ -103,14 +93,8 @@ function _sgeCanonicalCertSlot(disc, isEJA) {
 }
 
 async function calcNotasCiclo(aAtual) {
-  const [alunosBase,notasBase] = await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
-  // Reutilizar o mesmo histórico central que alimenta os Termos de Frequência.
-  // A ligação é feita pela identidade actual; nunca por número de processo isolado.
-  const historicoCentral = window.AcademicHistory
-    ? await window.AcademicHistory.getTermData(aAtual)
-    : {students:[],notes:[]};
-  const todos = [...alunosBase,...(historicoCentral.students||[])];
-  const notas = [...notasBase,...(historicoCentral.notes||[])];
+  const todos = await getAllAlunosAno();
+  const notas = await getAllNotasAno();
   const ciclo = cicloClasses(aAtual.classe);
   const idxAtual = ciclo.indexOf(aAtual.classe);
   const npClasse = {};
@@ -133,8 +117,7 @@ async function calcNotasCiclo(aAtual) {
     const isExameCl = cl==='9' || cl==='EJA2';
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
-      // O MFD histórico é importado da Pauta Final e não deve ser recalculado.
-      const mfd = aH._historicoCentral ? (n._historicMFD ?? null) : calcMFD(n.mt1, n.mt2, n.mt3);
+      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
       const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
         ? window.calcNotaFinalEJA
         : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
