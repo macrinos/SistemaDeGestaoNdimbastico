@@ -20,6 +20,17 @@ const dashboardIds = ['ds-ano','ds-tot','ds-mf','ds-cls','ds-trm','ds-bkp','praz
 for (const id of [...requiredIds,...tabs.map(x=>'tab-'+x),...dashboardIds]) {
   assert.equal(document.querySelectorAll('#'+id).length, 1, 'ID deve existir uma única vez: #'+id);
 }
+const dashboardShortcuts = [...document.querySelectorAll('#tab-dashboard [data-dash-shortcut]')];
+assert.ok(dashboardShortcuts.length >= 15, 'O dashboard deve disponibilizar atalhos por categoria.');
+for (const shortcut of dashboardShortcuts) {
+  assert.equal(shortcut.dataset.tab, shortcut.dataset.dashShortcut, 'Cada atalho deve apontar para o separador declarado.');
+  assert.equal(document.querySelectorAll('#tab-'+shortcut.dataset.tab).length, 1, 'O destino do atalho deve existir: '+shortcut.dataset.tab);
+  assert.ok(shortcut.classList.contains('nav-btn'), 'Os atalhos devem reutilizar o contrato de navegação existente.');
+}
+for (const id of ['ds-ano','ds-tot','ds-mf','ds-cls','ds-trm','ds-bkp','ds-prof-total','ds-prof-turmas','ch-cls','ch-sex','ch-tri','ch-dis','notif-card','notif-list','dash-comparacao-turmas']) {
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O dashboard deve preservar o contrato funcional: #'+id);
+}
+assert.ok(document.querySelector('#tab-dashboard .dash-shortcut-category.admin-only'), 'Os atalhos administrativos devem conservar a restrição admin-only.');
 assert.ok(document.querySelector('#sidebar .user-info'), 'A classe .user-info deve permanecer na barra lateral.');
 assert.ok(document.querySelector('#topbar .tb-right'), 'A classe .tb-right deve permanecer no cabeçalho.');
 assert.equal(document.getElementById('notif-panel').style.display, 'none', 'O painel de notificações deve iniciar fechado para compatibilidade com o handler existente.');

@@ -363,43 +363,117 @@
 
   <div id="content">
     <!-- DASHBOARD -->
-    <div class="tab-pane active" id="tab-dashboard">
-      <div class="sh">
-        <div class="sh-title">🏠 Menu Principal</div>
-        <!-- Countdown de prazo de lançamento -->
-        <div id="prazo-countdown-banner" style="display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;cursor:default;transition:.3s"></div>
-        <div class="sh-actions">
+    <div class="tab-pane active dashboard-page" id="tab-dashboard">
+      <section class="dash-hero" aria-labelledby="dash-main-title">
+        <div class="dash-hero-copy">
+          <span class="dash-eyebrow">PAINEL DE CONTROLO</span>
+          <div class="sh-title" id="dash-main-title">🏠 Menu Principal</div>
+          <p class="dash-intro">Visão geral da escola e acesso rápido às operações mais utilizadas.</p>
+        </div>
+        <div class="dash-hero-actions">
+          <div id="prazo-countdown-banner" style="display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;cursor:default;transition:.3s"></div>
           <button class="btn btn-yl" id="btn-concluir-ano">🏁 Concluir Ano Lectivo</button>
           <button class="btn btn-p" id="btn-anos-ant">🕓 Anos Anteriores</button>
           <button class="btn btn-s" id="btn-goto-def">⚙️ Definições</button>
           <button class="btn btn-p admin-only" id="btn-gerir-professores" style="display:none">👨‍🏫 Gerir Professores</button>
         </div>
-      </div>
+      </section>
+
       <div id="year-banner-area"></div>
-      <div class="g4 mb">
-        <div class="sc"><div class="sc-icon ic-b">📅</div><div class="sc-info"><div class="sc-lbl">Ano Lectivo</div><div class="sc-val" id="ds-ano" style="font-size:16px">--</div></div></div>
-        <div class="sc"><div class="sc-icon ic-g">👥</div><div class="sc-info"><div class="sc-lbl">Total Alunos</div><div class="sc-val" id="ds-tot">0</div><div class="sc-sub" id="ds-mf">M:0 F:0</div></div></div>
-        <div class="sc"><div class="sc-icon ic-p">🏛️</div><div class="sc-info"><div class="sc-lbl">Classes</div><div class="sc-val" id="ds-cls">0</div></div></div>
-        <div class="sc"><div class="sc-icon ic-y">🗂️</div><div class="sc-info"><div class="sc-lbl">Turmas</div><div class="sc-val" id="ds-trm">0</div><div class="sc-sub" id="ds-bkp">Backup: --</div></div></div>
-      </div>
-      <div class="g2 mb admin-only" id="dash-professor-stats" style="display:none">
-        <div class="sc"><div class="sc-icon ic-b">👨‍🏫</div><div class="sc-info"><div class="sc-lbl">Total de Professores</div><div class="sc-val" id="ds-prof-total">0</div><div class="sc-sub">Professores registados na gestão pedagógica</div></div></div>
-        <div class="sc"><div class="sc-icon ic-g">🏫</div><div class="sc-info"><div class="sc-lbl">Turmas atribuídas</div><div class="sc-val" id="ds-prof-turmas">0</div><div class="sc-sub">Relações professor / turma no horário</div></div></div>
-      </div>
-      <div class="g2 mb">
-        <div class="cw"><div class="card-title mb" style="margin-bottom:8px">Alunos por Classe</div><canvas id="ch-cls"></canvas></div>
-        <div class="cw"><div class="card-title mb" style="margin-bottom:8px">Distribuição por Sexo</div><canvas id="ch-sex"></canvas></div>
-      </div>
-      <div class="g2">
-        <div class="cw"><div class="card-title mb" style="margin-bottom:8px">Desempenho por Trimestre</div><canvas id="ch-tri"></canvas></div>
-        <div class="cw"><div class="card-title mb" style="margin-bottom:8px">Médias por Disciplina (T1)</div><canvas id="ch-dis"></canvas></div>
-      </div>
-      <!-- Notifications card (admin-only) -->
-      <div class="card mt admin-only" id="notif-card" style="margin-top:14px">
-        <div class="card-title mb" style="margin-bottom:10px">🔔 Actividade Recente (Professores e Admins)</div>
+
+      <section class="dash-metrics-grid" aria-label="Indicadores da escola">
+        <article class="sc dash-metric dash-metric-year">
+          <div class="sc-icon ic-b">📅</div>
+          <div class="sc-info"><div class="sc-lbl">Ano Lectivo</div><div class="sc-val" id="ds-ano" style="font-size:16px">--</div><div class="sc-sub">Período em curso</div></div>
+        </article>
+        <article class="sc dash-metric dash-metric-students">
+          <div class="sc-icon ic-g">👥</div>
+          <div class="sc-info"><div class="sc-lbl">Total de Alunos</div><div class="sc-val" id="ds-tot"></div><div class="sc-sub" id="ds-mf"></div></div>
+        </article>
+        <article class="sc dash-metric dash-metric-classes">
+          <div class="sc-icon ic-p">🏛️</div>
+          <div class="sc-info"><div class="sc-lbl">Classes Activas</div><div class="sc-val" id="ds-cls"></div><div class="sc-sub">Com alunos matriculados</div></div>
+        </article>
+        <article class="sc dash-metric dash-metric-groups">
+          <div class="sc-icon ic-y">🗂️</div>
+          <div class="sc-info"><div class="sc-lbl">Turmas Activas</div><div class="sc-val" id="ds-trm"></div><div class="sc-sub" id="ds-bkp"></div></div>
+        </article>
+      </section>
+
+      <section class="g2 mb admin-only dash-admin-metrics" id="dash-professor-stats" style="display:none" aria-label="Indicadores de professores">
+        <article class="sc dash-metric"><div class="sc-icon ic-b">👨‍🏫</div><div class="sc-info"><div class="sc-lbl">Total de Professores</div><div class="sc-val" id="ds-prof-total"></div><div class="sc-sub">Registados na gestão pedagógica</div></div></article>
+        <article class="sc dash-metric"><div class="sc-icon ic-g">🏫</div><div class="sc-info"><div class="sc-lbl">Turmas Atribuídas</div><div class="sc-val" id="ds-prof-turmas"></div><div class="sc-sub">Relações professor / turma no horário</div></div></article>
+      </section>
+
+      <section class="dash-shortcuts-section" aria-labelledby="dash-shortcuts-title">
+        <div class="dash-section-heading">
+          <div><span class="dash-eyebrow">NAVEGAÇÃO RÁPIDA</span><h2 id="dash-shortcuts-title">Acesso directo</h2></div>
+          <span class="dash-section-note">Seleccione uma operação para abrir a respectiva área.</span>
+        </div>
+
+        <div class="dash-shortcut-category">
+          <div class="dash-category-heading"><span class="dash-category-icon">🏫</span><div><h3>Gestão Escolar</h3><p>Matrículas, alunos e comunicação</p></div></div>
+          <div class="dash-shortcut-grid">
+            <button type="button" class="nav-btn dash-shortcut" data-tab="matricula" data-dash-shortcut="matricula"><span class="dash-shortcut-icon">📝</span><span class="dash-shortcut-copy"><strong>Nova Matrícula</strong><small>Registar um novo aluno</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="alunos" data-dash-shortcut="alunos"><span class="dash-shortcut-icon">👥</span><span class="dash-shortcut-copy"><strong>Lista dos Alunos</strong><small>Consultar e gerir matrículas</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="dados" data-dash-shortcut="dados"><span class="dash-shortcut-icon">📋</span><span class="dash-shortcut-copy"><strong>Dados dos Alunos</strong><small>Consultar fichas individuais</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="comunicados" data-dash-shortcut="comunicados"><span class="dash-shortcut-icon">📢</span><span class="dash-shortcut-copy"><strong>Comunicados</strong><small>Mensagens e avisos da escola</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          </div>
+        </div>
+
+        <div class="dash-shortcut-category">
+          <div class="dash-category-heading"><span class="dash-category-icon">📊</span><div><h3>Avaliação</h3><p>Lançamento e consolidação de notas</p></div></div>
+          <div class="dash-shortcut-grid">
+            <button type="button" class="nav-btn dash-shortcut" data-tab="minipautas" data-dash-shortcut="minipautas"><span class="dash-shortcut-icon">📊</span><span class="dash-shortcut-copy"><strong>Mini-Pautas</strong><small>Lançar e consultar notas</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="pautastrim" data-dash-shortcut="pautastrim"><span class="dash-shortcut-icon">📈</span><span class="dash-shortcut-copy"><strong>Pautas Trimestrais</strong><small>Resultados por trimestre</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="pautageral" data-dash-shortcut="pautageral"><span class="dash-shortcut-icon">🗂️</span><span class="dash-shortcut-copy"><strong>Pauta Geral</strong><small>Consolidado anual</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="conselho" data-dash-shortcut="conselho"><span class="dash-shortcut-icon">⚖️</span><span class="dash-shortcut-copy"><strong>Conselho de Notas</strong><small>Consultar decisões finais</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          </div>
+        </div>
+
+        <div class="dash-shortcut-category">
+          <div class="dash-category-heading"><span class="dash-category-icon">📄</span><div><h3>Documentos</h3><p>Documentação escolar e individual</p></div></div>
+          <div class="dash-shortcut-grid">
+            <button type="button" class="nav-btn dash-shortcut" data-tab="boletim" data-dash-shortcut="boletim"><span class="dash-shortcut-icon">📄</span><span class="dash-shortcut-copy"><strong>Boletim do Aluno</strong><small>Emitir boletins de avaliação</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="termos" data-dash-shortcut="termos"><span class="dash-shortcut-icon">📜</span><span class="dash-shortcut-copy"><strong>Termos de Frequência</strong><small>Consultar e emitir termos</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="certificados" data-dash-shortcut="certificados"><span class="dash-shortcut-icon">🎓</span><span class="dash-shortcut-copy"><strong>Certificados</strong><small>Emitir certificados oficiais</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="cartao" data-dash-shortcut="cartao"><span class="dash-shortcut-icon">🪪</span><span class="dash-shortcut-copy"><strong>Cartões de Estudantes</strong><small>Gerar cartões escolares</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          </div>
+        </div>
+
+        <div class="dash-shortcut-category">
+          <div class="dash-category-heading"><span class="dash-category-icon">📉</span><div><h3>Relatórios</h3><p>Indicadores e análise de resultados</p></div></div>
+          <div class="dash-shortcut-grid">
+            <button type="button" class="nav-btn dash-shortcut" data-tab="estatistica" data-dash-shortcut="estatistica"><span class="dash-shortcut-icon">📉</span><span class="dash-shortcut-copy"><strong>Estatística</strong><small>Analisar dados escolares</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          </div>
+        </div>
+
+        <div class="dash-shortcut-category admin-only" aria-label="Atalhos de administração">
+          <div class="dash-category-heading"><span class="dash-category-icon">⚙️</span><div><h3>Administração</h3><p>Configuração e gestão do sistema</p></div></div>
+          <div class="dash-shortcut-grid">
+            <button type="button" class="nav-btn dash-shortcut" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições da Escola</strong><small>Configurar dados e parâmetros</small></span><span class="dash-shortcut-arrow">↗</span></button>
+            <button type="button" class="nav-btn dash-shortcut" data-tab="users" data-dash-shortcut="users"><span class="dash-shortcut-icon">👤</span><span class="dash-shortcut-copy"><strong>Gestão de Utilizadores</strong><small>Gerir contas e permissões</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="dash-analytics-section" aria-labelledby="dash-analytics-title">
+        <div class="dash-section-heading">
+          <div><span class="dash-eyebrow">DESEMPENHO</span><h2 id="dash-analytics-title">Análise escolar</h2></div>
+          <span class="dash-section-note">Indicadores gráficos do ano lectivo em curso.</span>
+        </div>
+        <div class="dash-chart-grid">
+          <article class="cw dash-chart-card"><div class="dash-chart-heading"><div><h3>Alunos por Classe</h3><p>Distribuição de matrículas</p></div><span>🏛️</span></div><canvas id="ch-cls" aria-label="Gráfico de alunos por classe"></canvas></article>
+          <article class="cw dash-chart-card"><div class="dash-chart-heading"><div><h3>Distribuição por Sexo</h3><p>Composição do universo de alunos</p></div><span>👥</span></div><canvas id="ch-sex" aria-label="Gráfico de distribuição por sexo"></canvas></article>
+          <article class="cw dash-chart-card"><div class="dash-chart-heading"><div><h3>Desempenho por Trimestre</h3><p>Evolução dos resultados</p></div><span>📈</span></div><canvas id="ch-tri" aria-label="Gráfico de desempenho por trimestre"></canvas></article>
+          <article class="cw dash-chart-card"><div class="dash-chart-heading"><div><h3>Médias por Disciplina (T1)</h3><p>Resultados por disciplina</p></div><span>📚</span></div><canvas id="ch-dis" aria-label="Gráfico de médias por disciplina no primeiro trimestre"></canvas></article>
+        </div>
+      </section>
+
+      <div class="card mt admin-only dash-activity-card" id="notif-card" style="margin-top:14px">
+        <div class="dash-section-heading"><div><span class="dash-eyebrow">MONITORIZAÇÃO</span><h2>Actividade recente</h2></div><span class="dash-section-note">Registos de professores e administradores</span></div>
         <div id="notif-list" style="max-height:220px;overflow-y:auto;font-size:12px"></div>
       </div>
-      <!-- Comparação de desempenho entre turmas -->
       <div id="dash-comparacao-turmas"></div>
     </div>
 
