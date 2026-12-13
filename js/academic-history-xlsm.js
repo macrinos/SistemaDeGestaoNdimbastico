@@ -94,7 +94,7 @@
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
       // Cabeçalhos de identificação nunca são nomes, incluindo variantes como
       // «N.º Processo», «Nº de Processo» e «Número do Processo».
-      && !/(total de alunos|media da turma|director|professor|disciplina|^(?:n(?:\s+o)?|no|numero)(?:\s+(?:de|do))?\s+processo$|^(?:n|num|numero)(?:\s+de)?\s+ordem$|^ordem$|^(?:n|numero)\\s+de\\s+aluno$)/.test(n);
+      && !/(total de alunos|media da turma|director|professor|disciplina|^(?:n(?:\s+o)?|no|numero)(?:\s+(?:de|do))?\s+processo$|^(?:n|num|numero)(?:\s+de)?\s+ordem$|^ordem$|^(?:n|numero)\s+de\s+aluno$)/.test(n);
   }
   function readSheetGrid(sheet,XLSX){
     if(!sheet)return [];
