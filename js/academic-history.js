@@ -279,9 +279,20 @@ function renderTab(){
   '<div class="fg"><label class="fl">Ano lectivo por defeito</label><input class="fc" id="ah-default-year" placeholder="2024/2025"></div>'+
   '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
   '<div class="fg"><label class="fl">Turno por defeito</label><select class="fc" id="ah-default-shift"><option value="">— Detectar pelo nome —</option><option>Manhã</option><option>Tarde</option><option>Noite</option></select></div></div>'+
-  '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label><input class="fc" id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple></div>'+
-  '<button type="button" class="btn btn-p mt" id="ah-import-btn">Importar Histórico Escolar</button></div>'+
+  '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label>'+
+  '<input id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="Seleccionar ficheiros Excel do computador">'+
+  '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">'+
+  '<button type="button" class="btn btn-p" id="ah-choose-files">📂 Escolher ficheiros do computador</button>'+
+  '<span class="muted" id="ah-files-label" aria-live="polite">Nenhum ficheiro seleccionado.</span></div>'+
+  '<small class="muted">Pode seleccionar um ou vários ficheiros XLSM, XLSX ou XLS.</small></div>'+
+  '<button type="button" class="btn btn-p mt" id="ah-import-btn">Ler ficheiros e preparar revisão</button></div>'+
   '<div id="ah-review"></div>';
+ $('ah-choose-files')?.addEventListener('click',()=>$('ah-files')?.click());
+ $('ah-files')?.addEventListener('change',()=>{
+  const files=Array.from($('ah-files')?.files||[]);
+  const label=$('ah-files-label');
+  if(label)label.textContent=files.length?files.length+' ficheiro(s): '+files.map(f=>f.name).join(', '):'Nenhum ficheiro seleccionado.';
+ });
  $('ah-import-btn')?.addEventListener('click',onImportClick);
  renderImportList().catch(e=>console.warn('[Histórico Escolar] Lista:',e));
 }
