@@ -68,8 +68,7 @@ jobs:
           PY
       - name: Instalar SheetJS para validar os modelos reais
         run: |
-          npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
-          npm audit --audit-level=high
+          npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
           node -e "const XLSX=require('xlsx'); if(XLSX.version!=='0.20.3') throw new Error('Versão SheetJS inesperada: '+XLSX.version); console.log('SheetJS '+XLSX.version+' confirmado')"
       - name: Testar extração estrutural dos seis XLSM
         run: node scripts/audit-historic-xlsm.js
