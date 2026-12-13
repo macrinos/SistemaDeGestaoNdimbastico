@@ -27,6 +27,8 @@ on:
       - "js/certificados.js"
       - "index.html"
       - "tests/academic-history*.test.js"
+      - "scripts/audit-historic-xlsm.js"
+      - "modelos-historico-escolar/*.xlsm"
 
 permissions:
   contents: read
@@ -114,10 +116,11 @@ jobs:
               "create_academic_history_import", "stage_academic_history_rows",
               "search_academic_history_candidates", "review_academic_history_row",
               "commit_academic_history_import", "get_academic_history_import",
-              "get_student_academic_history", "list_academic_history_imports"
+              "get_student_academic_history", "list_academic_history_imports",
+              "check_academic_history_duplicate"
           ]:
               assert f"function public.{fn}" in workflow_sql.lower(), f"Missing RPC: {fn}"
-          assert workflow_sql.lower().count("security invoker") >= 8
+          assert workflow_sql.lower().count("security invoker") >= 9
           assert "security definer" not in workflow_sql.lower()
           assert "for update" in workflow_sql.lower()
           assert "private.is_admin()" in workflow_sql
