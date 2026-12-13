@@ -129,10 +129,18 @@ async function calcNotasCiclo(aAtual) {
   // A média geral conta uma única disciplina de Língua Estrangeira,
   // mesmo que a opção linguística tenha mudado entre anos do histórico.
   const slots = {};
+  const canonicalSlot = disc => {
+    const name = String(disc||'');
+    if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
+    if (/f[ií]sica/i.test(name)) return 'Ed. Física';
+    if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
+    if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
+    if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
+    return name;
+  };
   ciclo.slice(0, idxAtual+1).forEach(cl => {
     (disciplinasPorClasse[cl]||[]).forEach(disc => {
-      let slot = (disc === 'Língua Inglesa' || disc === 'Língua Francesa') ? 'Língua Estrangeira' : disc;
-      if (isEJA && /laboral|empreendedorismo/i.test(String(disc||''))) slot = 'Ed. Laboral';
+      const slot = canonicalSlot(disc);
       const v = npClasse[cl][disc];
       if (v===null || v===undefined || isNaN(v)) return;
       (slots[slot] ||= []).push(Number(v));
