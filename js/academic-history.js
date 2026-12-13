@@ -117,16 +117,16 @@ async function searchCandidates(row,meta,roster){
   p_name_normalized:m.normalizeStudentName(row.source_full_name||'')
  });
  const all=Array.isArray(data)?data:[];
- const match=m.evaluateMatch({process:row.source_process_number,name:row.source_full_name},[
-  ...all.map(x=>({id:x.id,process:x.process_number,name:x.full_name,kind:'history'})),
-  ...roster.map(x=>({id:x.id,process:x.processo,name:x.nome,kind:'current',source:x}))
+ const match=m.evaluateMatch({name:row.source_full_name},[
+  ...all.map(x=>({id:x.id,name:x.full_name,kind:'history'})),
+  ...roster.map(x=>({id:x.id,name:x.nome,kind:'current',source:x}))
  ]);
  const options=[];
- all.forEach(x=>options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name+' · Processo '+(x.process_number||'--'),kind:'history',item:x}));
+ all.forEach(x=>options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x}));
  roster.forEach(x=>{
-  const evalOne=m.evaluateMatch({process:row.source_process_number,name:row.source_full_name},[{id:x.id,process:x.processo,name:x.nome}]);
+  const evalOne=m.evaluateMatch({name:row.source_full_name},[{id:x.id,name:x.nome}]);
   if(evalOne.decision==='auto_link'||evalOne.decision==='manual_review')
-   options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome+' · Processo '+(x.processo||'--'),kind:'current',item:x});
+   options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome,kind:'current',item:x});
  });
  const unique=Array.from(new Map(options.map(x=>[x.value,x])).values());
  const duplicates=meta?await rpc('check_academic_history_duplicate',{
