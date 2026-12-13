@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.1.0-pautafinal-fastcopy';
+const VERSION='academic-history-ui/1.2.0-auto-strong-match';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -98,13 +98,12 @@ async function importFiles(files){
      continue;
     }
     if(existing.import_status==='review'){
-     let commit=null,commitError=null;
-     try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:existing.id});}
-     catch(error){commitError=String(error.message||error);}
+     // Reprocessar automaticamente as linhas pendentes com as regras actuais.
+     const automatic=await autoReviewImport(existing.id,parsed.rows,currentIndex);
      const stored=await getImport(existing.id);
      const storedRows=stored?.rows||[];
      const pendingRows=storedRows.filter(row=>['candidate','pending'].includes(row.match_status)).length;
-     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,commit,commitError,resumed:true});
+     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,...automatic,resumed:true});
      continue;
     }
     throw new Error('Este ficheiro já possui uma importação em estado «'+existing.import_status+'». Consulte a lista de importações antes de tentar novamente.');
@@ -147,14 +146,22 @@ function buildCurrentIndex(roster){
  });
  return {byName,byToken,all};
 }
+function promoteStrongUniqueMatch(result){
+ if(result?.decision!=='manual_review')return result;
+ const candidates=(result.candidates||[]).slice().sort((a,b)=>Number(b.score||0)-Number(a.score||0));
+ const first=candidates[0],second=candidates[1];
+ const score=Number(first?.score||0),margin=score-Number(second?.score||0);
+ if(first?.student&&score>=0.93&&(!second||margin>=0.08)){
+  return {decision:'auto_link',reason:'high_confidence_unique_name',student:first.student,candidates};
+ }
+ return result;
+}
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
  const exact=index.byName.get(name)||[];
  if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:exact};
  if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact};
- // Só comparar nomes que partilham pelo menos um token significativo. Evita
- // recalcular Levenshtein contra toda a lista de alunos para cada linha Excel.
  const shortlist=new Map();
  const tokens=[...new Set(name.split(' ').filter(token=>token.length>=3))];
  tokens.forEach(token=>(index.byToken.get(token)||[]).forEach(item=>shortlist.set(item.id,item)));
@@ -164,15 +171,17 @@ function matchCurrentFast(sourceName,index){
   if(score>=0.78)similar.push({student:item,score,reason:'similar_name_requires_review'});
  });
  similar.sort((a,b)=>b.score-a.score);
- return similar.length
-  ? {decision:'manual_review',reason:'candidate_requires_human_confirmation',candidates:similar}
-  : {decision:'no_candidate',reason:'no_safe_match_found',candidates:[]};
+ return promoteStrongUniqueMatch({decision:similar.length?'manual_review':'no_candidate',
+  reason:similar.length?'candidate_requires_human_confirmation':'no_safe_match_found',candidates:similar});
 }
 async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
  const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
  const contextRows=Array.isArray(context?.rows)?context.rows:[];
  if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
+ const storedImport=await getImport(importId);
+ const activeRowIds=new Set((storedImport?.rows||[])
+  .filter(row=>['candidate','pending'].includes(row.match_status)).map(row=>String(row.id)));
  if(!currentIndex){
   const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
   currentIndex=buildCurrentIndex(roster);
@@ -185,11 +194,17 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  const decisions=[];
  parsedRows.forEach((row,index)=>{
   const ctx=contextRows[index]||{};
+  if(!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
-  if(!name||row.parser_duplicate||conflicts.length||nameCounts.get(name)>1||(ctx.duplicates||[]).length)return;
+  if(!name||row.parser_duplicate||nameCounts.get(name)>1)return;
+  if((ctx.duplicates||[]).length){
+   decisions.push({row_id:ctx.row_id,action:'duplicate',note:'Matrícula histórica desta classe/ano já existente.'});
+   return;
+  }
+  if(conflicts.length)return;
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
-  const historyMatch=m.evaluateMatch({name:row.source_full_name},historyCandidates,{similarityThreshold:0.78});
+  const historyMatch=promoteStrongUniqueMatch(m.evaluateMatch({name:row.source_full_name},historyCandidates,{similarityThreshold:0.78}));
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
   if(historyMatch.decision==='auto_link'){
@@ -209,7 +224,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   }
  });
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
- const pendingRows=contextRows.length-decisions.length;
+ const pendingRows=Math.max(0,activeRowIds.size-decisions.length);
  let commit=null,commitError=null;
  // Gravar já as linhas consistentes. Só ficam pendentes os nomes/dados ambíguos.
  try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:importId});}
