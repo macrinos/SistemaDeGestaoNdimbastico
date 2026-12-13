@@ -63,6 +63,8 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
     assert.equal(parsed.sheetName,'Pauta Final');
     assert.equal(parsed.rows.length,1);
     assert.equal(parsed.rows[0].source_process_number,'001');
+    assert.equal(parsed.rows[0].source_order_number,'1');
+    assert.equal(parsed.rows[0].raw_student_data.order_number_source,'row_sequence');
     assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
     assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
     assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_value),[12,13,14,13]);
@@ -84,6 +86,7 @@ test('separa o número de ordem do número de processo',()=>{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
   assert.equal(parsed.rows.length,1);
   assert.equal(parsed.rows[0].source_order_number,'7');
+  assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
   assert.equal(parsed.rows[0].source_process_number,'001');
  }finally{delete global.window;}
 });
