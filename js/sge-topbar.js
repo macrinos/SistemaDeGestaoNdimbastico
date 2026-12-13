@@ -91,9 +91,20 @@
     };
     if (userToggle && userMenu) userToggle.addEventListener('click', () => setUserMenu(userMenu.hidden));
     const photoButton = $('tb-change-photo');
-    if (photoButton) photoButton.addEventListener('click', () => { const input = $('sidebar-foto-input'); if (input) input.click(); });
+    if (photoButton) photoButton.addEventListener('click', () => { setUserMenu(false); const input = $('sidebar-foto-input'); if (input) input.click(); });
     const logoutButton = $('tb-user-logout');
-    if (logoutButton) logoutButton.addEventListener('click', () => { const original = $('logout-btn'); if (original) original.click(); });
+    if (logoutButton) logoutButton.addEventListener('click', () => { setUserMenu(false); const original = $('logout-btn'); if (original) original.click(); });
+    const backupButton = $('btn-backup');
+    if (backupButton) backupButton.addEventListener('click', () => setUserMenu(false));
+
+    document.querySelectorAll('#topbar .theme-dots .tdot[role="button"]').forEach((themeButton) => {
+      themeButton.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        themeButton.click();
+      });
+    });
+
     const dateTarget = $('tb-date');
     if (dateTarget) {
       const updateDate = () => { dateTarget.textContent = new Date().toLocaleDateString('pt-AO', { day: '2-digit', month: 'short', year: 'numeric' }); };
@@ -101,7 +112,6 @@
       window.setInterval(updateDate, 60000);
     }
 
-    const backupButton = $('btn-backup');
     if (backupButton && !backupButton.getAttribute('aria-label')) backupButton.setAttribute('aria-label', 'Criar backup');
 
     const bell = $('btn-notif-bell'), panel = $('notif-panel');

@@ -61,5 +61,40 @@ assert.equal(document.querySelectorAll('#sge-global-search').length, 1, 'Deve ex
 assert.equal(document.querySelectorAll('#sge-global-search-overlay').length, 1, 'O painel avançado deve usar o novo ID sge-global-search-overlay.');
 assert.equal(document.querySelectorAll('#sge-global-search-overlay #gs-input').length, 1, 'O painel avançado deve conservar o campo gs-input.');
 
+// Teste comportamental do módulo do cabeçalho: teclado dos temas e fecho do menu.
+const topbarSource = readFileSync(new URL('../js/sge-topbar.js', import.meta.url), 'utf8');
+const behaviorDom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
+const behaviorWindow = behaviorDom.window;
+const behaviorDocument = behaviorWindow.document;
+const themeButtons = [...behaviorDocument.querySelectorAll('#topbar .theme-dots .tdot[role="button"]')];
+const themeClicks = new Map(themeButtons.map(button => [button, 0]));
+themeButtons.forEach(button => button.addEventListener('click', () => themeClicks.set(button, themeClicks.get(button) + 1)));
+let photoInputClicks = 0, logoutClicks = 0;
+behaviorDocument.getElementById('sidebar-foto-input').click = () => { photoInputClicks++; };
+behaviorDocument.getElementById('logout-btn').addEventListener('click', () => { logoutClicks++; });
+behaviorWindow.eval(topbarSource);
+behaviorDocument.dispatchEvent(new behaviorWindow.Event('DOMContentLoaded'));
+for (const button of themeButtons) {
+  button.dispatchEvent(new behaviorWindow.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+  assert.equal(themeClicks.get(button), 1, 'Enter deve activar o selector de tema através de click().');
+  button.dispatchEvent(new behaviorWindow.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+  assert.equal(themeClicks.get(button), 2, 'Espaço deve activar o selector de tema através de click().');
+}
+const userToggle = behaviorDocument.getElementById('tb-user-menu-toggle');
+const userMenu = behaviorDocument.getElementById('tb-user-menu');
+const openUserMenu = () => { if (userMenu.hidden) userToggle.click(); assert.equal(userMenu.hidden, false); };
+openUserMenu();
+behaviorDocument.getElementById('tb-change-photo').click();
+assert.equal(userMenu.hidden, true, 'Alterar foto deve fechar o menu do utilizador.');
+assert.equal(photoInputClicks, 1, 'Alterar foto deve continuar a accionar o input original.');
+openUserMenu();
+behaviorDocument.getElementById('btn-backup').click();
+assert.equal(userMenu.hidden, true, 'Backup deve fechar o menu do utilizador.');
+openUserMenu();
+behaviorDocument.getElementById('tb-user-logout').click();
+assert.equal(userMenu.hidden, true, 'Terminar sessão deve fechar o menu do utilizador.');
+assert.equal(logoutClicks, 1, 'Terminar sessão deve continuar a accionar o botão original.');
+behaviorDom.window.close();
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
