@@ -62,9 +62,12 @@
     const n=norm(value).replace(/\s/g,'');
     const m=n.match(/(?:^|\b)(mt[123]|mfd|mfed|ne|rec|final)(?:\b|$)/i);
     if(m) return m[1].toUpperCase();
-    if(/mediafinaldisciplinar|mediafinaldoano/.test(n)) return 'MFD';
-    if(/notadeexame|notaexame/.test(n)) return 'NE';
-    if(/recuperacao/.test(n)) return 'REC';
+    if(/mediafinaldisciplinar|mediafinaldoano|^mediafinal$|^mf$/.test(n)) return 'MFD';
+    if(/notadeexame|notaexame|^exame$/.test(n)) return 'NE';
+    if(/recuperacao|^rec$/.test(n)) return 'REC';
+    if(/^(?:mt|m|t)?1(?:o|a)?(?:tri|trimestre)?$|^mediado1(?:o|a)?trimestre$|^mediatrimestral1$/.test(n)) return 'MT1';
+    if(/^(?:mt|m|t)?2(?:o|a)?(?:tri|trimestre)?$|^mediado2(?:o|a)?trimestre$|^mediatrimestral2$/.test(n)) return 'MT2';
+    if(/^(?:mt|m|t)?3(?:o|a)?(?:tri|trimestre)?$|^mediado3(?:o|a)?trimestre$|^mediatrimestral3$/.test(n)) return 'MT3';
     return '';
   }
   function parseGradeValue(cell){
