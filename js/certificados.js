@@ -77,6 +77,16 @@ function encontrarHistorico(todos, aAtual, classeAlvo) {
   return todos.find(x => (x.nome||'').trim().toLowerCase()===nome && x.classe===classeAlvo && x.id!==aAtual.id) || null;
 }
 
+function _sgeCanonicalCertSlot(disc, isEJA) {
+  const name = String(disc || '');
+  if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
+  if (/^(?:ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
+  if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
+  if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
+  if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
+  return name;
+}
+
 async function calcNotasCiclo(aAtual) {
   const todos = await getAllAlunosAno();
   const notas = await getAllNotasAno();
@@ -129,15 +139,7 @@ async function calcNotasCiclo(aAtual) {
   // A média geral conta uma única disciplina de Língua Estrangeira,
   // mesmo que a opção linguística tenha mudado entre anos do histórico.
   const slots = {};
-  const canonicalSlot = disc => {
-    const name = String(disc||'');
-    if (name === 'Língua Inglesa' || name === 'Língua Francesa') return 'Língua Estrangeira';
-    if (/^(?:ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(name)) return 'Ed. Física';
-    if (/moral|e\.?m\.?c/i.test(name)) return 'E.M.C';
-    if (/visual|e\.?v\.?p/i.test(name)) return 'E.V.P';
-    if (/laboral/i.test(name) || (isEJA && /empreendedorismo/i.test(name))) return 'Ed. Laboral';
-    return name;
-  };
+  const canonicalSlot = disc => _sgeCanonicalCertSlot(disc, isEJA);
   ciclo.slice(0, idxAtual+1).forEach(cl => {
     (disciplinasPorClasse[cl]||[]).forEach(disc => {
       const slot = canonicalSlot(disc);
