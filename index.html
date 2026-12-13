@@ -554,7 +554,7 @@
     <div class="tab-pane" id="tab-pautastrim">
       <div class="sh">
         <div class="sh-title">📈 Pautas Trimestrais</div>
-        <div class="sh-actions"><button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button><button class="btn btn-p btn-sm" id="btn-print-pt">🖨️ Imprimir</button></div>
+        <div class="sh-actions"><button class="btn btn-sm no-print" id="btn-toggle-desistidos-pt" type="button">👁️ Mostrar notas dos desistidos</button><button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button><button class="btn btn-p btn-sm" id="btn-print-pt">🖨️ Imprimir</button></div>
       </div>
       <div class="fbar">
         <div class="fg"><label class="fl">Classe</label><select class="fc" id="pt-cls"><option value="">-- Selec --</option></select></div>
@@ -571,6 +571,7 @@
       <div class="sh">
         <div class="sh-title">🗂️ Pauta Geral</div>
         <div class="sh-actions">
+          <button class="btn btn-sm no-print" id="btn-toggle-desistidos-pg" type="button">👁️ Mostrar notas dos desistidos</button>
           <button class="btn btn-sm" id="btn-edit-rec-pg" style="display:none;background:#9333ea;color:#fff;border:none">✏️ Editar Pauta</button>
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pg">📊 Exportar Excel</button>
           <button class="btn btn-s btn-sm" id="btn-gerar-pauta-xlsm">📥 Gerar Pauta XLSM</button>
