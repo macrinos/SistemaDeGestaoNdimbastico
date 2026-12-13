@@ -9320,7 +9320,6 @@ function _sgeGetImportNotasConfig(){
   return {classe,tri,turmaDisciplina,ano:S.ano};
 }
 
-window.iniciarSeleccaoFicheiroNotas=iniciarSeleccaoFicheiroNotas;
 function iniciarSeleccaoFicheiroNotas(){
   const cfg=_sgeGetImportNotasConfig();
   if(!cfg||!Object.keys(cfg.turmaDisciplina).length){
@@ -11317,6 +11316,8 @@ ${riscoHTML}
   
   const btnImpNotas = document.getElementById('btn-imp-notas');
   if (btnImpNotas) btnImpNotas.addEventListener('click',abrirConfiguracaoImportacaoNotas);
+  const btnEscolherNotas = document.getElementById('btn-imp-notas-escolher');
+  if (btnEscolherNotas) btnEscolherNotas.addEventListener('click', iniciarSeleccaoFicheiroNotas);
   
   const btnPasteNotas = document.getElementById('btn-paste-notas');
   if (btnPasteNotas) btnPasteNotas.addEventListener('click', abrirPasteNotas);
