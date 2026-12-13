@@ -80,23 +80,16 @@ async function importFiles(files){
  for(const item of prepared){
   const {file,buffer,meta,parsed}=item;
   const hash=await sha256(buffer);
-  const importId=await rpc('create_academic_history_import',{p_metadata:{
-   file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
-   source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
-   source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
-  }});
   const payload=parsed.rows.map(row=>({...row,raw_student_data:{
    ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
    parser_duplicate:!!row.parser_duplicate,source_file:file.name
   }}));
-  // O staging de cada ficheiro é atómico. Se falhar, liberta o hash para nova tentativa.
-  try{
-   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
-  }catch(stageError){
-   try{await rpc('fail_academic_history_import',{p_import_id:importId,p_reason:String(stageError.message||stageError)});}
-   catch(markError){console.warn('[Histórico Escolar] Não foi possível marcar importação falhada:',markError);}
-   throw stageError;
-  }
+  // Criar o registo e preparar todas as linhas numa única transacção/RPC.
+  const importId=await rpc('create_academic_history_import_with_rows',{p_metadata:{
+   file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
+   source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
+   source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
+  },p_rows:payload});
   let automatic={autoReviewed:0,pendingRows:payload.length,commit:null,commitError:null,error:null};
   try{
    automatic=await autoReviewImport(importId,parsed.rows);
