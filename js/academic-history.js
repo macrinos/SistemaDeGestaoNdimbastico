@@ -171,7 +171,7 @@ async function renderImport(id){
    try{
     const selected=card.querySelector('.ah-choice').value;
     const conflicts=row.raw_student_data?.grade_conflicts||[];
-    if(conflicts.length&&!card.querySelector('.ah-accept-conflicts')?.checked)
+    if(conflicts.length&&['confirmed_existing','create_new'].includes(action)&&!card.querySelector('.ah-accept-conflicts')?.checked)
      throw new Error('Esta linha tem classificações em conflito. Compare os valores e assinale a aceitação da primeira ocorrência, ou marque a linha como duplicada.');
     let studentId=null,currentStudent=null,newStudent=null;
     if(action==='confirmed_existing'){
@@ -188,7 +188,7 @@ async function renderImport(id){
     await rpc('review_academic_history_row',{
      p_row_id:row.id,p_action:action,p_student_id:studentId,
      p_current_student:currentStudent,p_new_student:newStudent,
-     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
+     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length&&['confirmed_existing','create_new'].includes(action)?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
     });
     toast('Decisão guardada: '+rowStatusLabel({match_status:action}), 'success');
     await renderImport(idImportAtual);
