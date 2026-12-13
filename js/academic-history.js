@@ -231,8 +231,18 @@ async function renderImport(id){
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica com este nome nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Verifique se é a mesma ocorrência.</div>':'')+
     '</article>';
   }).join('')+
-  '</div><div class="card mt"><strong>'+(rows.length?'A aguardar apenas a sua confirmação dos nomes assinalados.':'A cópia está pronta para ser concluída.')+'</strong><p class="muted">As restantes linhas consistentes já foram copiadas automaticamente para o Histórico Escolar.</p></div>';
+  '</div><div class="card mt"><strong>'+(rows.length?'A aguardar apenas a sua confirmação dos nomes assinalados.':'A cópia está pronta para ser concluída.')+'</strong><p class="muted">As restantes linhas consistentes já foram copiadas automaticamente para o Histórico Escolar.</p>'+(rows.length?'':'<button type="button" class="btn btn-p mt" id="ah-retry-commit">Tentar copiar novamente</button>')+'</div>';
 
+ host.querySelector('#ah-retry-commit')?.addEventListener('click',async()=>{
+  const btn=host.querySelector('#ah-retry-commit');btn.disabled=true;btn.textContent='A copiar…';
+  try{
+   const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
+   if(Number(outcome.pending_rows||0)>0)throw new Error('Ainda existem '+outcome.pending_rows+' linha(s) por rever.');
+   const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
+   host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p></div>';
+   toast(msg,'success',9000);
+  }catch(error){btn.disabled=false;btn.textContent='Tentar copiar novamente';toast(error.message||'Falha ao copiar.','error');}
+ });
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
   card.querySelector('.ah-search-current')?.addEventListener('click',async()=>{
