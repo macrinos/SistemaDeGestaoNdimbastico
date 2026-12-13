@@ -292,19 +292,11 @@ function chooseEnrollment(items,classCode){
     Number(b.enrollment.attempt_number||0)-Number(a.enrollment.attempt_number||0);
   })[0]||null;
 }
-function currentLanguageFor(student){
- const directors=window.S?.directores||[];
- const group=directors.find(d=>d.classe===(student&&student.classe)&&d.turma===(student&&student.turma));
- const raw=(group&&group.lingua)||(student&&student.lingua)||'';
- if(/fran[cç]/i.test(String(raw)))return 'Língua Francesa';
- if(/ingl[eê]s/i.test(String(raw)))return 'Língua Inglesa';
- return '';
-}
-function historicalLanguageFor(enrollment,gradeVariant,fallback){
+function historicalLanguageFor(enrollment,gradeVariant){
  const variant=String(enrollment?.foreign_language||gradeVariant||'').toLowerCase();
  if(variant==='frances')return 'Língua Francesa';
  if(variant==='ingles')return 'Língua Inglesa';
- return fallback||'';
+ return '';
 }
 function calcHistoricMFD(g){
  const values=[g.mt1,g.mt2,g.mt3].map(value=>{
@@ -331,7 +323,6 @@ async function getTermData(student){
  if(!canManageHistory()) return {students:[],notes:[]};
  let history=[];
  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
- const activeLanguage=currentLanguageFor(student);
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[];
@@ -349,7 +340,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant,activeLanguage);
+   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant);
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
@@ -411,7 +402,6 @@ function patchCertificateCalc(){
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
-  const activeLanguage=currentLanguageFor(student);
   for(let i=0;i<idx;i++){
    const cl=cycle[i],item=chooseEnrollment(history,cl);
    if(!item)continue;
