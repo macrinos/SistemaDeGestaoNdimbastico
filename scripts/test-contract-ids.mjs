@@ -570,5 +570,54 @@ for (const generatedId of ['cert-print-area','btn-exportar-certificado-docx','ca
   assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
 }
 
+
+
+// ESTATÍSTICA — FASE 7, GRUPO 3D: contratos, gráficos e conteúdo dinâmico.
+const estatisticaSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const estatisticaModelSource = readFileSync(new URL('../js/statistics-model-78.js', import.meta.url), 'utf8');
+const estatisticaVisualStart = styles.indexOf('/* ESTATÍSTICA — FASE 7 — GRUPO 3D */');
+assert.ok(estatisticaVisualStart >= 0, 'Os estilos da Estatística — FASE 7, Grupo 3D devem existir.');
+const estatisticaVisualCss = styles.slice(estatisticaVisualStart);
+assert.ok(estatisticaVisualCss.includes('@media screen'), 'Os estilos da Estatística devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-estatistica > .sh',
+  '#tab-estatistica > .fbar',
+  '#tab-estatistica > .g4',
+  '#tab-estatistica .sc',
+  '#tab-estatistica .cw',
+  '#tab-estatistica .tbl-wrap',
+  '#tab-estatistica #est-progress-bars',
+  '#tab-estatistica #est-ranking-turmas',
+  '#tab-estatistica #honra-container .hc',
+  '#tab-estatistica #btn-print-honra'
+]) {
+  assert.ok(estatisticaVisualCss.includes(selector), 'A Estatística deve uniformizar o componente: '+selector);
+}
+assert.ok(estatisticaVisualCss.includes('@media screen and (max-width:900px)') && estatisticaVisualCss.includes('@media screen and (max-width:768px)'), 'A Estatística deve adaptar-se a tablet e telemóvel.');
+assert.ok(!estatisticaVisualCss.includes('@media print'), 'O Grupo 3D não pode acrescentar regras de impressão.');
+assert.ok(!/#[0-9a-f]{3,8}\b/i.test(estatisticaVisualCss), 'O CSS do Grupo 3D deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/display\s*:\s*none/i.test(estatisticaVisualCss), 'O Grupo 3D não pode ocultar os gráficos.');
+const estatisticaCanvasIds=['est-ch-ap','est-ch-evolucao','est-ch-dis','est-ch-hist'];
+for (const id of ['btn-exp-excel-est','btn-print-est','est-cls','est-trm','est-tri','kpi-total','kpi-genero','kpi-taxa-ap','kpi-ap-n','kpi-media','kpi-media-sub','kpi-disc-crit','kpi-disc-crit-sub','est-tbody','est-progress-bars','est-ch-abs-btn','est-ch-pct-btn',...estatisticaCanvasIds,'est-dis-tbody','est-ranking-turmas','est-ch-hist','btn-print-honra','honra-container']) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato da Estatística deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID da Estatística deve existir uma única vez: #'+id+'.');
+  assert.ok(document.querySelector('#tab-estatistica').contains(node), '#'+id+' deve permanecer dentro de #tab-estatistica.');
+}
+for (const id of ['btn-exp-excel-est','btn-print-est']) {
+  assert.equal(document.querySelector('#tab-estatistica #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar filho directo de .sh-actions.');
+}
+assert.equal(document.querySelector('#tab-estatistica #btn-print-honra').parentElement.classList.contains('sh-actions'), false, '#btn-print-honra não pode ser movido para .sh-actions.');
+for (const id of estatisticaCanvasIds) {
+  const canvas=document.querySelector('#tab-estatistica #'+id);
+  assert.equal(canvas.tagName,'CANVAS', '#'+id+' deve continuar a ser um canvas Chart.js.');
+  assert.equal(canvas.parentElement.classList.contains('cw'),true,'#'+id+' deve permanecer dentro do contentor .cw.');
+  assert.ok(canvas.getAttribute('style')?.includes('max-height:'), '#'+id+' deve conservar a altura máxima definida no HTML.');
+}
+assert.ok(estatisticaSource.includes("new Chart(ct1") && estatisticaSource.includes("new Chart(ctH") && estatisticaSource.includes("charts['est-ch-evolucao']") && estatisticaSource.includes("charts['est-ch-dis']"), 'Os quatro gráficos devem continuar a ser criados pelo app.js.');
+assert.ok(estatisticaSource.includes("cont.innerHTML=m.map") && estatisticaSource.includes("class=\"hc\"") && estatisticaSource.includes("class=\"h-avg\""), 'O Quadro de Honra deve continuar a gerar cartões .hc dinamicamente.');
+assert.ok(estatisticaModelSource.includes("bar.insertAdjacentHTML('afterend',html)") && estatisticaModelSource.includes("style.id='est-modelo-78-css'") && estatisticaModelSource.includes('id="est-modelo-78"'), 'O relatório oficial 7.ª/8.ª deve continuar dinâmico e manter o seu CSS próprio.');
+assert.equal(document.querySelectorAll('#est-modelo-78').length,0,'#est-modelo-78 é gerado em execução e não pode ser pré-criado no HTML.');
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
