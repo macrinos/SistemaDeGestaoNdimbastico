@@ -3005,8 +3005,8 @@ function exportHistorico() {
 
 function applyPermissions() {
   const isAdmin = currentUser.role === 'admin';
-  const effectiveProfileRole = String(currentUser.profileRole||currentUser.role||'').toLowerCase();
-  const isAcademicSecretary = ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(effectiveProfileRole);
+  const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
+  const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = currentUser.role === 'teacher';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
@@ -3050,7 +3050,7 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Mostrar aba histórico só para admins
+  // Elementos exclusivos de administração; a Secretaria recebe as permissões próprias abaixo.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
   // A secção Administração mantém a classe admin-only e só aparece para administradores.
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
