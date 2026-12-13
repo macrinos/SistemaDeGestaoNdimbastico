@@ -571,6 +571,7 @@ function _renderPaginaAlunos() {
       + '<td style="padding:6px 8px;'+sitC+'">'+escHTML(sit)+'</td>'
       + '<td style="padding:6px 8px">'
         + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
+        + ((window.currentUser && (window.currentUser.role==='admin' || ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(window.currentUser.profileRole||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
         + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
       + '</td>'
       + '</tr>';
@@ -579,6 +580,14 @@ function _renderPaginaAlunos() {
   _renderNavAlunos();
   // Re-ligar eventos dos botões de acção
   tbody.querySelectorAll('.al-ver-btn').forEach(b => b.addEventListener('click', () => verAluno && verAluno(b.dataset.id)));
+  tbody.querySelectorAll('.al-history-btn').forEach(b => b.addEventListener('click', async () => {
+    if (typeof verAluno === 'function') await verAluno(b.dataset.id);
+    const panel = document.getElementById('academic-history-student-panel');
+    if (panel && window.AcademicHistory) {
+      panel.style.display = 'block';
+      await window.AcademicHistory.renderStudentHistory(b.dataset.id, panel);
+    }
+  }));
   tbody.querySelectorAll('.al-del-btn').forEach(b => b.addEventListener('click', () => apagarAluno && apagarAluno(b.dataset.id, b.dataset.nome)));
 }
 
