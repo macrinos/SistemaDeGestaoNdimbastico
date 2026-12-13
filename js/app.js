@@ -7699,7 +7699,7 @@ async function loadEst(){
     if (a._desistidoTri) return true;
     // Nas classes de exame, notas em falta são negativas, não desistência automática.
     if (a.classe==='9' || a.classe==='EJA2') return false;
-    const dd2 = discs(a).filter(d => !(a.classe==='EJA1' && _sgeIsEducacaoFisica(d)));
+    const dd2 = _sgeDiscsResultado(a);
     for (let t2=1; t2<=3; t2++) {
       let sem2=0;
       dd2.forEach(d2=>{
