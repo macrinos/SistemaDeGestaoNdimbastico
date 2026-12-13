@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only structural inventory of the five XLSM gradebook templates."""
+"""Read-only structural and VBA inventory of the two exam-class XLSM templates."""
 from __future__ import annotations
 
 import hashlib
@@ -15,9 +15,6 @@ ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = [
     "2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm",
     "9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm",
-    "Pauta_do_1º_Ano_-_EJA (4).xlsm",
-    "Pautas_da_7ª Classe - A.xlsm",
-    "Pautas_da_8ª Classe - A - Cópia.xlsm",
 ]
 OUT = ROOT / "reports"
 OUT.mkdir(exist_ok=True)
