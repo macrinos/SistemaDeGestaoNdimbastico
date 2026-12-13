@@ -68,12 +68,17 @@ for (const name of files) {
     let duplicates = 0;
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
-    const orderCellMatches = parsed.rows.filter(row => {
+    const orderCellAudit = parsed.rows.map(row => {
       const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
-      return actual === String(row.source_order_number || '');
-    }).length;
-    if (orderCellMatches !== parsed.rows.length) throw new Error('Divergência entre o número de ordem extraído e a célula original.');
+      const isValidOrder = /^\\d+$/.test(actual);
+      return { isValidOrder, matches: isValidOrder ? String(row.source_order_number || '') === actual : !row.source_order_number };
+    });
+    const orderCellMatches = orderCellAudit.filter(item => item.matches).length;
+    const numericOrderCells = orderCellAudit.filter(item => item.isValidOrder).length;
+    if (orderCellMatches !== parsed.rows.length || numericOrderCells !== parsed.rows.filter(row => row.source_order_number).length) {
+      throw new Error('Divergência entre números de ordem extraídos e células originais.');
+    }
     for (const row of parsed.rows) {
       if (row.parser_duplicate) duplicates++;
       for (const grade of row.raw_student_data.grades || []) {
@@ -93,6 +98,7 @@ for (const name of files) {
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       syntheticOrderNumbers,
       orderCellMatches,
+      numericOrderCells,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
       nameMatchedRows: candidateRows.filter(item => item.nameIndex >= 0).length,
