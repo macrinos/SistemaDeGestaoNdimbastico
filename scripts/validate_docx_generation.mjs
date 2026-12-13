@@ -28,7 +28,7 @@ const aluno9 = {
   pai:'PAI DE TESTE',mae:'MAE DE TESTE',
   nat:'Lobito',mun:'Lobito',prov:'Benguela',
   dnasc:'2009-01-02',bi:'123456789BA001',biLoc:'de Benguela',biDat:'2024-05-06',
-  anoLectivo:'2025/2026'
+  anoLectivo:'2025/2026', processo:'PROC-ALUNO-9A-001'
 };
 const alunoEJA = {
   id:'aluno-eja',classe:'EJA2',nome:'NOME DE TESTE EJA',
@@ -108,13 +108,14 @@ async function generatedDoc(classe,id) {
   const bodyText=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(' ');
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
-  assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
+  assert(!bodyText.includes('Directora Teste'),'o conteúdo institucional do modelo deve permanecer inalterado');
   const paiEsperado = classe==='9'?'PAI DE TESTE':'PAI EJA';
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
-  assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
-  assert(!bodyText.includes('Indicar a Instituição Privada') && !bodyText.includes('Nome do(a) Director(a).'),'as instruções do modelo não devem aparecer no certificado emitido');
+  assert(!bodyText.includes('PROC-2026-001') && !bodyText.includes('LIVRO-2026-001'),'os números administrativos institucionais não devem ser injectados');
+  if(classe==='9') assert(bodyText.includes(aluno9.processo),'o número do processo individual do aluno deve ser preenchido quando existe');
+
   if(classe==='9') {
     assert.equal(rows.length,16,'a tabela da 9.ª Classe deve manter 16 linhas');
     assert(bodyText.includes('13') && bodyText.includes('14'),'as classificações históricas devem ser inseridas');
