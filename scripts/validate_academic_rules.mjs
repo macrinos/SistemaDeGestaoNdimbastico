@@ -35,6 +35,10 @@ assert(selected.includes('Língua Francesa') && !selected.includes('Língua Ingl
 context.S.directores = [];
 selected = api.discs({classe:'9',turma:'B',lingua:'Francês'});
 assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
+context.S.discsPorClasse = {'9':['Língua Portuguesa','Matemática','Empreendedorismo']};
+selected = api.discs({classe:'9',turma:'B',lingua:'Francês'});
+assert(!selected.includes('Empreendedorismo') && selected.includes('Língua Francesa'),'o modelo da 9.ª Classe não inclui Empreendedorismo e exige uma língua activa');
+context.S.discsPorClasse = {};
 let n = marks(subjects9);
 assert.equal(api.calcSit({id:'1',classe:'9',turma:'A'},n,'2025/2026'),'Apto/a');
 assert.equal(api.calcSit({id:'1b',classe:'9',turma:'A'},[],'2025/2026'),'Não Apto/a','notas em falta no modelo de exame contam como negativas, não como desistência automática');
