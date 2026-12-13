@@ -4008,7 +4008,7 @@ function sitBadge(s) {
   if(!s) return '';
   if(s==='Transita'||s==='Apto/a') return '<span class="badge b-ok">'+s+'</span>';
   if(s==='Não Transita'||s==='Não Apto/a') return '<span class="badge b-er">'+s+'</span>';
-  if(s==='Desistido/a') return '<span class="badge b-wa">'+s+'</span>';
+  if(s==='Desistido/a'||s==='Recurso') return '<span class="badge b-wa">'+s+'</span>';
   return '<span class="badge b-mu">'+s+'</span>';
 }
 
