@@ -7738,7 +7738,7 @@ async function previewTermo(aid, modoEdicao){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
-      nOrdem = aHist._historicoCentral ? '--' : (pos>=0 ? String(pos+1) : '--');
+      nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
     }
     const getTermNote = disc => {
       const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
@@ -7815,7 +7815,7 @@ async function previewTermo(aid, modoEdicao){
     cols+='<div style="flex:1;min-width:'+(isExameCl_ter&&!eColFutura?'200px':'150px')+';border:1px solid '+(eColFutura?'#e5e7eb':'#bbb')+';border-radius:4px;padding:5px;'+(eColFutura?'opacity:0.45':'')+'">'
       +'<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
       +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
-      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')
+      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
       +'</div>'
       +'<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'
       +'<th style="text-align:left;padding:1px 3px;font-size:7px;color:#111">Disciplina</th>'
