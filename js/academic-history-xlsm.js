@@ -130,7 +130,7 @@
       if(!candidates.length) continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let process='',orderNumber='',orderCol=-1;
+      let orderNumber='';
       const columnHeader=col=>{
         const parts=[];
         // Ler apenas células que parecem rótulos de cabeçalho; não concatenar
@@ -148,12 +148,12 @@
       for(let col=0;col<chosen.nameCol;col++){
         const header=columnHeader(col);
         if((/ordem|ordem do aluno|numero de ordem|^n$/.test(header)||/(?:^| )n (?:aluno|ordem)(?: |$)/.test(header))&&!/processo/.test(header)){
-          if(row[col]){orderNumber=text(row[col].w??row[col].v);orderCol=col;break;}
+          if(row[col]){orderNumber=text(row[col].w??row[col].v);break;}
         }
       }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol,orderNumber,orderNumberSource:orderNumber?'column_header':''});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderNumberSource:orderNumber?'column_header':''});
     }
     return out;
   }
@@ -178,7 +178,7 @@
     const rowDiscipline=row.map(cell=>classifyDiscipline(cell?.v,learningPath)).find(Boolean)||null;
     const rowGradeType=row.map(cell=>classifyGradeType(cell?.v)).find(Boolean)||'';
     for(let c=0;c<row.length;c++){
-      if(c===student.nameCol||c===student.processCol) continue;
+      if(c===student.nameCol) continue;
       const cell=row[c];
       if(!cell) continue;
       const header=headerForColumn(grid,student.rowIndex,c,learningPath);
@@ -237,13 +237,13 @@
       return {
         source_sheet:sheetName,source_row:student.rowIndex+1,
         source_order_number:student.orderNumber||'',
-        source_process_number:student.process||'',
-        source_process_normalized:student.process?String(student.process).normalize('NFKC').trim().toUpperCase().replace(/\s+/g,''):'',
+        source_process_number:'',
+        source_process_normalized:'',''):'',
         source_full_name:student.name,
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
         raw_student_data:{
-          name:student.name,process:student.process||'',order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'row_sequence',
+          name:student.name,order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
           final_observation:'',grade_conflicts:[],grades_source:'Pauta Final'
