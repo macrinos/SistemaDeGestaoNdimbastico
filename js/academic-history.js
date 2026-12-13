@@ -122,11 +122,15 @@ async function searchCandidates(row,meta,roster){
   ...roster.map(x=>({id:x.id,name:x.nome,kind:'current',source:x}))
  ]);
  const options=[];
- all.forEach(x=>options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x}));
+ all.forEach(x=>{
+  const evalOne=m.evaluateMatch({name:row.source_full_name},[{id:x.id,name:x.full_name}]);
+  if(evalOne.decision!=='no_candidate')
+   options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,exact:evalOne.decision==='auto_link'});
+ });
  roster.forEach(x=>{
   const evalOne=m.evaluateMatch({name:row.source_full_name},[{id:x.id,name:x.nome}]);
   if(evalOne.decision==='auto_link'||evalOne.decision==='manual_review')
-   options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome,kind:'current',item:x});
+   options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome,kind:'current',item:x,exact:evalOne.decision==='auto_link'});
  });
  const unique=Array.from(new Map(options.map(x=>[x.value,x])).values());
  const duplicates=meta?await rpc('check_academic_history_duplicate',{
@@ -153,7 +157,7 @@ async function renderImport(id){
   '<div class="card"><div class="flex wrap gap"><strong>Linhas para revisão</strong><span class="muted">'+rows.filter(r=>!['candidate','pending'].includes(r.match_status)).length+' / '+rows.length+' revistas</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
-   const pre=choices.length===1?choices[0].value:'';
+   const pre=choices.length===1&&choices[0].exact?choices[0].value:'';
    const grades=(r.raw_student_data?.grades||[]);
    const gradeSummary=grades.slice(0,8).map(g=>esc(g.discipline_name)+' '+esc(g.grade_type)+': '+esc(g.raw_value)).join(' · ');
    const status=rowStatusLabel(r);
