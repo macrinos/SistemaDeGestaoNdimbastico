@@ -77,4 +77,8 @@ assert.equal(context.certSlot('Ed. Física',false),'Ed. Física','a abreviatura 
 assert.equal(context.certSlot('Educação Física',true),'Ed. Física','a designação completa de Educação Física deve ser normalizada');
 assert.equal(context.certSlot('Língua Francesa',false),'Língua Estrangeira','Francês e Inglês ocupam uma única parcela na média do ciclo');
 assert.equal(context.certSlot('Educação Laboral e Empreendedorismo',true),'Ed. Laboral','a disciplina combinada EJA deve ocupar uma única parcela');
-console.log('20 verificações académicas passaram.');
+context.S.discsPorClasse.EJA2=['Língua Portuguesa','Matemática','Biologia','Física','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+assert.equal(api.calcMediaGeral({id:'13',classe:'EJA2',turma:'A'},marks(subjectsEJA),'2025/2026'),11,'o divisor EJA deve permanecer 11 mesmo que a configuração local omita uma disciplina');
+context.S.discsPorClasse['9']=['Língua Portuguesa','Matemática','Biologia','Física','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+assert.equal(api.calcMediaGeral({id:'14',classe:'9',turma:'A'},marks(subjects9),'2025/2026'),11,'o divisor da 9.ª deve permanecer 12 mesmo que a configuração local omita uma disciplina');
+console.log('22 verificações académicas passaram.');
