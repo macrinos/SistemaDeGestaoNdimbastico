@@ -638,7 +638,6 @@ async function gerarProcOpt() {
 }
 
 // ── Carregar lista de professores na aba Definições ──
-var _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
 async function _sgeGetTeacherRoster(force) {
   if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
   const client = window._SB && window._SB._client;
@@ -10941,10 +10940,57 @@ function printCart(){
 }
 
 // ========== BIND EVENTS ==========
+function _sgeInitGlobalSearch() {
+  const input=document.getElementById('sge-global-search'),box=document.getElementById('sge-global-results');
+  if(!input||!box||input.dataset.bound==='1')return;
+  input.dataset.bound='1';
+  let timer=null,studentCache=null,studentCacheAt=0;
+  const hide=()=>{box.style.display='none';box.innerHTML='';};
+  const norm=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+  const render=(items)=>{
+    if(!items.length){box.innerHTML='<div style="padding:12px;color:var(--tx3);font-size:12px">Nenhum resultado encontrado.</div>';box.style.display='block';return;}
+    box.innerHTML=items.slice(0,30).map((x,i)=>'<button type="button" class="sge-search-result" data-i="'+i+'" style="display:block;width:100%;text-align:left;padding:9px 12px;border:0;border-bottom:1px solid var(--br);background:transparent;color:var(--tx);cursor:pointer"><span style="font-size:10px;color:var(--ac2);font-weight:700">'+escHTML(x.type)+'</span><div style="font-size:13px;font-weight:600">'+escHTML(x.title)+'</div><div style="font-size:11px;color:var(--tx3)">'+escHTML(x.detail||'')+'</div></button>').join('');
+    box.style.display='block';
+    box.querySelectorAll('.sge-search-result').forEach(btn=>btn.addEventListener('click',()=>{
+      const x=items[+btn.dataset.i];hide();input.value=x.title;
+      if(x.kind==='teacher')_sgeOpenTeacherDetail(x.data);
+      else if(x.kind==='student'){showTab('alunos');const f=document.getElementById('al-search');if(f){f.value=x.title;loadAlunos();}}
+      else if(x.kind==='class'){showTab('alunos');toast('Classe encontrada: '+x.title,'info');}
+      else if(x.kind==='discipline'){showTab('minipautas');toast('Disciplina encontrada: '+x.title,'info');}
+    }));
+  };
+  const search=async()=>{
+    const q=input.value.trim();if(q.length<2){hide();return;}
+    const nq=norm(q),items=[];
+    try{
+      const [roster,students]=await Promise.all([
+        _sgeGetTeacherRoster(false).catch(()=>null),
+        (studentCache&&Date.now()-studentCacheAt<30000)?Promise.resolve(studentCache):getAllAlunosAno()
+      ]);
+      if(Array.isArray(students)){studentCache=students;studentCacheAt=Date.now();}
+      (students||[]).forEach(a=>{
+        const name=a.nome||a.nomeCompleto||a.aluno||'',detail=[a.processo?'N.º '+a.processo:'',a.classe||a.classeId||'',a.turma?'Turma '+a.turma:''].filter(Boolean).join(' · ');
+        if(norm([name,a.processo,a.classe,a.turma].join(' ')).includes(nq))items.push({kind:'student',type:'ALUNO',title:name||'Aluno',detail,data:a});
+      });
+      (roster?.profs||[]).forEach(p=>{
+        if(norm([p.nome,p.ag,p.ss,(p.ds||[]).join(' ')].join(' ')).includes(nq))items.push({kind:'teacher',type:'PROFESSOR',title:p.nome,detail:(p.ds||[]).join(', ')+' · '+(p.turno||''),data:p});
+      });
+      const discList=[...new Set([...(DISC_BASE||[]),...Object.values(S.discsPorClasse||{}).flat()])];
+      discList.forEach(d=>{if(norm(d).includes(nq))items.push({kind:'discipline',type:'DISCIPLINA',title:d,detail:'Disciplina configurada no sistema'});});
+      Object.entries(CLASSES_MAP).forEach(([k,v])=>{if(norm(v+' '+k).includes(nq))items.push({kind:'class',type:'CLASSE',title:v,detail:'Código '+k});});
+      render(items);
+    }catch(e){box.innerHTML='<div style="padding:12px;color:#dc2626;font-size:12px">Erro na pesquisa: '+escHTML(e.message)+'</div>';box.style.display='block';}
+  };
+  input.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(search,220);});
+  input.addEventListener('focus',()=>{if(input.value.trim().length>=2)search();});
+  document.addEventListener('click',e=>{if(!box.contains(e.target)&&e.target!==input)hide();});
+  input.addEventListener('keydown',e=>{if(e.key==='Escape')hide();});
+}
 function bindEvents(){
   // Instalação idempotente: pode ser chamada pelo arranque normal ou como fallback após Auth.
   if (window._sgeEventsBound) return;
   window._sgeEventsBound = true;
+  _sgeInitGlobalSearch();
   // Autenticação e atalho Enter são geridos exclusivamente por js/sge-auth.js.
   // O registo público foi removido; não instalar handlers antigos de login.
 
