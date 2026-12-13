@@ -310,3 +310,14 @@ test('lê o número de ordem directamente da coluna B a partir da linha 16',()=>
   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'fixed_column_B');
  }finally{delete global.window;}
 });
+
+
+test('não confunde variantes do cabeçalho de número de processo com nomes de alunos',()=>{
+ for(const value of [
+  'N.º Processo','Nº Processo','N° Processo','Nº de Processo',
+  'Número de Processo','Número do Processo','N. Processo'
+ ]){
+  assert.equal(xlsm.likelyStudentName(value),false,value);
+ }
+ assert.equal(xlsm.likelyStudentName('Ana Paula do Processo'),true);
+});
