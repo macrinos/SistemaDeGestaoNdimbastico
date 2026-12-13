@@ -114,7 +114,7 @@ async function generatedDoc(classe,id) {
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
   assert(!bodyText.includes('PROC-2026-001') && !bodyText.includes('LIVRO-2026-001'),'os números administrativos institucionais não devem ser injectados');
-  if(classe==='9') { console.log('PARÁGRAFOS PROCESSO:', Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','p')).map(p=>Array.from(p.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join('')).filter(t=>/processo|livro/i.test(t))); assert(bodyText.includes(aluno9.processo),'o número do processo individual do aluno deve ser preenchido quando existe'); }
+  if(classe==='9') assert(bodyText.includes(aluno9.processo),'o número do processo individual do aluno deve ser preenchido quando existe');
 
   if(classe==='9') {
     assert.equal(rows.length,16,'a tabela da 9.ª Classe deve manter 16 linhas');
