@@ -192,9 +192,9 @@
     const period=gradeType==='MT1'?'T1':gradeType==='MT2'?'T2':gradeType==='MT3'?'T3':'';
     return {discipline,gradeType,period};
   }
-  function extractGrades(grid,student,learningPath,sheetName,XLSX){
+  function extractGrades(grid,student,learningPath,sheetName,XLSX,sheet){
     const row=grid[student.rowIndex]||[],grades=[];
-    const headerRows=detectHeaderRows(grid,student,learningPath,window.XLSX?sheet:sheet,XLSX);
+    const headerRows=detectHeaderRows(grid,student,learningPath,sheet,XLSX);
     for(let col=0;col<row.length;col++){
       if(col===student.nameCol||col===student.orderCol)continue;
       const cell=row[col];
@@ -299,7 +299,7 @@
     const students=findStudentRows(grid,workbook.Sheets[sheetName],XLSX);
     if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
     const rows=students.map(student=>{
-      const extractedGrades=extractGrades(grid,student,learningPath,sheetName,XLSX);
+      const extractedGrades=extractGrades(grid,student,learningPath,sheetName,XLSX,sheet);
       const reconciled=reconcileGrades(extractedGrades);
       const grades=reconciled.grades;
       const row=grid[student.rowIndex]||[];
