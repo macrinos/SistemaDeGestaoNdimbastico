@@ -102,13 +102,6 @@ async function importFiles(files){
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
-async function mapLimit(items,limit,worker){
- const output=new Array(items.length);let next=0;
- await Promise.all(Array.from({length:Math.min(limit,items.length)},async()=>{
-  while(true){const i=next++;if(i>=items.length)break;output[i]=await worker(items[i],i);}
- }));
- return output;
-}
 function buildCurrentIndex(roster){
  const m=matching(),byName=new Map(),byToken=new Map(),all=[];
  (roster||[]).forEach(source=>{
@@ -189,37 +182,6 @@ async function autoReviewImport(importId,parsedRows){
  try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:importId});}
  catch(error){commitError=String(error.message||error);}
  return {autoReviewed:decisions.length,pendingRows,commit,commitError};
-}
-async function searchCandidates(row,meta,roster){
- const m=matching();
- const data=await rpc('search_academic_history_candidates',{
-  p_process_normalized:m.normalizeProcessNumber(row.source_process_number||''),
-  p_name_normalized:m.normalizeStudentName(row.source_full_name||'')
- });
- const all=Array.isArray(data)?data:[];
- const sourceIdentity={name:row.source_full_name,process_number:row.source_process_number||''};
- const match=m.evaluateMatch(sourceIdentity,[
-  ...all.map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||'',kind:'history'})),
-  ...roster.map(x=>({id:x.id,name:x.nome,process_number:x.processo||x.process_number||'',kind:'current',source:x}))
- ]);
- const options=[];
- all.forEach(x=>{
-  const evalOne=m.evaluateMatch(sourceIdentity,[{id:x.id,name:x.full_name,process_number:x.process_number||''}]);
-  if(evalOne.decision!=='no_candidate')
-   options.push({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,exact:evalOne.decision==='auto_link'});
- });
- roster.forEach(x=>{
-  const evalOne=m.evaluateMatch(sourceIdentity,[{id:x.id,name:x.nome,process_number:x.processo||x.process_number||''}]);
-  if(evalOne.decision==='auto_link'||evalOne.decision==='manual_review')
-   options.push({value:'current:'+x.id,label:'Aluno actual: '+x.nome,kind:'current',item:x,exact:evalOne.decision==='auto_link'});
- });
- const unique=Array.from(new Map(options.map(x=>[x.value,x])).values());
- const duplicates=meta?await rpc('check_academic_history_duplicate',{
-  p_process_normalized:m.normalizeProcessNumber(row.source_process_number||''),
-  p_name_normalized:m.normalizeStudentName(row.source_full_name||''),
-  p_class_code:meta.source_class_code,p_school_year:meta.source_school_year
- }):[];
- return {options:unique,match,duplicates:Array.isArray(duplicates)?duplicates:[]};
 }
 function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
@@ -339,18 +301,6 @@ async function renderImport(id){
 }
 let idImportAtual=null;
 async function openImport(id){idImportAtual=id;await renderImport(id);}
-async function renderImportList(){
- const host=$('ah-review');if(!host)return;
- const client=sb();
- if(!client){host.innerHTML='<div class="alert a-w">Supabase não está disponível.</div>';return;}
- let data;
- try{data=await rpc('list_academic_history_imports',{});}
- catch(error){host.innerHTML='<div class="alert a-w">Não foi possível listar importações. '+esc(error.message)+'</div>';return;}
- host.innerHTML='<div class="card"><strong>Importações recentes</strong><div class="muted">Seleccione uma importação para rever correspondências e duplicados.</div>'+
-  (data||[]).map(x=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:10px 0"><div style="flex:1"><strong>'+esc(x.file_name)+'</strong><div class="muted">'+esc(x.source_school_year)+' · '+esc(classNames[x.source_class_code]||x.source_class_code)+' · '+esc(x.total_rows)+' linhas · '+esc(x.import_status)+'</div></div><button class="btn btn-s btn-sm" data-open-import="'+esc(x.id)+'">Abrir revisão</button></div>').join('')+
-  '</div>';
- host.querySelectorAll('[data-open-import]').forEach(b=>b.addEventListener('click',()=>openImport(b.dataset.openImport)));
-}
 async function onImportClick(){
  try{
   const input=$('ah-files'),files=Array.from(input?.files||[]);
@@ -605,8 +555,7 @@ window.AcademicHistory={
  getStudentHistory,
  getTermData,
  renderStudentHistory,
- openImport,
- renderImportList
+ openImport
 };
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
