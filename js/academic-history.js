@@ -251,7 +251,7 @@ function mapGrades(enrollment){
 }
 async function getTermData(student){
  const history=await getStudentHistory(student.id);
- const classes=student.periodo==='Noite'?['EJA1']:['7','8'];
+ const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[];
  for(const item of selected){
