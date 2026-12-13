@@ -114,6 +114,7 @@ jobs:
           assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
           assert "revoke update, delete on table public.academic_history_audit_log" in core.lower()
           assert "unique (import_id, source_sheet, source_row)" in core.lower()
+          assert "academic_history_imports_active_sha256_unique" in core
           assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type)" in core.lower()
           assert "unique (academic_student_id, class_code, school_year)" in core.lower()
           assert "from public.academic_history_students s" in workflow_sql
