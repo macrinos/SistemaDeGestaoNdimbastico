@@ -73,7 +73,7 @@ function encontrarHistorico(todos, aAtual, classeAlvo) {
   // Nunca associar apenas por processo ou apenas por nome.
   if (aAtual.processo) {
     const normalizar = value => String(value||'').normalize('NFD')
-      .replace(/[\\u0300-\\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+      .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
     const matches = todos.filter(x => x.processo===aAtual.processo &&
       normalizar(x.nome)===normalizar(aAtual.nome) &&
       x.classe===classeAlvo && x.id!==aAtual.id);
