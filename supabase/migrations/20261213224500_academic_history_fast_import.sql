@@ -131,3 +131,137 @@ revoke all on function public.create_academic_history_import_with_rows(jsonb, js
 revoke all on function public.get_academic_history_import_review_context(uuid) from public, anon;
 grant execute on function public.create_academic_history_import_with_rows(jsonb, jsonb) to authenticated;
 grant execute on function public.get_academic_history_import_review_context(uuid) to authenticated;
+
+
+-- Permitir gravar imediatamente as linhas consistentes, mantendo em revisão
+-- apenas as linhas ambíguas. Cada linha já gravada fica marcada como committed
+-- e nunca volta a ser inserida numa chamada posterior.
+alter table public.academic_history_import_rows
+  drop constraint if exists academic_history_import_rows_match_status_check;
+alter table public.academic_history_import_rows
+  add constraint academic_history_import_rows_match_status_check
+  check (match_status = any (array[
+    'pending'::text,'candidate'::text,'confirmed_existing'::text,
+    'create_new'::text,'rejected'::text,'duplicate'::text,'committed'::text
+  ]));
+
+alter table public.academic_history_import_rows
+  drop constraint if exists academic_history_import_rows_review_consistency;
+alter table public.academic_history_import_rows
+  add constraint academic_history_import_rows_review_consistency
+  check (
+    (match_status = any (array[
+      'confirmed_existing'::text,'create_new'::text,'rejected'::text,
+      'duplicate'::text,'committed'::text
+    ]) and reviewed_at is not null)
+    or match_status = any (array['pending'::text,'candidate'::text])
+  );
+
+create or replace function public.commit_academic_history_import_ready_rows(p_import_id uuid)
+returns jsonb
+language plpgsql
+set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_original jsonb;
+  v_pending integer := 0;
+  v_accepted integer := 0;
+  v_rejected integer := 0;
+  v_duplicates integer := 0;
+  v_status text;
+begin
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem confirmar importações.';
+  end if;
+
+  if not exists (
+    select 1 from public.academic_history_imports
+    where id = p_import_id and import_status = 'review'
+    for update
+  ) then
+    raise exception 'Importação inexistente ou fora do estado de revisão.';
+  end if;
+
+  create temporary table _ah_ready_hold (
+    row_id uuid primary key,
+    original_status text not null,
+    original_reviewed_at timestamptz,
+    original_reviewed_by uuid
+  ) on commit drop;
+
+  insert into _ah_ready_hold(row_id,original_status,original_reviewed_at,original_reviewed_by)
+  select id,match_status,reviewed_at,reviewed_by
+  from public.academic_history_import_rows
+  where import_id=p_import_id
+    and match_status in ('pending','candidate','committed');
+
+  -- O commit legado exige zero linhas pendentes. Isolamos temporariamente
+  -- essas linhas e as já gravadas; a operação é invisível fora desta transacção.
+  update public.academic_history_import_rows r
+  set match_status=case when h.original_status='committed' then 'duplicate' else 'rejected' end,
+      reviewed_at=coalesce(r.reviewed_at,now()),
+      reviewed_by=coalesce(r.reviewed_by,auth.uid())
+  from _ah_ready_hold h
+  where r.id=h.row_id;
+
+  v_original := public.commit_academic_history_import(p_import_id);
+
+  update public.academic_history_import_rows r
+  set match_status=h.original_status,
+      reviewed_at=h.original_reviewed_at,
+      reviewed_by=h.original_reviewed_by
+  from _ah_ready_hold h
+  where r.id=h.row_id;
+
+  update public.academic_history_import_rows
+  set match_status='committed'
+  where import_id=p_import_id
+    and match_status in ('confirmed_existing','create_new');
+
+  select count(*) into v_pending
+  from public.academic_history_import_rows
+  where import_id=p_import_id and match_status in ('pending','candidate');
+  select count(*) into v_accepted
+  from public.academic_history_import_rows
+  where import_id=p_import_id and match_status='committed';
+  select count(*) into v_rejected
+  from public.academic_history_import_rows
+  where import_id=p_import_id and match_status='rejected';
+  select count(*) into v_duplicates
+  from public.academic_history_import_rows
+  where import_id=p_import_id and match_status='duplicate';
+
+  v_status := case when v_pending>0 then 'partially_committed' else 'committed' end;
+
+  update public.academic_history_imports
+  set import_status=case when v_pending>0 then 'review' else 'committed' end,
+      accepted_rows=v_accepted,
+      rejected_rows=v_rejected,
+      duplicate_rows=v_duplicates,
+      committed_at=case when v_pending>0 then null else now() end,
+      committed_by=case when v_pending>0 then null else auth.uid() end,
+      updated_at=now()
+  where id=p_import_id;
+
+  if v_pending>0 and coalesce((v_original->>'enrollments_created')::integer,0)>0 then
+    insert into public.academic_history_audit_log
+      (entity_type,entity_id,action,after_data,reason,actor_id)
+    values
+      ('import',p_import_id::text,'partially_committed',
+       jsonb_build_object('accepted_rows',v_accepted,'pending_rows',v_pending),
+       'As linhas consistentes foram copiadas; aguardam-se apenas as identidades ambíguas.',
+       auth.uid());
+  end if;
+
+  return coalesce(v_original,'{}'::jsonb) || jsonb_build_object(
+    'status',v_status,
+    'accepted_rows',v_accepted,
+    'pending_rows',v_pending,
+    'rejected_rows',v_rejected,
+    'duplicate_rows',v_duplicates
+  );
+end;
+$function$;
+
+revoke all on function public.commit_academic_history_import_ready_rows(uuid) from public, anon;
+grant execute on function public.commit_academic_history_import_ready_rows(uuid) to authenticated;
