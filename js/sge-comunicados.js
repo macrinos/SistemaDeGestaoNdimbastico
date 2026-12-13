@@ -323,6 +323,7 @@
   let _unsubWatcherMembership = null;
   let _userConvIds = new Set();
   let _privateMessagesSnapshot = [];
+  let _chatMessagesSnapshot = [];
   let _visibleComIds = new Set();
   let _browserNotifPermission = false;
   // O primeiro snapshot contém o histórico existente; não é uma chegada nova.
@@ -415,6 +416,7 @@ function _iniciarWatchersComunicados() {
             const notificarNovos = !_primeiraCargaChat;
             _primeiraCargaChat = false;
             const messages = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)}));
+            _chatMessagesSnapshot = messages;
             _chatUnreadCount = messages.filter(m =>
                 _visibleComIds.has(String(m.comId || '')) &&
                 m.autorId !== me.id &&
@@ -501,6 +503,7 @@ function _iniciarWatchersComunicados() {
     _primeiraCargaCom = _primeiraCargaChat = _primeiraCargaConv = true;
     _userConvIds = new Set();
     _privateMessagesSnapshot = [];
+    _chatMessagesSnapshot = [];
     _visibleComIds = new Set();
     _officialUnreadCount = _chatUnreadCount = _convUnreadCount = 0;
     _refreshUnreadBadges();
@@ -826,6 +829,15 @@ function _iniciarWatchersComunicados() {
       return;
     }
 
+    const unreadChatByCom = new Map();
+    _chatMessagesSnapshot.forEach(m=>{
+      if(!visibleAll.some(c=>String(c.id||c.comId||'')===String(m.comId||''))||
+         m.autorId===_user().id||!m.ts||
+         !(String(m.texto||'').trim()||(m.anexo&&m.anexo.nome))||
+         (m.lidoPor&&m.lidoPor[_user().id]))return;
+      const key=String(m.comId||'');
+      unreadChatByCom.set(key,(unreadChatByCom.get(key)||0)+1);
+    });
     const tipoIcons  = { info:'ℹ️', aviso:'⚠️', urgente:'🚨' };
     const tipoBg     = { info:'rgba(59,130,246,.08)', aviso:'rgba(245,158,11,.08)', urgente:'rgba(239,68,68,.08)' };
     const tipoBorder = { info:'rgba(59,130,246,.3)',  aviso:'rgba(245,158,11,.3)',  urgente:'rgba(239,68,68,.4)' };
@@ -856,7 +868,7 @@ function _iniciarWatchersComunicados() {
             ${_renderReacoes(com)}
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
               ${!lido ? `<button class="btn btn-s btn-xs btn-com-marcar-lido" data-cid="${_esc(com.id)}">✅ Marcar como lido</button>` : '<span style="font-size:11px;color:var(--tx3)">✅ Lido</span>'}
-              ${com.permitirResposta ? `<button class="btn btn-p btn-xs btn-com-chat" data-cid="${_esc(com.id)}" data-titulo="${_esc(com.titulo)}">💬 Chat</button>` : ''}
+              ${com.permitirResposta ? `<button class="btn btn-p btn-xs btn-com-chat" data-cid="${_esc(com.id)}" data-titulo="${_esc(com.titulo)}">💬 Chat${(unreadChatByCom.get(String(com.id))||0)>0?' · '+unreadChatByCom.get(String(com.id))+' por ler':''}</button>` : ''}
               ${isAdm ? `<button class="btn btn-s btn-xs btn-com-viz" data-cid="${_esc(com.id)}">👁️ ${vizCount} visualizações</button>
                 <button class="btn btn-d btn-xs btn-com-del" data-cid="${_esc(com.id)}">🗑️ Remover</button>` : ''}
             </div>
@@ -969,6 +981,33 @@ function _iniciarWatchersComunicados() {
   // CHAT DE COMUNICADO
   // ─────────────────────────────────────────────────────────────────
 
+  async function _marcarMensagensChatLidas(comId,messages){
+    const me=_user(),client=_SB();
+    if(!me)return;
+    const pendentes=(messages||[]).filter(m=>String(m.comId||'')===String(comId)&&m.autorId!==me.id&&m.ts&&
+      (String(m.texto||'').trim()||(m.anexo&&m.anexo.nome))&&!(m.lidoPor&&m.lidoPor[me.id]));
+    if(!pendentes.length)return;
+    const agora=Date.now();
+    await Promise.all(pendentes.map(async m=>{
+      const updated={...m,lidoPor:{...(m.lidoPor||{}),[me.id]:agora}};
+      if(client&&_online()){
+        try{
+          const {db,doc:_doc,collection:_col,updateDoc}=client;
+          await updateDoc(_doc(_col(db,'chat_comunicados'),m.id),{[`lidoPor.${me.id}`]:agora});
+        }catch(e){console.warn('[SGE-COM] Falha ao marcar mensagem como lida:',e.message);return;}
+      }
+      await _dbPut('chat_store',updated).catch(()=>{});
+    }));
+    _chatMessagesSnapshot=_chatMessagesSnapshot.map(m=>{
+      const found=pendentes.find(x=>x.id===m.id);
+      return found?{...m,lidoPor:{...(m.lidoPor||{}),[me.id]:agora}}:m;
+    });
+    _chatUnreadCount=_chatMessagesSnapshot.filter(m=>_visibleComIds.has(String(m.comId||''))&&m.autorId!==me.id&&
+      m.comId!==_currentChatComId&&m.ts&&(String(m.texto||'').trim()||(m.anexo&&m.anexo.nome))&&
+      !(m.lidoPor&&m.lidoPor[me.id])).length;
+    _refreshUnreadBadges();
+  }
+
   function abrirChatComunicado(comId, titulo) {
     _currentChatComId = comId;
     _chatComOffset    = 0;
@@ -995,11 +1034,12 @@ function _iniciarWatchersComunicados() {
         _chatListener = onSnapshot(
           query(collection(db, 'chat_comunicados'), where('comId', '==', comId)),
           snap => {
-            const msgs = snap.docs.map(d => d.data ? d.data() : d).sort((a,b) => (a.ts||0)-(b.ts||0));
+            const msgs = snap.docs.map(d => ({id:d.id,...(d.data ? d.data() : d)})).sort((a,b) => (a.ts||0)-(b.ts||0));
             msgs.forEach(m => _dbPut('chat_store', m).catch(() => {}));
             const prevCount = _chatComAllMsgs.length;
             _chatComAllMsgs = msgs;
             _renderMensagensChat(prevCount);
+            _marcarMensagensChatLidas(comId,msgs).catch(()=>{});
           },
           err => { console.warn('Chat snapshot error:', err); _carregarMensagensChat(comId); }
         );
