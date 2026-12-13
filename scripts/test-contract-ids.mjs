@@ -363,5 +363,48 @@ assert.equal(mpMenu.hidden, false, 'O menu deve reaparecer quando a acção volt
 stopEvalDomObservers();
 evalDom.window.close();
 
+
+
+// CONSELHO DE NOTAS — FASE 7, GRUPO 2: apenas apresentação do ecrã.
+const conselhoSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const conselhoVisualStart = styles.indexOf('/* AVALIAÇÃO — FASE 7 — GRUPO 2: Conselho de Notas */');
+assert.ok(conselhoVisualStart >= 0, 'Os estilos do Conselho de Notas — FASE 7, Grupo 2 devem existir.');
+const conselhoVisualCss = styles.slice(conselhoVisualStart);
+assert.ok(conselhoVisualCss.includes('@media screen'), 'Os novos estilos do Conselho devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-conselho > .sh',
+  '#tab-conselho > .fbar',
+  '#tab-conselho #cn-container > .empty',
+  '#tab-conselho #cn-print-area',
+  '#tab-conselho #cn-print-area #cn-main-table',
+  '#tab-conselho #cn-print-area #cn-main-table tbody tr:hover td'
+]) {
+  assert.ok(conselhoVisualCss.includes(selector), 'O Conselho deve uniformizar o componente: '+selector);
+}
+assert.ok(conselhoVisualCss.includes('grid-template-columns:repeat(4,minmax(0,1fr))'), 'Os quatro filtros devem ficar alinhados em grelha no desktop.');
+assert.ok(conselhoVisualCss.includes('@media screen and (max-width:768px)'), 'O Conselho deve adaptar-se a ecrãs móveis.');
+assert.ok(!conselhoVisualCss.includes('@media print'), 'O Grupo 2 não pode acrescentar regras de impressão.');
+const conselhoPrintRules = conselhoVisualCss.match(/#tab-conselho #cn-print-area\s*\{[^}]*\}|#tab-conselho #cn-print-area #cn-main-table(?: tbody tr:hover td)?\s*\{[^}]*\}/g) || [];
+assert.ok(conselhoPrintRules.length >= 3, 'As regras do conteúdo gerado devem ser isoladas e verificáveis.');
+const conselhoPrintCss = conselhoPrintRules.join('\n');
+assert.ok(!/background(?:-color)?\s*:/i.test(conselhoPrintCss), 'O CSS do conteúdo gerado não pode substituir os fundos inline.');
+assert.ok(!/border(?:-collapse|-spacing)?\s*:/i.test(conselhoPrintCss), 'O CSS do conteúdo gerado não pode substituir as bordas inline.');
+assert.ok(!/padding\s*:/i.test(conselhoPrintCss), 'O CSS do conteúdo gerado não pode substituir os espaçamentos inline.');
+for (const inlineContract of [
+  '<div id="cn-print-area" class="print-zone">',
+  '<div style="background:white;color:#111;padding:10px 10px 4px 10px;border-radius:10px;border:1px solid #ddd">',
+  '<table id="cn-main-table" style="width:100%;border-collapse:collapse;font-family:Arial,sans-serif">',
+  '<div id="cn-acta-section" style="margin-top:14px;background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px">'
+]) {
+  assert.ok(conselhoSource.includes(inlineContract), 'O teste deve confirmar a estrutura inline existente no HTML gerado: '+inlineContract);
+}
+assert.ok(conselhoSource.includes("'<td style=\"text-align:center;border:1px solid "), 'As células geradas devem continuar a conservar as suas bordas inline.');
+for (const id of ['tab-conselho','btn-concluir-conselho','btn-exportar-actas','btn-print-conselho','cn-cls','cn-trm','cn-neg','cn-disc','cn-container']) {
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O Grupo 2 deve preservar o contrato do Conselho: #'+id+'.');
+}
+for (const generatedId of ['cn-print-area','cn-main-table','cn-acta-section','cn-acta-preview','btn-print-acta-cn']) {
+  assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é gerado em execução e não pode ser pré-criado no HTML.');
+}
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();

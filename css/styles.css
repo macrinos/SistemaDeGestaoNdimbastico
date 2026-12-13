@@ -1677,3 +1677,135 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     flex-wrap:wrap;
   }
 }
+
+
+/* AVALIAÇÃO — FASE 7 — GRUPO 2: Conselho de Notas */
+@media screen {
+  #tab-conselho > .sh {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    padding:15px 18px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:14px;
+    background:var(--bg1);
+    box-shadow:0 5px 18px rgba(15,23,42,.045);
+  }
+  #tab-conselho > .sh .sh-title {
+    font-size:21px;
+    font-weight:800;
+    letter-spacing:-.025em;
+  }
+  #tab-conselho > .sh .sh-actions {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  #tab-conselho > .sh .sh-actions > .btn {
+    min-height:36px;
+    padding:8px 12px;
+    border-radius:9px;
+    font-weight:700;
+  }
+  #tab-conselho > .fbar {
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    gap:12px;
+    padding:13px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-conselho > .fbar .fg {
+    min-width:0;
+    margin:0;
+  }
+  #tab-conselho > .fbar .fl {
+    display:block;
+    margin-bottom:6px;
+    color:var(--tx2);
+    font-size:10px;
+    font-weight:750;
+    line-height:1.35;
+  }
+  #tab-conselho > .fbar .fc {
+    width:100%;
+    min-width:0;
+    min-height:39px;
+    border-radius:9px;
+  }
+  #tab-conselho #cn-container {
+    min-width:0;
+    width:100%;
+  }
+  #tab-conselho #cn-container > .empty {
+    min-height:150px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:7px;
+    padding:28px 18px;
+    border:1px dashed var(--br2);
+    border-radius:14px;
+    background:var(--bg1);
+    color:var(--tx2);
+    text-align:center;
+  }
+  #tab-conselho #cn-container > .empty .empty-ico {
+    width:42px;
+    height:42px;
+    display:grid;
+    place-items:center;
+    border-radius:12px;
+    background:var(--bg2);
+    font-size:21px;
+  }
+  #tab-conselho #cn-print-area {
+    width:100%;
+    max-width:100%;
+    min-width:0;
+    margin:16px 0 24px;
+  }
+  #tab-conselho #cn-print-area #cn-main-table {
+    min-width:1040px;
+    font-variant-numeric:tabular-nums;
+  }
+  #tab-conselho #cn-print-area #cn-main-table tbody tr:hover td {
+    box-shadow:inset 0 0 0 9999px rgba(37,99,235,.06);
+  }
+}
+@media screen and (max-width:768px) {
+  #tab-conselho > .sh {
+    align-items:flex-start;
+    flex-direction:column;
+    padding:13px!important;
+    margin-bottom:11px;
+  }
+  #tab-conselho > .sh .sh-title {
+    font-size:19px;
+  }
+  #tab-conselho > .sh .sh-actions {
+    width:100%;
+    justify-content:flex-start;
+  }
+  #tab-conselho > .sh .sh-actions > .btn {
+    flex:1 1 auto;
+  }
+  #tab-conselho > .fbar {
+    grid-template-columns:minmax(0,1fr);
+    gap:9px;
+    padding:11px;
+  }
+  #tab-conselho #cn-print-area {
+    margin-top:12px;
+  }
+  #tab-conselho #cn-print-area #cn-main-table {
+    min-width:1040px;
+  }
+}
