@@ -153,5 +153,29 @@ await flushMutationObservers(categoryWindow);
 assert.equal(categoryByName['Gestão Escolar'].hidden, false, 'Gestão Escolar deve reaparecer quando um atalho volta a ficar visível.');
 categoryWindow.close();
 
+// Contratos e estrutura visual da Lista dos Alunos — FASE 4.
+const alunosTab = document.getElementById('tab-alunos');
+assert.ok(alunosTab, 'A Lista dos Alunos deve manter #tab-alunos.');
+const alunosIds = [
+  'al-actions-com-turma','al-actions-sem-turma','al-subtabs','al-sub-comturma','al-sub-semturma',
+  'al-search','al-cls','al-trm','al-per','al-tbody','al-count',
+  'st-search','st-cls','st-per','st-check-all','st-tbody','st-count',
+  'btn-imp-excel','btn-imp-modelo','btn-migrar-xlsm','btn-paste-lista','excel-input','migrar-xlsm-input',
+  'btn-exp-excel','btn-limpar-lista','btn-apagar-todas-listas','btn-print-lista',
+  'btn-paste-lista-st','btn-sel-alunos-st','btn-add-turmas-st','btn-dist-aleatoria-st','btn-add-sel-st'
+];
+for (const id of alunosIds) {
+  assert.equal(alunosTab.querySelectorAll('#'+id).length, 1, 'A Lista dos Alunos deve preservar o ID #'+id+' uma única vez.');
+}
+assert.ok(alunosTab.querySelector('.alunos-title-block .sh-title'), 'O título da Lista dos Alunos deve estar presente no cabeçalho organizado.');
+assert.equal(alunosTab.querySelectorAll('#al-actions-com-turma .alunos-primary-actions > #btn-imp-excel, #al-actions-com-turma .alunos-primary-actions > #btn-paste-lista, #al-actions-com-turma .alunos-primary-actions > #btn-exp-excel, #al-actions-com-turma .alunos-primary-actions > #btn-print-lista').length, 4, 'As quatro acções principais devem permanecer directamente acessíveis.');
+const moreActions = alunosTab.querySelector('#al-actions-com-turma .alunos-more-actions');
+assert.ok(moreActions && moreActions.querySelector('summary') && moreActions.querySelector('.alunos-more-menu'), 'As acções secundárias devem estar agrupadas num menu acessível.');
+for (const id of ['btn-imp-modelo','btn-migrar-xlsm','btn-limpar-lista','btn-apagar-todas-listas']) {
+  assert.ok(moreActions.querySelector('#'+id), 'A acção secundária #'+id+' deve estar no menu.');
+}
+assert.ok(alunosTab.querySelector('#al-actions-sem-turma .alunos-primary-actions'), 'As acções contextuais de alunos sem turma devem manter-se agrupadas.');
+assert.equal(alunosTab.querySelectorAll('.alunos-filters[role="search"]').length, 2, 'As duas sub-abas devem manter os seus filtros e semântica de pesquisa.');
+assert.equal(alunosTab.querySelectorAll('#al-sub-comturma #al-search, #al-sub-semturma #st-search').length, 2, 'Os campos de pesquisa devem permanecer nas respectivas sub-abas.');
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
