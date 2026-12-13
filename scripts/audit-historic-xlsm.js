@@ -128,6 +128,17 @@ for (const name of files) {
       }
     }
     const duplicateHeaderSlots = [];
+    const gradeColumnSourceStats = new Map();
+    for (const row of parsed.rows) {
+      for (const grade of row.raw_student_data.grades || []) {
+        const column = XLSX.utils.encode_col(XLSX.utils.decode_cell(grade.source_cell).c);
+        const stat = gradeColumnSourceStats.get(column) || {cells:0,formulaCells:0,numericCells:0};
+        stat.cells++;
+        if (grade.raw_formula) stat.formulaCells++;
+        if (grade.grade_value !== null && grade.grade_value !== undefined) stat.numericCells++;
+        gradeColumnSourceStats.set(column,stat);
+      }
+    }
     const headerSlotColumns = new Map();
     for (const item of gradeColumnMap.values()) {
       const key = [item.discipline,item.variant,item.type].join('|');
@@ -143,7 +154,7 @@ for (const name of files) {
           columns:Array.from(columns).map(column=>{
             const index=XLSX.utils.decode_col(column);
             const meta=finalSheet['!cols']?.[index]||{};
-            return {column,hidden:!!meta.hidden,width:meta.wch??meta.width??null};
+            return {column,hidden:!!meta.hidden,width:meta.wch??meta.width??null,...(gradeColumnSourceStats.get(column)||{cells:0,formulaCells:0,numericCells:0})};
           })
         });
       }
