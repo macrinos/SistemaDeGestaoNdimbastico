@@ -149,6 +149,18 @@ for (const name of files) {
       const raw = String(cell?.w ?? cell?.v ?? '').trim();
       return { sourceRow: row.source_row, cell: cellAddress || null, reason: cellAddress ? (raw ? 'non_numeric' : 'blank') : 'order_column_not_identified' };
     });
+    const missingOrderRowDiagnostics = parsed.rows.filter(row => !row.source_order_number).map(row => {
+      const nameCell = row.raw_student_data.source_name_cell ? finalSheet[row.raw_student_data.source_name_cell] : null;
+      const nameText = String(nameCell?.w ?? nameCell?.v ?? '').trim();
+      const grades = row.raw_student_data.grades || [];
+      return {
+        sourceRow: row.source_row,
+        sourceNameCell: row.raw_student_data.source_name_cell || null,
+        gradeCellCount: grades.length,
+        numericGradeCount: grades.filter(grade => grade.grade_value !== null && grade.grade_value !== undefined).length,
+        nameTokenCount: nameText ? nameText.split(/\\s+/).filter(Boolean).length : 0
+      };
+    });
     const orderCellAudit = parsed.rows.map(row => {
       const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
