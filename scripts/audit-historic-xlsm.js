@@ -135,18 +135,6 @@ for (const name of files) {
         gradeColumnMap.set(columnKey,{column:XLSX.utils.encode_col(gradeColumn),discipline:grade.discipline_code,variant:grade.discipline_variant||'',type:grade.grade_type,period:grade.assessment_period||''});
       }
     }
-    const duplicateHeaderSlots = [];
-    const gradeColumnSourceStats = new Map();
-    for (const row of parsed.rows) {
-      for (const grade of row.raw_student_data.grades || []) {
-        const column = XLSX.utils.encode_col(XLSX.utils.decode_cell(grade.source_cell).c);
-        const stat = gradeColumnSourceStats.get(column) || {cells:0,formulaCells:0,numericCells:0};
-        stat.cells++;
-        if (grade.raw_formula) stat.formulaCells++;
-        if (grade.grade_value !== null && grade.grade_value !== undefined) stat.numericCells++;
-        gradeColumnSourceStats.set(column,stat);
-      }
-    }
     // Detectar duplicações a partir dos cabeçalhos físicos, não das notas
     // já deduplicadas pelo parser. Resolver células mescladas só para cabeçalhos.
     const headerCellValue = (row, col) => {
