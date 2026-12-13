@@ -311,7 +311,7 @@ create table if not exists public.academic_history_grades (
   constraint academic_history_grades_discipline_nonempty
     check (length(trim(discipline_code)) > 0 and length(trim(discipline_name)) > 0),
   constraint academic_history_grades_unique
-    unique (enrollment_id, discipline_code, discipline_variant, grade_type, assessment_period)
+    unique (enrollment_id, discipline_code, discipline_variant, grade_type)
 );
 
 create index if not exists academic_history_grades_enrollment_idx
