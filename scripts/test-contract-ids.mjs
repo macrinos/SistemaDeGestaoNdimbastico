@@ -7,6 +7,26 @@ const improvements = readFileSync(new URL('../js/melhorias.js', import.meta.url)
 const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
 const { document, Event } = dom.window;
 
+// Registar e desligar os MutationObservers dos módulos testados antes de fechar cada JSDOM.
+function trackMutationObservers(window) {
+  const NativeMutationObserver = window.MutationObserver;
+  const observers = new Set();
+  window.MutationObserver = class TrackedMutationObserver extends NativeMutationObserver {
+    constructor(callback) {
+      super(callback);
+      observers.add(this);
+    }
+    disconnect() {
+      observers.delete(this);
+      return super.disconnect();
+    }
+  };
+  return () => {
+    for (const observer of observers) observer.disconnect();
+    observers.clear();
+  };
+}
+
 const requiredIds = [
   'topbar','page-title','tb-section-crumb','tb-crumb-separator','sge-global-search','sge-global-results',
   'btn-notif-bell','notif-badge','notif-panel','btn-notif-mark-all','notif-panel-list',
@@ -83,6 +103,7 @@ themeButtons.forEach(button => button.addEventListener('click', () => themeClick
 let photoInputClicks = 0, logoutClicks = 0;
 behaviorDocument.getElementById('sidebar-foto-input').click = () => { photoInputClicks++; };
 behaviorDocument.getElementById('logout-btn').addEventListener('click', () => { logoutClicks++; });
+const stopBehaviorDomObservers = trackMutationObservers(behaviorWindow);
 behaviorWindow.eval(topbarSource);
 behaviorDocument.dispatchEvent(new behaviorWindow.Event('DOMContentLoaded'));
 for (const button of themeButtons) {
@@ -105,12 +126,14 @@ openUserMenu();
 behaviorDocument.getElementById('tb-user-logout').click();
 assert.equal(userMenu.hidden, true, 'Terminar sessão deve fechar o menu do utilizador.');
 assert.equal(logoutClicks, 1, 'Terminar sessão deve continuar a accionar o botão original.');
+stopBehaviorDomObservers();
 behaviorDom.window.close();
 
 // Teste reutilizável dos menus «Mais acções»: item, clique fora e Escape.
 const menuDom = new JSDOM('<!doctype html><body><div id="topbar"></div><details class="mais-accoes"><summary>Mais acções</summary><div><button id="menu-item">Executar</button></div></details><button id="outside">Fora</button></body>', { runScripts: 'outside-only', url: 'https://sge.test/' });
 const menuWindow = menuDom.window;
 const menuDocument = menuWindow.document;
+const stopMenuDomObservers = trackMutationObservers(menuWindow);
 menuWindow.eval(topbarSource);
 menuDocument.dispatchEvent(new menuWindow.Event('DOMContentLoaded'));
 const menuDetails = menuDocument.querySelector('details.mais-accoes');
@@ -129,6 +152,7 @@ openActionsMenu();
 menuDocument.dispatchEvent(new menuWindow.KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
 assert.equal(menuDetails.open, false, 'Escape deve fechar o menu.');
 assert.equal(menuDocument.activeElement, menuSummary, 'Após fechar com Escape, o foco deve regressar ao summary.');
+stopMenuDomObservers();
 menuDom.window.close();
 
 // Teste de visibilidade das categorias dos atalhos, usando o index.html real.
@@ -139,6 +163,7 @@ async function flushMutationObservers(window) {
 const categoryDom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
 const categoryWindow = categoryDom.window;
 const categoryDocument = categoryWindow.document;
+const stopCategoryDomObservers = trackMutationObservers(categoryWindow);
 categoryWindow.eval(topbarSource);
 categoryDocument.dispatchEvent(new categoryWindow.Event('DOMContentLoaded'));
 const categories = [...categoryDocument.querySelectorAll('#tab-dashboard .dash-shortcut-category')];
@@ -175,6 +200,7 @@ comunicadosShortcut.style.display = '';
 comunicadosShortcut.classList.remove('d-none');
 await flushMutationObservers(categoryWindow);
 assert.equal(categoryByName['Gestão Escolar'].hidden, false, 'Gestão Escolar deve reaparecer quando um atalho volta a ficar visível.');
+stopCategoryDomObservers();
 categoryWindow.close();
 
 // Contratos e estrutura visual da Lista dos Alunos — FASE 4.
@@ -271,6 +297,7 @@ for (const [name, contract] of Object.entries(evaluationContracts)) {
 const evalDom = new JSDOM(html, { runScripts:'outside-only', url:'https://sge.test/' });
 const evalWindow = evalDom.window;
 const evalDocument = evalWindow.document;
+const stopEvalDomObservers = trackMutationObservers(evalWindow);
 evalWindow.eval(topbarSource);
 evalDocument.dispatchEvent(new evalWindow.Event('DOMContentLoaded'));
 const mpMenu = evalDocument.querySelector('#tab-minipautas details.mais-accoes');
@@ -285,6 +312,7 @@ assert.equal(mpMenu.hidden, true, 'Professor sem acesso à acção de desistidos
 desistidos.style.display = 'inline-flex';
 await flushMutationObservers(evalWindow);
 assert.equal(mpMenu.hidden, false, 'O menu deve reaparecer quando a acção volta a estar visível.');
+stopEvalDomObservers();
 evalDom.window.close();
 
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
