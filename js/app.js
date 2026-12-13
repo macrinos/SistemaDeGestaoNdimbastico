@@ -5473,6 +5473,67 @@ async function verAluno(id){
   openMo('mo-ver');
 }
 
+const _SGE_DPA = window.SGE_ANGOLA_DPA || {};
+
+function _sgeOptionText(value) {
+  return String(value == null ? '' : value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function _sgeProvinceOptions(selected) {
+  const names = Object.keys(_SGE_DPA);
+  let html = '<option value="">-- Seleccionar província --</option>';
+  if (selected && !names.includes(selected)) {
+    html += '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+  }
+  html += names.map(p => '<option value="'+_sgeOptionText(p)+'" '+(p===selected?'selected':'')+'>'+_sgeOptionText(p)+'</option>').join('');
+  return html;
+}
+function _sgeMunicipalityOptions(province, selected) {
+  const names = Array.isArray(_SGE_DPA[province]) ? _SGE_DPA[province] : [];
+  let html = '<option value="">-- Seleccionar município --</option>';
+  if (selected && !names.includes(selected)) {
+    html += '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+  }
+  html += names.map(m => '<option value="'+_sgeOptionText(m)+'" '+(m===selected?'selected':'')+'>'+_sgeOptionText(m)+'</option>').join('');
+  return html;
+}
+function _sgeBiIssueOptions(selected) {
+  let html = '<option value="">-- Seleccionar local de emissão --</option>';
+  let found = false;
+  Object.entries(_SGE_DPA).forEach(([province, municipalities]) => {
+    const options = municipalities.map(m => {
+      const isSelected = !found && m === selected;
+      if (isSelected) found = true;
+      return '<option value="'+_sgeOptionText(m)+'" '+(isSelected?'selected':'')+'>'+_sgeOptionText(m)+'</option>';
+    }).join('');
+    html += '<optgroup label="'+_sgeOptionText(province)+'">'+options+'</optgroup>';
+  });
+  if (selected && !found) {
+    html = html.replace('<option value="">-- Seleccionar local de emissão --</option>',
+      '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>');
+  }
+  return html;
+}
+function _sgeBindEditPersonalFields() {
+  const prov = $('ed-prov'), mun = $('ed-mun'), nat = $('ed-nat');
+  const pai = $('ed-pai'), mae = $('ed-mae'), enc = $('ed-enc');
+  if (prov && mun) {
+    prov.addEventListener('change', () => {
+      mun.innerHTML = _sgeMunicipalityOptions(prov.value, '');
+      if (nat) nat.value = '';
+    });
+    mun.addEventListener('change', () => {
+      if (nat) nat.value = mun.value;
+    });
+    if (nat) nat.value = mun.value || nat.value || '';
+  }
+  const syncEncarregado = () => {
+    if (enc) enc.value = (pai && pai.value.trim()) || (mae && mae.value.trim()) || '';
+  };
+  if (pai) pai.addEventListener('input', syncEncarregado);
+  if (mae) mae.addEventListener('input', syncEncarregado);
+  syncEncarregado();
+}
+
 async function editarAluno(id){
   const a = await dbGet('alunos',id); if(!a) return;
   editId=id;
@@ -5488,15 +5549,15 @@ async function editarAluno(id){
     +'<div class="fg"><label class="fl">Nascimento</label><input type="date" class="fc" id="ed-dnasc" value="'+(a.dnasc||'')+'"></div>'
     +'<div class="fg"><label class="fl">Pai</label><input type="text" class="fc" id="ed-pai" value="'+escAttr(a.pai||'')+'"></div>'
     +'<div class="fg"><label class="fl">Mãe</label><input type="text" class="fc" id="ed-mae" value="'+escAttr(a.mae||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Encarregado</label><input type="text" class="fc" id="ed-enc" value="'+escAttr(a.enc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Encarregado (automático)</label><input type="text" class="fc" id="ed-enc" value="'+escAttr(a.pai||a.mae||'')+'" readonly></div>'
     +'<div class="fg"><label class="fl">Tel.</label><input type="text" class="fc" id="ed-tel" value="'+(a.tel||'')+'"></div>'
     +'<div class="fg"><label class="fl">Email</label><input type="email" class="fc" id="ed-email" value="'+(a.email||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Naturalidade</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.nat||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Município</label><input type="text" class="fc" id="ed-mun" value="'+escAttr(a.mun||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Província</label><input type="text" class="fc" id="ed-prov" value="'+escAttr(a.prov||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Província</label><select class="fc" id="ed-prov">'+_sgeProvinceOptions(a.prov||'')+'</select></div>'
+    +'<div class="fg"><label class="fl">Município</label><select class="fc" id="ed-mun">'+_sgeMunicipalityOptions(a.prov||'',a.mun||a.nat||'')+'</select></div>'
+    +'<div class="fg"><label class="fl">Naturalidade (automática)</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.mun||a.nat||'')+'" readonly></div>'
     +'<div class="fg"><label class="fl">Necessidades Educativas Especiais / Deficiência</label><select class="fc" id="ed-deficiencia">'+defOpts+'</select></div>'
     +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Local Emissão BI</label><input type="text" class="fc" id="ed-biloc" value="'+escAttr(a.biLoc||'')+'"></div>'
+    +'<div class="fg"><label class="fl">Local Emissão BI</label><select class="fc" id="ed-biloc">'+_sgeBiIssueOptions(a.biLoc||'')+'</select></div>'
     +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
     +'<div class="fg"><label class="fl">Classe</label><select class="fc" id="ed-cls">'+cOpts+'</select></div>'
     +'<div class="fg"><label class="fl">Turma</label><select class="fc" id="ed-trm">'+tOpts+'</select></div>'
@@ -5508,6 +5569,7 @@ async function editarAluno(id){
     +(a.foto?'<img src="'+a.foto+'" style="width:100%;height:100%;object-fit:cover">':'<span style="font-size:24px">📷</span>')
     +'</div><input type="file" id="ed-foto-input" accept="image/*"><input type="hidden" id="ed-foto-data" value="'+(a.foto||'')+'">'
     +'<button class="btn btn-s btn-sm" id="ed-foto-btn">📁 Foto</button></div></div>';
+  _sgeBindEditPersonalFields();
   const fBtn=$('ed-foto-btn'); if(fBtn) fBtn.addEventListener('click',()=>$('ed-foto-input').click());
   const fInp=$('ed-foto-input'); if(fInp) fInp.addEventListener('change',()=>loadFoto('ed-foto-input','ed-foto-area','ed-foto-data'));
   openMo('mo-edit');
@@ -5517,8 +5579,10 @@ async function salvarEdit(){
   if(!editId) return;
   const a = await dbGet('alunos',editId); if(!a) return;
   a.nome=gv('ed-nome'); a.processo=gv('ed-proc'); a.sexo=gv('ed-sexo'); a.dnasc=gv('ed-dnasc');
-  a.pai=gv('ed-pai'); a.mae=gv('ed-mae'); a.enc=gv('ed-enc'); a.tel=gv('ed-tel'); a.email=gv('ed-email');
-  a.nat=gv('ed-nat'); a.mun=gv('ed-mun'); a.prov=gv('ed-prov'); a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
+  a.pai=gv('ed-pai').trim(); a.mae=gv('ed-mae').trim();
+  a.enc=a.pai || a.mae || ''; // Pai tem prioridade; sem pai, usar a mãe.
+  a.tel=gv('ed-tel'); a.email=gv('ed-email');
+  a.prov=gv('ed-prov'); a.mun=gv('ed-mun'); a.nat=a.mun || ''; // Naturalidade acompanha sempre o município seleccionado. a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
   a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
@@ -5527,8 +5591,11 @@ async function salvarEdit(){
   _invalidarCache('alunos'); // OPT-2: invalidar cache após escrita
   scheduleAutoSync();
   logAction('edicao','alunos','Editado: '+a.nome+' · '+cls(a.classe)+' T'+a.turma);
-  closeMo('mo-edit'); toast('Aluno actualizado!','success');
+  closeMo('mo-edit'); toast('Dados pessoais do aluno actualizados em todo o sistema!','success');
   loadAlunos(); loadDados();
+  // Termos e certificados consultam o mesmo registo do aluno; recarregar prévias abertas/listas.
+  if (typeof loadTermos === 'function') loadTermos();
+  if (typeof loadCertificados === 'function') loadCertificados();
 }
 window.salvarEdit = salvarEdit;
 
