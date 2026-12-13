@@ -301,7 +301,7 @@ async function loadCertificados() {
   alunos.forEach(a => {
     const nm = (a.nome||'Aluno').split(' ').slice(0,2).join(' ');
     const tl = a.turma ? ' · T'+a.turma : '';
-    h += '<label style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--br);border-radius:8px;padding:4px 7px"><input type="checkbox" class="cert-aluno-check" data-id="'+a.id+'"><button type="button" class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 8px">🎓 '+nm+tl+'</button></label>';
+    h += '<div style="display:inline-flex;align-items:center;gap:5px;border:1px solid var(--br);border-radius:8px;padding:4px 7px"><input type="checkbox" class="cert-aluno-check" data-id="'+a.id+'" aria-label="Seleccionar '+nm+'"><button type="button" class="btn btn-s btn-sm btn-cert" data-id="'+a.id+'" style="font-size:11px;padding:5px 8px">🎓 '+nm+tl+'</button></div>';
   });
   h += '</div></div>';
   lista.innerHTML = h;
