@@ -94,20 +94,31 @@
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
       // Cabeçalhos de identificação nunca são nomes, incluindo variantes como
       // «N.º Processo», «Nº de Processo» e «Número do Processo».
-      && !/(total de alunos|media da turma|director|professor|disciplina|^(?:n(?:\s+o)?|no|numero)(?:\s+(?:de|do))?\s+processo$|^n ordem$|^numero ordem$|^ordem$)/.test(n);
+      && !/(total de alunos|media da turma|director|professor|disciplina|^(?:n(?:\s+o)?|no|numero)(?:\s+(?:de|do))?\s+processo$|^(?:n|num|numero)(?:\s+de)?\s+ordem$|^ordem$|^(?:n|numero)\s+de\s+aluno$)/.test(n);
   }
   function readSheetGrid(sheet,XLSX){
-    if(!sheet||!sheet['!ref']) return [];
-    const range=XLSX.utils.decode_range(sheet['!ref']);
+    if(!sheet)return [];
+    // Nunca usar o rectângulo de !ref como dimensão da grelha: o Excel pode
+    // guardar formatação residual até à última linha/coluna, embora só existam
+    // algumas dezenas de células com conteúdo. Percorrer apenas células reais.
     const rows=[];
-    for(let r=range.s.r;r<=range.e.r;r++){
-      const row=[];
-      for(let c=range.s.c;c<=range.e.c;c++) row[c]=sheet[XLSX.utils.encode_cell({r,c})]||null;
-      rows[r]=row;
-    }
-    // Não propagar merges para linhas de alunos: isso inventava células de nota
-    // que não existem fisicamente no XLSM. Cabeçalhos mesclados são resolvidos
-    // apenas no lookup das linhas de cabeçalho.
+    Object.keys(sheet).forEach(address=>{
+      if(address[0]==='!')return;
+      let point;
+      try{
+        if(typeof XLSX.utils.decode_cell==='function')point=XLSX.utils.decode_cell(address);
+        else{
+          const match=address.match(/^([A-Z]+)(\d+)$/i);
+          if(!match)return;
+          let col=0;for(const ch of match[1].toUpperCase())col=col*26+ch.charCodeAt(0)-64;
+          point={r:Number(match[2])-1,c:col-1};
+        }
+      }catch(_){return;}
+      const cell=sheet[address];
+      if(!cell||!(cell.v!=null||cell.f||cell.w!=null))return;
+      const row=rows[point.r]||(rows[point.r]=[]);
+      row[point.c]=cell;
+    });
     return rows;
   }
   function headerCell(sheet,row,col,XLSX){
@@ -122,7 +133,8 @@
     // Identificar o cabeçalho da coluna de ordem na mesma linha do cabeçalho
     // do nome. Não confundir "Nº de Negativas" ou outros indicadores estatísticos.
     const orderHeaderColumns=new Set();
-    for(let hr=0;hr<grid.length;hr++){
+    const populatedRows=Object.keys(grid).map(Number).sort((a,b)=>a-b);
+    for(const hr of populatedRows){
       const headerRow=grid[hr]||[];
       const nameHeaderCols=[];
       for(let col=0;col<headerRow.length;col++){
@@ -138,7 +150,7 @@
       }
     }
     const orderColumns=[...orderHeaderColumns].sort((a,b)=>a-b);
-    for(let r=0;r<grid.length;r++){
+    for(const r of populatedRows){
       const row=grid[r]||[];
       const candidates=[];
       for(let c=0;c<row.length;c++){
@@ -297,13 +309,18 @@
   function parseWorkbookBuffer(buffer,fileName,metadataOverride){
     const XLSX=typeof window!=='undefined'?window.XLSX:null;
     if(!XLSX) throw new Error('A biblioteca XLSX não carregou. Actualize a página.');
-    const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
-    if(!workbook.SheetNames?.length) throw new Error('O ficheiro não contém folhas de cálculo legíveis.');
+    // Primeira passagem: ler apenas o índice de folhas do livro. Segunda passagem:
+    // descodificar exclusivamente «Pauta Final»; não carregar nem percorrer as
+    // folhas de termos, mini-pautas, listas ou fórmulas auxiliares.
+    const index=XLSX.read(buffer,{type:'array',bookSheets:true});
+    if(!index.SheetNames?.length) throw new Error('O ficheiro não contém folhas de cálculo legíveis.');
     const meta={...inferMetadata(fileName),...(metadataOverride||{})};
-    const finalSheets=workbook.SheetNames.filter(name=>norm(name).replace(/[^a-z]/g,'')==='pautafinal');
+    const finalSheets=index.SheetNames.filter(name=>norm(name).replace(/[^a-z]/g,'')==='pautafinal');
     if(finalSheets.length===0) throw new Error('O ficheiro não contém a folha oficial «Pauta Final». Nenhuma classificação foi importada.');
     if(finalSheets.length>1) throw new Error('Foram encontradas várias folhas «Pauta Final». Resolva a ambiguidade no ficheiro antes de importar.');
-    const sheetName=finalSheets[0], sheet=workbook.Sheets[sheetName], grid=readSheetGrid(sheet,XLSX);
+    const sheetName=finalSheets[0];
+    const workbook=XLSX.read(buffer,{type:'array',sheets:[sheetName],cellFormula:true,cellDates:true,cellNF:true,raw:true});
+    const sheet=workbook.Sheets[sheetName], grid=readSheetGrid(sheet,XLSX);
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
     const students=findStudentRows(grid,workbook.Sheets[sheetName],XLSX);
     if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
@@ -352,47 +369,17 @@
     const foundGradeTypes=new Set(rows.flatMap(row=>row.raw_student_data.grades.map(grade=>grade.grade_type)));
     const missingGradeTypes=requiredGradeTypes.filter(type=>!foundGradeTypes.has(type));
     if(missingGradeTypes.length) throw new Error('A folha «Pauta Final» não contém todas as classificações obrigatórias: '+missingGradeTypes.join(', ')+'. Nenhuma nota foi importada.');
-    // Validar metadados sem reconstruir a grelha completa de todas as folhas.
-    // Os livros oficiais têm 19–26 folhas e algumas incluem áreas usadas muito extensas;
-    // percorrer todas as células de todas as folhas tornava a preparação desnecessariamente lenta.
-    // A validação usa apenas a zona superior de cada folha (onde estão os cabeçalhos e metadados).
-    const allValues=[];
-    workbook.SheetNames.forEach(name=>{
-      const source=workbook.Sheets[name];
-      if(!source||!source['!ref'])return;
-      const range=XLSX.utils.decode_range(source['!ref']);
-      const endRow=Math.min(range.e.r,range.s.r+24);
-      const endCol=Math.min(range.e.c,range.s.c+23);
-      for(let r=range.s.r;r<=endRow;r++){
-        for(let col=range.s.c;col<=endCol;col++){
-          const cell=source[XLSX.utils.encode_cell({r,c:col})];
-          if(cell&&cell.v!=null&&String(cell.v).trim()!=='')allValues.push(text(cell.v));
-        }
-      }
-    });
-    const workbookText=norm(allValues.join(' '));
+    // Não analisar as restantes folhas nem bloquear a cópia com avisos
+    // meramente textuais: classe/ano/turma/turno vêm do nome do ficheiro.
     const warnings=[];
-    const filenameMeta=inferMetadata(fileName);
-    if(filenameMeta.source_class_code&&!workbookText.includes(norm(filenameMeta.source_class_code))&&
-       !workbookText.includes(norm(classNamesForMetadata(filenameMeta.source_class_code))))
-      warnings.push('A classe indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
-    if(filenameMeta.source_school_year){
-      const years=filenameMeta.source_school_year.replace('/',' ');
-      if(!workbookText.includes(norm(years))&&!workbookText.includes(norm(filenameMeta.source_school_year)))
-        warnings.push('O ano lectivo indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
-    }
-    if(filenameMeta.source_group && !workbookText.includes(norm('turma '+filenameMeta.source_group)) && !workbookText.includes(norm('grupo '+filenameMeta.source_group)))
-      warnings.push('A turma indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
-    if(filenameMeta.source_shift && !workbookText.includes(norm(filenameMeta.source_shift)))
-      warnings.push('O turno indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
     return {metadata:meta,sheetName,rows,diagnostics:{
-      sheetCount:workbook.SheetNames.length,studentRows:rows.length,
+      sheetCount:index.SheetNames.length,studentRows:rows.length,
       gradeCells:rows.reduce((n,r)=>n+r.raw_student_data.grades.length,0),
       duplicateGradeCells:rows.reduce((n,r)=>n+Number(r.raw_student_data.grade_duplicate_count||0),0),
       gradeConflicts:rows.reduce((n,r)=>n+r.raw_student_data.grade_conflicts.length,0),
       selectedSheet:sheetName,gradesSource:'Pauta Final',
       metadataWarnings:warnings,
-      ignoredSheets:workbook.SheetNames.filter(name=>name!==sheetName)
+      ignoredSheets:index.SheetNames.filter(name=>name!==sheetName)
     }};
   }
   function classNamesForMetadata(code){
