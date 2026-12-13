@@ -18,7 +18,10 @@ const disciplineNames={
  educacao_moral_civica:'E.M.C',educacao_visual_plastica:'E.V.P',
  educacao_fisica:'Ed. Física',educacao_laboral:'Ed. Laboral',educacao_laboral_empreendedorismo:'Ed. Laboral'
 };
-function isAdmin(){return !!(window.currentUser&&window.currentUser.role==='admin');}
+function canManageHistory(){
+ const u=window.currentUser||{},role=String(u.profileRole||u.role||'').toLowerCase();
+ return role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role);
+ }
 async function rpc(name,args){
  const client=sb();
  if(!client) throw new Error('A ligação autenticada ao Supabase ainda não está pronta.');
@@ -53,7 +56,7 @@ async function sha256(buffer){
  return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 async function importFiles(files){
- if(!isAdmin()) throw new Error('Apenas administradores podem importar históricos.');
+ if(!canManageHistory()) throw new Error('Apenas a Administração ou a Secretaria podem importar históricos.');
  if(!window.XLSX||!window.AcademicHistoryXLSM) throw new Error('O leitor XLSM ainda não carregou. Actualize a página.');
  const defaults={
   classCode:$('ah-default-class')?.value||'',
@@ -255,7 +258,7 @@ function renderTab(){
   '<div class="fg"><label class="fl">Ano lectivo por defeito</label><input class="fc" id="ah-default-year" placeholder="2024/2025"></div>'+
   '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
   '<div class="fg"><label class="fl">Turno por defeito</label><select class="fc" id="ah-default-shift"><option value="">— Detectar pelo nome —</option><option>Manhã</option><option>Tarde</option><option>Noite</option></select></div></div>'+
-  '<div class="fg mt"><label class="fl">Ficheiros XLSM/XLSX</label><input class="fc" id="ah-files" type="file" accept=".xlsm,.xlsx" multiple></div>'+
+  '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label><input class="fc" id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple></div>'+
   '<button type="button" class="btn btn-p mt" id="ah-import-btn">Ler ficheiros e preparar revisão</button></div>'+
   '<div id="ah-review"></div>';
  $('ah-import-btn')?.addEventListener('click',onImportClick);
@@ -301,7 +304,7 @@ function mapGrades(enrollment){
  return by;
 }
 async function getTermData(student){
- if(!isAdmin()) return {students:[],notes:[]};
+ if(!canManageHistory()) return {students:[],notes:[]};
  let history=[];
  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
  const activeLanguage=currentLanguageFor(student);
@@ -311,7 +314,7 @@ async function getTermData(student){
  for(const item of selected){
   const e=item.enrollment, synthetic='academic-history:'+e.id;
   const record={
-   id:synthetic,nome:student.nome,processo:student.processo,classe:e.class_code,
+   id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',classe:e.class_code,
    anoLectivo:e.school_year,turma:e.group_name||'',periodo:e.shift||student.periodo,
    lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
    _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
@@ -346,7 +349,7 @@ async function renderStudentHistory(studentId,target){
     const by={};
     grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
     const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
-    return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
+    return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
      '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Ficheiro: '+esc(e.source_file_name||'')+' · Folha: '+esc(e.source_sheet||'')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
      '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
    }).join('')+'</div>';
@@ -429,7 +432,13 @@ function patchCertificateCalc(){
 }
 function install(){
  if(!document.getElementById('tab-historicoescolar'))return;
- if(!isAdmin())return;
+ if(!canManageHistory())return;
+ const nav=document.getElementById('nav-body-secretaria');
+ if(nav&&!nav.querySelector('[data-tab="historicoescolar"]')){
+  const b=document.createElement('button');b.className='nav-btn';b.dataset.tab='historicoescolar';
+  b.innerHTML='<span class="nav-icon">📚</span>Histórico Escolar';
+  b.style.display='';nav.appendChild(b);
+ }
  renderTab();patchGetN();patchCertificateCalc();attachHistoryButton();
 }
 window.AcademicHistory={
