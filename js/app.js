@@ -3458,14 +3458,12 @@ function discs(aluno) {
   // Ordem oficial das disciplinas
   const DISC_ORDER = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 
-  // 1ª prioridade: língua definida nas definições da turma (Director de Turma)
+  // A língua é determinada pela matrícula da turma; na ausência desta,
+  // usa-se a opção registada no aluno. Normalizar rótulos evita tratar
+  // "Língua Francesa" como Inglês por não ser exactamente "Francês".
   const dtTurma = (S.directores||[]).find(d => d.classe === (aluno&&aluno.classe) && d.turma === (aluno&&aluno.turma));
-  const linguaTurma = dtTurma?.lingua || null;
-
-  // 2ª prioridade: língua do aluno individualmente; 3ª padrão: Inglês
-  const lng = linguaTurma
-    ? (linguaTurma === 'Francês' ? 'Língua Francesa' : 'Língua Inglesa')
-    : ((aluno && aluno.lingua === 'Francês') ? 'Língua Francesa' : 'Língua Inglesa');
+  const linguaRaw = (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
+  const lng = /fran[cç]/i.test(String(linguaRaw)) ? 'Língua Francesa' : 'Língua Inglesa';
 
   let lista;
   if (aluno && S.discsPorClasse && S.discsPorClasse[aluno.classe] && S.discsPorClasse[aluno.classe].length > 0) {
@@ -3503,20 +3501,27 @@ function pNota(v) {
 function calcMT(mac, npt) {
   const m = pNota(mac), n = pNota(npt);
   if(m===null && n===null) return null;
-  return Math.round(((m||0)+(n||0))/2*100)/100;
+  // Os modelos oficiais arredondam cada MT a inteiro.
+  return Math.round(((m||0)+(n||0))/2);
 }
 
 function calcMFD(t1,t2,t3) {
   const v1=pNota(t1),v2=pNota(t2),v3=pNota(t3);
   if(v1===null&&v2===null&&v3===null) return null;
-  return Math.round(((v1||0)+(v2||0)+(v3||0))/3*100)/100;
+  // A MFD é a média das três MT, arredondada a inteiro.
+  return Math.round(((v1||0)+(v2||0)+(v3||0))/3);
+}
+
+function _sgeIsEducacaoFisica(disc) {
+  return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
 }
 
 function calcMediaGeral(aluno, notas, ano) {
-  const dd = discs(aluno);
+  const isEJA = aluno.classe === 'EJA2';
+  // Educação Física não integra o percurso avaliável EJA.
+  const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
   let tot = 0;
   const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
-  // Aceitar tanto Array (compatibilidade) como Map pré-construído (performance em turmas grandes)
   const _isMap = notas instanceof Map;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
@@ -3524,10 +3529,10 @@ function calcMediaGeral(aluno, notas, ano) {
     const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
     tot += (mark !== null ? mark : 0);
   });
-  // Língua Inglesa e Língua Francesa contam como 1 slot na divisão
+  // Francês e Inglês são alternativas: apenas a língua matriculada ocupa um lugar.
   const temLingua = dd.includes('Língua Inglesa') || dd.includes('Língua Francesa');
   const semLingua = dd.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa').length;
-  const numDisc = semLingua + (temLingua ? 1 : 0) || 12;
+  const numDisc = semLingua + (temLingua ? 1 : 0) || (isEJA ? 11 : 12);
   return Math.round(tot / numDisc * 100) / 100;
 }
 
@@ -3588,11 +3593,11 @@ function getN_map(notasMap, aid, disc, ano) {
 // ── EJA/9ª: nota final efectiva (REC > MT_exame > MFD) ──────────────────────
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
-  if(nota.rec !== null && nota.rec !== undefined) return nota.rec;
-  if(mfd === null) return null; // sem MFD = sem nota
-  // NE null = 0 (espaço em branco conta como 0)
-  const ne = (nota.ne !== null && nota.ne !== undefined) ? nota.ne : 0;
-  return Math.round((mfd*0.6 + ne*0.4)*100)/100;
+  if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
+  if(mfd === null) return null;
+  // O modelo arredonda a nota final ponderada a inteiro; NE vazio vale zero.
+  const ne = (nota.ne !== null && nota.ne !== undefined && nota.ne !== '') ? Number(nota.ne) : 0;
+  return Math.round(Math.round(mfd)*0.6 + ne*0.4);
 }
 
 // ── Exposição global para módulos externos (melhorias v3.3) ──────────────
@@ -3952,32 +3957,51 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
 }
 
 async function calcSit(aluno, notas, ano) {
-  // Prioridade absoluta: campo _desistidoTri marcado explicitamente pelo admin
   if (aluno._desistidoTri) return 'Desistido/a';
-  const dd = discs(aluno);
-  const isExame = aluno.classe==='9' || aluno.classe==='EJA2';
+  const isEJA = aluno.classe === 'EJA2';
+  const isExame = aluno.classe === '9' || isEJA;
+  const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
   const _isMap = notas instanceof Map;
-  // Heurística IDÊNTICA à Pauta Geral: >= 5 disciplinas sem nota em qualquer trimestre = Desistido/a
   for (let t2=1; t2<=3; t2++) {
     let sem2 = 0;
     dd.forEach(d2 => {
       const n2 = _isMap ? getN_map(notas, aluno.id, d2, ano) : getN(notas, aluno.id, d2, ano);
-      if (n2['mt'+t2]===null && n2['mac'+t2]===null) sem2++;
+      if (n2['mt'+t2]===null && n2['mt'+t2]===undefined && n2['mac'+t2]===null) sem2++;
     });
     if (sem2 >= 5) return 'Desistido/a';
   }
+
+  if (isExame) {
+    let negativas=0, directas=0, nucleares=0, sem=0, temRecurso=false;
+    dd.forEach(d => {
+      const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
+      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      if (mfd === null) sem++;
+      if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
+      const notaFinal = calcNotaFinalEJA(n, mfd);
+      const emFalta = notaFinal === null || notaFinal === undefined;
+      const negativa = emFalta || Number(notaFinal) < 9.5;
+      if (negativa) negativas++;
+      if (emFalta || Number(notaFinal) < 6) directas++;
+      if ((d === 'Língua Portuguesa' || d === 'Matemática') && negativa) nucleares++;
+    });
+    if (sem >= dd.length) return 'Desistido/a';
+    // Depois de recurso, a aprovação exige zero negativas remanescentes.
+    if (temRecurso) return negativas === 0 ? 'Apto/a' : 'Não Apto/a';
+    if (negativas === 0) return 'Apto/a';
+    if (directas > 0 || nucleares > 1 || negativas > 3) return 'Não Apto/a';
+    return 'Recurso';
+  }
+
   let neg=0, sem=0;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
     const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
     if(mfd===null) { sem++; neg++; return; }
-    const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
-    if(mark===null || Math.round(mark)<10) neg++;
+    if(Math.round(mfd)<10) neg++;
   });
   if(sem>=dd.length) return 'Desistido/a';
-  const term = isExame;
-  if(neg>0) return term ? 'Não Apto/a' : 'Não Transita';
-  return term ? 'Apto/a' : 'Transita';
+  return neg>0 ? 'Não Transita' : 'Transita';
 }
 
 function sitBadge(s) {
