@@ -67,7 +67,7 @@ jobs:
               print(f"{path.name}: conversão MarkItDown OK ({len(content)} caracteres, conteúdo omitido)")
           PY
       - name: Instalar SheetJS para validar os modelos reais
-        run: npm install --no-save xlsx@0.18.5
+        run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
       - name: Testar extração estrutural dos seis XLSM
         run: node scripts/audit-historic-xlsm.js
       - name: Testar correspondência e leitura XLSM
