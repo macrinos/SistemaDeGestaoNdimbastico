@@ -26,14 +26,14 @@ const settings = {
 const aluno9 = {
   id:'aluno-9',classe:'9',nome:'NOME DE TESTE 9A',
   pai:'PAI DE TESTE',mae:'MAE DE TESTE',
-  natural:'do Lobito',mun:'do Lobito',prov:'de Benguela',
+  nat:'Lobito',mun:'Lobito',prov:'Benguela',
   dnasc:'2009-01-02',bi:'123456789BA001',biLoc:'de Benguela',biDat:'2024-05-06',
   anoLectivo:'2025/2026'
 };
 const alunoEJA = {
   id:'aluno-eja',classe:'EJA2',nome:'NOME DE TESTE EJA',
   pai:'PAI EJA',mae:'MAE EJA',
-  natural:'da Catumbela',mun:'do Lobito',prov:'de Benguela',
+  nat:'Catumbela',mun:'Lobito',prov:'Benguela',
   dnasc:'2008-03-04',bi:'987654321BA001',biLoc:'de Benguela',biDat:'2024-06-07',
   anoLectivo:'2025/2026'
 };
@@ -112,6 +112,7 @@ async function generatedDoc(classe,id) {
   const paiEsperado = classe==='9'?'PAI DE TESTE':'PAI EJA';
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
+  assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
   assert(!bodyText.includes('Indicar a Instituição Privada') && !bodyText.includes('Nome do(a) Director(a).'),'as instruções do modelo não devem aparecer no certificado emitido');
   if(classe==='9') {
