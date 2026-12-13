@@ -255,7 +255,7 @@ begin
     where id=(
       select id from public.academic_history_audit_log
       where entity_type='import' and entity_id=p_import_id::text and action='committed'
-      order by created_at desc limit 1
+      order by occurred_at desc limit 1
     );
   end if;
 
