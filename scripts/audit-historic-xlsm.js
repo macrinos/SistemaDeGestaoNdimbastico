@@ -114,6 +114,20 @@ for (const name of files) {
         gradeColumnMap.set(columnKey,{column:XLSX.utils.encode_col(gradeColumn),discipline:grade.discipline_code,variant:grade.discipline_variant||'',type:grade.grade_type,period:grade.assessment_period||''});
       }
     }
+    const duplicateHeaderSlots = [];
+    const headerSlotColumns = new Map();
+    for (const item of gradeColumnMap.values()) {
+      const key = [item.discipline,item.variant,item.type].join('|');
+      const columns = headerSlotColumns.get(key) || new Set();
+      columns.add(item.column);
+      headerSlotColumns.set(key,columns);
+    }
+    for (const [key,columns] of headerSlotColumns) {
+      if (columns.size > 1) {
+        const [discipline,variant,type] = key.split('|');
+        duplicateHeaderSlots.push({discipline,variant,type,columns:Array.from(columns)});
+      }
+    }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
     const rowsWithSourceProcessNumber = parsed.rows.filter(row => row.source_process_number).length;
@@ -188,6 +202,7 @@ for (const name of files) {
       conflictingGradeSlots,
       gradePeriodDistribution,
       gradeColumnMap:Array.from(gradeColumnMap.values()),
+      duplicateHeaderSlots,
       metadataWarnings: parsed.diagnostics.metadataWarnings
     }) + '\n');
   } catch (error) {
