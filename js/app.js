@@ -7050,20 +7050,8 @@ async function loadPT(){
       continue;
     }
 
-    // Contar disciplinas sem nota ANTES de renderizar células
-    let _semCount = 0;
-    dd.forEach(d => { const n = getN(notas, a.id, d, S.ano); if (n['mt'+tri] === null) _semCount++; });
-    if (_semCount >= 5) {
-      // >= 5 sem nota = Desistido/a → ---- em tudo, sem mostrar notas reais
-      const cellsDesist = dd.map(()=>tdD).join('');
-      rows += '<tr style="background:#fff5f5">'
-        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\/td>'
-        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\/td>'
-        + cellsDesist
-        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\/td>'
-        + '<\/tr>';
-      continue;
-    }
+    // Não ocultar classificações só porque ainda faltam notas de outras disciplinas.
+    // A desistência é determinada pela marcação explícita do administrador.
 
     let disciplinasComNota = 0;
     let disciplinasNegativas = 0;
@@ -7086,9 +7074,8 @@ async function loadPT(){
     }).join('');
     
     let sit;
-    const disciplinasSemNota = dd.length - disciplinasComNota;
-    if (disciplinasSemNota >= 5) {
-      sit = 'Desistido/a';
+    if (disciplinasComNota === 0) {
+      sit = 'Sem classificações';
     } else if (disciplinasNegativas > 0) {
       sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Não Apto/a' : 'Não Transita';
     } else {
@@ -7217,8 +7204,9 @@ async function loadPG(){
     else{
       if(neg>0){ sit=isExame?'Não Apto/a':'Não Transita'; }else{ sit=isExame?'Apto/a':'Transita'; }
     }
-    const media=isDesistidoPG?'---':calcMediaGeral(a,notasMap,S.ano).toFixed(2);
-    const mediaClr=isDesistidoPG?'#ef4444':(parseFloat(media)<10?'#dc2626':'#1d4ed8');
+    const semTodasDisciplinas = sem >= dd.length;
+    const media=(isDesistidoPG || semTodasDisciplinas)?'---':calcMediaGeral(a,notasMap,S.ano).toFixed(2);
+    const mediaClr=(isDesistidoPG || semTodasDisciplinas)?'#ef4444':(parseFloat(media)<10?'#dc2626':'#1d4ed8');
     const sitClr=sit.includes('Não')||sit==='Desistido/a'?'#dc2626':'#15803d';
     const rowBg=isDesistidoPG?'#fff5f5':(idx%2===0?'#fff':'#f8fafc');
     rows+='<tr style="background:'+rowBg+'">'
