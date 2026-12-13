@@ -284,8 +284,13 @@ async function renderImport(id){
      const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:idImportAtual});
      const host=$('ah-review');
      const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
-     if(host)host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p><p class="muted">Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
-     toast('Revisão concluída. '+msg,'success',9000);
+     if(pendingImportQueue.length){
+      toast('Ficheiro concluído. '+msg,'success',9000);
+      await openImport(pendingImportQueue.shift());
+     }else{
+      if(host)host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p><p class="muted">Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
+      toast('Revisão concluída. '+msg,'success',9000);
+     }
     }else{
      toast('Inconsistência resolvida. Restam '+remaining+' linha(s) para rever.','success');
      await renderImport(idImportAtual);
@@ -300,6 +305,7 @@ async function renderImport(id){
 
 }
 let idImportAtual=null;
+let pendingImportQueue=[];
 async function openImport(id){idImportAtual=id;await renderImport(id);}
 async function onImportClick(){
  try{
@@ -308,21 +314,23 @@ async function onImportClick(){
   btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
   const result=await importFiles(files);
   const committed=result.filter(x=>x.commit);
-  const pending=result.find(x=>x.pendingRows>0||x.error||x.commitError);
+  const pendingImports=result.filter(x=>x.pendingRows>0||x.error||x.commitError);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
   const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.';
   if(input)input.value='';
-  if(pending){
-   toast(message+' Apenas '+pending.pendingRows+' linha(s) precisam da sua intervenção.','warning',9000);
-   await openImport(pending.id);
+  if(pendingImports.length){
+   pendingImportQueue=pendingImports.map(x=>x.id);
+   const totalPending=pendingImports.reduce((n,x)=>n+Number(x.pendingRows||0),0);
+   toast(message+' Apenas '+totalPending+' linha(s), distribuídas por '+pendingImports.length+' ficheiro(s), precisam da sua intervenção.','warning',9000);
+   await openImport(pendingImportQueue.shift());
   }else{
    const host=$('ah-review');
    if(host)host.innerHTML='<div class="card"><strong>✓ Dados copiados com sucesso</strong><p>'+esc(message)+'</p><p class="muted">Foram lidas exclusivamente as folhas «Pauta Final». Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
    toast(message,'success',9000);
   }
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}
- finally{const b=$('ah-import-btn');if(b){b.disabled=false;b.textContent='Ler ficheiros e preparar revisão';}}
+ finally{const b=$('ah-import-btn');if(b){b.disabled=false;b.textContent='Ler e copiar dados';}}
 }
 function renderTab(){
  const pane=$('tab-historicoescolar');
