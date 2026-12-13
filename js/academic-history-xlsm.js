@@ -143,7 +143,7 @@
   }
   function headerForColumn(grid,rowIndex,col,learningPath){
     let discipline=null,gradeType='',period='';
-    const start=Math.max(0,rowIndex-14);
+    const start=Math.max(0,rowIndex-120);
     for(let r=start;r<rowIndex;r++){
       const cell=grid[r]?.[col];
       const value=text(cell?.v);
