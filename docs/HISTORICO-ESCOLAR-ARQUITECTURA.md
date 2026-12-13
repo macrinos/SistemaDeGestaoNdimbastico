@@ -53,7 +53,7 @@ A normalização da aplicação deve:
 
 ### Correspondência automática permitida
 
-Apenas quando **número de processo normalizado e nome normalizado coincidem exactamente** com uma identidade histórica existente. Mesmo neste caso, a aplicação deve verificar se há mais do que um candidato.
+Apenas quando **número de processo normalizado e nome normalizado coincidem exactamente** com uma identidade histórica existente e única. O ecrã apresenta a correspondência como candidata recomendada, mas exige confirmação explícita do administrador antes da gravação.
 
 ### Correspondência que exige confirmação manual
 
@@ -72,7 +72,7 @@ Apenas quando **número de processo normalizado e nome normalizado coincidem exa
 - Repetir a mesma classe noutro ano lectivo cria outra matrícula, sem actualizar ou apagar a anterior.
 - Uma linha repetida dentro do mesmo ficheiro é identificada pela chave de origem (importação + folha + linha).
 - Duas importações do mesmo ficheiro são detectáveis pelo SHA-256.
-- O mesmo aluno/classe/ano em ficheiros diferentes gera um alerta de possível duplicado; não se fundem notas automaticamente.
+- O mesmo aluno/classe/ano em ficheiros diferentes gera um alerta de possível duplicado; a gravação transaccional bloqueia a repetição até a linha duplicada ser rejeitada/marcada como duplicada. Não se fundem notas automaticamente.
 - Correcções posteriores devem manter a nota original e produzir um evento de auditoria com valor anterior, valor novo, autor e motivo.
 
 ## 5. Proveniência das classificações
@@ -129,7 +129,7 @@ O modelo DOCX oficial continua a ser a fonte do layout: preencher os campos vari
 - Nesta primeira fase, apenas `private.is_admin()` autoriza acesso.
 - `anon` não recebe privilégios.
 - O histórico não é exposto a professores nem a utilizadores comuns até serem definidos âmbitos e autorizações específicos.
-- Ficheiros originais devem ficar num bucket privado; `storage_path` guarda apenas o caminho, nunca uma URL pública.
+- A interface actual lê o XLSM no navegador e conserva nome, SHA-256, tamanho, folha, linha e célula de origem; não envia nem armazena o binário original. `storage_path` fica vazio nesta versão. Se for activado arquivo do original, deverá ser num bucket privado, sem URL pública.
 - Não guardar palavras-passe, credenciais VBA ou dados de autenticação provenientes dos livros Excel.
 - O histórico e os ficheiros de alunos não devem ser publicados num repositório público.
 
@@ -150,3 +150,47 @@ A tabela `academic_history_student_links` liga o ID da colecção `alunos` à id
 7. Integrar Termos e Certificados, com testes de regressão dos modelos DOCX oficiais.
 
 **Critério de saída da FASE 2:** esquema versionado, currículos iniciais registados, regras de correspondência/repetição/proveniência documentadas e validação SQL concluída. Não inclui importação real de alunos nem alteração de documentos oficiais.
+
+## 10. FASE 3 — Implementação na branch
+
+### 10.1 Leitura XLSM
+- A interface aceita ficheiros XLSM/XLSX em lote.
+- O leitor usa SheetJS no navegador, lê valores em cache e fórmulas e não executa VBA.
+- Classe, ano lectivo, turma e turno são inferidos do nome do ficheiro; existem valores por defeito quando o nome não é suficiente.
+- O parser selecciona a folha com maior evidência de lista nominal e classificações, privilegiando “Pauta Final” e “Pauta Geral”.
+- Cada classificação conserva tipo, disciplina, variante linguística, valor, fórmula e coordenada de origem.
+- O binário original não é enviado nem armazenado no servidor nesta versão.
+
+### 10.2 Revisão e identidade
+- O ecrã “Histórico Escolar” permite abrir importações e rever cada linha.
+- Mostra candidatos históricos, alunos actuais e pesquisa manual na lista actual.
+- Processo e nome são comparados em conjunto; correspondências aproximadas exigem confirmação humana.
+- O revisor pode associar a uma identidade existente, criar identidade nova, rejeitar ou marcar como duplicado.
+- Duplicados já existentes para a mesma identidade/classe/ano são apresentados antes da confirmação.
+
+### 10.3 Gravação e consulta
+- A gravação definitiva é executada por commit_academic_history_import, numa única transacção PostgreSQL.
+- A função bloqueia a importação e as linhas durante a confirmação, valida que todas têm decisão, cria identidade/matrícula/classificações, regista auditoria e marca a importação como concluída.
+- Se qualquer linha falhar ou existir matrícula repetida para a mesma identidade/classe/ano, toda a transacção é revertida.
+- A ficha do aluno recebe o botão “Consultar Histórico Escolar”, com matrículas, tentativas, classificações e proveniência.
+- Os Termos de Frequência consultam o histórico central ligado ao ID actual; as colunas históricas são só de leitura.
+- A rotina de Certificados consulta o histórico central para as classes anteriores, mantendo o modelo DOCX oficial. A língua estrangeira é consolidada numa única posição segundo a matrícula actual; Educação Física é excluída dos critérios EJA.
+
+### 10.4 Migrações e RPCs
+- 20261213200000_academic_history_core.sql: tabelas, currículos, índices, RLS e privilégios.
+- 20261213213000_academic_history_workflows.sql: RPCs de criação/preparação de importação, pesquisa, revisão, verificação de duplicados, commit transaccional e consulta.
+- Todas as RPCs são SECURITY INVOKER, exigem sessão autenticada e private.is_admin(). Não existe service_role no navegador.
+
+### 10.5 Validação automatizada
+O workflow valida sintaxe JavaScript, testes de correspondência e parser, conversão dos seis XLSM com MarkItDown e auditoria estrutural que não imprime nomes, números de processo ou classificações. O parser PostgreSQL valida as duas migrações e invariantes de segurança.
+
+**Limite de validação:** até o workflow terminar com sucesso e as migrações serem executadas numa base de dados Supabase de desenvolvimento, não se deve considerar a importação real nem os documentos oficiais validados. A migração continua por aplicar; main e Netlify não são alterados.
+
+## 11. Próxima etapa técnica
+1. Confirmar que o parser identifica correctamente as folhas e colunas nos seis modelos XLSM reais.
+2. Corrigir mapas de disciplinas/cabeçalhos que a auditoria real revelar.
+3. Aplicar as duas migrações numa base de dados Supabase de desenvolvimento, nunca directamente na produção.
+4. Testar uma importação piloto com dados anonimizados, rever correspondências e verificar rollback transaccional.
+5. Validar Termos e Certificados contra os modelos oficiais, incluindo EJA, repetentes, língua estrangeira, MFD, NE e REC.
+
+**Critério de saída:** seis modelos lidos sem ambiguidade, correspondências revistas, commit transaccional testado e documentos oficiais comparados com os resultados esperados.
