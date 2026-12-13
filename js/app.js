@@ -6319,29 +6319,41 @@ async function loadConselho(){
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">⚖️</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
   const notas = notasCN;
   const notasMap = _buildNotasMap(notas);
-  const dd = discs(alunos[0]);
+  const isEJAClass = c==='EJA1' || c==='EJA2';
+  const dd = discs(alunos[0]).filter(d => !(isEJAClass && _sgeIsEducacaoFisica(d)));
   const isExame = c==='9'||c==='EJA2';
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   const _tPG=(typeof getDocTypo==='function')?getDocTypo('pautageral'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
   const _pgFs=_tPG.fontSizeTable||'9px', _pgFsS=_tPG.fontSize||'10px';
 
-  // Filtrar: apenas Não Transita / Não Apto com 1-3 disciplinas negativas
+  // No 9.º ano e EJA2, só entram no Conselho os alunos formalmente elegíveis para Recurso.
+  // A elegibilidade é calculada pelo mesmo motor usado nas pautas e nas confirmações.
   const candidatos = [];
   alunos.forEach(a => {
-    let neg=0, sem=0;
+    const isEJAAluno = a.classe==='EJA1' || a.classe==='EJA2';
+    const ddAluno = discs(a).filter(d => !(isEJAAluno && _sgeIsEducacaoFisica(d)));
     const discsNeg = [];
-    dd.forEach(d => {
-      const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-      if(mfd===null){sem++;neg++;return;}
-      const mark=isExame?calcNotaFinalEJA(n,mfd):mfd;
-      if(mark===null||Math.round(mark)<10){neg++;discsNeg.push(d);}
-    });
-    if(sem>=dd.length) return; // desistido
-    if(neg===0) return; // passou
-    if(neg<1||neg>3) return; // mais de 3 negativas = não vai ao conselho
-    candidatos.push({a, neg, discsNeg});
+    if (a.classe==='9' || a.classe==='EJA2') {
+      if (calcSit(a,notasMap,S.ano) !== 'Recurso') return;
+      ddAluno.forEach(d => {
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mark=calcNotaFinalEJA(n,mfd);
+        if(mark===null || mark===undefined || Number(mark)<9.5) discsNeg.push(d);
+      });
+    } else {
+      let neg=0, sem=0;
+      ddAluno.forEach(d => {
+        const n=getN_map(notasMap,a.id,d,S.ano);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        if(mfd===null){sem++;neg++;discsNeg.push(d);return;}
+        if(Math.round(mfd)<10){neg++;discsNeg.push(d);}
+      });
+      if(sem>=ddAluno.length || neg===0 || neg>3) return;
+    }
+    if (!discsNeg.length) return;
+    candidatos.push({a,neg:discsNeg.length,discsNeg});
   });
 
   // Popular dropdown de disciplinas filtrado pelo nº de negativas seleccionado
@@ -6391,7 +6403,7 @@ async function loadConselho(){
         +'<th style="text-align:center;border:1px solid #bbb;background:#dbeafe;font-size:'+_pgFs+';padding:2px;width:32px;font-weight:bold">MFD</th>';
     }
   });
-  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
+  thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷'+(isEJAClass?11:12)+')</span></th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#fef9c3;font-size:'+_pgFs+';padding:5px 3px;min-width:60px">NEG.</th>';
 
@@ -6403,12 +6415,11 @@ async function loadConselho(){
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const ne=n.ne, rec=n.rec;
-        const ne_v2=(ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc=mfd!==null?Math.round((mfd*0.6+ne_v2*0.4)*100)/100:null;
-        const markEfect=rec!==null?rec:(mt_calc!==null?mt_calc:mfd);
-        const isNegDisc=markEfect===null||Math.round(markEfect||0)<10;
+        const mt_calc=calcNotaFinalEJA(n,mfd);
+        const markEfect=mt_calc;
+        const isNegDisc=markEfect===null||markEfect===undefined||Number(markEfect)<9.5;
         const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
-        const mtClr=(mt_calc===null||Math.round(mt_calc||0)<10)?'#dc2626':'#15803d';
+        const mtClr=(markEfect===null||markEfect===undefined||Number(markEfect)<9.5)?'#dc2626':'#15803d';
         cellsHtml+='<td style="text-align:center;border:1px solid '+(isNegDisc?'#fca5a5':'#ddd')+';font-size:8px;padding:2px;background:'+(isNegDisc?'#fee2e2':'')+';color:'+mfdClr+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(ne!=null?(ne<10?'#dc2626':'#b45309'):'#555')+'">'+(ne!=null?parseFloat(ne).toFixed(2):'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(mt_calc!==null&&Math.round(mt_calc)>=10?'#f0fdf4':'#fee2e2')+';color:'+mtClr+'">'+(mt_calc!=null?Math.round(mt_calc):'-')+'</td>'
@@ -6430,14 +6441,15 @@ async function loadConselho(){
     }
     const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
     const mediaClr=parseFloat(media)<10?'#dc2626':'#1d4ed8';
-    const sit=isExame?'Não Apto/a':'Não Transita';
+    const sit=isExame?'Recurso':'Não Transita';
     const rowBg=idx%2===0?'#fff':'#f8fafc';
     const discsNegJson = encodeURIComponent(JSON.stringify(discsNeg));
     const notasNegJson = encodeURIComponent(JSON.stringify(
       discsNeg.reduce((acc,d)=>{
         const n2=getN_map(notasMap,a.id,d,S.ano);
         const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-        acc[d]=mfd2!==null?Math.round(mfd2):0; return acc;
+        const mark2=isExame?calcNotaFinalEJA(n2,mfd2):mfd2;
+        acc[d]=mark2!==null&&mark2!==undefined?Math.round(mark2):0; return acc;
       },{})
     ));
     rows+='<tr style="background:'+rowBg+'" id="cn-row-'+a.id+'">'
