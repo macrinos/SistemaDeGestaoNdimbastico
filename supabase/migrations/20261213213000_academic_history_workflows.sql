@@ -229,6 +229,8 @@ declare
   v_new jsonb;
   v_student_id uuid;
   v_current_id text;
+  v_exact_matches integer := 0;
+  v_name_matches integer := 0;
   v_curriculum_id uuid;
   v_learning_path text;
   v_attempt integer;
@@ -296,12 +298,38 @@ begin
       v_current_id := v_current->>'id';
 
       if v_student_id is null then
-        select s.id into v_student_id
+        select count(*) into v_exact_matches
         from public.academic_history_students s
-        where s.process_number_normalized = nullif(v_current->>'process_number_normalized','')
-          and s.full_name_normalized = nullif(v_current->>'full_name_normalized','')
-        order by s.created_at
-        limit 1;
+        where nullif(v_current->>'process_number_normalized','') is not null
+          and s.process_number_normalized = nullif(v_current->>'process_number_normalized','')
+          and s.full_name_normalized = nullif(v_current->>'full_name_normalized','');
+        if v_exact_matches > 1 then
+          raise exception 'Existem várias identidades históricas com o mesmo número de processo e nome; a confirmação foi cancelada.';
+        elsif v_exact_matches = 1 then
+          select s.id into v_student_id
+          from public.academic_history_students s
+          where s.process_number_normalized = nullif(v_current->>'process_number_normalized','')
+            and s.full_name_normalized = nullif(v_current->>'full_name_normalized','')
+          limit 1;
+        end if;
+      end if;
+
+      -- A Pauta Final não fornece processo. Se a identidade antiga ainda não
+      -- tem processo, reutilizá-la apenas quando o nome exacto for único.
+      if v_student_id is null then
+        select count(*) into v_name_matches
+        from public.academic_history_students s
+        where s.process_number_normalized is null
+          and s.full_name_normalized = nullif(v_current->>'full_name_normalized','');
+        if v_name_matches > 1 then
+          raise exception 'Existem várias identidades históricas sem processo com este nome; a Secretaria deve resolver a correspondência manualmente.';
+        elsif v_name_matches = 1 then
+          select s.id into v_student_id
+          from public.academic_history_students s
+          where s.process_number_normalized is null
+            and s.full_name_normalized = nullif(v_current->>'full_name_normalized','')
+          limit 1;
+        end if;
       end if;
 
       if v_student_id is null then
