@@ -170,13 +170,29 @@
     if (!cells[colIndex]) throw new Error('Estrutura inesperada na tabela do certificado (linha ' + rowIndex + ', coluna ' + colIndex + ').');
     return cells[colIndex];
   }
+  function aliases(key) {
+    const map = {
+      'Ed. Física':['Ed. Física','Educação Física','Ed. Fisica'],
+      'E.M.C':['E.M.C','E.M.C.','EMC','Educação Moral e Cívica'],
+      'E.V.P':['E.V.P','E.V.P.','EVP','Educação Visual e Plástica'],
+      'Ed. Laboral':['Ed. Laboral','Educação Laboral','Ed. Laboral e Empreendedorismo','Educação Laboral e Empreendedorismo','Empreendedorismo']
+    };
+    return map[key] || [key];
+  }
+  function findValue(object, key) {
+    if (!object) return undefined;
+    for (const candidate of aliases(key)) {
+      if (object[candidate] !== undefined && object[candidate] !== null && object[candidate] !== '') return object[candidate];
+    }
+    return undefined;
+  }
   function mark(npClasse, classCode, key) {
-    const value = npClasse[classCode] && npClasse[classCode][key];
+    const value = findValue(npClasse[classCode], key);
     return value === null || value === undefined || value === '' || !Number.isFinite(Number(value))
       ? '--' : String(Math.round(Number(value)));
   }
   function finalText(mFinais, key) {
-    const value = mFinais[key];
+    const value = findValue(mFinais, key);
     return value === null || value === undefined || value === '' ? '--' : extenso(value);
   }
   function fillTable9(doc, data) {
