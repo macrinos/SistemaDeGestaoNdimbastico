@@ -191,10 +191,11 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 
 **Limite actual:** a identificação dos nomes e dos números de ordem está estruturalmente confirmada, mas a contagem final de classificações, a resolução dos blocos duplicados de Educação Física, a validação das 18 linhas sem ordem e a execução final do CI continuam pendentes.
 ## 11. Próxima etapa técnica
-1. Conferir manualmente as 18 células de número de ordem vazias, identificadas na secção 10.6, e decidir se são alunos sem ordem ou se os modelos têm dados em falta.
-2. Comparar as 14 447 classificações extraídas com os valores oficiais das seis folhas «Pauta Final», incluindo MT1, MT2, MT3 e MFD por aluno/disciplina.
-3. Quando o responsável pelo ambiente de desenvolvimento o preparar, aplicar as duas migrações numa base Supabase de desenvolvimento e testar RLS, permissões, importação, duplicados, rollback e consulta.
-4. Executar testes ponta a ponta no navegador: importar os seis ficheiros, rever correspondências, confirmar, consultar o histórico, verificar Termos e Certificados e garantir que os modelos DOCX oficiais não sofrem alterações de layout.
-5. Incluir e auditar modelos reais de 9.ª Classe e 2.º Ano EJA, caso sejam necessários para o fluxo final.
+1. Fechar a nova auditoria estrutural dos seis XLSM, confirmando as linhas de cabeçalho, as colunas duplicadas de Educação Física e a comparação de cada classificação com a sua célula original.
+2. Classificar as 18 linhas sem número de ordem como alunos sem ordem ou linhas não pertencentes à lista de alunos; manter vazio quando a fonte não tiver ordem.
+3. Comparar os valores oficiais MT1, MT2, MT3 e MFD com os valores extraídos, resolvendo os conflitos de colunas duplicadas sem inferir qual é a correcta.
+4. Incluir e auditar modelos reais de 9.ª Classe e 2.º Ano EJA, caso sejam necessários para o fluxo final.
+5. Após a preparação do ambiente de desenvolvimento pelo responsável do projecto, aplicar as migrações numa base Supabase isolada e testar RLS, permissões, importação, duplicados, rollback e consulta.
+6. Executar testes ponta a ponta no navegador: importar os seis ficheiros, rever correspondências, confirmar, consultar o histórico, verificar Termos e Certificados e comparar os modelos DOCX oficiais sem alterações de layout.
 
-**Critério de saída:** valores de todas as classificações comparados com as fontes, ordens em falta resolvidas ou explicitamente mantidas vazias, migrações executadas em ambiente de desenvolvimento, fluxos completos testados e documentos oficiais comparados com os resultados esperados.
+**Critério de saída:** extracção exacta e comprovada de todas as classificações, número de ordem validado ou explicitamente vazio, migrações testadas em desenvolvimento, fluxos completos aprovados e documentos oficiais preservados.
