@@ -338,7 +338,7 @@
     const sectPr = Array.from(body.childNodes).find(n => n.nodeType===1 && n.localName==='sectPr');
     body.insertBefore(tbl, sectPr || null);
   }
-  function stripSqlAndExternalLinks(zip, doc) {
+  async function stripSqlAndExternalLinks(zip, doc) {
     // Elimina campos Word de mala directa/consulta que podem provocar pedidos de ligação SQL.
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
     const sqlField = /\\b(DATABASE|SQL|DDE|DDEAUTO|INCLUDETEXT|INCLUDEPICTURE|LINK|RD|QUERY)\\b/i;
@@ -371,27 +371,28 @@
       }
     });
     // Remove relações com destinos externos (incluindo fontes de dados e ficheiros vinculados).
-    Object.keys(zip.files).filter(n=>n.endsWith('.rels')).forEach(async name=>{
-      const file=zip.file(name); if(!file) return;
+    for (const name of Object.keys(zip.files).filter(n=>n.endsWith('.rels'))) {
+      const file=zip.file(name); if(!file) continue;
       const xml=parseXml(await file.async('text'));
       Array.from(xml.getElementsByTagName('*')).filter(el=>
-        el.getAttribute('TargetMode')==='External'
+        el.getAttribute('TargetMode')==='External' ||
+        /connections|queryTables|queries/i.test(el.getAttribute('Target')||'')
       ).forEach(el=>el.parentNode.removeChild(el));
       zip.file(name,new XMLSerializer().serializeToString(xml));
-    });
+    }
     // Eliminar componentes explícitos de ligação a bases de dados/consultas, se existirem.
     Object.keys(zip.files).filter(n=>
       /(^|\\/)(connections\\.xml|queryTables\\/|queries\\/)/i.test(n)
     ).forEach(n=>zip.remove(n));
     // Remover referências a componentes eliminados no [Content_Types].xml.
     const types=zip.file('[Content_Types].xml');
-    if(types) types.async('text').then(source=>{
-      const xml=parseXml(source);
+    if(types) {
+      const xml=parseXml(await types.async('text'));
       Array.from(xml.getElementsByTagName('*')).filter(el=>
         /connections|queryTables|queries/i.test(el.getAttribute('PartName')||'')
       ).forEach(el=>el.parentNode.removeChild(el));
       zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(xml));
-    });
+    }
   }
 
   async function emitDocx(alunoId) {
@@ -432,7 +433,7 @@
     if (isEJA) fillTableEJA(doc, data);
     else fillTable9(doc, data);
     appendSignatureBlock(doc, dados);
-    stripSqlAndExternalLinks(zip, doc);
+    await stripSqlAndExternalLinks(zip, doc);
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
       type: 'blob',
