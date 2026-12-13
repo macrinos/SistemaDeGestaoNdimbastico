@@ -2522,3 +2522,375 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     padding:10px;
   }
 }
+
+
+/* ADMINISTRAÇÃO — FASE 7 — GRUPO 3E */
+@media screen {
+  #tab-users > .sh,
+  #tab-controlo > .sh,
+  #tab-definicoes > .sh,
+  #tab-historico > .sh {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:14px;
+    padding:15px 18px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:14px;
+    background:var(--bg1);
+  }
+  #tab-users > .sh .sh-title,
+  #tab-controlo > .sh .sh-title,
+  #tab-definicoes > .sh .sh-title,
+  #tab-historico > .sh .sh-title {
+    color:var(--tx);
+    font-size:20px;
+    font-weight:800;
+    letter-spacing:-.02em;
+  }
+  #tab-users > .sh .sh-actions,
+  #tab-controlo > .sh .sh-actions,
+  #tab-definicoes > .sh .sh-actions,
+  #tab-historico > .sh .sh-actions {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  #tab-users > .sh .sh-actions > .btn,
+  #tab-controlo > .sh .sh-actions > .btn,
+  #tab-definicoes > .sh .sh-actions > .btn,
+  #tab-historico > .sh .sh-actions > .btn {
+    min-height:36px;
+    padding:8px 12px;
+    border-radius:9px;
+    font-weight:700;
+  }
+
+  /* Gestão de Utilizadores */
+  #tab-users #users-search {
+    min-width:190px;
+    min-height:36px;
+    border-radius:9px;
+  }
+  #tab-users #teacher-accounts-status {
+    border-radius:9px;
+  }
+  #tab-users > .card {
+    min-width:0;
+    padding:16px;
+    border:1px solid var(--br);
+    border-radius:13px;
+    background:var(--bg1);
+  }
+  #tab-users #users-approved-controls {
+    align-items:center;
+    gap:8px!important;
+    padding:10px;
+    border:1px solid var(--br);
+    border-radius:10px;
+    background:var(--bg2);
+  }
+  #tab-users #users-approved-controls .fc {
+    min-width:0;
+    min-height:36px;
+    border-radius:8px;
+  }
+  #tab-users #users-pending,
+  #tab-users #users-approved {
+    min-width:0;
+  }
+  #tab-users .user-card {
+    border:1px solid var(--br);
+    border-radius:10px!important;
+    transition:border-color .18s,box-shadow .18s;
+  }
+  #tab-users .user-card:hover {
+    border-color:var(--ac);
+    box-shadow:0 2px 10px var(--glow);
+  }
+
+  /* Controlo de Acessos */
+  #tab-controlo > .card {
+    min-width:0;
+    padding:16px;
+    border:1px solid var(--br);
+    border-radius:13px;
+    background:var(--bg1);
+  }
+  #tab-controlo > .card .card-title {
+    margin-bottom:10px;
+    color:var(--tx);
+    font-size:12px;
+    letter-spacing:.025em;
+  }
+  #tab-controlo #controlo-tabs-acesso-grid,
+  #tab-controlo #controlo-tabs-edicao-grid,
+  #tab-controlo #controlo-btns-grid {
+    grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));
+    gap:9px!important;
+  }
+  #tab-controlo #controlo-tabs-acesso-grid > label,
+  #tab-controlo #controlo-tabs-edicao-grid > label,
+  #tab-controlo #controlo-btns-grid > label {
+    min-width:0;
+    min-height:44px;
+    border:1px solid var(--br);
+    border-radius:9px;
+    transition:border-color .18s;
+  }
+  #tab-controlo #controlo-tabs-acesso-grid > label:has(input:not(:disabled)),
+  #tab-controlo #controlo-tabs-edicao-grid > label:has(input:not(:disabled)),
+  #tab-controlo #controlo-btns-grid > label {
+    cursor:pointer;
+  }
+  #tab-controlo #controlo-tabs-acesso-grid input,
+  #tab-controlo #controlo-tabs-edicao-grid input,
+  #tab-controlo #controlo-btns-grid input {
+    flex:0 0 auto;
+    accent-color:var(--ac);
+  }
+  #tab-controlo #controlo-juris-lista > div:not(.empty) {
+    border-radius:11px!important;
+    margin-bottom:9px!important;
+    box-shadow:0 1px 4px rgba(0,0,0,.05);
+  }
+  #tab-controlo #controlo-juris-lista .juris-cls-sel {
+    min-height:36px;
+    border-radius:8px;
+  }
+  #tab-controlo #controlo-juris-lista .juris-trm-chk {
+    min-height:29px;
+  }
+
+  /* Definições da Escola e do Sistema */
+  #tab-definicoes #def-subtabs {
+    gap:6px;
+    padding:5px;
+    margin-bottom:14px;
+    border:1px solid var(--br);
+    border-radius:11px;
+    background:var(--bg1);
+  }
+  #tab-definicoes #def-subtabs .itab {
+    min-height:36px;
+    padding:8px 13px;
+    border-radius:8px;
+    font-weight:700;
+  }
+  #tab-definicoes #def-sub-escola > .g2 {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:13px!important;
+    align-items:start;
+  }
+  #tab-definicoes #def-sub-escola .card,
+  #tab-definicoes #def-sub-sistema > .card {
+    min-width:0;
+    padding:16px;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-definicoes #def-sub-escola .card-title,
+  #tab-definicoes #def-sub-sistema .card-title {
+    color:var(--tx);
+    letter-spacing:.02em;
+  }
+  #tab-definicoes #def-sub-escola .fg,
+  #tab-definicoes #def-sub-sistema .fg {
+    min-width:0;
+    margin-bottom:12px;
+  }
+  #tab-definicoes #def-sub-escola .fc,
+  #tab-definicoes #def-sub-sistema .fc {
+    max-width:100%;
+    min-width:0;
+    min-height:37px;
+    border-radius:8px;
+  }
+  #tab-definicoes #def-sub-escola .fl,
+  #tab-definicoes #def-sub-sistema .fl {
+    color:var(--tx2);
+    font-size:11px;
+    font-weight:700;
+  }
+  #tab-definicoes #def-sub-escola .photo-area {
+    flex:0 0 auto;
+    overflow:hidden;
+  }
+  #tab-definicoes #d-doc-sigs,
+  #tab-definicoes #d-dt-list,
+  #tab-definicoes #def-discs-classe-list,
+  #tab-definicoes #def-profs-list {
+    min-width:0;
+    max-width:100%;
+  }
+  #tab-definicoes .margin-grid {
+    gap:10px;
+  }
+  #tab-definicoes .margin-field {
+    min-width:0;
+  }
+  #tab-definicoes #def-sub-sistema .alert {
+    line-height:1.5;
+  }
+  #tab-definicoes #section-discs-classe,
+  #tab-definicoes #section-discs-prof,
+  #tab-definicoes #section-autosync-config,
+  #tab-definicoes #quota-backoff-section {
+    scroll-margin-top:72px;
+  }
+
+  /* Histórico */
+  #tab-historico > .card {
+    min-width:0;
+    border:1px solid var(--br);
+    border-radius:12px;
+    background:var(--bg1);
+  }
+  #tab-historico #hist-fil-user,
+  #tab-historico #hist-fil-area,
+  #tab-historico #hist-fil-de,
+  #tab-historico #hist-fil-ate,
+  #tab-historico #hist-fil-tipo,
+  #tab-historico #hist-fil-origem {
+    min-width:0;
+    min-height:37px;
+    border-radius:8px;
+  }
+  #tab-historico #hist-stats {
+    display:grid!important;
+    grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+    gap:10px!important;
+  }
+  #tab-historico #hist-stats > div {
+    min-width:0;
+    border-radius:10px!important;
+  }
+  #tab-historico .card[style*="overflow:hidden"] > div {
+    max-width:100%;
+    overflow-x:auto;
+    scrollbar-width:thin;
+  }
+  #tab-historico .card[style*="overflow:hidden"] table {
+    min-width:760px;
+  }
+  #tab-historico #hist-tbody td {
+    vertical-align:top;
+  }
+  #tab-historico #hist-tbody td:last-child {
+    min-width:220px;
+    overflow-wrap:anywhere;
+  }
+  #tab-historico #hist-pagination {
+    align-items:center;
+  }
+  #tab-historico #hist-pagination .btn {
+    min-height:34px;
+    border-radius:8px;
+  }
+}
+@media screen and (max-width:900px) {
+  #tab-definicoes #def-sub-escola > .g2 {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #tab-users > .sh,
+  #tab-controlo > .sh,
+  #tab-definicoes > .sh,
+  #tab-historico > .sh {
+    align-items:flex-start;
+    flex-direction:column;
+  }
+  #tab-users > .sh .sh-actions,
+  #tab-controlo > .sh .sh-actions,
+  #tab-definicoes > .sh .sh-actions,
+  #tab-historico > .sh .sh-actions {
+    width:100%;
+    justify-content:flex-start;
+  }
+}
+@media screen and (max-width:768px) {
+  #tab-users > .sh,
+  #tab-controlo > .sh,
+  #tab-definicoes > .sh,
+  #tab-historico > .sh {
+    padding:13px;
+    margin-bottom:11px;
+  }
+  #tab-users > .sh .sh-title,
+  #tab-controlo > .sh .sh-title,
+  #tab-definicoes > .sh .sh-title,
+  #tab-historico > .sh .sh-title {
+    font-size:18px;
+  }
+  #tab-users > .sh .sh-actions > .btn,
+  #tab-controlo > .sh .sh-actions > .btn,
+  #tab-definicoes > .sh .sh-actions > .btn,
+  #tab-historico > .sh .sh-actions > .btn {
+    flex:1 1 auto;
+  }
+  #tab-users #users-search {
+    flex:1 1 100%;
+    max-width:none!important;
+  }
+  #tab-users #users-approved-controls {
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr);
+  }
+  #tab-users #users-approved-controls .fc {
+    max-width:none!important;
+    width:100%;
+  }
+  #tab-users > .card,
+  #tab-controlo > .card,
+  #tab-definicoes #def-sub-escola .card,
+  #tab-definicoes #def-sub-sistema > .card {
+    padding:12px;
+  }
+  #tab-users .user-card {
+    align-items:flex-start!important;
+    flex-direction:column;
+  }
+  #tab-users .user-card > div:last-child {
+    width:100%;
+    justify-content:flex-start;
+  }
+  #tab-controlo #controlo-tabs-acesso-grid,
+  #tab-controlo #controlo-tabs-edicao-grid,
+  #tab-controlo #controlo-btns-grid {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #tab-controlo #controlo-juris-lista > div:not(.empty) > div:nth-child(2) {
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  #tab-controlo #controlo-juris-lista .juris-cls-sel {
+    width:100%;
+    max-width:none!important;
+  }
+  #tab-definicoes #def-subtabs {
+    width:100%;
+  }
+  #tab-definicoes #def-subtabs .itab {
+    flex:1 1 0;
+    min-width:0;
+    padding:8px 7px;
+    font-size:11px;
+  }
+  #tab-definicoes #def-sub-escola .g2 {
+    grid-template-columns:minmax(0,1fr);
+  }
+  #tab-definicoes #def-sub-escola .flex.gap {
+    flex-wrap:wrap;
+  }
+  #tab-historico > .card[style*="padding:0"] {
+    padding:0!important;
+  }
+  #tab-historico #hist-stats {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  #tab-historico #hist-filtrar {
+    width:100%;
+  }
+}

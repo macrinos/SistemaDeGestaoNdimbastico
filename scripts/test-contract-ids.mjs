@@ -619,5 +619,55 @@ assert.ok(estatisticaSource.includes("cont.innerHTML=m.map") && estatisticaSourc
 assert.ok(estatisticaModelSource.includes("bar.insertAdjacentHTML('afterend',html)") && estatisticaModelSource.includes("style.id='est-modelo-78-css'") && estatisticaModelSource.includes('id="est-modelo-78"'), 'O relatório oficial 7.ª/8.ª deve continuar dinâmico e manter o seu CSS próprio.');
 assert.equal(document.querySelectorAll('#est-modelo-78').length,0,'#est-modelo-78 é gerado em execução e não pode ser pré-criado no HTML.');
 
+
+
+// ADMINISTRAÇÃO — FASE 7, GRUPO 3E: quatro áreas administrativas e conteúdo dinâmico.
+const adminTabs = [
+  'users','controlo','definicoes','historico'
+];
+const adminTabIds = ["tab-users","users-search","btn-refresh-users","btn-gerar-contas-professores","btn-mapa-credenciais-professores","teacher-accounts-status","users-pending","users-approved-controls","users-sort","users-filter-class","users-filter-turma","users-filter-gender","users-approved","tab-controlo","btn-salvar-controlo","controlo-tabs-acesso-grid","controlo-tabs-edicao-grid","controlo-btns-grid","controlo-juris-lista","controlo-juris-empty","tab-definicoes","btn-salvar-def","def-subtabs","def-sub-escola","d-emoji","d-sname","d-escola","d-ano","sig-area","sig-input","btn-sig-load","btn-sig-rm","d-cab1","d-cab2","d-cab3","d-cab4","d-cab5","d-dir","d-sped","d-sadm","d-csec","d-cert-conferido","d-doc-sigs","d-pauta-numero","d-pauta-local","d-pauta-dia","d-pauta-mes","d-pauta-ano","d-pauta-data-preview","d-conselho-local","d-conselho-dia","d-conselho-mes","d-conselho-ano","d-conselho-data-preview","d-cert-num","d-cert-decreto","d-cert-processo","d-cert-livro","d-cert-colegio","d-cert-b-branco","d-cert-municipio-escola","d-dt-list","btn-add-dt","d-mg-top","d-mg-bot","d-mg-left","d-mg-right","typo-panel-certificado","typo-panel-pautageral","typo-panel-pautatrim","typo-panel-minipauta","typo-panel-boletim","typo-panel-termo","typo-panel-cartao","typo-panel-lista","d-cert-texto-completo","d-cert-ciclo-basico","d-cert-ciclo-eja","d-cert-label-conferido","d-cert-label-dir","d-cert-rodape-a","d-cert-rodape-b","d-prazo-data","d-prazo-dias","prazo-status-preview","btn-def-prazo","btn-limpar-prazo","def-sub-sistema","d-bloquear-admin-reg","btn-salvar-controlo-reg","section-discs-classe","def-discs-classe-list","btn-salvar-discs-classe","section-discs-prof","def-profs-list","btn-refresh-profs-discs","section-autosync-config","d-autosync-interval","btn-salvar-autosync","autosync-status","quota-pct-label","quota-bar","quota-ops-label","btn-bkp-now","btn-restore","restore-input","btn-limpar-navegacao","limpar-nav-status","btn-concluir-ano-def","btn-consultar-anos","btn-exp-ano-completo","quota-backoff-section","quota-backoff-label","quota-backoff-bar","quota-alert","tab-historico","btn-export-hist","btn-limpar-hist","hist-fil-user","hist-fil-area","hist-fil-de","hist-fil-ate","hist-fil-tipo","btn-hist-filtrar","hist-fil-origem","hist-stats","hist-tbody","hist-empty","hist-pagination"];
+const adminTabVisualStart = styles.indexOf('/* ADMINISTRAÇÃO — FASE 7 — GRUPO 3E */');
+assert.ok(adminTabVisualStart >= 0, 'Os estilos de Administração — FASE 7, Grupo 3E devem existir.');
+const adminTabVisualCss = styles.slice(adminTabVisualStart);
+assert.ok(adminTabVisualCss.includes('@media screen'), 'Os estilos de Administração devem estar limitados ao ecrã.');
+for (const selector of [
+  '#tab-users > .sh','#tab-controlo > .sh','#tab-definicoes > .sh','#tab-historico > .sh',
+  '#tab-users .user-card','#tab-users #users-approved-controls',
+  '#tab-controlo #controlo-tabs-acesso-grid','#tab-controlo #controlo-tabs-edicao-grid',
+  '#tab-controlo #controlo-btns-grid','#tab-controlo #controlo-juris-lista',
+  '#tab-definicoes #def-subtabs','#tab-definicoes #def-sub-escola > .g2',
+  '#tab-definicoes #def-sub-sistema > .card','#tab-historico #hist-stats',
+  '#tab-historico #hist-pagination','#tab-historico #hist-tbody'
+]) {
+  assert.ok(adminTabVisualCss.includes(selector), 'O Grupo 3E deve uniformizar o componente: '+selector);
+}
+assert.ok(adminTabVisualCss.includes('@media screen and (max-width:900px)') && adminTabVisualCss.includes('@media screen and (max-width:768px)'), 'As quatro áreas administrativas devem adaptar-se a tablet e telemóvel.');
+assert.ok(!adminTabVisualCss.includes('@media print'), 'O Grupo 3E não pode acrescentar regras de impressão.');
+assert.ok(!/#[0-9a-f]{3,8}\\b/i.test(adminTabVisualCss), 'O CSS do Grupo 3E deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/display\\s*:\\s*none/i.test(adminTabVisualCss), 'O Grupo 3E não pode alterar a visibilidade funcional das sub-abas.');
+for (const id of adminTabIds) {
+  const node=document.getElementById(id);
+  assert.ok(node, 'O contrato de Administração deve preservar #'+id+'.');
+  assert.equal(document.querySelectorAll('#'+id).length, 1, 'O ID administrativo deve existir uma única vez: #'+id+'.');
+  const tab=adminTabs.find(t=>document.getElementById('tab-'+t)?.contains(node));
+  assert.ok(tab, '#'+id+' deve permanecer dentro de uma das quatro abas administrativas.');
+}
+for (const id of ['btn-refresh-users','btn-gerar-contas-professores','btn-mapa-credenciais-professores']) {
+  assert.equal(document.querySelector('#tab-users #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar dentro das acções do cabeçalho.');
+}
+for (const id of ['btn-salvar-controlo','btn-salvar-def','btn-export-hist','btn-limpar-hist']) {
+  const tab=id==='btn-salvar-controlo'?'controlo':id==='btn-salvar-def'?'definicoes':'historico';
+  assert.equal(document.querySelector('#tab-'+tab+' #'+id).parentElement.classList.contains('sh-actions'), true, '#'+id+' deve continuar dentro das acções do cabeçalho.');
+}
+for (const id of ['tab-acesso-cb','tab-edicao-cb','btn-cb','juris-cls-sel','juris-trm-chk','juris-count-demo','juris-status-demo','hist-pg','user-card']) {
+  assert.equal(document.querySelectorAll('#'+id).length,0,'O elemento '+id+' é gerado em execução e não deve ser pré-criado no HTML.');
+}
+const adminAppSource=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+assert.ok(adminAppSource.includes('pendingDiv.innerHTML') && adminAppSource.includes('approvedDiv.innerHTML') && adminAppSource.includes('class="user-card"'), 'Os cartões de utilizadores devem continuar a ser gerados pelo app.js.');
+assert.ok(adminAppSource.includes('function loadControlTab') && adminAppSource.includes('gAcesso.innerHTML') && adminAppSource.includes('gEdicao.innerHTML') && adminAppSource.includes('gB.innerHTML'), 'As grelhas de permissões devem continuar dinâmicas e ligadas às permissões.');
+assert.ok(adminAppSource.includes('function loadJurisConselho') && adminAppSource.includes('class="juris-trm-chk"') && adminAppSource.includes('class="juris-cls-sel"'), 'A configuração de Júris deve continuar gerada dinamicamente.');
+assert.ok(adminAppSource.includes('function renderHistStats') && adminAppSource.includes('function renderHistTable') && adminAppSource.includes('hist-pg'), 'As estatísticas, linhas e paginação do Histórico devem continuar dinâmicas.');
+assert.ok(adminTabVisualCss.includes('#def-subtabs') && !/#[^\\s,{]*def-sub-sistema[^}]*display\\s*:/i.test(adminTabVisualCss), 'O Grupo 3E não deve substituir a lógica de visibilidade de #def-sub-sistema.');
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
