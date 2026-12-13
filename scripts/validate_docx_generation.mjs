@@ -108,6 +108,11 @@ async function generatedDoc(classe,id) {
   const bodyText=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(' ');
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
+  if (!bodyText.includes('Conferente Teste')) {
+    const paras=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','p')).map(p=>Array.from(p.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(''));
+    const at=paras.findIndex(x=>/Conferido por/i.test(x));
+    console.log('DEBUG_CONFERIDO',paras.slice(Math.max(0,at-2),at+8));
+  }
   assert(bodyText.includes('Conferente Teste'),'o campo Conferido por deve ser preenchido');
   assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
