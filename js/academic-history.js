@@ -213,7 +213,7 @@ async function renderImport(id){
       currentStudent=normalizeStudent(roster);
      }
     }
-    if(action==='create_new') newStudent=normalizeStudent({nome:row.source_full_name,processo:row.source_process_number});
+    if(action==='create_new') newStudent=normalizeStudent({nome:row.source_full_name});
     await rpc('review_academic_history_row',{
      p_row_id:row.id,p_action:action,p_student_id:studentId,
      p_current_student:currentStudent,p_new_student:newStudent,
