@@ -95,7 +95,7 @@
     const nome = getStudentValue(aluno, ['nome']);
     const pai = getStudentValue(aluno, ['pai']);
     const mae = getStudentValue(aluno, ['mae']);
-    const natural = getStudentValue(aluno, ['natural']);
+    const natural = getStudentValue(aluno, ['nat', 'natural']);
     const municipio = getStudentValue(aluno, ['mun', 'municipio']);
     const provincia = getStudentValue(aluno, ['prov', 'provincia']);
     const bi = getStudentValue(aluno, ['bi', 'numBI']);
