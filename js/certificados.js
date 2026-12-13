@@ -269,6 +269,18 @@ async function loadCertificados() {
   // Actualizar Sv após eventuais actualizações
   Sv = S();
 
+  // A emissão oficial está limitada às classes com modelos DOCX aprovados.
+  const classesComCertificado = new Set(['9', 'EJA2']);
+  const filtroClasse = document.getElementById('cert-cls');
+  if (filtroClasse) {
+    const valorAnterior = filtroClasse.value;
+    filtroClasse.innerHTML = '<option value="">Todas as classes elegíveis</option>'
+      + '<option value="9">9.ª Classe</option>'
+      + '<option value="EJA2">2.º Ano EJA</option>';
+    filtroClasse.value = classesComCertificado.has(valorAnterior) ? valorAnterior : '';
+  }
+  alunos = (alunos || []).filter(a => classesComCertificado.has(String(a.classe)));
+
   const srch = (document.getElementById('cert-search')?.value||'').toLowerCase().trim();
   const cls  = document.getElementById('cert-cls')?.value  || '';
   const trm  = document.getElementById('cert-trm')?.value  || '';
@@ -422,6 +434,8 @@ async function exportarCertExcel() {
 
   const Sv = S();
   let alunos = await getAllAlunosAno(); // OPT-1
+  // A exportação em lote respeita os mesmos dois modelos oficiais disponíveis.
+  alunos = (alunos || []).filter(a => ['9','EJA2'].includes(String(a.classe)));
   // getAllAlunosAno já filtra por ano activo
   const clsF = document.getElementById('cert-cls')?.value || '';
   const trmF = document.getElementById('cert-trm')?.value || '';
