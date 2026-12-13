@@ -6985,9 +6985,32 @@ function imprimirActaConselho(){
   _imprimirActaCN(c,t,window._cnListaAtual&&window._cnListaAtual[S.ano+'_'+c+'_'+t]||[],c==='9'||c==='EJA2');
 }
 
-// ════════════════════════════════════════════════════════════════
-// FUNÇÃO loadPT ORIGINAL (restaurada) - mantém lógica de desistidos
-// ════════════════════════════════════════════════════════════════
+// Estado partilhado dos controlos de notas dos alunos desistidos.
+window._sgeMostrarNotasDesistidos = window._sgeMostrarNotasDesistidos === true;
+
+function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa) {
+  if (aluno && aluno._desistidoTri) return true;
+  let disciplinasComNotas = 0;
+  for (const disciplina of disciplinas) {
+    const n = usarMapa ? getN_map(notas, aluno.id, disciplina, ano) : getN(notas, aluno.id, disciplina, ano);
+    if (['mt1','mt2','mt3','ne','rec'].some(c => n[c] !== null && n[c] !== undefined && n[c] !== '')) disciplinasComNotas++;
+  }
+  return disciplinasComNotas <= 6;
+}
+function _sgeLigarBotaoDesistidos(id, recarregar) {
+  const btn = document.getElementById(id);
+  if (!btn) return;
+  const actualizar = () => {
+    btn.textContent = window._sgeMostrarNotasDesistidos ? '🙈 Ocultar notas dos desistidos' : '👁️ Mostrar notas dos desistidos';
+    btn.setAttribute('aria-pressed', window._sgeMostrarNotasDesistidos ? 'true' : 'false');
+  };
+  actualizar();
+  btn.onclick = () => {
+    window._sgeMostrarNotasDesistidos = !window._sgeMostrarNotasDesistidos;
+    actualizar();
+    recarregar();
+  };
+}
 
 async function loadPT(){
   const _tPT=(typeof getDocTypo==='function')?getDocTypo('pautatrim'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
@@ -7012,34 +7035,22 @@ async function loadPT(){
   
   const triNum = parseInt(tri);
 
-  // Só a marcação explícita do administrador permite ocultar as notas como desistência.
-  // Trimestres futuros sem classificações não podem apagar notas já lançadas.
-  function _desistidoEmTriPT(a) {
-    return a._desistidoTri ? parseInt(a._desistidoTri) : null;
-  }
-
-  const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----<\/td>';
+  const tdD = '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#ef4444;font-weight:bold;background:#fff5f5;border:1px solid #fca5a5">----<\\/td>';
 
   let rows='';
   
   for(const a of alunos){
-    const desistidoTri = _desistidoEmTriPT(a);
-
-    // REGRA: qualquer aluno com situação Desistido/a em QUALQUER trimestre
-    // mostra ---- em TODOS os trimestres, independentemente das notas que tenha
-    if (desistidoTri !== null) {
+    const isDesistido = _sgeAlunoDesistidoPorNotas(a, dd, notas, S.ano, false);
+    if (isDesistido && !window._sgeMostrarNotasDesistidos) {
       const cellsDesist = dd.map(()=>tdD).join('');
       rows += '<tr style="background:#fff5f5">'
-        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\/td>'
-        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\/td>'
+        + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '<\\/td>'
+        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '<\\/td>'
         + cellsDesist
-        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\/td>'
-        + '<\/tr>';
+        + '<td style="font-weight:bold;color:#dc2626">Desistido/a<\\/td>'
+        + '<\\/tr>';
       continue;
     }
-
-    // Não ocultar classificações só porque ainda faltam notas de outras disciplinas.
-    // A desistência é determinada pela marcação explícita do administrador.
 
     let disciplinasComNota = 0;
     let disciplinasNegativas = 0;
@@ -7062,8 +7073,8 @@ async function loadPT(){
     }).join('');
     
     let sit;
-    if (disciplinasComNota === 0) {
-      sit = 'Sem classificações';
+    if (isDesistido) {
+      sit = 'Desistido/a';
     } else if (disciplinasNegativas > 0) {
       sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Não Apto/a' : 'Não Transita';
     } else {
@@ -7087,6 +7098,7 @@ async function loadPT(){
     '<div class="tbl-wrap"><table style="color:#111"><thead><tr>' + heads + '</thead><tbody>' + rows + '</tbody></table></div>' +
     gerarSigs('pautatrim') +
     '</div></div>';
+  _sgeLigarBotaoDesistidos('btn-toggle-desistidos-pt', () => loadPT());
 }
 
 // ========== PAUTA GERAL ==========
@@ -7134,22 +7146,16 @@ async function loadPG(){
   thDisc+='<th rowspan="2" style="text-align:center;border:1px solid #999;background:#d1fae5;font-size:'+_pgFs+';padding:5px 3px;width:40px">MED.<br><span style="font-size:7px;font-weight:normal">(÷12)</span></th>'
     +'<th rowspan="2" style="text-align:center;border:1px solid #999;background:#e5e7eb;font-size:'+_pgFs+';padding:5px 3px;min-width:70px">SITUAÇÃO</th>';
 
-  // A pauta geral só oculta classificações quando o administrador marcou
-  // explicitamente o aluno como desistente.
-  function _desistidoTriPG(a) {
-    return a._desistidoTri ? parseInt(a._desistidoTri) : null;
-  }
   let rows='';
   for(let idx=0;idx<alunos.length;idx++){
     const a=alunos[idx];
-    const desistidoTri = _desistidoTriPG(a);
-    const isDesistidoPG = desistidoTri !== null;
+    const isDesistidoPG = _sgeAlunoDesistidoPorNotas(a, dd, notasMap, S.ano, true);
+    const ocultarNotasDesistido = isDesistidoPG && !window._sgeMostrarNotasDesistidos;
     let neg=0,sem=0;
     let cellsHtml='';
-    if(isDesistidoPG){
-      // Mostrar ---- em todas as células de notas
+    if(ocultarNotasDesistido){
       const tdD='<td style="text-align:center;border:1px solid #fca5a5;font-size:8px;padding:2px;color:#ef4444;background:#fff5f5">----</td>';
-      cellsHtml=dd.map(()=>tdD.repeat(isExame?4:4)).join('');
+      cellsHtml=dd.map(()=>tdD.repeat(4)).join('');
       sem=dd.length; neg=dd.length;
     } else if(isExame){
       cellsHtml=dd.map(d=>{
@@ -7188,13 +7194,14 @@ async function loadPG(){
       }).join('');
     }
     let sit;
-    if(isDesistidoPG||sem>=dd.length){ sit='Desistido/a'; }
+    if(isDesistidoPG){ sit='Desistido/a'; }
+    else if(sem>=dd.length){ sit='Desistido/a'; }
     else{
       if(neg>0){ sit=isExame?'Não Apto/a':'Não Transita'; }else{ sit=isExame?'Apto/a':'Transita'; }
     }
     const semTodasDisciplinas = sem >= dd.length;
-    const media=(isDesistidoPG || semTodasDisciplinas)?'---':calcMediaGeral(a,notasMap,S.ano).toFixed(2);
-    const mediaClr=(isDesistidoPG || semTodasDisciplinas)?'#ef4444':(parseFloat(media)<10?'#dc2626':'#1d4ed8');
+    const media=(ocultarNotasDesistido || semTodasDisciplinas)?'---':calcMediaGeral(a,notasMap,S.ano).toFixed(2);
+    const mediaClr=(ocultarNotasDesistido || semTodasDisciplinas)?'#ef4444':(parseFloat(media)<10?'#dc2626':'#1d4ed8');
     const sitClr=sit.includes('Não')||sit==='Desistido/a'?'#dc2626':'#15803d';
     const rowBg=isDesistidoPG?'#fff5f5':(idx%2===0?'#fff':'#f8fafc');
     rows+='<tr style="background:'+rowBg+'">'
@@ -7231,6 +7238,7 @@ async function loadPG(){
     +'</table></div>'
     +gerarSigs('pautageral')
     +'</div></div>';
+  _sgeLigarBotaoDesistidos('btn-toggle-desistidos-pg', () => loadPG());
 }
 
 // ========== BOLETIM ==========
