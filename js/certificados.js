@@ -66,15 +66,20 @@ function colTitulo(cls) {
 
 function encontrarHistorico(todos, aAtual, classeAlvo) {
   if (aAtual.masterId) {
-    const r = todos.find(x => x.masterId===aAtual.masterId && x.classe===classeAlvo && x.id!==aAtual.id);
-    if (r) return r;
+    const matches = todos.filter(x => x.masterId===aAtual.masterId && x.classe===classeAlvo && x.id!==aAtual.id);
+    if (matches.length===1) return matches[0];
   }
+  // Compatibilidade com dados legados: processo E nome exactos, únicos.
+  // Nunca associar apenas por processo ou apenas por nome.
   if (aAtual.processo) {
-    const r = todos.find(x => x.processo===aAtual.processo && x.classe===classeAlvo && x.id!==aAtual.id);
-    if (r) return r;
+    const normalizar = value => String(value||'').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+    const matches = todos.filter(x => x.processo===aAtual.processo &&
+      normalizar(x.nome)===normalizar(aAtual.nome) &&
+      x.classe===classeAlvo && x.id!==aAtual.id);
+    if (matches.length===1) return matches[0];
   }
-  const nome = (aAtual.nome||'').trim().toLowerCase();
-  return todos.find(x => (x.nome||'').trim().toLowerCase()===nome && x.classe===classeAlvo && x.id!==aAtual.id) || null;
+  return null;
 }
 
 function _sgeCanonicalCertSlot(disc, isEJA) {

@@ -18,7 +18,7 @@ const TOTAL_DISC = 12;
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
 const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
 const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
-const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','users','definicoes'];
+const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
 const ALL_BTNS = [
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
@@ -71,7 +71,7 @@ const TAB_TITLES = {
   dashboard:'Menu Principal',matricula:'Nova Matrícula',alunos:'Lista dos Alunos',
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
-  certificados:'Certificados',
+  certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
   cartao:'Cartão do Aluno',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
   comunicados:'📢 Comunicados e Avisos'
 };
@@ -571,6 +571,7 @@ function _renderPaginaAlunos() {
       + '<td style="padding:6px 8px;'+sitC+'">'+escHTML(sit)+'</td>'
       + '<td style="padding:6px 8px">'
         + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
+        + ((window.currentUser && [window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
         + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
       + '</td>'
       + '</tr>';
@@ -579,6 +580,14 @@ function _renderPaginaAlunos() {
   _renderNavAlunos();
   // Re-ligar eventos dos botões de acção
   tbody.querySelectorAll('.al-ver-btn').forEach(b => b.addEventListener('click', () => verAluno && verAluno(b.dataset.id)));
+  tbody.querySelectorAll('.al-history-btn').forEach(b => b.addEventListener('click', async () => {
+    if (typeof verAluno === 'function') await verAluno(b.dataset.id);
+    const panel = document.getElementById('academic-history-student-panel');
+    if (panel && window.AcademicHistory) {
+      panel.style.display = 'block';
+      await window.AcademicHistory.renderStudentHistory(b.dataset.id, panel);
+    }
+  }));
   tbody.querySelectorAll('.al-del-btn').forEach(b => b.addEventListener('click', () => apagarAluno && apagarAluno(b.dataset.id, b.dataset.nome)));
 }
 
@@ -2995,7 +3004,9 @@ function exportHistorico() {
 }
 
 function applyPermissions() {
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
+  const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = currentUser.role === 'teacher';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
@@ -3039,7 +3050,7 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Mostrar aba histórico só para admins
+  // Elementos exclusivos de administração; a Secretaria recebe as permissões próprias abaixo.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
   // A secção Administração mantém a classe admin-only e só aparece para administradores.
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
@@ -3047,7 +3058,15 @@ function applyPermissions() {
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
-    
+
+    // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
+    // o perfil-base "teacher" usado pelo restante do sistema.
+    if (isAcademicSecretary && ['matricula','alunos','dados','historicoescolar','termos','certificados'].includes(tab)) {
+      btn.classList.remove('disabled');
+      btn.style.display = '';
+      return;
+    }
+
     // Admin access all tabs
     if (isAdmin) {
       btn.classList.remove('disabled');
@@ -5820,7 +5839,8 @@ async function verAluno(id){
     +'<div><span style="color:var(--tx3)">BI:</span> '+(a.bi||'--')+'</div>'
     +'<div><span style="color:var(--tx3)">Município:</span> '+(a.mun||'--')+'</div>'
     +'</div>'
-    +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>';
+    +'<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th></tr></thead><tbody>'+ntbl+'</tbody></table></div>'
+    +(window.currentUser&&[window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase())) ? '<div class="flex gap mt"><button type="button" class="btn btn-s btn-sm btn-consultar-historico" data-aluno-id="'+escAttr(a.id)+'">📚 Consultar Histórico Escolar</button></div><div id="academic-history-student-panel" style="display:none;margin-top:12px"></div>' : '');
   openMo('mo-ver');
 }
 
@@ -7696,8 +7716,9 @@ async function previewTermo(aid, modoEdicao){
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
   const idxClsAtual = clsOrdem.indexOf(a.classe);
   const dd = discs(a);
-  const todosAlunos = await getAllAlunosAno(); // OPT-1
-  const todasNotas = await getAllNotasAno(); // OPT-5
+  const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
+  const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
+  const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
   const turmaAlunos = todosAlunos.filter(x=>x.anoLectivo===S.ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
   const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
   let cols='';
@@ -7716,9 +7737,18 @@ async function previewTermo(aid, modoEdicao){
       } else {
         // Coluna PASSADA (ci < idxClsAtual): buscar registo histórico desta classe
         // DEVE ser um registo de ano lectivo diferente do actual para evitar duplicados
-        if(a.masterId) aHist = todosAlunos.find(x=>x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
-        if(!aHist && a.processo) aHist = todosAlunos.find(x=>x.processo===a.processo && x.classe===cl && x.id!==a.id);
-        if(!aHist) aHist = todosAlunos.find(x=>x.nome.trim().toLowerCase()===a.nome.trim().toLowerCase() && x.classe===cl && x.id!==a.id);
+        // Prioridade ao histórico central, já ligado por decisão humana à identidade actual.
+        aHist = todosAlunos.find(x=>x._historicoCentral && x.classe===cl) || null;
+        // Compatibilidade com registos antigos: só aceitar masterId ou par processo+nome exacto e único.
+        if(!aHist && a.masterId) {
+          const exactMaster = todosAlunos.filter(x=>!x._historicoCentral && x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
+          if(exactMaster.length===1) aHist=exactMaster[0];
+        }
+        if(!aHist && a.processo) {
+          const normName = v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+          const exactPair = todosAlunos.filter(x=>!x._historicoCentral && x.classe===cl && x.id!==a.id && x.processo===a.processo && normName(x.nome)===normName(a.nome));
+          if(exactPair.length===1) aHist=exactPair[0];
+        }
       }
     }
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
@@ -7727,19 +7757,29 @@ async function previewTermo(aid, modoEdicao){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
-      nOrdem = pos>=0 ? String(pos+1) : '--';
+      nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
     }
+    const getTermNote = disc => {
+      const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
+      if(!aHist) return empty;
+      if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
+      const normDisc = value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
+      const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
+      return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&
+        (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
+    };
     let lns='';
     dd.forEach((d,di)=>{
-      const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const n = getTermNote(d);
+      const mfd = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
+      const rowDisc = aHist?._historicoCentral && n.disciplina ? n.disciplina : d;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
-      if (modoEdicao && ci <= idxClsAtual && aHist) {
+      if (modoEdicao && ci <= idxClsAtual && aHist && !aHist._historicoCentral) {
         // Células editáveis em todas as colunas não-futuras (actual e passadas)
         lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt1" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt2" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt3" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
@@ -7747,7 +7787,7 @@ async function previewTermo(aid, modoEdicao){
           +'</tr>';
       } else {
         lns+='<tr style="border-bottom:1px solid #e5e7eb">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(2):'--')+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(2):'--')+'</td>'
           +'<td style="'+cellStyle+'color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(2):'--')+'</td>'
@@ -7762,10 +7802,12 @@ async function previewTermo(aid, modoEdicao){
     if (aHist && !eColFutura) {
       const notasCol = todasNotas.filter(n => n.anoLectivo === anoH);
       // Usar exactamente a mesma lógica da Pauta Geral (considera REC, NE, MFD)
-      const sitCalc = await calcSit(aHist, notasCol, anoH);
-      // OBSERVAÇÃO deve ser EXACTAMENTE igual à SITUAÇÃO da Pauta Geral — maiúsculas
+      const sitCalc = aHist._historicoCentral
+        ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[aHist._historicoStatus] || 'Por Apurar')
+        : await calcSit(aHist, notasCol, anoH);
+      // A situação arquivada não deve ser recalculada com regras de outro ano lectivo.
       sitCol = sitCalc.toUpperCase();
-      sitColColor = (sitCalc.includes('Não') || sitCalc === 'Desistido/a') ? '#dc2626' : '#15803d';
+      sitColColor = (sitCalc.includes('Não') || sitCalc === 'Desistente') ? '#dc2626' : '#15803d';
     }
     const isExameCl_ter = cl==='9' || cl==='EJA2';
     // Construir células de dados com colunas extra para 9ª/EJA2
@@ -7773,15 +7815,16 @@ async function previewTermo(aid, modoEdicao){
     if (isExameCl_ter && !eColFutura && aHist) {
       lnsExame = '';
       dd.forEach((d,di)=>{
-        const n = getN(todasNotas, aHist.id, d, anoH);
-        const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+        const n = getTermNote(d);
+        const mfd = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
+        const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc = mfd!==null ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
+        const mt_calc = mfd!==null && (!aHist._historicoCentral || (ne!==null && ne!==undefined && ne!=='')) ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,13)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,13)+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(1):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(1):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(1):'--')+'</td>'
@@ -7795,7 +7838,7 @@ async function previewTermo(aid, modoEdicao){
     cols+='<div style="flex:1;min-width:'+(isExameCl_ter&&!eColFutura?'200px':'150px')+';border:1px solid '+(eColFutura?'#e5e7eb':'#bbb')+';border-radius:4px;padding:5px;'+(eColFutura?'opacity:0.45':'')+'">'
       +'<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
       +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
-      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')
+      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
       +'</div>'
       +'<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'
       +'<th style="text-align:left;padding:1px 3px;font-size:7px;color:#111">Disciplina</th>'
