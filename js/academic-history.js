@@ -299,7 +299,7 @@ function mapGrades(enrollment){
   by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true};
   const type=String(g.grade_type||'').toUpperCase();
   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
-  else if(type==='MFD'||type==='MFED'||type==='FINAL')by[key].mfd=g.grade_value;
+  else if(type==='MFD')by[key].mfd=g.grade_value;
   else if(type==='NE'||type==='REC')by[key][type.toLowerCase()]=g.grade_value;
  }
  return by;
@@ -326,7 +326,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
+   if(code==='lingua_estrangeira')disc=(e.foreign_language==='frances'||variant==='frances')?'Língua Francesa':(e.foreign_language==='ingles'||variant==='ingles')?'Língua Inglesa':activeLanguage;
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
@@ -396,7 +396,7 @@ function patchCertificateCalc(){
     const [code,variant]=key.split('|');
     if(cl.startsWith('EJA')&&code==='educacao_fisica')return;
     let disc=disciplineNames[code]||g.discipline;
-    if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
+    if(code==='lingua_estrangeira')disc=(e.foreign_language==='frances'||variant==='frances')?'Língua Francesa':(e.foreign_language==='ingles'||variant==='ingles')?'Língua Inglesa':activeLanguage;
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
     const mfd=g.mfd!=null?Number(g.mfd):null;
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
