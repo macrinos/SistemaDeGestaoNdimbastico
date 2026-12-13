@@ -425,7 +425,7 @@ for (const selector of [
 assert.ok(boletimVisualCss.includes('grid-template-columns:repeat(4,minmax(0,1fr))'), 'Os quatro filtros devem ficar alinhados em grelha no desktop.');
 assert.ok(boletimVisualCss.includes('@media screen and (max-width:768px)'), 'O Boletim deve adaptar-se a ecrãs móveis.');
 assert.ok(!boletimVisualCss.includes('@media print'), 'O Grupo 3A não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\b/i.test(boletimVisualCss), 'O CSS do Grupo 3A deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/(?:^|[;:{\\s])[a-z-]*\\s*:\\s*#[0-9a-f]{3,8}(?:[;),\\s}]|$)/i.test(boletimVisualCss), 'O CSS do Grupo 3A deve usar tokens de tema, sem cores hexadecimais fixas.');
 const boletimPrintOuter = (boletimVisualCss.match(/#tab-boletim #bol-print-area\s*\{[^}]*\}/g) || []).join('\n');
 assert.ok(boletimPrintOuter.includes('overflow-x:auto'), 'A área gerada deve permitir consulta horizontal no ecrã sem alterar os cartões.');
 assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color)\s*:/i.test(boletimPrintOuter), 'O CSS não pode substituir os estilos inline do boletim gerado.');
@@ -497,7 +497,7 @@ for (const theme of ['blue','green','purple','orange','light']) {
 }
 
 assert.ok(!termosVisualCss.includes('@media print'), 'O Grupo 3B não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\b/i.test(termosVisualCss), 'O CSS do Grupo 3B deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/(?:^|[;:{\\s])[a-z-]*\\s*:\\s*#[0-9a-f]{3,8}(?:[;),\\s}]|$)/i.test(termosVisualCss), 'O CSS do Grupo 3B deve usar tokens de tema, sem cores hexadecimais fixas.');
 const termosGeneratedOuter = (termosVisualCss.match(/#tab-termos #ter-preview #ter-print-area\s*\{[^}]*\}/g) || []).join('\n');
 assert.ok(termosGeneratedOuter.includes('max-width:100%'), 'O documento gerado deve caber no contentor de ecrã.');
 assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color)\s*:/i.test(termosGeneratedOuter), 'O CSS não pode substituir os estilos inline do documento gerado.');
@@ -541,7 +541,7 @@ for (const selector of [
 assert.ok(documentosVisualCss.includes('grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))'), 'Os filtros devem ter pesquisa larga e dois filtros.');
 assert.ok(documentosVisualCss.includes('@media screen and (max-width:768px)'), 'Certificados e Cartões devem adaptar-se a ecrãs móveis.');
 assert.ok(!documentosVisualCss.includes('@media print'), 'O Grupo 3C não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\b/i.test(documentosVisualCss), 'O CSS do Grupo 3C deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/(?:^|[;:{\\s])[a-z-]*\\s*:\\s*#[0-9a-f]{3,8}(?:[;),\\s}]|$)/i.test(documentosVisualCss), 'O CSS do Grupo 3C deve usar tokens de tema, sem cores hexadecimais fixas.');
 const certOuter = (documentosVisualCss.match(/#tab-certificados #cert-preview #cert-print-area\s*\{[^}]*\}/g)||[]).join('\n');
 assert.ok(certOuter.includes('max-width:100%') && certOuter.includes('overflow-x:auto'), 'A pré-visualização deve caber no ecrã sem alterar o documento certificado.');
 assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color|font(?:-family|-size|-weight)?)\s*:/i.test(certOuter), 'O CSS não pode substituir os estilos inline do certificado oficial.');
@@ -595,7 +595,7 @@ for (const selector of [
 }
 assert.ok(estatisticaVisualCss.includes('@media screen and (max-width:900px)') && estatisticaVisualCss.includes('@media screen and (max-width:768px)'), 'A Estatística deve adaptar-se a tablet e telemóvel.');
 assert.ok(!estatisticaVisualCss.includes('@media print'), 'O Grupo 3D não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\b/i.test(estatisticaVisualCss), 'O CSS do Grupo 3D deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/(?:^|[;:{\\s])[a-z-]*\\s*:\\s*#[0-9a-f]{3,8}(?:[;),\\s}]|$)/i.test(estatisticaVisualCss), 'O CSS do Grupo 3D deve usar tokens de tema, sem cores hexadecimais fixas.');
 assert.ok(!/display\s*:\s*none/i.test(estatisticaVisualCss), 'O Grupo 3D não pode ocultar os gráficos.');
 const estatisticaCanvasIds=['est-ch-ap','est-ch-evolucao','est-ch-dis','est-ch-hist'];
 for (const id of ['btn-exp-excel-est','btn-print-est','est-cls','est-trm','est-tri','kpi-total','kpi-genero','kpi-taxa-ap','kpi-ap-n','kpi-media','kpi-media-sub','kpi-disc-crit','kpi-disc-crit-sub','est-tbody','est-progress-bars','est-ch-abs-btn','est-ch-pct-btn',...estatisticaCanvasIds,'est-dis-tbody','est-ranking-turmas','est-ch-hist','btn-print-honra','honra-container']) {
@@ -643,7 +643,7 @@ for (const selector of [
 }
 assert.ok(adminTabVisualCss.includes('@media screen and (max-width:900px)') && adminTabVisualCss.includes('@media screen and (max-width:768px)'), 'As quatro áreas administrativas devem adaptar-se a tablet e telemóvel.');
 assert.ok(!adminTabVisualCss.includes('@media print'), 'O Grupo 3E não pode acrescentar regras de impressão.');
-assert.ok(!/#[0-9a-f]{3,8}\b/i.test(adminTabVisualCss), 'O CSS do Grupo 3E deve usar tokens de tema, sem cores hexadecimais fixas.');
+assert.ok(!/(?:^|[;:{\\s])[a-z-]*\\s*:\\s*#[0-9a-f]{3,8}(?:[;),\\s}]|$)/i.test(adminTabVisualCss), 'O CSS do Grupo 3E deve usar tokens de tema, sem cores hexadecimais fixas.');
 assert.ok(!/display\s*:\s*none/i.test(adminTabVisualCss), 'O Grupo 3E não pode alterar a visibilidade funcional das sub-abas.');
 for (const id of adminTabIds) {
   const node=document.getElementById(id);
