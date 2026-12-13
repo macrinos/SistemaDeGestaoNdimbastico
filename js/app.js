@@ -4821,6 +4821,9 @@ async function renderDT(){
       try{await saveCfg();}catch(error){console.warn('[SGE] Não foi possível guardar a distribuição automática de Directores de Turma:',error);}
     }
   }
+  const distribuicaoAutomatica=!!(roster&&roster.dtm&&typeof roster.dtm==='object'&&!Array.isArray(roster.dtm));
+  const botaoAdicionar=document.getElementById('btn-add-dt');
+  if(botaoAdicionar)botaoAdicionar.style.display=distribuicaoAutomatica?'none':'';
   if(!S.directores.length){
     cont.innerHTML='<div style="font-size:12px;color:var(--tx3)">Nenhum Director de Turma definido no módulo Gestão de Professores.</div>';
     return;
@@ -4829,24 +4832,24 @@ async function renderDT(){
   S.directores.forEach((dt,i)=>{
     const profOpts=professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
     h+='<div class="flex gap aic mb wrap" style="gap:6px;background:var(--bg2);padding:8px;border-radius:8px">'
-      +'<select class="fc" style="max-width:110px" data-dti="'+i+'" data-dtf="classe">'
+      +'<select class="fc" style="max-width:110px" '+(dt.origem==='gestao-professores'?'disabled':'')+' data-dti="'+i+'" data-dtf="classe">'
       +CLASSES_LIST.map(c=>'<option value="'+c+'" '+(dt.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('')
       +'</select>'
-      +'<select class="fc" style="max-width:90px" data-dti="'+i+'" data-dtf="turma">'
+      +'<select class="fc" style="max-width:90px" '+(dt.origem==='gestao-professores'?'disabled':'')+' data-dti="'+i+'" data-dtf="turma">'
       +TURMAS.map(t=>'<option value="'+t+'" '+(dt.turma===t?'selected':'')+'>'+t+'</option>').join('')
       +'</select>'
       +'<select class="fc" style="max-width:115px" data-dti="'+i+'" data-dtf="lingua" title="Língua estrangeira desta turma">'
       +'<option value="Inglês" '+((!dt.lingua||dt.lingua==='Inglês')?'selected':'')+'>🇬🇧 Inglesa</option>'
       +'<option value="Francês" '+(dt.lingua==='Francês'?'selected':'')+'>🇫🇷 Francesa</option>'
       +'</select>'
-      +'<select class="fc" data-dti="'+i+'" data-dtf="nome" style="flex:1">'
+      +'<select class="fc" '+(dt.origem==='gestao-professores'?'disabled':'')+' data-dti="'+i+'" data-dtf="nome" style="flex:1">'
       +'<option value="">-- Seleccionar Professor --</option>'+profOpts+'</select>'
       +'<input type="number" class="fc" placeholder="Sala Nº" min="1" max="999" data-dti="'+i+'" data-dtf="sala" value="'+escAttr(dt.sala||'')+'" style="max-width:80px;padding:6px 8px" title="Número da Sala">'
       +'<input type="text" class="fc" placeholder="Período" data-dti="'+i+'" data-dtf="periodo" value="'+escAttr(dt.periodo||'')+'" style="max-width:80px;padding:6px 8px" title="Período da Turma (Manhã/Tarde/Noite)">'
       +'<span style="font-size:10px;color:var(--tx3)">Automático</span>'
       +'</div>';
   });
-  cont.innerHTML=h;
+  cont.innerHTML=(distribuicaoAutomatica?'<div class="alert a-in" style="margin-bottom:8px;font-size:11px">ℹ️ Directores de Turma sincronizados automaticamente com a aba «Directores de Turma» do módulo Gestão de Professores. Para alterar a distribuição, faça-o nesse módulo.</div>':'')+h;
   cont.querySelectorAll('[data-dti]').forEach(el=>{
     el.addEventListener('change',async()=>{
       const i=+el.dataset.dti,f=el.dataset.dtf;
