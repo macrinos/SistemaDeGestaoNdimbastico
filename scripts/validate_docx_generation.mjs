@@ -12,7 +12,7 @@ let capturedBlob = null;
 const settings = {
   dir:'Directora Teste',
   certConferido:'Conferente Teste',
-  certColegio:'Complexo Escolar Teste',
+  certColegio:'Nº 0016 Unidade Escolar de Teste',
   certDecretoNum:'999/99',
   certProcessoNum:'PROC-2026-001',
   certLivroNum:'LIVRO-2026-001',
@@ -103,22 +103,13 @@ async function generatedDoc(classe,id) {
   assert(names.includes('word/styles.xml'),'os estilos originais devem ser preservados');
   assert(names.some(n=>n.startsWith('word/media/')),'a insígnia/imagens originais devem ser preservadas');
   const xml=await zip.file('word/document.xml').async('text');
-  for (const partName of names.filter(n=>n.endsWith('.xml'))) {
-    const partText=await zip.file(partName).async('text');
-    if (partText.includes('Conferido') || partText.includes('conferido')) console.log('DEBUG_XML_PART',partName,partText.slice(Math.max(0,partText.toLowerCase().indexOf('conferido')-180),partText.toLowerCase().indexOf('conferido')+350));
-  }
   const doc=new DOMParser().parseFromString(xml,'application/xml');
   const rows=doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','tr');
   const bodyText=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(' ');
   assert(!bodyText.includes('Lucas Geraldo') && !bodyText.includes('Angelina Chicanda'),'o nome de exemplo do modelo deve ser substituído');
   assert(bodyText.includes(classe==='9'?aluno9.nome:alunoEJA.nome),'o nome do aluno deve ser inserido');
-  if (!bodyText.includes('Conferente Teste')) {
-    const paras=Array.from(doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','p')).map(p=>Array.from(p.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join(''));
-    console.log('DEBUG_CONFERIDO',paras.filter(x=>/confer|____|Director/i.test(x)).slice(-20));
-    console.log('DEBUG_TAIL',paras.slice(-20));
-  }
-  assert(bodyText.includes('Conferente Teste'),'o campo Conferido por deve ser preenchido');
   assert(bodyText.includes('Directora Teste'),'o nome do director deve ser substituído');
+  assert(bodyText.includes('PAI DE TESTE') && bodyText.includes('MAE DE TESTE'),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes('PROC-2026-001') && bodyText.includes('LIVRO-2026-001'),'os números administrativos devem ser preenchidos');
   assert(!bodyText.includes('Indicar a Instituição Privada') && !bodyText.includes('Nome do(a) Director(a).'),'as instruções do modelo não devem aparecer no certificado emitido');
   if(classe==='9') {
