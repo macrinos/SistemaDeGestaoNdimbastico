@@ -143,8 +143,11 @@
       const row=grid[r]||[];
       const candidates=[];
       for(let c=0;c<row.length;c++){
-        const v=row[c]?.w??row[c]?.v;
-        if(likelyStudentName(v))candidates.push({name:text(v),nameCol:c});
+        const address=XLSX.utils.encode_cell({r,c});
+        const physicalCell=sheet[address];
+        // Não transformar o valor propagado de uma célula mesclada numa nova linha de aluno.
+        const v=physicalCell?.w??physicalCell?.v;
+        if(physicalCell&&likelyStudentName(v))candidates.push({name:text(v),nameCol:c,nameCellAddress:address});
       }
       if(!candidates.length)continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
@@ -159,7 +162,7 @@
       const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':''});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':''});
     }
     return out;
   }
@@ -250,7 +253,7 @@
         source_birth_date:null,source_sex:null,
         raw_student_data:{
           name:student.name,
-          source_name_cell:XLSX.utils.encode_cell({r:student.rowIndex,c:student.nameCol}),
+          source_name_cell:student.nameCellAddress||'',
           source_order_cell:student.orderCellAddress||'',
           order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
