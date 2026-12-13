@@ -243,14 +243,20 @@ begin
       updated_at=now()
   where id=p_import_id;
 
-  if v_pending>0 and coalesce((v_original->>'enrollments_created')::integer,0)>0 then
-    insert into public.academic_history_audit_log
-      (entity_type,entity_id,action,after_data,reason,actor_id)
-    values
-      ('import',p_import_id::text,'partially_committed',
-       jsonb_build_object('accepted_rows',v_accepted,'pending_rows',v_pending),
-       'As linhas consistentes foram copiadas; aguardam-se apenas as identidades ambíguas.',
-       auth.uid());
+  if v_pending>0 then
+    update public.academic_history_audit_log
+    set action='partially_committed',
+        after_data=coalesce(after_data,'{}'::jsonb) || jsonb_build_object(
+          'accepted_rows',v_accepted,
+          'pending_rows',v_pending,
+          'rows_skipped',v_rejected+v_duplicates
+        ),
+        reason='As linhas consistentes foram copiadas; aguardam-se apenas as identidades ambíguas.'
+    where id=(
+      select id from public.academic_history_audit_log
+      where entity_type='import' and entity_id=p_import_id::text and action='committed'
+      order by created_at desc limit 1
+    );
   end if;
 
   return coalesce(v_original,'{}'::jsonb) || jsonb_build_object(
