@@ -249,7 +249,7 @@ create table if not exists public.academic_history_enrollments (
   class_code text not null,
   group_name text,
   order_number text,
-  order_number_source text not null default 'row_sequence',
+  order_number_source text,
   shift text,
   learning_path text not null default 'regular'
     check (learning_path in ('regular','eja')),
