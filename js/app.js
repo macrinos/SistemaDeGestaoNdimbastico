@@ -3483,6 +3483,12 @@ function discs(aluno) {
     lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
   }
 
+  // O modelo oficial da 9.ª Classe analisado é a variante "Sem Empreend.".
+  // Não deixar uma disciplina configurada localmente alterar esse currículo.
+  if (aluno && aluno.classe === '9') {
+    lista = lista.filter(d => !/empreendedorismo/i.test(String(d||'')));
+  }
+
   // Reordenar pela ordem oficial
   return lista.sort((a, b) => {
     const ia = DISC_ORDER.indexOf(a), ib = DISC_ORDER.indexOf(b);
