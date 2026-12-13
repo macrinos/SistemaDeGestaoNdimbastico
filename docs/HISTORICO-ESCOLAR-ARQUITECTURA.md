@@ -190,10 +190,10 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 
 **Limite de validação:** a leitura estrutural dos seis modelos está validada, mas ainda falta conferir as 18 células de ordem vazias, comparar as classificações com os valores oficiais, executar as migrações numa base Supabase de desenvolvimento e testar os fluxos completos no navegador.
 ## 11. Próxima etapa técnica
-1. Confirmar que o parser identifica correctamente as folhas e colunas nos seis modelos XLSM reais.
-2. Corrigir mapas de disciplinas/cabeçalhos que a auditoria real revelar.
-3. Aplicar as duas migrações numa base de dados Supabase de desenvolvimento, nunca directamente na produção.
-4. Testar uma importação piloto com dados anonimizados, rever correspondências e verificar rollback transaccional.
-5. Validar Termos e Certificados contra os modelos oficiais, incluindo EJA, repetentes, língua estrangeira, MFD, NE e REC.
+1. Conferir manualmente as 18 células de número de ordem vazias, identificadas na secção 10.6, e decidir se são alunos sem ordem ou se os modelos têm dados em falta.
+2. Comparar as 14 447 classificações extraídas com os valores oficiais das seis folhas «Pauta Final», incluindo MT1, MT2, MT3 e MFD por aluno/disciplina.
+3. Quando o responsável pelo ambiente de desenvolvimento o preparar, aplicar as duas migrações numa base Supabase de desenvolvimento e testar RLS, permissões, importação, duplicados, rollback e consulta.
+4. Executar testes ponta a ponta no navegador: importar os seis ficheiros, rever correspondências, confirmar, consultar o histórico, verificar Termos e Certificados e garantir que os modelos DOCX oficiais não sofrem alterações de layout.
+5. Incluir e auditar modelos reais de 9.ª Classe e 2.º Ano EJA, caso sejam necessários para o fluxo final.
 
-**Critério de saída:** seis modelos lidos sem ambiguidade, correspondências revistas, commit transaccional testado e documentos oficiais comparados com os resultados esperados.
+**Critério de saída:** valores de todas as classificações comparados com as fontes, ordens em falta resolvidas ou explicitamente mantidas vazias, migrações executadas em ambiente de desenvolvimento, fluxos completos testados e documentos oficiais comparados com os resultados esperados.
