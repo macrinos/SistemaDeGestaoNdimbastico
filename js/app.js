@@ -5482,7 +5482,7 @@ function _sgeProvinceOptions(selected) {
   const names = Object.keys(_SGE_DPA);
   let html = '<option value="">-- Seleccionar província --</option>';
   if (selected && !names.includes(selected)) {
-    html += '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>';
+    html += '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>';
   }
   html += names.map(p => '<option value="'+_sgeOptionText(p)+'" '+(p===selected?'selected':'')+'>'+_sgeOptionText(p)+'</option>').join('');
   return html;
@@ -5509,7 +5509,7 @@ function _sgeBiIssueOptions(selected) {
   });
   if (selected && !found) {
     html = html.replace('<option value="">-- Seleccionar local de emissão --</option>',
-      '<option value="'+_sgeOptionText(selected)+'" selected>Registo anterior — '+_sgeOptionText(selected)+'</option>');
+      '<option value="'+_sgeOptionText(selected)+'" selected disabled>Registo anterior — '+_sgeOptionText(selected)+'</option>');
   }
   return html;
 }
@@ -5557,7 +5557,7 @@ async function editarAluno(id){
     +'<div class="fg"><label class="fl">Naturalidade (automática)</label><input type="text" class="fc" id="ed-nat" value="'+escAttr(a.mun||a.nat||'')+'" readonly></div>'
     +'<div class="fg"><label class="fl">Necessidades Educativas Especiais / Deficiência</label><select class="fc" id="ed-deficiencia">'+defOpts+'</select></div>'
     +'<div class="fg"><label class="fl">BI</label><input type="text" class="fc" id="ed-bi" value="'+(a.bi||'')+'"></div>'
-    +'<div class="fg"><label class="fl">Local Emissão BI</label><select class="fc" id="ed-biloc">'+_sgeBiIssueOptions(a.biLoc||'')+'</select></div>'
+    +'<div class="fg"><label class="fl">Local Emissão BI (município)</label><select class="fc" id="ed-biloc">'+_sgeBiIssueOptions(a.biLoc||'')+'</select></div>'
     +'<div class="fg"><label class="fl">Data Emissão BI</label><input type="date" class="fc" id="ed-bidat" value="'+(a.biDat||'')+'"></div>'
     +'<div class="fg"><label class="fl">Classe</label><select class="fc" id="ed-cls">'+cOpts+'</select></div>'
     +'<div class="fg"><label class="fl">Turma</label><select class="fc" id="ed-trm">'+tOpts+'</select></div>'
