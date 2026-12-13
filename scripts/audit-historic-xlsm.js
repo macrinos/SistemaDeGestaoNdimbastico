@@ -68,6 +68,12 @@ for (const name of files) {
     let duplicates = 0;
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
+    const orderCellMatches = parsed.rows.filter(row => {
+      const cell = row.raw_student_data.source_order_cell ? finalSheet[row.raw_student_data.source_order_cell] : null;
+      const actual = String(cell?.w ?? cell?.v ?? '').trim();
+      return actual === String(row.source_order_number || '');
+    }).length;
+    if (orderCellMatches !== parsed.rows.length) throw new Error('Divergência entre o número de ordem extraído e a célula original.');
     for (const row of parsed.rows) {
       if (row.parser_duplicate) duplicates++;
       for (const grade of row.raw_student_data.grades || []) {
@@ -86,6 +92,7 @@ for (const name of files) {
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       syntheticOrderNumbers,
+      orderCellMatches,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
       nameMatchedRows: candidateRows.filter(item => item.nameIndex >= 0).length,
