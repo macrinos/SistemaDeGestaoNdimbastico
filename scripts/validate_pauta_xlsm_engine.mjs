@@ -46,6 +46,11 @@ const expandBlock = engine.slice(engine.indexOf('function expandForRoster'), eng
 assert.ok(expandBlock.indexOf('map.quarterSummarySheets') < expandBlock.indexOf('const finalCap'), 'As folhas trimestrais devem expandir antes da Pauta Final.');
 assert.match(engine, /if \(raw\.formula\)/);
 assert.match(engine, /btn-gerar-pauta-xlsm/);
+assert.match(engine, /window\.dbAll\('users'\)/);
+assert.match(engine, /configuredTeacherFor/);
+assert.match(engine, /groups\.some\(value => groupMatches/);
+assert.doesNotMatch(engine, /window\.prompt\(/);
+assert.doesNotMatch(engine, /Confirme a associação dos professores/);
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert.match(html, /id="btn-gerar-pauta-xlsm"/);
 assert.match(html, /js\/pauta-xlsm-engine\.js/);
