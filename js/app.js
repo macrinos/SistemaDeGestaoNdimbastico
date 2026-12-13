@@ -433,23 +433,60 @@ async function getAllAlunosAno() {
 
 // OPT-1+2: carregar notas do ano activo via indice IDB
 async function getAllNotasAno() {
-  if (_memCache.notas && (Date.now() - _memCache._tsNotas) < _CACHE_TTL) {
-    return _memCache.notas;
-  }
   const _anoActivo = (typeof S === 'object' && S && S.ano) ? S.ano
     : (window.S && window.S.ano) ? window.S.ano : '';
-  let res;
-  try {
-    if (_anoActivo) {
-      res = await dbByIdx('notas', 'ano', _anoActivo);
-    } else {
-      res = await dbAll('notas');
-    }
-  } catch(e) {
-    res = await dbAll('notas');
-    if (_anoActivo) res = res.filter(n => n.anoLectivo === _anoActivo);
+  const agora = Date.now();
+
+  // Cache muito curto apenas para evitar leituras duplicadas durante o mesmo
+  // ciclo de renderização. As pautas devem ler a fonte oficial, não depender
+  // exclusivamente do IndexedDB/listener Realtime de cada navegador.
+  if (_memCache.notas && (agora - _memCache._tsNotas) < 1000) {
+    return _memCache.notas;
   }
-  _memCache.notas = Array.isArray(res) ? res : [];
+
+  const cliente = window._SB && (
+    window._SB._clientWrite ||
+    window._SB._client ||
+    (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
+  );
+
+  // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
+  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+    try {
+      let consulta = cliente.from('notas').select('id,data');
+      if (_anoActivo) {
+        consulta = consulta.filter('data->>anoLectivo', 'eq', _anoActivo);
+      }
+      const { data, error } = await consulta;
+      if (error) throw error;
+
+      const remotas = (data || [])
+        .filter(row => row && row.id && row.data &&
+          (!_anoActivo || String(row.data.anoLectivo || '') === String(_anoActivo)))
+        .map(row => ({ id: String(row.id), ...row.data }));
+
+      _memCache.notas = remotas;
+      _memCache._tsNotas = Date.now();
+      return _memCache.notas;
+    } catch (error) {
+      console.warn('[SGE] Não foi possível actualizar as notas directamente do Supabase; a usar cache local:', error);
+    }
+  }
+
+  // Fallback offline: IndexedDB. O índice pode não existir em bases antigas,
+  // por isso a leitura integral e o filtro em memória são mantidos.
+  let locais = [];
+  try {
+    locais = _anoActivo
+      ? await dbByIdx('notas', 'ano', _anoActivo)
+      : await dbAll('notas');
+  } catch (e) {
+    locais = await dbAll('notas');
+  }
+  if (_anoActivo) {
+    locais = locais.filter(n => String(n && n.anoLectivo || '') === String(_anoActivo));
+  }
+  _memCache.notas = Array.isArray(locais) ? locais : [];
   _memCache._tsNotas = Date.now();
   return _memCache.notas;
 }
@@ -779,7 +816,7 @@ async function saveCfg() {
   const timestamp = Date.now();
   const cfgLocal = { k:'main', v:S, _updatedAt:timestamp, _syncPending:false };
   const cfgCloud = { k:'main', v:SforFB, _updatedAt:timestamp };
-  const cliente = SB || window._SB;
+  const cliente = (typeof SB !== 'undefined' && SB) || window._SB || null;
   // Em PWA/mobile, isOnline pode ficar desactualizado. Tentar a escrita real;
   // o próprio Supabase confirma a ligação e, em caso de falha, mantemos a fila local.
   const podeGravarNaNuvem = !!(cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db);
