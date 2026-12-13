@@ -288,6 +288,12 @@ function currentLanguageFor(student){
  const raw=(group&&group.lingua)||(student&&student.lingua)||'';
  return /fran[cç]/i.test(String(raw))?'Língua Francesa':'Língua Inglesa';
 }
+function historicalLanguageFor(enrollment,fallback){
+ const variant=String(enrollment?.foreign_language||'').toLowerCase();
+ if(variant==='frances')return 'Língua Francesa';
+ if(variant==='ingles')return 'Língua Inglesa';
+ return fallback||'';
+}
 function calcHistoricMFD(g){
  const values=[g.mt1,g.mt2,g.mt3].map(value=>{
   if(value===null||value===undefined||value==='')return null;
@@ -331,7 +337,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=activeLanguage||(e.foreign_language==='frances'||variant==='frances'?'Língua Francesa':'Língua Inglesa');
+   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,activeLanguage)||(variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':'');
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
