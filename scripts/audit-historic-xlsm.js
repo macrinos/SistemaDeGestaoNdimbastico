@@ -26,7 +26,7 @@ for (const name of files) {
         for (let col = range.s.c; col <= range.e.c; col++) {
           const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
           const value = String(cell?.w ?? cell?.v ?? '').trim();
-          if (value && /ordem|processo|nome|aluno|numero|nº|n.º|n°|n\.?\s*(?:de\s*)?(?:ordem|processo)/i.test(value) && value.length <= 60) {
+          if (value && (/ordem|processo|nome|aluno|numero|nº|n.º|n°/i.test(value) || value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]/gi,'').toLowerCase()==='n') && value.length <= 60) {
             identifierHeaders.push({ cell: XLSX.utils.encode_cell({ r, c: col }), header: value });
           }
         }
