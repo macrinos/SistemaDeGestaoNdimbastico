@@ -331,21 +331,25 @@ async function onImportClick(){
   pendingImportQueue=[];
   const result=await importFiles(files);
   const committed=result.filter(x=>x.commit);
-  const pendingImports=result.filter(x=>x.pendingRows>0||x.error||x.commitError);
+  const pendingImports=result.filter(x=>x.id&&(x.pendingRows>0||x.error||x.commitError));
+  const fileErrors=result.filter(x=>!x.id&&x.error);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
   const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.';
+  const errorSummary=fileErrors.map(x=>x.file+': '+x.error).join(' | ');
   if(input)input.value='';
   if(pendingImports.length){
    pendingImportQueue=pendingImports.map(x=>x.id);
    const totalPending=pendingImports.reduce((n,x)=>n+Number(x.pendingRows||0),0);
    const technicalFailure=pendingImports.some(x=>x.error||x.commitError);
-   toast(message+(totalPending?' Apenas '+totalPending+' linha(s), distribuídas por '+pendingImports.length+' ficheiro(s), precisam da sua intervenção.':technicalFailure?' A gravação automática encontrou uma falha técnica; tente novamente.':''),'warning',9000);
+   toast(message+(totalPending?' Apenas '+totalPending+' linha(s), distribuídas por '+pendingImports.length+' ficheiro(s), precisam da sua intervenção.':technicalFailure?' A gravação automática encontrou uma falha técnica; tente novamente.':'')+(errorSummary?' Ficheiros não processados: '+errorSummary:''),'warning',9000);
    await openImport(pendingImportQueue.shift());
   }else{
    const host=$('ah-review');
-   if(host)host.innerHTML='<div class="card"><strong>✓ Dados copiados com sucesso</strong><p>'+esc(message)+'</p><p class="muted">Foram lidas exclusivamente as folhas «Pauta Final». Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
-   toast(message,'success',9000);
+   const statusTitle=committedRows?'✓ Dados copiados com sucesso':'Nenhum dado foi copiado';
+   const errorsHtml=errorSummary?'<div class="alert a-w mt">Ficheiros não processados: '+esc(errorSummary)+'</div>':'';
+   if(host)host.innerHTML='<div class="card"><strong>'+statusTitle+'</strong><p>'+esc(message)+'</p><p class="muted">Foram lidas exclusivamente as folhas «Pauta Final». Os dados copiados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p>'+errorsHtml+'</div>';
+   toast(message+(errorSummary?' Alguns ficheiros não foram processados: '+errorSummary:''),errorSummary?'warning':'success',9000);
   }
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}
  finally{const b=$('ah-import-btn');if(b){b.disabled=false;b.textContent='Ler e copiar dados';}}
