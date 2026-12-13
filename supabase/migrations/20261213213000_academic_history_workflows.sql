@@ -71,7 +71,7 @@ begin
   if not found or v_import.import_status not in ('parsing','review') then
     raise exception 'Importação inexistente ou num estado que não permite preparação.';
   end if;
-  if jsonb_typeof(p_rows) <> 'array' then
+  if coalesce(jsonb_typeof(p_rows),'') <> 'array' then
     raise exception 'As linhas da importação devem ser enviadas como uma lista.';
   end if;
 
