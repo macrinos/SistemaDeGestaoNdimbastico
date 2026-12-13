@@ -90,7 +90,7 @@ async function importFiles(files){
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
-async function searchCandidates(row){
+async function searchCandidates(row,meta){
  const m=matching();
  const data=await rpc('search_academic_history_candidates',{
   p_process_normalized:m.normalizeProcessNumber(row.source_process_number||''),
@@ -123,7 +123,7 @@ async function renderImport(id){
  const result=await getImport(id);
  if(!result?.import) throw new Error('Importação não encontrada.');
  const rows=result.rows||[];
- const candidateSets=await Promise.all(rows.map(searchCandidates));
+ const candidateSets=await Promise.all(rows.map(r=>searchCandidates(r,result.import)));
  host.innerHTML=
   '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+rows.length+' linhas</span><button class="btn btn-s btn-sm" id="ah-back-list">Voltar</button></div><p class="muted mt">Cada linha tem de ser confirmada, rejeitada ou marcada como duplicada. Um nome semelhante nunca é associado automaticamente.</p></div>'+
   '<div class="card"><div class="flex wrap gap"><strong>Linhas para revisão</strong><span class="muted">'+rows.filter(r=>!['candidate','pending'].includes(r.match_status)).length+' / '+rows.length+' revistas</span></div>'+
@@ -139,6 +139,7 @@ async function renderImport(id){
     '<div class="flex wrap gap aic"><select class="fc ah-choice" style="flex:2;min-width:260px"><option value="">— Seleccionar identidade existente —</option>'+choices.map(c=>'<option value="'+esc(c.value)+'" '+(c.value===pre?'selected':'')+'>'+esc(c.label)+'</option>').join('')+'</select>'+
     '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-g btn-sm ah-new">Criar identidade</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
     (r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo processo/nome nesta folha. Verifique antes de confirmar.</div>':'')+
+    (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica desta identidade nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Marque como duplicado se for o mesmo registo.</div>':'')+
     '</article>';
   }).join('')+
   '</div><div class="card mt"><div class="flex wrap aic gap"><div style="flex:1"><strong>Gravação definitiva</strong><div class="muted">A gravação só é permitida quando todas as linhas tiverem uma decisão.</div></div><button class="btn btn-p" id="ah-commit">Confirmar e gravar transaccionalmente</button></div></div>';
