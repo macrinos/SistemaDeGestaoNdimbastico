@@ -429,7 +429,8 @@ begin
   update public.academic_history_imports
   set import_status = 'committed',
       accepted_rows = v_created,
-      rejected_rows = v_skipped,
+      rejected_rows = (select count(*) from public.academic_history_import_rows where import_id=p_import_id and match_status='rejected'),
+      duplicate_rows = (select count(*) from public.academic_history_import_rows where import_id=p_import_id and match_status='duplicate'),
       committed_at = now(),
       committed_by = auth.uid(),
       updated_at = now()
