@@ -383,6 +383,15 @@ begin
       raise exception 'Não existe currículo activo para a classe %.', v_import.source_class_code;
     end if;
 
+    -- Serializar importações concorrentes da mesma identidade antes de
+    -- verificar duplicados e calcular o número da tentativa.
+    perform 1 from public.academic_history_students s
+    where s.id = v_student_id
+    for update;
+    if not found then
+      raise exception 'A identidade histórica do aluno deixou de existir.';
+    end if;
+
     if exists (
       select 1 from public.academic_history_enrollments e
       where e.academic_student_id = v_student_id
