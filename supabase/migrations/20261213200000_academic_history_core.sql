@@ -44,6 +44,86 @@ create table if not exists public.academic_history_curriculum_disciplines (
 create index if not exists academic_history_curricula_class_idx
   on public.academic_history_curricula (learning_path, class_code, is_active);
 
+-- Currículos iniciais identificados nos modelos Excel/DOCX auditados.
+insert into public.academic_history_curricula
+  (curriculum_key, curriculum_name, learning_path, class_code, certificate_template_key)
+values
+  ('regular-7-v1','Ensino Geral — 7.ª Classe','regular','7',null),
+  ('regular-8-v1','Ensino Geral — 8.ª Classe','regular','8',null),
+  ('regular-9-sem-empreend-v1','Ensino Geral — 9.ª Classe (sem Empreendedorismo)','regular','9','certificado-9a-sem-empreend'),
+  ('eja-1-v1','Educação de Adultos — 1.º Ano','eja','EJA1',null),
+  ('eja-2-v1','Educação de Adultos — 2.º Ano','eja','EJA2','certificado-eja')
+on conflict (curriculum_key) do nothing;
+
+with curriculum_subjects(curriculum_key, discipline_code, discipline_name, aliases, sort_order, counts_in_average, counts_in_final_result, appears_on_certificate, is_foreign_language_slot) as (
+  values
+  ('regular-7-v1','lingua_portuguesa','Língua Portuguesa',array['Português','L. Portuguesa','L.PORT.'],1,true,true,true,false),
+  ('regular-7-v1','lingua_estrangeira','Língua Estrangeira',array['Francês','Inglês','Língua Francesa','Língua Inglesa'],2,true,true,true,true),
+  ('regular-7-v1','matematica','Matemática',array['MAT.'],3,true,true,true,false),
+  ('regular-7-v1','biologia','Biologia',array['BIO.'],4,true,true,true,false),
+  ('regular-7-v1','fisica','Física',array['FIS.'],5,true,true,true,false),
+  ('regular-7-v1','quimica','Química',array['QUI.'],6,true,true,true,false),
+  ('regular-7-v1','geografia','Geografia',array['GEO.'],7,true,true,true,false),
+  ('regular-7-v1','historia','História',array['HIST.'],8,true,true,true,false),
+  ('regular-7-v1','educacao_fisica','Educação Física',array['Ed. Física','ED. FÍSICA'],9,true,true,true,false),
+  ('regular-7-v1','educacao_moral_civica','Educação Moral e Cívica',array['E.M.C','EMC'],10,true,true,true,false),
+  ('regular-7-v1','educacao_visual_plastica','Educação Visual e Plástica',array['E.V.P','EVP'],11,true,true,true,false),
+  ('regular-7-v1','educacao_laboral','Educação Laboral',array['Ed. Laboral'],12,true,true,true,false),
+  ('regular-8-v1','lingua_portuguesa','Língua Portuguesa',array['Português','L. Portuguesa','L.PORT.'],1,true,true,true,false),
+  ('regular-8-v1','lingua_estrangeira','Língua Estrangeira',array['Francês','Inglês','Língua Francesa','Língua Inglesa'],2,true,true,true,true),
+  ('regular-8-v1','matematica','Matemática',array['MAT.'],3,true,true,true,false),
+  ('regular-8-v1','biologia','Biologia',array['BIO.'],4,true,true,true,false),
+  ('regular-8-v1','fisica','Física',array['FIS.'],5,true,true,true,false),
+  ('regular-8-v1','quimica','Química',array['QUI.'],6,true,true,true,false),
+  ('regular-8-v1','geografia','Geografia',array['GEO.'],7,true,true,true,false),
+  ('regular-8-v1','historia','História',array['HIST.'],8,true,true,true,false),
+  ('regular-8-v1','educacao_fisica','Educação Física',array['Ed. Física','ED. FÍSICA'],9,true,true,true,false),
+  ('regular-8-v1','educacao_moral_civica','Educação Moral e Cívica',array['E.M.C','EMC'],10,true,true,true,false),
+  ('regular-8-v1','educacao_visual_plastica','Educação Visual e Plástica',array['E.V.P','EVP'],11,true,true,true,false),
+  ('regular-8-v1','educacao_laboral','Educação Laboral',array['Ed. Laboral'],12,true,true,true,false),
+  ('regular-9-sem-empreend-v1','lingua_portuguesa','Língua Portuguesa',array['Português','L. Portuguesa','L.PORT.'],1,true,true,true,false),
+  ('regular-9-sem-empreend-v1','lingua_estrangeira','Língua Estrangeira',array['Francês','Inglês','Língua Francesa','Língua Inglesa'],2,true,true,true,true),
+  ('regular-9-sem-empreend-v1','matematica','Matemática',array['MAT.'],3,true,true,true,false),
+  ('regular-9-sem-empreend-v1','biologia','Biologia',array['BIO.'],4,true,true,true,false),
+  ('regular-9-sem-empreend-v1','fisica','Física',array['FIS.'],5,true,true,true,false),
+  ('regular-9-sem-empreend-v1','quimica','Química',array['QUI.'],6,true,true,true,false),
+  ('regular-9-sem-empreend-v1','geografia','Geografia',array['GEO.'],7,true,true,true,false),
+  ('regular-9-sem-empreend-v1','historia','História',array['HIST.'],8,true,true,true,false),
+  ('regular-9-sem-empreend-v1','educacao_fisica','Educação Física',array['Ed. Física','ED. FÍSICA'],9,true,true,true,false),
+  ('regular-9-sem-empreend-v1','educacao_moral_civica','Educação Moral e Cívica',array['E.M.C','EMC'],10,true,true,true,false),
+  ('regular-9-sem-empreend-v1','educacao_visual_plastica','Educação Visual e Plástica',array['E.V.P','EVP'],11,true,true,true,false),
+  ('regular-9-sem-empreend-v1','educacao_laboral','Educação Laboral',array['Ed. Laboral'],12,true,true,true,false),
+  ('eja-1-v1','lingua_portuguesa','Língua Portuguesa',array['Português','L. Portuguesa','L.PORT.'],1,true,true,true,false),
+  ('eja-1-v1','lingua_estrangeira','Língua Estrangeira',array['Francês','Inglês','Língua Francesa','Língua Inglesa'],2,true,true,true,true),
+  ('eja-1-v1','matematica','Matemática',array['MAT.'],3,true,true,true,false),
+  ('eja-1-v1','biologia','Biologia',array['BIO.'],4,true,true,true,false),
+  ('eja-1-v1','fisica','Física',array['FIS.'],5,true,true,true,false),
+  ('eja-1-v1','quimica','Química',array['QUI.'],6,true,true,true,false),
+  ('eja-1-v1','geografia','Geografia',array['GEO.'],7,true,true,true,false),
+  ('eja-1-v1','historia','História',array['HIST.'],8,true,true,true,false),
+  ('eja-1-v1','educacao_moral_civica','Educação Moral e Cívica',array['E.M.C','EMC'],9,true,true,true,false),
+  ('eja-1-v1','educacao_visual_plastica','Educação Visual e Plástica',array['E.V.P','EVP'],10,true,true,true,false),
+  ('eja-1-v1','educacao_laboral_empreendedorismo','Educação Laboral e Empreendedorismo',array['Ed. Laboral','Empreendedorismo'],11,true,true,true,false),
+  ('eja-2-v1','lingua_portuguesa','Língua Portuguesa',array['Português','L. Portuguesa','L.PORT.'],1,true,true,true,false),
+  ('eja-2-v1','lingua_estrangeira','Língua Estrangeira',array['Francês','Inglês','Língua Francesa','Língua Inglesa'],2,true,true,true,true),
+  ('eja-2-v1','matematica','Matemática',array['MAT.'],3,true,true,true,false),
+  ('eja-2-v1','biologia','Biologia',array['BIO.'],4,true,true,true,false),
+  ('eja-2-v1','fisica','Física',array['FIS.'],5,true,true,true,false),
+  ('eja-2-v1','quimica','Química',array['QUI.'],6,true,true,true,false),
+  ('eja-2-v1','geografia','Geografia',array['GEO.'],7,true,true,true,false),
+  ('eja-2-v1','historia','História',array['HIST.'],8,true,true,true,false),
+  ('eja-2-v1','educacao_moral_civica','Educação Moral e Cívica',array['E.M.C','EMC'],9,true,true,true,false),
+  ('eja-2-v1','educacao_visual_plastica','Educação Visual e Plástica',array['E.V.P','EVP'],10,true,true,true,false),
+  ('eja-2-v1','educacao_laboral_empreendedorismo','Educação Laboral e Empreendedorismo',array['Ed. Laboral','Empreendedorismo'],11,true,true,true,false)
+)
+insert into public.academic_history_curriculum_disciplines
+  (curriculum_id, discipline_code, discipline_name, aliases, sort_order, counts_in_average, counts_in_final_result, appears_on_certificate, is_foreign_language_slot)
+select c.id, s.discipline_code, s.discipline_name, s.aliases, s.sort_order,
+       s.counts_in_average, s.counts_in_final_result, s.appears_on_certificate, s.is_foreign_language_slot
+from curriculum_subjects s
+join public.academic_history_curricula c on c.curriculum_key = s.curriculum_key
+on conflict (curriculum_id, discipline_code) do nothing;
+
 create table if not exists public.academic_history_students (
   id uuid primary key default gen_random_uuid(),
   process_number text,
