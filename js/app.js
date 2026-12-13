@@ -7815,7 +7815,7 @@ async function previewTermo(aid, modoEdicao){
         const mfd = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc = mfd!==null ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
+        const mt_calc = mfd!==null && (!aHist._historicoCentral || (ne!==null && ne!==undefined && ne!=='')) ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
