@@ -674,7 +674,7 @@ function _sgeTeacherAssignments(p) {
     const cl=String(p.man.classe||'').trim();
     const cls=cl.includes('1º')?'EJA1':cl.includes('2º')?'EJA2':(cl.match(/7|8|9/)||[])[0]||cl;
     const rawTurmas=String(p.man.turma||'');
-    const grupos=[...rawTurmas.matchAll(/\\(([A-R,\\s]+)\\)/g)].map(m=>m[1]);
+    const grupos=[...rawTurmas.matchAll(/\(([A-R,\s]+)\)/g)].map(m=>m[1]);
     const fonte=grupos.length?grupos.join(','):rawTurmas;
     const tr=[...new Set(fonte.match(/[A-R]/g)||[])];
     tr.forEach(t=>(p.ds||[]).forEach(d=>add(cls,t,d)));
