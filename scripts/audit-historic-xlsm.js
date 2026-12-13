@@ -82,6 +82,7 @@ for (const name of files) {
       throw new Error('Nome extraído não corresponde à célula física original da Pauta Final.');
     }
     let gradeSourceMismatches = 0;
+    const gradeSourceMismatchSamples = [];
     for (const row of parsed.rows) {
       for (const grade of row.raw_student_data.grades || []) {
         const cell = grade.source_cell ? finalSheet[grade.source_cell] : null;
@@ -90,10 +91,17 @@ for (const name of files) {
         const formulaMatches = String(grade.raw_formula || '') === String(cell?.f || '');
         const parsedNumber = expectedRaw === '' ? NaN : Number(expectedRaw.replace(',','.'));
         const valueMatches = grade.grade_value == null || !Number.isFinite(parsedNumber) || Number(grade.grade_value) === parsedNumber;
-        if (!rawMatches || !formulaMatches || !valueMatches) gradeSourceMismatches++;
+        if (!rawMatches || !formulaMatches || !valueMatches) {
+          gradeSourceMismatches++;
+          if (gradeSourceMismatchSamples.length < 10) gradeSourceMismatchSamples.push({
+            sourceRow:row.source_row,cell:grade.source_cell,cellExists:!!cell,
+            rawMatches,formulaMatches,valueMatches,
+            sourceHasFormula:!!grade.raw_formula,originalHasFormula:!!cell?.f
+          });
+        }
       }
     }
-    if (gradeSourceMismatches) throw new Error('Existem classificações cuja origem/valor não coincide com a célula física da «Pauta Final».');
+    if (gradeSourceMismatches) throw new Error('Divergência estrutural de classificações: '+JSON.stringify(gradeSourceMismatchSamples));
     const types = {};
     const disciplines = {};
     let duplicates = 0;
@@ -232,6 +240,7 @@ for (const name of files) {
       orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeSourceMismatches,
+      gradeSourceMismatchSamples,
       collapsedDuplicateGradeCells: parsed.diagnostics.duplicateGradeCells,
       gradeConflicts: parsed.diagnostics.gradeConflicts,
       rowsWithGradeConflicts: parsed.rows.filter(row => (row.raw_student_data.grade_conflicts||[]).length>0).length,
