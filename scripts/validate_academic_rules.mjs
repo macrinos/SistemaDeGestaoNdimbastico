@@ -30,7 +30,7 @@ assert.equal(api.calcMT(10,11),11);
 assert.equal(api.calcMFD(9,10,11),10);
 assert.equal(api.calcNotaFinalEJA({ne:9,rec:null},10),10);
 assert.equal(api.calcNotaFinalEJA({ne:15,rec:null},null),6,'MFD vazia deve valer zero, mas a NE continua a contribuir com 40%');
-assert.equal(api.calcNotaFinalEJA({ne:null,rec:null},null),0,'MFD e NE vazias devem produzir zero, não ausência de resultado');
+assert.equal(api.calcNotaFinalEJA({ne:null,rec:null},null),null,'MFD e NE simultaneamente vazias devem manter MFED vazia');
 context.S.directores = [{classe:'9',turma:'A',lingua:'Língua Francesa'}];
 let selected = api.discs({classe:'9',turma:'A'});
 assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
