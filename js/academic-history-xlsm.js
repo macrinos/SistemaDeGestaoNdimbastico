@@ -243,7 +243,10 @@
         source_name_normalized:norm(student.name).toUpperCase(),
         source_birth_date:null,source_sex:null,
         raw_student_data:{
-          name:student.name,order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
+          name:student.name,
+          source_name_cell:XLSX.utils.encode_cell({r:student.rowIndex,c:student.nameCol}),
+          source_order_cell:student.orderCol>=0?XLSX.utils.encode_cell({r:student.rowIndex,c:student.orderCol}):'',
+          order_number:student.orderNumber||'',order_number_source:student.orderNumberSource||'',
           grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
           foreign_language:finalLanguage,final_status:extractFinalStatus(row),
           final_observation:'',grade_conflicts:[],grades_source:'Pauta Final'
