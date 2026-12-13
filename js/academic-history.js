@@ -185,10 +185,9 @@ async function autoReviewImport(importId,parsedRows){
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
  const pendingRows=contextRows.length-decisions.length;
  let commit=null,commitError=null;
- if(!pendingRows){
-  try{commit=await rpc('commit_academic_history_import',{p_import_id:importId});}
-  catch(error){commitError=String(error.message||error);}
- }
+ // Gravar já as linhas consistentes. Só ficam pendentes os nomes/dados ambíguos.
+ try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:importId});}
+ catch(error){commitError=String(error.message||error);}
  return {autoReviewed:decisions.length,pendingRows,commit,commitError};
 }
 async function searchCandidates(row,meta,roster){
@@ -317,8 +316,18 @@ async function renderImport(id){
      p_current_student:currentStudent,p_new_student:newStudent,
      p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length&&['confirmed_existing','create_new'].includes(action)?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
     });
-    toast('Decisão guardada: '+rowStatusLabel({match_status:action}), 'success');
-    await renderImport(idImportAtual);
+    const latest=await getImport(idImportAtual);
+    const remaining=(latest?.rows||[]).filter(x=>['candidate','pending'].includes(x.match_status)).length;
+    if(!remaining){
+     const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:idImportAtual});
+     const host=$('ah-review');
+     const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
+     if(host)host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p><p class="muted">Os dados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p></div>';
+     toast('Revisão concluída. '+msg,'success',9000);
+    }else{
+     toast('Inconsistência resolvida. Restam '+remaining+' linha(s) para rever.','success');
+     await renderImport(idImportAtual);
+    }
    }catch(e){toast(e.message,'error');}
   };
   card.querySelector('.ah-confirm')?.addEventListener('click',()=>save('confirmed_existing'));
@@ -329,10 +338,13 @@ async function renderImport(id){
  host.querySelector('#ah-commit')?.addEventListener('click',async()=>{
   const btn=host.querySelector('#ah-commit');btn.disabled=true;btn.textContent='A validar e gravar…';
   try{
-   const outcome=await rpc('commit_academic_history_import',{p_import_id:id});
-   toast('Importação concluída: '+outcome.enrollments_created+' matrículas e '+outcome.grades_created+' classificações gravadas.','success');
-   await renderImportList();
-  }catch(e){btn.disabled=false;btn.textContent='Confirmar e gravar transaccionalmente';toast(e.message,'error');}
+   const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
+   if(Number(outcome.pending_rows||0)>0)throw new Error('Ainda existem '+outcome.pending_rows+' linha(s) por rever.');
+   const host=$('ah-review');
+   const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
+   if(host)host.innerHTML='<div class="card"><strong>✓ Histórico escolar copiado</strong><p>'+esc(msg)+'</p></div>';
+   toast('Importação concluída: '+msg,'success');
+  }catch(e){btn.disabled=false;btn.textContent='Tentar copiar novamente';toast(e.message,'error');}
  });
 }
 let idImportAtual=null;
