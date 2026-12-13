@@ -109,7 +109,7 @@
       if (!value) return;
 
       // Preenche apenas o número do processo individual, preservando
-      // o prefixo e o texto institucional do modelo, mesmo com variantes de n.º.
+      // o prefixo e o texto institucional do modelo.
       if (numeroProcesso) {
         const nodes = textNodes(p);
         const full = nodes.map(n => n.textContent || '').join('');
@@ -117,16 +117,24 @@
         const marker = lower.indexOf('processo individual');
         const bookMarker = marker >= 0 ? lower.indexOf('e do livro', marker) : -1;
         if (marker >= 0 && bookMarker > marker) {
-          const prefix = full.slice(marker, bookMarker).match(/^processo individual\\s+n[.º°]*\\s*/i);
-          console.log('[SGE processo debug]', {numeroProcesso, marker, bookMarker, prefix: prefix && prefix[0], trecho: full.slice(marker, bookMarker)});
-          if (prefix) {
-            const numberStart = marker + prefix[0].length;
+          const trecho = lower.slice(marker, bookMarker);
+          const tokens = ['n.º', 'nº', 'n°', 'n.°'];
+          let token = '';
+          let tokenIndex = -1;
+          for (const candidate of tokens) {
+            const at = trecho.indexOf(candidate);
+            if (at >= 0 && (tokenIndex < 0 || at < tokenIndex)) {
+              token = candidate;
+              tokenIndex = at;
+            }
+          }
+          if (tokenIndex >= 0) {
+            let numberStart = marker + tokenIndex + token.length;
+            while (numberStart < bookMarker && /\s/.test(full[numberStart])) numberStart++;
             let numberEnd = bookMarker;
-            while (numberEnd > numberStart && /\\s/.test(full[numberEnd - 1])) numberEnd--;
-            console.log('[SGE processo índices]', {numberStart, numberEnd, trechoNumero: full.slice(numberStart, numberEnd)});
+            while (numberEnd > numberStart && /\s/.test(full[numberEnd - 1])) numberEnd--;
             if (numberEnd >= numberStart) {
-              const ok = replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
-              console.log('[SGE processo substituição]', ok);
+              replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
             }
           }
         }
