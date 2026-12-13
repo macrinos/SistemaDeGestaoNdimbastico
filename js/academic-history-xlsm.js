@@ -352,9 +352,23 @@
     const foundGradeTypes=new Set(rows.flatMap(row=>row.raw_student_data.grades.map(grade=>grade.grade_type)));
     const missingGradeTypes=requiredGradeTypes.filter(type=>!foundGradeTypes.has(type));
     if(missingGradeTypes.length) throw new Error('A folha «Pauta Final» não contém todas as classificações obrigatórias: '+missingGradeTypes.join(', ')+'. Nenhuma nota foi importada.');
-    const allValues=workbook.SheetNames.flatMap(name=>{
-      const g=readSheetGrid(workbook.Sheets[name],XLSX);
-      return g.flatMap(row=>(row||[]).map(cell=>text(cell?.v)).filter(Boolean));
+    // Validar metadados sem reconstruir a grelha completa de todas as folhas.
+    // Os livros oficiais têm 19–26 folhas e algumas incluem áreas usadas muito extensas;
+    // percorrer todas as células de todas as folhas tornava a preparação desnecessariamente lenta.
+    // A validação usa apenas a zona superior de cada folha (onde estão os cabeçalhos e metadados).
+    const allValues=[];
+    workbook.SheetNames.forEach(name=>{
+      const source=workbook.Sheets[name];
+      if(!source||!source['!ref'])return;
+      const range=XLSX.utils.decode_range(source['!ref']);
+      const endRow=Math.min(range.e.r,range.s.r+24);
+      const endCol=Math.min(range.e.c,range.s.c+23);
+      for(let r=range.s.r;r<=endRow;r++){
+        for(let col=range.s.c;col<=endCol;col++){
+          const cell=source[XLSX.utils.encode_cell({r,c:col})];
+          if(cell&&cell.v!=null&&String(cell.v).trim()!=='')allValues.push(text(cell.v));
+        }
+      }
     });
     const workbookText=norm(allValues.join(' '));
     const warnings=[];

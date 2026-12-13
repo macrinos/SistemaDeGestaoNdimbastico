@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -18,6 +18,9 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/js/supabase-init.js',
   '/js/sge-sync.js',
+  '/js/academic-history.js',
+  '/js/academic-history-xlsm.js',
+  '/js/academic-history-matching.js',
   '/js/certificados.js',
   '/js/angola-locations.js',
   '/js/app.js',
