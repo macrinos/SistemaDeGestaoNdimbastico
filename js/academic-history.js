@@ -68,7 +68,7 @@ async function importFiles(files){
  const summary=[];
  for(let i=0;i<files.length;i++){
   const file=files[i];
-  if(!/\.xlsm$|\.xlsx$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM ou XLSX.');
+  if(!/\.xlsm$|\.xlsx$|\.xls$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM, XLSX ou XLS.');
   const buffer=await file.arrayBuffer();
   const meta=metadataFromFile(file,defaults);
   const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
@@ -87,7 +87,7 @@ async function importFiles(files){
   }}));
   // Um único RPC mantém o staging do ficheiro atómico: ou todas as linhas entram, ou nenhuma.
   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
-  summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta});
+  summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[]});
  }
  return summary;
 }
@@ -241,7 +241,7 @@ async function onImportClick(){
   const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros XLSM.');
   btn.disabled=true;btn.textContent='A ler e extrair…';
   const result=await importFiles(files);
-  toast(result.length+' ficheiro(s) preparados para revisão.','success');
+  const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));\n  toast(result.length+' ficheiro(s) preparados a partir da folha Pauta Final.'+(warnings.length?' Atenção: '+warnings.join(' | '):''),'success');
   if(input)input.value='';
   await renderImportList();
   if(result.length===1)await openImport(result[0].id);
@@ -253,7 +253,7 @@ function renderTab(){
  if(!pane||pane.dataset.ahReady==='1')return;
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
-  '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione os seis ficheiros XLSM ou importe-os individualmente. A leitura é feita no navegador; as macros VBA não são executadas.</p>'+
+  '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione vários ficheiros Excel. As classificações são importadas exclusivamente da folha «Pauta Final»; as restantes folhas são usadas apenas para validação de metadados. As macros VBA nunca são executadas.</p>'+
   '<div class="g2"><div class="fg"><label class="fl">Classe por defeito (se o nome do ficheiro não identificar)</label><select class="fc" id="ah-default-class"><option value="">— Detectar pelo nome —</option><option value="7">7.ª Classe</option><option value="8">8.ª Classe</option><option value="9">9.ª Classe</option><option value="EJA1">1.º Ano EJA</option><option value="EJA2">2.º Ano EJA</option></select></div>'+
   '<div class="fg"><label class="fl">Ano lectivo por defeito</label><input class="fc" id="ah-default-year" placeholder="2024/2025"></div>'+
   '<div class="fg"><label class="fl">Turma por defeito</label><input class="fc" id="ah-default-group" placeholder="A"></div>'+
@@ -397,7 +397,7 @@ function patchCertificateCalc(){
     let disc=disciplineNames[code]||g.discipline;
     if(code==='lingua_estrangeira')disc=activeLanguage||(variant==='frances'?'Língua Francesa':'Língua Inglesa');
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
-    const mfd=g.mfd!=null?Number(g.mfd):calcHistoricMFD(g);
+    const mfd=g.mfd!=null?Number(g.mfd):null;
     if(mfd==null||!Number.isFinite(Number(mfd)))return;
     result.npClasse[cl][disc]=Math.round(Number(mfd));
     disciplines.push(disc);
