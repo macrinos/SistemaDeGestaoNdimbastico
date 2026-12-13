@@ -7763,19 +7763,22 @@ async function previewTermo(aid, modoEdicao){
       if(!aHist) return empty;
       if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
       const normDisc = value=>String(value||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
-      return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&normDisc(n.disciplina)===normDisc(disc)) || empty;
+      const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
+      return todasNotas.find(n=>n&&n._academicHistory&&n.alunoId===aHist.id&&n.anoLectivo===anoH&&
+        (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
     };
     let lns='';
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
       const mfd = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
+      const rowDisc = aHist?._historicoCentral && n.disciplina ? n.disciplina : d;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
       if (modoEdicao && ci <= idxClsAtual && aHist && !aHist._historicoCentral) {
         // Células editáveis em todas as colunas não-futuras (actual e passadas)
         lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,15)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt1" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt2" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt3" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
@@ -7819,7 +7822,7 @@ async function previewTermo(aid, modoEdicao){
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+d.slice(0,13)+'</td>'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,13)+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt1!=null?parseFloat(n.mt1).toFixed(1):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt2!=null?parseFloat(n.mt2).toFixed(1):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(1):'--')+'</td>'
