@@ -90,8 +90,14 @@ async function importFiles(files){
    ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
    parser_duplicate:!!row.parser_duplicate,source_file:file.name
   }}));
-  // Um único RPC mantém o staging de cada ficheiro atómico.
-  await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
+  // O staging de cada ficheiro é atómico. Se falhar, liberta o hash para nova tentativa.
+  try{
+   await rpc('stage_academic_history_rows',{p_import_id:importId,p_rows:payload});
+  }catch(stageError){
+   try{await rpc('fail_academic_history_import',{p_import_id:importId,p_reason:String(stageError.message||stageError)});}
+   catch(markError){console.warn('[Histórico Escolar] Não foi possível marcar importação falhada:',markError);}
+   throw stageError;
+  }
   summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[]});
  }
  return summary;
