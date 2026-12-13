@@ -421,7 +421,7 @@ async function previewCertificado(aid) {
     + '<div style="margin-top:20px;font-size:9px;color:#666;border-top:1px dashed #bbb;padding-top:6px;font-family:Arial,sans-serif">a)&nbsp;'+rodapeA+'&nbsp;&nbsp;&nbsp;&nbsp;b)&nbsp;'+rodapeB+'</div>'
     + '<div class="no-print" style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;padding-top:14px;border-top:1px solid var(--br)">'
     + '<button class="btn btn-g btn-sm" onclick="window.exportarCertExcel&&window.exportarCertExcel()">📊 Exportar Excel</button>'
-    + '<button type="button" class="btn btn-g btn-sm" id="btn-exportar-certificado-docx">📄 Exportar DOCX oficial</button>'
+    + '<button type="button" class="btn btn-g btn-sm" id="btn-exportar-certificado-docx" onclick="window.sgeExportarCertificadoDOCX && window.sgeExportarCertificadoDOCX(event)">📄 Exportar DOCX oficial</button>'
     + '<button class="btn btn-p btn-sm" onclick="window.printArea&&window.printArea(&quot;cert-print-area&quot;)">🖨️ Imprimir</button>'
     + '</div>'
     + '</div>';
