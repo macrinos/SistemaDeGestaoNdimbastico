@@ -1,5 +1,5 @@
 -- Fluxo transaccional de importação e consulta do Histórico Escolar.
--- Executado apenas por utilizadores autenticados com private.is_admin().
+-- Executado apenas por utilizadores autenticados com private.can_manage_academic_history().
 -- As funções são SECURITY INVOKER: RLS continua a aplicar-se ao utilizador.
 
 create or replace function public.create_academic_history_import(p_metadata jsonb)
@@ -11,8 +11,8 @@ as $$
 declare
   v_id uuid;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem importar históricos escolares.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem importar históricos escolares.';
   end if;
 
   if coalesce(p_metadata->>'file_name','') = '' then
@@ -60,8 +60,8 @@ declare
   v_row jsonb;
   v_count integer := 0;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem preparar importações.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem preparar importações.';
   end if;
   select * into v_import
   from public.academic_history_imports
@@ -128,8 +128,8 @@ security invoker
 set search_path = public, pg_temp
 as $$
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem consultar candidatos.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem consultar candidatos.';
   end if;
   return query
   select s.id, s.process_number, s.full_name,
@@ -171,8 +171,8 @@ as $$
 declare
   v_row public.academic_history_import_rows%rowtype;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem rever correspondências.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem rever correspondências.';
   end if;
   if p_action not in ('confirmed_existing','create_new','rejected','duplicate') then
     raise exception 'Decisão de revisão inválida.';
@@ -239,8 +239,8 @@ declare
   v_grade_count integer := 0;
   v_file text;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem confirmar importações.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem confirmar importações.';
   end if;
 
   select * into v_import
@@ -369,13 +369,14 @@ begin
 
     insert into public.academic_history_enrollments (
       academic_student_id, import_id, import_row_id, curriculum_id,
-      school_year, class_code, group_name, shift, learning_path,
+      school_year, class_code, group_name, order_number, shift, learning_path,
       foreign_language, attempt_number, final_status, final_observation,
       source_file_name, source_sheet, source_row, source_record_key, created_by
     ) values (
       v_student_id, p_import_id, v_row.id, v_curriculum_id,
       v_import.source_school_year, v_import.source_class_code,
-      v_import.source_group, v_import.source_shift, v_learning_path,
+      v_import.source_group, nullif(v_row.raw_student_data->>'order_number',''),
+      v_import.source_shift, v_learning_path,
       case lower(coalesce(v_row.raw_student_data->>'foreign_language',''))
         when 'francês' then 'frances' when 'frances' then 'frances'
         when 'inglês' then 'ingles' when 'ingles' then 'ingles' else null end,
@@ -463,8 +464,8 @@ set search_path = public, pg_temp
 as $$
 declare v_result jsonb;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem consultar importações.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem consultar importações.';
   end if;
   select jsonb_build_object(
     'import', to_jsonb(i),
@@ -488,8 +489,8 @@ set search_path = public, pg_temp
 as $$
 declare v_result jsonb;
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem consultar históricos escolares.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem consultar históricos escolares.';
   end if;
   select coalesce(jsonb_agg(
     jsonb_build_object(
@@ -542,8 +543,8 @@ security invoker
 set search_path = public, pg_temp
 as $$
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem listar importações.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem listar importações.';
   end if;
   return query
   select i.id,i.file_name,i.source_school_year,i.source_class_code,
@@ -578,8 +579,8 @@ security invoker
 set search_path = public, pg_temp
 as $$
 begin
-  if auth.uid() is null or not private.is_admin() then
-    raise exception 'Apenas administradores podem verificar duplicados.';
+  if auth.uid() is null or not private.can_manage_academic_history() then
+    raise exception 'Apenas a Administração ou a Secretaria podem verificar duplicados.';
   end if;
   if nullif(p_process_normalized,'') is null or nullif(p_name_normalized,'') is null then
     return;
