@@ -45,7 +45,7 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
       SheetNames: ['Pauta Final'],
       Sheets: {'Pauta Final': {
         '!ref':'A1:F3',
-        A1:{v:'Nº Processo'},B1:{v:'Nome do Aluno'},
+        A1:{v:'Nº'},B1:{v:'Nome do Aluno'},
         C1:{v:'Língua Portuguesa'},D1:{v:'Língua Portuguesa'},E1:{v:'Língua Portuguesa'},F1:{v:'Língua Portuguesa'},
         C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},
         A3:{v:1,w:'001'},B3:{v:'Ana Paula Silva'},
@@ -62,9 +62,9 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
     const parsed = xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
     assert.equal(parsed.sheetName,'Pauta Final');
     assert.equal(parsed.rows.length,1);
-    assert.equal(parsed.rows[0].source_process_number,'001');
-    assert.equal(parsed.rows[0].source_order_number,'1');
-    assert.equal(parsed.rows[0].raw_student_data.order_number_source,'row_sequence');
+    assert.equal(parsed.rows[0].source_process_number,'');
+    assert.equal(parsed.rows[0].source_order_number,'001');
+    assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
     assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
     assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
     assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_value),[12,13,14,13]);
@@ -76,18 +76,18 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
 
 test('separa o número de ordem do número de processo',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
-  '!ref':'A1:G3',A1:{v:'Nº Ordem'},B1:{v:'Nº Processo'},C1:{v:'Nome do Aluno'},
-  D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},G1:{v:'Matemática'},
-  D2:{v:'MT1'},E2:{v:'MT2'},F2:{v:'MT3'},G2:{v:'MFD'},
-  A3:{v:7},B3:{v:'001'},C3:{v:'Ana Paula Silva'},D3:{v:12},E3:{v:13},F3:{v:14},G3:{v:13}
- }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:6}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+  '!ref':'A1:F3',A1:{v:'Nº'},B1:{v:'Nome do Aluno'},
+  C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},
+  C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},
+  A3:{v:7},B3:{v:'Ana Paula Silva'},C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:5}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
  global.window={XLSX};
  try{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
   assert.equal(parsed.rows.length,1);
   assert.equal(parsed.rows[0].source_order_number,'7');
   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
-  assert.equal(parsed.rows[0].source_process_number,'001');
+  assert.equal(parsed.rows[0].source_process_number,'');
  }finally{delete global.window;}
 });
 
@@ -110,7 +110,22 @@ test('reconhece número de ordem quando o cabeçalho real é apenas Nº',()=>{
  }finally{delete global.window;}
 });
 
-test('extrai situação final sem confundir aprovado e reprovado', () => {
+
+test('não inventa número de ordem quando a coluna não está identificada',()=>{
+ const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
+  '!ref':'A1:E2',A1:{v:'Nome do Aluno'},B1:{v:'Matemática'},C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},
+  B2:{v:'MT1'},C2:{v:'MT2'},D2:{v:'MT3'},E2:{v:'MFD'},
+  A2:{v:'Ana Paula Silva'},B2:{v:12},C2:{v:13},D2:{v:14},E2:{v:13}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:1,c:4}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].source_order_number,'');
+  assert.equal(parsed.rows[0].raw_student_data.order_number_source,'');
+ }finally{delete global.window;}
+});
+\ntest('extrai situação final sem confundir aprovado e reprovado', () => {
   assert.equal(xlsm.extractFinalStatus([{v:'Aprovado'}]),'aprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Não Aprovado'}]),'reprovado');
   assert.equal(xlsm.extractFinalStatus([{v:'Em Recurso'}]),'recurso');
