@@ -790,16 +790,12 @@
           if (ch.type === 'removed') return;
           const m = ch.doc.data ? ch.doc.data() : ch.doc;
           if (!m || !m.id) return;
+          // Este listener serve apenas para manter o cache local actualizado.
+          // Não incrementar badges a partir de docChanges: o snapshot inicial
+          // também entrega registos antigos como "added" e criava notificações
+          // fantasma. O módulo de Comunicados calcula o total real a partir de
+          // mensagens não lidas e conversas a que o utilizador pertence.
           _dbPut('conv_msgs_store', m).catch(() => {});
-          if (m.autorId !== me.id && _activeTabId() !== 'comunicados') {
-            const convBadge = document.getElementById('conv-badge');
-            if (convBadge) {
-              const n = (parseInt(convBadge.textContent) || 0) + 1;
-              convBadge.textContent = n;
-              convBadge.style.display = '';
-            }
-            _atualizarNavBadge();
-          }
         });
       });
     } catch(e) {}
