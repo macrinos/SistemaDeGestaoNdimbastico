@@ -104,6 +104,17 @@ for (const name of files) {
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
     const rowsWithSourceProcessNumber = parsed.rows.filter(row => row.source_process_number).length;
     if (rowsWithSourceProcessNumber) throw new Error('A Pauta Final não contém número de processo; o parser não pode extrair esse campo.');
+    const gradeConflictSamples = parsed.rows.flatMap(row =>
+      (row.raw_student_data.grade_conflicts || []).map(conflict => ({
+        sourceRow: row.source_row,
+        discipline: conflict.discipline_name,
+        gradeType: conflict.grade_type,
+        firstCell: conflict.first_source_cell || null,
+        secondCell: conflict.source_cell || null,
+        firstPeriod: conflict.first_period || '',
+        secondPeriod: conflict.other_period || ''
+      }))
+    ).slice(0, 20);
     const missingOrderDetails = parsed.rows.filter(row => !row.source_order_number).map(row => {
       const cellAddress = row.raw_student_data.source_order_cell || '';
       const cell = cellAddress ? finalSheet[cellAddress] : null;
@@ -152,6 +163,7 @@ for (const name of files) {
       collapsedDuplicateGradeCells: parsed.diagnostics.duplicateGradeCells,
       gradeConflicts: parsed.diagnostics.gradeConflicts,
       rowsWithGradeConflicts: parsed.rows.filter(row => (row.raw_student_data.grade_conflicts||[]).length>0).length,
+      gradeConflictSamples,
       gradeTypes: types,
       disciplineCodes: disciplines,
       duplicateRows: duplicates,
