@@ -231,7 +231,26 @@
       const n=Number(String(value).replace(',','.'));
       return Number.isFinite(n)?String(n):String(value).trim();
     };
-    for(const grade of grades||[]){
+    const sourceGrades=Array.isArray(grades)?grades:[];
+    const languageGrades=sourceGrades.filter(grade=>grade.discipline_code==='lingua_estrangeira');
+    const languageVariants=[...new Set(languageGrades.map(grade=>String(grade.discipline_variant||'').toLowerCase()).filter(Boolean))];
+    let reconciledSource=sourceGrades;
+    if(languageVariants.length>1){
+      const chosenVariant=languageVariants[0];
+      const first=languageGrades.find(grade=>String(grade.discipline_variant||'').toLowerCase()===chosenVariant);
+      const other=languageGrades.find(grade=>String(grade.discipline_variant||'').toLowerCase()!==chosenVariant);
+      conflicts.push({
+        discipline_name:'Língua Estrangeira',grade_type:'VARIANTE',
+        first_value:chosenVariant,other_value:String(other?.discipline_variant||''),
+        first_source_sheet:first?.source_sheet||'',first_source_cell:first?.source_cell||'',
+        source_sheet:other?.source_sheet||'',source_cell:other?.source_cell||'',
+        first_period:first?.assessment_period||'',other_period:other?.assessment_period||''
+      });
+      const kept=sourceGrades.filter(grade=>grade.discipline_code!=='lingua_estrangeira'||!grade.discipline_variant||String(grade.discipline_variant).toLowerCase()===chosenVariant);
+      duplicateCount+=sourceGrades.length-kept.length;
+      reconciledSource=kept;
+    }
+    for(const grade of reconciledSource){
       const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type].join('|');
       const first=firstBySlot.get(key);
       if(!first){
