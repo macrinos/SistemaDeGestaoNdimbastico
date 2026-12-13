@@ -259,6 +259,10 @@
         parser_duplicate:false
       };
     });
+    const requiredGradeTypes=['MT1','MT2','MT3','MFD'];
+    const foundGradeTypes=new Set(rows.flatMap(row=>row.raw_student_data.grades.map(grade=>grade.grade_type)));
+    const missingGradeTypes=requiredGradeTypes.filter(type=>!foundGradeTypes.has(type));
+    if(missingGradeTypes.length) throw new Error('A folha «Pauta Final» não contém todas as classificações obrigatórias: '+missingGradeTypes.join(', ')+'. Nenhuma nota foi importada.');
     const allValues=workbook.SheetNames.flatMap(name=>{
       const g=readSheetGrid(workbook.Sheets[name],XLSX);
       return g.flatMap(row=>(row||[]).map(cell=>text(cell?.v)).filter(Boolean));
