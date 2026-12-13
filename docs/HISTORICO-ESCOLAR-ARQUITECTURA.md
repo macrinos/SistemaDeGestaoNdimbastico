@@ -178,15 +178,17 @@ O workflow valida sintaxe JavaScript, testes de correspondência e parser, conve
 ### 10.6 Estado observado da validação dos modelos
 
 - Os seis ficheiros XLSM foram convertidos com MarkItDown sem publicar o conteúdo convertido nem dados pessoais nos logs.
-- Os seis ficheiros foram lidos exclusivamente pela folha «Pauta Final». A validação estrutural identificou **320 linhas de alunos**; os 320 nomes extraídos coincidem com as respectivas células físicas originais (320/320), sem duplicação provocada por células mescladas.
-- Foram lidos **290 números de ordem** directamente das células da coluna identificada pelo cabeçalho «Nº». Em **30 linhas** não foi encontrado um número de ordem numérico válido (5 por ficheiro); esses campos ficam vazios. Não é gerada qualquer sequência artificial. A auditoria confirma também que o parser extrai **zero números de processo**.
-- Foram reconhecidas **14 447 células de classificação**: MT1 = 3 575, MT2 = 3 606, MT3 = 3 832 e MFD = 3 434. Todas as seis pautas têm os quatro tipos de classificação e não foram detectados conflitos estruturais nem avisos de metadados.
+- Os seis ficheiros foram lidos exclusivamente pela folha «Pauta Final». Após excluir cabeçalhos e indicadores estatísticos que inicialmente estavam a ser confundidos com nomes, a validação estrutural identificou **308 linhas de alunos**. Os 308 nomes extraídos coincidem com as respectivas células físicas originais (308/308).
+- Foram lidos **290 números de ordem** directamente das células da coluna identificada pelo cabeçalho «Nº». Em **18 linhas** a célula de ordem está fisicamente vazia (3 por ficheiro); esses campos ficam vazios. Não é gerada qualquer sequência artificial. A auditoria confirma também que o parser extrai **zero números de processo**.
+- As 18 células de ordem vazias que exigem conferência nos modelos são: 1.º Ano EJA 2024/2025 — B70, B72, B74; 1.º Ano EJA 2025/2026 — B98, B100, B102; 7.ª Classe 2024/2025 — B70, B72, B74; 7.ª Classe 2025/2026 — B75, B77, B79; 8.ª Classe Manhã 2025/2026 — B75, B77, B79; 8.ª Classe Tarde 2024/2025 — B74, B76, B78.
+- Foram reconhecidas **14 447 células de classificação**: MT1 = 3 575, MT2 = 3 606, MT3 = 3 832 e MFD = 3 434. Todas as seis pautas têm os quatro tipos de classificação. A auditoria não detectou colisões de número de ordem, duplicações sinalizadas pelo parser nem avisos de metadados.
 - A auditoria estrutural não imprime nomes nem valores de notas. Confirma a localização, a quantidade e o tipo das classificações, mas **não equivale a uma comparação manual de cada nota com o resultado esperado no Excel**.
-- A suite automatizada passou com **18 testes e 0 falhas**. As duas migrações passaram a análise sintáctica PostgreSQL: 66 instruções SQL, 9 tabelas e 10 RPCs; passaram igualmente as verificações estáticas de RLS, permissões, unicidade e controlo transaccional.
+- A suite automatizada passou com **20 testes e 0 falhas**. As duas migrações passaram a análise sintáctica PostgreSQL: 66 instruções SQL, 9 tabelas e 10 RPCs; passaram igualmente as verificações estáticas de RLS, permissões, unicidade, bloqueio de alterações após revisão e controlo transaccional.
 - O workflow também validou a sintaxe dos módulos JavaScript, o motor de pautas XLSM existente e os cinco mapas de integração. Os resultados são de CI/validação estática, não de execução numa base Supabase real.
+- Os modelos de 9.ª Classe e 2.º Ano EJA não fazem parte destes seis ficheiros e, por isso, ainda não foram auditados com dados reais.
 - As migrações continuam por aplicar numa base de desenvolvimento. Não houve alteração da `main`, migração para produção nem publicação de produção no Netlify.
 
-**Limite de validação:** a leitura estrutural dos seis modelos está validada, mas ainda falta confirmar visualmente as 30 linhas sem número de ordem, comparar as classificações com os valores oficiais, executar as migrações numa base Supabase de desenvolvimento e testar os fluxos completos no navegador.
+**Limite de validação:** a leitura estrutural dos seis modelos está validada, mas ainda falta conferir as 18 células de ordem vazias, comparar as classificações com os valores oficiais, executar as migrações numa base Supabase de desenvolvimento e testar os fluxos completos no navegador.
 ## 11. Próxima etapa técnica
 1. Confirmar que o parser identifica correctamente as folhas e colunas nos seis modelos XLSM reais.
 2. Corrigir mapas de disciplinas/cabeçalhos que a auditoria real revelar.
