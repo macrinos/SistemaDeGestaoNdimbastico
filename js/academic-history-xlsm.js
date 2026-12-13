@@ -130,20 +130,34 @@
       if(!candidates.length) continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let process='',processCol=-1,orderNumber='';
-      for(let c=Math.max(0,chosen.nameCol-5);c<chosen.nameCol;c++){
-        const v=row[c]?.w??row[c]?.v;
-        if(likelyProcess(v)){process=text(v);processCol=c;break;}
-      }
-      for(let c=0;c<chosen.nameCol;c++){
-        const cellValue=text(row[c]?.w??row[c]?.v);
-        if(!cellValue)continue;
-        let header='';
-        for(let hr=Math.max(0,r-15);hr<r;hr++){
-          const h=text(grid[hr]?.[c]?.v);
-          if(h&&/(?:n(?:º|°|o)?\s*)?(?:ordem|ord\.?|aluno)/i.test(h)&&!/process/i.test(h)){header=h;break;}
+      let process='',processCol=-1,orderNumber='',orderCol=-1;
+      const columnHeader=col=>{
+        const parts=[];
+        for(let hr=Math.max(0,r-120);hr<r;hr++){
+          const h=text(grid[hr]?.[col]?.v);
+          if(h)parts.push(h);
         }
-        if(header&&row[c]){orderNumber=text(row[c].w??row[c].v);break;}
+        return norm(parts.join(' '));
+      };
+      for(let col=0;col<chosen.nameCol;col++){
+        const header=columnHeader(col);
+        if(/processo|numero do processo|n processo/.test(header)){
+          const value=row[col]?.w??row[col]?.v;
+          if(likelyProcess(value)){process=text(value);processCol=col;break;}
+        }
+      }
+      for(let col=0;col<chosen.nameCol;col++){
+        const header=columnHeader(col);
+        if((/ordem|ordem do aluno|numero de ordem|^n$/.test(header)||/(?:^| )n (?:aluno|ordem)(?: |$)/.test(header))&&!/processo/.test(header)){
+          if(row[col]){orderNumber=text(row[col].w??row[col].v);orderCol=col;break;}
+        }
+      }
+      if(processCol<0){
+        for(let col=Math.max(0,chosen.nameCol-5);col<chosen.nameCol;col++){
+          if(col===orderCol)continue;
+          const value=row[col]?.w??row[col]?.v;
+          if(likelyProcess(value)){process=text(value);processCol=col;break;}
+        }
       }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
