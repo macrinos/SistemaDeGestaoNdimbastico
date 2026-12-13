@@ -286,10 +286,12 @@ function currentLanguageFor(student){
  const directors=window.S?.directores||[];
  const group=directors.find(d=>d.classe===(student&&student.classe)&&d.turma===(student&&student.turma));
  const raw=(group&&group.lingua)||(student&&student.lingua)||'';
- return /fran[cç]/i.test(String(raw))?'Língua Francesa':'Língua Inglesa';
+ if(/fran[cç]/i.test(String(raw)))return 'Língua Francesa';
+ if(/ingl[eê]s/i.test(String(raw)))return 'Língua Inglesa';
+ return '';
 }
-function historicalLanguageFor(enrollment,fallback){
- const variant=String(enrollment?.foreign_language||'').toLowerCase();
+function historicalLanguageFor(enrollment,gradeVariant,fallback){
+ const variant=String(enrollment?.foreign_language||gradeVariant||'').toLowerCase();
  if(variant==='frances')return 'Língua Francesa';
  if(variant==='ingles')return 'Língua Inglesa';
  return fallback||'';
@@ -337,7 +339,7 @@ async function getTermData(student){
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let disc=disciplineNames[code]||g.discipline;
-   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,activeLanguage)||(variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':'');
+   if(code==='lingua_estrangeira')disc=historicalLanguageFor(e,variant,activeLanguage)||(variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':'');
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
