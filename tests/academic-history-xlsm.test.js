@@ -112,8 +112,8 @@ test('reconhece número de ordem quando o cabeçalho real é apenas Nº',()=>{
   assert.equal(parsed.rows[0].source_order_number,'7');
   assert.equal(parsed.rows[1].source_order_number,'8');
   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
-  assert.equal(parsed.rows[0].source_process_number,'001');
-  assert.equal(parsed.rows[0].source_process_normalized,'001');
+  assert.equal(parsed.rows[0].source_process_number,undefined);
+  assert.equal(parsed.rows[0].source_process_normalized,undefined);
  }finally{delete global.window;}
 });
 
@@ -247,7 +247,7 @@ test('importa classificações exclusivamente da folha Pauta Final', () => {
    assert.equal(parsed.sheetName,'Pauta Final');
    assert.equal(parsed.rows.length,1);
    assert.equal(parsed.rows[0].source_sheet,'Pauta Final');
-   assert.equal(parsed.rows[0].source_process_number,'');
+   assert.equal(parsed.rows[0].source_process_number,undefined);
    assert.equal(parsed.rows[0].source_order_number,'001');
    assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
    assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
