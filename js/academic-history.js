@@ -19,9 +19,9 @@ const disciplineNames={
  educacao_fisica:'Ed. Física',educacao_laboral:'Ed. Laboral',educacao_laboral_empreendedorismo:'Ed. Laboral'
 };
 function canManageHistory(){
- const u=window.currentUser||{},role=String(u.profileRole||u.role||'').toLowerCase();
- return role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role);
- }
+ const u=window.currentUser||{},roles=[u.profileRole,u.role].map(role=>String(role||'').toLowerCase());
+ return roles.some(role=>role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
+}
 async function rpc(name,args){
  const client=sb();
  if(!client) throw new Error('A ligação autenticada ao Supabase ainda não está pronta.');
