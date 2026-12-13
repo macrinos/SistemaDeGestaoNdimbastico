@@ -709,7 +709,7 @@ async function _sgeTeacherLaunchStatus(p) {
     const discNorm=typeof _normDisc==='function'?_normDisc(as.disciplina):as.disciplina;
     const marked=new Set((notes||[]).filter(n=>{
       const nd=typeof _normDisc==='function'?_normDisc(n.disciplina):n.disciplina;
-      return ids.has(String(n.alunoId||n.aid||n.idAluno||'')) && nd===discNorm &&
+      return ids.has(String(n.alunoId||n.aid||n.idAluno||'')) && nd===discNorm && (!n.anoLectivo||n.anoLectivo===year) &&
         ['mt1','mt2','mt3','ne','rec'].some(k=>n[k]!==null&&n[k]!==undefined&&n[k]!=='');
     }).map(n=>String(n.alunoId||n.aid||n.idAluno||'')));
     return {...as,total:turmaStudents.length,comNotas:marked.size,concluida:turmaStudents.length>0&&marked.size===turmaStudents.length};
@@ -724,9 +724,11 @@ function _sgeOpenTeacherDetail(p) {
     ['Formação média',Array.isArray(p.fm)?p.fm.filter(Boolean).join(' · '):''],
     ['Formação superior',Array.isArray(p.fs)?p.fs.filter(Boolean).join(' · '):''],
     ['Formação adicional',Array.isArray(p.ms)?p.ms.filter(Boolean).join(' · '):''],
+    ['Especialidade média',p.espMed],['Especialidade superior',p.espFac],['Formação específica',p.fmed],
     ['Contacto',p.cont1],['Contacto alternativo',p.cont2],['Início de funções',p.inicio],
-    ['Turno',p.turno],['Cargo',p.func||p.coord],['Tempos lectivos',p.chc||p.man?.tl],
-    ['Disciplina(s)',(p.ds||[]).join(', ')],['Disciplina adicional',p.adic],['Observações',p.obs]
+    ['Turno',p.turno],['Função / Cargo',p.func||p.coord],['Tempos lectivos',p.chc||p.man?.tl],
+    ['Classe indicada na ficha',p.man?.classe],['Turmas indicadas na ficha',p.man?.turma],['Tempos na ficha',p.man?.tl],
+    ['Disciplina(s)',(p.ds||[]).join(', ')],['Disciplina adicional',p.adic],['Observações',p.obs],['Número de ordem',p.n]
   ].filter(x=>x[1]!==undefined&&x[1]!==null&&String(x[1]).trim()!=='');
   const mo=document.createElement('div');mo.className='mo';mo.style.display='flex';mo.id='mo-teacher-detail';
   mo.innerHTML='<div class="mo-box" style="max-width:850px;max-height:90vh;overflow:auto"><div class="mo-hd"><div class="mo-title">👨‍🏫 '+escHTML(p.nome||'Professor')+'</div><button class="mo-close" data-close-teacher>✕</button></div><div style="padding:12px 0"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">'+fields.map(x=>'<div style="padding:8px;background:var(--bg2);border-radius:6px"><small style="color:var(--tx3)">'+escHTML(x[0])+'</small><div>'+escHTML(x[1])+'</div></div>').join('')+'</div><h3 style="margin:16px 0 8px">Classes, turmas e disciplinas</h3><table class="tbl"><thead><tr><th>Classe</th><th>Turma</th><th>Disciplina</th></tr></thead><tbody>'+rows+'</tbody></table><h3 style="margin:16px 0 8px">Estado das mini-pautas</h3><div id="teacher-launch-status" style="font-size:12px;color:var(--tx2)">A verificar os lançamentos de notas…</div></div><div class="mo-ft"><button class="btn btn-p" data-close-teacher>Fechar</button></div></div>';
@@ -734,7 +736,7 @@ function _sgeOpenTeacherDetail(p) {
   mo.querySelectorAll('[data-close-teacher]').forEach(b=>b.addEventListener('click',()=>mo.remove()));
   _sgeTeacherLaunchStatus(p).then(status=>{
     const box=mo.querySelector('#teacher-launch-status');if(!box)return;
-    box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Alunos com notas</th><th>Estado</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+x.comNotas+'/'+x.total+'</td><td style="color:'+(x.concluida?'#16a34a':'#d97706')+'">'+(x.concluida?'✓ Completa':'Em falta / parcial')+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
+    box.innerHTML=status.length?'<table class="tbl"><thead><tr><th>Classe / Turma</th><th>Disciplina</th><th>Alunos com notas</th><th>Estado</th></tr></thead><tbody>'+status.map(x=>'<tr><td>'+escHTML(x.classeLabel+' · '+x.turma)+'</td><td>'+escHTML(x.disciplina)+'</td><td>'+x.comNotas+'/'+x.total+'</td><td style="color:'+(x.concluida?'#16a34a':'#d97706')+'">'+(x.concluida?'✓ Completa':(x.comNotas===0?'Sem lançamento':'Em falta / parcial'))+'</td></tr>').join('')+'</tbody></table>':'Não foi possível identificar as turmas deste professor.';
   }).catch(e=>{const box=mo.querySelector('#teacher-launch-status');if(box)box.textContent='Não foi possível verificar as mini-pautas: '+e.message;});
 }
 async function loadDefProfDiscs() {
