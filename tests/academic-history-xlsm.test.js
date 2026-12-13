@@ -74,10 +74,11 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
 
 test('separa o número de ordem do número de processo',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
-  '!ref':'A1:F2',A1:{v:'Nº Ordem'},B1:{v:'Nº Processo'},C1:{v:'Nome do Aluno'},
-  D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},
-  D2:{v:12},E2:{v:13},F2:{v:12},A2:{v:7},B2:{v:'001'},C2:{v:'Ana Paula Silva'}
- }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:1,c:5}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
+  '!ref':'A1:G3',A1:{v:'Nº Ordem'},B1:{v:'Nº Processo'},C1:{v:'Nome do Aluno'},
+  D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},G1:{v:'Matemática'},
+  D2:{v:'MT1'},E2:{v:'MT2'},F2:{v:'MT3'},G2:{v:'MFD'},
+  A3:{v:7},B3:{v:'001'},C3:{v:'Ana Paula Silva'},D3:{v:12},E3:{v:13},F3:{v:14},G3:{v:13}
+ }}}),utils:{decode_range:()=>({s:{r:0,c:0},e:{r:2,c:6}}),encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1)}};
  global.window={XLSX};
  try{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
