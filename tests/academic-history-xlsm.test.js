@@ -137,7 +137,7 @@ test('importa classificações exclusivamente da folha Pauta Final', () => {
   const decodeCell = address => {const m=address.match(/^([A-Z]+)(\d+)$/);let col=0;for(const ch of m[1])col=col*26+ch.charCodeAt(0)-64;return {r:Number(m[2])-1,c:col-1};};
   const XLSX = {read:()=>({SheetNames:['Mini-Pauta','Pauta Final','Termos de Frequência'],Sheets:{
    'Mini-Pauta':{'!ref':'A1:C3',A1:{v:'Processo'},B1:{v:'Nome do Aluno'},C1:{v:'Matemática'},C2:{v:'MT1'},A3:{v:'001'},B3:{v:'Ana Paula Silva'},C3:{v:5}},
-   'Pauta Final':{'!ref':'A1:F3',A1:{v:'Nº Processo'},B1:{v:'Nome do Aluno'},C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},A3:{v:'001'},B3:{v:'Ana Paula Silva'},C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13}},
+   'Pauta Final':{'!ref':'A1:F3',A1:{v:'Nº'},B1:{v:'Nome do Aluno'},C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},A3:{v:'001'},B3:{v:'Ana Paula Silva'},C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13}},
    'Termos de Frequência':{'!ref':'A1:B2',A1:{v:'Matemática'},B1:{v:'MFD'},A2:{v:'Ana Paula Silva'},B2:{v:20}}
   }}),utils:{decode_range:ref=>({s:decodeCell(ref.split(':')[0]),e:decodeCell(ref.split(':')[1])}),encode_cell:encode}};
   global.window={XLSX};
@@ -146,6 +146,9 @@ test('importa classificações exclusivamente da folha Pauta Final', () => {
    assert.equal(parsed.sheetName,'Pauta Final');
    assert.equal(parsed.rows.length,1);
    assert.equal(parsed.rows[0].source_sheet,'Pauta Final');
+   assert.equal(parsed.rows[0].source_process_number,'');
+   assert.equal(parsed.rows[0].source_order_number,'001');
+   assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
    assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
    assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_value),[12,13,14,13]);
    assert.equal(parsed.rows[0].raw_student_data.grades.every(g=>g.source_sheet==='Pauta Final'),true);
