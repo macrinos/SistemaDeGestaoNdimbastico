@@ -107,6 +107,30 @@ assert.equal(userMenu.hidden, true, 'Terminar sessão deve fechar o menu do util
 assert.equal(logoutClicks, 1, 'Terminar sessão deve continuar a accionar o botão original.');
 behaviorDom.window.close();
 
+// Teste reutilizável dos menus «Mais acções»: item, clique fora e Escape.
+const menuDom = new JSDOM('<!doctype html><body><div id="topbar"></div><details class="mais-accoes"><summary>Mais acções</summary><div><button id="menu-item">Executar</button></div></details><button id="outside">Fora</button></body>', { runScripts: 'outside-only', url: 'https://sge.test/' });
+const menuWindow = menuDom.window;
+const menuDocument = menuWindow.document;
+menuWindow.eval(topbarSource);
+menuDocument.dispatchEvent(new menuWindow.Event('DOMContentLoaded'));
+const menuDetails = menuDocument.querySelector('details.mais-accoes');
+const menuSummary = menuDetails.querySelector('summary');
+const menuItem = menuDocument.getElementById('menu-item');
+const openActionsMenu = () => { menuDetails.hidden = false; menuDetails.open = true; };
+openActionsMenu();
+menuItem.click();
+assert.equal(menuDetails.open, false, 'Clicar num item deve fechar o menu.');
+assert.equal(menuDocument.activeElement, menuSummary, 'Após fechar pelo item, o foco deve regressar ao summary.');
+openActionsMenu();
+menuDocument.getElementById('outside').click();
+assert.equal(menuDetails.open, false, 'Clicar fora deve fechar o menu.');
+assert.equal(menuDocument.activeElement, menuSummary, 'Após fechar por clique fora, o foco deve regressar ao summary.');
+openActionsMenu();
+menuDocument.dispatchEvent(new menuWindow.KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true }));
+assert.equal(menuDetails.open, false, 'Escape deve fechar o menu.');
+assert.equal(menuDocument.activeElement, menuSummary, 'Após fechar com Escape, o foco deve regressar ao summary.');
+menuDom.window.close();
+
 // Teste de visibilidade das categorias dos atalhos, usando o index.html real.
 async function flushMutationObservers(window) {
   await Promise.resolve();

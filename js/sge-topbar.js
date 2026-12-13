@@ -52,6 +52,59 @@
       });
     }
 
+    // Menus reutilizáveis de acções secundárias (Lista dos Alunos e próximas abas).
+    const moreActionsSelector = 'details.alunos-more-actions, details.mais-accoes';
+    const isVisibleAction = (item, details) => {
+      if (!item || item.hidden || item.disabled) return false;
+      if (item.closest('summary')) return false;
+      if (item.matches('.alunos-menu-divider,[aria-hidden="true"]')) return false;
+      if (item.closest('[hidden]')) return false;
+      if (item.classList.contains('hidden') || item.classList.contains('d-none') || item.classList.contains('is-hidden')) return false;
+      if (item.style.display === 'none') return false;
+      const style = window.getComputedStyle ? window.getComputedStyle(item) : null;
+      if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+      return !!details.contains(item);
+    };
+    const closeMoreActions = (details, restoreFocus) => {
+      if (!details || !details.open) return;
+      details.open = false;
+      const summary = details.querySelector(':scope > summary');
+      if (restoreFocus && summary && !details.hidden) summary.focus();
+    };
+    const updateMoreActionsVisibility = () => {
+      document.querySelectorAll(moreActionsSelector).forEach((details) => {
+        const actions = details.querySelectorAll('button, a[href], input:not([type="hidden"]), [role="menuitem"]');
+        const hasVisibleAction = Array.from(actions).some((item) => isVisibleAction(item, details));
+        details.hidden = !hasVisibleAction;
+        if (!hasVisibleAction) closeMoreActions(details, false);
+      });
+    };
+    document.querySelectorAll(moreActionsSelector).forEach((details) => {
+      details.addEventListener('click', (event) => {
+        const target = event.target && event.target.closest ? event.target.closest('button, a[href], [role="menuitem"]') : null;
+        if (!target || !details.contains(target) || target.closest('summary')) return;
+        closeMoreActions(details, true);
+      });
+    });
+    document.addEventListener('click', (event) => {
+      document.querySelectorAll(moreActionsSelector + '[open]').forEach((details) => {
+        if (!details.contains(event.target)) closeMoreActions(details, true);
+      });
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const openedMenus = [...document.querySelectorAll(moreActionsSelector + '[open]')];
+      if (!openedMenus.length) return;
+      openedMenus.forEach((details) => closeMoreActions(details, true));
+    });
+    updateMoreActionsVisibility();
+    new MutationObserver(updateMoreActionsVisibility).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'hidden']
+    });
+
     const yearSource = $('s-year');
     const yearTarget = $('tb-year-label');
     if (yearSource && yearTarget) {
