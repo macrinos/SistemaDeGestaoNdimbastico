@@ -22,11 +22,11 @@ for (const name of files) {
     const identifierHeaders = [];
     if (finalSheet && finalSheet['!ref']) {
       const range = XLSX.utils.decode_range(finalSheet['!ref']);
-      for (let r = range.s.r; r <= Math.min(range.e.r, 100); r++) {
+      for (let r = range.s.r; r <= range.e.r; r++) {
         for (let col = range.s.c; col <= range.e.c; col++) {
           const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
           const value = String(cell?.w ?? cell?.v ?? '').trim();
-          if (value && /ordem|processo|nome|aluno|n[.º°o]?\\s*(?:de\\s*)?(?:ordem|processo)?|numero/i.test(value) && value.length <= 60) {
+          if (value && /ordem|processo|nome|aluno|numero|nº|n.º|n°|n\.?\s*(?:de\s*)?(?:ordem|processo)/i.test(value) && value.length <= 60) {
             identifierHeaders.push({ cell: XLSX.utils.encode_cell({ r, c: col }), header: value });
           }
         }
