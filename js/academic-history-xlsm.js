@@ -102,15 +102,16 @@
       for(let c=range.s.c;c<=range.e.c;c++) row[c]=sheet[XLSX.utils.encode_cell({r,c})]||null;
       rows[r]=row;
     }
-    // Propagar apenas cabeçalhos mesclados; mantém a origem da célula principal.
-    for(const m of sheet['!merges']||[]){
-      const cell=sheet[XLSX.utils.encode_cell({r:m.s.r,c:m.s.c})];
-      for(let rr=m.s.r;rr<=m.e.r;rr++) for(let cc=m.s.c;cc<=m.e.c;cc++){
-        if(!rows[rr]) rows[rr]=[];
-        if(!rows[rr][cc]) rows[rr][cc]=cell||null;
-      }
-    }
+    // Não propagar merges para linhas de alunos: isso inventava células de nota
+    // que não existem fisicamente no XLSM. Cabeçalhos mesclados são resolvidos
+    // apenas no lookup das linhas de cabeçalho.
     return rows;
+  }
+  function headerCell(sheet,row,col,XLSX){
+    const address=XLSX.utils.encode_cell({r:row,c:col});
+    if(sheet[address])return sheet[address];
+    const merge=(sheet['!merges']||[]).find(m=>row>=m.s.r&&row<=m.e.r&&col>=m.s.c&&col<=m.e.c);
+    return merge?sheet[XLSX.utils.encode_cell({r:merge.s.r,c:merge.s.c})]||null:null;
   }
   function findStudentRows(grid,sheet,XLSX){
     const out=[];
@@ -165,7 +166,7 @@
     }
     return out;
   }
-  function detectHeaderRows(grid,student,learningPath){
+  function detectHeaderRows(grid,student,learningPath,sheet,XLSX){
     if(!Number.isInteger(student.headerRowIndex)||student.headerRowIndex<0)return {disciplineRow:-1,gradeTypeRow:-1};
     const start=Math.max(0,student.headerRowIndex-3);
     const end=Math.min(grid.length-1,student.headerRowIndex+3);
@@ -173,7 +174,8 @@
     for(let r=start;r<=end;r++){
       const row=grid[r]||[];
       let dCount=0,gCount=0;
-      for(const cell of row){
+      for(let col=0;col<row.length;col++){
+        const cell=headerCell(sheet,r,col,XLSX);
         if(classifyDiscipline(cell?.v,learningPath))dCount++;
         if(classifyGradeType(cell?.v))gCount++;
       }
@@ -182,9 +184,9 @@
     }
     return {disciplineRow,gradeTypeRow};
   }
-  function headerForColumn(grid,headerRows,col,learningPath){
-    const disciplineCell=headerRows.disciplineRow>=0?grid[headerRows.disciplineRow]?.[col]:null;
-    const gradeCell=headerRows.gradeTypeRow>=0?grid[headerRows.gradeTypeRow]?.[col]:null;
+  function headerForColumn(grid,headerRows,col,learningPath,sheet,XLSX){
+    const disciplineCell=headerRows.disciplineRow>=0?headerCell(sheet,headerRows.disciplineRow,col,XLSX):null;
+    const gradeCell=headerRows.gradeTypeRow>=0?headerCell(sheet,headerRows.gradeTypeRow,col,XLSX):null;
     const discipline=classifyDiscipline(disciplineCell?.v,learningPath);
     const gradeType=classifyGradeType(gradeCell?.v);
     const period=gradeType==='MT1'?'T1':gradeType==='MT2'?'T2':gradeType==='MT3'?'T3':'';
@@ -192,12 +194,12 @@
   }
   function extractGrades(grid,student,learningPath,sheetName,XLSX){
     const row=grid[student.rowIndex]||[],grades=[];
-    const headerRows=detectHeaderRows(grid,student,learningPath);
+    const headerRows=detectHeaderRows(grid,student,learningPath,window.XLSX?sheet:sheet,XLSX);
     for(let col=0;col<row.length;col++){
       if(col===student.nameCol||col===student.orderCol)continue;
       const cell=row[col];
       if(!cell)continue;
-      const header=headerForColumn(grid,headerRows,col,learningPath);
+      const header=headerForColumn(grid,headerRows,col,learningPath,sheet,XLSX);
       if(!header.discipline||!header.gradeType)continue;
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
