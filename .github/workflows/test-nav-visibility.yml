@@ -1,0 +1,32 @@
+name: Teste de visibilidade do menu
+
+on:
+  push:
+    branches: [redesign]
+    paths:
+      - 'index.html'
+      - 'js/app.js'
+      - 'scripts/test-nav-visibility.mjs'
+      - '.github/workflows/test-nav-visibility.yml'
+  pull_request:
+    branches: [redesign]
+    paths:
+      - 'index.html'
+      - 'js/app.js'
+      - 'scripts/test-nav-visibility.mjs'
+      - '.github/workflows/test-nav-visibility.yml'
+
+jobs:
+  jsdom-menu:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar jsdom
+        run: npm install --no-save --no-package-lock jsdom@26
+      - name: Testar permissões e visibilidade do menu
+        run: node scripts/test-nav-visibility.mjs

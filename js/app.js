@@ -13404,7 +13404,7 @@ function atualizarVisibilidadeSecoesNav() {
     const body = section.querySelector('.nav-section-body');
     const botoes = body ? Array.from(body.querySelectorAll(':scope > .nav-btn[data-tab]')) : [];
     const temAbaVisivel = botoes.some(btn => btn.style.display !== 'none' && getComputedStyle(btn).display !== 'none');
-    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !isAdmin;
+    const eAdministracaoSemPermissao = section.classList.contains('admin-only') && !(currentUser && currentUser.role === 'admin');
     section.style.display = temAbaVisivel && !eAdministracaoSemPermissao ? '' : 'none';
   });
 
