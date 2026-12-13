@@ -8,6 +8,8 @@ on:
       - "supabase/migrations/20261213200000_academic_history_core.sql"
       - ".github/workflows/validar-historico-escolar.yml"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
+      - "js/academic-history-matching.js"
+      - "tests/academic-history-matching.test.js"
   pull_request:
     paths:
       - "supabase/migrations/20261213200000_academic_history_core.sql"
@@ -24,6 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Instalar parser PostgreSQL
         run: python -m pip install pglast
+      - name: Testar correspondência segura de alunos
+        run: node --test tests/academic-history-matching.test.js
       - name: Validar sintaxe SQL e invariantes de segurança
         run: |
           python - <<'PY'
