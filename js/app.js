@@ -3526,7 +3526,7 @@ function _sgeIsEducacaoFisica(disc) {
 }
 
 function calcMediaGeral(aluno, notas, ano) {
-  const isEJA = aluno.classe === 'EJA2';
+  const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
   // Educação Física não integra o percurso avaliável EJA.
   const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
   let tot = 0;
@@ -3973,8 +3973,8 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
 
 async function calcSit(aluno, notas, ano) {
   if (aluno._desistidoTri) return 'Desistido/a';
-  const isEJA = aluno.classe === 'EJA2';
-  const isExame = aluno.classe === '9' || isEJA;
+  const isEJA = aluno.classe === 'EJA1' || aluno.classe === 'EJA2';
+  const isExame = aluno.classe === '9' || aluno.classe === 'EJA2';
   const dd = discs(aluno).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
   const _isMap = notas instanceof Map;
   // A heurística trimestral de desistência aplica-se às classes regulares.
