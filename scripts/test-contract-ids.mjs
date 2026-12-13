@@ -463,6 +463,39 @@ for (const selector of [
 }
 assert.ok(termosVisualCss.includes('grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr))'), 'Os filtros dos Termos devem ter pesquisa larga e dois filtros.');
 assert.ok(termosVisualCss.includes('@media screen and (max-width:768px)'), 'Os Termos devem adaptar-se a ecrãs móveis.');
+
+assert.ok(termosVisualCss.includes('background:var(--bg2)') && termosVisualCss.includes('color:var(--tx)') && termosVisualCss.includes('border-color:var(--ac)') && termosVisualCss.includes('box-shadow:inset 0 0 0 1px var(--ac)') && termosVisualCss.includes('font-weight:750') && termosVisualCss.includes('content:"✓ "'), 'O aluno activo deve usar fundo neutro, texto de tema, contorno e marca ✓.');
+assert.ok(!termosVisualCss.includes('flex:1 0 150px'), 'Não deve existir a regra flex que perde para o flex e min-width inline das colunas.');
+function parseThemeColor(value) {
+  const v=value.trim().toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(v)) return v.slice(1).split('').map(x=>parseInt(x+x,16));
+  if (/^#[0-9a-f]{6}$/.test(v)) return [parseInt(v.slice(1,3),16),parseInt(v.slice(3,5),16),parseInt(v.slice(5,7),16)];
+  const m=v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  assert.ok(m, 'A cor de tema deve ser RGB/hex válida: '+value);
+  return [Number(m[1]),Number(m[2]),Number(m[3])];
+}
+function relativeLuminance(rgb) {
+  const c=rgb.map(n=>{const x=n/255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4);});
+  return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2];
+}
+function contrastRatio(foreground,background) {
+  const a=relativeLuminance(parseThemeColor(foreground));
+  const b=relativeLuminance(parseThemeColor(background));
+  return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+}
+for (const theme of ['blue','green','purple','orange','light']) {
+  const match=styles.match(new RegExp('body\\.t-'+theme+'\\s*\\{([^}]*)\\}'));
+  assert.ok(match, 'O tema deve existir: '+theme);
+  const vars={};
+  for (const name of ['ac','bg1','tx','bg2']) {
+    const value=match[1].match(new RegExp('--'+name+'\\s*:\\s*([^;]+)'));
+    assert.ok(value, 'O tema '+theme+' deve definir --'+name+'.');
+    vars[name]=value[1].trim();
+  }
+  const ratio=contrastRatio(vars.tx,vars.bg2);
+  assert.ok(ratio>=4.5, 'Contraste do texto activo abaixo de 4,5:1 no tema '+theme+' ('+ratio.toFixed(2)+':1).');
+}
+
 assert.ok(!termosVisualCss.includes('@media print'), 'O Grupo 3B não pode acrescentar regras de impressão.');
 assert.ok(!/#[0-9a-f]{3,8}\b/i.test(termosVisualCss), 'O CSS do Grupo 3B deve usar tokens de tema, sem cores hexadecimais fixas.');
 const termosGeneratedOuter = (termosVisualCss.match(/#tab-termos #ter-preview #ter-print-area\s*\{[^}]*\}/g) || []).join('\n');
