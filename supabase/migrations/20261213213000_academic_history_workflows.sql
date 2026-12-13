@@ -352,6 +352,16 @@ begin
       raise exception 'Não existe currículo activo para a classe %.', v_import.source_class_code;
     end if;
 
+    if exists (
+      select 1 from public.academic_history_enrollments e
+      where e.academic_student_id = v_student_id
+        and e.school_year = v_import.source_school_year
+        and e.class_code = v_import.source_class_code
+    ) then
+      raise exception 'Duplicado: já existe uma matrícula histórica desta identidade para a classe % no ano lectivo %. Marque a linha repetida como duplicada e volte a confirmar.',
+        v_import.source_class_code, v_import.source_school_year;
+    end if;
+
     select coalesce(max(e.attempt_number),0) + 1 into v_attempt
     from public.academic_history_enrollments e
     where e.academic_student_id = v_student_id
@@ -545,3 +555,45 @@ $$;
 
 revoke all on function public.list_academic_history_imports() from public, anon;
 grant execute on function public.list_academic_history_imports() to authenticated;
+
+
+create or replace function public.check_academic_history_duplicate(
+  p_process_normalized text,
+  p_name_normalized text,
+  p_class_code text,
+  p_school_year text
+)
+returns table (
+  student_id uuid,
+  full_name text,
+  enrollment_id uuid,
+  source_file_name text,
+  source_sheet text,
+  source_row integer
+)
+language plpgsql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas administradores podem verificar duplicados.';
+  end if;
+  if nullif(p_process_normalized,'') is null or nullif(p_name_normalized,'') is null then
+    return;
+  end if;
+  return query
+  select s.id,s.full_name,e.id,e.source_file_name,e.source_sheet,e.source_row
+  from public.academic_history_students s
+  join public.academic_history_enrollments e on e.academic_student_id=s.id
+  where s.process_number_normalized=p_process_normalized
+    and s.full_name_normalized=p_name_normalized
+    and e.class_code=p_class_code
+    and e.school_year=p_school_year
+  order by e.created_at desc;
+end;
+$$;
+
+revoke all on function public.check_academic_history_duplicate(text,text,text,text) from public, anon;
+grant execute on function public.check_academic_history_duplicate(text,text,text,text) to authenticated;
