@@ -2061,9 +2061,6 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"] > div {
     flex:1 0 150px;
   }
-  #tab-termos #ter-preview #ter-print-area > div[style*="display:flex"][style*="gap:6px"] > div:has(table) {
-    min-width:150px;
-  }
 }
 @media screen and (max-width:768px) {
   #tab-termos > .sh {
@@ -2088,9 +2085,6 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     padding:11px;
   }
   #tab-termos #ter-lista > .card {
-    padding:10px;
-  }
-  #tab-termos #ter-preview #ter-print-area {
     padding:10px;
   }
 }

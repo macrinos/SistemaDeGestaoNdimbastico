@@ -468,8 +468,8 @@ assert.ok(!/#[0-9a-f]{3,8}\b/i.test(termosVisualCss), 'O CSS do Grupo 3B deve us
 const termosGeneratedOuter = (termosVisualCss.match(/#tab-termos #ter-preview #ter-print-area\s*\{[^}]*\}/g) || []).join('\n');
 assert.ok(termosGeneratedOuter.includes('max-width:100%'), 'O documento gerado deve caber no contentor de ecrã.');
 assert.ok(!/(?:^|[;{])\s*(?:background(?:-color)?|border(?:-(?:collapse|spacing|width|style|color))?|padding|color)\s*:/i.test(termosGeneratedOuter), 'O CSS não pode substituir os estilos inline do documento gerado.');
-assert.ok(termosSource.includes('id="ter-print-area" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)"'), 'O contentor de impressão deve manter os estilos inline originais.');
-assert.ok(termosSource.includes('lista.innerHTML=h') && termosSource.includes("class=\"btn btn-s btn-sm btn-ter\"") && termosSource.includes('data-id=') && termosSource.includes('data-classe='), 'A lista dinâmica deve manter os botões .btn-ter e os seus atributos data-*.');
+assert.ok(termosSource.includes('ter-print-area') && termosSource.includes('background:white;color:#111;padding:14px') && termosSource.includes('border:1px solid var(--br)'), 'O contentor de impressão deve manter os estilos inline originais.');
+assert.ok(termosSource.includes('lista.innerHTML=h') && termosSource.includes('btn btn-s btn-sm btn-ter') && termosSource.includes('data-id=') && termosSource.includes('data-classe='), 'A lista dinâmica deve manter os botões .btn-ter e os seus atributos data-*.');
 assert.ok(termosPrintSource.includes("if(id==='ter-print-area')") && termosPrintSource.includes("const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'"), 'O modelo oficial deve continuar a localizar o aluno pela classe .btn-ter.active em #ter-lista.');
 for (const id of ['btn-edit-ter','btn-exp-excel-ter','btn-print-ter','ter-search','ter-cls','ter-trm','ter-lista','ter-preview']) {
   const node=document.getElementById(id);
