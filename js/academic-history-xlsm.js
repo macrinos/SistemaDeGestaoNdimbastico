@@ -132,7 +132,7 @@
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
       let process='',processCol=-1;
       for(let c=Math.max(0,chosen.nameCol-5);c<chosen.nameCol;c++){
-        const v=row[c]?.v;
+        const v=row[c]?.w??row[c]?.v;
         if(likelyProcess(v)){process=text(v);processCol=c;break;}
       }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
