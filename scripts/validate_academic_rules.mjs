@@ -10,6 +10,7 @@ function extract(name) {
   return source.slice(start, end + 2);
 }
 const context = {
+  Map,
   S: { directores: [], discsPorClasse: {} },
   DISC_BASE: ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'],
   getN(notas, id, disc) {
