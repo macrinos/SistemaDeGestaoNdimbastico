@@ -7750,7 +7750,7 @@ async function previewTermo(aid, modoEdicao){
     let lns='';
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
-      const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
+      const mfd = n._historicMFD ?? calcMFD(n.mt1,n.mt2,n.mt3) ?? null;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
@@ -7794,7 +7794,7 @@ async function previewTermo(aid, modoEdicao){
       lnsExame = '';
       dd.forEach((d,di)=>{
         const n = getTermNote(d);
-        const mfd = calcMFD(n.mt1,n.mt2,n.mt3) ?? n._historicMFD ?? null;
+        const mfd = n._historicMFD ?? calcMFD(n.mt1,n.mt2,n.mt3) ?? null;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
         const mt_calc = mfd!==null ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
