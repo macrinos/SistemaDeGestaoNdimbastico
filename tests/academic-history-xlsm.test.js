@@ -48,7 +48,7 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
         A1:{v:'Nº Processo'},B1:{v:'Nome do Aluno'},
         C1:{v:'Língua Portuguesa'},D1:{v:'Língua Portuguesa'},E1:{v:'Língua Portuguesa'},F1:{v:'Língua Portuguesa'},
         C2:{v:'MT1'},D2:{v:'MT2'},E2:{v:'MT3'},F2:{v:'MFD'},
-        A3:{v:'001'},B3:{v:'Ana Paula Silva'},
+        A3:{v:1,w:'001'},B3:{v:'Ana Paula Silva'},
         C3:{v:12},D3:{v:13},E3:{v:14},F3:{v:13}
       }}
     }),
