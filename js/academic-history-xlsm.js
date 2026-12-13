@@ -154,6 +154,11 @@
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
       const orderCol=orderColumns.find(col=>col<chosen.nameCol)??-1;
       const orderCellAddress=orderCol>=0?XLSX.utils.encode_cell({r,c:orderCol}):'';
+      let headerRowIndex=-1;
+      for(let hr=r-1;hr>=Math.max(0,r-60);hr--){
+        const hasNameHeader=(grid[hr]||[]).some(cell=>/^(?:nome|nome completo|nome do aluno|aluno)$/.test(norm(cell?.v)));
+        if(hasNameHeader){headerRowIndex=hr;break;}
+      }
       // Ler a célula original, nunca o valor propagado artificialmente por uma mesclagem.
       const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
       const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
@@ -162,51 +167,50 @@
       const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':''});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?'column_header':'',headerRowIndex});
     }
     return out;
   }
-  function headerForColumn(grid,rowIndex,col,learningPath){
+  function headerForColumn(grid,student,col,learningPath){
     let discipline=null,gradeType='',period='';
-    const start=Math.max(0,rowIndex-120);
-    for(let r=start;r<rowIndex;r++){
+    if(!Number.isInteger(student.headerRowIndex)||student.headerRowIndex<0)return {discipline,gradeType,period};
+    // Usar apenas o cabeçalho da tabela a que a linha pertence. A pesquisa
+    // antiga até 120 linhas atrás reutilizava títulos em colunas auxiliares.
+    const start=Math.max(0,student.headerRowIndex-20);
+    for(let r=start;r<=student.headerRowIndex;r++){
       const cell=grid[r]?.[col];
       const value=text(cell?.v);
-      if(!value) continue;
+      if(!value)continue;
       const d=classifyDiscipline(value,learningPath);
-      if(d) discipline=d;
+      if(d)discipline=d;
       const gt=classifyGradeType(value);
-      if(gt) gradeType=gt;
+      if(gt)gradeType=gt;
       const p=value.match(/(?:tri(?:mestre)?\s*)?([123])(?:º|ª)?\s*(?:tri|trimestre)?/i);
-      if(p) period='T'+p[1];
+      if(p)period='T'+p[1];
     }
     return {discipline,gradeType,period};
   }
   function extractGrades(grid,student,learningPath,sheetName,XLSX){
-    const row=grid[student.rowIndex]||[], grades=[];
-    const rowDiscipline=row.map(cell=>classifyDiscipline(cell?.v,learningPath)).find(Boolean)||null;
-    const rowGradeType=row.map(cell=>classifyGradeType(cell?.v)).find(Boolean)||'';
-    for(let c=0;c<row.length;c++){
-      if(c===student.nameCol||c===student.orderCol) continue;
-      const cell=row[c];
-      if(!cell) continue;
-      const header=headerForColumn(grid,student.rowIndex,c,learningPath);
-      if(!header.discipline&&rowDiscipline) header.discipline=rowDiscipline;
-      if(!header.gradeType&&rowGradeType) header.gradeType=rowGradeType;
-      if(!header.discipline||!header.gradeType) continue;
+    const row=grid[student.rowIndex]||[],grades=[];
+    for(let col=0;col<row.length;col++){
+      if(col===student.nameCol||col===student.orderCol)continue;
+      const cell=row[col];
+      if(!cell)continue;
+      const header=headerForColumn(grid,student,col,learningPath);
+      if(!header.discipline||!header.gradeType)continue;
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
       const raw=cell.v==null?(formula?'='+formula:''):String(cell.v);
-      if(value===null&&!formula&&raw==='') continue;
-      const d=header.discipline;
+      if(value===null&&!formula&&raw==='')continue;
+      const discipline=header.discipline;
       grades.push({
-        discipline_code:d.code,discipline_name:d.name,
-        discipline_variant:d.variant||'',grade_type:header.gradeType,
+        discipline_code:discipline.code,discipline_name:discipline.name,
+        discipline_variant:discipline.variant||'',grade_type:header.gradeType,
         assessment_period:header.period||'',
         grade_value:value,raw_value:raw,raw_formula:formula,
-        is_applicable:d.applicable!==false,
+        is_applicable:discipline.applicable!==false,
         source_sheet:sheetName,
-        source_cell:typeof XLSX!=='undefined'&&XLSX.utils?XLSX.utils.encode_cell({r:student.rowIndex,c}):null,
+        source_cell:typeof XLSX!=='undefined'&&XLSX.utils?XLSX.utils.encode_cell({r:student.rowIndex,c:col}):null,
         source_row:student.rowIndex+1
       });
     }
