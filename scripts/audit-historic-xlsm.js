@@ -33,6 +33,30 @@ for (const name of files) {
       }
     }
     const parsed = parser.parseWorkbookBuffer(buffer, name);
+    const orderColumnStats = {};
+    const candidateRows = parsed.rows.map(row => {
+      const sourceRow = row.source_row - 1;
+      const rowCells = finalSheet ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
+      const nameIndex = rowCells.findIndex(cell => String(cell?.w ?? cell?.v ?? '').trim() === row.source_full_name);
+      return { sourceRow, rowCells, nameIndex };
+    });
+    for (let offset = 0; offset < (range.e.c - range.s.c + 1); offset++) {
+      const values = candidateRows.map(item => {
+        const cell = item.rowCells[offset];
+        return cell ? String(cell.w ?? cell.v ?? '').trim() : '';
+      });
+      const present = values.filter(Boolean);
+      if (!present.length || !candidateRows.some(item => item.nameIndex > offset)) continue;
+      const numbers = present.map(value => /^\\d+$/.test(value) ? Number(value) : NaN);
+      const integerCount = numbers.filter(Number.isInteger).length;
+      const uniqueCount = new Set(present).size;
+      const monotonic = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.every((value, i) => i === 0 || value > numbers[i - 1]);
+      const exactSequence = numbers.length === parsed.rows.length && numbers.every((value, i) => value === i + 1);
+      if (integerCount >= Math.max(3, Math.ceil(parsed.rows.length * 0.7))) {
+        const col = XLSX.utils.encode_col(range.s.c + offset);
+        orderColumnStats[col] = { present: present.length, integerCount, uniqueCount, monotonic, exactSequence };
+      }
+    }
     const types = {};
     const disciplines = {};
     let duplicates = 0;
@@ -54,6 +78,7 @@ for (const name of files) {
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       orderNumberSources: parsed.rows.reduce((acc,row)=>{const key=row.raw_student_data.order_number_source||'unknown';acc[key]=(acc[key]||0)+1;return acc;},{}),
       identifierHeaders,
+      orderColumnStats,
       gradeCells: parsed.diagnostics.gradeCells,
       gradeTypes: types,
       disciplineCodes: disciplines,
