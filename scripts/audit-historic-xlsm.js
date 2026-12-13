@@ -75,6 +75,7 @@ for (const name of files) {
     let duplicateGradeSlots = 0;
     let conflictingGradeSlots = 0;
     const gradePeriodDistribution = {};
+    const gradeColumnMap = new Map();
     for (const row of parsed.rows) {
       const seenDbKeys = new Map();
       const seenSlots = new Map();
@@ -94,6 +95,9 @@ for (const name of files) {
         } else seenSlots.set(slotKey,grade);
         const periodKey = [grade.grade_type,grade.assessment_period||'(vazio)'].join('|');
         gradePeriodDistribution[periodKey]=(gradePeriodDistribution[periodKey]||0)+1;
+        const gradeColumn = XLSX.utils.decode_cell(grade.source_cell).c;
+        const columnKey = [XLSX.utils.encode_col(gradeColumn),grade.discipline_code,grade.discipline_variant||'',grade.grade_type,grade.assessment_period||''].join('|');
+        gradeColumnMap.set(columnKey,{column:XLSX.utils.encode_col(gradeColumn),discipline:grade.discipline_code,variant:grade.discipline_variant||'',type:grade.grade_type,period:grade.assessment_period||''});
       }
     }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
@@ -153,6 +157,7 @@ for (const name of files) {
       duplicateGradeSlots,
       conflictingGradeSlots,
       gradePeriodDistribution,
+      gradeColumnMap:Array.from(gradeColumnMap.values()),
       metadataWarnings: parsed.diagnostics.metadataWarnings
     }) + '\n');
   } catch (error) {
