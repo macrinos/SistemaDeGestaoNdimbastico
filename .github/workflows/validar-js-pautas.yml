@@ -6,6 +6,8 @@ on:
     paths:
       - 'js/app.js'
       - 'js/sge-sync.js'
+      - 'js/sge-user-admin.js'
+      - 'js/sge-comunicados.js'
       - '.github/workflows/validar-js-pautas.yml'
   pull_request:
     branches: [main]
@@ -25,3 +27,7 @@ jobs:
         run: node --check js/app.js
       - name: Validar sincronização Supabase
         run: node --check js/sge-sync.js
+      - name: Validar gestão de utilizadores
+        run: node --check js/sge-user-admin.js
+      - name: Validar notificações e comunicados
+        run: node --check js/sge-comunicados.js
