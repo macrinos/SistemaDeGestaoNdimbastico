@@ -105,6 +105,7 @@ jobs:
               assert f"public.{name}" in core, f"Missing table declaration: {name}"
               assert f"'{name}'" in core, f"Missing RLS registration: {name}"
           assert "private.can_manage_academic_history()" in core
+          assert "p.status = 'active'" in core
           assert "enable row level security" in core.lower()
           assert "revoke all on table" in core.lower()
           assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
