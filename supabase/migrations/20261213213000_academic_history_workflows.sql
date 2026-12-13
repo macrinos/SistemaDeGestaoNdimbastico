@@ -369,13 +369,14 @@ begin
 
     insert into public.academic_history_enrollments (
       academic_student_id, import_id, import_row_id, curriculum_id,
-      school_year, class_code, group_name, order_number, shift, learning_path,
+      school_year, class_code, group_name, order_number, order_number_source, shift, learning_path,
       foreign_language, attempt_number, final_status, final_observation,
       source_file_name, source_sheet, source_row, source_record_key, created_by
     ) values (
       v_student_id, p_import_id, v_row.id, v_curriculum_id,
       v_import.source_school_year, v_import.source_class_code,
       v_import.source_group, nullif(v_row.raw_student_data->>'order_number',''),
+      coalesce(nullif(v_row.raw_student_data->>'order_number_source',''),'row_sequence'),
       v_import.source_shift, v_learning_path,
       case lower(coalesce(v_row.raw_student_data->>'foreign_language',''))
         when 'francês' then 'frances' when 'frances' then 'frances'
