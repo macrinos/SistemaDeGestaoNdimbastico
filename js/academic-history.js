@@ -65,39 +65,45 @@ async function importFiles(files){
   shift:$('ah-default-shift')?.value||''
  };
  if(!files.length) throw new Error('Seleccione pelo menos um ficheiro Excel.');
- const prepared=[];
+ const prepared=[],summary=[];
  for(const file of files){
-  if(!/\.xlsm$|\.xlsx$|\.xls$/i.test(file.name)) throw new Error('Formato não suportado: '+file.name+'. Seleccione XLSM, XLSX ou XLS.');
-  const buffer=await file.arrayBuffer();
-  const meta=metadataFromFile(file,defaults);
-  if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo no nome de "'+file.name+'". Renomeie o ficheiro indicando a classe e o ano lectivo (ex.: 7ª Classe A - Manhã 2024 a 2025.xlsm).');
-  const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
-  if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado em '+file.name+'.');
-  prepared.push({file,buffer,meta,parsed});
+  try{
+   if(!/\.xlsm$|\.xlsx$|\.xls$/i.test(file.name)) throw new Error('Formato não suportado. Seleccione XLSM, XLSX ou XLS.');
+   const buffer=await file.arrayBuffer();
+   const meta=metadataFromFile(file,defaults);
+   if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo. Renomeie o ficheiro com a classe e o ano lectivo (ex.: 7ª Classe A - Manhã 2024 a 2025.xlsm).');
+   const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
+   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado na folha «Pauta Final».');
+   prepared.push({file,buffer,meta,parsed});
+  }catch(error){
+   summary.push({file:file.name,rows:0,pendingRows:0,error:String(error.message||error)});
+  }
  }
- // Não interromper a importação com confirmações de metadados não essenciais.
- const summary=[];
+ // Cada ficheiro é independente: um modelo inválido não impede os restantes.
  for(const item of prepared){
   const {file,buffer,meta,parsed}=item;
-  const hash=await sha256(buffer);
-  const payload=parsed.rows.map(row=>({...row,raw_student_data:{
-   ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
-   parser_duplicate:!!row.parser_duplicate,source_file:file.name
-  }}));
-  // Criar o registo e preparar todas as linhas numa única transacção/RPC.
-  const importId=await rpc('create_academic_history_import_with_rows',{p_metadata:{
-   file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
-   source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
-   source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
-  },p_rows:payload});
-  let automatic={autoReviewed:0,pendingRows:payload.length,commit:null,commitError:null,error:null};
   try{
-   automatic=await autoReviewImport(importId,parsed.rows);
-  }catch(autoError){
-   automatic.error=String(autoError.message||autoError);
-   console.warn('[Histórico Escolar] Revisão automática indisponível; manter linhas para revisão manual.',autoError);
+   const hash=await sha256(buffer);
+   const payload=parsed.rows.map(row=>({...row,raw_student_data:{
+    ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
+    parser_duplicate:!!row.parser_duplicate,source_file:file.name
+   }}));
+   const importId=await rpc('create_academic_history_import_with_rows',{p_metadata:{
+    file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
+    source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
+    source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
+   },p_rows:payload});
+   let automatic={autoReviewed:0,pendingRows:payload.length,commit:null,commitError:null,error:null};
+   try{
+    automatic=await autoReviewImport(importId,parsed.rows);
+   }catch(autoError){
+    automatic.error=String(autoError.message||autoError);
+    console.warn('[Histórico Escolar] Revisão automática indisponível; manter linhas para revisão manual.',autoError);
+   }
+   summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,...automatic});
+  }catch(error){
+   summary.push({file:file.name,rows:0,pendingRows:0,error:String(error.message||error)});
   }
-  summary.push({id:importId,file:file.name,rows:payload.length,sheet:parsed.sheetName,grades:parsed.diagnostics.gradeCells,meta,warnings:parsed.diagnostics.metadataWarnings||[],...automatic});
  }
  return summary;
 }
