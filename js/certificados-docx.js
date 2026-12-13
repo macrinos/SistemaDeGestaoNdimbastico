@@ -321,6 +321,45 @@
   }
   window.sgeExportarCertificadosLote = exportarCertificadosLote;
 
+  async function handleBatchZipClick() {
+    const btn = document.getElementById('btn-certificados-zip');
+    if (!btn || btn.disabled) return;
+    const classe = document.getElementById('cert-cls')?.value || '';
+    const turma = document.getElementById('cert-trm')?.value || '';
+    if (!classe || !turma) {
+      if (window.toast) window.toast('Seleccione primeiro uma classe e uma turma.','warning');
+      else window.alert('Seleccione primeiro uma classe e uma turma.');
+      return;
+    }
+    const ids = Array.from(document.querySelectorAll('#cert-lista .cert-aluno-check:checked'))
+      .map(el => el.dataset.id).filter(Boolean);
+    if (!ids.length) {
+      if (window.toast) window.toast('Marque os alunos cujos certificados pretende exportar.','warning');
+      return;
+    }
+    btn.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = '⏳ A gerar ZIP…';
+    try {
+      const result = await exportarCertificadosLote(ids);
+      if (window.toast) window.toast(result.count + ' certificados incluídos em ' + result.fileName + '.','success');
+    } catch (error) {
+      console.error('[SGE DOCX lote]', error);
+      if (window.toast) window.toast(error.message || 'Falha ao gerar o ZIP.','error');
+      else window.alert(error.message || 'Falha ao gerar o ZIP.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = original;
+    }
+  }
+  function bindBatchButton() {
+    const btn = document.getElementById('btn-certificados-zip');
+    if (btn && !btn.dataset.sgeBound) {
+      btn.dataset.sgeBound = '1';
+      btn.addEventListener('click', handleBatchZipClick);
+    }
+  }
+
   function injectButton() {
     const area = document.querySelector('#cert-print-area .no-print');
     if (!area || area.querySelector('#btn-exportar-certificado-docx')) return;
@@ -366,6 +405,7 @@
     const target = document.getElementById('cert-preview');
     if (target) observer.observe(target, { childList: true, subtree: true });
     injectButton();
+    bindBatchButton();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObserver);
   else startObserver();
