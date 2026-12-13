@@ -90,6 +90,25 @@ async function importFiles(files){
   const {file,buffer,meta,parsed}=item;
   try{
    const hash=await sha256(buffer);
+   // Retomar a importação já registada em vez de rejeitar o mesmo ficheiro.
+   const existing=await rpc('find_academic_history_import_by_sha256',{p_file_sha256:hash});
+   if(existing?.id){
+    if(existing.import_status==='committed'){
+     summary.push({file:file.name,rows:Number(existing.total_rows||0),alreadyImported:true});
+     continue;
+    }
+    if(existing.import_status==='review'){
+     let commit=null,commitError=null;
+     try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:existing.id});}
+     catch(error){commitError=String(error.message||error);}
+     const stored=await getImport(existing.id);
+     const storedRows=stored?.rows||[];
+     const pendingRows=storedRows.filter(row=>['candidate','pending'].includes(row.match_status)).length;
+     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,commit,commitError,resumed:true});
+     continue;
+    }
+    throw new Error('Este ficheiro já possui uma importação em estado «'+existing.import_status+'». Consulte a lista de importações antes de tentar novamente.');
+   }
    const payload=parsed.rows.map(row=>({...row,raw_student_data:{
     ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
     parser_duplicate:!!row.parser_duplicate,source_file:file.name
@@ -210,7 +229,9 @@ async function renderImport(id){
  if(!result?.import) throw new Error('Importação não encontrada.');
  const allRows=result.rows||[];
  const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
- const resolvedCount=allRows.length-rows.length;
+ const committedCount=allRows.filter(r=>r.match_status==='committed').length;
+ const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
+ const rejectedCount=allRows.filter(r=>['rejected','duplicate'].includes(r.match_status)).length;
  const currentRoster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
  const currentIndex=buildCurrentIndex(currentRoster);
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
@@ -227,8 +248,8 @@ async function renderImport(id){
   return {options,duplicates:ctx.duplicates||[]};
  });
  host.innerHTML=
-  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+resolvedCount+' linha(s) já copiadas ou resolvidas; '+rows.length+' linha(s) apresentam inconsistências ou correspondências ambíguas e exigem revisão.</p></div>'+
-  '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+resolvedCount+' / '+allRows.length+' validadas automaticamente</span></div>'+
+  '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+committedCount+' linha(s) já gravadas; '+confirmedWaiting+' identidade(s) confirmadas por gravar; '+rejectedCount+' rejeitada(s)/duplicada(s); '+rows.length+' linha(s) ainda exigem revisão.</p></div>'+
+  '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+committedCount+' / '+allRows.length+' gravadas</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
    const pre=choices.length===1&&choices[0].exact?choices[0].value:'';
@@ -341,9 +362,13 @@ async function onImportClick(){
   const committed=result.filter(x=>x.commit);
   const pendingImports=result.filter(x=>x.id&&(x.pendingRows>0||x.error||x.commitError));
   const fileErrors=result.filter(x=>!x.id&&x.error);
+  const alreadyImported=result.filter(x=>x.alreadyImported);
+  const resumedImports=result.filter(x=>x.resumed);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
-  const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.';
+  const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.'+
+   (alreadyImported.length?' '+alreadyImported.length+' ficheiro(s) já estavam integralmente importados.':'')+
+   (resumedImports.length?' '+resumedImports.length+' importação(ões) anterior(es) foram recuperadas.':'');
   const errorSummary=fileErrors.map(x=>x.file+': '+x.error).join(' | ');
   if(input)input.value='';
   if(pendingImports.length){
