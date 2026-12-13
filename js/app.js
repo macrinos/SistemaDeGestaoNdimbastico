@@ -6415,8 +6415,8 @@ async function loadConselho(){
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const ne=n.ne, rec=n.rec;
-        const mt_calc=calcNotaFinalEJA(n,mfd);
-        const markEfect=mt_calc;
+        const mt_calc=calcNotaFinalEJA({...n,rec:null},mfd);
+        const markEfect=(rec!==null&&rec!==undefined&&rec!=='')?Math.round(Number(rec)):mt_calc;
         const isNegDisc=markEfect===null||markEfect===undefined||Number(markEfect)<9.5;
         const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
         const mtClr=(markEfect===null||markEfect===undefined||Number(markEfect)<9.5)?'#dc2626':'#15803d';
