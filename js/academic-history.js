@@ -256,7 +256,11 @@ async function onImportClick(){
 }
 function renderTab(){
  const pane=$('tab-historicoescolar');
- if(!pane||pane.dataset.ahReady==='1')return;
+ if(!pane)return;
+ if(pane.dataset.ahReady==='1'){
+  if(sb())renderImportList().catch(e=>console.warn('[Histórico Escolar] Lista:',e));
+  return;
+ }
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
   '<div class="card mb"><div class="card-title">Importar modelos Excel</div><p class="muted">Seleccione vários ficheiros Excel, incluindo os modelos descarregados da pasta «modelos-historico-escolar» do repositório. As classificações são importadas exclusivamente da folha «Pauta Final»; as restantes folhas servem apenas para validar metadados. As macros VBA nunca são executadas.</p>'+
@@ -370,6 +374,8 @@ async function renderStudentHistory(studentId,target){
  }catch(e){host.innerHTML='<div class="alert a-w">Não foi possível consultar o histórico: '+esc(e.message)+'</div>';}
 }
 function attachHistoryButton(){
+ if(window._ahHistoryButtonBound)return;
+ window._ahHistoryButtonBound=true;
  document.addEventListener('click',e=>{
   const btn=e.target.closest('.btn-consultar-historico');
   if(!btn)return;
