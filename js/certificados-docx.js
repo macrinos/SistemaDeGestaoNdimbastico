@@ -118,12 +118,15 @@
         const bookMarker = marker >= 0 ? lower.indexOf('e do livro', marker) : -1;
         if (marker >= 0 && bookMarker > marker) {
           const prefix = full.slice(marker, bookMarker).match(/^processo individual\\s+n[.º°]*\\s*/i);
+          console.log('[SGE processo debug]', {numeroProcesso, marker, bookMarker, prefix: prefix && prefix[0], trecho: full.slice(marker, bookMarker)});
           if (prefix) {
             const numberStart = marker + prefix[0].length;
             let numberEnd = bookMarker;
             while (numberEnd > numberStart && /\\s/.test(full[numberEnd - 1])) numberEnd--;
+            console.log('[SGE processo índices]', {numberStart, numberEnd, trechoNumero: full.slice(numberStart, numberEnd)});
             if (numberEnd >= numberStart) {
-              replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
+              const ok = replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
+              console.log('[SGE processo substituição]', ok);
             }
           }
         }
