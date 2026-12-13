@@ -3005,7 +3005,8 @@ function exportHistorico() {
 
 function applyPermissions() {
   const isAdmin = currentUser.role === 'admin';
-  const isAcademicSecretary = ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(currentUser.profileRole||'').toLowerCase());
+  const effectiveProfileRole = String(currentUser.profileRole||currentUser.role||'').toLowerCase();
+  const isAcademicSecretary = ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(effectiveProfileRole);
   const isTeacher = currentUser.role === 'teacher';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
