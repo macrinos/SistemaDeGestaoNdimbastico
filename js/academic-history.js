@@ -328,7 +328,7 @@ async function getTermData(student){
  for(const item of selected){
   const e=item.enrollment, synthetic='academic-history:'+e.id;
   const record={
-   id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',ordemOrigem:e.order_number_source||'row_sequence',classe:e.class_code,
+   id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',ordemOrigem:e.order_number_source||'',classe:e.class_code,
    anoLectivo:e.school_year,turma:e.group_name||'',periodo:e.shift||student.periodo,
    lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
    _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
@@ -363,7 +363,7 @@ async function renderStudentHistory(studentId,target){
     const by={};
     grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
     const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
-    return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='row_sequence'?' (sequência da Pauta Final)':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
+    return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='column_header'?'':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
      '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Ficheiro: '+esc(e.source_file_name||'')+' · Folha: '+esc(e.source_sheet||'')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
      '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
    }).join('')+'</div>';
