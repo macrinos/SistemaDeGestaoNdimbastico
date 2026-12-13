@@ -530,10 +530,13 @@ begin
       ),'[]'::jsonb)
     ) order by e.school_year,e.class_code,e.attempt_number
   ),'[]'::jsonb) into v_result
-  from public.academic_history_student_links l
+  from (
+    select distinct l.academic_student_id
+    from public.academic_history_student_links l
+    where l.current_student_id=p_current_student_id
+  ) l
   join public.academic_history_enrollments e on e.academic_student_id=l.academic_student_id
-  join public.academic_history_curricula c on c.id=e.curriculum_id
-  where l.current_student_id=p_current_student_id;
+  join public.academic_history_curricula c on c.id=e.curriculum_id;
   return v_result;
 end;
 $$;
