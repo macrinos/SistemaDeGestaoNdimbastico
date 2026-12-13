@@ -295,7 +295,7 @@
     const finalSheets=workbook.SheetNames.filter(name=>norm(name).replace(/[^a-z]/g,'')==='pautafinal');
     if(finalSheets.length===0) throw new Error('O ficheiro não contém a folha oficial «Pauta Final». Nenhuma classificação foi importada.');
     if(finalSheets.length>1) throw new Error('Foram encontradas várias folhas «Pauta Final». Resolva a ambiguidade no ficheiro antes de importar.');
-    const sheetName=finalSheets[0], grid=readSheetGrid(workbook.Sheets[sheetName],XLSX);
+    const sheetName=finalSheets[0], sheet=workbook.Sheets[sheetName], grid=readSheetGrid(sheet,XLSX);
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
     const students=findStudentRows(grid,workbook.Sheets[sheetName],XLSX);
     if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
