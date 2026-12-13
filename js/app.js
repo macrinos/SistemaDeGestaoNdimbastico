@@ -3605,9 +3605,13 @@ function getN_map(notasMap, aid, disc, ano) {
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
   if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
-  // Fórmula Excel: 60% da MFD (vazia = 0) + 40% da NE (vazia = 0).
-  const mf = (mfd !== null && mfd !== undefined && mfd !== '') ? Number(mfd) : 0;
-  const ne = (nota.ne !== null && nota.ne !== undefined && nota.ne !== '') ? Number(nota.ne) : 0;
+  // Fórmula Excel: se MFD e NE estão ambas vazias, MFED fica vazia;
+  // se apenas uma existe, a parcela em falta vale zero na ponderação 60/40.
+  const temMFD = mfd !== null && mfd !== undefined && mfd !== '';
+  const temNE = nota.ne !== null && nota.ne !== undefined && nota.ne !== '';
+  if (!temMFD && !temNE) return null;
+  const mf = temMFD ? Number(mfd) : 0;
+  const ne = temNE ? Number(nota.ne) : 0;
   return Math.round(Math.round(mf)*0.6 + ne*0.4);
 }
 
