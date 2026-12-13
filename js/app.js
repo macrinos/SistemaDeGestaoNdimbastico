@@ -6846,20 +6846,22 @@ function _abrirModalExportarActas() {
         const todasN = await getAllNotasAno(); // OPT-5
         const alunosTurma = todosA.filter(a=>a.anoLectivo===S.ano&&a.classe===cSel&&a.turma===tSel);
         if (!alunosTurma.length) continue;
-        const ddT = discs(alunosTurma[0]);
         const nMapT = _buildNotasMap(todasN);
         const isExameT=cSel==='9'||cSel==='EJA2';
         const candidatosT=[];
         alunosTurma.forEach(a=>{
-          let neg=0,sem=0; const dNeg=[];
-          ddT.forEach(d=>{
+          const situacao = calcSit(a,nMapT,S.ano);
+          if (situacao !== 'Recurso') return;
+          const isEJA = a.classe==='EJA1'||a.classe==='EJA2';
+          const ddAluno = discs(a).filter(d => !(isEJA && _sgeIsEducacaoFisica(d)));
+          const dNeg = [];
+          ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
             const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-            if(mfd2===null){sem++;neg++;return;}
-            if(Math.round(mfd2)<10){neg++;dNeg.push(d);}
+            const mark = calcNotaFinalEJA(n2,mfd2);
+            if(mark===null || mark===undefined || Number(mark)<9.5) dNeg.push(d);
           });
-          if(sem>=ddT.length||neg===0||neg>3)return;
-          candidatosT.push({a,neg,discsNeg:dNeg});
+          candidatosT.push({a,neg:dNeg.length,discsNeg:dNeg});
         });
         const dtT=(S.directores||[]).find(x=>x.classe===cSel&&x.turma===tSel);
         const dtNT=dtT?dtT.nome:'___________________';
