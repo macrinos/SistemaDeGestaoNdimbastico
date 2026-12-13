@@ -116,6 +116,8 @@ jobs:
           assert "private.can_manage_academic_history()" in core
           assert "p.status = 'active'" in core
           assert "enable row level security" in core.lower()
+          assert "end $;" not in core.lower()
+          assert "end $;" in core.lower()
           assert "revoke all on table" in core.lower()
           assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
           assert "revoke update, delete on table public.academic_history_audit_log" in core.lower()
