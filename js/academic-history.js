@@ -179,6 +179,9 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
  const contextRows=Array.isArray(context?.rows)?context.rows:[];
  if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
+ const storedImport=await getImport(importId);
+ const activeRowIds=new Set((storedImport?.rows||[])
+  .filter(row=>['candidate','pending'].includes(row.match_status)).map(row=>String(row.id)));
  if(!currentIndex){
   const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
   currentIndex=buildCurrentIndex(roster);
@@ -191,6 +194,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  const decisions=[];
  parsedRows.forEach((row,index)=>{
   const ctx=contextRows[index]||{};
+  if(!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
   if(!name||nameCounts.get(name)>1)return;
@@ -220,7 +224,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   }
  });
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
- const pendingRows=contextRows.length-decisions.length;
+ const pendingRows=Math.max(0,activeRowIds.size-decisions.length);
  let commit=null,commitError=null;
  // Gravar já as linhas consistentes. Só ficam pendentes os nomes/dados ambíguos.
  try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:importId});}
