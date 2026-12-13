@@ -57,30 +57,65 @@
       return { decision: 'manual_review', reason: 'missing_source_name', candidates: [] };
     }
 
-    // A folha oficial «Pauta Final» não contém número de processo.
-    // A associação automática só é segura quando o nome exacto é único.
+    const sourceProcess = normalizeProcessNumber(source?.process_number ?? source?.source_process_number);
     const normalized = (Array.isArray(existingStudents) ? existingStudents : [])
       .filter(Boolean)
-      .map(student => ({ student, name: normalizeStudentName(student.name ?? student.full_name) }))
+      .map(student => ({
+        student,
+        name: normalizeStudentName(student.name ?? student.full_name),
+        process: normalizeProcessNumber(student.process_number ?? student.process ?? student.processo)
+      }))
       .filter(item => item.name);
 
     const exactNames = normalized.filter(item => item.name === name);
-    if (exactNames.length === 1) {
-      return {
-        decision: 'auto_link',
-        reason: 'exact_unique_name',
-        student: exactNames[0].student,
-        candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }]
-      };
-    }
-    if (exactNames.length > 1) {
-      return {
-        decision: 'manual_review',
-        reason: 'duplicate_exact_names',
-        candidates: exactNames.map(item => ({
-          student: item.student, score: 1, reason: 'duplicate_exact_name'
-        }))
-      };
+    if (sourceProcess) {
+      const exactPairs = normalized.filter(item => item.name === name && item.process === sourceProcess);
+      if (exactPairs.length === 1) {
+        return {
+          decision: 'auto_link',
+          reason: 'exact_name_and_process',
+          student: exactPairs[0].student,
+          candidates: [{ student: exactPairs[0].student, score: 1, reason: 'exact_name_and_process' }]
+        };
+      }
+      if (exactPairs.length > 1) {
+        return {
+          decision: 'manual_review',
+          reason: 'duplicate_exact_name_and_process',
+          candidates: exactPairs.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_name_and_process' }))
+        };
+      }
+      const processMatches = normalized.filter(item => item.process === sourceProcess);
+      if (processMatches.length) {
+        return {
+          decision: 'manual_review',
+          reason: 'process_match_name_mismatch',
+          candidates: processMatches.map(item => ({ student: item.student, score: similarity(name, item.name), reason: 'process_match_name_mismatch' }))
+        };
+      }
+      if (exactNames.length) {
+        return {
+          decision: 'manual_review',
+          reason: 'name_match_process_mismatch_or_missing',
+          candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: item.process ? 'name_match_process_mismatch' : 'candidate_process_missing' }))
+        };
+      }
+    } else {
+      if (exactNames.length === 1) {
+        return {
+          decision: 'auto_link',
+          reason: 'exact_unique_name',
+          student: exactNames[0].student,
+          candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }]
+        };
+      }
+      if (exactNames.length > 1) {
+        return {
+          decision: 'manual_review',
+          reason: 'duplicate_exact_names',
+          candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_name' }))
+        };
+      }
     }
 
     const candidates = normalized
