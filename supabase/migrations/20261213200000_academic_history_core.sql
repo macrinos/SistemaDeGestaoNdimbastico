@@ -368,7 +368,7 @@ as $$
 $$;
 revoke all on function private.can_manage_academic_history() from public, anon;
 grant execute on function private.can_manage_academic_history() to authenticated;
-do $$
+do $rls$
 declare
   table_name text;
 begin
@@ -393,7 +393,7 @@ begin
       table_name || '_admin_all', table_name
     );
   end loop;
-end $;
+end $rls$;
 
 -- Os dados históricos confirmados são append-only nesta fase. As RPCs podem
 -- criar matrículas/notas, mas os perfis da Secretaria não podem apagar ou
