@@ -130,7 +130,7 @@
       if(!candidates.length) continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let process='',processCol=-1,orderNumber='',orderCol=-1;
+      let process='',orderNumber='',orderCol=-1;
       const columnHeader=col=>{
         const parts=[];
         // Ler apenas células que parecem rótulos de cabeçalho; não concatenar
@@ -143,31 +143,18 @@
         }
         return parts.join(' ');
       };
-      for(let col=0;col<chosen.nameCol;col++){
-        const header=columnHeader(col);
-        if(/processo|numero do processo|n processo/.test(header)){
-          const value=row[col]?.w??row[col]?.v;
-          if(likelyProcess(value)){process=text(value);processCol=col;break;}
-        }
-      }
+      // A «Pauta Final» contém Nº de Ordem, não Nº de Processo.
+      // Não inferir nem procurar número de processo nesta fonte.
       for(let col=0;col<chosen.nameCol;col++){
         const header=columnHeader(col);
         if((/ordem|ordem do aluno|numero de ordem|^n$/.test(header)||/(?:^| )n (?:aluno|ordem)(?: |$)/.test(header))&&!/processo/.test(header)){
           if(row[col]){orderNumber=text(row[col].w??row[col].v);orderCol=col;break;}
         }
       }
-      if(processCol<0){
-        for(let col=Math.max(0,chosen.nameCol-5);col<chosen.nameCol;col++){
-          if(col===orderCol)continue;
-          const value=row[col]?.w??row[col]?.v;
-          if(likelyProcess(value)){process=text(value);processCol=col;break;}
-        }
-      }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
       out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol,orderNumber,orderNumberSource:orderNumber?'column_header':''});
     }
-    out.forEach((student,index)=>{if(!student.orderNumber){student.orderNumber=String(index+1);student.orderNumberSource='row_sequence';}});
     return out;
   }
   function headerForColumn(grid,rowIndex,col,learningPath){
