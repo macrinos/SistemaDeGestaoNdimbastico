@@ -566,7 +566,7 @@
             <button class="btn btn-s btn-sm" id="btn-exp-excel">📤 Exportar Excel</button>
             <button class="btn btn-p btn-sm" id="btn-print-lista">🖨️ Imprimir</button>
           </div>
-          <details class="alunos-more-actions">
+          <details class="alunos-more-actions mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções <span aria-hidden="true">⌄</span></summary>
             <div class="alunos-more-menu">
               <button class="btn btn-p btn-sm" id="btn-imp-modelo" title="Importar a Relação Nominal com várias turmas">📑 Importar Lista (Modelo)</button>
@@ -640,21 +640,30 @@
 
     <!-- MINI-PAUTAS -->
     <div class="tab-pane" id="tab-minipautas">
-      <div class="sh">
-        <div class="sh-title">📊 Mini-Pautas</div>
-        <div class="sh-actions">
+      <div class="sh eval-header">
+        <div class="eval-title-block">
+          <span class="eval-eyebrow">AVALIAÇÃO · LANÇAMENTO DE NOTAS</span>
+          <div class="sh-title">📊 Mini-Pautas</div>
+          <p class="eval-intro">Lance, importe e consulte as classificações por classe, turma, disciplina e trimestre.</p>
+        </div>
+        <div class="sh-actions eval-actions">
           <button class="btn btn-s btn-sm" id="btn-imp-notas">📥 Importar Notas</button>
           <button class="btn btn-s btn-sm" id="btn-paste-notas">📋 Colar Notas</button>
           <input type="file" id="notas-input" accept=".xlsx,.xls">
-          <button class="btn btn-sm admin-only" id="btn-editar-desistidos" style="background:#f59e0b;color:#fff;display:none" title="Apenas administradores">🔒 Bloquear edição dos Desistidos</button>
           <button class="btn btn-p btn-sm" id="btn-print-mp">🖨️ Imprimir</button>
+          <details class="mais-accoes">
+            <summary aria-label="Abrir acções secundárias">Mais acções</summary>
+            <div class="mais-accoes-menu">
+              <button class="btn btn-sm admin-only" id="btn-editar-desistidos" style="background:#f59e0b;color:#fff;display:none" title="Apenas administradores">🔒 Bloquear edição dos Desistidos</button>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="fbar">
-        <div class="fg"><label class="fl">Classe</label><select class="fc" id="mp-cls"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Turma</label><select class="fc" id="mp-trm"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Disciplina</label><select class="fc" id="mp-dis"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Trimestre</label>
+      <div class="fbar eval-filters" role="search" aria-label="Filtros das mini-pautas">
+        <div class="fg"><label class="fl" for="mp-cls">Classe</label><select class="fc" id="mp-cls"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="mp-trm">Turma</label><select class="fc" id="mp-trm"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="mp-dis">Disciplina</label><select class="fc" id="mp-dis"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="mp-tri">Trimestre</label>
           <select class="fc" id="mp-tri"><option value="1">1º Trimestre</option><option value="2">2º Trimestre</option><option value="3">3º Trimestre</option></select>
         </div>
       </div>
@@ -663,14 +672,27 @@
 
     <!-- PAUTAS TRIMESTRAIS -->
     <div class="tab-pane" id="tab-pautastrim">
-      <div class="sh">
-        <div class="sh-title">📈 Pautas Trimestrais</div>
-        <div class="sh-actions"><button class="btn btn-sm no-print" id="btn-toggle-desistidos-pt" type="button">👁️ Mostrar notas dos desistidos</button><button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button><button class="btn btn-p btn-sm" id="btn-print-pt">🖨️ Imprimir</button></div>
+      <div class="sh eval-header">
+        <div class="eval-title-block">
+          <span class="eval-eyebrow">AVALIAÇÃO · CONSOLIDAÇÃO TRIMESTRAL</span>
+          <div class="sh-title">📈 Pautas Trimestrais</div>
+          <p class="eval-intro">Consulte e exporte os resultados consolidados por classe, turma e trimestre.</p>
+        </div>
+        <div class="sh-actions eval-actions">
+          <button class="btn btn-g btn-sm" id="btn-exp-excel-pt">📊 Exportar Excel</button>
+          <button class="btn btn-p btn-sm" id="btn-print-pt">🖨️ Imprimir</button>
+          <details class="mais-accoes">
+            <summary aria-label="Abrir acções secundárias">Mais acções</summary>
+            <div class="mais-accoes-menu">
+              <button class="btn btn-sm no-print" id="btn-toggle-desistidos-pt" type="button">👁️ Mostrar notas dos desistidos</button>
+            </div>
+          </details>
+        </div>
       </div>
-      <div class="fbar">
-        <div class="fg"><label class="fl">Classe</label><select class="fc" id="pt-cls"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Turma</label><select class="fc" id="pt-trm"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Trimestre</label>
+      <div class="fbar eval-filters" role="search" aria-label="Filtros das pautas trimestrais">
+        <div class="fg"><label class="fl" for="pt-cls">Classe</label><select class="fc" id="pt-cls"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="pt-trm">Turma</label><select class="fc" id="pt-trm"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="pt-tri">Trimestre</label>
           <select class="fc" id="pt-tri"><option value="1">1º Trimestre</option><option value="2">2º Trimestre</option><option value="3">3º Trimestre</option></select>
         </div>
       </div>
@@ -679,19 +701,28 @@
 
     <!-- PAUTA GERAL -->
     <div class="tab-pane" id="tab-pautageral">
-      <div class="sh">
-        <div class="sh-title">🗂️ Pauta Geral</div>
-        <div class="sh-actions">
-          <button class="btn btn-sm no-print" id="btn-toggle-desistidos-pg" type="button">👁️ Mostrar notas dos desistidos</button>
+      <div class="sh eval-header">
+        <div class="eval-title-block">
+          <span class="eval-eyebrow">AVALIAÇÃO · CONSOLIDADO ANUAL</span>
+          <div class="sh-title">🗂️ Pauta Geral</div>
+          <p class="eval-intro">Consulte a classificação anual e, nas classes de exame, edite os resultados da pauta.</p>
+        </div>
+        <div class="sh-actions eval-actions">
           <button class="btn btn-sm" id="btn-edit-rec-pg" style="display:none;background:#9333ea;color:#fff;border:none">✏️ Editar Pauta</button>
           <button class="btn btn-g btn-sm" id="btn-exp-excel-pg">📊 Exportar Excel</button>
           <button class="btn btn-s btn-sm" id="btn-gerar-pauta-xlsm">📥 Gerar Pauta XLSM</button>
           <button class="btn btn-p btn-sm" id="btn-print-pg">🖨️ Imprimir</button>
+          <details class="mais-accoes">
+            <summary aria-label="Abrir acções secundárias">Mais acções</summary>
+            <div class="mais-accoes-menu">
+              <button class="btn btn-sm no-print" id="btn-toggle-desistidos-pg" type="button">👁️ Mostrar notas dos desistidos</button>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="fbar">
-        <div class="fg"><label class="fl">Classe</label><select class="fc" id="pg-cls"><option value="">-- Selec --</option></select></div>
-        <div class="fg"><label class="fl">Turma</label><select class="fc" id="pg-trm"><option value="">-- Selec --</option></select></div>
+      <div class="fbar eval-filters" role="search" aria-label="Filtros da pauta geral">
+        <div class="fg"><label class="fl" for="pg-cls">Classe</label><select class="fc" id="pg-cls"><option value="">-- Selec --</option></select></div>
+        <div class="fg"><label class="fl" for="pg-trm">Turma</label><select class="fc" id="pg-trm"><option value="">-- Selec --</option></select></div>
       </div>
       <div id="pg-container"></div>
     </div>

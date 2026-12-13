@@ -58,7 +58,8 @@
       if (!item || item.hidden || item.disabled) return false;
       if (item.closest('summary')) return false;
       if (item.matches('.alunos-menu-divider,[aria-hidden="true"]')) return false;
-      if (item.closest('[hidden]')) return false;
+      const hiddenAncestor = item.parentElement && item.parentElement.closest('[hidden]');
+      if (hiddenAncestor && hiddenAncestor !== details) return false;
       if (item.classList.contains('hidden') || item.classList.contains('d-none') || item.classList.contains('is-hidden')) return false;
       if (item.style.display === 'none') return false;
       const style = window.getComputedStyle ? window.getComputedStyle(item) : null;
@@ -75,8 +76,9 @@
       document.querySelectorAll(moreActionsSelector).forEach((details) => {
         const actions = details.querySelectorAll('button, a[href], input:not([type="hidden"]), [role="menuitem"]');
         const hasVisibleAction = Array.from(actions).some((item) => isVisibleAction(item, details));
-        details.hidden = !hasVisibleAction;
-        if (!hasVisibleAction) closeMoreActions(details, false);
+        const shouldHide = !hasVisibleAction;
+        if (details.hidden !== shouldHide) details.hidden = shouldHide;
+        if (shouldHide) closeMoreActions(details, false);
       });
     };
     document.querySelectorAll(moreActionsSelector).forEach((details) => {

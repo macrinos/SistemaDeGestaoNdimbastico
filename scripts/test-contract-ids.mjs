@@ -201,5 +201,91 @@ for (const id of ['btn-imp-modelo','btn-migrar-xlsm','btn-limpar-lista','btn-apa
 assert.ok(alunosTab.querySelector('#al-actions-sem-turma .alunos-primary-actions'), 'As acções contextuais de alunos sem turma devem manter-se agrupadas.');
 assert.equal(alunosTab.querySelectorAll('.alunos-filters[role="search"]').length, 2, 'As duas sub-abas devem manter os seus filtros e semântica de pesquisa.');
 assert.equal(alunosTab.querySelectorAll('#al-sub-comturma #al-search, #al-sub-semturma #st-search').length, 2, 'Os campos de pesquisa devem permanecer nas respectivas sub-abas.');
+// Contratos estruturais das três abas de Avaliação — FASE 5.
+const evaluationContracts = {
+  minipautas: {
+    tab:'tab-minipautas',
+    ids:['btn-imp-notas','btn-paste-notas','notas-input','btn-editar-desistidos','btn-print-mp','mp-cls','mp-trm','mp-dis','mp-tri','mp-container'],
+    print:'btn-print-mp',
+    primary:['btn-imp-notas','btn-paste-notas','btn-print-mp'],
+    secondary:['btn-editar-desistidos']
+  },
+  pautastrim: {
+    tab:'tab-pautastrim',
+    ids:['btn-toggle-desistidos-pt','btn-exp-excel-pt','btn-print-pt','pt-cls','pt-trm','pt-tri','pt-container'],
+    print:'btn-print-pt',
+    primary:['btn-exp-excel-pt','btn-print-pt'],
+    secondary:['btn-toggle-desistidos-pt']
+  },
+  pautageral: {
+    tab:'tab-pautageral',
+    ids:['btn-toggle-desistidos-pg','btn-edit-rec-pg','btn-exp-excel-pg','btn-gerar-pauta-xlsm','btn-print-pg','pg-cls','pg-trm','pg-container'],
+    print:'btn-print-pg',
+    primary:['btn-edit-rec-pg','btn-exp-excel-pg','btn-gerar-pauta-xlsm','btn-print-pg'],
+    secondary:['btn-toggle-desistidos-pg']
+  }
+};
+for (const [name, contract] of Object.entries(evaluationContracts)) {
+  const pane = document.getElementById(contract.tab);
+  assert.ok(pane, 'Aba de avaliação em falta: '+contract.tab);
+  for (const id of contract.ids) {
+    assert.equal(document.querySelectorAll('#'+id).length, 1, 'ID de avaliação deve existir uma única vez: #'+id);
+    assert.ok(pane.querySelector('#'+id), '#'+id+' deve permanecer dentro de #'+contract.tab);
+  }
+  const actions = pane.querySelector('.eval-actions.sh-actions');
+  assert.ok(actions, name+' deve conservar .sh-actions como contentor de acções.');
+  for (const id of contract.primary) {
+    assert.equal(actions.querySelectorAll(':scope > #'+id).length, 1, '#'+id+' deve ser filho directo das acções principais.');
+  }
+  assert.equal(actions.querySelectorAll(':scope > #'+contract.print).length, 1, 'O botão Imprimir deve ser filho directo de .sh-actions.');
+  assert.ok(!pane.querySelector('details #'+contract.print), 'O botão Imprimir não pode ficar dentro de Mais acções.');
+  const menu = actions.querySelector(':scope > details.mais-accoes');
+  assert.ok(menu && menu.querySelector('summary') && menu.querySelector('.mais-accoes-menu'), name+' deve ter menu Mais acções.');
+  for (const id of contract.secondary) assert.ok(menu.querySelector('#'+id), '#'+id+' deve estar no menu secundário.');
+  for (const selectId of contract.ids.filter(id=>/-cls$|-trm$|-dis$|-tri$/.test(id))) {
+    const select = pane.querySelector('#'+selectId);
+    const label = select.closest('.fg').querySelector('label');
+    assert.equal(label.getAttribute('for'), selectId, 'O filtro #'+selectId+' deve ter label associado.');
+  }
+  assert.ok(pane.querySelector('.eval-header .eval-title-block .eval-eyebrow'), name+' deve apresentar a marca da secção.');
+  assert.ok(pane.querySelector('.eval-header .eval-title-block .eval-intro'), name+' deve apresentar texto de apoio.');
+  assert.ok(pane.querySelector('.eval-filters.fbar'), name+' deve usar a barra de filtros organizada.');
+}
+for (const generatedId of ['mp-print-area','pt-print-area','pg-print-area','mp-main-table','btn-salvar-notas-mp','btn-lancar-ne-mp','ne-panel-mp','th-ne-col','rec-edit-barra-pg']) {
+  assert.equal(document.querySelectorAll('#'+generatedId).length, 0, '#'+generatedId+' é criado em execução e não pode ser pré-criado no HTML.');
+}
+// Simular a injecção real de PDF: o botão deve ser inserido imediatamente antes do Imprimir.
+const pdfStart = improvements.indexOf('function _injectPdfButtons()');
+const pdfEnd = improvements.indexOf('\n}', pdfStart) + 2;
+assert.ok(pdfStart >= 0 && pdfEnd > pdfStart, 'Não foi possível localizar _injectPdfButtons().');
+dom.window.eval(improvements.slice(pdfStart,pdfEnd));
+dom.window._injectPdfButtons();
+for (const [name, contract] of Object.entries(evaluationContracts)) {
+  const print = document.getElementById(contract.print);
+  assert.equal(print.previousElementSibling?.getAttribute('data-pdf-area'), ({
+    minipautas:'mp-print-area',pautastrim:'pt-print-area',pautageral:'pg-print-area'
+  })[name], 'O botão PDF deve aparecer imediatamente à esquerda de '+contract.print+'.');
+}
+
+// Perfil administrador e professor: menu Mini-Pautas acompanha a visibilidade real da acção.
+const evalDom = new JSDOM(html, { runScripts:'outside-only', url:'https://sge.test/' });
+const evalWindow = evalDom.window;
+const evalDocument = evalWindow.document;
+evalWindow.eval(topbarSource);
+evalDocument.dispatchEvent(new evalWindow.Event('DOMContentLoaded'));
+const mpMenu = evalDocument.querySelector('#tab-minipautas details.mais-accoes');
+const desistidos = evalDocument.getElementById('btn-editar-desistidos');
+assert.ok(mpMenu && desistidos, 'Menu e botão de desistidos devem existir na Mini-Pauta.');
+desistidos.style.display = 'inline-flex';
+await flushMutationObservers(evalWindow);
+assert.equal(mpMenu.hidden, false, 'Administrador deve ver o menu quando a acção de desistidos está visível.');
+desistidos.style.display = 'none';
+await flushMutationObservers(evalWindow);
+assert.equal(mpMenu.hidden, true, 'Professor sem acesso à acção de desistidos não deve ver um menu vazio.');
+desistidos.style.display = 'inline-flex';
+await flushMutationObservers(evalWindow);
+assert.equal(mpMenu.hidden, false, 'O menu deve reaparecer quando a acção volta a estar visível.');
+evalDom.window.close();
+
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();

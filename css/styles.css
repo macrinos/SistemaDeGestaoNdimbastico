@@ -1247,3 +1247,73 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-alunos .alunos-filters .fg {width:100%}
 }
 
+
+
+/* MENUS «MAIS ACÇÕES» — componente reutilizável */
+.mais-accoes {position:relative;flex:0 0 auto}
+.mais-accoes > summary {
+  display:flex;align-items:center;gap:9px;min-height:34px;padding:7px 11px;
+  border:1px solid var(--br2);border-radius:8px;background:var(--bg2);
+  color:var(--tx);font-size:11px;font-weight:750;cursor:pointer;list-style:none;white-space:nowrap
+}
+.mais-accoes > summary::-webkit-details-marker {display:none}
+.mais-accoes > summary::after {content:'+';color:var(--ac2);font-size:15px;line-height:1}
+.mais-accoes[open] > summary {border-color:var(--ac);background:var(--bg1)}
+.mais-accoes[open] > summary::after {content:'−'}
+.mais-accoes[hidden] {display:none!important}
+.mais-accoes-menu {
+  position:absolute;top:calc(100% + 7px);right:0;z-index:30;display:grid;gap:6px;
+  width:max-content;min-width:220px;max-width:min(300px,calc(100vw - 36px));
+  padding:9px;border:1px solid var(--br2);border-radius:11px;
+  background:var(--bg1);box-shadow:0 12px 32px rgba(0,0,0,.2)
+}
+.mais-accoes-menu .btn {width:100%;justify-content:flex-start;text-align:left;white-space:normal}
+.mais-accoes summary:focus-visible {outline:2px solid var(--ac);outline-offset:2px}
+
+/* AVALIAÇÃO — FASE 5 */
+#tab-minipautas .eval-header,
+#tab-pautastrim .eval-header,
+#tab-pautageral .eval-header {
+  display:flex;align-items:center;justify-content:space-between;gap:18px;
+  margin:0 0 15px;padding:19px 21px;border:1px solid var(--br);
+  border-radius:15px;background:linear-gradient(125deg,var(--bg1),color-mix(in srgb,var(--bg2) 55%,var(--bg1)));
+  box-shadow:0 4px 18px rgba(0,0,0,.055)
+}
+.eval-title-block {flex:1 1 250px;min-width:0}
+.eval-eyebrow {display:block;margin-bottom:5px;color:var(--ac2);font-size:9px;font-weight:800;letter-spacing:.13em}
+.eval-header .sh-title {font-size:23px;letter-spacing:-.035em}
+.eval-intro {margin:6px 0 0;color:var(--tx2);font-size:11px;line-height:1.5}
+.eval-actions {width:auto;max-width:100%;align-items:center;justify-content:flex-end;gap:8px}
+.eval-actions > .btn {white-space:nowrap}
+.eval-filters {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+  align-items:end;gap:11px;margin:0 0 14px;padding:13px 14px;
+  border:1px solid var(--br);border-radius:12px;background:var(--bg1)
+}
+.eval-filters .fg {min-width:0;margin:0}
+.eval-filters .fl {display:block;margin:0 0 6px;color:var(--tx2);font-size:10px;font-weight:750}
+.eval-filters .fc {width:100%;min-width:0;min-height:38px}
+.eval-filters input:focus-visible,
+.eval-filters select:focus-visible {outline:2px solid var(--ac);outline-offset:2px}
+@media screen and (min-width:769px) and (max-width:1180px) {
+  #tab-minipautas .eval-header,
+  #tab-pautastrim .eval-header,
+  #tab-pautageral .eval-header {align-items:flex-start;flex-direction:column}
+  .eval-actions {width:100%;justify-content:flex-start}
+  .eval-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media screen and (max-width:768px) {
+  #tab-minipautas .eval-header,
+  #tab-pautastrim .eval-header,
+  #tab-pautageral .eval-header {align-items:stretch;flex-direction:column!important;gap:12px!important;padding:14px!important;margin-bottom:13px}
+  .eval-title-block {width:100%}
+  .eval-header .sh-title {font-size:20px!important}
+  .eval-intro {font-size:10px}
+  .eval-actions {width:100%;display:flex;align-items:flex-start;justify-content:flex-start;gap:7px;flex-wrap:wrap}
+  .eval-actions > .btn {font-size:11px!important;padding:7px 9px!important}
+  .eval-actions > .mais-accoes {margin-left:auto}
+  .mais-accoes-menu {right:0;max-width:calc(100vw - 36px)}
+  .eval-filters {grid-template-columns:minmax(0,1fr);gap:9px;padding:11px}
+  .eval-filters .fg {width:100%;min-width:0}
+  #tab-minipautas, #tab-pautastrim, #tab-pautageral {min-width:0;max-width:100%;overflow-x:clip}
+}
