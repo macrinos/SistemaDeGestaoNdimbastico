@@ -176,7 +176,7 @@
       const processCellAddress=processCol>=0?XLSX.utils.encode_cell({r,c:processCol}):'';
       const rawProcessCell=processCellAddress?sheet[processCellAddress]:null;
       const processNumber=text(rawProcessCell?.w??rawProcessCell?.v);
-      const processNormalized=processNumber.normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\\s+/g,'');
+      const processNormalized=processNumber.normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\s+/g,'');
       // Ler a célula original, nunca o valor propagado artificialmente por uma mesclagem.
       const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
       const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
