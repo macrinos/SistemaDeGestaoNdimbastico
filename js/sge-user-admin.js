@@ -95,7 +95,7 @@
           toast('Utilizador criado. Foi enviado um convite para '+email+'.','success');
         }
         modal.remove();await loadUsers();
-      } catch(e){toast(e.message,'error');button.disabled=false;button.textContent=editing?'Guardar alterações':'Enviar convite';}
+      } catch(e){toast(e.message,'error');button.disabled=false;button.textContent=editing?'Guardar alterações':'Criar utilizador';}
     });
   }
 
