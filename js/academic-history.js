@@ -238,10 +238,11 @@ async function renderImportList(){
 async function onImportClick(){
  try{
   const input=$('ah-files'),files=Array.from(input?.files||[]);
-  const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros XLSM.');
+  const btn=$('ah-import-btn');if(!files.length)throw new Error('Seleccione os ficheiros Excel.');
   btn.disabled=true;btn.textContent='A ler e extrair…';
   const result=await importFiles(files);
-  const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));\n  toast(result.length+' ficheiro(s) preparados a partir da folha Pauta Final.'+(warnings.length?' Atenção: '+warnings.join(' | '):''),'success');
+  const warnings=result.flatMap(x=>x.warnings.map(w=>x.file+': '+w));
+  toast(result.length+' ficheiro(s) preparados a partir da folha Pauta Final.'+(warnings.length?' Atenção: '+warnings.join(' | '):''),'success');
   if(input)input.value='';
   await renderImportList();
   if(result.length===1)await openImport(result[0].id);
