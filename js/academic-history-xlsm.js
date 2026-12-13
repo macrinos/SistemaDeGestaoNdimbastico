@@ -156,11 +156,15 @@
   }
   function extractGrades(grid,student,learningPath,sheetName,XLSX){
     const row=grid[student.rowIndex]||[], grades=[];
+    const rowDiscipline=row.map(cell=>classifyDiscipline(cell?.v,learningPath)).find(Boolean)||null;
+    const rowGradeType=row.map(cell=>classifyGradeType(cell?.v)).find(Boolean)||'';
     for(let c=0;c<row.length;c++){
       if(c===student.nameCol||c===student.processCol) continue;
       const cell=row[c];
       if(!cell) continue;
       const header=headerForColumn(grid,student.rowIndex,c,learningPath);
+      if(!header.discipline&&rowDiscipline) header.discipline=rowDiscipline;
+      if(!header.gradeType&&rowGradeType) header.gradeType=rowGradeType;
       if(!header.discipline||!header.gradeType) continue;
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
@@ -189,6 +193,9 @@
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
     const candidates=[];
     for(const sheetName of workbook.SheetNames){
+      const sn=norm(sheetName);
+      // Folhas documentais não são fontes de importação de notas.
+      if(/termo|certificado|boletim|cartao|lista|frequencia|ficha|estatistica|relatorio/.test(sn)) continue;
       const grid=readSheetGrid(workbook.Sheets[sheetName],XLSX);
       const students=findStudentRows(grid);
       if(!students.length) continue;
@@ -198,9 +205,13 @@
         gradeCount+=grades.length;
         return {...student,grades};
       });
-      const sn=norm(sheetName);
-      const priority=sn.includes('pauta final')?1000:sn.includes('pauta geral')?800:sn.includes('pauta')?500:0;
-      candidates.push({sheetName,students:extracted,gradeCount,priority,score:priority+extracted.length*10+gradeCount});
+      if(!gradeCount) continue;
+      const priority=sn.includes('pauta final')?1000:
+        sn.includes('mini pauta')||sn.includes('minipauta')?900:
+        sn.includes('pauta geral')?800:sn.includes('pauta')?600:
+        sn.includes('notas')||sn.includes('classificacao')?300:0;
+      candidates.push({sheetName,students:extracted,gradeCount,priority,
+        score:priority+gradeCount*10+Math.min(extracted.length,300)*0.1});
     }
     if(!candidates.length) throw new Error('Não foi encontrada uma folha com linhas nominais de alunos. Verifique o modelo e a folha de pauta.');
     candidates.sort((a,b)=>b.score-a.score);
