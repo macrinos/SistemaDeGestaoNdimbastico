@@ -108,7 +108,7 @@
       try{
         if(typeof XLSX.utils.decode_cell==='function')point=XLSX.utils.decode_cell(address);
         else{
-          const match=address.match(/^([A-Z]+)(\\d+)$/i);
+          const match=address.match(/^([A-Z]+)(\d+)$/i);
           if(!match)return;
           let col=0;for(const ch of match[1].toUpperCase())col=col*26+ch.charCodeAt(0)-64;
           point={r:Number(match[2])-1,c:col-1};
