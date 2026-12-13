@@ -168,10 +168,12 @@
   function headerForColumn(grid,student,col,learningPath){
     let discipline=null,gradeType='',period='';
     if(!Number.isInteger(student.headerRowIndex)||student.headerRowIndex<0)return {discipline,gradeType,period};
-    // Usar apenas o cabeçalho da tabela a que a linha pertence. A pesquisa
-    // antiga até 120 linhas atrás reutilizava títulos em colunas auxiliares.
-    const start=Math.max(0,student.headerRowIndex-20);
-    for(let r=start;r<student.rowIndex;r++){
+    // Usar apenas a banda do cabeçalho junto da linha «Nome». A pesquisa
+    // antiga atravessava linhas de alunos e cabeçalhos de secções anteriores,
+    // reutilizando disciplinas/tipos em colunas auxiliares.
+    const start=Math.max(0,student.headerRowIndex-5);
+    const end=Math.min(student.rowIndex-1,student.headerRowIndex+5);
+    for(let r=start;r<=end;r++){
       const cell=grid[r]?.[col];
       const value=text(cell?.v);
       if(!value)continue;
