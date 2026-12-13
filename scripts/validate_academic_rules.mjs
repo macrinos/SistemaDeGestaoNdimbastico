@@ -60,4 +60,7 @@ assert.equal(api.calcMediaGeral({id:'8',classe:'EJA2',turma:'A'},n,'2025/2026'),
 assert(Number.isInteger(api.calcMediaGeral({id:'8b',classe:'EJA2',turma:'A'},n,'2025/2026')),'média geral EJA deve ser arredondada a inteiro');
 n = marks(subjectsEJA).filter(x => x.disciplina !== 'Ed. Física');
 assert.equal(api.calcSit({id:'9',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a');
-console.log('12 verificações académicas passaram.');
+n = marks(subjectsEJA, {'Ed. Física':{mt1:0,mt2:0,mt3:0,mac1:0,mac2:0,mac3:0,ne:0}});
+assert.equal(api.calcSit({id:'10',classe:'EJA1',turma:'A'},n,'2025/2026'),'Transita','Educação Física também não pode afectar a transição do 1.º Ano EJA');
+assert.equal(api.calcMediaGeral({id:'11',classe:'EJA1',turma:'A'},n,'2025/2026'),12,'Educação Física deve ser excluída da média do 1.º Ano EJA');
+console.log('14 verificações académicas passaram.');
