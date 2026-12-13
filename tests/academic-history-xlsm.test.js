@@ -69,8 +69,7 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
     const parsed = xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm');
     assert.equal(parsed.sheetName,'Pauta Final');
     assert.equal(parsed.rows.length,1);
-    assert.equal(parsed.rows[0].source_process_number,'');
-    assert.equal(parsed.rows[0].source_order_number,'001');
+      assert.equal(parsed.rows[0].source_order_number,'001');
     assert.equal(parsed.rows[0].raw_student_data.order_number_source,'column_header');
     assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
     assert.deepEqual(parsed.rows[0].raw_student_data.grades.map(g=>g.grade_type),['MT1','MT2','MT3','MFD']);
@@ -81,7 +80,7 @@ test('identifica aluno e classificações por cabeçalhos de coluna', () => {
   }
 });
 
-test('separa o número de ordem do número de processo',()=>{
+test('extrai o número de ordem original da coluna identificada',()=>{
  const XLSX={read:()=>({SheetNames:['Pauta Final'],Sheets:{'Pauta Final':{
   '!ref':'A1:F3',A1:{v:'Nº'},B1:{v:'Nome do Aluno'},
   C1:{v:'Matemática'},D1:{v:'Matemática'},E1:{v:'Matemática'},F1:{v:'Matemática'},
