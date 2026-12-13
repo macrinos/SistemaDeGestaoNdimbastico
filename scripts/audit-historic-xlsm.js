@@ -36,9 +36,9 @@ for (const name of files) {
     const normalizeCell = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase();
     const orderColumnStats = {};
     const candidateRows = parsed.rows.map(row => {
-      const sourceRow = row.source_row - 1;
-      const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
       const decodedName = row.raw_student_data.source_name_cell ? XLSX.utils.decode_cell(row.raw_student_data.source_name_cell) : null;
+      const sourceRow = decodedName ? decodedName.r : row.source_row - 1;
+      const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
       const nameIndex = decodedName ? decodedName.c - (range?.s.c || 0) : -1;
       const actualName = decodedName && finalSheet[XLSX.utils.encode_cell(decodedName)];
       const nameCellMatches = normalizeCell(actualName?.w ?? actualName?.v) === normalizeCell(row.source_full_name);
