@@ -17,7 +17,7 @@ const context = {
     return notas.find(n => n.disciplina === disc) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
   },
   getN_map(notasMap, id, disc, ano) {
-    const key = id + '__' + disc + '__' + String(ano || '').replace(/\\//g,'_');
+    const key = id + '__' + disc + '__' + String(ano || '').replace(/\//g,'_');
     return notasMap.get(key) || {disciplina:disc,mt1:null,mt2:null,mt3:null,mac1:null,mac2:null,mac3:null,ne:null,rec:null};
   }
 };
