@@ -29,6 +29,8 @@ const subjectsEJA = ['Língua Portuguesa','Língua Inglesa','Matemática','Biolo
 assert.equal(api.calcMT(10,11),11);
 assert.equal(api.calcMFD(9,10,11),10);
 assert.equal(api.calcNotaFinalEJA({ne:9,rec:null},10),10);
+assert.equal(api.calcNotaFinalEJA({ne:15,rec:null},null),6,'MFD vazia deve valer zero, mas a NE continua a contribuir com 40%');
+assert.equal(api.calcNotaFinalEJA({ne:null,rec:null},null),0,'MFD e NE vazias devem produzir zero, não ausência de resultado');
 context.S.directores = [{classe:'9',turma:'A',lingua:'Língua Francesa'}];
 let selected = api.discs({classe:'9',turma:'A'});
 assert(selected.includes('Língua Francesa') && !selected.includes('Língua Inglesa'));
@@ -55,6 +57,7 @@ assert.equal(api.calcSit({id:'6',classe:'9',turma:'A'},n,'2025/2026'),'Apto/a');
 n = marks(subjectsEJA, {'Ed. Física':{mt1:0,mt2:0,mt3:0,mac1:0,mac2:0,mac3:0,ne:0}});
 assert.equal(api.calcSit({id:'7',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a');
 assert.equal(api.calcMediaGeral({id:'8',classe:'EJA2',turma:'A'},n,'2025/2026'),12);
+assert(Number.isInteger(api.calcMediaGeral({id:'8b',classe:'EJA2',turma:'A'},n,'2025/2026')),'média geral EJA deve ser arredondada a inteiro');
 n = marks(subjectsEJA).filter(x => x.disciplina !== 'Ed. Física');
 assert.equal(api.calcSit({id:'9',classe:'EJA2',turma:'A'},n,'2025/2026'),'Apto/a');
-console.log('9 verificações académicas passaram.');
+console.log('12 verificações académicas passaram.');
