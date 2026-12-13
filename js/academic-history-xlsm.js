@@ -130,14 +130,24 @@
       if(!candidates.length) continue;
       // A primeira coluna nominal costuma ser a identificação do aluno.
       const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      let process='',processCol=-1;
+      let process='',processCol=-1,orderNumber='';
       for(let c=Math.max(0,chosen.nameCol-5);c<chosen.nameCol;c++){
         const v=row[c]?.w??row[c]?.v;
         if(likelyProcess(v)){process=text(v);processCol=c;break;}
       }
+      for(let c=0;c<chosen.nameCol;c++){
+        const cellValue=text(row[c]?.w??row[c]?.v);
+        if(!cellValue)continue;
+        let header='';
+        for(let hr=Math.max(0,r-15);hr<r;hr++){
+          const h=text(grid[hr]?.[c]?.v);
+          if(h&&/(?:n(?:º|°|o)?\\s*)?(?:ordem|ord\.?|aluno)/i.test(h)&&!/process/i.test(h)){header=h;break;}
+        }
+        if(header&&row[c]){orderNumber=text(row[c].w??row[c].v);break;}
+      }
       // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
       if(!chosen.name || norm(chosen.name).split(' ').length<2) continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol});
+      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,process,processCol,orderNumber});
     }
     return out;
   }
@@ -204,120 +214,62 @@
     const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
     if(!workbook.SheetNames?.length) throw new Error('O ficheiro não contém folhas de cálculo legíveis.');
     const meta={...inferMetadata(fileName),...(metadataOverride||{})};
+    const finalSheets=workbook.SheetNames.filter(name=>norm(name).replace(/[^a-z]/g,'')==='pautafinal');
+    if(finalSheets.length===0) throw new Error('O ficheiro não contém a folha oficial «Pauta Final». Nenhuma classificação foi importada.');
+    if(finalSheets.length>1) throw new Error('Foram encontradas várias folhas «Pauta Final». Resolva a ambiguidade no ficheiro antes de importar.');
+    const sheetName=finalSheets[0], grid=readSheetGrid(workbook.Sheets[sheetName],XLSX);
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
-    const candidates=[];
-    for(const sheetName of workbook.SheetNames){
-      const sn=norm(sheetName);
-      // Folhas documentais não são fontes de importação de notas.
-      if(/termo|certificado|boletim|cartao|lista|frequencia|ficha|estatistica|relatorio/.test(sn)) continue;
-      const grid=readSheetGrid(workbook.Sheets[sheetName],XLSX);
-      const students=findStudentRows(grid);
-      if(!students.length) continue;
-      let gradeCount=0;
-      const extracted=students.map(student=>{
-        const grades=extractGrades(grid,student,learningPath,sheetName,XLSX);
-        gradeCount+=grades.length;
-        return {...student,grades};
-      });
-      if(!gradeCount) continue;
-      const priority=sn.includes('pauta final')?1000:
-        sn.includes('mini pauta')||sn.includes('minipauta')?900:
-        sn.includes('pauta geral')?800:sn.includes('pauta')?600:
-        sn.includes('notas')||sn.includes('classificacao')?300:0;
-      candidates.push({sheetName,grid,students:extracted,gradeCount,priority,
-        score:priority+gradeCount*10+Math.min(extracted.length,300)*0.1});
-    }
-    if(!candidates.length) throw new Error('Não foi encontrada uma folha de pauta com classificações reconhecidas. Folhas disponíveis: '+workbook.SheetNames.join(' | ')+'.');
-    candidates.sort((a,b)=>b.score-a.score);
-    const best=candidates[0];
-    const totalGradeCells=candidates.reduce((sum,item)=>sum+item.gradeCount,0);
-    const grouped=new Map(), rows=[];
-    for(const sheet of candidates){
-      for(const s of sheet.students){
-        const pn=norm(s.process).toUpperCase().replace(/\s+/g,'');
-        const nn=norm(s.name).toUpperCase();
-        const key=pn&&nn?pn+'|'+nn:'row:'+sheet.sheetName+':'+(s.rowIndex+1);
-        let target=grouped.get(key);
-        if(!target){
-          const raw={
-            name:s.name,process:s.process,grades:[],
-            source_rows:[],
-            foreign_language:'',
-            final_status:/pauta final|pauta geral/.test(norm(sheet.sheetName))?extractFinalStatus(sheet.grid[s.rowIndex]||[]):'',
-            final_observation:'',
-            grade_conflicts:[],
-            parser_sheet_candidates:candidates.slice(0,10).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
-          };
-          target={
-            source_sheet:sheet.sheetName,source_row:s.rowIndex+1,
-            source_process_number:s.process||'',
-            source_process_normalized:s.process?String(s.process).normalize('NFKC').trim().toUpperCase().replace(/\s+/g,''):'',
-            source_full_name:s.name,
-            source_name_normalized:nn,
-            source_birth_date:null,source_sex:null,
-            raw_student_data:raw,
-            parser_duplicate:false,
-            gradeMap:new Map()
-          };
-          grouped.set(key,target);
-          rows.push(target);
-        }
-        target.raw_student_data.source_rows.push({sheet:sheet.sheetName,row:s.rowIndex+1});
-        const status=/pauta final|pauta geral/.test(norm(sheet.sheetName))?extractFinalStatus(sheet.grid[s.rowIndex]||[]):'';
-        if(status) target.raw_student_data.final_status=status;
-        let added=0;
-        for(const grade of s.grades){
-          const gradeKey=[grade.discipline_code,grade.discipline_variant,grade.grade_type,grade.assessment_period].join('|');
-          const previous=target.gradeMap.get(gradeKey);
-          if(!previous){
-            target.gradeMap.set(gradeKey,grade);
-            added++;
-          }else if(previous.grade_value!==grade.grade_value || previous.raw_value!==grade.raw_value){
-            target.parser_duplicate=true;
-            target.raw_student_data.grade_conflicts.push({
-              discipline_name:grade.discipline_name,grade_type:grade.grade_type,
-              first_value:previous.raw_value,other_value:grade.raw_value,
-              source_sheet:grade.source_sheet,source_row:grade.source_row,source_cell:grade.source_cell
-            });
-          }
-        }
-        if(target.raw_student_data.source_rows.length>1 && added===0) target.parser_duplicate=true;
-        const rowLanguage=(sheet.grid[s.rowIndex]||[]).map(cell=>norm(cell?.v)).find(value=>value==='frances'||value==='ingles')||'';
-        const gradeLanguage=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
-        const language=gradeLanguage||rowLanguage;
-        if(language){
-          if(!target.raw_student_data.foreign_language) target.raw_student_data.foreign_language=language;
-          target.gradeMap.forEach(grade=>{
-            if(grade.discipline_code==='lingua_estrangeira'&&!grade.discipline_variant) grade.discipline_variant=language;
-          });
-        }
-      }
-    }
-    rows.forEach(row=>{
-      const languageGrades=Array.from(row.gradeMap.values()).filter(g=>g.discipline_code==='lingua_estrangeira');
-      const variants=Array.from(new Set(languageGrades.map(g=>g.discipline_variant).filter(Boolean)));
-      if(variants.length>1){
-        row.parser_duplicate=true;
-        row.raw_student_data.grade_conflicts.push({
-          discipline_name:'Língua Estrangeira',grade_type:'VARIANTE',
-          first_value:variants[0],other_value:variants[1],
-          source_sheet:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_sheet||row.source_sheet,
-          source_row:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_row||row.source_row,
-          source_cell:languageGrades.find(g=>g.discipline_variant===variants[1])?.source_cell||''
-        });
-        row.raw_student_data.foreign_language=variants[0];
-        for(const [key,grade] of row.gradeMap.entries()){
-          if(grade.discipline_code==='lingua_estrangeira'&&grade.discipline_variant!==variants[0]) row.gradeMap.delete(key);
-        }
-      }
-      row.raw_student_data.grades=Array.from(row.gradeMap.values());
-      delete row.gradeMap;
+    const students=findStudentRows(grid);
+    if(!students.length) throw new Error('A folha «Pauta Final» não contém linhas de alunos reconhecíveis.');
+    const rows=students.map(student=>{
+      const grades=extractGrades(grid,student,learningPath,sheetName,XLSX);
+      const row=grid[student.rowIndex]||[];
+      const language=(row.map(cell=>norm(cell?.v)).find(value=>value==='frances'||value==='ingles')||'');
+      const gradeLanguage=grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
+      const finalLanguage=gradeLanguage||language;
+      grades.forEach(g=>{if(g.discipline_code==='lingua_estrangeira'&&!g.discipline_variant&&finalLanguage)g.discipline_variant=finalLanguage;});
+      return {
+        source_sheet:sheetName,source_row:student.rowIndex+1,
+        source_order_number:student.orderNumber||'',
+        source_process_number:student.process||'',
+        source_process_normalized:student.process?String(student.process).normalize('NFKC').trim().toUpperCase().replace(/\\s+/g,''):'',
+        source_full_name:student.name,
+        source_name_normalized:norm(student.name).toUpperCase(),
+        source_birth_date:null,source_sex:null,
+        raw_student_data:{
+          name:student.name,process:student.process||'',order_number:student.orderNumber||'',
+          grades,source_rows:[{sheet:sheetName,row:student.rowIndex+1}],
+          foreign_language:finalLanguage,final_status:extractFinalStatus(row),
+          final_observation:'',grade_conflicts:[],grades_source:'Pauta Final'
+        },
+        parser_duplicate:false
+      };
     });
-    return {metadata:meta,sheetName:best.sheetName,rows,diagnostics:{
-      sheetCount:workbook.SheetNames.length,studentRows:rows.length,gradeCells:totalGradeCells,
-      selectedSheet:best.sheetName,
-      availableCandidateSheets:candidates.slice(0,10).map(x=>({name:x.sheetName,students:x.students.length,grades:x.gradeCount}))
+    const allValues=workbook.SheetNames.flatMap(name=>{
+      const g=readSheetGrid(workbook.Sheets[name],XLSX);
+      return g.flatMap(row=>(row||[]).map(cell=>text(cell?.v)).filter(Boolean));
+    });
+    const workbookText=norm(allValues.join(' '));
+    const warnings=[];
+    const filenameMeta=inferMetadata(fileName);
+    if(filenameMeta.source_class_code&&!workbookText.includes(norm(filenameMeta.source_class_code))&&
+       !workbookText.includes(norm(classNamesForMetadata(filenameMeta.source_class_code))))
+      warnings.push('A classe indicada no nome do ficheiro não foi confirmada textualmente no conteúdo do livro.');
+    if(filenameMeta.source_school_year){
+      const years=filenameMeta.source_school_year.replace('/',' ');
+      if(!workbookText.includes(norm(years))&&!workbookText.includes(norm(filenameMeta.source_school_year)))
+        warnings.push('O ano lectivo indicado no nome do ficheiro não foi confirmado textualmente no conteúdo do livro.');
+    }
+    return {metadata:meta,sheetName,rows,diagnostics:{
+      sheetCount:workbook.SheetNames.length,studentRows:rows.length,
+      gradeCells:rows.reduce((n,r)=>n+r.raw_student_data.grades.length,0),
+      selectedSheet:sheetName,gradesSource:'Pauta Final',
+      metadataWarnings:warnings,
+      ignoredSheets:workbook.SheetNames.filter(name=>name!==sheetName)
     }};
+  }
+  function classNamesForMetadata(code){
+    return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano EJA',EJA2:'2º Ano EJA'})[code]||code;
   }
   return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,parseWorkbookBuffer});
 });
