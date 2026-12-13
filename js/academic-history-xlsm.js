@@ -184,6 +184,17 @@
     }
     return grades;
   }
+  function extractFinalStatus(row){
+    const values=(row||[]).map(cell=>norm(cell?.v)).filter(Boolean);
+    if(values.some(v=>v.includes('nao aprovado')||v.includes('reprovado')||v.includes('nao transita'))) return 'reprovado';
+    if(values.some(v=>v.includes('recurso')||v.includes('exame de recurso'))) return 'recurso';
+    if(values.some(v=>v.includes('transferido'))) return 'transferido';
+    if(values.some(v=>v.includes('desistente')||v.includes('desistencia'))) return 'desistente';
+    if(values.some(v=>v.includes('anulado'))) return 'anulado';
+    if(values.some(v=>v.includes('por apurar'))) return 'por_apurar';
+    if(values.some(v=>v.includes('aprovado')||v==='apto'||v==='transita')) return 'aprovado';
+    return '';
+  }
   function parseWorkbookBuffer(buffer,fileName,metadataOverride){
     const XLSX=typeof window!=='undefined'?window.XLSX:null;
     if(!XLSX) throw new Error('A biblioteca XLSX não carregou. Actualize a página.');
@@ -218,10 +229,6 @@
     const best=candidates[0];
     if(!best.gradeCount) throw new Error('Foram encontrados alunos, mas não foram reconhecidas colunas de classificações (MT1, MT2, MT3, MFD, NE ou REC).');
     const grouped=new Map(), rows=[];
-    function statusFromRow(student){
-      const values=(best.students.find(x=>x.rowIndex===student.rowIndex)?.rowValues||[]);
-      return '';
-    }
     for(const s of best.students){
       const pn=norm(s.process).toUpperCase().replace(/\s+/g,'');
       const nn=norm(s.name).toUpperCase();
@@ -232,7 +239,8 @@
           name:s.name,process:s.process,grades:[],
           source_rows:[],
           foreign_language:'',
-          final_status:'',final_observation:'',
+          final_status:extractFinalStatus((readSheetGrid(workbook.Sheets[best.sheetName],XLSX)[s.rowIndex]||[])),
+          final_observation:'',
           grade_conflicts:[],
           parser_sheet_candidates:candidates.slice(0,5).map(x=>({sheet:x.sheetName,students:x.students.length,grades:x.gradeCount}))
         };
@@ -282,5 +290,5 @@
       selectedSheet:best.sheetName,availableCandidateSheets:candidates.slice(0,5).map(x=>({name:x.sheetName,students:x.students.length,grades:x.gradeCount}))
     }};
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,parseWorkbookBuffer});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,likelyProcess,findStudentRows,headerForColumn,extractFinalStatus,parseWorkbookBuffer});
 });
