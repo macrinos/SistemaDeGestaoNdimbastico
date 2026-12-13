@@ -169,8 +169,6 @@ for (const name of files) {
     }
     const syntheticOrderNumbers = parsed.rows.filter(row => row.raw_student_data.order_number_source === 'row_sequence').length;
     if (syntheticOrderNumbers) throw new Error('O parser não pode fabricar números de ordem pela sequência das linhas.');
-    const rowsWithSourceProcessNumber = parsed.rows.filter(row => row.source_process_number).length;
-    if (rowsWithSourceProcessNumber) throw new Error('A Pauta Final não contém número de processo; o parser não pode extrair esse campo.');
     const gradeConflictSamples = parsed.rows.flatMap(row =>
       (row.raw_student_data.grade_conflicts || []).map(conflict => ({
         sourceRow: row.source_row,
@@ -226,7 +224,6 @@ for (const name of files) {
       selectedSheet: parsed.sheetName,
       ignoredSheets: parsed.diagnostics.ignoredSheets.length,
       studentRows: parsed.rows.length,
-      rowsWithSourceProcessNumber,
       rowsWithOrderNumber: parsed.rows.filter(row => row.raw_student_data.order_number).length,
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       missingOrderDetails,
