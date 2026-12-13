@@ -105,7 +105,15 @@
     Object.keys(sheet).forEach(address=>{
       if(address[0]==='!')return;
       let point;
-      try{point=XLSX.utils.decode_cell(address);}catch(_){return;}
+      try{
+        if(typeof XLSX.utils.decode_cell==='function')point=XLSX.utils.decode_cell(address);
+        else{
+          const match=address.match(/^([A-Z]+)(\\d+)$/i);
+          if(!match)return;
+          let col=0;for(const ch of match[1].toUpperCase())col=col*26+ch.charCodeAt(0)-64;
+          point={r:Number(match[2])-1,c:col-1};
+        }
+      }catch(_){return;}
       const cell=sheet[address];
       if(!cell||!(cell.v!=null||cell.f||cell.w!=null))return;
       const row=rows[point.r]||(rows[point.r]=[]);
