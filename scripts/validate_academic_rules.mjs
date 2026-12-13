@@ -24,7 +24,7 @@ const api = context.api;
 function marks(subjects, changes = {}) {
   return subjects.map(d => Object.assign({disciplina:d,mt1:12,mt2:12,mt3:12,mac1:12,mac2:12,mac3:12,ne:12,rec:null}, changes[d] || {}));
 }
-const subjects9 = ['Língua Portuguesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const subjects9 = ['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 const subjectsEJA = ['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 assert.equal(api.calcMT(10,11),11);
 assert.equal(api.calcMFD(9,10,11),10);
