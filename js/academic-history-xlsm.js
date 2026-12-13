@@ -279,8 +279,15 @@
           }
         }
         if(target.raw_student_data.source_rows.length>1 && added===0 && !s.grades.length) target.parser_duplicate=true;
-        const language=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant;
-        if(language) target.raw_student_data.foreign_language=language;
+        const rowLanguage=(sheet.grid[s.rowIndex]||[]).map(cell=>norm(cell?.v)).find(value=>value==='frances'||value==='ingles')||'';
+        const gradeLanguage=s.grades.find(g=>g.discipline_code==='lingua_estrangeira')?.discipline_variant||'';
+        const language=gradeLanguage||rowLanguage;
+        if(language){
+          target.raw_student_data.foreign_language=language;
+          target.gradeMap.forEach(grade=>{
+            if(grade.discipline_code==='lingua_estrangeira'&&!grade.discipline_variant) grade.discipline_variant=language;
+          });
+        }
       }
     }
     rows.forEach(row=>{
