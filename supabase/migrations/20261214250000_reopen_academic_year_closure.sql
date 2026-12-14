@@ -92,7 +92,7 @@ begin
   ) values (
     p_closure_id,'academic_year_closure',p_closure_id::text,'closure_reopened_as_new_version',
     jsonb_build_object('status',v_parent.status,'closure_version',v_parent.closure_version),
-    jsonb_build_object('new_closure_id',v_new_id,'new_closure_version',v_version,'status','reopened'),
+    jsonb_build_object('new_closure_id',v_new_id,'new_closure_version',v_version,'status','reopened','parent_status_after',case when v_parent.status='transition_ready' then 'superseded' else v_parent.status end),
     trim(p_reason),auth.uid()
   );
 
