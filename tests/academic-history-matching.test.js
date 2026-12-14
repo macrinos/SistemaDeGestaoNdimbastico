@@ -44,3 +44,17 @@ test('nome em falta bloqueia associação',()=>{
  const r=matching.evaluateMatch({name:''},[]);
  assert.equal(r.decision,'manual_review');
 });
+
+
+test('sem correspondência na lista actual nem no histórico, a linha é ignorada e não revista',()=>{
+ const none={decision:'no_candidate',candidates:[]};
+ assert.deepEqual(matching.resolveIdentityDecision(none,none),{
+  action:'ignore',reason:'no_match_in_historical_or_current_roster'
+ });
+});
+test('correspondência parcial em qualquer fonte continua a exigir revisão',()=>{
+ const none={decision:'no_candidate',candidates:[]};
+ const partial={decision:'manual_review',candidates:[{student:{id:'1'}}]};
+ assert.equal(matching.resolveIdentityDecision(partial,none).action,'review');
+ assert.equal(matching.resolveIdentityDecision(none,partial).action,'review');
+});
