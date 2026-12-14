@@ -22,8 +22,8 @@
 1. Fundação e auditoria de dados por ano lectivo.
 2. Consolidação de classificações oficiais e decisões do Conselho.
 3. Associação das identidades permanentes do Histórico Escolar e revisão administrativa dos resultados que exigem decisão.
-4. Arquivo permanente no Supabase e exportação integral verificável.
-5. Preparação e criação idempotente de matrículas do novo ano.
+4. Materialização do Histórico Escolar e criação idempotente das matrículas do novo ano.
+5. Arquivo final no Supabase e exportação integral verificável, já com os registos materializados.
 6. Validação dos Termos de Frequência, Certificados e restantes documentos.
 7. Activação do novo ano.
 8. Reabertura versionada e auditada.
@@ -71,15 +71,15 @@
 - Implementada a interface administrativa para confirmar candidatos, pesquisar identidades, criar identidade, autorizar repetência e retomar a revisão persistida depois de recarregar a página.
 - Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `8eee0858573abace201381c76d861499fa2f04c5`.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
-- A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
+- A fase seguinte materializa o Histórico Escolar e cria as matrículas do novo ano; só depois é produzido o arquivo final completo.
 
 ## Fase 4 — arquivo integral verificável
 
-- O arquivo reúne os alunos e notas operacionais do ano, configurações desse ano, médias de certificados, identidades permanentes, ligações do ano, todas as matrículas e classificações históricas dessas identidades, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica relacionada, resultados finais, decisões oficiais do Conselho de Notas, revisões, transições e auditoria do encerramento.
+- O arquivo é produzido depois da materialização da transição e reúne os alunos e notas operacionais do ano, configurações, médias de certificados, identidades permanentes, ligações de todos os anos, matrículas e classificações históricas, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica, resultados finais, decisões oficiais do Conselho, revisões, transições, novos registos operacionais do ano seguinte e auditoria do encerramento.
 - A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
 - O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
-- A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes ou resultados por apurar.
-- O registo do arquivo, a mudança do estado para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
+- A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes, resultados por apurar ou materialização incompleta.
+- O registo do arquivo, a mudança do estado de `transition_ready` para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
 - O bucket limita cada arquivo a 100 MB; se o ZIP exceder esse limite, a operação é interrompida sem marcar a versão como arquivada.
 - Limitação dos dados actuais: as importações históricas existentes não têm os binários Excel originais guardados no Storage (`storage_path` vazio). O ZIP inclui os hashes, metadados e linhas interpretadas dessas importações, mas não consegue reconstruir os ficheiros Excel originais.
 
@@ -90,12 +90,12 @@
 - Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `c3e2aff28776527195ebe7da5f7302a3a19bfcb5` (workflow «Validação da transição do Ano Lectivo», todos os passos concluídos).
 - O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
 - Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
-- A fase seguinte materializa o Histórico Escolar e cria as matrículas do novo Ano Lectivo, de forma idempotente e transaccional, sem alterar os registos operacionais do ano arquivado.
+- A materialização do Histórico Escolar e as matrículas do novo ano antecedem o arquivo final; o ZIP contém também os novos registos operacionais criados para os alunos autorizados.
 
 ## Fase 5 — materialização do Histórico Escolar e matrículas do ano seguinte
 
-- A execução só é permitida depois do arquivo integral estar registado como `verified`; o ZIP preserva o estado anterior à criação das novas matrículas.
-- Para cada aluno com identidade histórica resolvida, é criada ou reconciliada a matrícula do ano que termina, com classe, turma, turno, percurso, língua e resultado final.
+- A execução só é permitida depois de concluídas as revisões de identidade e administrativas. O processo passa a `transition_ready`; o ano activo não muda nesta etapa.
+- Para cada aluno com identidade histórica resolvida, é criada ou reconciliada a matrícula histórica do ano que termina, com classe, turma, turno, percurso, língua e resultado final.
 - As classificações são retiradas da fotografia de notas consolidada em `academic_year_results.result_data.grades`, mapeadas pelo currículo central da classe e gravadas em lote por aluno para evitar uma chamada SQL por cada componente de nota. Isto impede que alterações posteriores nas notas operacionais mudem silenciosamente o resultado arquivado. São preservadas MT1, MT2, MT3, MFD, NE e REC. A classificação oficial final é registada separadamente em `FINAL`.
 - O cálculo de MFD e a fórmula de exame EJA/9.ª reproduzem as regras usadas no sistema operacional. As decisões do Conselho de Notas são fotografadas na mesma consolidação em `academic_year_closures.council_decisions_snapshot`; o arquivo ZIP e a materialização histórica usam exactamente essa fotografia. Quando existe decisão, a nota original é validada e a nota oficial fica em `FINAL`, sem apagar MFD/NE/REC.
 - Cada sincronização de classificações fica auditada por matrícula; alterações a classificações já importadas mantêm o arquivo anterior como prova do estado anterior.
@@ -103,7 +103,7 @@
 - A promoção segue 7.ª→8.ª, 8.ª→9.ª e EJA1→EJA2. A repetência mantém a classe e só é aceite depois da revisão administrativa. A turma e o turno são preservados como destino inicial, incluindo quando já existia uma matrícula do próximo ano criada anteriormente.
 - Os aprovados da 9.ª Classe e EJA2 são finalistas e não recebem matrícula no ano seguinte. Transferidos, desistentes e anulados também não recebem matrícula automática.
 - A execução é transaccional: falha de currículo, identidade, classificação, duplicação ou conflito em qualquer aluno reverte todo o lote. A RPC é idempotente; repetir a chamada depois de concluída devolve o resumo sem duplicar alunos ou matrículas.
-- A transição termina em `transition_ready`. Não altera automaticamente `S.ano`; a abertura do novo Ano Lectivo é uma fase separada e explícita.
+- A transição termina em `transition_ready`. Nesta fase já existem as matrículas históricas e os novos registos operacionais; o arquivo final é produzido em seguida. Não altera automaticamente `S.ano`.
 
 ## Validação da Fase 5
 
@@ -113,7 +113,7 @@
 
 ## Fase 6 — abertura explícita do novo Ano Lectivo
 
-- A abertura só é permitida depois da materialização do Histórico Escolar e das matrículas do novo ano, com arquivo integral verificado.
+- A abertura só é permitida depois da materialização do Histórico Escolar e das matrículas do novo ano, com arquivo final integral verificado.
 - A RPC valida que o ano activo em `cfg/main` ainda é o ano de origem; se a configuração tiver sido alterada por outra via, a abertura é bloqueada em vez de sobrescrever a alteração.
 - A RPC valida que existe uma matrícula histórica do ano de origem para cada resultado e que cada aluno autorizado a continuar tem novo registo operacional, ligação histórica e matrícula do próximo ano.
 - A RPC confirma que os finalistas não receberam nova matrícula.
@@ -132,8 +132,8 @@
 
 - A reabertura é exclusiva do administrador e exige motivo com pelo menos 10 caracteres.
 - A versão anterior nunca é alterada para apagar ou substituir o arquivo. É criada uma nova versão com `previous_version_id`, número sequencial, motivo e data de reabertura.
-- Se a versão anterior já estava em `transition_ready`, passa a `superseded` para libertar a versão activa; o seu arquivo e as decisões continuam preservados.
-- O início normal de um encerramento bloqueia a criação de uma nova versão quando já existe um encerramento arquivado ou aberto. A nova versão só pode nascer pela RPC de reabertura.
+- Se a versão anterior estava em `transition_ready` (materializada, mas ainda sem arquivo final), passa a `superseded`; os registos e a auditoria dessa versão permanecem preservados. Se estava `archived` ou `opened`, o arquivo verificado anterior mantém-se intacto.
+- O início normal de um encerramento bloqueia a criação de uma nova versão quando já existe uma versão arquivada, aberta ou substituída. A nova versão só pode nascer pela RPC de reabertura.
 - A reanálise recebe explicitamente o ano de origem; não altera `S.ano` nem muda o ano activo do sistema.
 - Se o ano seguinte já estiver aberto, a reconciliação reutiliza os registos operacionais existentes e preserva as classificações já lançadas quando a classe de destino continua igual.
 - Se a nova decisão exigir retirar uma matrícula existente, mudar a classe de um aluno com classificações no novo ano, ou converter um finalista que já tenha matrícula, a operação bloqueia. Não elimina nem desloca dados do ano activo automaticamente; exige reconciliação administrativa explícita.
