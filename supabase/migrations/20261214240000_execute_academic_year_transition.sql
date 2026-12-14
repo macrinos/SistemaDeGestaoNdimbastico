@@ -60,7 +60,7 @@ begin
     )
     where nullif(trim(g.discipline_code),'') is null
        or nullif(trim(g.discipline_name),'') is null
-       or g.grade_type not in ('MT1','MT2','MT3','MFD','NE','REC','FINAL')
+       or g.grade_type is null or g.grade_type not in ('MT1','MT2','MT3','MFD','NE','REC','FINAL')
        or coalesce(g.discipline_variant,'') not in ('','ingles','frances')
        or g.grade_value is null or g.grade_value<0 or g.grade_value>20
   ) then
@@ -694,10 +694,8 @@ end;
 $$;
 
 revoke all on function private.academic_year_grade_value(jsonb,text) from public,anon;
-revoke all on function private.upsert_academic_year_grade(uuid,text,text,text,text,text,numeric,text,text) from public,anon;
 revoke all on function public.execute_academic_year_transition(uuid) from public,anon;
 grant execute on function private.academic_year_grade_value(jsonb,text) to authenticated;
-grant execute on function private.upsert_academic_year_grade(uuid,text,text,text,text,text,numeric,text,text) to authenticated;
 grant execute on function public.execute_academic_year_transition(uuid) to authenticated;
 
 grant select,insert,update on public.academic_history_enrollments to authenticated;
