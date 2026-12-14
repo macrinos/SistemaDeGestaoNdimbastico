@@ -25,6 +25,8 @@ assert.ok(migration.includes('identity_resolved'), 'A decisão de identidade dev
 assert.ok(migration.includes("v_result.final_status <> 'reprovado'"), 'Só resultados finais reprovados podem ser autorizados a repetir.');
 assert.ok(migration.includes('Recursos e situações por apurar continuam pendentes'), 'Recursos não podem ser convertidos automaticamente em repetência.');
 
+assert.ok(js.includes('resumeCurrentClosure'), 'A revisão persistente deve poder ser retomada depois de recarregar a página.');
+assert.ok(js.includes('ayl-resume'), 'A interface deve expor a retoma do processo existente.');
 assert.ok(js.includes('prepare_academic_year_identity_reviews'), 'A interface deve preparar candidatos.');
 assert.ok(js.includes('get_academic_year_identity_reviews'), 'A interface deve consultar a fila de revisão.');
 assert.ok(js.includes('data-ayl-link'), 'A opção de associação deve continuar disponível após pesquisa manual.');
