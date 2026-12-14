@@ -220,6 +220,119 @@ begin
 end
 $$;
 
+-- 3) Professor membro do júri sem atribuição lectiva na turma:
+-- consegue consultar alunos/notas e votar, mas não consegue editar classificações.
+do $$
+declare
+  v_teacher uuid;
+  v_admin uuid;
+  v_alunos integer;
+  v_notas integer;
+  v_alteradas integer;
+  v_original numeric;
+  v_oficial numeric;
+begin
+  select p.id into v_teacher
+    from public.profiles p
+    join public.users u on u.id=p.id::text
+   where p.role='teacher' and p.status='active'
+   order by p.created_at
+   limit 1;
+
+  select p.id into v_admin
+    from public.profiles p
+   where p.role='admin' and p.status='active'
+   order by p.created_at
+   limit 1;
+
+  if v_teacher is null or v_admin is null then
+    raise exception 'O teste de júri requer um professor e um administrador activos.';
+  end if;
+
+  update public.users
+     set data=data||jsonb_build_object(
+       'role','teacher','conselhoClasse','8','conselhoTurmas',jsonb_build_array('J')
+     )
+   where id=v_teacher::text;
+
+  update public.teacher_permissions
+     set data=data||jsonb_build_object('assignments','[]'::jsonb)
+   where user_id=v_teacher;
+
+  insert into public.alunos(id,data) values (
+    'TEST_CN_JURY_2098',jsonb_build_object(
+      'id','TEST_CN_JURY_2098','nome','TESTE JÚRI',
+      'anoLectivo','2098/2099','classe','8','turma','J'
+    )
+  );
+
+  insert into public.notas(id,data) values (
+    'TEST_CN_JURY_2098__Matemática__2098_2099',jsonb_build_object(
+      'id','TEST_CN_JURY_2098__Matemática__2098_2099',
+      'alunoId','TEST_CN_JURY_2098','disciplina','Matemática',
+      'anoLectivo','2098/2099','mt1',5,'mt2',6,'mt3',7
+    )
+  );
+
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub',v_teacher::text,'role','authenticated')::text,
+    true
+  );
+
+  select count(*) into v_alunos
+    from public.alunos where id='TEST_CN_JURY_2098';
+  select count(*) into v_notas
+    from public.notas where id='TEST_CN_JURY_2098__Matemática__2098_2099';
+
+  if v_alunos<>1 or v_notas<>1 then
+    raise exception 'O júri não consegue consultar a turma: alunos %, notas %.',v_alunos,v_notas;
+  end if;
+
+  update public.notas
+     set data=data||jsonb_build_object('mt1',19)
+   where id='TEST_CN_JURY_2098__Matemática__2098_2099';
+  get diagnostics v_alteradas = row_count;
+
+  if v_alteradas<>0 then
+    raise exception 'O membro do júri recebeu permissão indevida para alterar classificações.';
+  end if;
+
+  perform public.sge_conselho_guardar_voto(
+    '2098/2099','8','J','TEST_CN_JURY_2098',
+    jsonb_build_object(
+      'nome','TESTE JÚRI',
+      'discsVotadas',jsonb_build_array('Matemática'),
+      'pontosVotados',jsonb_build_object('Matemática',4),
+      'naoVotadas','[]'::jsonb,
+      'situacao','Apto/a',
+      'notasNeg',jsonb_build_object('Matemática',6)
+    )
+  );
+
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub',v_admin::text,'role','authenticated')::text,
+    true
+  );
+
+  perform public.sge_conselho_concluir(
+    '2098/2099','8','J','ACTA DE TESTE — NÃO UTILIZAR',
+    (select data->'votos' from public.cfg where id='__cn_votos_2098/2099_8_J')
+  );
+
+  select nota_original,nota_oficial into v_original,v_oficial
+    from private.conselho_decisoes
+   where ano='2098/2099' and aluno_id='TEST_CN_JURY_2098'
+     and disciplina='Matemática';
+
+  if v_original<>6 or v_oficial<>10 then
+    raise exception 'O voto do júri não foi concluído correctamente: original %, oficial %.',
+      v_original,v_oficial;
+  end if;
+end
+$$;
+
 -- 3) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
 do $$
