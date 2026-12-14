@@ -8047,6 +8047,7 @@ async function loadTermos(){
 async function previewTermo(aid, modoEdicao){
   _terAidAtivo = aid; // Guardar para o botão "Editar Termo"
   const a = await dbGet('alunos',aid); if(!a) return;
+  await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   const isNoite = a.periodo==='Noite';
   const clsOrdem = isNoite?['EJA1','EJA2']:['7','8','9'];
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
@@ -10690,6 +10691,7 @@ async function exportarExcelPT(){
 async function exportarExcelPG(){
   const c=gv('pg-cls'), t=gv('pg-trm');
   if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
+  await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   let alunos = await dbByIdx('alunos','ano',S.ano);
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
@@ -10772,6 +10774,7 @@ async function exportarExcelTermo(){
   const alunos = await dbByIdx('alunos','ano',S.ano);
   const a=alunos.find(x=>x.id===aid);
   if(!a){ (window.toast||function(){})('Aluno não encontrado.','error'); return; }
+  await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   const notas = await getAllNotasAno(); // OPT-5
   const dd = discs(a);
 
@@ -13207,6 +13210,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const a = _alunosAnt.find(x => x.id === alunoId);
   if (!a) { (window.toast||function(){})('Aluno não encontrado.','error'); return; }
 
+  await _sgeExigirDecisoesConselhoActualizadas(ano);
   const todasNotas   = await (window.dbAll||function(){return Promise.resolve([])})('notas');
   const todosAlunos  = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
   const Sv = window.S || {};
@@ -13367,6 +13371,7 @@ async function imprimirTermoAnoAnt(ano) {
   if (!_alunosAnoDetalhe || !_alunosAnoDetalhe.length) {
     (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;
   }
+  await _sgeExigirDecisoesConselhoActualizadas(ano);
   const todasNotas = await (window.dbAll||function(){return Promise.resolve([])})('notas');
   await _sgeCarregarDecisoesConselho(ano);
   const Sv = window.S || {};
