@@ -372,11 +372,13 @@ $;
 revoke all on function public.prepare_academic_year_identity_reviews(uuid) from public, anon;
 revoke all on function public.get_academic_year_identity_reviews(uuid) from public, anon;
 revoke all on function public.resolve_academic_year_identity(uuid,text,uuid,text) from public, anon;
-revoke all on function public.approve_academic_year_repeat(uuid,text) from public, anon;\nrevoke all on function public.get_academic_year_transition_reviews(uuid) from public, anon;
+revoke all on function public.approve_academic_year_repeat(uuid,text) from public, anon;
+revoke all on function public.get_academic_year_transition_reviews(uuid) from public, anon;
 grant execute on function public.prepare_academic_year_identity_reviews(uuid) to authenticated;
 grant execute on function public.get_academic_year_identity_reviews(uuid) to authenticated;
 grant execute on function public.resolve_academic_year_identity(uuid,text,uuid,text) to authenticated;
-grant execute on function public.approve_academic_year_repeat(uuid,text) to authenticated;\ngrant execute on function public.get_academic_year_transition_reviews(uuid) to authenticated;
+grant execute on function public.approve_academic_year_repeat(uuid,text) to authenticated;
+grant execute on function public.get_academic_year_transition_reviews(uuid) to authenticated;
 
 -- SECURITY INVOKER exige privilégios nas tabelas de destino; as políticas RLS
 -- já existentes continuam a limitar estas operações aos perfis autorizados.
