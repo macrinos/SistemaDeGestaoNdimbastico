@@ -2127,14 +2127,46 @@ async function dbPutSafe(store, obj) {
       const r = s.put(obj);
       r.onsuccess = () => res(true);
       r.onerror = () => {
-        console.warn('dbPutSafe ignorou conflito em', store, obj.id);
+        console.warn('dbPutSafe: escrita local rejeitada em', store, obj.id, r.error?.name || '', r.error?.message || '');
         res(false);
       };
     } catch(e) {
+      console.warn('dbPutSafe: falha ao abrir transacção',store,e.message||e);
       res(false);
     }
   });
 }
+
+// Perfis remotos: elimina apenas a cópia local antiga do mesmo e-mail.
+// A conta com createdAt mais recente é a identidade canónica do Supabase Auth.
+async function _sgeUpsertRemoteUser(obj) {
+  if(!obj||!obj.id)return false;
+  const email=String(obj.email||'').trim().toLowerCase();
+  if(!email)return dbPutSafe('users',obj);
+  return new Promise(resolve=>{
+    try{
+      const tx=DB.transaction('users','readwrite'),store=tx.objectStore('users'),req=store.getAll();
+      let applied=false;
+      req.onsuccess=()=>{
+        const local=(req.result||[]).filter(u=>String(u.email||'').trim().toLowerCase()===email);
+        const created=x=>Date.parse(x.createdAt||x.criadoEm||'')||0;
+        const updated=x=>Date.parse(x.updatedAt||'')||Number(x._updatedAt)||created(x);
+        const same=local.find(u=>String(u.id)===String(obj.id));
+        if(same&&updated(obj)<updated(same))return;
+        if(!same&&local.length){
+          const winner=[...local,obj].sort((a,b)=>created(b)-created(a)||updated(b)-updated(a))[0];
+          if(winner!==obj)return;
+        }
+        local.forEach(u=>{if(String(u.id)!==String(obj.id))store.delete(u.id);});
+        store.put(obj);applied=true;
+      };
+      tx.oncomplete=()=>resolve(applied);
+      tx.onerror=()=>resolve(false);
+      tx.onabort=()=>resolve(false);
+    }catch(e){resolve(false);}
+  });
+}
+window._sgeUpsertRemoteUser=_sgeUpsertRemoteUser;
 
 // ── Download da BD — com dedup (não importa o que já existe localmente) ──
 async function syncFromSupabase(silent) {
@@ -2189,7 +2221,7 @@ async function syncFromSupabase(silent) {
     const ops = [
       ...aSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('alunos', id, {...x,id}); }),
       ...nSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('notas', id, {...x,id}); }),
-      ...uSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.id)?_importarSeNovo('users',x.id,x):Promise.resolve(false); }),
+      ...uSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.id)?_sgeUpsertRemoteUser(x):Promise.resolve(false); }),
       ...cSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.k)?_importarSeNovo('cfg',x.k,x):Promise.resolve(false); }),
       ...hSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('historico', id, {...x,id}); }),
       ...comSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('comunicados_store', id, {...x,id}); }),
@@ -3437,10 +3469,17 @@ async function loadUsers() {
         getDocs(query(collection(db, 'users'), where('status', '==', 'pending'))),
         getDocs(query(collection(db, 'users'), where('status', '==', 'approved')))
       ]);
-      for (const d of [...snapPend.docs, ...snapAprov.docs]) {
-        const fbUser = d.data();
-        if (fbUser && fbUser.id) await dbPutSafe('users', fbUser);
-      }
+      const remotos=[...snapPend.docs,...snapAprov.docs].map(d=>d.data()).filter(u=>u&&u.id);
+      // O Supabase ainda contém perfis legados duplicados por e-mail. O store
+      // local tem índice único; escolhe a conta criada mais recentemente.
+      const porEmail=new Map();
+      remotos.forEach(u=>{
+        const email=String(u.email||'').trim().toLowerCase();
+        const anterior=porEmail.get(email);
+        const rank=x=>Date.parse(x.createdAt||x.criadoEm||'')||Number(x._updatedAt)||0;
+        if(!anterior||rank(u)>rank(anterior))porEmail.set(email,u);
+      });
+      await Promise.all([...porEmail.values()].map(u=>_sgeUpsertRemoteUser(u)));
     } catch(e) {
       console.warn('Erro ao buscar users BD:', e);
     }
