@@ -128,7 +128,10 @@ async function persistResults(){
      missing_disciplines:result.gradeCheck.missing||[],
      discipline_count:result.gradeCheck.disciplineCount||0,
      grades:gradeRows,
-     process_number_normalized:normalizeIdentityProcess(student.processo||''),\n     full_name_normalized:normalizeIdentityName(student.nome||''),\n     birth_date:student.dnasc||student.dataNascimento||student.data_nascimento||null,\n     sex:student.sexo||student.sex||null
+     process_number_normalized:normalizeIdentityProcess(student.processo||''),
+     full_name_normalized:normalizeIdentityName(student.nome||''),
+     birth_date:student.dnasc||student.dataNascimento||student.data_nascimento||null,
+     sex:student.sexo||student.sex||null
     }
    };
   });
