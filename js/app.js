@@ -6804,6 +6804,9 @@ async function _sgeIntegrarDecisoesActaLocal(ano, decisoes) {
   finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
 }
 
+// Disponibilizar o resolvedor às extensões de documentos (ex.: Certificados).
+window._sgeNotaFinalOficial = _sgeNotaFinalOficial;
+window._sgeCarregarDecisoesConselho = _sgeCarregarDecisoesConselho;
 
 // ── Persistência transaccional do Conselho de Notas (Supabase) ─────────────
 function _sgeConselhoRawClient() {
