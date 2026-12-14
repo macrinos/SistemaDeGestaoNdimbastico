@@ -28,7 +28,7 @@ assert.ok(migration.includes("if v_closure.status='transition_ready' then"), 'A 
 
 assert.ok(lifecycle.includes("rpc('execute_academic_year_transition'"), 'A interface deve chamar a RPC transaccional.');
 assert.ok(lifecycle.includes('window.confirm('), 'A criação das novas matrículas exige confirmação explícita.');
-assert.ok(lifecycle.includes('lastClosureStatus=\\'transition_ready\\''), 'A interface deve reflectir o estado concluído.');
+assert.ok(lifecycle.includes("lastClosureStatus='transition_ready'"), 'A interface deve reflectir o estado concluído.');
 assert.ok(history.includes("else if(type==='FINAL')by[key].final=g.grade_value"), 'O Histórico Escolar deve ler a nota oficial FINAL.');
 assert.ok(history.includes('_historicMFD:g.final??g.mfd'), 'Os documentos históricos devem usar a nota oficial quando existe.');
 assert.ok(history.includes('<th>Final oficial</th>'), 'A consulta do Histórico Escolar deve distinguir MFD de nota final oficial.');
