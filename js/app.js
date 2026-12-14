@@ -6749,7 +6749,9 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
     window._sgeConselhoDecisoesErro=null;
     return mapa;
   } catch(error) {
-    console.warn('[Conselho] Não foi possível obter decisões oficiais:',error);
+    // A cache local não comprova que contém a última acta confirmada.
+    window._sgeConselhoDecisoesErro=anoKey;
+    console.warn('[Conselho] Não foi possível validar decisões oficiais no servidor:',error);
     const local=await dbGet('cfg','__cn_decisoes_'+anoKey);
     const listaLocal=local&&Array.isArray(local.decisoes)?local.decisoes:null;
     if(listaLocal){
@@ -6768,6 +6770,16 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
     }
     return _sgeConselhoDecisoesPorAno.get(anoKey);
   }
+}
+
+async function _sgeExigirDecisoesConselhoActualizadas(ano) {
+  const anoKey=String(ano||'');
+  if(!anoKey) throw new Error('Ano lectivo não indicado; não é possível validar as decisões do Conselho.');
+  await _sgeCarregarDecisoesConselho(anoKey, true);
+  if(window._sgeConselhoDecisoesErro===anoKey) {
+    throw new Error('Emissão cancelada: não foi possível confirmar no Supabase as decisões mais recentes do Conselho de Notas. Ligue-se à Internet e tente novamente.');
+  }
+  return _sgeConselhoDecisoesPorAno.get(anoKey)||new Map();
 }
 function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
   const original=isExame?calcNotaFinalEJA(nota,mfd):mfd;
@@ -6812,6 +6824,7 @@ async function _sgeIntegrarDecisoesActaLocal(ano, decisoes) {
 // Disponibilizar o resolvedor às extensões de documentos (ex.: Certificados).
 window._sgeNotaFinalOficial = _sgeNotaFinalOficial;
 window._sgeCarregarDecisoesConselho = _sgeCarregarDecisoesConselho;
+window._sgeExigirDecisoesConselhoActualizadas = _sgeExigirDecisoesConselhoActualizadas;
 
 // ── Persistência transaccional do Conselho de Notas (Supabase) ─────────────
 function _sgeConselhoRawClient() {
@@ -9533,9 +9546,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
   const todasNotas  = await (window.dbAll||function(){return Promise.resolve([])})('notas');
   // O pacote é gerado a partir do IndexedDB, por isso carrega explicitamente
   // as decisões oficiais do ano antes de calcular pautas, situações e certificados.
-  if (typeof _sgeCarregarDecisoesConselho === 'function') {
-    await _sgeCarregarDecisoesConselho(anoSel, true);
-  }
+  await _sgeExigirDecisoesConselhoActualizadas(anoSel);
   const alunosAno   = todosAlunos.filter(a=>a.anoLectivo===anoSel);
   if (!alunosAno.length) { throw new Error('Nenhum aluno encontrado para o ano '+anoSel); }
 
@@ -9654,7 +9665,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         const sit=await (window.calcSit||async function(){return "?"})(a,todasNotas,anoSel);
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
         let dRows='';
-        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const fmt=v=>v!==null?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td><td style="font-weight:700;color:${mfd!==null&&mfd<10?'#dc2626':'#15803d'}">${fmt(mfd)}</td></tr>`; });
+        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const notaOficial=(typeof window._sgeNotaFinalOficial==='function')?window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe==='9'||a.classe==='EJA2'):mfd; const fmt=v=>v!==null&&v!==undefined?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td><td data-nota-oficial="${notaOficial===null||notaOficial===undefined?'':notaOficial}" style="font-weight:700;color:${notaOficial!==null&&notaOficial!==undefined&&notaOficial<10?'#dc2626':'#15803d'}">${fmt(notaOficial)}</td></tr>`; });
         let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
         htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
           ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
