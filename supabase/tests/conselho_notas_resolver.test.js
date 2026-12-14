@@ -123,11 +123,11 @@ test('o pacote anual carrega decisões oficiais antes de gerar documentos', () =
   assert.notEqual(start, -1, 'Gerador do pacote anual encontrado');
   assert.notEqual(end, -1, 'Fim do gerador do pacote anual encontrado');
   const pkg = source.slice(start, end);
-  assert.ok(
-    pkg.indexOf('_sgeCarregarDecisoesConselho(anoSel, true)') <
-      pkg.indexOf('if (chkPG)'),
-    'As decisões oficiais devem ser carregadas antes da Pauta Geral'
-  );
+  const guardIndex = pkg.indexOf('_sgeExigirDecisoesConselhoActualizadas(anoSel)');
+  const pgIndex = pkg.indexOf('if (chkPG)');
+  assert.notEqual(guardIndex, -1, 'A validação remota do ano do pacote tem de existir.');
+  assert.notEqual(pgIndex, -1, 'O gerador da Pauta Geral tem de existir.');
+  assert.ok(guardIndex < pgIndex, 'As decisões oficiais devem ser validadas antes da Pauta Geral.');
   assert.ok(
     pkg.includes('_sgeNotaFinalOficial(a,d,n,anoSel,mfd,isExamePacote)'),
     'A Pauta Geral do pacote deve usar a nota oficial por aluno/disciplina'
@@ -174,10 +174,16 @@ test('a acta usa a lista integral de candidatos e não o filtro visual', () => {
 test('falhas na cache local não anulam votos ou actas já confirmados no Supabase', () => {
   const voteStart = source.indexOf('async function _sgeGuardarVotoConselho');
   const voteEnd = source.indexOf('\n// ========== CONSELHO DE NOTAS', voteStart);
+  assert.notEqual(voteStart, -1, 'Função de gravação de votos encontrada.');
+  assert.ok(voteEnd > voteStart, 'Fim da função de gravação de votos encontrado.');
   const conclusionStart = source.indexOf('async function _concluirConselho');
   const conclusionEnd = source.indexOf('\nfunction _imprimirActaCN', conclusionStart);
+  assert.notEqual(conclusionStart, -1, 'Função de conclusão da acta encontrada.');
+  assert.ok(conclusionEnd > conclusionStart, 'Fim da função de conclusão encontrado.');
   const integrateStart = source.indexOf('async function _sgeIntegrarDecisoesActaLocal');
   const integrateEnd = source.indexOf('\n// Disponibilizar o resolvedor', integrateStart);
+  assert.notEqual(integrateStart, -1, 'Função de integração local encontrada.');
+  assert.ok(integrateEnd > integrateStart, 'Fim da integração local encontrado.');
   assert.ok(source.slice(voteStart, voteEnd).includes('catch (cacheError)'),
     'A falha do IndexedDB não deve mascarar um voto já gravado remotamente.');
   assert.ok(source.slice(conclusionStart, conclusionEnd).includes('let actaConfirmada = null'),
@@ -188,36 +194,66 @@ test('falhas na cache local não anulam votos ou actas já confirmados no Supaba
     'A actualização da cache de decisões deve ser best-effort.');
 });
 
-test('o Termo PDF usa a mesma classificação oficial da Pauta Geral e do Certificado', () => {
-  const pkgStart = source.indexOf('async function _gerarPacoteInterno');
-  const pkgEnd = source.indexOf('async function gerarPacoteAnoPDF', pkgStart);
-  const pkg = source.slice(pkgStart, pkgEnd);
-  const pgStart = pkg.indexOf('if (chkPG)');
-  const terStart = pkg.indexOf('if (chkTer)');
-  const certStart = pkg.indexOf('if (chkCert)');
-  assert.ok(pgStart >= 0 && terStart > pgStart && certStart > terStart);
-  const pauta = pkg.slice(pgStart, terStart);
-  const termo = pkg.slice(terStart, certStart);
-  assert.ok(pauta.includes('_sgeNotaFinalOficial(a,d,n,anoSel,mfd,isExamePacote)'));
-  assert.ok(termo.includes('window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe===\'9\'||a.classe===\'EJA2\')'));
-  assert.ok(termo.includes('fmt(notaOficial)'));
-  assert.ok(certificatesSource.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
+test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado mantêm paridade', () => {
+  const helperStart = source.indexOf('function _sgeHtmlCelulaNotaOficial');
+  const helperEnd = source.indexOf('function _sgeNotaFinalOficial', helperStart);
+  assert.notEqual(helperStart, -1, 'Renderer partilhado de célula documental encontrado.');
+  assert.ok(helperEnd > helperStart, 'Fim do renderer documental encontrado.');
+  const helperSource = source.slice(helperStart, helperEnd);
+  const certStart = certificatesSource.indexOf('function buildTabela');
+  const certEnd = certificatesSource.indexOf('\nfunction ', certStart + 10);
+  assert.notEqual(certStart, -1, 'Renderizador HTML do Certificado encontrado.');
+  assert.ok(certEnd > certStart, 'Fim do renderizador HTML do Certificado encontrado.');
+
+  const context = {
+    Number, Math, String,
+    window: { numExt: value => String(value), _sgeHtmlCelulaNotaOficial: null },
+    getDocTypo: () => ({fontSizeTable:'10px'}),
+    colTitulo: value => String(value),
+    numExt: value => String(value)
+  };
+  vm.createContext(context);
+  vm.runInContext(helperSource + '\nwindow._sgeHtmlCelulaNotaOficial=_sgeHtmlCelulaNotaOficial;\n' +
+    certificatesSource.slice(certStart, certEnd) + '\nthis.renderCertificado=buildTabela;', context);
+
   const api = resolverContext();
   const mapa = new Map([[api._sgeChaveDecisaoConselho('2026/2027','ALUNO-1','Matemática'),{notaOriginal:7,notaOficial:10}]]);
   api._sgeConselhoDecisoesPorAno.set('2026/2027',mapa);
   const aluno={id:'ALUNO-1',classe:'8'};
   const nota={mt1:6,mt2:7,mt3:8};
   const original=7;
-  const notaPauta=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  const notaTermo=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  const notaCertificado=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  assert.deepEqual([notaPauta,notaTermo,notaCertificado],[10,10,10],
-    'A comparação automática deve confirmar igualdade das três saídas usando o resolvedor real');
-  assert.equal(api._sgeNotaFinalOficial(aluno,'Português',nota,'2026/2027',original,false),original,
-    'A aprovação não altera uma disciplina que não foi votada');
-  assert.deepEqual({...nota},{mt1:6,mt2:7,mt3:8},'As notas trimestrais originais permanecem intactas');
-});
+  const oficial=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
 
+  const pgCell=context._sgeHtmlCelulaNotaOficial(oficial,2,'text-align:center');
+  const termoCell=context._sgeHtmlCelulaNotaOficial(oficial,2,'font-weight:700');
+  const certHtml=context.renderCertificado(['8'],0,['Matemática'],{'8':{'Matemática':oficial}},{'Matemática':oficial},oficial);
+  const readValue=html=>{
+    const match=String(html).match(/data-nota-oficial="([^"]*)"/);
+    assert.ok(match, 'A célula documental deve expor o valor realmente renderizado.');
+    return match[1];
+  };
+  assert.equal(readValue(pgCell),'10','Pauta Geral deve renderizar a nota oficial 10.');
+  assert.equal(readValue(termoCell),'10','Termo deve renderizar a nota oficial 10.');
+  assert.match(certHtml,/data-nota-oficial="10"/,'Certificado deve renderizar a nota oficial 10.');
+  assert.match(pgCell,/>10\.00<\/td>/);
+  assert.match(termoCell,/>10\.00<\/td>/);
+
+  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(oficial,2,'), 'A Pauta Geral PDF deve usar a célula renderizada.');
+  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(notaOficial,2,'), 'O Termo PDF deve usar a célula renderizada.');
+  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(mt_calc,0,'), 'O Termo individual deve usar a célula renderizada.');
+  assert.ok(certificatesSource.includes('window._sgeHtmlCelulaNotaOficial(f ? null : v, 0,'), 'A tabela real do Certificado deve usar a célula renderizada.');
+
+  assert.equal(api._sgeNotaFinalOficial(aluno,'Português',nota,'2026/2027',original,false),original,
+    'Uma disciplina não votada mantém a nota original.');
+  assert.deepEqual({...nota},{mt1:6,mt2:7,mt3:8},'As notas trimestrais originais permanecem intactas.');
+
+  const exame={mt1:5,mt2:6,mt3:7,ne:12,rec:null};
+  const exameMapa=new Map([[api._sgeChaveDecisaoConselho('2098/2099','E1','Matemática'),{notaOriginal:8,notaOficial:10}]]);
+  api._sgeConselhoDecisoesPorAno.set('2098/2099',exameMapa);
+  const exameOficial=api._sgeNotaFinalOficial({id:'E1',classe:'9'},'Matemática',{...exame,rec:null},'2098/2099',6,true);
+  assert.equal(readValue(context._sgeHtmlCelulaNotaOficial(exameOficial,0,'')),'10',
+    'A nota final oficial de exame da 9.ª Classe também deve ser 10.');
+});
 test('a emissão oficial falha em modo offline mesmo quando existe cache local', () => {
   const start = source.indexOf('async function _sgeCarregarDecisoesConselho');
   const end = source.indexOf('async function _sgeExigirDecisoesConselhoActualizadas', start);
