@@ -12,7 +12,9 @@ assert.ok(migration.includes("v_closure.status<>'archived'"), 'O arquivo verific
 assert.ok(migration.includes("a.archive_status='verified'"), 'A transição exige arquivo verificado.');
 assert.ok(migration.includes("identity_status not in ('linked','created_new')"), 'Identidades pendentes bloqueiam a transição.');
 assert.ok(migration.includes("t.review_status='pending' or t.transition_type in ('manual_review','pending')"), 'Revisões pendentes bloqueiam a transição.');
-assert.ok(migration.includes("v_closure.council_decisions_snapshot"), 'As decisões oficiais do Conselho têm de ser lidas do Supabase.');
+assert.ok(migration.includes("v_council := coalesce(v_closure.council_decisions_snapshot"), 'As decisões oficiais do Conselho têm de ser lidas da fotografia congelada no encerramento.');
+assert.ok(migration.includes("v_result.result_data->'grades'"), 'As notas devem vir da fotografia consolidada, não de uma leitura operacional posterior.');
+assert.ok(!migration.includes('from public.notas n'), 'A materialização não pode divergir das notas fotografadas na consolidação.');
 assert.ok(migration.includes("from public.academic_history_curriculum_disciplines d"), 'As classificações são mapeadas pelo currículo central.');
 assert.ok(migration.includes("'FINAL'"), 'A nota oficial final deve ser preservada separadamente da MFD.');
 assert.ok(migration.includes("'MT1'") && migration.includes("'MT2'") && migration.includes("'MT3'") && migration.includes("'MFD'") && migration.includes("'NE'") && migration.includes("'REC'"), 'As componentes de classificação devem ser preservadas.');
