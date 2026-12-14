@@ -184,6 +184,10 @@ begin
     raise exception 'Não existe arquivo integral verificado para este processo.';
   end if;
 
+  if not exists (select 1 from public.academic_year_results where closure_id=p_closure_id) then
+    raise exception 'Não existem resultados consolidados para materializar.';
+  end if;
+
   if exists (select 1 from public.academic_year_identity_reviews r where r.closure_id=p_closure_id and r.review_status='pending')
      or exists (select 1 from public.academic_year_results r where r.closure_id=p_closure_id and r.identity_status not in ('linked','created_new'))
      or exists (select 1 from public.academic_year_transitions t where t.closure_id=p_closure_id and (t.review_status='pending' or t.transition_type in ('manual_review','pending')))
@@ -248,7 +252,9 @@ begin
     v_learning_path := case when v_result.class_code in ('EJA1','EJA2') then 'eja' else 'regular' end;
     select count(*) into v_curriculum_count
     from public.academic_history_curricula
-    where class_code=v_result.class_code and learning_path=v_learning_path and is_active;
+    where class_code=v_result.class_code and learning_path=v_learning_path and is_active
+      and (valid_from_school_year is null or valid_from_school_year<=v_closure.school_year)
+      and (valid_to_school_year is null or valid_to_school_year>=v_closure.school_year);
     if v_curriculum_count<>1 then
       raise exception 'O currículo activo da classe % (percurso %) não é único. Corrija o currículo antes da transição.',v_result.class_code,v_learning_path;
     end if;
@@ -488,7 +494,9 @@ begin
     v_learning_path := case when v_transition.to_class in ('EJA1','EJA2') then 'eja' else 'regular' end;
     select count(*) into v_curriculum_count
     from public.academic_history_curricula
-    where class_code=v_transition.to_class and learning_path=v_learning_path and is_active;
+    where class_code=v_transition.to_class and learning_path=v_learning_path and is_active
+      and (valid_from_school_year is null or valid_from_school_year<=v_closure.next_school_year)
+      and (valid_to_school_year is null or valid_to_school_year>=v_closure.next_school_year);
     if v_curriculum_count<>1 then
       raise exception 'O currículo activo da classe de destino % não é único.',v_transition.to_class;
     end if;
