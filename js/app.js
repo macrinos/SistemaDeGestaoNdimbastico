@@ -4446,39 +4446,17 @@ function closeMo(id){const m=$(id);if(m)m.classList.remove('open');}
 window.openMo = openMo;
 window.closeMo = closeMo;
 
-function _sgeResolveDeviceTheme(preference) {
-  if (preference === 'system') {
-    try {
-      return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 't-light' : 't-blue';
-    } catch(e) { return 't-blue'; }
-  }
-  return ['t-blue','t-green','t-purple','t-orange','t-light'].includes(preference) ? preference : 't-blue';
-}
-function _sgeApplyDeviceTheme(preference) {
-  const resolved = _sgeResolveDeviceTheme(preference);
-  document.body.className = resolved;
-  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===resolved));
-  const selector = document.getElementById('sge-device-theme');
-  if (selector && selector.value !== preference) selector.value = preference;
-  return resolved;
+function _sgeResolveDeviceTheme() { return 't-blue'; }
+function _sgeApplyDeviceTheme() {
+  document.body.className = 't-blue';
+  return 't-blue';
 }
 function setTheme(){
   // O tema visual do sistema é fixo. Mantém-se a função para compatibilidade
   // com chamadas antigas, mas nenhuma preferência de tema pode ser alterada.
   document.body.className = 't-blue';
 }
-if (!window._sgeSystemThemeListener && window.matchMedia) {
-  window._sgeSystemThemeListener = true;
-  const _sgeSystemThemeQuery = window.matchMedia('(prefers-color-scheme: light)');
-  const _sgeOnSystemThemeChange = () => {
-    const uid = currentUser && currentUser.id;
-    let preference = null;
-    try { preference = uid ? localStorage.getItem('sge_device_theme_' + uid) : null; } catch(e) {}
-    if (preference === 'system') _sgeApplyDeviceTheme('system');
-  };
-  if (_sgeSystemThemeQuery.addEventListener) _sgeSystemThemeQuery.addEventListener('change', _sgeOnSystemThemeChange);
-  else if (_sgeSystemThemeQuery.addListener) _sgeSystemThemeQuery.addListener(_sgeOnSystemThemeChange);
-}
+// O tema é fixo; não acompanha nem altera a preferência visual do dispositivo.
 
 function startClock(){setInterval(()=>{const e=$('clock');if(e)e.textContent=new Date().toLocaleTimeString('pt-AO');},1000);}
 
