@@ -94,7 +94,7 @@ test('Pauta Geral executa o gerador Excel completo e preserva disciplinas não v
  const fn=extractAsync(appSource,'exportarExcelPG');
  const student={id:'S9',nome:'Aluno Teste',classe:'9',turma:'A',anoLectivo:'2026/2027'};
  const notes=[{alunoId:'S9',disciplina:'Matemática',anoLectivo:'2026/2027',mt1:5,mt2:6,mt3:7},
-  {alunoId:'S9',disciplina:'Língua Portuguesa',anoLectivo:'2026/2027',mt1:12,mt2:13,mt3:14}];
+  {alunoId:'S9',disciplina:'Língua Portuguesa',anoLectivo:'2026/2027',mt1:12,mt2:13,mt3:14,ne:13}];
  const aoa=[],book={SheetNames:[],Sheets:{}},written={};
  const calc=formulaContext();
  const context={window:{toast:()=>{}},S:{ano:'2026/2027',directores:[],signatarios:[]},
