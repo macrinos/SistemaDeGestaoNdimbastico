@@ -95,3 +95,9 @@ test('aceita registo local já achatado e ignora linha remota inválida',()=>{
  assert.deepEqual(matching.unwrapCurrentStudentRecord({id:'loc-1',nome:'João Costa'}),{id:'loc-1',nome:'João Costa'});
  assert.equal(matching.unwrapCurrentStudentRecord({data:{nome:'Sem ID'}}),null);
 });
+
+test('lista actual incompleta nunca transforma ausência local em rejeição automática',()=>{
+ const none={decision:'no_candidate',candidates:[]};
+ const unavailable={decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
+ assert.equal(matching.resolveIdentityDecision(none,unavailable).action,'review');
+});
