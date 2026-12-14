@@ -448,6 +448,7 @@ async function getAllNotasAno() {
   // ciclo de renderização. As pautas devem ler a fonte oficial, não depender
   // exclusivamente do IndexedDB/listener Realtime de cada navegador.
   if (_memCache.notas && (agora - _memCache._tsNotas) < 1000) {
+    if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
     return _memCache.notas;
   }
 
@@ -474,6 +475,7 @@ async function getAllNotasAno() {
 
       _memCache.notas = remotas;
       _memCache._tsNotas = Date.now();
+      if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
       return _memCache.notas;
     } catch (error) {
       console.warn('[SGE] Não foi possível actualizar as notas directamente do Supabase; a usar cache local:', error);
@@ -495,6 +497,7 @@ async function getAllNotasAno() {
   }
   _memCache.notas = Array.isArray(locais) ? locais : [];
   _memCache._tsNotas = Date.now();
+  if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
   return _memCache.notas;
 }
 
@@ -3842,7 +3845,7 @@ function calcMediaGeral(aluno, notas, ano) {
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
     const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
-    const mark = isExame ? calcNotaFinalEJA(n, mfd) : mfd;
+    const mark = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,isExame);
     tot += (mark !== null ? mark : 0);
   });
   // Francês e Inglês são alternativas: apenas a língua matriculada ocupa um lugar.
@@ -4377,7 +4380,7 @@ function calcSit(aluno, notas, ano) {
       const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
       const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
       if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
-      const notaFinal = calcNotaFinalEJA(n, mfd);
+      const notaFinal = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,true);
       const emFalta = notaFinal === null || notaFinal === undefined;
       const negativa = emFalta || Number(notaFinal) < 9.5;
       if (negativa) negativas++;
@@ -4395,8 +4398,9 @@ function calcSit(aluno, notas, ano) {
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
     const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
-    if(mfd===null) { sem++; neg++; return; }
-    if(Math.round(mfd)<10) neg++;
+    const notaOficial = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,false);
+    if(notaOficial===null || notaOficial===undefined) { sem++; neg++; return; }
+    if(Number(notaOficial)<10) neg++;
   });
   if(sem>=dd.length) return 'Desistido/a';
   return neg>0 ? 'Não Transita' : 'Transita';
@@ -5818,11 +5822,12 @@ async function verAluno(id){
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
     const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     ntbl+='<tr><td>'+d+'</td>'
       +'<td class="tc">'+(n.mt1!==null?n.mt1:'--')+'</td>'
       +'<td class="tc">'+(n.mt2!==null?n.mt2:'--')+'</td>'
       +'<td class="tc">'+(n.mt3!==null?n.mt3:'--')+'</td>'
-      +'<td class="tc '+(mfd!==null&&mfd<10?'neg-txt':'')+'">'+(mfd!==null?mfd:'--')+'</td></tr>';
+      +'<td class="tc '+(notaOficial!==null&&notaOficial<10?'neg-txt':'')+'">'+(notaOficial!==null?notaOficial:'--')+'</td></tr>';
   });
   $('mo-ver-body').innerHTML=
     '<div class="flex gap aic mb">'
@@ -6715,6 +6720,65 @@ async function _abrirEditRec(c, t, alunos, notas) {
   });
 }
 
+// ── Resolvedor central da classificação oficial pós-Conselho ───────────────
+const _sgeConselhoDecisoesPorAno = new Map();
+const _sgeConselhoDecisoesTs = new Map();
+function _sgeChaveDecisaoConselho(ano, alunoId, disciplina) {
+  return String(ano||'')+'|'+String(alunoId||'')+'|'+String(_normDisc(disciplina)||'');
+}
+async function _sgeCarregarDecisoesConselho(ano, forcar) {
+  const anoKey=String(ano||'');
+  if(!anoKey)return new Map();
+  const anterior=_sgeConselhoDecisoesTs.get(anoKey)||0;
+  if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<15000)return _sgeConselhoDecisoesPorAno.get(anoKey);
+  try {
+    const raw=_sgeConselhoRawClient();
+    if(!raw||typeof raw.rpc!=='function'||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
+    const {data,error}=await raw.rpc('sge_conselho_decisoes_ano',{p_ano:anoKey});
+    if(error)throw error;
+    const lista=Array.isArray(data)?data:[];
+    const mapa=new Map();
+    lista.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+    _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
+    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+    const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC=true;
+    try{await dbPut('cfg',{id:'__cn_decisoes_'+anoKey,ano:anoKey,decisoes:lista,actualizadoEm:Date.now()});}
+    finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
+    window._sgeConselhoDecisoesErro=null;
+    return mapa;
+  } catch(error) {
+    console.warn('[Conselho] Não foi possível obter decisões oficiais:',error);
+    const local=await dbGet('cfg','__cn_decisoes_'+anoKey);
+    const listaLocal=local&&Array.isArray(local.decisoes)?local.decisoes:null;
+    if(listaLocal){
+      const mapa=new Map();
+      listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+      _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
+      _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+      return mapa;
+    }
+    if(!_sgeConselhoDecisoesPorAno.has(anoKey))_sgeConselhoDecisoesPorAno.set(anoKey,new Map());
+    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+    window._sgeConselhoDecisoesErro=anoKey;
+    if(!window._sgeConselhoAvisoOffline&&typeof toast==='function'){
+      window._sgeConselhoAvisoOffline=true;
+      toast('Aviso: não foi possível actualizar decisões do Conselho; será usada a última cópia local disponível.','warning',7000);
+    }
+    return _sgeConselhoDecisoesPorAno.get(anoKey);
+  }
+}
+function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
+  const original=isExame?calcNotaFinalEJA(nota,mfd):mfd;
+  if(!aluno||!aluno.id)return original;
+  const mapa=_sgeConselhoDecisoesPorAno.get(String(ano||''));
+  if(!mapa)return original;
+  const decisao=mapa.get(_sgeChaveDecisaoConselho(ano,aluno.id,disciplina));
+  if(!decisao)return original;
+  const oficial=Number(decisao.notaOficial??decisao.nota_oficial);
+  return Number.isFinite(oficial)?oficial:10;
+}
+
 // ── Persistência transaccional do Conselho de Notas (Supabase) ─────────────
 function _sgeConselhoRawClient() {
   const base = window._SB || (typeof SB !== 'undefined' ? SB : null);
@@ -6850,7 +6914,7 @@ async function loadConselho(){
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-        const mark=calcNotaFinalEJA(n,mfd);
+        const mark=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,true);
         if(mark===null || mark===undefined || Number(mark)<9.5) discsNeg.push(d);
       });
     } else {
@@ -6858,8 +6922,9 @@ async function loadConselho(){
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-        if(mfd===null){sem++;neg++;discsNeg.push(d);return;}
-        if(Math.round(mfd)<10){neg++;discsNeg.push(d);}
+        const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
+        if(notaOficial===null){sem++;neg++;discsNeg.push(d);return;}
+        if(Number(notaOficial)<10){neg++;discsNeg.push(d);}
       });
       if(sem>=ddAluno.length || neg===0 || neg>3) return;
     }
@@ -6926,7 +6991,7 @@ async function loadConselho(){
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const ne=n.ne, rec=n.rec;
-        const mt_calc=calcNotaFinalEJA({...n,rec:null},mfd);
+        const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
         const markEfect=(rec!==null&&rec!==undefined&&rec!=='')?Math.round(Number(rec)):mt_calc;
         const isNegDisc=markEfect===null||markEfect===undefined||Number(markEfect)<9.5;
         const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
@@ -6940,8 +7005,9 @@ async function loadConselho(){
       dd.forEach(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const isNegDisc=discsNeg.includes(d);
-        const negD=mfd===null||(mfd!==null&&Math.round(mfd)<10);
+        const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
         const clrMfd=(negD)?'#dc2626':'#1d4ed8';
         const t1=n.mt1!=null?parseFloat(n.mt1).toFixed(2):''; const t2=n.mt2!=null?parseFloat(n.mt2).toFixed(2):''; const t3=n.mt3!=null?parseFloat(n.mt3).toFixed(2):'';
         cellsHtml+='<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt1!=null?(n.mt1<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t1||'-')+'</td>'
@@ -7664,7 +7730,8 @@ async function loadPG(){
       cellsHtml=dd.map(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-        const negD=mfd===null||(mfd!==null&&Math.round(mfd)<10);
+        const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
+        const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
         if(mfd===null){sem++;neg++;}else{if(Math.round(mfd)<10)neg++;}
         const bg=negD?'#fee2e2':'';
         const clrMfd=(mfd===null||negD)?'#dc2626':'#1d4ed8';
