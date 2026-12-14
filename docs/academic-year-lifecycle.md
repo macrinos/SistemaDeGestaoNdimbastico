@@ -21,10 +21,10 @@
 
 1. Fundação e auditoria de dados por ano lectivo.
 2. Consolidação de classificações oficiais e decisões do Conselho.
-3. Arquivo permanente e exportação integral verificável.
-4. Revisão administrativa de reprovados, desistentes, transferidos e situações por apurar.
+3. Associação das identidades permanentes do Histórico Escolar e revisão administrativa dos resultados que exigem decisão.
+4. Arquivo permanente no Supabase e exportação integral verificável.
 5. Preparação e criação idempotente de matrículas do novo ano.
-6. Validação de Termos de Frequência, Certificados e restantes documentos.
+6. Validação dos Termos de Frequência, Certificados e restantes documentos.
 7. Activação do novo ano.
 8. Reabertura versionada e auditada.
 
@@ -34,7 +34,8 @@
 - Reprovados: revisão administrativa; repetir a mesma classe só após decisão explícita.
 - 9.ª aprovada e EJA2 aprovado: finalista, sem matrícula seguinte automática.
 - 9.ª/EJA2 não aprovado: revisão administrativa; repetição possível após decisão.
-- Desistente, transferido, anulado ou por apurar: revisão administrativa.
+- Recurso e situações por apurar: permanecem bloqueados até existir resultado oficial definitivo; não podem ser convertidos em repetência por simples decisão de transição.
+- Desistente, transferido e anulado: mantêm destinos próprios; não originam matrícula de continuidade.
 
 ## Fase 1 — acesso fiável aos dados de cada ano
 
@@ -50,3 +51,24 @@
 - Desenvolvimento nesta branch; não integrar na main até todas as fases, migrações, testes e revisão de regressão estarem concluídos.
 - Nenhuma migração de produção ou operação destrutiva durante a fase de auditoria.
 - Criar PR apenas quando o trabalho estiver completo e validado; manter sem merge até confirmação final.
+
+## Fase 3 — identidade histórica e revisão administrativa
+
+- Reutilizar primeiro uma ligação já confirmada em `academic_history_student_links` para o aluno operacional e o ano lectivo.
+- Sem ligação anterior, propor candidatos por número de processo normalizado exacto; apenas se não houver correspondência, procurar nome normalizado exacto.
+- As propostas nunca associam automaticamente: o administrador confirma uma identidade existente ou decide criar uma nova identidade permanente.
+- A criação de identidade grava nome, número de processo, data de nascimento e sexo quando disponíveis, e cria a ligação ao aluno operacional para o ano lectivo.
+- Uma ligação já existente para outra identidade impede a confirmação e cancela a transacção.
+- Cada resolução exige justificação e gera auditoria com actor, decisão e identidade seleccionada/criada.
+- Os resultados classificados como reprovados ficam em revisão administrativa. Só depois da decisão explícita do administrador podem passar a repetência na mesma classe.
+- Recursos e resultados por apurar não podem ser aprovados como repetência enquanto não existir classificação final.
+- A aprovação da repetência não cria matrícula; apenas regista o destino administrativo para a fase de transição.
+- A consolidação dos resultados fica bloqueada depois de iniciada a revisão, para impedir que alterações posteriores substituam silenciosamente as decisões auditadas.
+
+## Estado desta implementação
+
+- Implementadas na branch as RPCs de preparação/consulta/resolução de identidades e aprovação de repetência.
+- Implementada a interface administrativa para confirmar candidatos, criar identidade e autorizar repetência.
+- Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `41a6401467849d607122039d5f912a045aadde29`; commits posteriores acrescentam prioridade às ligações históricas e reforçam a validação.
+- Migrações ainda não aplicadas no projecto Supabase de produção.
+- A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
