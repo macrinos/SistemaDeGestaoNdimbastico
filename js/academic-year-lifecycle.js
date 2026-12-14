@@ -248,7 +248,7 @@ function renderIdentityReviews(rows){
      '<select id="'+sid+'" class="form-control">'+(candidates.length?options:'<option value="">Sem candidato automático — pode criar nova identidade</option>')+'</select>'+
      '<input id="'+nid+'" class="form-control" placeholder="Justificação obrigatória (mínimo 5 caracteres)">'+
      '<div style="display:flex;gap:7px;flex-wrap:wrap">'+
-      (candidates.length?'<button class="btn btn-p btn-sm" data-ayl-link="'+esc(row.review_id)+'" data-select="'+sid+'" data-note="'+nid+'">Associar identidade seleccionada</button>':'')+
+      '<button class="btn btn-p btn-sm" data-ayl-link="'+esc(row.review_id)+'" data-select="'+sid+'" data-note="'+nid+'">Associar identidade seleccionada</button>'+
       '<button class="btn btn-s btn-sm" data-ayl-create="'+esc(row.review_id)+'" data-note="'+nid+'">Criar nova identidade</button>'+
      '</div></div>':'<div class="muted" style="margin-top:6px">Resolvida: '+esc(row.resolution_type||'')+'</div>')+
     '</div>';
