@@ -5777,9 +5777,9 @@ function loadSig(input){
 }
 async function verificarRepetente(processo, classeAtual) {
   if(!processo) return false;
+  const todos = await getAllAlunosAno(); // OPT-1
   const anoAnterior = anoAnt(S.ano);
-  const todos = await getAlunosAnoLectivo(anoAnterior);
-  const regAnterior = todos.find(a => String(a.processo||'').trim() === String(processo).trim());
+  const regAnterior = todos.find(a => a.processo === processo && a.anoLectivo === anoAnterior);
   if (!regAnterior) return false;
   // Se a classe anterior é diferente da actual → aluno foi aprovado (transitou) → é "Antigo"
   // Se a classe anterior é igual à actual → aluno ficou na mesma classe → é "Repetente"
@@ -9134,15 +9134,12 @@ function proxCls(c,sit){
 
 async function loadConf(){
   const ant = anoAnt(S.ano);
-  const [aAnt, alunosAnoActual, notas] = await Promise.all([
-    getAlunosAnoLectivo(ant),
-    getAlunosAnoLectivo(S.ano),
-    getNotasAnoLectivo(ant)
-  ]);
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
   const cc=gv('cf-cls'), ct=gv('cf-trm');
-  let alunosAnteriores = aAnt;
-  if(cc) alunosAnteriores = alunosAnteriores.filter(a=>a.classe===cc);
-  if(ct) alunosAnteriores = alunosAnteriores.filter(a=>a.turma===ct);
+  if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
+  if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
+  const notas = await getAllNotasAno(); // OPT-5
   const notasMapConf = _buildNotasMap(notas);
   const tbody=$('cf-tbody');
   if(!tbody) return;
@@ -9168,14 +9165,14 @@ async function loadConf(){
   }
 
   let rows='';
-  for(const a of alunosAnteriores){
+  for(const a of aAnt){
     const sit = _calcSitConfPG(a);
     const isAprov = sit==='Transita'||sit==='Apto/a';
     const isDes = sit==='Desistido/a';
     if(confirmarTipo==='aprovados' && (!isAprov || isDes)) continue;
     if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
     if(confirmarTipo==='desistidos' && !isDes) continue;
-    const jaMatric = alunosAnoActual.find(x=>String(x.processo||'').trim()===String(a.processo||'').trim());
+    const jaMatric = todosAlunos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
     rows+='<tr><td>'+a.processo+'</td><td>'+a.nome+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
       +'<td>'+(jaMatric?'<span class="badge b-ok">✅ Matriculado</span>':'<button class="btn btn-p btn-xs btn-cf" data-id="'+a.id+'" data-proc="'+a.processo+'" data-nome="'+escAttr(a.nome)+'" data-cls="'+a.classe+'" data-sit="'+sit+'">✅ Confirmar</button>')+'</td></tr>';
   }
@@ -9208,7 +9205,7 @@ async function execConf(){
   novo._updatedAt = Date.now();
   // Se desistido, marcar o trimestre de desistência para bloquear notas posteriores
   if (sit === 'Desistido/a') {
-    const _notas4Des = await getNotasAnoLectivo(aOld.anoLectivo);
+    const _notas4Des = await getAllNotasAno(); // OPT-5
     const _dd4Des = discs(aOld);
     let _desistidoTriNum = null;
     for(let _t=1;_t<=3;_t++){
@@ -9237,11 +9234,10 @@ async function confTodos(){
   const t=prompt('Turma de destino (A-R):');
   if(!t || !TURMAS.includes(t.toUpperCase())){ toast('Turma inválida.','error'); return; }
   const ant=anoAnt(S.ano);
-  const [todos, alunosAnoActual, notas] = await Promise.all([
-    getAlunosAnoLectivo(ant), getAlunosAnoLectivo(S.ano), getNotasAnoLectivo(ant)
-  ]);
+  const todos = await getAllAlunosAno(); // OPT-1
+  const notas = await getAllNotasAno(); // OPT-5
   const notasMapCT = _buildNotasMap(notas);
-  let aAnt = todos.filter(a=>a.classe===c);
+  let aAnt = todos.filter(a=>a.anoLectivo===ant && a.classe===c);
   const ct=gv('cf-trm'); if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
 
   function _isDesCT(a) {
@@ -9256,7 +9252,7 @@ async function confTodos(){
 
   let n=0;
   for(const a of aAnt){
-    const jaMat = alunosAnoActual.find(x=>String(x.processo||'').trim()===String(a.processo||'').trim());
+    const jaMat = todos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
     if(jaMat) continue;
     const sit = _calcSitCT(a);
     const isAprov = sit==='Transita'||sit==='Apto/a';
@@ -9281,10 +9277,10 @@ async function confTodos(){
 // ========== EXPORTAR CONFIRMAÇÃO COMO DOCX ==========
 async function exportarConfDocx() {
   const ant = anoAnt(S.ano);
-  const [aAnt, notas] = await Promise.all([
-    getAlunosAnoLectivo(ant), getNotasAnoLectivo(ant)
-  ]);
+  const todosAlunos = await getAllAlunosAno(); // OPT-1
+  const notas = await getAllNotasAno(); // OPT-5
   const notasMapECD = _buildNotasMap(notas);
+  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
   const cc=gv('cf-cls'), ct=gv('cf-trm');
   if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
   if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
