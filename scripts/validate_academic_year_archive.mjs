@@ -25,7 +25,7 @@ assert.ok(js.includes('allHistoryLinks'), 'O arquivo deve preservar ligações h
 assert.ok(js.includes('academic_history_enrollments'), 'O arquivo deve incluir o histórico de matrículas.');
 assert.ok(js.includes('academic_history_grades'), 'O arquivo deve incluir classificações históricas.');
 assert.ok(js.includes('academic_history_import_rows'), 'O arquivo deve incluir linhas de importação interpretadas.');
-assert.ok(js.includes('sge_conselho_decisoes_ano') && js.includes('decisoes-conselho.json'), 'O arquivo deve preservar as decisões oficiais do Conselho.');
+assert.ok(js.includes('sge_conselho_decisoes_ano') && js.includes('closure.council_decisions_snapshot') && js.includes('decisoes-conselho.json'), 'O arquivo deve preservar exactamente as decisões oficiais fotografadas na consolidação.');
 assert.ok(js.includes('academic_year_audit_log'), 'O arquivo deve incluir auditoria do encerramento.');
 assert.ok(js.includes('original_excel_files_included:false'), 'A limitação dos binários Excel originais deve ser declarada.');
 assert.ok(js.includes("storage.from('academic-year-archives').upload"), 'O ZIP deve ser enviado para o bucket privado.');
