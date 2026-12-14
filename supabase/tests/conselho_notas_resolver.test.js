@@ -258,7 +258,7 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
 
 test('todos os anos usados nos Termos individuais exigem validação remota', () => {
   const previewStart = source.indexOf('async function previewTermo');
-  const previewEndOffset = source.slice(previewStart + 20).search(/\\n(?:async )?function /);
+  const previewEndOffset = source.slice(previewStart + 20).search(/\n(?:async )?function /);
   const previewEnd = previewEndOffset < 0 ? -1 : previewStart + 20 + previewEndOffset;
   assert.notEqual(previewStart, -1, 'Pré-visualização do Termo encontrada.');
   assert.ok(previewEnd > previewStart, 'Fim da pré-visualização do Termo encontrado.');
@@ -269,7 +269,7 @@ test('todos os anos usados nos Termos individuais exigem validação remota', ()
     'A cache local não pode substituir a validação remota do ano histórico.');
 
   const individualStart = source.indexOf('async function imprimirTermoUnicoAnoAnt');
-  const individualEndOffset = source.slice(individualStart + 20).search(/\\n(?:async )?function /);
+  const individualEndOffset = source.slice(individualStart + 20).search(/\n(?:async )?function /);
   const individualEnd = individualEndOffset < 0 ? -1 : individualStart + 20 + individualEndOffset;
   assert.notEqual(individualStart, -1, 'Emissão individual de Termo histórico encontrada.');
   assert.ok(individualEnd > individualStart, 'Fim da emissão individual histórica encontrado.');
