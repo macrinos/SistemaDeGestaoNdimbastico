@@ -378,6 +378,7 @@ async function openNextAcademicYear(){
     const oldSuppress=window.__SGE_SUPPRESS_AUTO_SYNC;
     window.__SGE_SUPPRESS_AUTO_SYNC=true;
     try{await window.dbPut('cfg',{k:'main',v:window.S,_updatedAt:cfgData?._updatedAt||Date.now(),_syncPending:false});}
+    catch(cacheError){console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas a cache local não foi actualizada:',cacheError);window.toast?.('Ano aberto no Supabase. Recarregue a aplicação para actualizar a cache local.','warning',8000);}
     finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
    }
   }
