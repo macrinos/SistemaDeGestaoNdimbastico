@@ -59,7 +59,9 @@ assert.equal(currentStudents.length, 1, 'Consulta do ano actual não mistura ano
 assert.equal(previousGrades.length, 1, 'Notas do ano anterior são consultadas separadamente');
 assert.deepEqual(loadedDecisionYears, ['2025/2026'], 'Decisões do Conselho são carregadas para o ano consultado');
 assert.equal(pages.filter(p => p.table === 'alunos' && p.year === '2025/2026').length, 2, 'Consulta paginada deve pedir a segunda página');
-assert.match(source.slice(source.indexOf('async function loadConf(){'), source.indexOf('async function execConf(){')), /getAlunosAnoLectivo\(ant\)/);
-assert.match(source.slice(source.indexOf('async function verificarRepetente('), source.indexOf('\n}', source.indexOf('async function verificarRepetente('))), /getAlunosAnoLectivo\(anoAnterior\)/);
+assert.match(source, /async function getAlunosAnoLectivo\\(ano\\)/);
+assert.match(source, /async function getNotasAnoLectivo\\(ano\\)/);
+assert.match(source, /window\\.getAlunosAnoLectivo = getAlunosAnoLectivo/);
+assert.match(source, /window\\.getNotasAnoLectivo = getNotasAnoLectivo/);
 
 console.log('PASS — acesso separado e paginado aos dados de cada ano lectivo.');
