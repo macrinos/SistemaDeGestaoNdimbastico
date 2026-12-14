@@ -1,0 +1,603 @@
+-- Materialização transaccional do Histórico Escolar e das matrículas do ano seguinte.
+-- Só pode ser executada depois de existir um arquivo anual verificado.
+
+alter table public.academic_history_student_links
+  drop constraint if exists academic_history_student_links_link_method_check;
+alter table public.academic_history_student_links
+  add constraint academic_history_student_links_link_method_check
+  check (link_method in ('manual','exact_process_and_name','reviewed_candidate','migration','year_transition'));
+
+create or replace function private.academic_year_grade_value(p_data jsonb,p_key text)
+returns numeric
+language plpgsql
+immutable
+security invoker
+set search_path = ''
+as $$
+declare
+  v_text text;
+  v_value numeric;
+begin
+  v_text := nullif(trim(coalesce(p_data->>p_key,'')),'');
+  if v_text is null then return null; end if;
+  if v_text !~ '^-?[0-9]+([.,][0-9]+)?$' then
+    raise exception 'Classificação inválida no campo %: %.',p_key,v_text;
+  end if;
+  v_value := replace(v_text,',','.')::numeric;
+  if v_value < 0 or v_value > 20 then
+    raise exception 'Classificação fora do intervalo 0–20 no campo %: %.',p_key,v_text;
+  end if;
+  return v_value;
+end;
+$$;
+
+create or replace function private.upsert_academic_year_grade(
+  p_enrollment_id uuid,
+  p_discipline_code text,
+  p_discipline_name text,
+  p_discipline_variant text,
+  p_grade_type text,
+  p_assessment_period text,
+  p_grade_value numeric,
+  p_raw_value text,
+  p_raw_formula text
+)
+returns uuid
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  v_existing public.academic_history_grades%rowtype;
+  v_id uuid;
+begin
+  if p_grade_value is null then return null; end if;
+  if p_grade_value < 0 or p_grade_value > 20 then
+    raise exception 'Classificação % inválida para %.',p_grade_value,p_grade_type;
+  end if;
+
+  select * into v_existing
+  from public.academic_history_grades
+  where enrollment_id=p_enrollment_id
+    and discipline_code=p_discipline_code
+    and discipline_variant=coalesce(p_discipline_variant,'')
+    and grade_type=p_grade_type
+  for update;
+
+  if found then
+    v_id := v_existing.id;
+    if v_existing.grade_value is distinct from p_grade_value
+       or v_existing.raw_value is distinct from p_raw_value
+       or v_existing.raw_formula is distinct from p_raw_formula
+       or v_existing.discipline_name is distinct from p_discipline_name
+       or v_existing.assessment_period is distinct from coalesce(p_assessment_period,'') then
+      update public.academic_history_grades
+         set discipline_name=p_discipline_name,
+             assessment_period=coalesce(p_assessment_period,''),
+             grade_value=p_grade_value,
+             raw_value=p_raw_value,
+             raw_formula=p_raw_formula
+       where id=v_id;
+
+      insert into public.academic_history_audit_log
+        (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
+      values (
+        'grade',v_id::text,'updated',
+        jsonb_build_object('grade_value',v_existing.grade_value,'raw_value',v_existing.raw_value,'raw_formula',v_existing.raw_formula,'discipline_name',v_existing.discipline_name),
+        jsonb_build_object('grade_value',p_grade_value,'raw_value',p_raw_value,'raw_formula',p_raw_formula,'discipline_name',p_discipline_name),
+        'Sincronização oficial do encerramento do Ano Lectivo.',auth.uid()
+      );
+    end if;
+  else
+    insert into public.academic_history_grades
+      (enrollment_id,discipline_code,discipline_name,discipline_variant,grade_type,
+       assessment_period,grade_value,raw_value,raw_formula,is_applicable,created_by)
+    values
+      (p_enrollment_id,p_discipline_code,p_discipline_name,coalesce(p_discipline_variant,''),
+       p_grade_type,coalesce(p_assessment_period,''),p_grade_value,p_raw_value,p_raw_formula,true,auth.uid())
+    returning id into v_id;
+
+    insert into public.academic_history_audit_log
+      (entity_type,entity_id,action,after_data,reason,actor_id)
+    values (
+      'grade',v_id::text,'created',
+      jsonb_build_object('enrollment_id',p_enrollment_id,'discipline_code',p_discipline_code,
+        'discipline_variant',coalesce(p_discipline_variant,''),'grade_type',p_grade_type,
+        'grade_value',p_grade_value),
+      'Classificação materializada a partir das notas operacionais do Ano Lectivo.',auth.uid()
+    );
+  end if;
+  return v_id;
+end;
+$$;
+
+create or replace function public.execute_academic_year_transition(p_closure_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $$
+declare
+  v_closure public.academic_year_closures%rowtype;
+  v_result public.academic_year_results%rowtype;
+  v_transition public.academic_year_transitions%rowtype;
+  v_existing_enrollment public.academic_history_enrollments%rowtype;
+  v_new_enrollment public.academic_history_enrollments%rowtype;
+  v_student_data jsonb;
+  v_new_data jsonb;
+  v_current_link uuid;
+  v_curriculum_id uuid;
+  v_curriculum_count integer;
+  v_discipline public.academic_history_curriculum_disciplines%rowtype;
+  v_discipline_count integer;
+  v_note record;
+  v_decision jsonb;
+  v_decision_count integer;
+  v_foreign_language text;
+  v_variant text;
+  v_discipline_name text;
+  v_learning_path text;
+  v_mt1 numeric;
+  v_mt2 numeric;
+  v_mt3 numeric;
+  v_mfd numeric;
+  v_ne numeric;
+  v_rec numeric;
+  v_final numeric;
+  v_official numeric;
+  v_original numeric;
+  v_enrollment_id uuid;
+  v_new_student_id text;
+  v_master_id text;
+  v_existing_next_id text;
+  v_group text;
+  v_shift text;
+  v_attempt integer;
+  v_now_ms bigint;
+  v_council jsonb;
+  v_enrollment_count integer := 0;
+  v_grade_count integer := 0;
+  v_new_students_count integer := 0;
+  v_finalists_count integer := 0;
+  v_skipped_count integer := 0;
+  v_before jsonb;
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas o administrador pode executar a transição do Ano Lectivo.';
+  end if;
+
+  select * into v_closure
+  from public.academic_year_closures
+  where id=p_closure_id
+  for update;
+  if not found then raise exception 'Processo anual não encontrado.'; end if;
+
+  if v_closure.status='transition_ready' then
+    return jsonb_build_object(
+      'closure_id',p_closure_id,'status','transition_ready','idempotent',true,
+      'current_year_enrollments',(select count(*) from public.academic_history_enrollments e where e.school_year=v_closure.school_year and e.source_record_key like 'academic-year-closure:'||p_closure_id::text||':%'),
+      'next_year_students',(select count(*) from public.academic_year_transitions t where t.closure_id=p_closure_id and t.new_student_id is not null),
+      'finalists',(select count(*) from public.academic_year_transitions t where t.closure_id=p_closure_id and t.transition_type='finalist')
+    );
+  end if;
+
+  if v_closure.status<>'archived' then
+    raise exception 'O arquivo integral verificado tem de existir antes da criação das matrículas do novo ano.';
+  end if;
+  if not exists (
+    select 1 from public.academic_year_archives a
+    where a.closure_id=p_closure_id and a.archive_status='verified'
+  ) then
+    raise exception 'Não existe arquivo integral verificado para este processo.';
+  end if;
+
+  if exists (select 1 from public.academic_year_identity_reviews r where r.closure_id=p_closure_id and r.review_status='pending')
+     or exists (select 1 from public.academic_year_results r where r.closure_id=p_closure_id and r.identity_status not in ('linked','created_new'))
+     or exists (select 1 from public.academic_year_transitions t where t.closure_id=p_closure_id and (t.review_status='pending' or t.transition_type in ('manual_review','pending')))
+     or exists (select 1 from public.academic_year_results r where r.closure_id=p_closure_id and r.final_status in ('recurso','por_apurar')) then
+    raise exception 'A transição está bloqueada por identidades, revisões administrativas ou resultados ainda não definitivos.';
+  end if;
+
+  if exists (
+    select 1
+    from public.academic_year_results r
+    left join public.academic_year_transitions t
+      on t.closure_id=r.closure_id and t.current_student_id=r.current_student_id
+    where r.closure_id=p_closure_id and (
+      t.id is null
+      or (r.final_status='aprovado' and r.class_code in ('9','EJA2') and (t.transition_type<>'finalist' or not r.is_finalist))
+      or (r.final_status='aprovado' and r.class_code not in ('9','EJA2') and (t.transition_type<>'promote' or r.is_finalist))
+      or (r.final_status='reprovado' and (t.transition_type<>'repeat' or t.review_status<>'approved'))
+      or (r.final_status='transferido' and t.transition_type<>'transfer')
+      or (r.final_status='desistente' and t.transition_type<>'dropout')
+      or (r.final_status='anulado' and t.transition_type<>'void')
+    )
+  ) then
+    raise exception 'Existem destinos que não correspondem ao resultado final oficial. Reveja a classificação e a decisão administrativa.';
+  end if;
+
+  v_council := coalesce(public.sge_conselho_decisoes_ano(v_closure.school_year),'[]'::jsonb);
+  if jsonb_typeof(v_council)<>'array' then
+    raise exception 'As decisões oficiais do Conselho de Notas não puderam ser validadas.';
+  end if;
+  v_now_ms := floor(extract(epoch from clock_timestamp())*1000)::bigint;
+
+  for v_result in
+    select * from public.academic_year_results
+    where closure_id=p_closure_id
+    order by class_code,student_name,current_student_id
+    for update
+  loop
+    select * into v_transition
+    from public.academic_year_transitions
+    where closure_id=p_closure_id and current_student_id=v_result.current_student_id
+    for update;
+
+    select data into v_student_data
+    from public.alunos
+    where id=v_result.current_student_id
+    for update;
+    if not found or coalesce(v_student_data->>'anoLectivo','')<>v_closure.school_year
+       or coalesce(v_student_data->>'classe','')<>v_result.class_code then
+      raise exception 'O registo operacional do aluno % não corresponde ao Ano Lectivo/classe consolidados.',v_result.student_name;
+    end if;
+
+    select academic_student_id into v_current_link
+    from public.academic_history_student_links
+    where current_student_id=v_result.current_student_id
+      and current_school_year=v_closure.school_year
+    for update;
+    if not found or v_current_link is distinct from v_result.academic_student_id then
+      raise exception 'A ligação histórica do aluno % não corresponde à identidade revista.',v_result.student_name;
+    end if;
+
+    v_learning_path := case when v_result.class_code in ('EJA1','EJA2') then 'eja' else 'regular' end;
+    select count(*),min(id) into v_curriculum_count,v_curriculum_id
+    from public.academic_history_curricula
+    where class_code=v_result.class_code and learning_path=v_learning_path and is_active;
+    if v_curriculum_count<>1 then
+      raise exception 'O currículo activo da classe % (percurso %) não é único. Corrija o currículo antes da transição.',v_result.class_code,v_learning_path;
+    end if;
+
+    v_foreign_language := case
+      when lower(coalesce(v_student_data->>'lingua','')) like '%fran%' then 'frances'
+      when lower(coalesce(v_student_data->>'lingua','')) like '%ingl%' then 'ingles'
+      else null
+    end;
+
+    select * into v_existing_enrollment
+    from public.academic_history_enrollments
+    where academic_student_id=v_result.academic_student_id
+      and class_code=v_result.class_code
+      and school_year=v_closure.school_year
+    for update;
+
+    if found then
+      v_before := to_jsonb(v_existing_enrollment);
+      v_enrollment_id := v_existing_enrollment.id;
+      update public.academic_history_enrollments
+         set curriculum_id=v_curriculum_id,
+             group_name=v_result.group_name,
+             shift=v_result.shift,
+             learning_path=v_learning_path,
+             foreign_language=v_foreign_language,
+             final_status=v_result.final_status,
+             final_observation=coalesce(v_result.result_data->>'calculated_status',v_result.final_status),
+             source_record_key='academic-year-closure:'||p_closure_id::text||':'||v_result.current_student_id,
+             updated_at=now()
+       where id=v_enrollment_id;
+      insert into public.academic_history_audit_log
+        (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
+      values (
+        'enrollment',v_enrollment_id::text,'updated',v_before,
+        jsonb_build_object('school_year',v_closure.school_year,'class_code',v_result.class_code,'final_status',v_result.final_status,'closure_id',p_closure_id),
+        'Actualização da matrícula histórica com o resultado oficial do encerramento.',auth.uid()
+      );
+    else
+      select coalesce(max(attempt_number),0)+1 into v_attempt
+      from public.academic_history_enrollments
+      where academic_student_id=v_result.academic_student_id and class_code=v_result.class_code;
+      insert into public.academic_history_enrollments
+        (academic_student_id,curriculum_id,school_year,class_code,group_name,shift,
+         learning_path,foreign_language,attempt_number,final_status,final_observation,
+         source_record_key,created_by)
+      values
+        (v_result.academic_student_id,v_curriculum_id,v_closure.school_year,v_result.class_code,
+         v_result.group_name,v_result.shift,v_learning_path,v_foreign_language,v_attempt,
+         v_result.final_status,coalesce(v_result.result_data->>'calculated_status',v_result.final_status),
+         'academic-year-closure:'||p_closure_id::text||':'||v_result.current_student_id,auth.uid())
+      returning id into v_enrollment_id;
+      insert into public.academic_history_audit_log
+        (entity_type,entity_id,action,after_data,reason,actor_id)
+      values (
+        'enrollment',v_enrollment_id::text,'created',
+        jsonb_build_object('school_year',v_closure.school_year,'class_code',v_result.class_code,'final_status',v_result.final_status,'closure_id',p_closure_id),
+        'Matrícula histórica criada pelo encerramento anual.',auth.uid()
+      );
+    end if;
+    v_enrollment_count := v_enrollment_count+1;
+
+    for v_note in
+      select n.id,n.data
+      from public.notas n
+      where n.data->>'anoLectivo'=v_closure.school_year
+        and n.data->>'alunoId'=v_result.current_student_id
+      order by n.id
+    loop
+      select count(*) into v_discipline_count
+      from public.academic_history_curriculum_disciplines d
+      where d.curriculum_id=v_curriculum_id
+        and (
+          lower(trim(d.discipline_name))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          or exists (
+            select 1 from unnest(d.aliases) a
+            where lower(trim(a))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          )
+        );
+      if v_discipline_count<>1 then
+        raise exception 'A disciplina «%» do aluno % não corresponde a exactamente uma disciplina do currículo %.',
+          coalesce(v_note.data->>'disciplina','(sem nome)'),v_result.student_name,v_result.class_code;
+      end if;
+
+      select * into v_discipline
+      from public.academic_history_curriculum_disciplines d
+      where d.curriculum_id=v_curriculum_id
+        and (
+          lower(trim(d.discipline_name))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          or exists (
+            select 1 from unnest(d.aliases) a
+            where lower(trim(a))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          )
+        )
+      limit 1;
+
+      v_variant := '';
+      v_discipline_name := v_discipline.discipline_name;
+      if v_discipline.is_foreign_language_slot then
+        v_variant := case
+          when lower(coalesce(v_note.data->>'disciplina','')) like '%fran%' then 'frances'
+          when lower(coalesce(v_note.data->>'disciplina','')) like '%ingl%' then 'ingles'
+          else v_foreign_language
+        end;
+        if v_variant is null then
+          raise exception 'A língua estrangeira do aluno % não está definida; não é possível preservar as notas.',v_result.student_name;
+        end if;
+        v_discipline_name := case when v_variant='frances' then 'Língua Francesa' else 'Língua Inglesa' end;
+      end if;
+
+      v_mt1 := private.academic_year_grade_value(v_note.data,'mt1');
+      v_mt2 := private.academic_year_grade_value(v_note.data,'mt2');
+      v_mt3 := private.academic_year_grade_value(v_note.data,'mt3');
+      v_ne := private.academic_year_grade_value(v_note.data,'ne');
+      v_rec := private.academic_year_grade_value(v_note.data,'rec');
+      v_mfd := case
+        when v_mt1 is null and v_mt2 is null and v_mt3 is null then null
+        else round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3)
+      end;
+      v_final := case
+        when v_result.class_code in ('9','EJA2') then
+          case
+            when v_rec is not null then round(v_rec)
+            when v_mfd is null and v_ne is null then null
+            else round(round(coalesce(v_mfd,0))*0.6+coalesce(v_ne,0)*0.4)
+          end
+        else v_mfd
+      end;
+
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT1','T1',v_mt1,v_note.data->>'mt1',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT2','T2',v_mt2,v_note.data->>'mt2',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT3','T3',v_mt3,v_note.data->>'mt3',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MFD','',v_mfd,null,'Média arredondada das MT1, MT2 e MT3.');
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'NE','',v_ne,v_note.data->>'ne',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note.data->>'rec',null);
+
+      select count(*) into v_decision_count
+      from jsonb_array_elements(v_council) d
+      where d->>'alunoId'=v_result.current_student_id
+        and lower(trim(coalesce(d->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')));
+      if v_decision_count>1 then
+        raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note.data->>'disciplina';
+      end if;
+      v_official := v_final;
+      v_original := v_final;
+      if v_decision_count=1 then
+        select d into v_decision
+        from jsonb_array_elements(v_council) d
+        where d->>'alunoId'=v_result.current_student_id
+          and lower(trim(coalesce(d->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+        limit 1;
+        v_original := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOriginal'),'value');
+        v_official := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOficial'),'value');
+        if v_original is not null and v_final is not null and v_original is distinct from v_final then
+          raise exception 'A nota original da acta do Conselho não coincide com o cálculo oficial de % / %. Reveja a acta antes de encerrar.',v_result.student_name,v_note.data->>'disciplina';
+        end if;
+      end if;
+      if v_official is not null then
+        perform private.upsert_academic_year_grade(
+          v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'FINAL','',
+          v_official,v_official::text,
+          jsonb_build_object(
+            'original_calculated',v_original,
+            'council_decision',case when v_decision_count=1 then v_decision else null end,
+            'official_result',v_official
+          )::text
+        );
+        v_grade_count := v_grade_count+1;
+      end if;
+    end loop;
+
+    if v_transition.transition_type='finalist' then
+      v_finalists_count := v_finalists_count+1;
+      continue;
+    end if;
+
+    if v_transition.transition_type not in ('promote','repeat') then
+      v_skipped_count := v_skipped_count+1;
+      continue;
+    end if;
+
+    if v_transition.to_class is null then
+      raise exception 'A classe de destino não está definida para %.',v_result.student_name;
+    end if;
+    if v_transition.transition_type='promote' and (
+      (v_result.class_code='7' and v_transition.to_class<>'8')
+      or (v_result.class_code='8' and v_transition.to_class<>'9')
+      or (v_result.class_code='EJA1' and v_transition.to_class<>'EJA2')
+    ) then
+      raise exception 'A promoção de % para % não corresponde à progressão curricular prevista.',v_result.class_code,v_transition.to_class;
+    end if;
+    if v_transition.transition_type='repeat' and (
+      v_transition.to_class<>v_result.class_code or v_result.final_status<>'reprovado'
+      or v_transition.review_status<>'approved'
+    ) then
+      raise exception 'A repetência de % não está devidamente autorizada.',v_result.student_name;
+    end if;
+
+    v_group := coalesce(v_transition.destination_group,v_result.group_name,v_student_data->>'turma');
+    v_shift := coalesce(v_transition.destination_shift,v_result.shift,v_student_data->>'periodo');
+    v_learning_path := case when v_transition.to_class in ('EJA1','EJA2') then 'eja' else 'regular' end;
+    select count(*),min(id) into v_curriculum_count,v_curriculum_id
+    from public.academic_history_curricula
+    where class_code=v_transition.to_class and learning_path=v_learning_path and is_active;
+    if v_curriculum_count<>1 then
+      raise exception 'O currículo activo da classe de destino % não é único.',v_transition.to_class;
+    end if;
+
+    v_master_id := nullif(trim(coalesce(v_student_data->>'masterId','')),'');
+    if v_master_id is null then
+      v_master_id := gen_random_uuid()::text;
+      update public.alunos
+         set data=v_student_data||jsonb_build_object('masterId',v_master_id,'_updatedAt',v_now_ms),
+             updated_at=now()
+       where id=v_result.current_student_id;
+      v_student_data := v_student_data||jsonb_build_object('masterId',v_master_id,'_updatedAt',v_now_ms);
+    end if;
+
+    if (select count(*) from public.alunos
+        where data->>'anoLectivo'=v_closure.next_school_year
+          and data->>'masterId'=v_master_id)>1 then
+      raise exception 'Existem vários registos do próximo ano associados ao mesmo masterId de %.',v_result.student_name;
+    end if;
+
+    select id,data->>'classe' into v_existing_next_id,v_before
+    from public.alunos
+    where data->>'anoLectivo'=v_closure.next_school_year
+      and data->>'masterId'=v_master_id
+    limit 1;
+    if v_existing_next_id is not null then
+      if v_before->>'classe' is distinct from v_transition.to_class then
+        raise exception 'Já existe um registo de % no próximo ano com classe diferente da transição aprovada.',v_result.student_name;
+      end if;
+      v_new_student_id := v_existing_next_id;
+    else
+      v_new_student_id := gen_random_uuid()::text;
+      v_new_data := v_student_data||jsonb_build_object(
+        'id',v_new_student_id,
+        'masterId',v_master_id,
+        'anoLectivo',v_closure.next_school_year,
+        'classe',v_transition.to_class,
+        'turma',v_group,
+        'periodo',v_shift,
+        'lingua',case when v_foreign_language='frances' then 'Francês' when v_foreign_language='ingles' then 'Inglês' else coalesce(v_student_data->>'lingua','') end,
+        'criadoEm',to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        '_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),
+        '_clsAnterior',v_result.class_code,
+        '_anoAnterior',v_closure.school_year,
+        '_updatedAt',v_now_ms
+      );
+      insert into public.alunos(id,data) values(v_new_student_id,v_new_data);
+    end if;
+
+    insert into public.academic_history_student_links
+      (academic_student_id,current_student_id,current_school_year,linked_by,link_method)
+    values
+      (v_result.academic_student_id,v_new_student_id,v_closure.next_school_year,auth.uid(),'year_transition')
+    on conflict (current_student_id,current_school_year) do nothing;
+
+    if exists (
+      select 1 from public.academic_history_student_links l
+      where l.current_student_id=v_new_student_id
+        and l.current_school_year=v_closure.next_school_year
+        and l.academic_student_id<>v_result.academic_student_id
+    ) then
+      raise exception 'O registo operacional do próximo ano já está ligado a outra identidade histórica.';
+    end if;
+
+    select * into v_new_enrollment
+    from public.academic_history_enrollments
+    where academic_student_id=v_result.academic_student_id
+      and class_code=v_transition.to_class
+      and school_year=v_closure.next_school_year
+    for update;
+
+    if found then
+      update public.academic_history_enrollments
+         set curriculum_id=v_curriculum_id,group_name=v_group,shift=v_shift,
+             learning_path=v_learning_path,foreign_language=v_foreign_language,
+             updated_at=now()
+       where id=v_new_enrollment.id;
+      v_enrollment_id := v_new_enrollment.id;
+    else
+      select coalesce(max(attempt_number),0)+1 into v_attempt
+      from public.academic_history_enrollments
+      where academic_student_id=v_result.academic_student_id and class_code=v_transition.to_class;
+      insert into public.academic_history_enrollments
+        (academic_student_id,curriculum_id,school_year,class_code,group_name,shift,
+         learning_path,foreign_language,attempt_number,source_record_key,created_by)
+      values
+        (v_result.academic_student_id,v_curriculum_id,v_closure.next_school_year,v_transition.to_class,
+         v_group,v_shift,v_learning_path,v_foreign_language,v_attempt,
+         'year-transition:'||p_closure_id::text||':'||v_transition.id::text,auth.uid())
+      returning id into v_enrollment_id;
+    end if;
+
+    update public.academic_year_transitions
+       set destination_group=v_group,destination_shift=v_shift,new_student_id=v_new_student_id,updated_at=now()
+     where id=v_transition.id;
+    v_new_students_count := v_new_students_count+1;
+  end loop;
+
+  update public.academic_year_closures
+     set status='transition_ready',updated_by=auth.uid(),updated_at=now()
+   where id=p_closure_id;
+
+  insert into public.academic_year_audit_log
+    (closure_id,entity_type,entity_id,action,before_data,after_data,reason,actor_id)
+  values (
+    p_closure_id,'academic_year_closure',p_closure_id::text,'academic_year_transition_materialized',
+    jsonb_build_object('status','archived'),
+    jsonb_build_object(
+      'status','transition_ready','current_year_enrollments',v_enrollment_count,
+      'official_grade_records',v_grade_count,'next_year_students',v_new_students_count,
+      'finalists_without_next_enrollment',v_finalists_count,'other_outcomes_without_next_enrollment',v_skipped_count
+    ),
+    'Histórico Escolar materializado e matrículas do novo Ano Lectivo criadas transaccionalmente.',auth.uid()
+  );
+
+  return jsonb_build_object(
+    'closure_id',p_closure_id,'status','transition_ready','idempotent',false,
+    'current_year_enrollments',v_enrollment_count,'official_grade_records',v_grade_count,
+    'next_year_students',v_new_students_count,'finalists_without_next_enrollment',v_finalists_count,
+    'other_outcomes_without_next_enrollment',v_skipped_count
+  );
+end;
+$$;
+
+revoke all on function private.academic_year_grade_value(jsonb,text) from public,anon;
+revoke all on function private.upsert_academic_year_grade(uuid,text,text,text,text,text,numeric,text,text) from public,anon;
+revoke all on function public.execute_academic_year_transition(uuid) from public,anon;
+grant execute on function private.academic_year_grade_value(jsonb,text) to authenticated;
+grant execute on function private.upsert_academic_year_grade(uuid,text,text,text,text,text,numeric,text,text) to authenticated;
+grant execute on function public.execute_academic_year_transition(uuid) to authenticated;
+
+grant select,insert,update on public.academic_history_enrollments to authenticated;
+grant select,insert,update on public.academic_history_grades to authenticated;
+grant select,insert,update on public.academic_history_student_links to authenticated;
+grant select,insert,update on public.alunos to authenticated;
+grant select,update on public.academic_year_transitions to authenticated;
+grant select,update on public.academic_year_closures to authenticated;
+grant select,insert on public.academic_history_audit_log to authenticated;
+grant select,insert on public.academic_year_audit_log to authenticated;
+
+comment on function public.execute_academic_year_transition(uuid)
+is 'Materializa classificações oficiais no Histórico Escolar e cria novos registos/matrículas sem alterar os registos operacionais do ano anterior.';
