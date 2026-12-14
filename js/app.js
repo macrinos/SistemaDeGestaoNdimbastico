@@ -2358,7 +2358,7 @@ async function checkFirstUser() {
       if (!snap.empty) {
         // Sincronizar esse utilizador localmente
         const x = snap.docs[0].data();
-        if (x && x.id) await dbPutSafe('users', x);
+        if (x && x.id) await _sgeUpsertRemoteUser(x);
         return false;
       }
       return true; // BD confirmou: nenhum utilizador existe
