@@ -69,7 +69,7 @@
       const parts=[];
       grid.forEach(row=>{
         const cell=row[col];
-        const value=cell?cell.textContent.replace(/\\s+/g,' ').trim():'';
+        const raw=cell?cell.cloneNode(true):null;\n        if(raw)raw.querySelectorAll('br').forEach(br=>br.replaceWith(' '));\n        const value=raw?raw.textContent.replace(/\\s+/g,' ').trim():'';
         if(value&&!parts.includes(value))parts.push(value);
       });
       return parts.join(' · ');
