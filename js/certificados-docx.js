@@ -420,10 +420,8 @@
       throw new Error('O cálculo central das médias finais do certificado não está disponível. Actualize a página e tente novamente.');
     }
     const calculoMedia = window.calcularMediaFinalCertificado(data,aluno);
-    if (calculoMedia.faltas.length) {
-      throw new Error('Certificado não emitido: faltam classificações finais em '+calculoMedia.faltas.join(', ')+'. Verifique o Histórico Escolar.');
-    }
-    // Os zeros contam para o cálculo, mas ficam ocultos nas classificações do certificado.
+    // Classificações em falta contam como zero na média do ciclo.
+    // Os zeros ficam ocultos nas células do certificado e não bloqueiam a emissão.
     const mediasVisiveis = Object.fromEntries(Object.entries(calculoMedia.mFinais)
       .map(([disciplina,valor])=>[disciplina,Number(valor)===0?null:valor]));
     const dataCertificado = { ...data, mFinais:mediasVisiveis, mGeral:calculoMedia.mGeral };
