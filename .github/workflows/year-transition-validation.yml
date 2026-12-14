@@ -18,6 +18,7 @@ on:
       - 'scripts/validate_academic_year_archive.mjs'
       - 'scripts/validate_academic_year_transition.mjs'
       - 'scripts/validate_academic_year_open.mjs'
+      - 'scripts/validate_academic_year_reopen.mjs'
       - 'supabase/migrations/**'
       - '.github/workflows/year-transition-validation.yml'
   pull_request:
@@ -59,6 +60,8 @@ jobs:
         run: node scripts/validate_academic_year_transition.mjs
       - name: Validar abertura atómica do novo Ano Lectivo
         run: node scripts/validate_academic_year_open.mjs
+      - name: Validar reabertura administrativa auditada
+        run: node scripts/validate_academic_year_reopen.mjs
       - name: Verificar sintaxe do Histórico Escolar
         run: node --check js/academic-history.js
       - name: Verificar sintaxe JavaScript do assistente
