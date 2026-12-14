@@ -1,0 +1,28 @@
+name: Validação da transição do Ano Lectivo
+
+on:
+  push:
+    branches:
+      - feat/conclusao-transicao-ano-lectivo
+    paths:
+      - 'js/app.js'
+      - 'js/academic-year-lifecycle.js'
+      - 'scripts/validate_year_transition_data_access.mjs'
+      - '.github/workflows/year-transition-validation.yml'
+  pull_request:
+    paths:
+      - 'js/app.js'
+      - 'js/academic-year-lifecycle.js'
+      - 'scripts/validate_year_transition_data_access.mjs'
+      - '.github/workflows/year-transition-validation.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar consultas por ano e regras iniciais
+        run: node scripts/validate_year_transition_data_access.mjs
