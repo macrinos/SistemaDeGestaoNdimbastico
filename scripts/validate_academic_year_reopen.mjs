@@ -26,6 +26,7 @@ assert.ok(transition.includes('preservar as classificações que já foram lanç
 assert.ok(open.includes("v_previous_status='opened' and v_current_year=v_closure.next_school_year"), 'A reconciliação deve preservar o ano activo já aberto.');
 
 const reopenUi = lifecycle.slice(lifecycle.indexOf('async function reopenCurrentClosure()'), lifecycle.indexOf('async function openNextAcademicYear()'));
+assert.ok(reopenUi.includes("['transition_ready','archived','opened'].includes(lastClosureStatus)"), 'A reabertura deve estar disponível antes do arquivo final ou depois de fechar o ano.');
 assert.ok(reopenUi.includes('window.prompt('), 'A interface deve exigir motivo explícito.');
 assert.ok(reopenUi.includes('window.confirm('), 'A criação da nova versão deve exigir confirmação explícita.');
 assert.ok(reopenUi.includes("rpc('reopen_academic_year_closure'"), 'A interface deve chamar a RPC auditada.');
