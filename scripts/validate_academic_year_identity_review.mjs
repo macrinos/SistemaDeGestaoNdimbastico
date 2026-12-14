@@ -12,7 +12,7 @@ for (const fn of [
   'approve_academic_year_repeat'
 ]) assert.ok(migration.includes('function public.' + fn), 'RPC ausente: ' + fn);
 
-assert.equal(migration.split('$').length - 1, 10, 'Todas as cinco RPCs devem ter delimitadores SQL completos.');
+assert.equal(migration.split('$$').length - 1, 10, 'Todas as cinco RPCs devem ter delimitadores SQL completos.');
 assert.ok(migration.includes('security invoker'), 'As RPCs devem respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'As operações devem exigir administrador autenticado.');
 assert.ok(migration.includes('from public.academic_history_student_links l'), 'Ligações históricas já confirmadas devem ter prioridade.');
