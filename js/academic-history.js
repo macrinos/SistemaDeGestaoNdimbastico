@@ -312,37 +312,32 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
 function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
 }
+let renderImportSequence=0;
 async function renderImport(id){
+ const renderToken=++renderImportSequence;
+ const isCurrent=()=>renderToken===renderImportSequence&&String(idImportAtual)===String(id);
  const draftKey='sge:academic-history:review-draft:'+id;
  let reviewDraft={};
  try{reviewDraft=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch(_){reviewDraft={};}
  const host=$('ah-review');
  if(!host) return;
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
- let result=await getImport(id),context={rows:[]};
+ let result=await getImport(id),context={rows:[]},loadedRoster=null;
+ if(!isCurrent())return;
  if(!result?.import) throw new Error('Importação não encontrada.');
- let allRows=result.rows||[];
- // Reavaliar automaticamente as linhas pendentes ao abrir a importação.
- // Isto corrige também importações antigas que ficaram em revisão antes da
- // regra de prioridade das correspondências exactas estar activa.
- const pendingBefore=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
- const confirmedBefore=allRows.some(r=>['confirmed_existing','create_new'].includes(r.match_status));
- // Reavaliar pendentes e, mesmo sem pendentes, tentar concluir a gravação
- // de identidades que já foram confirmadas numa sessão anterior.
- if(result.import.import_status==='review'&&(pendingBefore.length||confirmedBefore)){
-  const parsedForRecheck=allRows.map(row=>({
-   source_sheet:row.source_sheet,source_row:row.source_row,
-   source_full_name:row.source_full_name,
-   parser_duplicate:row.parser_duplicate??row.raw_student_data?.parser_duplicate,
-   raw_student_data:row.raw_student_data||{}
-  }));
-  const reconciliation=await autoReviewImport(id,parsedForRecheck);
-  if(reconciliation.commitError){
-   throw new Error('As identidades estão confirmadas, mas a gravação do Histórico Escolar falhou: '+reconciliation.commitError);
-  }
-  result=await getImport(id);
-  context={rows:reconciliation.contextRows||[]};
-  allRows=result?.rows||[];
+ const allRows=result.rows||[];
+ const pendingForContext=allRows.some(r=>['candidate','pending'].includes(r.match_status));
+ if(pendingForContext){
+  // Buscar o contexto e a lista actual em paralelo. A revisão automática já
+  // foi executada durante a importação; reexecutá-la a cada abertura duplicava
+  // chamadas RPC e provocava reconstruções visuais intermitentes.
+  const [ctx,roster]=await Promise.all([
+   rpc('get_academic_history_import_review_context',{p_import_id:id}),
+   loadCurrentRosterForMatching()
+  ]);
+  if(!isCurrent())return;
+  context={rows:Array.isArray(ctx?.rows)?ctx.rows:[]};
+  loadedRoster=roster;
  }
  if(!context?.rows?.length&&allRows.some(r=>['candidate','pending'].includes(r.match_status))){
   context=await rpc('get_academic_history_import_review_context',{p_import_id:id});
@@ -351,7 +346,7 @@ async function renderImport(id){
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
  const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
  const rejectedCount=allRows.filter(r=>['rejected','duplicate'].includes(r.match_status)).length;
- const loadedRoster=await loadCurrentRosterForMatching();
+ loadedRoster=loadedRoster||await loadCurrentRosterForMatching();
  const currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
  const candidateSets=rows.map(row=>{
@@ -488,10 +483,10 @@ async function renderImport(id){
     });
     delete reviewDraft[row.id];
     try{localStorage.setItem(draftKey,JSON.stringify(reviewDraft));}catch(_){}
-    const latest=await getImport(idImportAtual);
+    const latest=await getImport(id);
     const remaining=(latest?.rows||[]).filter(x=>['candidate','pending'].includes(x.match_status)).length;
     if(!remaining){
-     const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:idImportAtual});
+     const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
      // Actualizar imediatamente a lista: uma importação sem linhas por rever
      // deixa de ser uma tarefa pendente, mesmo que continue a existir histórico gravado.
      await restorePendingImports({open:false});
@@ -506,7 +501,7 @@ async function renderImport(id){
      }
     }else{
      toast('Inconsistência resolvida. Restam '+remaining+' linha(s) para rever.','success');
-     await renderImport(idImportAtual);
+     await renderImport(id);
     }
    }catch(e){toast(e.message,'error');}
   };
@@ -519,6 +514,7 @@ async function renderImport(id){
 }
 let idImportAtual=null;
 let pendingImportQueue=[];
+let pendingRestoreSequence=0;
 let lastReportImportIds=[];
 function setReportImportIds(ids){
  lastReportImportIds=[...new Set((ids||[]).map(String).filter(Boolean))];
@@ -680,15 +676,18 @@ function renderTab(){
  restorePendingImports();
 }
 async function restorePendingImports(options={}){
+ const restoreToken=++pendingRestoreSequence;
  const host=$('ah-pending-imports');if(!host)return;
  try{
   const imports=await rpc('list_academic_history_imports');
+  if(restoreToken!==pendingRestoreSequence)return;
   const pending=(Array.isArray(imports)?imports:[]).filter(x=>x.import_status==='review');
   const details=await Promise.all(pending.map(async item=>{
    const data=await getImport(item.id),rows=data?.rows||[];
    return {...item,pending:rows.filter(r=>['candidate','pending'].includes(r.match_status)).length,
     reviewed:rows.filter(r=>['confirmed_existing','create_new','rejected','duplicate'].includes(r.match_status)).length};
   }));
+  if(restoreToken!==pendingRestoreSequence)return;
   // A lista representa exclusivamente trabalho de revisão. Importações sem
   // linhas candidate/pending saem daqui automaticamente, sem botão de conclusão.
   const actionable=details.filter(item=>item.pending>0);
@@ -716,8 +715,8 @@ async function restorePendingImports(options={}){
   if(options.open===false)return;
   const remembered=(()=>{try{return localStorage.getItem('sge:academic-history:last-import')||'';}catch(_){return '';}})();
   const target=actionable.find(item=>String(item.id)===remembered)||actionable[0];
-  if(target) await openImport(target.id);
- }catch(error){host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
+  if(target&&restoreToken===pendingRestoreSequence) await openImport(target.id);
+ }catch(error){if(restoreToken!==pendingRestoreSequence)return;host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
 }
 async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
