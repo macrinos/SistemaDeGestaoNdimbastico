@@ -222,7 +222,7 @@ $$;
 
 -- 3) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
-do $
+do $$
 declare
   v_aluno_rejeitado boolean := false;
   v_voto_rejeitado boolean := false;
@@ -249,7 +249,7 @@ begin
     raise exception 'A validação preventiva de aluno/voto não bloqueou dados inválidos.';
   end if;
 end
-$;
+$$;
 
 -- 4) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
 -- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
