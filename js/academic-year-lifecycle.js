@@ -344,22 +344,34 @@ function renderArchiveButton(){
   }));
   return;
  }
- if((lastClosureStatus==='archived'||lastClosureStatus==='transition_ready'||lastClosureStatus==='opened')&&lastArchiveMeta){
+ if(lastClosureStatus==='reviewing'&&reviewStarted){
   const summary=lastTransitionSummary||{};
-  const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
-  host.innerHTML='<div class="alert a-in">Arquivo integral verificado no Supabase · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
-   '<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>'+
-   (lastClosureStatus==='archived'
-    ? '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-execute-transition">Criar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">Esta operação cria novos registos para os alunos autorizados, sem alterar os registos do ano arquivado.</div></div>'
-    : lastClosureStatus==='transition_ready'
-      ? '<div class="alert a-ok" style="margin-top:12px">Transição concluída · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
-      : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
-   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div></div>';
-  $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
+  host.innerHTML='<div class="alert a-in">Revisão administrativa concluída. Identidades e destinos estão prontos para materialização transaccional.</div><button class="btn btn-p" id="ayl-execute-transition">Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.</div>';
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
-   const status=$('ayl-transition-status');if(status)status.textContent='Transição não concluída: '+(error.message||String(error));
+   const status=$('ayl-transition-status');if(status)status.textContent='Materialização não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
+  return;
+ }
+ if(lastClosureStatus==='transition_ready'&&lastTransitionSummary){
+  const summary=lastTransitionSummary;
+  host.innerHTML='<div class="alert a-ok">Histórico Escolar e matrículas materializados · Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral final</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px">O arquivo incluirá também as matrículas históricas e os novos registos operacionais já materializados.</div></div>';
+  $('ayl-create-archive')?.addEventListener('click',()=>archiveCurrentClosure().catch(error=>{
+   const status=$('ayl-archive-status');if(status)status.textContent='Arquivo não concluído: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  return;
+ }
+ if((lastClosureStatus==='archived'||lastClosureStatus==='opened')&&lastArchiveMeta){
+  const summary=lastTransitionSummary||{};
+  const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
+  host.innerHTML='<div class="alert a-in">Arquivo integral final verificado no Supabase · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
+   '<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>'+
+   (lastClosureStatus==='archived'
+    ? '<div class="alert a-ok" style="margin-top:12px">Transição e arquivo concluídos · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
+    : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
+   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div></div>';
+  $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   $('ayl-open-next-year')?.addEventListener('click',()=>openNextAcademicYear().catch(error=>{
    const status=$('ayl-open-year-status');if(status)status.textContent='Abertura não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
@@ -370,20 +382,14 @@ function renderArchiveButton(){
   }));
   return;
  }
- if(!lastClosureId||!reviewStarted||lastClosureStatus!=='reviewing'){host.innerHTML='';return;}
- host.innerHTML='<div style="margin-top:14px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px"></div></div>';
- $('ayl-create-archive')?.addEventListener('click',()=>archiveCurrentClosure().catch(error=>{
-  console.error('[Ano Lectivo] Arquivo:',error);
-  const status=$('ayl-archive-status');if(status)status.innerHTML='<span style="color:var(--danger)">Arquivo não concluído: '+esc(error.message||String(error))+'</span>';
-  if(window.toast)window.toast(error.message||String(error),'error',8000);
- }));
+ host.innerHTML='';
 }
 function nextYearFromArchive(){
  return lastClosureNextYear||lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
 }
 async function reopenCurrentClosure(){
  assertAdmin();
- if(!lastClosureId||!['archived','transition_ready','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
+ if(!lastClosureId||!['archived','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
@@ -411,7 +417,7 @@ async function reopenCurrentClosure(){
 }
 async function openNextAcademicYear(){
  assertAdmin();
- if(!lastClosureId||lastClosureStatus!=='transition_ready'||!lastArchiveMeta)throw new Error('A transição tem de estar concluída e arquivada antes da abertura do novo ano.');
+ if(!lastClosureId||lastClosureStatus!=='archived'||!lastArchiveMeta)throw new Error('O arquivo final tem de estar verificado antes da abertura do novo ano.');
  const target=nextYearFromArchive();
  const reconciliation=lastClosurePreviousStatus==='opened';
  const confirmText=reconciliation?'Confirmar a reconciliação do encerramento de '+lastClosureSchoolYear+'? O Ano Lectivo '+target+' já está activo e não será alterado.':'Confirmar a abertura do Ano Lectivo '+target+'? O ano activo do sistema será alterado, sem eliminar os registos do ano anterior.';
@@ -471,7 +477,7 @@ async function openNextAcademicYear(){
 }
 async function executeYearTransition(){
  assertAdmin();
- if(!lastClosureId||lastClosureStatus!=='archived'||!lastArchiveMeta)throw new Error('É necessário ter o arquivo anual verificado antes de executar a transição.');
+ if(!lastClosureId||lastClosureStatus!=='reviewing')throw new Error('A revisão administrativa tem de estar concluída antes de executar a transição.');
  const target=nextYearFromArchive();
  if(!window.confirm('Confirmar a criação do Histórico Escolar de '+(window.S?.ano||'')+' e das matrículas autorizadas para '+target+'? Esta operação preserva os registos do ano anterior e cria novos identificadores operacionais.'))return null;
  const button=$('ayl-execute-transition'),status=$('ayl-transition-status');
@@ -508,7 +514,7 @@ async function downloadArchiveCopy(){
 }
 async function archiveCurrentClosure(){
  assertAdmin();
- if(!lastClosureId||!reviewStarted||lastClosureStatus!=='reviewing')throw new Error('Retome e conclua a revisão administrativa antes de arquivar.');
+ if(!lastClosureId||lastClosureStatus!=='transition_ready'||!lastTransitionSummary)throw new Error('A transição tem de estar materializada antes de criar o arquivo final.');
  const client=rawClient(),button=$('ayl-create-archive'),status=$('ayl-archive-status');
  if(button){button.disabled=true;button.textContent='A preparar arquivo…';}
  const report=message=>{if(status)status.textContent=message;};
@@ -526,7 +532,7 @@ async function archiveCurrentClosure(){
   const unlinked=results.filter(row=>!['linked','created_new'].includes(row.identity_status)).length;
   const pendingTransitions=transitions.filter(row=>row.review_status==='pending').length;
   const unresolved=results.filter(row=>row.final_status==='por_apurar').length;
-  if(closure.status!=='reviewing'||pendingIdentities||unlinked||pendingTransitions||unresolved){
+  if(closure.status!=='transition_ready'||pendingIdentities||unlinked||pendingTransitions||unresolved){
    throw new Error('Existem pendências impeditivas: identidades '+pendingIdentities+', resultados sem identidade '+unlinked+', revisões administrativas '+pendingTransitions+', resultados por apurar '+unresolved+'.');
   }
 
@@ -534,7 +540,7 @@ async function archiveCurrentClosure(){
   const year=closure.school_year;
   const councilDecisions=Array.isArray(closure.council_decisions_snapshot)?closure.council_decisions_snapshot:[];
   if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
-  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
+  const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));\n  const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);\n  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
@@ -582,7 +588,7 @@ async function archiveCurrentClosure(){
   const payloads={
    'operacional/alunos.json':students,
    'operacional/notas.json':notes,
-   'operacional/medias-certificados.json':certificateMeans,
+   'operacional/medias-certificados.json':certificateMeans,\n   'transicao/alunos-novo-ano.json':nextYearStudents,
    'escola/definicoes-escola.json':schoolSettings,
    'escola/configuracoes-ano.json':yearConfig,
    'historico/identidades.json':historyStudents,
@@ -625,7 +631,7 @@ async function archiveCurrentClosure(){
    generator:'SGE Academic Year Lifecycle '+VERSION,
    counts,
    files:fileManifest,
-   original_excel_files_included:false,
+   next_year_students_count:nextYearStudents.length,\n   original_excel_files_included:false,
    original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.'
   };
   zip.file('manifest.json',JSON.stringify(manifest,null,2));
