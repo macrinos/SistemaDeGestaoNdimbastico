@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const baseline = readFileSync(new URL('./mobile-css-baseline.css', import.meta.url), 'utf8');
+const mobileCss = readFileSync(new URL('../css/mobile.css', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const mobileJs = readFileSync(new URL('../js/mobile.js', import.meta.url), 'utf8');
+assert.ok(baseline.length > 8000, 'Baseline deve conter o CSS original completo.');
+assert.ok(mobileCss.includes(baseline), 'css/mobile.css deve preservar integralmente o CSS injectado original, byte-a-byte.');
+assert.ok(mobileCss.startsWith('@media (max-width:768px) {'), 'Todo o CSS móvel deve ficar isolado em @media (max-width:768px).');
+assert.ok(html.includes('id="sge-mobile-css" rel="stylesheet" href="css/mobile.css" media="(max-width:768px)"'), 'O CSS deve carregar depois de styles.css apenas até 768px.');
+assert.ok(!mobileJs.includes('s.textContent = `'), 'mobile.js não deve injectar o CSS.');
+assert.ok(mobileJs.includes("link.id = 'sge-mobile-css'"), 'O ID contratual deve ter fallback.');
+console.log('M1 CSS equivalence: PASS — '+baseline.length+' caracteres originais preservados byte-a-byte; '+(mobileCss.length-baseline.length)+' caracteres adicionais de regras M1–M3.');

@@ -19,12 +19,18 @@ for (const name of files) {
     const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: true, cellText: true });
     const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
     const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
+    const parsed = parser.parseWorkbookBuffer(buffer, name);
+    const identitySheetName = parsed.diagnostics.identitySource || parsed.sheetName;
+    const identitySheet = diagnosticBook.Sheets[identitySheetName];
+    if (!identitySheet) throw new Error('A folha de origem da identidade não existe no XLSM: ' + identitySheetName);
+    const identityRange = identitySheet['!ref'] ? XLSX.utils.decode_range(identitySheet['!ref']) : null;
+    const identityOrderColumn = identitySheetName === parsed.sheetName ? 'B' : 'C';
     const identifierHeaders = [];
     const range = finalSheet && finalSheet['!ref'] ? XLSX.utils.decode_range(finalSheet['!ref']) : null;
-    if (range) {
-      for (let r = range.s.r; r <= range.e.r; r++) {
-        for (let col = range.s.c; col <= range.e.c; col++) {
-          const cell = finalSheet[XLSX.utils.encode_cell({ r, c: col })];
+    if (identityRange) {
+      for (let r = identityRange.s.r; r <= identityRange.e.r; r++) {
+        for (let col = identityRange.s.c; col <= identityRange.e.c; col++) {
+          const cell = identitySheet[XLSX.utils.encode_cell({ r, c: col })];
           const value = String(cell?.w ?? cell?.v ?? '').trim();
           if (value && (/ordem|processo|nome|aluno|numero|nº|n.º|n°/i.test(value) || value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/gi,'').toLowerCase()==='n') && value.length <= 60) {
             identifierHeaders.push({ cell: XLSX.utils.encode_cell({ r, c: col }), header: value });
@@ -32,7 +38,6 @@ for (const name of files) {
         }
       }
     }
-    const parsed = parser.parseWorkbookBuffer(buffer, name);
     const learningPath = ['EJA1','EJA2'].includes(parser.inferMetadata(name).source_class_code) ? 'eja' : 'regular';
     const recognizedHeaderRows = [];
     if (range) {
@@ -52,13 +57,13 @@ for (const name of files) {
     const candidateRows = parsed.rows.map(row => {
       const decodedName = row.raw_student_data.source_name_cell ? XLSX.utils.decode_cell(row.raw_student_data.source_name_cell) : null;
       const sourceRow = decodedName ? decodedName.r : row.source_row - 1;
-      const rowCells = range ? Array.from({ length: range.e.c - range.s.c + 1 }, (_, i) => finalSheet[XLSX.utils.encode_cell({ r: sourceRow, c: range.s.c + i })] || null) : [];
-      const nameIndex = decodedName ? decodedName.c - (range?.s.c || 0) : -1;
-      const actualName = decodedName && finalSheet[XLSX.utils.encode_cell(decodedName)];
+      const rowCells = identityRange ? Array.from({ length: identityRange.e.c - identityRange.s.c + 1 }, (_, i) => identitySheet[XLSX.utils.encode_cell({ r: sourceRow, c: identityRange.s.c + i })] || null) : [];
+      const nameIndex = decodedName ? decodedName.c - (identityRange?.s.c || 0) : -1;
+      const actualName = decodedName && identitySheet[XLSX.utils.encode_cell(decodedName)];
       const nameCellMatches = normalizeCell(actualName?.w ?? actualName?.v) === normalizeCell(row.source_full_name);
       return { sourceRow, rowCells, nameIndex, nameCellMatches };
     });
-    for (let offset = 0; range && offset < (range.e.c - range.s.c + 1); offset++) {
+    for (let offset = 0; identityRange && offset < (identityRange.e.c - identityRange.s.c + 1); offset++) {
       const relevantRows = candidateRows.filter(item => item.nameIndex > offset);
       if (!relevantRows.length) continue;
       const values = relevantRows.map(item => {
@@ -73,7 +78,7 @@ for (const name of files) {
       const monotonic = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.every((value, i) => i === 0 || value > numbers[i - 1]);
       const exactSequence = numbers.length === parsed.rows.length && numbers.every((value, i) => value === i + 1);
       if (integerCount > 0) {
-        const col = XLSX.utils.encode_col(range.s.c + offset);
+        const col = XLSX.utils.encode_col(identityRange.s.c + offset);
         orderColumnStats[col] = { present: present.length, integerCount, uniqueCount, monotonic, exactSequence, rowsWithNameToRight: relevantRows.length };
       }
     }
@@ -191,12 +196,12 @@ for (const name of files) {
     ).slice(0, 20);
     const missingOrderDetails = parsed.rows.filter(row => !row.source_order_number).map(row => {
       const cellAddress = row.raw_student_data.source_order_cell || '';
-      const cell = cellAddress ? finalSheet[cellAddress] : null;
+      const cell = cellAddress ? identitySheet[cellAddress] : null;
       const raw = String(cell?.w ?? cell?.v ?? '').trim();
       return { sourceRow: row.source_row, cell: cellAddress || null, reason: cellAddress ? (raw ? 'non_numeric' : 'blank') : 'order_column_not_identified' };
     });
     const missingOrderRowDiagnostics = parsed.rows.filter(row => !row.source_order_number).map(row => {
-      const nameCell = row.raw_student_data.source_name_cell ? finalSheet[row.raw_student_data.source_name_cell] : null;
+      const nameCell = row.raw_student_data.source_name_cell ? identitySheet[row.raw_student_data.source_name_cell] : null;
       const nameText = String(nameCell?.w ?? nameCell?.v ?? '').trim();
       const grades = row.raw_student_data.grades || [];
       return {
@@ -208,12 +213,12 @@ for (const name of files) {
       };
     });
     const orderCellAudit = parsed.rows.map(row => {
-      const expectedAddress = row.source_row >= 16 ? 'B' + row.source_row : row.raw_student_data.source_order_cell;
+      const expectedAddress = row.source_row >= 16 ? identityOrderColumn + row.source_row : row.raw_student_data.source_order_cell;
       const actualAddress = row.raw_student_data.source_order_cell || '';
       if (row.source_row >= 16 && actualAddress !== expectedAddress) {
-        throw new Error('Número de ordem não foi lido da coluna B na linha original ' + row.source_row + '.');
+        throw new Error('Número de ordem não foi lido da coluna ' + identityOrderColumn + ' na folha de identidade, linha original ' + row.source_row + '.');
       }
-      const cell = actualAddress ? finalSheet[actualAddress] : null;
+      const cell = actualAddress ? identitySheet[actualAddress] : null;
       const actual = String(cell?.w ?? cell?.v ?? '').trim();
       const numericOrderValue = Number(actual.replace(',','.'));
       const isValidOrder = actual!=='' && Number.isFinite(numericOrderValue) && Number.isInteger(numericOrderValue) && numericOrderValue>=0;
@@ -242,7 +247,8 @@ for (const name of files) {
       rowsWithoutOrderNumber: parsed.rows.filter(row => !row.raw_student_data.order_number).length,
       missingOrderDetails,
       syntheticOrderNumbers,
-      officialOrderColumn:'B',
+      identitySourceSheet:identitySheetName,
+      officialOrderColumn:identityOrderColumn,
       firstStudentRow:16,
       orderCellMatches,
       numericOrderCells,
