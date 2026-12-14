@@ -275,22 +275,28 @@ function _mostrarBotaoInstalar() {
 
 // ── 6. MOBILE PWA ────────────────────────────────────────────────
 
-const _isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-  || (window.innerWidth <= 768)
-  || (window.innerWidth <= 1024 && window.matchMedia && window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches);
+const _mobileUserAgent = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+// Não activar a interface móvel apenas por ser um ecrã táctil em paisagem:
+// isso também apanha computadores portáteis/tablets com viewport reduzido.
+const _isMobile = _mobileUserAgent || window.innerWidth <= 768;
 
 // ── PWA já registado acima via _registerSW() ──────────────────────
 
 // ── Mobile CSS ────────────────────────────────────────────────────
 function _injectMobileCSS() {
-  // O CSS móvel foi migrado para css/mobile.css; mantém-se o ID como contrato.
-  if (document.getElementById('sge-mobile-css')) return;
-  const link = document.createElement('link');
-  link.id = 'sge-mobile-css';
-  link.rel = 'stylesheet';
-  link.href = 'css/mobile.css';
-  link.media = '(max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse)';
-  document.head.appendChild(link);
+  // O link já existe no HTML. Em telemóveis, activar a folha também em
+  // paisagem: a largura CSS pode ultrapassar 768px depois da rotação.
+  let link = document.getElementById('sge-mobile-css');
+  if (!link) {
+    link = document.createElement('link');
+    link.id = 'sge-mobile-css';
+    link.rel = 'stylesheet';
+    link.href = 'css/mobile.css';
+    document.head.appendChild(link);
+  }
+  link.media = _mobileUserAgent
+    ? 'all'
+    : '(max-width:768px)';
 }
 
 
@@ -465,21 +471,6 @@ function _initMobileNav() {
       document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
       const pane = document.getElementById('tab-' + tab);
       if (pane) pane.classList.add('active');
-    }
-    // O Menu Principal deve começar sempre no topo, independentemente do
-    // scroll que o browser tenha restaurado antes/depois da troca de orientação.
-    if (tab === 'dashboard') {
-      const resetDashboardScroll = () => {
-        const content = document.getElementById('content');
-        const dashboard = document.getElementById('tab-dashboard');
-        if (content) content.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-        if (dashboard) dashboard.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-        window.scrollTo(0, 0);
-      };
-      resetDashboardScroll();
-      requestAnimationFrame(() => requestAnimationFrame(resetDashboardScroll));
-      [120, 350].forEach(ms => setTimeout(resetDashboardScroll, ms));
     }
     // Actualizar título e active states
     const item = sidebar.querySelector(`.msid-item[data-tab="${tab}"]`);

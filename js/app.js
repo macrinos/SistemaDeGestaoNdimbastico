@@ -2669,19 +2669,6 @@ async function iniciarSessaoUI(user) {
   const _ms = document.getElementById('main-system');
   _ms.style.display = 'flex';
   _ms.classList.add('mob-ready');
-  // O login inicia sempre no Menu Principal. Limpar scroll restaurado pelo
-  // browser depois de o contentor ficar visível evita o painel começar a meio.
-  const _resetInitialDashboardScroll = () => {
-    const content = document.getElementById('content');
-    const dashboard = document.getElementById('tab-dashboard');
-    if (content) content.scrollTop = 0;
-    if (dashboard) dashboard.scrollTop = 0;
-    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
-    window.scrollTo(0, 0);
-  };
-  _resetInitialDashboardScroll();
-  requestAnimationFrame(() => requestAnimationFrame(_resetInitialDashboardScroll));
-  [100, 350, 700].forEach(ms => setTimeout(_resetInitialDashboardScroll, ms));
   document.getElementById('user-name').textContent = user.nome;
   document.getElementById('user-role').textContent = user.cargo;
   const statusEl = document.getElementById('user-status');
