@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.2.0-auto-strong-match';
+const VERSION='academic-history-ui/1.3.0-column-c-resumable';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -93,12 +93,13 @@ async function importFiles(files){
    // Retomar a importação já registada em vez de rejeitar o mesmo ficheiro.
    const existing=await rpc('find_academic_history_import_by_sha256',{p_file_sha256:hash});
    if(existing?.id){
-    if(existing.import_status==='committed'){
-     summary.push({file:file.name,rows:Number(existing.total_rows||0),alreadyImported:true});
-     continue;
-    }
-    if(existing.import_status==='review'){
-     // Reprocessar automaticamente as linhas pendentes com as regras actuais.
+    if(existing.import_status==='committed'||existing.import_status==='review'){
+     // Reconciliar por folha/linha; o RPC protege as matrículas já gravadas
+     // e reabre apenas linhas antigas ainda não copiadas.
+     await rpc('refresh_academic_history_import_pending_rows',{p_import_id:existing.id,p_rows:parsed.rows.map(row=>({...row,raw_student_data:{
+      ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
+      parser_duplicate:!!row.parser_duplicate,source_file:file.name
+     }}))});
      const automatic=await autoReviewImport(existing.id,parsed.rows,currentIndex);
      const stored=await getImport(existing.id);
      const storedRows=stored?.rows||[];
@@ -178,7 +179,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
  const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
  const contextRows=Array.isArray(context?.rows)?context.rows:[];
- if(contextRows.length!==parsedRows.length)throw new Error('A quantidade de linhas preparadas não coincide com o contexto de revisão.');
+ const contextBySource=new Map(contextRows.map(row=>[String(row.source_sheet)+'|'+String(row.source_row),row]));
  const storedImport=await getImport(importId);
  const activeRowIds=new Set((storedImport?.rows||[])
   .filter(row=>['candidate','pending'].includes(row.match_status)).map(row=>String(row.id)));
@@ -192,9 +193,9 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(key)nameCounts.set(key,(nameCounts.get(key)||0)+1);
  });
  const decisions=[];
- parsedRows.forEach((row,index)=>{
-  const ctx=contextRows[index]||{};
-  if(!activeRowIds.has(String(ctx.row_id)))return;
+ parsedRows.forEach(row=>{
+  const ctx=contextBySource.get(String(row.source_sheet)+'|'+String(row.source_row))||{};
+  if(!ctx.row_id||!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
   const conflictNote=conflicts.length
@@ -408,7 +409,7 @@ async function onImportClick(){
 function renderTab(){
  const pane=$('tab-historicoescolar');
  if(!pane)return;
- if(pane.dataset.ahReady==='1')return;
+ if(pane.dataset.ahReady==='1'){restorePendingImports();return;}
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
   '<div class="card mb"><div class="card-title">Importar histórico escolar</div><p class="muted">Seleccione os ficheiros Excel. O sistema abre cada ficheiro, lê exclusivamente a folha «Pauta Final», extrai os alunos e classificações e copia os dados automaticamente. Só pedirá intervenção quando encontrar nomes ambíguos, duplicados ou dados inconsistentes.</p>'+
@@ -418,6 +419,7 @@ function renderTab(){
   '<button type="button" class="btn btn-p" id="ah-choose-files">📂 Escolher ficheiros do computador</button>'+
   '<span class="muted" id="ah-files-label" aria-live="polite">Nenhum ficheiro seleccionado.</span></div>'+
   '</div><button type="button" class="btn btn-p mt" id="ah-import-btn">Ler e copiar dados</button></div>'+
+  '<div id="ah-pending-imports" class="card mb">A verificar importações por rever…</div>'+
   '<div id="ah-review"></div>';
  $('ah-choose-files')?.addEventListener('click',()=>$('ah-files')?.click());
  $('ah-files')?.addEventListener('change',()=>{
@@ -426,6 +428,23 @@ function renderTab(){
   if(label)label.textContent=files.length?files.length+' ficheiro(s): '+files.map(f=>f.name).join(', '):'Nenhum ficheiro seleccionado.';
  });
  $('ah-import-btn')?.addEventListener('click',onImportClick);
+ restorePendingImports();
+}
+async function restorePendingImports(){
+ const host=$('ah-pending-imports');if(!host)return;
+ try{
+  const imports=await rpc('list_academic_history_imports');
+  const pending=(Array.isArray(imports)?imports:[]).filter(x=>x.import_status==='review');
+  if(!pending.length){host.innerHTML='<strong>Importações pendentes</strong><p class="muted">Não existem revisões por concluir.</p>';return;}
+  const details=await Promise.all(pending.map(async item=>{
+   const data=await getImport(item.id),rows=data?.rows||[];
+   return {...item,pending:rows.filter(r=>['candidate','pending'].includes(r.match_status)).length,
+    reviewed:rows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length};
+  }));
+  host.innerHTML='<strong>Importações por concluir</strong><p class="muted">O estado da revisão fica guardado no servidor. Pode actualizar o navegador e retomar sem perder decisões já confirmadas.</p>'+
+   details.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' confirmadas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button></div>').join('');
+  host.querySelectorAll('[data-resume-import]').forEach(btn=>btn.addEventListener('click',()=>openImport(btn.dataset.resumeImport)));
+ }catch(error){host.innerHTML='<strong>Importações pendentes</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
 }
 async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
