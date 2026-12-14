@@ -110,3 +110,7 @@ begin
   return v_result;
 end;
 $function$;
+
+-- A RPC é SECURITY INVOKER; o acesso DELETE é concedido apenas ao papel
+-- autenticado e continua limitado pelas políticas RLS admin_all existentes.
+grant delete on table public.academic_history_imports, public.academic_history_import_rows to authenticated;
