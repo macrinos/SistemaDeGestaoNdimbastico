@@ -6715,6 +6715,89 @@ async function _abrirEditRec(c, t, alunos, notas) {
   });
 }
 
+// ── Persistência transaccional do Conselho de Notas (Supabase) ─────────────
+function _sgeConselhoRawClient() {
+  const base = window._SB || (typeof SB !== 'undefined' ? SB : null);
+  return base && (
+    base._clientWrite ||
+    base._client ||
+    (base.db && (base.db._supabaseClientWrite || base.db._supabaseClient))
+  );
+}
+
+async function _sgeConselhoRpc(nome, args) {
+  const raw = _sgeConselhoRawClient();
+  if (!raw || typeof raw.rpc !== 'function' || !raw.auth || typeof raw.auth.getSession !== 'function') {
+    throw new Error('Cliente Supabase indisponível. Não é possível confirmar a gravação do Conselho.');
+  }
+  const { data: authData, error: authError } = await raw.auth.getSession();
+  if (authError) throw authError;
+  if (!authData || !authData.session) {
+    throw new Error('Sessão Supabase expirada. Entre novamente antes de registar ou concluir votos.');
+  }
+  const { data, error } = await raw.rpc(nome, args);
+  if (error) throw error;
+  if (data === null || data === undefined) {
+    throw new Error('O Supabase não devolveu confirmação da operação do Conselho.');
+  }
+  return data;
+}
+
+async function _sgeCarregarEstadoConselho(ano, classe, turma) {
+  const draftId = '__cn_votos_' + ano + '_' + classe + '_' + turma;
+  const actaId = '__acta_acta_' + ano + '_' + classe + '_' + turma;
+  const raw = _sgeConselhoRawClient();
+  if (raw && typeof raw.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+    try {
+      const { data, error } = await raw.from('cfg').select('id,data').in('id', [draftId, actaId]);
+      if (error) throw error;
+      const rows = Array.isArray(data) ? data : [];
+      const draft = rows.find(x => x.id === draftId)?.data || null;
+      const acta = rows.find(x => x.id === actaId)?.data || null;
+      if (draft || acta) {
+        const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+        window.__SGE_SUPPRESS_AUTO_SYNC = true;
+        try {
+          for (const row of rows) {
+            if (row && row.id && row.data) await dbPut('cfg', { ...row.data, id: row.id });
+          }
+        } finally {
+          window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
+        }
+        return { draft, acta };
+      }
+    } catch (error) {
+      console.warn('[Conselho] Falha ao ler estado remoto; será verificada a cópia local:', error);
+    }
+  }
+  const [draftLocal, actaLocal] = await Promise.all([
+    dbGet('cfg', draftId),
+    dbGet('cfg', actaId)
+  ]);
+  return { draft: draftLocal || null, acta: actaLocal || null };
+}
+
+async function _sgeGuardarVotoConselho(ano, classe, turma, alunoId, voto) {
+  const data = await _sgeConselhoRpc('sge_conselho_guardar_voto', {
+    p_ano: String(ano),
+    p_classe: String(classe),
+    p_turma: String(turma),
+    p_aluno_id: String(alunoId),
+    p_voto: voto === null ? null : voto
+  });
+  if (!data || typeof data !== 'object' || !data.id || !data.votos) {
+    throw new Error('A resposta do Supabase não contém o rascunho de votação confirmado.');
+  }
+  const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC = true;
+  try { await dbPut('cfg', data); }
+  finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
+  try {
+    localStorage.setItem('cn_acta_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
+  } catch (e) {}
+  return data;
+}
+
 // ========== CONSELHO DE NOTAS ==========
 async function loadConselho(){
   const c=gv('cn-cls'), t=gv('cn-trm');
@@ -6893,10 +6976,13 @@ async function loadConselho(){
       +'</tr>';
   });
 
-  // Carregar acta guardada para esta turma
+  // O estado remoto é a fonte de verdade: rascunho de votos e acta concluída.
+  const _estadoCN = await _sgeCarregarEstadoConselho(S.ano, c, t);
   const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
-  let _actaSalva = {};
-  try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
+  let _actaSalva = _estadoCN.acta || _estadoCN.draft || {};
+  if (!Object.keys(_actaSalva).length) {
+    try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
+  }
 
   // Guardar lista para uso no export de actas
   if (!window._cnListaAtual) window._cnListaAtual = {};
@@ -6926,10 +7012,12 @@ async function loadConselho(){
     +'</div>'
     +'</div>';
 
-  // Inicializar dados de votação desta turma em memória
+  // Inicializar votos a partir do estado confirmado no Supabase.
   if (!window._cnVotos) window._cnVotos = {};
   const _vKey = S.ano+'_'+c+'_'+t;
-  if (!window._cnVotos[_vKey]) window._cnVotos[_vKey] = _actaSalva.votos || {};
+  window._cnVotos[_vKey] = _actaSalva.votos || {};
+  if (!window._cnEstado) window._cnEstado = {};
+  window._cnEstado[_vKey] = _actaSalva;
 
   // Restaurar estado visual dos botões votado
   Object.keys(window._cnVotos[_vKey]).forEach(aid => {
@@ -6937,9 +7025,13 @@ async function loadConselho(){
     if (btn) { btn.style.background='#16a34a'; btn.textContent='✅ Votado'; }
   });
 
-  // Handler botões Votado
+  // Handler botões Votado. Actas concluídas ficam bloqueadas.
+  const _cnFechado = _actaSalva.estado === 'concluido' || _actaSalva.status === 'concluido' || !!_actaSalva.concluidoEm;
   cont.querySelectorAll('.btn-cn-votado').forEach(btn => {
+    btn.disabled = _cnFechado;
+    if (_cnFechado) { btn.title = 'Conselho concluído; votação bloqueada.'; btn.style.opacity = '.55'; }
     btn.addEventListener('click', () => {
+      if (_cnFechado) return;
       const aid = btn.dataset.aid;
       const nome = btn.dataset.nome;
       const discsNeg = JSON.parse(decodeURIComponent(btn.dataset.discs));
@@ -6958,7 +7050,12 @@ async function loadConselho(){
   const btnConcluir = document.getElementById('btn-concluir-conselho');
   const btnExportar = document.getElementById('btn-exportar-actas');
   if (currentUser && currentUser.role === 'admin') {
-    if (btnConcluir) { btnConcluir.style.display=''; btnConcluir.onclick = () => _concluirConselho(c, t, lista, isExame); }
+    if (btnConcluir) {
+      btnConcluir.style.display='';
+      btnConcluir.disabled = _cnFechado;
+      btnConcluir.textContent = _cnFechado ? '🔒 Conselho concluído' : 'Concluir Conselho';
+      btnConcluir.onclick = () => { if (!_cnFechado) _concluirConselho(c, t, lista, isExame); };
+    }
     if (btnExportar) { btnExportar.style.display=''; btnExportar.onclick = _abrirModalExportarActas; }
   }
 }
@@ -7014,30 +7111,52 @@ function _abrirModalVotado(aid, nome, discsNeg, notasNeg, vKey, c, t, lista, isE
   _atualizarResumo();
 
   const btnRem = document.getElementById('cv-btn-remover');
-  if (btnRem) btnRem.addEventListener('click', () => {
-    delete window._cnVotos[vKey][aid];
-    mo.remove();
-    _atualizarActaPreview(vKey, c, t, lista, isExame);
-    const row = document.getElementById('cn-row-'+aid);
-    if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#2563eb';b.textContent='🗳️ Votado';} }
-    if(typeof toast==='function') toast('Voto removido.','info');
+  if (btnRem) btnRem.addEventListener('click', async () => {
+    btnRem.disabled = true;
+    try {
+      const salvo = await _sgeGuardarVotoConselho(S.ano, c, t, aid, null);
+      window._cnVotos[vKey] = salvo.votos || {};
+      window._cnEstado = window._cnEstado || {};
+      window._cnEstado[vKey] = salvo;
+      mo.remove();
+      _atualizarActaPreview(vKey, c, t, lista, isExame);
+      const row = document.getElementById('cn-row-'+aid);
+      if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#2563eb';b.textContent='🗳️ Votado';} }
+      if(typeof toast==='function') toast('Voto removido e confirmado no Supabase.','info');
+    } catch (error) {
+      btnRem.disabled = false;
+      console.error('[Conselho] Falha ao remover voto:', error);
+      if(typeof toast==='function') toast('Não foi possível remover o voto: '+(error.message||error),'error',6000);
+    }
   });
 
-  document.getElementById('cv-btn-concluir').addEventListener('click', () => {
+  const btnSalvarVoto = document.getElementById('cv-btn-concluir');
+  btnSalvarVoto.addEventListener('click', async () => {
     const sel = [...mo.querySelectorAll('.cv-disc-chk:checked')];
     if (sel.length===0) { if(typeof toast==='function') toast('Seleccione pelo menos uma disciplina.','error'); return; }
     const discsVotadas = sel.map(i=>i.dataset.disc);
     const pontosVotados = sel.reduce((acc,i)=>{ acc[i.dataset.disc]=parseInt(i.dataset.pts); return acc; },{});
     const naoVotadas = discsNeg.filter(d=>!discsVotadas.includes(d));
     const situacao = naoVotadas.length===0 ? 'Apto/a' : 'Recurso';
-    if (!window._cnVotos[vKey]) window._cnVotos[vKey]={};
-    window._cnVotos[vKey][aid] = { nome, discsVotadas, pontosVotados, naoVotadas, situacao, notasNeg };
-    mo.remove();
-    // Actualizar botão na tabela
-    const row = document.getElementById('cn-row-'+aid);
-    if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#16a34a';b.textContent='✅ Votado';} }
-    _atualizarActaPreview(vKey, c, t, lista, isExame);
-    if(typeof toast==='function') toast('Voto registado para '+nome,'success');
+    const voto = { nome, discsVotadas, pontosVotados, naoVotadas, situacao, notasNeg };
+    btnSalvarVoto.disabled = true;
+    btnSalvarVoto.textContent = 'A guardar...';
+    try {
+      const salvo = await _sgeGuardarVotoConselho(S.ano, c, t, aid, voto);
+      window._cnVotos[vKey] = salvo.votos || {};
+      window._cnEstado = window._cnEstado || {};
+      window._cnEstado[vKey] = salvo;
+      mo.remove();
+      const row = document.getElementById('cn-row-'+aid);
+      if (row) { const b=row.querySelector('.btn-cn-votado'); if(b){b.style.background='#16a34a';b.textContent='✅ Votado';} }
+      _atualizarActaPreview(vKey, c, t, lista, isExame);
+      if(typeof toast==='function') toast('Voto de '+nome+' gravado e confirmado no Supabase.','success',4500);
+    } catch (error) {
+      btnSalvarVoto.disabled = false;
+      btnSalvarVoto.textContent = '✅ Tentar novamente';
+      console.error('[Conselho] Falha ao persistir voto:', error);
+      if(typeof toast==='function') toast('Voto não foi registado. O servidor não confirmou a gravação: '+(error.message||error),'error',7000);
+    }
   });
 }
 
@@ -7093,21 +7212,45 @@ function _gerarTextoActa(actaData, lista, c, t, ano, isExame) {
 }
 
 async function _concluirConselho(c, t, lista, isExame) {
+  if (!currentUser || currentUser.role !== 'admin') {
+    if(typeof toast==='function') toast('Apenas o administrador pode concluir o Conselho.','error');
+    return;
+  }
   const vKey = S.ano+'_'+c+'_'+t;
   const votos = window._cnVotos&&window._cnVotos[vKey]||{};
   const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
   const preview = document.getElementById('cn-acta-preview');
-  if (preview) preview.textContent = texto;
-  // Guardar na BD
-  const acId = 'acta_'+S.ano+'_'+c+'_'+t;
-  const acObj = { id:acId, ano:S.ano, classe:c, turma:t, votos, texto, concluidoEm: Date.now() };
+  const btn = document.getElementById('btn-concluir-conselho');
+  if (btn) { btn.disabled = true; btn.textContent = 'A concluir e validar...'; }
   try {
-    if (typeof fbWrite==='function') fbWrite('actas_conselho', acId, acObj);
-    if (typeof dbPut==='function') await dbPut('cfg', Object.assign({id:'__acta_'+acId}, acObj));
-  } catch(e){}
-  // Também guardar localmente
-  try { localStorage.setItem('cn_acta_'+S.ano+'_'+c+'_'+t, JSON.stringify(acObj)); } catch(e){}
-  if(typeof toast==='function') toast('✅ Conselho concluído e acta guardada!','success',4000);
+    // Uma única RPC grava as decisões, regista as notas originais/oficiais,
+    // guarda a acta e fecha o rascunho na mesma transacção PostgreSQL.
+    const acObj = await _sgeConselhoRpc('sge_conselho_concluir', {
+      p_ano: String(S.ano),
+      p_classe: String(c),
+      p_turma: String(t),
+      p_texto: texto
+    });
+    if (!acObj || acObj.status !== 'concluido' || !Array.isArray(acObj.decisoes)) {
+      throw new Error('O servidor não confirmou a conclusão integral da acta e das decisões.');
+    }
+    const cfgObj = { ...acObj, id: '__acta_' + acObj.id };
+    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC = true;
+    try { await dbPut('cfg', cfgObj); }
+    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
+    if (preview) preview.textContent = acObj.texto || texto;
+    if (!window._cnEstado) window._cnEstado = {};
+    window._cnEstado[vKey] = acObj;
+    try { localStorage.setItem('cn_acta_'+S.ano+'_'+c+'_'+t, JSON.stringify(acObj)); } catch(e){}
+    if (btn) { btn.textContent = '🔒 Conselho concluído'; btn.disabled = true; }
+    document.querySelectorAll('#cn-container .btn-cn-votado').forEach(b => { b.disabled = true; b.style.opacity = '.55'; });
+    if(typeof toast==='function') toast('Conselho concluído. Acta e '+acObj.totalDisciplinasAprovadas+' decisão(ões) confirmadas no Supabase.','success',6000);
+  } catch (error) {
+    console.error('[Conselho] Falha transaccional ao concluir:', error);
+    if (btn) { btn.disabled = false; btn.textContent = 'Concluir Conselho'; }
+    if(typeof toast==='function') toast('O Conselho NÃO foi concluído. Nenhuma decisão foi confirmada: '+(error.message||error),'error',8000);
+  }
 }
 
 function _imprimirActaCN(c, t, lista, isExame) {
@@ -7304,15 +7447,14 @@ function _abrirModalExportarActas() {
         });
         const dtT=(S.directores||[]).find(x=>x.classe===cSel&&x.turma===tSel);
         const dtNT=dtT?dtT.nome:'___________________';
-        // Carregar votos da BD se disponível
+        // As exportações também lêem o estado persistido no Supabase.
         const vKeyT=S.ano+'_'+cSel+'_'+tSel;
         if (!window._cnVotos) window._cnVotos={};
-        if (!window._cnVotos[vKeyT]) {
-          try {
-            const raw=localStorage.getItem('cn_acta_'+S.ano+'_'+cSel+'_'+tSel);
-            if(raw){const p=JSON.parse(raw);window._cnVotos[vKeyT]=p.votos||{};}
-          } catch(e){}
-        }
+        const estadoT = await _sgeCarregarEstadoConselho(S.ano,cSel,tSel);
+        const salvoT = estadoT.acta || estadoT.draft || {};
+        window._cnVotos[vKeyT] = salvoT.votos || {};
+        if (!window._cnEstado) window._cnEstado={};
+        window._cnEstado[vKeyT] = salvoT;
         if(!window._cnListaAtual)window._cnListaAtual={};
         window._cnListaAtual[vKeyT]=candidatosT;
         _abrirJanelaActaPDF(cSel,tSel,_gerarTextoActa({votos:window._cnVotos[vKeyT]||{}},candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.cab5||S.cab1||'');
