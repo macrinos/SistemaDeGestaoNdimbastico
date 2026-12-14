@@ -84,14 +84,23 @@
     if (historyMatch?.decision === 'auto_link') {
       return { action: 'auto_link_history', student: historyMatch.student };
     }
+    // A lista actual é a fonte de verdade. Se o nome do Excel não existe
+    // na escola actual, ignora-se a linha mesmo que exista uma identidade
+    // histórica antiga; não se deve criar revisão para ex-alunos ausentes.
+    if (currentMatch?.decision === 'no_candidate') {
+      return { action: 'ignore', reason: 'no_match_in_current_roster' };
+    }
     if (currentMatch?.decision === 'unavailable') {
       return { action: 'review', reason: 'current_roster_unavailable' };
     }
-    if (historyMatch?.decision === 'manual_review' || currentMatch?.decision === 'manual_review') {
+    if (currentMatch?.decision === 'manual_review') {
+      return { action: 'review', reason: 'ambiguous_current_roster_match' };
+    }
+    if (historyMatch?.decision === 'manual_review') {
       return { action: 'review' };
     }
-    if (historyMatch?.decision === 'no_candidate' && currentMatch?.decision === 'no_candidate') {
-      return { action: 'ignore', reason: 'no_match_in_historical_or_current_roster' };
+    if (historyMatch?.decision === 'no_candidate' && !currentMatch) {
+      return { action: 'ignore', reason: 'no_match_in_current_roster' };
     }
     return { action: 'continue' };
   }
