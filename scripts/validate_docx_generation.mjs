@@ -155,7 +155,7 @@ async function generatedDoc(classe,id) {
     'o fragmento residual enguela não pode duplicar Benguela no certificado');
   assert(!/Província[^,]*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
     'o fragmento enguela também deve desaparecer quando o modelo EJA tem campos de município/província em branco');
-  assert(!/Província[^,]*,{2,}/i.test(bodyText.replace(/\s+/g,' ')),
+  assert(!/Província[^,]*,\s*,+/i.test(bodyText.replace(/\s+/g,' ')),
     'a província não pode ficar seguida de vírgulas duplicadas');
   const mediaEsperada=classe==='9'?'13 (treze valores)':'12 (doze valores)';
   assert(bodyText.includes('Média Final de '+mediaEsperada),'a média do texto corrido deve coincidir com a média calculada');
