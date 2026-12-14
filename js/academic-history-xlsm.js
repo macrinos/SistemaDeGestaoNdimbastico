@@ -167,6 +167,26 @@
     }
     return {disciplineRow,gradeTypeRow};
   }
+  // Nos modelos 2025/2026, os cabeçalhos são fixos no topo da pauta.
+  // Detectá-los relativamente a cada aluno fazia com que, a partir de poucas
+  // linhas, a janela deixasse de incluir os cabeçalhos e todas as notas seguintes
+  // fossem silenciosamente ignoradas. Detectar uma vez na zona de cabeçalho.
+  function detectWorkbookHeaderRows(grid,learningPath,sheet,XLSX){
+    let disciplineRow=-1,gradeTypeRow=-1,disciplineScore=0,gradeTypeScore=0;
+    const limit=Math.min(grid.length,40);
+    for(let r=0;r<limit;r++){
+      const row=grid[r]||[];let dCount=0,gCount=0;
+      for(let col=0;col<row.length;col++){
+        const cell=headerCell(sheet,r,col,XLSX);
+        if(classifyDiscipline(cell?.v??cell?.w,learningPath))dCount++;
+        if(classifyGradeType(cell?.v??cell?.w))gCount++;
+      }
+      if(dCount>disciplineScore){disciplineScore=dCount;disciplineRow=r;}
+      if(gCount>gradeTypeScore){gradeTypeScore=gCount;gradeTypeRow=r;}
+    }
+    if(disciplineRow<0||gradeTypeRow<0)throw new Error('Não foi possível identificar os cabeçalhos de disciplinas e classificações na «Pauta Final» 2025/2026.');
+    return {disciplineRow,gradeTypeRow};
+  }
   function headerForColumn(grid,headerRows,col,learningPath,sheet,XLSX){
     const disciplineCell=headerRows.disciplineRow>=0?headerCell(sheet,headerRows.disciplineRow,col,XLSX):null;
     const gradeCell=headerRows.gradeTypeRow>=0?headerCell(sheet,headerRows.gradeTypeRow,col,XLSX):null;
@@ -175,9 +195,9 @@
     const period=gradeType==='MT1'?'T1':gradeType==='MT2'?'T2':gradeType==='MT3'?'T3':'';
     return {discipline,gradeType,period};
   }
-  function extractGrades(grid,student,learningPath,sheetName,XLSX,sheet){
+  function extractGrades(grid,student,learningPath,sheetName,XLSX,sheet,knownHeaderRows){
     const row=grid[student.rowIndex]||[],grades=[];
-    const headerRows=detectHeaderRows(grid,student,learningPath,sheet,XLSX);
+    const headerRows=knownHeaderRows||detectHeaderRows(grid,student,learningPath,sheet,XLSX);
     for(let col=0;col<row.length;col++){
       if(col===student.nameCol||col===student.orderCol)continue;
       const cell=row[col];
@@ -302,6 +322,7 @@
     const finalBook=XLSX.read(buffer,{type:'array',sheets:[finalName],cellFormula:true,cellDates:true,cellNF:true,raw:true});
     const finalSheet=finalBook.Sheets[finalName],finalGrid=readSheetGrid(finalSheet,XLSX);
     const learningPath=['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular';
+    const workbookHeaderRows=detectWorkbookHeaderRows(finalGrid,learningPath,finalSheet,XLSX);
     // A lista oficial define a identidade. A Pauta Final fornece as classificações.
     // Se a pauta também tiver nomes, validamos a posição física antes de associar notas.
     const nameColumnScores=new Map();
@@ -319,7 +340,7 @@
     const gradeOrderCol=gradeNameCol>0?gradeNameCol-1:-1;
     const rows=roster.map(student=>{
       const gradeStudent={...student,nameCol:gradeNameCol,orderCol:gradeOrderCol};
-      const extractedGrades=extractGrades(finalGrid,gradeStudent,learningPath,finalName,XLSX,finalSheet);
+      const extractedGrades=extractGrades(finalGrid,gradeStudent,learningPath,finalName,XLSX,finalSheet,workbookHeaderRows);
       const reconciled=reconcileGrades(extractedGrades);
       const grades=reconciled.grades;
       const rosterRow=rosterGrid[student.rowIndex]||[];
@@ -454,5 +475,5 @@
   function classNamesForMetadata(code){
     return ({'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe',EJA1:'1º Ano EJA',EJA2:'2º Ano EJA'})[code]||code;
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,findStudentRows,findRosterRows2025,headerForColumn,extractFinalStatus,reconcileGrades,parseWorkbookBuffer});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,likelyStudentName,findStudentRows,findRosterRows2025,headerForColumn,extractFinalStatus,reconcileGrades,detectWorkbookHeaderRows,parseWorkbookBuffer});
 });

@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.5.0-supabase-roster-match';
+const VERSION='academic-history-ui/1.6.0-fixed-2025-headers';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -161,17 +161,29 @@ async function importFiles(files){
    const existing=await rpc('find_academic_history_import_by_sha256',{p_file_sha256:hash});
    if(existing?.id){
     if(existing.import_status==='committed'||existing.import_status==='review'){
-     // Reconciliar por folha/linha; o RPC protege as matrículas já gravadas
-     // e reabre apenas linhas antigas ainda não copiadas.
-     await rpc('refresh_academic_history_import_pending_rows',{p_import_id:existing.id,p_rows:parsed.rows.map(row=>({...row,raw_student_data:{
+     const refreshedRows=parsed.rows.map(row=>({...row,raw_student_data:{
       ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
       parser_duplicate:!!row.parser_duplicate,source_file:file.name
-     }}))});
-     const automatic=await autoReviewImport(existing.id,parsed.rows,currentIndex);
+     }}));
+     // Primeiro repara notas de matrículas já confirmadas, sem recriar alunos,
+     // alterar ligações ou apagar classificações que já existam.
+     const gradeRepair=await rpc('repair_academic_history_import_committed_grades',{
+      p_import_id:existing.id,p_rows:refreshedRows
+     });
+     let automatic={autoReviewed:0,pendingRows:0,commit:null,commitError:null,error:null};
+     if(existing.import_status==='review'){
+      // As linhas pendentes são reconciliadas separadamente das matrículas
+      // já gravadas; o RPC aceita agora identidade em C (modelo antigo) ou D
+      // (Lista dos alunos dos modelos 2025/2026).
+      await rpc('refresh_academic_history_import_pending_rows',{p_import_id:existing.id,p_rows:refreshedRows});
+      automatic=await autoReviewImport(existing.id,parsed.rows,currentIndex);
+     }
      const stored=await getImport(existing.id);
      const storedRows=stored?.rows||[];
      const pendingRows=storedRows.filter(row=>['candidate','pending'].includes(row.match_status)).length;
-     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,...automatic,resumed:true});
+     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,...automatic,
+      repairedRows:Number(gradeRepair?.processed_rows||0),repairedGrades:Number(gradeRepair?.grade_rows_upserted||0),
+      skippedRepairRows:Number(gradeRepair?.skipped_rows||0),resumed:true});
      continue;
     }
     throw new Error('Este ficheiro já possui uma importação em estado «'+existing.import_status+'». Consulte a lista de importações antes de tentar novamente.');
@@ -533,9 +545,12 @@ async function onImportClick(){
   const resumedImports=result.filter(x=>x.resumed);
   const committedRows=committed.reduce((n,x)=>n+Number(x.commit?.enrollments_created||0),0);
   const committedGrades=committed.reduce((n,x)=>n+Number(x.commit?.grades_created||0),0);
+  const repairedRows=resumedImports.reduce((n,x)=>n+Number(x.repairedRows||0),0);
+  const repairedGrades=resumedImports.reduce((n,x)=>n+Number(x.repairedGrades||0),0);
   const message=committedRows+' aluno(s) e '+committedGrades+' classificações copiadas para o Histórico Escolar.'+
+   (repairedGrades?' '+repairedGrades+' classificações recuperadas em '+repairedRows+' matrícula(s) histórica(s), sem duplicar alunos.':'')+
    (alreadyImported.length?' '+alreadyImported.length+' ficheiro(s) já estavam integralmente importados.':'')+
-   (resumedImports.length?' '+resumedImports.length+' importação(ões) anterior(es) foram recuperadas.':'');
+   (resumedImports.length?' '+resumedImports.length+' importação(ões) anterior(es) foram reprocessadas.':'');
   const errorSummary=fileErrors.map(x=>x.file+': '+x.error).join(' | ');
   if(input)input.value='';
   if(pendingImports.length){
@@ -546,9 +561,9 @@ async function onImportClick(){
    await openImport(pendingImportQueue.shift());
   }else{
    const host=$('ah-review');
-   const statusTitle=committedRows?'✓ Dados copiados com sucesso':'Nenhum dado foi copiado';
+   const statusTitle=(committedRows||repairedGrades)?'✓ Dados copiados/recuperados com sucesso':'Nenhum dado foi copiado';
    const errorsHtml=errorSummary?'<div class="alert a-w mt">Ficheiros não processados: '+esc(errorSummary)+'</div>':'';
-   if(host)host.innerHTML='<div class="card"><strong>'+statusTitle+'</strong><p>'+esc(message)+'</p><p class="muted">Os alunos foram identificados segundo o modelo do ficheiro e as classificações foram extraídas da «Pauta Final». Os dados copiados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p>'+errorsHtml+'</div>';
+   if(host)host.innerHTML='<div class="card"><strong>'+statusTitle+'</strong><p>'+esc(message)+'</p><p class="muted">Os alunos foram identificados segundo o modelo do ficheiro e as classificações foram extraídas da «Pauta Final». As classificações recuperadas já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p>'+errorsHtml+'</div>';
    toast(message+(errorSummary?' Alguns ficheiros não foram processados: '+errorSummary:''),errorSummary?'warning':'success',9000);
   }
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}

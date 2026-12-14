@@ -98,6 +98,9 @@ jobs:
               Path("supabase/migrations/20261213200000_academic_history_core.sql"),
               Path("supabase/migrations/20261213213000_academic_history_workflows.sql"),
               Path("supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"),
+              Path("supabase/migrations/20261214143141_academic_history_grade_repair.sql"),
+              Path("supabase/migrations/20261214143550_academic_history_grade_repair_privileges.sql"),
+              Path("supabase/migrations/20261214143815_academic_history_grade_repair_private_function.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -142,6 +145,21 @@ jobs:
           assert "academic_history_imports_active_sha256_unique" in core
           assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type)" in core.lower()
           assert "unique (academic_student_id, class_code, school_year)" in core.lower()
+          repair_sql = paths[3].read_text(encoding="utf-8")
+          repair_privileges_sql = paths[4].read_text(encoding="utf-8")
+          repair_private_sql = paths[5].read_text(encoding="utf-8")
+          assert "function public.refresh_academic_history_import_pending_rows" in repair_sql.lower()
+          assert "identity_source" in repair_sql
+          assert "function public.repair_academic_history_import_committed_grades" in repair_sql.lower()
+          assert "security invoker" in repair_sql.lower()
+          assert "security definer" in repair_privileges_sql.lower()
+          assert "function private.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "security definer" in repair_private_sql.lower()
+          assert "function public.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "security invoker" in repair_private_sql.lower()
+          assert "revoke all on function private.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "grant execute on function private.repair_academic_history_import_committed_grades(uuid,jsonb) to authenticated" in repair_private_sql.lower()
+          assert "grant execute on function public.repair_academic_history_import_committed_grades(uuid,jsonb) to authenticated" in repair_private_sql.lower()
           bulk_reject_sql = paths[2].read_text(encoding="utf-8")
           assert "v_action not in ('confirmed_existing', 'create_new', 'duplicate', 'rejected')" in bulk_reject_sql
           assert "private.can_manage_academic_history()" in bulk_reject_sql
