@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.5.0';
-let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
+let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -56,9 +56,9 @@ function classify(student,notesMap,year){
  }
  return {key:'pending',label:'Situação por regularizar',status,gradeCheck};
 }
-async function analyze(){
+async function analyze(yearOverride=null){
  assertAdmin();
- const year=String(window.S&&window.S.ano||'').trim();
+ const year=String(yearOverride||window.S&&window.S.ano||'').trim();
  if(!year)throw new Error('O ano lectivo activo não está definido.');
  const btn=$('ayl-analyze');
  if(btn){btn.disabled=true;btn.textContent='A analisar…';}
@@ -241,29 +241,33 @@ async function resumeCurrentClosure(){
  assertAdmin();
  const year=String(window.S&&window.S.ano||'').trim();
  let result=await rawClient().from('academic_year_closures')
-  .select('id,status,school_year,next_school_year,closure_version')
+  .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
   .eq('school_year',year)
-  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened'])
+  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
  if(result.error)throw result.error;
  if(!result.data){
   result=await rawClient().from('academic_year_closures')
-   .select('id,status,school_year,next_school_year,closure_version')
-   .eq('next_school_year',year).eq('status','opened')
+   .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
+   .eq('next_school_year',year).in('status',['opened','reopened'])
    .order('closure_version',{ascending:false}).limit(1).maybeSingle();
   if(result.error)throw result.error;
  }
  if(!result.data){
-  if(window.toast)window.toast('Não existe um processo de encerramento em curso ou aberto para '+year+'.','warning',5000);
+  if(window.toast)window.toast('Não existe um processo de encerramento em curso, reaberto ou aberto para '+year+'.','warning',5000);
   return null;
  }
  lastClosureId=result.data.id;
  lastClosureSchoolYear=result.data.school_year;
  lastClosureNextYear=result.data.next_school_year;
+ lastClosureVersion=result.data.closure_version;
+ lastClosureReopenReason=result.data.reopen_reason||null;
+ lastClosurePreviousStatus=null;
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
+ lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;
  if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'){
   const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
   if(archive.error)throw archive.error;
@@ -280,11 +284,13 @@ async function resumeCurrentClosure(){
   await loadIdentityReviews();
   await loadTransitionReviews();
   renderArchiveButton();
- }else{
+ }else if(result.data.status==='blocked'||result.data.status==='results_consolidated'){
   await prepareIdentityReviews();
   await loadTransitionReviews();
+ }else if(result.data.status==='reopened'){
+  renderArchiveButton();
  }
- if(window.toast)window.toast('Processo '+result.data.closure_version+' de '+year+' retomado. Estado: '+result.data.status+'.','success',5000);
+ if(window.toast)window.toast('Processo '+result.data.closure_version+' de '+result.data.school_year+' retomado. Estado: '+result.data.status+'.','success',5000);
  return result.data;
 }
 
@@ -322,6 +328,14 @@ async function sha256Hex(value){
 }
 function renderArchiveButton(){
  const host=$('ayl-archive-action');if(!host)return;
+ if(lastClosureStatus==='reopened'&&lastClosureId){
+  host.innerHTML='<div class="alert a-in">Encerramento reaberto · versão '+Number(lastClosureVersion||0)+' · Ano '+esc(lastClosureSchoolYear||'')+'. Motivo: '+esc(lastClosureReopenReason||'—')+'. A reanálise será feita sobre o ano de origem, sem alterar o ano activo do sistema.</div><button class="btn btn-p" id="ayl-reanalyze-reopened">Reanalisar '+esc(lastClosureSchoolYear||'Ano Lectivo')+'</button><div id="ayl-reopen-analysis-status" class="muted" style="font-size:12px;margin-top:7px"></div>';
+  $('ayl-reanalyze-reopened')?.addEventListener('click',()=>analyze(lastClosureSchoolYear).catch(error=>{
+   const status=$('ayl-reopen-analysis-status');if(status)status.textContent='Análise não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  return;
+ }
  if((lastClosureStatus==='archived'||lastClosureStatus==='transition_ready'||lastClosureStatus==='opened')&&lastArchiveMeta){
   const summary=lastTransitionSummary||{};
   const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
@@ -331,7 +345,8 @@ function renderArchiveButton(){
     ? '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-execute-transition">Criar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">Esta operação cria novos registos para os alunos autorizados, sem alterar os registos do ano arquivado.</div></div>'
     : lastClosureStatus==='transition_ready'
       ? '<div class="alert a-ok" style="margin-top:12px">Transição concluída · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">Abrir Ano Lectivo '+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.</div></div>'
-      : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>');
+      : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
+   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div></div>';
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
    const status=$('ayl-transition-status');if(status)status.textContent='Transição não concluída: '+(error.message||String(error));
@@ -339,6 +354,10 @@ function renderArchiveButton(){
   }));
   $('ayl-open-next-year')?.addEventListener('click',()=>openNextAcademicYear().catch(error=>{
    const status=$('ayl-open-year-status');if(status)status.textContent='Abertura não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  $('ayl-reopen-closure')?.addEventListener('click',()=>reopenCurrentClosure().catch(error=>{
+   const status=$('ayl-reopen-status');if(status)status.textContent='Reabertura não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
   return;
@@ -353,6 +372,29 @@ function renderArchiveButton(){
 }
 function nextYearFromArchive(){
  return lastClosureNextYear||lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
+}
+async function reopenCurrentClosure(){
+ assertAdmin();
+ if(!lastClosureId||!['archived','transition_ready','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
+ const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
+ if(reason===null)return null;
+ if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
+ const button=$('ayl-reopen-closure'),status=$('ayl-reopen-status');
+ if(button){button.disabled=true;button.textContent='A reabrir…';}
+ const result=await rawClient().rpc('reopen_academic_year_closure',{p_closure_id:lastClosureId,p_reason:String(reason).trim()});
+ if(result.error)throw result.error;
+ lastClosureId=result.data.closure_id;
+ lastClosureSchoolYear=result.data.school_year;
+ lastClosureNextYear=result.data.next_school_year;
+ lastClosureVersion=result.data.closure_version;
+ lastClosureReopenReason=String(reason).trim();
+ lastClosurePreviousStatus=result.data.previous_status;
+ lastClosureStatus='reopened';
+ reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastAnalysis=null;
+ renderArchiveButton();
+ if(window.toast)window.toast('Nova versão de encerramento criada. A reanalisar '+lastClosureSchoolYear+'.','success',6000);
+ await analyze(lastClosureSchoolYear);
+ return result.data;
 }
 async function openNextAcademicYear(){
  assertAdmin();
