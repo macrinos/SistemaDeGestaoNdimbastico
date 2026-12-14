@@ -337,12 +337,12 @@
   }
   function mark(npClasse, classCode, key) {
     const value = findValue(npClasse[classCode], key);
-    return value === null || value === undefined || value === '' || !Number.isFinite(Number(value))
-      ? '--' : String(Math.round(Number(value)));
+    return value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) || Number(value) === 0
+      ? '' : String(Math.round(Number(value)));
   }
   function finalText(mFinais, key) {
     const value = findValue(mFinais, key);
-    return value === null || value === undefined || value === '' ? '--' : extenso(value);
+    return value === null || value === undefined || value === '' || Number(value) === 0 ? '' : extenso(value);
   }
   function fillTable9(doc, data) {
     const rows = rowsOf(doc);
