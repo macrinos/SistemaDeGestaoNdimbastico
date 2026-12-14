@@ -8,12 +8,16 @@ on:
       - 'js/app.js'
       - 'js/academic-year-lifecycle.js'
       - 'scripts/validate_year_transition_data_access.mjs'
+      - 'scripts/validate_academic_year_lifecycle_schema.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/year-transition-validation.yml'
   pull_request:
     paths:
       - 'js/app.js'
       - 'js/academic-year-lifecycle.js'
       - 'scripts/validate_year_transition_data_access.mjs'
+      - 'scripts/validate_academic_year_lifecycle_schema.mjs'
+      - 'supabase/migrations/**'
       - '.github/workflows/year-transition-validation.yml'
 
 jobs:
@@ -26,3 +30,5 @@ jobs:
           node-version: 22
       - name: Validar consultas por ano e regras iniciais
         run: node scripts/validate_year_transition_data_access.mjs
+      - name: Validar versões, RLS e arquivo
+        run: node scripts/validate_academic_year_lifecycle_schema.mjs
