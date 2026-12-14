@@ -218,7 +218,117 @@ function buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral) {
   return t;
 }
 
+
+const CERT_SLOTS_9 = ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const CERT_SLOTS_EJA = ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
+function normalizarSlotMediaCertificado(disciplina) {
+  const nome = String(disciplina || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ').trim();
+  if (nome === 'lingua inglesa' || nome === 'lingua francesa' || nome === 'lingua estrangeira') return 'Língua Estrangeira';
+  if (nome.includes('fisica')) return 'Ed. Física';
+  if (nome.includes('moral') || nome === 'emc') return 'E.M.C';
+  if (nome.includes('visual') || nome === 'evp') return 'E.V.P';
+  if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
+  return String(disciplina || '').trim();
+}
+function calcularMediaFinalCertificado(data, aluno) {
+  const isEJA = String(aluno?.classe) === 'EJA2';
+  const classes = isEJA ? ['EJA1','EJA2'] : ['7','8','9'];
+  const slots = isEJA ? CERT_SLOTS_EJA : CERT_SLOTS_9;
+  const medias = {}, mFinais = {}, faltas = [];
+  let somaMedias = 0;
+  slots.forEach(slot => {
+    const valores = [], disciplinasOriginais = new Set();
+    classes.forEach(classe => {
+      const disciplinas = (data.disciplinasPorClasse && data.disciplinasPorClasse[classe]) || [];
+      let candidatas = disciplinas.filter(d => normalizarSlotMediaCertificado(d) === slot);
+      if (slot === 'Ed. Laboral' && candidatas.length > 1) {
+        const laborais = candidatas.filter(d => !/empreendedorismo/i.test(d));
+        if (laborais.length) candidatas = laborais;
+      }
+      const validas = candidatas.map(d => ({disciplina:d,valor:data.npClasse?.[classe]?.[d]}))
+        .filter(x => x.valor !== null && x.valor !== undefined && x.valor !== '' && Number.isFinite(Number(x.valor)));
+      if (!validas.length) { faltas.push((colTitulo(classe)||classe)+' — '+slot); return; }
+      validas.sort((a,b) => {
+        const rank = d => /empreendedorismo/i.test(d) ? 1 : 0;
+        return rank(a.disciplina)-rank(b.disciplina) || a.disciplina.localeCompare(b.disciplina,'pt-PT');
+      });
+      valores.push(Number(validas[0].valor));
+      disciplinasOriginais.add(validas[0].disciplina);
+    });
+    if (valores.length === classes.length) {
+      const media = valores.reduce((a,b)=>a+b,0)/classes.length;
+      medias[slot] = media; mFinais[slot] = Math.round(media); somaMedias += media;
+      disciplinasOriginais.forEach(nome=>{mFinais[nome]=Math.round(media);});
+      if (slot === 'Língua Estrangeira') {
+        mFinais['Língua Inglesa']=Math.round(media);
+        mFinais['Língua Francesa']=Math.round(media);
+      }
+    } else {
+      medias[slot]=null; mFinais[slot]=null;
+      disciplinasOriginais.forEach(nome=>{mFinais[nome]=null;});
+    }
+  });
+  return {medias,mFinais,mGeral:faltas.length?null:Math.round(somaMedias/slots.length),faltas,numeroClasses:classes.length,numeroDisciplinas:slots.length,classes};
+}
+let _certMediasBusy=false;
+function renderResultadosMediasCertificados(resultados) {
+  const host=document.getElementById('cert-medias-resultados'); if(!host)return;
+  const grupos=[{classe:'9',titulo:'9.ª Classe',slots:CERT_SLOTS_9},{classe:'EJA2',titulo:'2.º Ano EJA',slots:CERT_SLOTS_EJA}];
+  const fmt=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'—':Number(v).toLocaleString('pt-PT',{minimumFractionDigits:0,maximumFractionDigits:2});
+  host.innerHTML=grupos.map(grupo=>{
+    const linhas=resultados.filter(x=>x.aluno.classe===grupo.classe); if(!linhas.length)return '';
+    const head='<tr><th>Aluno</th><th>Turma</th>'+grupo.slots.map(s=>'<th>'+escHTML(s)+'</th>').join('')+'<th>Média Geral</th><th>Estado</th></tr>';
+    const body=linhas.map(item=>{
+      const c=item.calculo;
+      const valores=grupo.slots.map(slot=>'<td class="tc">'+(c?fmt(c.medias[slot]):'—')+'</td>').join('');
+      const media=c&&c.mGeral!==null?'<strong>'+numExt(c.mGeral)+'</strong>':'—';
+      const estado=item.erro?'Erro: '+item.erro:c.faltas.length?'Incompleto ('+c.faltas.length+' em falta)':'Completo';
+      const faltas=c&&c.faltas.length?'<div class="muted" style="font-size:10px;max-width:260px">'+escHTML(c.faltas.join('; '))+'</div>':'';
+      return '<tr><td>'+escHTML(item.aluno.nome||'Aluno')+'</td><td class="tc">'+escHTML(item.aluno.turma||'—')+'</td>'+valores+'<td class="tc">'+media+'</td><td>'+escHTML(estado)+faltas+'</td></tr>';
+    }).join('');
+    return '<div class="card mb"><div class="card-title">'+grupo.titulo+' · '+linhas.length+' aluno(s)</div><div class="tbl-wrap"><table><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div></div>';
+  }).join('')||'<div class="card">Não existem alunos elegíveis no ano lectivo activo.</div>';
+}
+async function calcularMediasTodosCertificados() {
+  if(_certMediasBusy)return;
+  const btn=document.getElementById('btn-calcular-medias-cert'),progress=document.getElementById('cert-medias-progress'),host=document.getElementById('cert-medias-resultados');
+  _certMediasBusy=true;if(btn){btn.disabled=true;btn.textContent='⏳ A calcular…';}if(host)host.innerHTML='';
+  try {
+    const alunos=(await getAllAlunosAno()).filter(a=>['9','EJA2'].includes(String(a.classe))).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
+    if(!alunos.length){if(progress)progress.textContent='Não existem alunos da 9.ª Classe ou do 2.º Ano EJA no ano lectivo activo.';renderResultadosMediasCertificados([]);return;}
+    const resultados=[];
+    for(let i=0;i<alunos.length;i++){
+      const aluno=alunos[i];if(progress)progress.textContent='A calcular '+(i+1)+' de '+alunos.length+' — '+(aluno.nome||'Aluno')+'…';
+      try{const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno);resultados.push({aluno,calculo:calcularMediaFinalCertificado(dados,aluno),erro:''});}
+      catch(error){resultados.push({aluno,calculo:null,erro:error.message||'Falha no cálculo'});}
+    }
+    renderResultadosMediasCertificados(resultados);
+    const completos=resultados.filter(x=>x.calculo&&!x.calculo.faltas.length).length;
+    if(progress)progress.textContent='Concluído: '+resultados.length+' aluno(s) analisados; '+completos+' com média completa; '+(resultados.length-completos)+' com dados em falta ou erro.';
+  } catch(error) {
+    console.error('[Certificados] Cálculo das médias:',error);
+    if(progress)progress.textContent='Falha ao calcular: '+(error.message||error);
+    if(host)host.innerHTML='<div class="alert a-w">'+escHTML(error.message||'Falha ao calcular as médias.')+'</div>';
+  } finally { _certMediasBusy=false;if(btn){btn.disabled=false;btn.textContent='🧮 Calcular médias de todos os alunos';} }
+}
+function bindCertificateSubtabs() {
+  const tabs=document.querySelectorAll('[data-cert-subtab]');if(!tabs.length)return;
+  tabs.forEach(button=>{
+    if(button.dataset.sgeBound==='1')return;button.dataset.sgeBound='1';
+    button.addEventListener('click',()=>{
+      const selected=button.dataset.certSubtab;tabs.forEach(tab=>tab.classList.toggle('active',tab===button));
+      const emissao=document.getElementById('cert-emissao-pane'),medias=document.getElementById('cert-medias-pane'),actions=document.getElementById('cert-top-actions');
+      if(emissao)emissao.style.display=selected==='emissao'?'':'none';
+      if(medias)medias.style.display=selected==='medias'?'':'none';
+      if(actions)actions.style.display=selected==='emissao'?'':'none';
+    });
+  });
+  const calculate=document.getElementById('btn-calcular-medias-cert');
+  if(calculate&&calculate.dataset.sgeBound!=='1'){calculate.dataset.sgeBound='1';calculate.addEventListener('click',calcularMediasTodosCertificados);}
+}
+
 async function loadCertificados() {
+  bindCertificateSubtabs();
   const lista = document.getElementById('cert-lista');
   const pv    = document.getElementById('cert-preview');
   if (!lista) return;
@@ -354,7 +464,10 @@ async function previewCertificado(aid) {
   const a = await dbGet('alunos', aid);
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
 
-  const { ciclo, idxAtual, dd, npClasse, mFinais, mGeral } = await (window.calcNotasCiclo||calcNotasCiclo)(a);
+  const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
+  const calculoMedia = calcularMediaFinalCertificado(dadosCiclo,a);
+  const { ciclo, idxAtual, dd, npClasse } = dadosCiclo;
+  const { mFinais, mGeral } = calculoMedia;
   const tabela = buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral);
 
   const Sv = S();
@@ -497,7 +610,10 @@ async function exportarCertExcel() {
 
   // ── Uma folha por aluno, com o layout do certificado ──────────
   for (const a of alunos) {
-    const { ciclo, idxAtual, dd, npClasse, mFinais, mGeral } = await (window.calcNotasCiclo||calcNotasCiclo)(a);
+    const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
+  const calculoMedia = calcularMediaFinalCertificado(dadosCiclo,a);
+  const { ciclo, idxAtual, dd, npClasse } = dadosCiclo;
+  const { mFinais, mGeral } = calculoMedia;
 
     const certNum   = Sv.certNum         || '';
     const decreto   = Sv.certDecretoNum  || '';
@@ -913,6 +1029,7 @@ function calcMediaGeralVIP(aluno, notas, ano) {
 // ── Exposição global ─────────────────────────────────────────
 window.loadCertificados    = loadCertificados;
 window.calcNotasCiclo      = calcNotasCiclo;
+window.calcularMediaFinalCertificado = calcularMediaFinalCertificado;
 window.buildTabela         = buildTabela;
 window.cicloTitulo         = cicloTitulo;
 window.numExt              = numExt;
