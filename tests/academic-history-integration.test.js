@@ -19,6 +19,7 @@ function makeHistoryContext(records, options={}) {
   };
   const window = {
     currentUser:{role:'admin'},
+    _sgeExigirDecisoesConselhoActualizadas:async()=>{},
     AcademicHistoryMatching:matching,
     _SB:{_client:{rpc:async(name,args)=>{
       calls.push({name,args});
