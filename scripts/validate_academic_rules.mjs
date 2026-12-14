@@ -25,7 +25,7 @@ const context = {
 };
 const names = ['pNota','discs','_sgeIsEducacaoFisica','_sgeDiscsResultado','calcMT','calcMFD','calcMediaGeral','calcNotaFinalEJA','calcSit'];
 vm.createContext(context);
-vm.runInContext(names.map(extract).join('\n') + '\nthis.api={discs,calcMT,calcMFD,calcMediaGeral,calcNotaFinalEJA,calcSit};', context);
+vm.runInContext(names.map(extract).join('\n') + '\n' + `function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){ return isExame ? calcNotaFinalEJA(nota,mfd) : mfd; }` + '\nthis.api={discs,calcMT,calcMFD,calcMediaGeral,calcNotaFinalEJA,calcSit};', context);
 vm.runInContext(extractFrom(certSource,'_sgeCanonicalCertSlot') + '\nthis.certSlot=_sgeCanonicalCertSlot;', context);
 const api = context.api;
 function marks(subjects, changes = {}) {
