@@ -203,7 +203,13 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
      ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates:historySimilar}
      : {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]};
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
-  if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
+  const identityDecision=m.resolveIdentityDecision(historyMatch,currentMatch);
+  if(identityDecision.action==='review')return;
+  if(identityDecision.action==='ignore'){
+   decisions.push({row_id:ctx.row_id,action:'rejected',
+    note:'Ignorado automaticamente: não existe correspondência com pelo menos dois componentes do nome na lista actual nem no histórico escolar. Aluno ausente da escola/lista actual.'});
+   return;
+  }
   if(historyMatch.decision==='auto_link'){
    const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source):null;
    decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,current_student:current,new_student:null,
@@ -214,10 +220,6 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
    decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(currentMatch.student.source),new_student:null,
     note:'Correspondência automática por nome exacto e único na lista actual.'+conflictNote});
    return;
-  }
-  if(historyMatch.decision==='no_candidate'&&currentMatch.decision==='no_candidate'){
-   decisions.push({row_id:ctx.row_id,action:'create_new',student_id:null,current_student:null,
-    new_student:normalizeStudent({nome:row.source_full_name}),note:'Nova identidade histórica criada automaticamente.'+conflictNote});
   }
  });
  if(decisions.length)await rpc('review_academic_history_rows_bulk',{p_import_id:importId,p_decisions:decisions});
