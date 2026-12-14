@@ -87,7 +87,7 @@
 
 - Implementada na branch a geração ZIP paginada, o manifesto com hashes por ficheiro, o upload privado, o download de verificação e o registo transaccional do arquivo.
 - Implementada a recuperação e descarga de um arquivo já verificado após recarregar a página.
-- Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `e1115eebf42d1ead3b790756d4ab337f45a15d4b`.
+- Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `c3e2aff28776527195ebe7da5f7302a3a19bfcb5` (workflow «Validação da transição do Ano Lectivo», todos os passos concluídos).
 - O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
 - Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
 - Próxima fase: preparar e criar, de forma idempotente e transaccional, as matrículas do novo Ano Lectivo, sem alterar matrículas históricas.
