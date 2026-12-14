@@ -7013,7 +7013,7 @@ async function loadConselho(){
         cellsHtml+='<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt1!=null?(n.mt1<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t1||'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt2!=null?(n.mt2<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t2||'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+(n.mt3!=null?(n.mt3<10?'#dc2626':'#1d4ed8'):'#555')+'">'+(t3||'-')+'</td>'
-          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(isNegDisc?'#fee2e2':'#f0fdf4')+';color:'+clrMfd+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>';
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(isNegDisc?'#fee2e2':'#f0fdf4')+';color:'+clrMfd+'">'+(notaOficial!=null?Math.round(notaOficial):'-')+'</td>';
       });
     }
     const media=calcMediaGeral(a,notasMap,S.ano).toFixed(2);
@@ -7732,9 +7732,9 @@ async function loadPG(){
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
-        if(mfd===null){sem++;neg++;}else{if(Math.round(mfd)<10)neg++;}
+        if(notaOficial===null){sem++;neg++;}else if(Number(notaOficial)<10){neg++;}
         const bg=negD?'#fee2e2':'';
-        const clrMfd=(mfd===null||negD)?'#dc2626':'#1d4ed8';
+        const clrMfd=(notaOficial===null||negD)?'#dc2626':'#1d4ed8';
         const t1=n.mt1!=null?parseFloat(n.mt1).toFixed(2):''; const t2=n.mt2!=null?parseFloat(n.mt2).toFixed(2):''; const t3=n.mt3!=null?parseFloat(n.mt3).toFixed(2):'';
         const clrT1=n.mt1!=null?(n.mt1<10?'#dc2626':'#1d4ed8'):'#555';
         const clrT2=n.mt2!=null?(n.mt2<10?'#dc2626':'#1d4ed8'):'#555';
@@ -7742,7 +7742,7 @@ async function loadPG(){
         return '<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT1+'">'+(t1||'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT2+'">'+(t2||'-')+'</td>'
           +'<td style="text-align:center;border:1px solid #ddd;font-size:8px;padding:2px;color:'+clrT3+'">'+(t3||'-')+'</td>'
-          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(bg||'#f0fdf4')+';color:'+clrMfd+'">'+(mfd!=null?Math.round(mfd):'-')+'</td>';
+          +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:2px;background:'+(bg||'#f0fdf4')+';color:'+clrMfd+'">'+(notaOficial!=null?Math.round(notaOficial):'-')+'</td>';
       }).join('');
     }
     let sit;
