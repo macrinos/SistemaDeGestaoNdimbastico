@@ -343,8 +343,12 @@ async function renderImport(id){
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
  const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
  const rejectedCount=allRows.filter(r=>['rejected','duplicate'].includes(r.match_status)).length;
- loadedRoster=loadedRoster||await loadCurrentRosterForMatching();
- const currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
+ let currentIndex=buildCurrentIndex([],false);
+ if(rows.length){
+  loadedRoster=loadedRoster||await loadCurrentRosterForMatching();
+  if(!isCurrent())return;
+  currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
+ }
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
  const candidateSets=rows.map(row=>{
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
