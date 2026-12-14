@@ -231,5 +231,13 @@ test('a emissão oficial falha em modo offline mesmo quando existe cache local',
   const pkgStart=source.indexOf('async function _gerarPacoteInterno');
   const pkgEnd=source.indexOf('async function gerarPacoteAnoPDF',pkgStart);
   assert.ok(source.slice(pkgStart,pkgEnd).includes('_sgeExigirDecisoesConselhoActualizadas(anoSel)'));
+  for (const fn of ['previewTermo','exportarExcelTermo','exportarExcelPG','imprimirTermoUnicoAnoAnt','imprimirTermoAnoAnt']) {
+    const startFn=source.indexOf('async function '+fn+'(');
+    assert.notEqual(startFn,-1,'Função documental '+fn+' encontrada');
+    const nextFn=source.indexOf('\nasync function ',startFn+10);
+    const body=source.slice(startFn,nextFn<0?undefined:nextFn);
+    assert.ok(body.includes('_sgeExigirDecisoesConselhoActualizadas('),
+      fn+' deve recusar emissão sem validação remota actual');
+  }
   assert.ok(certificatesSource.includes('window._sgeExigirDecisoesConselhoActualizadas(ano)'));
 });
