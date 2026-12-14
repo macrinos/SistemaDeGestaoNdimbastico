@@ -362,38 +362,46 @@ async function openNextAcademicYear(){
   if(opened.error)throw opened.error;
   lastClosureStatus='opened';
   lastTransitionSummary={...(lastTransitionSummary||{}),...(opened.data||{})};
-  if(window.S&&typeof window.S==='object'){
-   let cfgData=null;
-   try{
-    const cfg=await rawClient().from('cfg').select('data').eq('id','main').maybeSingle();
-    if(cfg.error)throw cfg.error;
-    cfgData=cfg.data?.data;
-   }catch(error){console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas não foi possível reler cfg/main:',error);}
-   if(cfgData&&cfgData.v&&typeof cfgData.v==='object'){
-    Object.assign(window.S,cfgData.v);
-   }else{
-    window.S.ano=target;
+  let localRefreshError=null;
+  try{
+   if(window.S&&typeof window.S==='object'){
+    let cfgData=null;
+    try{
+     const cfg=await rawClient().from('cfg').select('data').eq('id','main').maybeSingle();
+     if(cfg.error)throw cfg.error;
+     cfgData=cfg.data?.data;
+    }catch(error){
+     console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas não foi possível reler cfg/main:',error);
+     localRefreshError=error;
+    }
+    if(cfgData&&cfgData.v&&typeof cfgData.v==='object')Object.assign(window.S,cfgData.v);
+    else window.S.ano=target;
+    if(typeof window.dbPut==='function'){
+     const oldSuppress=window.__SGE_SUPPRESS_AUTO_SYNC;
+     window.__SGE_SUPPRESS_AUTO_SYNC=true;
+     try{await window.dbPut('cfg',{k:'main',v:window.S,_updatedAt:cfgData?._updatedAt||Date.now(),_syncPending:false});}
+     catch(cacheError){localRefreshError=cacheError;console.warn('[Ano Lectivo] A cache local não foi actualizada:',cacheError);}
+     finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
+    }
    }
-   if(typeof window.dbPut==='function'){
-    const oldSuppress=window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC=true;
-    try{await window.dbPut('cfg',{k:'main',v:window.S,_updatedAt:cfgData?._updatedAt||Date.now(),_syncPending:false});}
-    catch(cacheError){console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas a cache local não foi actualizada:',cacheError);window.toast?.('Ano aberto no Supabase. Recarregue a aplicação para actualizar a cache local.','warning',8000);}
-    finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
-   }
+   window._invalidarCache?.('alunos');
+   window._invalidarCache?.('notas');
+   window.applySettings?.();
+   window._iniciarListenerNotasTempoReal?.();
+   if(window.loadDash)await window.loadDash();
+   const activeTab=document.querySelector('.tab-pane.active')?.id||'';
+   if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
+   if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
+   if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
+   if(activeTab==='tab-pautageral'&&window.loadPG)await window.loadPG();
+  }catch(refreshError){
+   localRefreshError=refreshError;
+   if(window.S&&typeof window.S==='object')window.S.ano=target;
+   console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas a interface precisa de actualização:',refreshError);
   }
-  window._invalidarCache?.('alunos');
-  window._invalidarCache?.('notas');
-  window.applySettings?.();
-  window._iniciarListenerNotasTempoReal?.();
-  if(window.loadDash)await window.loadDash();
-  const activeTab=document.querySelector('.tab-pane.active')?.id||'';
-  if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
-  if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
-  if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
-  if(activeTab==='tab-pautageral'&&window.loadPG)await window.loadPG();
   renderArchiveButton();
-  if(window.toast)window.toast('Ano Lectivo '+target+' aberto e sincronizado com o Supabase.','success',7000);
+  if(localRefreshError)window.toast?.('Ano Lectivo '+target+' aberto no Supabase. Recarregue a aplicação para concluir a actualização deste dispositivo.','warning',9000);
+  else if(window.toast)window.toast('Ano Lectivo '+target+' aberto e sincronizado com o Supabase.','success',7000);
   return opened.data;
  }finally{
   if(button){button.disabled=false;button.textContent='Abrir Ano Lectivo '+target;}
