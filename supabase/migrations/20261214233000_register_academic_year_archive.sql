@@ -45,6 +45,15 @@ begin
     raise exception 'Metadados do arquivo inválidos ou fora dos limites permitidos.';
   end if;
 
+  -- Bloqueia primeiro a versão anual para serializar tentativas concorrentes.
+  select * into v_closure
+  from public.academic_year_closures
+  where id=p_closure_id
+  for update;
+  if not found then
+    raise exception 'Processo anual não encontrado.';
+  end if;
+
   select * into v_existing
   from public.academic_year_archives
   where closure_id=p_closure_id and archive_status='verified'
@@ -60,12 +69,7 @@ begin
     raise exception 'Esta versão do Ano Lectivo já tem um arquivo verificado. Reabra o processo para criar uma nova versão.';
   end if;
 
-  select * into v_closure
-  from public.academic_year_closures
-  where id=p_closure_id
-  for update;
-
-  if not found or v_closure.status <> 'reviewing' then
+  if v_closure.status <> 'reviewing' then
     raise exception 'O processo tem de estar em revisão administrativa para ser arquivado.';
   end if;
   if p_manifest->>'school_year' is distinct from v_closure.school_year
