@@ -7399,7 +7399,7 @@ function _imprimirActaCN(c, t, lista, isExame) {
   const vKey = S.ano+'_'+c+'_'+t;
   const votos = window._cnVotos&&window._cnVotos[vKey]||{};
   const actaSalva = window._cnEstado&&window._cnEstado[vKey]||{};
-  const texto = _sgeTextoActaVisivel(actaSalva, lista, c, t, S.ano, isExame);
+  const texto = _sgeTextoActaVisivel({ ...actaSalva, votos }, lista, c, t, S.ano, isExame);
   const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
   const dtN = dt?dt.nome:'___________________';
   const escola = S.cab5||S.cab1||'SGE Escolar';
