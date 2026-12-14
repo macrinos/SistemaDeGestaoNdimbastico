@@ -65,3 +65,26 @@ test('modelo 2025/2026 usa Lista dos alunos (D/C) como identidade e ignora lugar
   assert.equal(parsed.rows[0].raw_student_data.grades[3].grade_type,'MFD');
  }finally{delete global.window;}
 });
+
+test('modelo 2025/2026 mantém os cabeçalhos fixos para todos os alunos, incluindo linhas posteriores',()=>{
+ const roster={C15:{v:'N.º'},D15:{v:'Nome completo'},C16:{v:1,w:'001'},D16:{v:'Ana Paula Silva'},C19:{v:4,w:'004'},D19:{v:'Adriano Nesta Ngoma Santana'}};
+ const final={
+  B13:{v:'N.º'},C13:{v:'N.º'},D13:{v:'Nome do aluno'},
+  E12:{v:'Língua Portuguesa'},F12:{v:'Língua Portuguesa'},G12:{v:'Língua Portuguesa'},H12:{v:'Língua Portuguesa'},
+  E13:{v:'MT1'},F13:{v:'MT2'},G13:{v:'MT3'},H13:{v:'MFD'},
+  C16:{v:1},D16:{v:'Ana Paula Silva'},E16:{v:12},F16:{v:13},G16:{v:14},H16:{v:13},
+  C19:{v:4},D19:{v:'Adriano Nesta Ngoma Santana'},E19:{v:10},F19:{v:11},G19:{v:12},H19:{v:11}
+ };
+ const sheets={'Lista dos alunos':roster,'Pauta Final':final};
+ const XLSX={read:(_b,opts)=>opts?.bookSheets?{SheetNames:Object.keys(sheets)}:{SheetNames:opts.sheets,Sheets:Object.fromEntries(opts.sheets.map(name=>[name,sheets[name]]))},
+  utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}};
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'8ª Classe A - Manhã 2025 a 2026.xlsm');
+  assert.equal(parsed.rows.length,2);
+  assert.equal(parsed.rows[0].raw_student_data.grades.length,4);
+  assert.equal(parsed.rows[1].source_full_name,'Adriano Nesta Ngoma Santana');
+  assert.equal(parsed.rows[1].raw_student_data.grades.length,4,'as notas não podem desaparecer por o aluno estar abaixo da janela dos cabeçalhos');
+  assert.equal(parsed.rows[1].raw_student_data.grades.find(g=>g.grade_type==='MFD').grade_value,11);
+ }finally{delete global.window;}
+});
