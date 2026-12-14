@@ -2,7 +2,7 @@
 <html lang="pt">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 
 <script>
   // Bloquear a apresentação do login até o Supabase restaurar a sessão.
@@ -101,9 +101,9 @@
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
 <script defer src="js/mobile.js"></script>
-<script defer src="js/mobile-lists.js"></script>
-<script defer src="js/mobile-evaluation.js"></script>
-<script defer src="js/mobile-ux.js"></script>
+
+
+
 
 <!-- Utilitários globais -->
 <script defer src="js/utils.js"></script>
@@ -135,7 +135,7 @@
   #def-lic-card, #sge-lic-statusbar, .login-tabs, #register-form { display:none !important; }
 </style>
 <link rel="stylesheet" href="css/styles.css">
-<link id="sge-mobile-css" rel="stylesheet" href="css/mobile.css" media="(max-width:768px)">
+
 </head>
 <body class="t-blue">
 <div id="sge-auth-boot-screen" role="status" aria-live="polite">
@@ -272,6 +272,14 @@
     </div>
   </div>
   <button id="logout-btn">🚪 Sair</button>
+  <!-- Seletor de tema no sidebar (mobile) -->
+  <div id="mobile-theme-picker">
+    <div class="tdot blue" data-theme="t-blue" title="Azul" style="width:22px;height:22px;background:#3b82f6"></div>
+    <div class="tdot green" data-theme="t-green" title="Verde" style="width:22px;height:22px;background:#22c55e"></div>
+    <div class="tdot purple" data-theme="t-purple" title="Roxo" style="width:22px;height:22px;background:#a855f7"></div>
+    <div class="tdot orange" data-theme="t-orange" title="Laranja" style="width:22px;height:22px;background:#f97316"></div>
+    <div class="tdot light" data-theme="t-light" title="Claro" style="width:22px;height:22px;background:linear-gradient(135deg,#e2e8f0,#f8fafc);border:1px solid #cbd5e1"></div>
+  </div>
 </nav>
 
 <!-- Bottom Navigation Bar (mobile) -->
@@ -341,6 +349,15 @@
         </button>
         <div id="tb-user-menu" class="tb-user-menu" hidden>
           <button type="button" id="tb-change-photo" class="tb-menu-item">📷 Alterar foto</button>
+          <div class="tb-menu-section">
+            <span class="tb-menu-label">Tema</span>
+            <div class="theme-dots" aria-label="Escolher tema">
+              <div class="tdot blue active" data-theme="t-blue" title="Azul" role="button" tabindex="0" aria-label="Tema azul"></div>
+              <div class="tdot green" data-theme="t-green" title="Verde" role="button" tabindex="0" aria-label="Tema verde"></div>
+              <div class="tdot purple" data-theme="t-purple" title="Roxo" role="button" tabindex="0" aria-label="Tema roxo"></div>
+              <div class="tdot orange" data-theme="t-orange" title="Laranja" role="button" tabindex="0" aria-label="Tema laranja"></div>
+              <div class="tdot light" data-theme="t-light" title="Claro" role="button" tabindex="0" aria-label="Tema claro"></div>
+            </div>
           </div>
           <div class="tb-menu-item-row"><span>🕒 Hora</span><span id="clock">00:00:00</span></div>
           <div class="tb-menu-item-row"><span>📅 Data</span><span id="tb-date"></span></div>
