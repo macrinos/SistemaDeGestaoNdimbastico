@@ -149,5 +149,4 @@ function install(){
 window.AcademicYearLifecycle={version:VERSION,analyze,open,getLastAnalysis:()=>lastAnalysis};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
-setTimeout(install,0);
 })();
