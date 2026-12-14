@@ -210,15 +210,14 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
     note:'Ignorado automaticamente: não existe correspondência com pelo menos dois componentes do nome na lista actual nem no histórico escolar. Aluno ausente da escola/lista actual.'});
    return;
   }
-  if(historyMatch.decision==='auto_link'){
-   const current=currentMatch.decision==='auto_link'?normalizeStudent(currentMatch.student.source):null;
-   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:historyMatch.student.id,current_student:current,new_student:null,
-    note:'Correspondência automática por nome exacto e único.'+conflictNote});
+  if(identityDecision.action==='auto_link_current'){
+   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(identityDecision.student.source),new_student:null,
+    note:'Correspondência automática por igualdade integral e única do nome na lista actual. Dados históricos associados sem revisão.'+conflictNote});
    return;
   }
-  if(currentMatch.decision==='auto_link'){
-   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(currentMatch.student.source),new_student:null,
-    note:'Correspondência automática por nome exacto e único na lista actual.'+conflictNote});
+  if(identityDecision.action==='auto_link_history'){
+   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:identityDecision.student.id,current_student:null,new_student:null,
+    note:'Correspondência automática por igualdade integral e única do nome no histórico central.'+conflictNote});
    return;
   }
  });

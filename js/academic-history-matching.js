@@ -65,6 +65,14 @@
   }
 
   function resolveIdentityDecision(historyMatch, currentMatch) {
+    // Uma correspondência exacta, única e integral na lista actual tem
+    // prioridade sobre candidatos históricos apenas parciais.
+    if (currentMatch?.decision === 'auto_link') {
+      return { action: 'auto_link_current', student: currentMatch.student };
+    }
+    if (historyMatch?.decision === 'auto_link') {
+      return { action: 'auto_link_history', student: historyMatch.student };
+    }
     if (historyMatch?.decision === 'manual_review' || currentMatch?.decision === 'manual_review') {
       return { action: 'review' };
     }
