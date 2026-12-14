@@ -195,6 +195,11 @@
     }, 0);
     return Math.round(somaMediasFinais / slotsOficiais.length);
   }
+  function limparPontuacaoProvincia(paragraph) {
+    // Corrige os artefactos específicos dos dois modelos oficiais.
+    replaceRegex(paragraph, /(Província\\s+(?:(?:do|da|de)\\s+)?[^,]*?),\\s*enguela\\b,?/i, '$1,');
+    replaceRegex(paragraph, /(Província\\s+(?:(?:do|da|de)\\s+)?[^,]*?),\\s*,+/i, '$1,');
+  }
   function updateBody(doc, aluno, data) {
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
     const nome = getStudentValue(aluno, ['nome']);
@@ -215,6 +220,7 @@
     paragraphs.forEach(p => {
       let value = textOf(p);
       if (!value) return;
+      limparPontuacaoProvincia(p);
 
       // Processo individual: preserva o número do processo do aluno.
       if (numeroProcesso) {
@@ -290,6 +296,7 @@
 
       replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
         'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
+      limparPontuacaoProvincia(p);
     });
   }
   function setCellText(cell, value) {
@@ -344,7 +351,16 @@
     const value = findValue(mFinais, key);
     return value === null || value === undefined || value === '' || Number(value) === 0 ? '' : extenso(value);
   }
-  function fillTable9(doc, data) {
+  function linguaOpcaoDaTurma(aluno) {
+    const s = state();
+    const director = (s.directores || []).find(item =>
+      String(item.classe) === String(aluno && aluno.classe) &&
+      String(item.turma).toUpperCase() === String(aluno && aluno.turma).toUpperCase()
+    );
+    const raw = (director && director.lingua) || (aluno && aluno.lingua) || 'Inglês';
+    return /fran[cç]/i.test(String(raw)) ? 'Língua Francesa' : 'Língua Inglesa';
+  }
+  function fillTable9(doc, data, linguaActiva) {
     const rows = rowsOf(doc);
     if (rows.length !== 16) throw new Error('O modelo da 9.ª Classe não tem as 16 linhas esperadas; emissão interrompida.');
     const map = [
@@ -364,17 +380,20 @@
       ['Empreendedorismo',null]
     ];
     map.forEach((item, i) => {
-      const row = i + 1, key = item[1];
-      setCellText(cellAt(rows,row,1), key ? mark(data.npClasse,'7',key) : '--');
-      setCellText(cellAt(rows,row,2), key ? mark(data.npClasse,'8',key) : '--');
-      setCellText(cellAt(rows,row,3), key ? mark(data.npClasse,'9',key) : '--');
-      setCellText(cellAt(rows,row,4), key ? finalText(data.mFinais,key) : '--');
+      const row = i + 1, originalKey = item[1];
+      const isForeignLanguage = originalKey === 'Língua Inglesa' || originalKey === 'Língua Francesa';
+      const inactiveLanguage = isForeignLanguage && originalKey !== linguaActiva;
+      const key = isForeignLanguage ? linguaActiva : originalKey;
+      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'7',key) : '--'));
+      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'8',key) : '--'));
+      setCellText(cellAt(rows,row,3), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'9',key) : '--'));
+      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : (key ? finalText(data.mFinais,key) : '--'));
     });
     const mediaCells = cellsOf(rows[15]);
     if (!mediaCells.length) throw new Error('A linha da média geral da 9.ª Classe está vazia.');
     setCellText(mediaCells[mediaCells.length - 1], extenso(data.mGeral));
   }
-  function fillTableEJA(doc, data) {
+  function fillTableEJA(doc, data, linguaActiva) {
     const rows = rowsOf(doc);
     if (rows.length !== 14) throw new Error('O modelo EJA não tem as 14 linhas esperadas; emissão interrompida.');
     const map = [
@@ -392,12 +411,15 @@
       ['Educação Laboral e Empreendedorismo','Ed. Laboral']
     ];
     map.forEach((item, i) => {
-      const row = i + 1, key = item[1];
-      setCellText(cellAt(rows,row,1), mark(data.npClasse,'EJA1',key));
-      setCellText(cellAt(rows,row,2), mark(data.npClasse,'EJA2',key));
+      const row = i + 1, originalKey = item[1];
+      const isForeignLanguage = originalKey === 'Língua Inglesa' || originalKey === 'Língua Francesa';
+      const inactiveLanguage = isForeignLanguage && originalKey !== linguaActiva;
+      const key = isForeignLanguage ? linguaActiva : originalKey;
+      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : mark(data.npClasse,'EJA1',key));
+      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : mark(data.npClasse,'EJA2',key));
       // A coluna 4 é estrutural e permanece vazia no modelo original.
       setCellText(cellAt(rows,row,3), '');
-      setCellText(cellAt(rows,row,4), finalText(data.mFinais,key));
+      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : finalText(data.mFinais,key));
     });
     const mediaCells = cellsOf(rows[13]);
     if (!mediaCells.length) throw new Error('A linha da média geral EJA está vazia.');
@@ -425,6 +447,7 @@
     const mediasVisiveis = Object.fromEntries(Object.entries(calculoMedia.mFinais)
       .map(([disciplina,valor])=>[disciplina,Number(valor)===0?null:valor]));
     const dataCertificado = { ...data, mFinais:mediasVisiveis, mGeral:calculoMedia.mGeral };
+    const linguaActiva = linguaOpcaoDaTurma(aluno);
     const templateUrl = TEMPLATES[aluno.classe];
     const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Não foi possível carregar o modelo DOCX original (' + response.status + ').');
@@ -433,8 +456,8 @@
     if (!docFile) throw new Error('O DOCX original não contém word/document.xml.');
     const doc = parseXml(await docFile.async('text'));
     updateBody(doc, aluno, dataCertificado);
-    if (isEJA) fillTableEJA(doc, dataCertificado);
-    else fillTable9(doc, dataCertificado);
+    if (isEJA) fillTableEJA(doc, dataCertificado, linguaActiva);
+    else fillTable9(doc, dataCertificado, linguaActiva);
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
       type: 'blob',
