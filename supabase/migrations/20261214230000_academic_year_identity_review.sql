@@ -159,7 +159,7 @@ begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode resolver identidades.';
   end if;
-  if p_resolution_type not in ('link_existing','create_new') then
+  if p_resolution_type is null or p_resolution_type not in ('link_existing','create_new') then
     raise exception 'Tipo de resolução inválido.';
   end if;
   if length(trim(coalesce(p_decision_note,''))) < 5 then
@@ -336,14 +336,47 @@ begin
 end;
 $$;
 
+
+create or replace function public.get_academic_year_transition_reviews(p_closure_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+stable
+set search_path = public, pg_temp
+as $
+declare v_rows jsonb;
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas o administrador pode consultar a revisão das transições.';
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'transition_id',t.id,
+    'current_student_id',t.current_student_id,
+    'student_name',r.student_name,
+    'class_code',r.class_code,
+    'final_status',r.final_status,
+    'transition_type',t.transition_type,
+    'review_status',t.review_status,
+    'decision_reason',t.decision_reason
+  ) order by r.class_code,r.student_name),'[]'::jsonb)
+  into v_rows
+  from public.academic_year_transitions t
+  join public.academic_year_results r
+    on r.closure_id=t.closure_id and r.current_student_id=t.current_student_id
+  where t.closure_id=p_closure_id
+    and t.review_status='pending';
+  return v_rows;
+end;
+$;
+
 revoke all on function public.prepare_academic_year_identity_reviews(uuid) from public, anon;
 revoke all on function public.get_academic_year_identity_reviews(uuid) from public, anon;
 revoke all on function public.resolve_academic_year_identity(uuid,text,uuid,text) from public, anon;
-revoke all on function public.approve_academic_year_repeat(uuid,text) from public, anon;
+revoke all on function public.approve_academic_year_repeat(uuid,text) from public, anon;\nrevoke all on function public.get_academic_year_transition_reviews(uuid) from public, anon;
 grant execute on function public.prepare_academic_year_identity_reviews(uuid) to authenticated;
 grant execute on function public.get_academic_year_identity_reviews(uuid) to authenticated;
 grant execute on function public.resolve_academic_year_identity(uuid,text,uuid,text) to authenticated;
-grant execute on function public.approve_academic_year_repeat(uuid,text) to authenticated;
+grant execute on function public.approve_academic_year_repeat(uuid,text) to authenticated;\ngrant execute on function public.get_academic_year_transition_reviews(uuid) to authenticated;
 
 -- SECURITY INVOKER exige privilégios nas tabelas de destino; as políticas RLS
 -- já existentes continuam a limitar estas operações aos perfis autorizados.
