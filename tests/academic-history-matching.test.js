@@ -3,84 +3,40 @@ const assert = require('node:assert/strict');
 const matching = require('../js/academic-history-matching.js');
 
 test('normaliza acentos, caixa e espaços no nome', () => {
-  assert.equal(matching.normalizeStudentName('  João   da   Conceição '), 'JOAO DA CONCEICAO');
+ assert.equal(matching.normalizeStudentName(' João   da Conceição '),'JOAO DA CONCEICAO');
 });
-
-test('associa automaticamente por nome exacto e único, sem exigir número de processo', () => {
-  const aluno = { id: 'a1', name: 'João Manuel' };
-  const result = matching.evaluateMatch(
-    { name: 'JOAO MANUEL' },
-    [aluno]
-  );
-  assert.equal(result.decision, 'auto_link');
-  assert.equal(result.reason, 'exact_unique_name');
-  assert.equal(result.student.id, 'a1');
+test('todos os nomes iguais avançam automaticamente, mesmo com ordem diferente',()=>{
+ const r=matching.evaluateMatch({name:'Maria Joaquina Costa'},[{id:'1',name:'Costa Maria Joaquina'}]);
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.student.id,'1');
 });
-
-test('nome semelhante nunca gera associação automática', () => {
-  const result = matching.evaluateMatch(
-    { name: 'Ana Paula Nunes' },
-    [{ id: 'a1', name: 'Ana Paula Nunez' }]
-  );
-  assert.equal(result.decision, 'manual_review');
-  assert.equal(result.candidates[0].reason, 'similar_name_requires_review');
+test('dois nomes iguais em nomes de comprimentos diferentes exigem revisão',()=>{
+ const r=matching.evaluateMatch({name:'Maria Joaquina Costa'},[{id:'1',name:'Maria Costa'}]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.candidates.length,1);
 });
-
-test('nomes exactos duplicados exigem escolha manual mesmo que os processos sejam diferentes', () => {
-  const result = matching.evaluateMatch(
-    { name: 'Carlos Alberto' },
-    [
-      { id: 'a1', process: '001', name: 'Carlos Alberto' },
-      { id: 'a2', process: '002', name: 'Carlos Alberto' }
-    ]
-  );
-  assert.equal(result.decision, 'manual_review');
-  assert.equal(result.reason, 'duplicate_exact_names');
+test('três nomes coincidentes com um nome adicional exigem revisão',()=>{
+ const r=matching.evaluateMatch({name:'Ana Paula Maria Silva'},[{id:'1',name:'Ana Paula Silva'}]);
+ assert.equal(r.decision,'manual_review');
 });
-
-test('sem candidato não cria identidade automaticamente', () => {
-  const result = matching.evaluateMatch(
-    { name: 'Nome Novo' },
-    [{ id: 'a1', name: 'Outro Nome' }]
-  );
-  assert.equal(result.decision, 'no_candidate');
-  assert.match(result.reason, /requires_review/);
+test('abreviatura por inicial exige pelo menos dois componentes coincidentes',()=>{
+ const r=matching.evaluateMatch({name:'Joao M Costa'},[{id:'1',name:'Joao Manuel Costa'}]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.candidates[0].comparison.abbreviatedTokens.length,1);
 });
-
-test('nome de origem em falta bloqueia associação', () => {
-  const result = matching.evaluateMatch({ name: '' }, []);
-  assert.equal(result.decision, 'manual_review');
-  assert.equal(result.reason, 'missing_source_name');
-});
-
-
-test('associa automaticamente apenas quando nome e número de processo coincidem',()=>{
- const aluno={id:'a1',name:'João Manuel',process_number:'001/2024'};
- const result=matching.evaluateMatch(
-  {name:'JOAO MANUEL',process_number:' 001/2024 '},
-  [aluno]
- );
- assert.equal(result.decision,'auto_link');
- assert.equal(result.reason,'exact_name_and_process');
- assert.equal(result.student.id,'a1');
-});
-
-test('mesmo processo com nome divergente exige revisão manual',()=>{
- const result=matching.evaluateMatch(
-  {name:'João Manuel',process_number:'001/2024'},
-  [{id:'a1',name:'João Manel',process_number:'001/2024'}]
- );
- assert.equal(result.decision,'manual_review');
- assert.equal(result.reason,'process_match_name_mismatch');
-});
-
-test('mesmo nome com processo diferente ou ausente exige revisão manual',()=>{
- for(const process_number of ['002/2024','']){
-  const result=matching.evaluateMatch(
-   {name:'João Manuel',process_number:'001/2024'},
-   [{id:'a1',name:'João Manuel',process_number}]
-  );
-  assert.equal(result.decision,'manual_review');
-  assert.equal(result.reason,'name_match_process_mismatch_or_missing');
+test('menos de dois nomes coincidentes não apresenta candidato',()=>{
+ for(const candidate of ['Ana Paula Nunes','Maria Costa','Paulo Silva']){
+  const r=matching.evaluateMatch({name:'Ana Paula Silva'},[{id:'1',name:candidate}]);
+  assert.equal(r.decision,'no_candidate',candidate);
+  assert.equal(r.candidates.length,0);
  }
+});
+test('homónimos integrais exigem revisão',()=>{
+ const r=matching.evaluateMatch({name:'Carlos Alberto'},[{id:'1',name:'Carlos Alberto'},{id:'2',name:'Alberto Carlos'}]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'duplicate_exact_names');
+});
+test('nome em falta bloqueia associação',()=>{
+ const r=matching.evaluateMatch({name:''},[]);
+ assert.equal(r.decision,'manual_review');
 });
