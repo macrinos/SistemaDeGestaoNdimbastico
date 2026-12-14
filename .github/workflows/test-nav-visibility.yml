@@ -2,7 +2,7 @@ name: Teste de visibilidade do menu
 
 on:
   push:
-    branches: [redesign-mobile]
+    branches: [main, redesign, redesign-mobile-main]
     paths:
       - 'index.html'
       - 'js/app.js'
@@ -21,7 +21,7 @@ on:
       - 'scripts/test-nav-visibility.mjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
-    branches: [redesign-mobile]
+    branches: [main, redesign, redesign-mobile-main]
     paths:
       - 'index.html'
       - 'js/app.js'
