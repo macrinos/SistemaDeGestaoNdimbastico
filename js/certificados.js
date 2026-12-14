@@ -348,14 +348,15 @@ async function salvarMediasCertificadosSupabase(){
   if(falhas.length){if(progress)progress.textContent='Gravação bloqueada: '+falhas.length+' aluno(s) tiveram erro de cálculo. Execute novamente o cálculo para garantir que todas as médias ficam gravadas.';return;}
   const client=window._SB&&(window._SB._clientWrite||window._SB._client);
   if(!client||typeof client.from!=='function'){if(progress)progress.textContent='Supabase indisponível; as médias continuam disponíveis localmente.';return;}
-  if(!window.currentUser||window.currentUser.profileRole!=='admin'){if(progress)progress.textContent='Apenas o Administrador pode guardar as médias.';return;}
+  if(!window.currentUser||!(window.currentUser.profileRole==='admin'||window.currentUser.role==='admin')){if(progress)progress.textContent='Apenas o Administrador pode guardar as médias.';return;}
   if(btn){btn.disabled=true;btn.textContent='⏳ A guardar no Supabase…';}
   try{
     const rows=_certMediasResultadosMemoria.map(({aluno:a,calculo:c})=>({
       aluno_id:String(a.id),classe:String(a.classe),ano_lectivo:String(a.anoLectivo||_certMediasAnoCalculado||''),
       aluno_nome:String(a.nome||''),turma:String(a.turma||''),medias_disciplina:c.medias,
       medias_finais:c.mFinais,media_geral:c.mGeral,classificacoes_zero:c.faltas,
-      numero_classes:c.numeroClasses,numero_disciplinas:c.numeroDisciplinas,calculado_em:new Date().toISOString()
+      numero_classes:c.numeroClasses,numero_disciplinas:c.numeroDisciplinas,
+      calculado_em:new Date().toISOString(),salvo_em:new Date().toISOString()
     }));
     const {data,error}=await client.from('certificado_medias_ciclo')
       .upsert(rows,{onConflict:'aluno_id,classe,ano_lectivo'}).select('aluno_id');
