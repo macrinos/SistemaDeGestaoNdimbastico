@@ -150,6 +150,7 @@ declare
   v_new_student_id text;
   v_master_id text;
   v_existing_next_id text;
+  v_existing_next_class text;
   v_group text;
   v_shift text;
   v_attempt integer;
@@ -252,12 +253,14 @@ begin
     end if;
 
     v_learning_path := case when v_result.class_code in ('EJA1','EJA2') then 'eja' else 'regular' end;
-    select count(*),min(id) into v_curriculum_count,v_curriculum_id
+    select count(*) into v_curriculum_count
     from public.academic_history_curricula
     where class_code=v_result.class_code and learning_path=v_learning_path and is_active;
     if v_curriculum_count<>1 then
       raise exception 'O currículo activo da classe % (percurso %) não é único. Corrija o currículo antes da transição.',v_result.class_code,v_learning_path;
     end if;
+    select id into v_curriculum_id from public.academic_history_curricula
+    where class_code=v_result.class_code and learning_path=v_learning_path and is_active limit 1;
 
     v_foreign_language := case
       when lower(coalesce(v_student_data->>'lingua','')) like '%fran%' then 'frances'
@@ -456,12 +459,14 @@ begin
     v_group := coalesce(v_transition.destination_group,v_result.group_name,v_student_data->>'turma');
     v_shift := coalesce(v_transition.destination_shift,v_result.shift,v_student_data->>'periodo');
     v_learning_path := case when v_transition.to_class in ('EJA1','EJA2') then 'eja' else 'regular' end;
-    select count(*),min(id) into v_curriculum_count,v_curriculum_id
+    select count(*) into v_curriculum_count
     from public.academic_history_curricula
     where class_code=v_transition.to_class and learning_path=v_learning_path and is_active;
     if v_curriculum_count<>1 then
       raise exception 'O currículo activo da classe de destino % não é único.',v_transition.to_class;
     end if;
+    select id into v_curriculum_id from public.academic_history_curricula
+    where class_code=v_transition.to_class and learning_path=v_learning_path and is_active limit 1;
 
     v_master_id := nullif(trim(coalesce(v_student_data->>'masterId','')),'');
     if v_master_id is null then
@@ -479,16 +484,20 @@ begin
       raise exception 'Existem vários registos do próximo ano associados ao mesmo masterId de %.',v_result.student_name;
     end if;
 
-    select id,data->>'classe' into v_existing_next_id,v_before
+    select id,data->>'classe' into v_existing_next_id,v_existing_next_class
     from public.alunos
     where data->>'anoLectivo'=v_closure.next_school_year
       and data->>'masterId'=v_master_id
     limit 1;
     if v_existing_next_id is not null then
-      if v_before->>'classe' is distinct from v_transition.to_class then
+      if v_existing_next_class is distinct from v_transition.to_class then
         raise exception 'Já existe um registo de % no próximo ano com classe diferente da transição aprovada.',v_result.student_name;
       end if;
       v_new_student_id := v_existing_next_id;
+      update public.alunos
+         set data=data||jsonb_build_object('turma',v_group,'periodo',v_shift,'_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),'_clsAnterior',v_result.class_code,'_anoAnterior',v_closure.school_year,'_updatedAt',v_now_ms),
+             updated_at=now()
+       where id=v_new_student_id;
     else
       v_new_student_id := gen_random_uuid()::text;
       v_new_data := v_student_data||jsonb_build_object(
