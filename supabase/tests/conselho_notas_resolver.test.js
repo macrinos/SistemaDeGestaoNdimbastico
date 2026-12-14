@@ -16,6 +16,7 @@ const implementation = source.slice(start, end + 2);
 function resolverContext() {
   const context = {
     Map,
+    window: {},
     _normDisc: value => String(value || '').trim().toLowerCase(),
     calcNotaFinalEJA: (nota, mfd) => {
       if (nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
@@ -201,7 +202,7 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
   assert.ok(helperEnd > helperStart, 'Fim do renderer documental encontrado.');
   const helperSource = source.slice(helperStart, helperEnd);
   const certStart = certificatesSource.indexOf('function buildTabela');
-  const certEnd = certificatesSource.indexOf('\nfunction ', certStart + 10);
+  const certEnd = certificatesSource.indexOf('\nasync function previewCertificado', certStart + 10);
   assert.notEqual(certStart, -1, 'Renderizador HTML do Certificado encontrado.');
   assert.ok(certEnd > certStart, 'Fim do renderizador HTML do Certificado encontrado.');
 
