@@ -333,7 +333,7 @@ begin
 end
 $$;
 
--- 3) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
+-- 4) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
 do $$
 declare
@@ -364,7 +364,7 @@ begin
 end
 $$;
 
--- 4) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
+-- 5) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
 -- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
 insert into public.alunos(id, data) values
 ('TEST_CN_ROLLBACK_A', jsonb_build_object(
