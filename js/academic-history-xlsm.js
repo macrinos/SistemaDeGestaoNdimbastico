@@ -89,11 +89,11 @@
     if(classifyDiscipline(s,'regular')) return false;
     const n=norm(s);
     if(/^(nao transita|transita|nao aprovado|aprovado|reprovado|reprovada|desistente|transferido|anulado|por apurar|apto|inapto|total|media|media geral|pauta final|conselho de notas)$/.test(n)) return false;
-    if(/\\b(nao transita|nao aprovado|conselho de notas|media da turma|total de alunos)\\b/.test(n)) return false;
-    const words=s.split(/\\s+/).filter(Boolean);
+    if(/\b(nao transita|nao aprovado|conselho de notas|media da turma|total de alunos)\b/.test(n)) return false;
+    const words=s.split(/\s+/).filter(Boolean);
     if(words.length<2) return false;
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
-      && !/(colegio|escola|republica|governo|administracao|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe|director|professor|assinatura|secretario|presidente|vogal|^(?:n|no|numero)\\s+(?:de|do)?\\s*processo$)/.test(n);
+      && !/(colegio|escola|republica|governo|administracao|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe|director|professor|assinatura|secretario|presidente|vogal|^(?:n|no|numero)\s+(?:de|do)?\s*processo$)/.test(n);
   }
   function readSheetGrid(sheet,XLSX){
     if(!sheet)return [];
