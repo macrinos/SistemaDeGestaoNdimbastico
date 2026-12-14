@@ -13,6 +13,8 @@ on:
       - 'supabase/migrations/20261214*_consolidate_academic_year_results.sql'
       - 'supabase/migrations/20261214*_begin_academic_year_closure.sql'
       - 'supabase/migrations/20261214*_register_academic_year_archive.sql'
+      - 'supabase/migrations/20261214240000_execute_academic_year_transition.sql'
+      - 'scripts/validate_academic_year_transition.mjs'
       - 'scripts/validate_*academic_year*.mjs'
       - 'scripts/validate_begin_academic_year_closure.mjs'
       - 'scripts/validate_year_transition_data_access.mjs'
@@ -38,3 +40,4 @@ jobs:
       - run: node scripts/validate_academic_year_lifecycle_ui.mjs
       - run: node scripts/validate_academic_year_identity_review.mjs
       - run: node scripts/validate_academic_year_archive.mjs
+      - run: node scripts/validate_academic_year_transition.mjs
