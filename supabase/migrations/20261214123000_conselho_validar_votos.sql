@@ -35,8 +35,10 @@ begin
   end if;
 
   if p_voto is not null then
-    if jsonb_typeof(p_voto->'discsVotadas') is distinct from 'array'
-       or jsonb_array_length(p_voto->'discsVotadas') = 0 then
+    if jsonb_typeof(p_voto->'discsVotadas') is distinct from 'array' then
+      raise exception 'O voto tem de conter uma lista de disciplinas votadas.' using errcode = '22023';
+    end if;
+    if jsonb_array_length(p_voto->'discsVotadas') = 0 then
       raise exception 'O voto tem de conter pelo menos uma disciplina votada.' using errcode = '22023';
     end if;
 
