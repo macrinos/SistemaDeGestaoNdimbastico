@@ -69,6 +69,6 @@
 
 - Implementadas na branch as RPCs de preparação/consulta/resolução de identidades e aprovação de repetência.
 - Implementada a interface administrativa para confirmar candidatos, criar identidade e autorizar repetência.
-- Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `41a6401467849d607122039d5f912a045aadde29`; commits posteriores acrescentam prioridade às ligações históricas e reforçam a validação.
+- Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `515153d687280828453e40191622373a2a24b7fb`, incluindo a prioridade às ligações históricas já confirmadas.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
