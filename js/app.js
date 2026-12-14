@@ -10588,12 +10588,13 @@ async function exportarExcelPG(){
     dd.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
       const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
-      if(mfd===null) sem++; else if(mfd<10) neg++;
+      const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
+      if(notaOficial===null) sem++; else if(Number(notaOficial)<10) neg++;
       cells.push(
         n.mt1!=null?parseFloat(n.mt1).toFixed(2):'',
         n.mt2!=null?parseFloat(n.mt2).toFixed(2):'',
         n.mt3!=null?parseFloat(n.mt3).toFixed(2):'',
-        mfd!=null?parseFloat(mfd).toFixed(2):''
+        notaOficial!=null?parseFloat(notaOficial).toFixed(2):''
       );
     });
     let sit;
@@ -10645,18 +10646,19 @@ async function exportarExcelTermo(){
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
     const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     aoa.push([
       d,
       n.mt1!=null?parseFloat(n.mt1).toFixed(2):'',
       n.mt2!=null?parseFloat(n.mt2).toFixed(2):'',
       n.mt3!=null?parseFloat(n.mt3).toFixed(2):'',
-      mfd!=null?parseFloat(mfd).toFixed(2):''
+      notaOficial!=null?parseFloat(notaOficial).toFixed(2):''
     ]);
   });
   aoa.push([]);
   // Média geral e situação
   const media=calcMediaGeral(a,notas,S.ano);
-  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); return calcMFD(n.mt1,n.mt2,n.mt3); });
+  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2'); });
   const neg=notas2.filter(x=>x!==null&&x<10).length;
   const sem=notas2.filter(x=>x===null).length;
   let sit;
