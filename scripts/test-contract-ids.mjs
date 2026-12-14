@@ -160,6 +160,11 @@ assert.equal(menuDocument.activeElement, menuSummary, 'Após fechar com Escape, 
 stopMenuDomObservers();
 menuDom.window.close();
 
+async function flushMutationObservers(window) {
+  await Promise.resolve();
+  await new Promise(resolve => window.setTimeout(resolve, 0));
+}
+
 // Contrato actual do dashboard: sete atalhos principais, com Definições restritas ao administrador.
 const shortcutButtons = [...document.querySelectorAll('#tab-dashboard .dash-shortcut')];
 assert.equal(shortcutButtons.length, 7, 'O dashboard deve apresentar os sete atalhos principais.');
