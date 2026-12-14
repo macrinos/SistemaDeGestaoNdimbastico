@@ -187,7 +187,7 @@ begin
   for update;
   if not found then raise exception 'Processo anual não encontrado.'; end if;
 
-  if v_closure.status in ('transition_ready','opened') then
+  if v_closure.status in ('transition_ready','archived','opened') then
     return jsonb_build_object(
       'closure_id',p_closure_id,'status',v_closure.status,'idempotent',true,
       'current_year_enrollments',(select count(*) from public.academic_history_enrollments e where e.school_year=v_closure.school_year and e.source_record_key like 'academic-year-closure:'||p_closure_id::text||':%'),
