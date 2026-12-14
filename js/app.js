@@ -12478,7 +12478,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
       _setAutoSyncInterval(val);
       iniciarAutoSyncPeriodico();
       _atualizarStatusAutoSync();
-      (window.toast||function(){})(val === 0 ? '🚫 Sincronização automática desactivada.' : '✅ Intervalo de sincronização actualizado!', val === 0 ? 'warning' : 'success');
+      (window.toast||function(){})('✅ Intervalo de sincronização actualizado!', 'success');
     });
   }
   
