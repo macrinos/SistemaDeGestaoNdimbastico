@@ -101,3 +101,31 @@ test('lista actual incompleta nunca transforma ausência local em rejeição aut
  const unavailable={decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
  assert.equal(matching.resolveIdentityDecision(none,unavailable).action,'review');
 });
+
+test('associa o contexto RPC às linhas guardadas através de row_id',()=>{
+ const parsed=[
+  {source_sheet:'Pauta Final',source_row:17,source_full_name:'Abel Fernando Vissapa Severino'},
+  {source_sheet:'Pauta Final',source_row:18,source_full_name:'Adelino Jorge Bernabé Pena'}
+ ];
+ const stored=[
+  {id:'row-abel',source_sheet:'Pauta Final',source_row:17,match_status:'candidate'},
+  {id:'row-adelino',source_sheet:'Pauta Final',source_row:18,match_status:'candidate'}
+ ];
+ // A resposta real do RPC não contém source_sheet nem source_row.
+ const rpcRows=[
+  {row_id:'row-abel',candidates:[],duplicates:[]},
+  {row_id:'row-adelino',candidates:[],duplicates:[]}
+ ];
+ const mapped=matching.mapImportReviewContext(parsed,stored,rpcRows);
+ assert.equal(mapped[0].context.row_id,'row-abel');
+ assert.equal(mapped[1].context.row_id,'row-adelino');
+ assert.equal(mapped[0].source.source_full_name,'Abel Fernando Vissapa Severino');
+});
+test('não associa contexto de uma linha a outra quando falta correspondência de origem',()=>{
+ const mapped=matching.mapImportReviewContext(
+  [{source_sheet:'Pauta Final',source_row:17}],
+  [{id:'row-1',source_sheet:'Pauta Final',source_row:18}],
+  [{row_id:'row-1',candidates:[],duplicates:[]}]
+ );
+ assert.equal(mapped[0].context,null);
+});
