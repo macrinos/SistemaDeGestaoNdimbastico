@@ -355,9 +355,13 @@ function renderArchiveButton(){
  }
  if(lastClosureStatus==='transition_ready'&&lastTransitionSummary){
   const summary=lastTransitionSummary;
-  host.innerHTML='<div class="alert a-ok">Histórico Escolar e matrículas materializados · Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral final</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px">O arquivo incluirá também as matrículas históricas e os novos registos operacionais já materializados.</div></div>';
+  host.innerHTML='<div class="alert a-ok">Histórico Escolar e matrículas materializados · Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral final</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px">O arquivo incluirá também as matrículas históricas e os novos registos operacionais já materializados.</div><button class="btn btn-s" id="ayl-reopen-transition" style="margin-top:8px">Reabrir para corrigir</button><div id="ayl-reopen-transition-status" class="muted" style="font-size:12px;margin-top:7px">Cria uma nova versão auditada sem alterar a versão materializada.</div></div>'
   $('ayl-create-archive')?.addEventListener('click',()=>archiveCurrentClosure().catch(error=>{
    const status=$('ayl-archive-status');if(status)status.textContent='Arquivo não concluído: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  $('ayl-reopen-transition')?.addEventListener('click',()=>reopenCurrentClosure().catch(error=>{
+   const status=$('ayl-reopen-transition-status');if(status)status.textContent='Reabertura não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
   return;
@@ -389,12 +393,13 @@ function nextYearFromArchive(){
 }
 async function reopenCurrentClosure(){
  assertAdmin();
- if(!lastClosureId||!['archived','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
+ if(!lastClosureId||!['transition_ready','archived','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
  if(!window.confirm('Criar uma nova versão do encerramento de '+lastClosureSchoolYear+'? A versão e o arquivo anteriores serão preservados.'))return null;
- const button=$('ayl-reopen-closure');
+ const button=$('ayl-reopen-closure')||$('ayl-reopen-transition');
+ const buttonLabel=button?.textContent||'Reabrir encerramento com motivo';
  if(button){button.disabled=true;button.textContent='A reabrir…';}
  try{
   const result=await rawClient().rpc('reopen_academic_year_closure',{p_closure_id:lastClosureId,p_reason:String(reason).trim()});
@@ -412,7 +417,7 @@ async function reopenCurrentClosure(){
   await analyze(lastClosureSchoolYear);
   return result.data;
  }finally{
-  if(button){button.disabled=false;button.textContent='Reabrir encerramento com motivo';}
+  if(button){button.disabled=false;button.textContent=buttonLabel;}
  }
 }
 async function openNextAcademicYear(){
