@@ -123,7 +123,12 @@
   }
   function extenso(value) {
     if (value === null || value === undefined || value === '' || !Number.isFinite(Number(value))) return '--';
-    if (typeof window.numExtensoCompleto === 'function') return window.numExtensoCompleto(Number(value));
+    // Reutiliza o formatador oficial do módulo Certificados: "14 (catorze valores)".
+    if (typeof window.numExt === 'function') return window.numExt(Number(value));
+    if (typeof window.numExtensoCompleto === 'function') {
+      const escrito = window.numExtensoCompleto(Number(value));
+      return /^\d+\s*\(/.test(String(escrito)) ? String(escrito) : Math.round(Number(value)) + ' (' + escrito + ' valores)';
+    }
     return String(Math.round(Number(value)));
   }
   function getStudentValue(a, keys, fallback) {
@@ -205,7 +210,7 @@
     const numeroProcesso = getStudentValue(aluno, ['processo'], '');
     const anoConclusao = String(state().ano || aluno.anoLectivo || '________________').trim();
     const mediaFinal = data && data.mGeral !== null && data.mGeral !== undefined
-      ? String(data.mGeral).replace('.', ',') : '________';
+      ? extenso(data.mGeral) : '________';
 
     paragraphs.forEach(p => {
       let value = textOf(p);
@@ -256,7 +261,7 @@
       value = textOf(p);
       if (/média\s+final(?:\s+do\s+ciclo)?/i.test(value)) {
         replaceRegex(p, /média\s+final(?:\s+do\s+ciclo)?\s+(?:de\s*)?:?\s*\d+(?:[,.]\d+)?(?:\s*\([^)]*\))?\s+valores?/i,
-          'Média Final de ' + mediaFinal + ' (' + extenso(data.mGeral) + ') valores');
+          'Média Final de ' + mediaFinal);
       }
 
       if (!/certifica\s+que/i.test(textOf(p))) return;
