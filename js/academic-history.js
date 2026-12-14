@@ -238,6 +238,9 @@ function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
 }
 async function renderImport(id){
+ const draftKey='sge:academic-history:review-draft:'+id;
+ let reviewDraft={};
+ try{reviewDraft=JSON.parse(localStorage.getItem(draftKey)||'{}')||{};}catch(_){reviewDraft={};}
  const host=$('ah-review');
  if(!host) return;
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
@@ -270,7 +273,8 @@ async function renderImport(id){
   '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+committedCount+' / '+allRows.length+' gravadas</span></div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
-   const pre=choices.length===1&&choices[0].exact?choices[0].value:'';
+   const savedChoice=reviewDraft[r.id]?.choice||'';
+   const pre=savedChoice&&choices.some(choice=>choice.value===savedChoice)?savedChoice:(choices.length===1&&choices[0].exact?choices[0].value:'');
    const grades=(r.raw_student_data?.grades||[]);
    const gradeSummary=grades.slice(0,8).map(g=>esc(g.discipline_name)+' '+esc(g.grade_type)+': '+esc(g.raw_value)).join(' · ');
    const status=rowStatusLabel(r);
@@ -298,6 +302,14 @@ async function renderImport(id){
  });
  host.querySelectorAll('.ah-review-row').forEach(card=>{
   const row=rows.find(x=>x.id===card.dataset.row);
+  const choice=card.querySelector('.ah-choice');
+  choice?.addEventListener('change',()=>{
+   try{
+    reviewDraft[row.id]={...(reviewDraft[row.id]||{}),choice:choice.value};
+    localStorage.setItem(draftKey,JSON.stringify(reviewDraft));
+   }catch(_){}
+  });
+  if(reviewDraft[row.id]?.choice) card.scrollIntoView({block:'center',behavior:'auto'});
   card.querySelector('.ah-search-current')?.addEventListener('click',async()=>{
    try{
     const term=card.querySelector('.ah-current-search')?.value||'';
@@ -341,6 +353,8 @@ async function renderImport(id){
      p_current_student:currentStudent,p_new_student:newStudent,
      p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length&&['confirmed_existing','create_new'].includes(action)?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
     });
+    delete reviewDraft[row.id];
+    try{localStorage.setItem(draftKey,JSON.stringify(reviewDraft));}catch(_){}
     const latest=await getImport(idImportAtual);
     const remaining=(latest?.rows||[]).filter(x=>['candidate','pending'].includes(x.match_status)).length;
     if(!remaining){
@@ -369,7 +383,11 @@ async function renderImport(id){
 }
 let idImportAtual=null;
 let pendingImportQueue=[];
-async function openImport(id){idImportAtual=id;await renderImport(id);}
+async function openImport(id){
+ idImportAtual=id;
+ try{localStorage.setItem('sge:academic-history:last-import',String(id));}catch(_){}
+ await renderImport(id);
+}
 async function onImportClick(){
  try{
   const input=$('ah-files'),files=Array.from(input?.files||[]);
@@ -444,6 +462,9 @@ async function restorePendingImports(){
   host.innerHTML='<strong>Importações por concluir</strong><p class="muted">O estado da revisão fica guardado no servidor. Pode actualizar o navegador e retomar sem perder decisões já confirmadas.</p>'+
    details.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' confirmadas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button></div>').join('');
   host.querySelectorAll('[data-resume-import]').forEach(btn=>btn.addEventListener('click',()=>openImport(btn.dataset.resumeImport)));
+  const remembered=(()=>{try{return localStorage.getItem('sge:academic-history:last-import')||'';}catch(_){return '';}})();
+  const target=details.find(item=>String(item.id)===remembered)||details[0];
+  if(target) await openImport(target.id);
  }catch(error){host.innerHTML='<strong>Importações pendentes</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
 }
 async function getStudentHistory(currentStudentId){
