@@ -115,3 +115,36 @@ test('os Certificados aplicam a nota oficial do Conselho ao calcular o ciclo', (
   assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'),
     'Cada classificação final do certificado deve passar pelo resolvedor central.');
 });
+
+
+test('o pacote anual carrega decisões oficiais antes de gerar documentos', () => {
+  const start = source.indexOf('async function _gerarPacoteInterno');
+  const end = source.indexOf('\nasync function gerarPacoteAnoPDF', start);
+  assert.notEqual(start, -1, 'Gerador do pacote anual encontrado');
+  assert.notEqual(end, -1, 'Fim do gerador do pacote anual encontrado');
+  const pkg = source.slice(start, end);
+  assert.ok(
+    pkg.indexOf('_sgeCarregarDecisoesConselho(anoSel, true)') <
+      pkg.indexOf('if (chkPG)'),
+    'As decisões oficiais devem ser carregadas antes da Pauta Geral'
+  );
+  assert.ok(
+    pkg.includes('_sgeNotaFinalOficial(a,d,n,anoSel,mfd,isExamePacote)'),
+    'A Pauta Geral do pacote deve usar a nota oficial por aluno/disciplina'
+  );
+  assert.ok(
+    pkg.includes('window.calcSit||async function()'),
+    'O Termo de Frequência deve calcular a situação com o motor oficial'
+  );
+});
+
+test('a geração do certificado usa o cálculo oficial em cada classe do ciclo', () => {
+  const cert = fs.readFileSync('js/certificados.js', 'utf8');
+  const start = cert.indexOf('async function calcNotasCiclo');
+  const end = cert.indexOf('\nfunction buildTabela', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const calc = cert.slice(start, end);
+  assert.ok(calc.includes('await window._sgeCarregarDecisoesConselho(ano)'));
+  assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
+});
