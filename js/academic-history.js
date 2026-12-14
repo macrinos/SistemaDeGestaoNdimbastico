@@ -148,7 +148,7 @@ function buildCurrentIndex(roster){
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
- const exact=index.byName.get(name)||[];
+ const exact=index.all.filter(student=>m.compareNameTokens(name,student.normalized).sameName);
  if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]};
  if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
  const candidates=index.all.map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
@@ -254,7 +254,7 @@ async function renderImport(id){
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
   const history=(ctx.candidates||[]).filter(x=>matching().compareNameTokens(sourceName,x.full_name).matchedTokens>=2)
    .map(x=>({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,
-   exact:matching().normalizeStudentName(x.full_name)===matching().normalizeStudentName(sourceName)}));
+   exact:matching().compareNameTokens(sourceName,x.full_name).sameName}));
   const currentMatch=matchCurrentFast(sourceName,currentIndex);
   const current=(currentMatch.candidates||[]).filter(x=>x.student).map(x=>{
    const item=x.student;
