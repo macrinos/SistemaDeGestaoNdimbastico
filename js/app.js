@@ -7116,9 +7116,9 @@ async function loadConselho(){
       +'</tr>';
   });
 
-  // Guardar lista para uso no export de actas
+  // Manter a lista integral para actas/exportações, independentemente dos filtros visuais.
   if (!window._cnListaAtual) window._cnListaAtual = {};
-  window._cnListaAtual[S.ano+'_'+c+'_'+t] = lista;
+  window._cnListaAtual[S.ano+'_'+c+'_'+t] = candidatos;
 
   cont.innerHTML='<div id="cn-print-area" class="print-zone">'
     +gerarCab(false,'pautageral', { classe:c, turma:t, periodo:dt&&dt.periodo?dt.periodo:'', sala:dt&&dt.sala?dt.sala:'', dirTurma:dtN })
