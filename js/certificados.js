@@ -225,6 +225,7 @@ function normalizarSlotMediaCertificado(disciplina) {
   const nome = String(disciplina || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ').trim();
   if (nome === 'lingua inglesa' || nome === 'lingua francesa' || nome === 'lingua estrangeira') return 'Língua Estrangeira';
   if (nome === 'ed fisica' || nome.includes('educacao fisica')) return 'Ed. Física';
+  if (nome === 'fisica') return 'Física';
   if (nome.includes('moral') || nome === 'emc') return 'E.M.C';
   if (nome.includes('visual') || nome === 'evp') return 'E.V.P';
   if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
@@ -247,7 +248,11 @@ function calcularMediaFinalCertificado(data, aluno) {
       }
       const validas = candidatas.map(d => ({disciplina:d,valor:data.npClasse?.[classe]?.[d]}))
         .filter(x => x.valor !== null && x.valor !== undefined && x.valor !== '' && Number.isFinite(Number(x.valor)));
-      if (!validas.length) { faltas.push((colTitulo(classe)||classe)+' — '+slot); return; }
+      if (!validas.length) {
+        valores.push(0);
+        faltas.push((colTitulo(classe)||classe)+' — '+slot);
+        return;
+      }
       validas.sort((a,b) => {
         const rank = d => /empreendedorismo/i.test(d) ? 1 : 0;
         return rank(a.disciplina)-rank(b.disciplina) || a.disciplina.localeCompare(b.disciplina,'pt-PT');
@@ -255,26 +260,21 @@ function calcularMediaFinalCertificado(data, aluno) {
       valores.push(Number(validas[0].valor));
       disciplinasOriginais.add(validas[0].disciplina);
     });
-    if (valores.length === classes.length) {
-      const media = valores.reduce((a,b)=>a+b,0)/classes.length;
-      const mediaFinalDisciplina = Math.round(media);
-      medias[slot] = media; mFinais[slot] = mediaFinalDisciplina; somaMedias += mediaFinalDisciplina;
-      if (slot === 'Língua Estrangeira') {
-        // A tabela apresenta apenas a língua efectivamente cursada no último
-        // ano do ciclo, embora a média considere as classes anteriores.
-        const ultimaClasse = classes[classes.length-1];
-        const linguaFinal = ((data.disciplinasPorClasse && data.disciplinasPorClasse[ultimaClasse]) || [])
-          .find(nome => normalizarSlotMediaCertificado(nome) === slot);
-        if (linguaFinal) mFinais[linguaFinal] = Math.round(media);
-      } else {
-        disciplinasOriginais.forEach(nome=>{mFinais[nome]=Math.round(media);});
-      }
+    const media = valores.reduce((a,b)=>a+b,0)/classes.length;
+    const mediaFinalDisciplina = Math.round(media);
+    medias[slot] = media;
+    mFinais[slot] = mediaFinalDisciplina;
+    somaMedias += mediaFinalDisciplina;
+    if (slot === 'Língua Estrangeira') {
+      const ultimaClasse = classes[classes.length-1];
+      const linguaFinal = ((data.disciplinasPorClasse && data.disciplinasPorClasse[ultimaClasse]) || [])
+        .find(nome => normalizarSlotMediaCertificado(nome) === slot);
+      if (linguaFinal) mFinais[linguaFinal] = mediaFinalDisciplina;
     } else {
-      medias[slot]=null; mFinais[slot]=null;
-      disciplinasOriginais.forEach(nome=>{mFinais[nome]=null;});
+      disciplinasOriginais.forEach(nome=>{mFinais[nome]=mediaFinalDisciplina;});
     }
   });
-  return {medias,mFinais,mGeral:faltas.length?null:Math.round(somaMedias/slots.length),faltas,numeroClasses:classes.length,numeroDisciplinas:slots.length,classes};
+  return {medias,mFinais,mGeral:Math.round(somaMedias/slots.length),faltas,numeroClasses:classes.length,numeroDisciplinas:slots.length,classes};
 }
 let _certMediasBusy=false;
 function renderResultadosMediasCertificados(resultados) {
@@ -288,34 +288,83 @@ function renderResultadosMediasCertificados(resultados) {
       const c=item.calculo;
       const valores=grupo.slots.map(slot=>'<td class="tc">'+(c?fmt(c.mFinais[slot]):'—')+'</td>').join('');
       const media=c&&c.mGeral!==null?'<strong>'+numExt(c.mGeral)+'</strong>':'—';
-      const estado=item.erro?'Erro: '+item.erro:c.faltas.length?'Incompleto ('+c.faltas.length+' em falta)':'Completo';
-      const faltas=c&&c.faltas.length?'<div class="muted" style="font-size:10px;max-width:260px">'+escHTML(c.faltas.join('; '))+'</div>':'';
+      const estado=item.erro?'Erro: '+item.erro:c.faltas.length?'Calculado com '+c.faltas.length+' zero(s)':'Completo';
+      const faltas=c&&c.faltas.length?'<div class="muted" style="font-size:10px;max-width:260px">Zero aplicado em: '+escHTML(c.faltas.join('; '))+'</div>':'';
       return '<tr><td>'+escHTML(item.aluno.nome||'Aluno')+'</td><td class="tc">'+escHTML(item.aluno.turma||'—')+'</td>'+valores+'<td class="tc">'+media+'</td><td>'+escHTML(estado)+faltas+'</td></tr>';
     }).join('');
     return '<div class="card mb"><div class="card-title">'+grupo.titulo+' · '+linhas.length+' aluno(s)</div><div class="tbl-wrap"><table><thead>'+head+'</thead><tbody>'+body+'</tbody></table></div></div>';
   }).join('')||'<div class="card">Não existem alunos elegíveis no ano lectivo activo.</div>';
 }
+let _certMediasResultadosMemoria = [];
+let _certMediasAnoCalculado = '';
 async function calcularMediasTodosCertificados() {
   if(_certMediasBusy)return;
-  const btn=document.getElementById('btn-calcular-medias-cert'),progress=document.getElementById('cert-medias-progress'),host=document.getElementById('cert-medias-resultados');
-  _certMediasBusy=true;if(btn){btn.disabled=true;btn.textContent='⏳ A calcular…';}if(host)host.innerHTML='';
+  const btn=document.getElementById('btn-calcular-medias-cert'),saveBtn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress'),host=document.getElementById('cert-medias-resultados');
+  _certMediasBusy=true;
+  if(btn){btn.disabled=true;btn.textContent='⏳ A calcular em paralelo…';}
+  if(saveBtn){saveBtn.disabled=true;saveBtn.style.display='none';}
+  if(host)host.innerHTML='';
   try {
-    const alunos=(await getAllAlunosAno()).filter(a=>['9','EJA2'].includes(String(a.classe))).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
-    if(!alunos.length){if(progress)progress.textContent='Não existem alunos da 9.ª Classe ou do 2.º Ano EJA no ano lectivo activo.';renderResultadosMediasCertificados([]);return;}
-    const resultados=[];
-    for(let i=0;i<alunos.length;i++){
-      const aluno=alunos[i];if(progress)progress.textContent='A calcular '+(i+1)+' de '+alunos.length+' — '+(aluno.nome||'Aluno')+'…';
-      try{const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno);resultados.push({aluno,calculo:calcularMediaFinalCertificado(dados,aluno),erro:''});}
-      catch(error){resultados.push({aluno,calculo:null,erro:error.message||'Falha no cálculo'});}
+    const [todosAlunos]=await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
+    const alunos=todosAlunos.filter(a=>['9','EJA2'].includes(String(a.classe)))
+      .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
+    if(!alunos.length){
+      if(progress)progress.textContent='Não existem alunos da 9.ª Classe ou do 2.º Ano EJA no ano lectivo activo.';
+      renderResultadosMediasCertificados([]);return;
     }
+    if(progress)progress.textContent='A calcular em paralelo as médias de '+alunos.length+' alunos…';
+    const resultados=await Promise.all(alunos.map(async aluno=>{
+      try{
+        const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno);
+        return {aluno,calculo:calcularMediaFinalCertificado(dados,aluno),erro:''};
+      }catch(error){return {aluno,calculo:null,erro:error.message||'Falha no cálculo'};}
+    }));
+    _certMediasResultadosMemoria=resultados.filter(x=>x.calculo);
+    _certMediasAnoCalculado=(typeof S==='object'&&S&&S.ano)?S.ano:(window.S&&window.S.ano)||'';
+    try{
+      localStorage.setItem('sge_cert_medias_ciclo_local',JSON.stringify({
+        ano:_certMediasAnoCalculado,calculadoEm:new Date().toISOString(),
+        resultados:_certMediasResultadosMemoria.map(x=>({aluno:{id:x.aluno.id,nome:x.aluno.nome,classe:x.aluno.classe,turma:x.aluno.turma,anoLectivo:x.aluno.anoLectivo},calculo:x.calculo}))
+      }));
+    }catch(e){console.warn('[Certificados] Cache local das médias indisponível:',e);}
     renderResultadosMediasCertificados(resultados);
-    const completos=resultados.filter(x=>x.calculo&&!x.calculo.faltas.length).length;
-    if(progress)progress.textContent='Concluído: '+resultados.length+' aluno(s) analisados; '+completos+' com média completa; '+(resultados.length-completos)+' com dados em falta ou erro.';
-  } catch(error) {
+    const erros=resultados.filter(x=>x.erro).length;
+    const comZeros=resultados.filter(x=>x.calculo&&x.calculo.faltas.length).length;
+    if(progress)progress.textContent='Concluído em paralelo: '+resultados.length+' aluno(s); '+comZeros+' com classificações em falta (contadas como zero); '+erros+' erro(s). As médias estão disponíveis localmente para os certificados.';
+    if(saveBtn){saveBtn.disabled=false;saveBtn.style.display='';}
+  }catch(error){
     console.error('[Certificados] Cálculo das médias:',error);
     if(progress)progress.textContent='Falha ao calcular: '+(error.message||error);
     if(host)host.innerHTML='<div class="alert a-w">'+escHTML(error.message||'Falha ao calcular as médias.')+'</div>';
-  } finally { _certMediasBusy=false;if(btn){btn.disabled=false;btn.textContent='🧮 Calcular médias de todos os alunos';} }
+  }finally{
+    _certMediasBusy=false;
+    if(btn){btn.disabled=false;btn.textContent='🧮 Calcular médias de todos os alunos';}
+  }
+}
+async function salvarMediasCertificadosSupabase(){
+  const btn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress');
+  if(!_certMediasResultadosMemoria.length){if(progress)progress.textContent='Calcule primeiro as médias.';return;}
+  const client=window._SB&&(window._SB._clientWrite||window._SB._client);
+  if(!client||typeof client.from!=='function'){if(progress)progress.textContent='Supabase indisponível; as médias continuam disponíveis localmente.';return;}
+  if(!window.currentUser||window.currentUser.profileRole!=='admin'){if(progress)progress.textContent='Apenas o Administrador pode guardar as médias.';return;}
+  if(btn){btn.disabled=true;btn.textContent='⏳ A guardar no Supabase…';}
+  try{
+    const rows=_certMediasResultadosMemoria.map(({aluno:a,calculo:c})=>({
+      aluno_id:String(a.id),classe:String(a.classe),ano_lectivo:String(a.anoLectivo||_certMediasAnoCalculado||''),
+      aluno_nome:String(a.nome||''),turma:String(a.turma||''),medias_disciplina:c.medias,
+      medias_finais:c.mFinais,media_geral:c.mGeral,classificacoes_zero:c.faltas,
+      numero_classes:c.numeroClasses,numero_disciplinas:c.numeroDisciplinas,calculado_em:new Date().toISOString()
+    }));
+    const {data,error}=await client.from('certificado_medias_ciclo')
+      .upsert(rows,{onConflict:'aluno_id,classe,ano_lectivo'}).select('aluno_id');
+    if(error)throw error;
+    if(progress)progress.textContent='Guardadas no Supabase: '+(Array.isArray(data)?data.length:rows.length)+' média(s).';
+    if(btn)btn.textContent='✓ Médias guardadas';
+  }catch(error){
+    console.error('[Certificados] Falha ao guardar médias:',error);
+    if(progress)progress.textContent='Falha ao guardar no Supabase: '+(error.message||error)+'. As médias permanecem locais.';
+    if(btn)btn.textContent='☁️ Salvar Médias na base de dados';
+  }finally{if(btn)btn.disabled=false;}
 }
 function bindCertificateSubtabs() {
   const tabs=document.querySelectorAll('[data-cert-subtab]');if(!tabs.length)return;
@@ -331,6 +380,8 @@ function bindCertificateSubtabs() {
   });
   const calculate=document.getElementById('btn-calcular-medias-cert');
   if(calculate&&calculate.dataset.sgeBound!=='1'){calculate.dataset.sgeBound='1';calculate.addEventListener('click',calcularMediasTodosCertificados);}
+  const save=document.getElementById('btn-salvar-medias-cert');
+  if(save&&save.dataset.sgeBound!=='1'){save.dataset.sgeBound='1';save.addEventListener('click',salvarMediasCertificadosSupabase);}
 }
 
 async function loadCertificados() {
