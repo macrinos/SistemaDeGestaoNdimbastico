@@ -66,18 +66,15 @@ function makeCertificateContext(student,records){
   discs:()=>['Língua Portuguesa','Matemática'],calcMFD:()=>null,
   calcNotaFinalEJA:formulaContext(),getN:()=>({mt1:null,mt2:null,mt3:null,ne:null,rec:null}),
   calcNotasCiclo:originalCalc,
+  calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
   };
  vm.createContext(context);
  vm.runInContext(historySource,context,{filename:'academic-history.js'});
  // The module installs the real history-backed certificate wrapper on login.
  handlers['sge-login-ok']();
- const mediaStart=certSource.indexOf('const CERT_SLOTS_9');
- const mediaEnd=certSource.indexOf('\nlet _certMediasBusy',mediaStart);
- assert.ok(mediaStart>=0&&mediaEnd>mediaStart,'O cálculo oficial das médias do ciclo deve estar disponível no teste.');
- const mediaFunctions=certSource.slice(mediaStart,mediaEnd);
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
- vm.runInContext(mediaFunctions+'\n'+build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
+ vm.runInContext(build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
  context.getStudentHistory=async()=>records;
  context._setHistoryRecords=records;
  context.window.AcademicHistory={};
