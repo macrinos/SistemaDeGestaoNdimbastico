@@ -529,7 +529,7 @@ begin
       v_group := coalesce(v_existing_next_group,v_group);
       v_shift := coalesce(v_existing_next_shift,v_shift);
       update public.alunos
-         set data=data||jsonb_build_object('turma',v_group,'periodo',v_shift,'_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),'_clsAnterior',v_result.class_code,'_anoAnterior',v_closure.school_year,'_updatedAt',v_now_ms),
+         set data=data||jsonb_build_object('turma',v_group,'periodo',v_shift,'repetente',v_transition.transition_type='repeat','_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),'_clsAnterior',v_result.class_code,'_anoAnterior',v_closure.school_year,'_updatedAt',v_now_ms),
              updated_at=now()
        where id=v_new_student_id;
     else
@@ -542,6 +542,7 @@ begin
         'turma',v_group,
         'periodo',v_shift,
         'lingua',case when v_foreign_language='frances' then 'Francês' when v_foreign_language='ingles' then 'Inglês' else coalesce(v_student_data->>'lingua','') end,
+        'repetente',v_transition.transition_type='repeat',
         'criadoEm',to_char(clock_timestamp() at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
         '_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),
         '_clsAnterior',v_result.class_code,
