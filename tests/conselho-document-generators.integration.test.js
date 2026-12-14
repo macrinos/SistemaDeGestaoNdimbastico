@@ -188,3 +188,50 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   grade('matematica','Matemática','MFD',14),grade('educacao_fisica','Ed. Física','MFD',20)]}];
  await runCase({id:'E2',nome:'Aluno EJA',classe:'EJA2',periodo:'Noite',anoLectivo:'2026/2027'},eja,['EJA1'],{'EJA1':'15'});
 });
+
+
+test('os três geradores completos recusam emissão quando a validação remota está offline',async()=>{
+ const pautaFn=extractAsync(appSource,'exportarExcelPG');
+ const student={id:'S9',nome:'Aluno Teste',classe:'9',turma:'A',anoLectivo:'2026/2027'};
+ const aoa=[],book={Sheets:{}},written={done:false};
+ const pauta={window:{toast:()=>{}},S:{ano:'2026/2027',directores:[],signatarios:[]},
+  gv:k=>k==='pg-cls'?'9':'A',_sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('offline');},
+  dbByIdx:async()=>[student],getAllNotasAno:async()=>[],discs:()=>['Matemática'],_buildNotasMap:x=>x,
+  getN_map:()=>({}),calcMFD:()=>null,_sgeNotaFinalOficial:()=>null,calcMediaGeral:()=>0,cls:x=>x,aoa,wb:book,
+  XLSX:{utils:{aoa_to_sheet:rows=>({rows}),book_append_sheet:(w,ws,n)=>w.Sheets[n]=ws},writeFile:()=>{written.done=true;}}};
+ vm.createContext(pauta);vm.runInContext(pautaFn+'\nthis.run=exportarExcelPG;',pauta);
+ await assert.rejects(pauta.run(),/offline/);
+ assert.equal(written.done,false,'Pauta Geral não pode exportar sem validação remota.');
+
+ const termoFn=extractAsync(appSource,'previewTermo'),host={innerHTML:''};
+ const termo={window:{AcademicHistory:{getTermData:async()=>({students:[],notes:[]})}},
+  S:{ano:'2026/2027'},$:()=>host,dbGet:async()=>student,getAllAlunosAno:async()=>[student],
+  getAllNotasAno:async()=>[],_sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('offline');},
+  discs:()=>['Matemática']};
+ vm.createContext(termo);vm.runInContext(termoFn+'\nthis.run=previewTermo;',termo);
+ await assert.rejects(termo.run('S9',false),/offline/);
+ assert.doesNotMatch(host.innerHTML,/ter-print-area/,'Termo não pode ser apresentado sem validação remota.');
+
+ const records=[{enrollment:enrollment('7','2024/2025'),grades:[grade('matematica','Matemática','MFD',14)]}];
+ const handlers={},pane={dataset:{},innerHTML:''},pv={innerHTML:'',querySelector:()=>null};
+ const document={getElementById:id=>id==='tab-historicoescolar'?pane:id==='cert-preview'?pv:null,
+  addEventListener:(n,f)=>{handlers['document:'+n]=f;}};
+ const window={currentUser:{role:'admin'},AcademicHistoryMatching:{normalizeStudentName:x=>String(x||'').toLowerCase()},
+  _sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('offline');},
+  _sgeHtmlCelulaNotaOficial:v=>'<td>'+v+'</td>',addEventListener:(n,f)=>{handlers[n]=f;}};
+ window._SB={_client:{rpc:async()=>({data:records,error:null})}};
+ const certificate={window,document,console,Map,Set,Math,Number,String,Array,Object,Date,navigator:{onLine:false},
+  setTimeout:()=>0,clearTimeout:()=>{},dbGet:async()=>student,S:()=>({ano:'2026/2027'}),
+  getDocTypo:()=>({fontSizeTable:'10px'}),colTitulo:x=>x,numExt:x=>String(x),fmtDate:x=>x||'',
+  gerarCab:()=>'',getAllAlunosAno:async()=>[student],getAllNotasAno:async()=>[],discs:()=>[],
+  calcMFD:()=>null,getN:()=>({mt1:null,mt2:null,mt3:null,ne:null,rec:null}),calcNotaFinalEJA:formulaContext(),
+  calcNotasCiclo:async a=>({ciclo:['7','8','9'],idxAtual:2,npClasse:{'7':{},'8':{},'9':{}},
+   disciplinasPorClasse:{'7':[],'8':[],'9':[]},dd:[],mFinais:{},mGeral:null})};
+ window.calcNotasCiclo=certificate.calcNotasCiclo;
+ vm.createContext(certificate);vm.runInContext(historySource,certificate,{filename:'academic-history.js'});
+ handlers['sge-login-ok']();
+ vm.runInContext(extractFunction(certSource,'buildTabela')+'\n'+extractAsync(certSource,'previewCertificado')+
+  '\nthis.run=previewCertificado;',certificate);
+ await assert.rejects(certificate.run('S9'),/offline/);
+ assert.doesNotMatch(pv.innerHTML,/cert-print-area/,'Certificado não pode ser montado sem validação remota.');
+});
