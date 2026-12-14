@@ -10,6 +10,8 @@ assert.match(sql, /count\(distinct e->>'current_student_id'\)/i, 'A RPC deve rej
 assert.match(sql, /Apenas alunos aprovados na 9\.ª Classe ou no 2\.º Ano EJA podem ser finalistas/i, 'A regra de finalistas deve ser imposta na base de dados.');
 assert.match(sql, /Revisão administrativa obrigatória antes de qualquer matrícula/i, 'Reprovados devem aguardar revisão administrativa.');
 assert.match(sql, /delete from public\.academic_year_results where closure_id = p_closure_id/i, 'A substituição da consolidação deve limitar-se à mesma versão e ser transaccional.');
+assert.match(sql, /jsonb_typeof\(p_council_decisions\) <> 'array'/i, 'A fotografia das decisões do Conselho deve ser validada como lista JSON.');
+assert.match(sql, /council_decisions_snapshot=p_council_decisions/i, 'As decisões oficiais do Conselho devem ser congeladas com os resultados.');
+assert.match(sql, /grant execute on function public\.consolidate_academic_year_results\(uuid,text,text,jsonb,jsonb,jsonb\)/i, 'A assinatura da RPC deve incluir a fotografia das decisões do Conselho.');
 assert.match(sql, /insert into public\.academic_year_audit_log/i, 'A consolidação deve gerar auditoria na mesma transacção.');
-assert.match(sql, /grant execute on function public\.consolidate_academic_year_results/i, 'A RPC deve estar disponível ao papel autenticado e continuar protegida por RLS.');
-console.log('PASS — RPC transaccional, autorização, duplicados, finalistas, revisão e auditoria.');
+console.log('PASS — RPC transaccional, autorização, duplicados, finalistas, revisão, fotografia do Conselho e auditoria.');
