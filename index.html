@@ -133,6 +133,7 @@
 <style>
   #sb-status,
   #def-lic-card, #sge-lic-statusbar, .login-tabs, #register-form { display:none !important; }
+  @media (max-width: 680px) { .teacher-assignments-grid { grid-template-columns: minmax(0,1fr) !important; } }
 </style>
 <link rel="stylesheet" href="css/styles.css">
 
@@ -425,7 +426,7 @@
           <button type="button" class="nav-btn dash-shortcut" data-tab="pautageral" data-dash-shortcut="pautageral"><span class="dash-shortcut-icon">🗂️</span><span class="dash-shortcut-copy"><strong>Pautas Gerais</strong><small>Consolidado anual</small></span><span class="dash-shortcut-arrow">↗</span></button>
           <button type="button" class="nav-btn dash-shortcut" data-tab="termos" data-dash-shortcut="termos"><span class="dash-shortcut-icon">📜</span><span class="dash-shortcut-copy"><strong>Termos de Frequência</strong><small>Consultar e emitir termos</small></span><span class="dash-shortcut-arrow">↗</span></button>
           <button type="button" class="nav-btn dash-shortcut" data-tab="certificados" data-dash-shortcut="certificados"><span class="dash-shortcut-icon">🎓</span><span class="dash-shortcut-copy"><strong>Certificados</strong><small>Emitir certificados oficiais</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          <button type="button" class="nav-btn dash-shortcut" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições</strong><small>Configurar o sistema</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut admin-only" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições</strong><small>Configurar o sistema</small></span><span class="dash-shortcut-arrow">↗</span></button>
         </div>
       </section>
 
@@ -1055,7 +1056,7 @@
       <div class="card mt" id="section-teacher-assignments">
         <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Gestão Pedagógica dos Professores</div>
         <div class="alert a-in mb">Organize as disciplinas atribuídas aos professores e os Directores de Turma. As atribuições continuam a alimentar as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
+        <div class="teacher-assignments-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
           <section style="min-width:0">
             <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ac)">📚 Disciplinas dos Professores</div>
             <div id="def-profs-list" style="margin-bottom:10px"></div>
