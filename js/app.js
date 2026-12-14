@@ -1225,18 +1225,13 @@ async function _sincronizarDoSupabase() {
       }
     }
 
-    // ── Utilizadores ──
+    // ── Utilizadores: reconciliar pelo e-mail para respeitar o índice único ──
     for (const d of usersSnap.docs) {
       const serverData = d.data ? d.data() : d;
       const docId = (serverData && serverData.id) ? serverData.id : d.id;
       if (!docId) continue;
-      const local = await dbGet('users', docId).catch(() => null);
-      const serverTs = serverData._updatedAt || 0;
-      const localTs  = local ? (local._updatedAt || 0) : -1;
-      if (!local || serverTs >= localTs) {
-        await dbPut('users', { ...serverData, id: docId }).catch(() => {});
-        novosUsers++;
-      }
+      const aplicado = await _sgeUpsertRemoteUser({ ...serverData, id: docId });
+      if (aplicado) novosUsers++;
     }
 
     // ── Configuração (inclui desistidos_bloqueio e outros docs cfg) ──
