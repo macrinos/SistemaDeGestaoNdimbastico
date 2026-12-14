@@ -395,19 +395,19 @@ begin
       perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note.data->>'rec',null);
 
       select count(*) into v_decision_count
-      from jsonb_array_elements(v_council) d
-      where d->>'alunoId'=v_result.current_student_id
-        and lower(trim(coalesce(d->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')));
+      from jsonb_array_elements(v_council) as rows(decision)
+      where decision->>'alunoId'=v_result.current_student_id
+        and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')));
       if v_decision_count>1 then
         raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note.data->>'disciplina';
       end if;
       v_official := v_final;
       v_original := v_final;
       if v_decision_count=1 then
-        select d into v_decision
-        from jsonb_array_elements(v_council) d
-        where d->>'alunoId'=v_result.current_student_id
-          and lower(trim(coalesce(d->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+        select decision into v_decision
+        from jsonb_array_elements(v_council) as rows(decision)
+        where decision->>'alunoId'=v_result.current_student_id
+          and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')))
         limit 1;
         v_original := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOriginal'),'value');
         v_official := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOficial'),'value');
