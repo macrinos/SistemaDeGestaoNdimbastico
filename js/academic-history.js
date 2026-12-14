@@ -464,7 +464,7 @@ async function restorePendingImports(options={}){
    return;
   }
   host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Só aparecem importações com linhas que ainda exigem uma decisão. As decisões confirmadas ficam guardadas no servidor.</p>'+
-   actionable.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' resolvidas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button><button type="button" class="btn btn-d btn-sm" data-delete-import="'+esc(item.id)+'">Eliminar pendente</button></div>').join('');
+   actionable.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' resolvidas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button><button type="button" class="btn btn-s btn-sm" data-delete-import="'+esc(item.id)+'">Eliminar pendente</button></div>').join('');
   host.querySelectorAll('[data-resume-import]').forEach(btn=>btn.addEventListener('click',()=>openImport(btn.dataset.resumeImport)));
   host.querySelectorAll('[data-delete-import]').forEach(btn=>btn.addEventListener('click',async()=>{
    const id=btn.dataset.deleteImport;
