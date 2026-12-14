@@ -155,7 +155,7 @@
   function slotCertificado(disciplina) {
     const nome = normalizarLocalidade(disciplina);
     if (nome === 'lingua inglesa' || nome === 'lingua francesa' || nome === 'lingua estrangeira') return 'Língua Estrangeira';
-    if (/^(ed )?fisica$/.test(nome) || nome.includes('educacao fisica')) return 'Ed. Física';
+    if (nome === 'ed fisica' || nome.includes('educacao fisica')) return 'Ed. Física';
     if (nome.includes('moral') || nome === 'emc' || nome === 'e m c') return 'E.M.C';
     if (nome.includes('visual') || nome === 'evp' || nome === 'e v p') return 'E.V.P';
     if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
