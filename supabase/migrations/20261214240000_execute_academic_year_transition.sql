@@ -319,6 +319,10 @@ begin
     end if;
     v_enrollment_count := v_enrollment_count+1;
 
+    if jsonb_typeof(coalesce(v_result.result_data->'grades','[]'::jsonb)) is distinct from 'array' then
+      raise exception 'A fotografia de classificações do aluno % está inválida.',v_result.student_name;
+    end if;
+
     for v_discipline in
       select d.*
       from public.academic_history_curriculum_disciplines d
@@ -326,33 +330,29 @@ begin
       order by d.sort_order
     loop
       select count(*) into v_note_count
-      from public.notas n
-      where n.data->>'anoLectivo'=v_closure.school_year
-        and n.data->>'alunoId'=v_result.current_student_id
-        and (
-          lower(trim(coalesce(n.data->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
-          or exists (
-            select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
-            where lower(trim(alias_value))=lower(trim(coalesce(n.data->>'disciplina','')))
-          )
-        );
+      from jsonb_array_elements(coalesce(v_result.result_data->'grades','[]'::jsonb)) as grade_rows(grade)
+      where (
+        lower(trim(coalesce(grade->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
+        or exists (
+          select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
+          where lower(trim(alias_value))=lower(trim(coalesce(grade->>'disciplina','')))
+        )
+      );
       if v_note_count>1 then
         raise exception 'Existem várias fichas operacionais para a disciplina % do aluno %.',v_discipline.discipline_name,v_result.student_name;
       end if;
 
       v_note_data := '{}'::jsonb;
       if v_note_count=1 then
-        select n.data into v_note_data
-        from public.notas n
-        where n.data->>'anoLectivo'=v_closure.school_year
-          and n.data->>'alunoId'=v_result.current_student_id
-          and (
-            lower(trim(coalesce(n.data->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
-            or exists (
-              select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
-              where lower(trim(alias_value))=lower(trim(coalesce(n.data->>'disciplina','')))
-            )
+        select grade into v_note_data
+        from jsonb_array_elements(coalesce(v_result.result_data->'grades','[]'::jsonb)) as grade_rows(grade)
+        where (
+          lower(trim(coalesce(grade->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
+          or exists (
+            select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
+            where lower(trim(alias_value))=lower(trim(coalesce(grade->>'disciplina','')))
           )
+        )
         limit 1;
       end if;
 
