@@ -72,6 +72,7 @@ const windowObject = {
   S:()=>settings,
   dbGet:async (table,id)=>id==='aluno-9'?aluno9:alunoEJA,
   calcNotasCiclo:async aluno=>aluno.classe==='9'?data9:dataEJA,
+  calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
   numExtensoCompleto:n=>String(Math.round(n))+' (doze valores)'
 };
 const context = {
