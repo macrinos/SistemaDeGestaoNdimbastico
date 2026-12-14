@@ -48,6 +48,7 @@ function makeCertificateContext(student,records){
  },_sgeExigirDecisoesConselhoActualizadas:async year=>{years.push(year);},
  _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
  _sgeHtmlCelulaNotaOficial:(v)=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
+ calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
  addEventListener(name,fn){handlers[name]=fn;}};
  const originalCalc=async a=>{
   const cycle=['EJA1','EJA2'].includes(a.classe)?['EJA1','EJA2']:['7','8','9'];
