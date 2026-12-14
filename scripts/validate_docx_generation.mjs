@@ -134,6 +134,19 @@ async function generatedDoc(classe,id) {
 }
 await generatedDoc('9','aluno-9');
 await generatedDoc('EJA2','aluno-eja');
+
+// Uma classificação histórica em falta deve contar como zero sem bloquear a emissão.
+windowObject.calcularMediaFinalCertificado = data => ({
+  mFinais:{...data.mFinais,Física:0},
+  mGeral:10,
+  faltas:['7.ª Classe — Física']
+});
+capturedBlob = null;
+await windowObject.exportarCertificadoDOCX('aluno-9');
+assert(capturedBlob,'o certificado deve ser emitido mesmo quando uma classificação é contada como zero');
+const incompleteZip = await JSZip.loadAsync(capturedBlob,{checkCRC32:true});
+assert(incompleteZip.file('word/document.xml'),'o certificado com classificação em falta deve continuar a ser um DOCX válido');
+windowObject.calcularMediaFinalCertificado = data => ({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]});
 capturedBlob = null;
 const batchResult = await windowObject.sgeExportarCertificadosLote(['aluno-9','aluno-eja']);
 assert.equal(batchResult.count,2,'o ZIP deve incluir todos os alunos seleccionados');
