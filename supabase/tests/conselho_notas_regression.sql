@@ -281,6 +281,10 @@ begin
     true
   );
 
+  if private.teacher_has_assignment('8','J','Matemática') then
+    raise exception 'O cenário de teste não isolou o professor das atribuições lectivas.';
+  end if;
+
   select count(*) into v_alunos
     from public.alunos where id='TEST_CN_JURY_2098';
   select count(*) into v_notas
