@@ -130,7 +130,9 @@ declare
   v_curriculum_count integer;
   v_discipline public.academic_history_curriculum_disciplines%rowtype;
   v_discipline_count integer;
-  v_note record;
+  v_note_data jsonb;
+  v_note_name text;
+  v_note_count integer;
   v_decision jsonb;
   v_decision_count integer;
   v_foreign_language text;
@@ -321,59 +323,69 @@ begin
     end if;
     v_enrollment_count := v_enrollment_count+1;
 
-    for v_note in
-      select n.id,n.data
+    for v_discipline in
+      select d.*
+      from public.academic_history_curriculum_disciplines d
+      where d.curriculum_id=v_curriculum_id
+      order by d.sort_order
+    loop
+      select count(*) into v_note_count
       from public.notas n
       where n.data->>'anoLectivo'=v_closure.school_year
         and n.data->>'alunoId'=v_result.current_student_id
-      order by n.id
-    loop
-      select count(*) into v_discipline_count
-      from public.academic_history_curriculum_disciplines d
-      where d.curriculum_id=v_curriculum_id
         and (
-          lower(trim(d.discipline_name))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          lower(trim(coalesce(n.data->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
           or exists (
-            select 1 from unnest(d.aliases) a
-            where lower(trim(a))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+            select 1 from unnest(v_discipline.aliases) a
+            where lower(trim(a))=lower(trim(coalesce(n.data->>'disciplina','')))
           )
         );
-      if v_discipline_count<>1 then
-        raise exception 'A disciplina «%» do aluno % não corresponde a exactamente uma disciplina do currículo %.',
-          coalesce(v_note.data->>'disciplina','(sem nome)'),v_result.student_name,v_result.class_code;
+      if v_note_count>1 then
+        raise exception 'Existem várias fichas operacionais para a disciplina % do aluno %.',v_discipline.discipline_name,v_result.student_name;
       end if;
 
-      select * into v_discipline
-      from public.academic_history_curriculum_disciplines d
-      where d.curriculum_id=v_curriculum_id
-        and (
-          lower(trim(d.discipline_name))=lower(trim(coalesce(v_note.data->>'disciplina','')))
-          or exists (
-            select 1 from unnest(d.aliases) a
-            where lower(trim(a))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+      v_note_data := '{}'::jsonb;
+      if v_note_count=1 then
+        select n.data into v_note_data
+        from public.notas n
+        where n.data->>'anoLectivo'=v_closure.school_year
+          and n.data->>'alunoId'=v_result.current_student_id
+          and (
+            lower(trim(coalesce(n.data->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
+            or exists (
+              select 1 from unnest(v_discipline.aliases) a
+              where lower(trim(a))=lower(trim(coalesce(n.data->>'disciplina','')))
+            )
           )
-        )
-      limit 1;
+        limit 1;
+      end if;
 
+      v_note_name := coalesce(
+        nullif(trim(v_note_data->>'disciplina'),''),
+        case when v_discipline.is_foreign_language_slot and v_foreign_language='frances' then 'Língua Francesa'
+             when v_discipline.is_foreign_language_slot and v_foreign_language='ingles' then 'Língua Inglesa'
+             else v_discipline.discipline_name end
+      );
       v_variant := '';
       v_discipline_name := v_discipline.discipline_name;
       if v_discipline.is_foreign_language_slot then
         v_variant := case
-          when lower(coalesce(v_note.data->>'disciplina','')) like '%fran%' then 'frances'
-          when lower(coalesce(v_note.data->>'disciplina','')) like '%ingl%' then 'ingles'
+          when lower(v_note_name) like '%fran%' then 'frances'
+          when lower(v_note_name) like '%ingl%' then 'ingles'
           else v_foreign_language
         end;
         if v_variant is null then
           raise exception 'A língua estrangeira do aluno % não está definida; não é possível preservar as notas.',v_result.student_name;
         end if;
+        v_foreign_language := coalesce(v_foreign_language,v_variant);
         v_discipline_name := case when v_variant='frances' then 'Língua Francesa' else 'Língua Inglesa' end;
       end if;
 
-      v_mt1 := private.academic_year_grade_value(v_note.data,'mt1');
-      v_mt2 := private.academic_year_grade_value(v_note.data,'mt2');
-      v_mt3 := private.academic_year_grade_value(v_note.data,'mt3');
-      v_ne := private.academic_year_grade_value(v_note.data,'ne');
-      v_rec := private.academic_year_grade_value(v_note.data,'rec');
+      v_mt1 := private.academic_year_grade_value(v_note_data,'mt1');
+      v_mt2 := private.academic_year_grade_value(v_note_data,'mt2');
+      v_mt3 := private.academic_year_grade_value(v_note_data,'mt3');
+      v_ne := private.academic_year_grade_value(v_note_data,'ne');
+      v_rec := private.academic_year_grade_value(v_note_data,'rec');
       v_mfd := case
         when v_mt1 is null and v_mt2 is null and v_mt3 is null then null
         else round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3)
@@ -388,34 +400,38 @@ begin
         else v_mfd
       end;
 
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT1','T1',v_mt1,v_note.data->>'mt1',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT2','T2',v_mt2,v_note.data->>'mt2',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT3','T3',v_mt3,v_note.data->>'mt3',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT1','T1',v_mt1,v_note_data->>'mt1',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT2','T2',v_mt2,v_note_data->>'mt2',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT3','T3',v_mt3,v_note_data->>'mt3',null);
       perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MFD','',v_mfd,null,'Média arredondada das MT1, MT2 e MT3.');
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'NE','',v_ne,v_note.data->>'ne',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note.data->>'rec',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'NE','',v_ne,v_note_data->>'ne',null);
+      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note_data->>'rec',null);
 
       select count(*) into v_decision_count
       from jsonb_array_elements(v_council) as rows(decision)
       where decision->>'alunoId'=v_result.current_student_id
-        and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')));
+        and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name));
       if v_decision_count>1 then
-        raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note.data->>'disciplina';
+        raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note_name;
       end if;
+      v_decision := null;
       v_official := v_final;
       v_original := v_final;
       if v_decision_count=1 then
         select decision into v_decision
         from jsonb_array_elements(v_council) as rows(decision)
         where decision->>'alunoId'=v_result.current_student_id
-          and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(coalesce(v_note.data->>'disciplina','')))
+          and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name))
         limit 1;
         v_original := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOriginal'),'value');
         v_official := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOficial'),'value');
         if v_official is null then v_official := 10; end if;
         if v_original is not null and v_final is not null and v_original is distinct from v_final then
-          raise exception 'A nota original da acta do Conselho não coincide com o cálculo oficial de % / %. Reveja a acta antes de encerrar.',v_result.student_name,v_note.data->>'disciplina';
+          raise exception 'A nota original da acta do Conselho não coincide com o cálculo oficial de % / %. Reveja a acta antes de encerrar.',v_result.student_name,v_note_name;
         end if;
+      end if;
+      if v_result.final_status='aprovado' and v_official is null then
+        raise exception 'O aluno aprovado % não tem classificação final oficial na disciplina %.',v_result.student_name,v_note_name;
       end if;
       if v_official is not null then
         perform private.upsert_academic_year_grade(
@@ -427,8 +443,15 @@ begin
             'official_result',v_official
           )::text
         );
-        v_grade_count := v_grade_count+1;
       end if;
+      v_grade_count := v_grade_count
+        + case when v_mt1 is not null then 1 else 0 end
+        + case when v_mt2 is not null then 1 else 0 end
+        + case when v_mt3 is not null then 1 else 0 end
+        + case when v_mfd is not null then 1 else 0 end
+        + case when v_ne is not null then 1 else 0 end
+        + case when v_rec is not null then 1 else 0 end
+        + case when v_official is not null then 1 else 0 end;
     end loop;
 
     if v_foreign_language is not null then
