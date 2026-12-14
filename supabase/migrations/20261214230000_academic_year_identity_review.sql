@@ -36,7 +36,15 @@ begin
   loop
     v_candidates := '{}'::uuid[];
 
-    if nullif(v_result.result_data->>'process_number_normalized','') is not null then
+    -- Uma ligação histórica previamente confirmada para este aluno/ano tem prioridade.
+    select coalesce(array_agg(l.academic_student_id), '{}'::uuid[])
+      into v_candidates
+      from public.academic_history_student_links l
+     where l.current_student_id = v_result.current_student_id
+       and l.current_school_year = v_closure.school_year;
+
+    if coalesce(cardinality(v_candidates),0) = 0
+       and nullif(v_result.result_data->>'process_number_normalized','') is not null then
       select coalesce(array_agg(s.id order by s.full_name), '{}'::uuid[])
       into v_candidates
       from public.academic_history_students s
