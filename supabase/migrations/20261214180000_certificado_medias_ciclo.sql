@@ -34,6 +34,6 @@ drop policy if exists certificado_medias_update_admin on public.certificado_medi
 create policy certificado_medias_update_admin
   on public.certificado_medias_ciclo for update to authenticated
   using (private.is_admin())
-  with check (private.is_admin() and salvo_por = auth.uid());
+  with check (private.is_admin());
 
 grant select, insert, update on public.certificado_medias_ciclo to authenticated;
