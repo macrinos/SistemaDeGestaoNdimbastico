@@ -133,12 +133,69 @@
     }
     return fallback || '____________________';
   }
-  function updateBody(doc, aluno) {
+  function normalizarLocalidade(value) {
+    return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
+      .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9 ]+/g, ' ').replace(/\\s+/g, ' ').trim();
+  }
+  function artigoLocalidade(value) {
+    const nome = normalizarLocalidade(value);
+    const de = new Set(['benguela','luanda','namibe','zaire','cunene','moxico','malanje','cuando','cubango','cuando cubango']);
+    const do = new Set(['lobito','balombo','bie','huambo','cuito','cub al','cub al','sumbe','porto amboim','soyo','mbanza kongo','ondjiva','menongue','luena','caxito','ndalatando','uige']);
+    const da = new Set(['catumbela','ganda','huila','caconda','cacula','chibia','humpata','matala','cahama','bibala','baia farta','lunda norte','lunda sul']);
+    if (de.has(nome)) return 'de';
+    if (do.has(nome)) return 'do';
+    if (da.has(nome)) return 'da';
+    return /a$/.test(nome) ? 'da' : 'de';
+  }
+  function localidadeComPreposicao(value) {
+    const nome = String(value || '').trim();
+    if (!nome || nome === '____________________') return nome || '____________________';
+    return artigoLocalidade(nome) + ' ' + nome;
+  }
+  function slotCertificado(disciplina) {
+    const nome = normalizarLocalidade(disciplina);
+    if (nome === 'lingua inglesa' || nome === 'lingua francesa') return 'Língua Estrangeira';
+    if (/^(ed )?fisica$/.test(nome) || nome.includes('educacao fisica')) return 'Ed. Física';
+    if (nome.includes('moral') || nome === 'emc') return 'E.M.C';
+    if (nome.includes('visual') || nome === 'evp') return 'E.V.P';
+    if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
+    return String(disciplina || '').trim();
+  }
+  function calcularMediaFinalCiclo(data, isEJA) {
+    const slotsOficiais = isEJA
+      ? ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral']
+      : ['Língua Portuguesa','Língua Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+    const acumulados = Object.create(null);
+    const ciclo = data.ciclo || [];
+    const limite = Number.isInteger(data.idxAtual) ? data.idxAtual : ciclo.length - 1;
+    for (let ci = 0; ci <= limite; ci++) {
+      const classe = ciclo[ci];
+      const disciplinas = (data.disciplinasPorClasse && data.disciplinasPorClasse[classe]) || [];
+      disciplinas.forEach(disc => {
+        const slot = slotCertificado(disc);
+        if (!slotsOficiais.includes(slot)) return;
+        const valor = data.npClasse && data.npClasse[classe] && data.npClasse[classe][disc];
+        if (valor === null || valor === undefined || valor === '' || !Number.isFinite(Number(valor))) return;
+        (acumulados[slot] ||= []).push(Number(valor));
+      });
+    }
+    const faltam = slotsOficiais.filter(slot => !(acumulados[slot] || []).length);
+    if (faltam.length) {
+      throw new Error('Não é possível calcular a Média Final do Ciclo: faltam classificações finais em ' + faltam.join(', ') + '. Verifique o Histórico Escolar antes de emitir o certificado.');
+    }
+    const somaMediasFinais = slotsOficiais.reduce((total, slot) => {
+      const valores = acumulados[slot];
+      const mediaDisciplina = Math.round(valores.reduce((a,b) => a+b, 0) / valores.length);
+      return total + mediaDisciplina;
+    }, 0);
+    return Math.round(somaMediasFinais / slotsOficiais.length);
+  }
+  function updateBody(doc, aluno, data) {
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
     const nome = getStudentValue(aluno, ['nome']);
     const pai = getStudentValue(aluno, ['pai']);
     const mae = getStudentValue(aluno, ['mae']);
-    const natural = getStudentValue(aluno, ['nat', 'natural']);
+    const natural = getStudentValue(aluno, ['nat', 'natural', 'naturalidade'], getStudentValue(aluno, ['mun', 'municipio']));
     const municipio = getStudentValue(aluno, ['mun', 'municipio']);
     const provincia = getStudentValue(aluno, ['prov', 'provincia']);
     const bi = getStudentValue(aluno, ['bi', 'numBI']);
@@ -146,13 +203,15 @@
     const nascimento = formatDate(aluno.dnasc);
     const biData = formatDate(aluno.biDat);
     const numeroProcesso = getStudentValue(aluno, ['processo'], '');
+    const anoConclusao = String(state().ano || aluno.anoLectivo || '________________').trim();
+    const mediaFinal = data && data.mGeral !== null && data.mGeral !== undefined
+      ? String(data.mGeral).replace('.', ',') : '________';
 
     paragraphs.forEach(p => {
-      const value = textOf(p);
+      let value = textOf(p);
       if (!value) return;
 
-      // Preenche apenas o número do processo individual, preservando
-      // o prefixo e o texto institucional do modelo.
+      // Processo individual: preserva o número do processo do aluno.
       if (numeroProcesso) {
         const nodes = textNodes(p);
         const full = nodes.map(n => n.textContent || '').join('');
@@ -162,8 +221,7 @@
         if (marker >= 0 && bookMarker > marker) {
           const trecho = lower.slice(marker, bookMarker);
           const tokens = ['n.º', 'nº', 'n°', 'n.°'];
-          let token = '';
-          let tokenIndex = -1;
+          let token = '', tokenIndex = -1;
           for (const candidate of tokens) {
             const at = trecho.indexOf(candidate);
             if (at >= 0 && (tokenIndex < 0 || at < tokenIndex)) {
@@ -173,31 +231,53 @@
           }
           if (tokenIndex >= 0) {
             let numberStart = marker + tokenIndex + token.length;
-            while (numberStart < bookMarker && /\s/.test(full[numberStart])) numberStart++;
+            while (numberStart < bookMarker && /\\s/.test(full[numberStart])) numberStart++;
             let numberEnd = bookMarker;
-            while (numberEnd > numberStart && /\s/.test(full[numberEnd - 1])) numberEnd--;
-            if (numberEnd >= numberStart) {
-              replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
-            }
+            while (numberEnd > numberStart && /\\s/.test(full[numberEnd - 1])) numberEnd--;
+            if (numberEnd >= numberStart) replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
           }
         }
       }
 
-      if (!value.includes('certifica que')) return;
+      // Ano lectivo de conclusão acompanha o ano lectivo activo no sistema.
+      value = textOf(p);
+      if (/concluiu\\s+no\\s+ano\\s+lectivo/i.test(value)) {
+        replaceRegex(p, /concluiu\\s+no\\s+ano\\s+lectivo\\s+\\d{4}\\s*\\/\\s*\\d{4}/i,
+          'concluiu no ano lectivo ' + anoConclusao);
+      }
 
-      // Só são preenchidos os dados pessoais do aluno. O texto institucional,
-      // numeração, datas de emissão, assinaturas e restantes elementos do
-      // modelo oficial permanecem exactamente como estão no DOCX de origem.
-      replaceRegex(p, /certifica que\s+[\s\S]*?,?\s+filho\(a\)/i,
+      // O número do registo é sempre deixado para preenchimento manual.
+      value = textOf(p);
+      if (/registo\\s+n[.º°o]*\\s*\\d+/i.test(value)) {
+        replaceRegex(p, /registo\\s+n[.º°o]*\\s*\\d+/i, 'registo nº ________');
+      }
+
+      // Média Final do Ciclo no texto deve coincidir com a média da tabela.
+      value = textOf(p);
+      if (/média\\s+final\\s+do\\s+ciclo/i.test(value)) {
+        replaceRegex(p, /média\\s+final\\s+do\\s+ciclo\\s*:?\\s*\\d+(?:[,.]\\d+)?\\s*valores?/i,
+          'Média Final do Ciclo ' + mediaFinal + ' valores');
+      }
+
+      if (!/certifica\\s+que/i.test(textOf(p))) return;
+
+      replaceRegex(p, /certifica que\\s+[\\s\\S]*?,?\\s+filho\\(a\\)/i,
         'certifica que ' + nome + ' filho(a)');
       boldExactText(p, nome);
-      replaceRegex(p, /filho\(a\) de[\s\S]*?nascido\(a\)/i,
+      replaceRegex(p, /filho\\(a\\) de[\\s\\S]*?nascido\\(a\\)/i,
         'filho(a) de ' + pai + ' e de ' + mae + ', nascido(a)');
-      replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i,
+      replaceRegex(p, /nascido\\(a\\) aos\\s+\\d{2}\\/\\d{2}\\/\\d{4}/i,
         'nascido(a) aos ' + nascimento);
-      replaceRegex(p, /natural\s+(?:do|da|de)\s+.+?\s+Município\s+(?:do|da|de)\s+.+?,\s*Província\s+(?:do|da|de)\s+.+?,/i,
-        'natural ' + natural + ' Município ' + municipio + ', Província ' + provincia + ',');
-      replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
+
+      // Naturalidade, município e província recebem artigos correctos em português.
+      const naturalTexto = localidadeComPreposicao(natural);
+      const municipioTexto = localidadeComPreposicao(municipio);
+      const provinciaTexto = localidadeComPreposicao(provincia);
+      replaceRegex(p,
+        /natural\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,\\s*Município\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,\\s*Província\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,/i,
+        'natural ' + naturalTexto + ', Município ' + municipioTexto + ', Província ' + provinciaTexto + ',');
+
+      replaceRegex(p, /portador\\(a\\) do B\\.I\\.\\/Passaporte nº.*?,\\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
         'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
     });
   }
@@ -325,6 +405,9 @@
     const isEJA = aluno.classe === 'EJA2';
     if (aluno.classe !== '9' && !isEJA) throw new Error('Os modelos oficiais disponíveis são para a 9.ª Classe e o 2.º Ano EJA.');
     const data = await window.calcNotasCiclo(aluno);
+    // A média do certificado é a soma das médias finais por disciplina,
+    // dividida pelo número oficial de disciplinas do ciclo (12 na 9.ª; 11 no EJA).
+    const dataCertificado = { ...data, mGeral: calcularMediaFinalCiclo(data, isEJA) };
     const templateUrl = TEMPLATES[aluno.classe];
     const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Não foi possível carregar o modelo DOCX original (' + response.status + ').');
@@ -332,9 +415,9 @@
     const docFile = zip.file('word/document.xml');
     if (!docFile) throw new Error('O DOCX original não contém word/document.xml.');
     const doc = parseXml(await docFile.async('text'));
-    updateBody(doc, aluno);
-    if (isEJA) fillTableEJA(doc, data);
-    else fillTable9(doc, data);
+    updateBody(doc, aluno, dataCertificado);
+    if (isEJA) fillTableEJA(doc, dataCertificado);
+    else fillTable9(doc, dataCertificado);
     zip.file('word/document.xml', new XMLSerializer().serializeToString(doc));
     const blob = await zip.generateAsync({
       type: 'blob',
