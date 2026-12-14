@@ -40,29 +40,42 @@ function currentYear(){return (window.S&&window.S.ano)||'';}
  */
 async function loadCurrentRosterForMatching(){
  const year=currentYear();
+ const readLocal=async()=>{
+  const local=await window.dbAll('alunos');
+  return (Array.isArray(local)?local:[])
+   .map(record=>matching().unwrapCurrentStudentRecord(record))
+   .filter(student=>student&&(!year||String(student.anoLectivo||student.ano||'')===String(year)));
+ };
  const client=window._SB&&window._SB._client;
  const online=navigator.onLine!==false&&!window.__SGE_OFFLINE_MODE;
  if(online&&client&&typeof client.from==='function'){
-  const pageSize=1000,remote=[];
-  for(let from=0;;from+=pageSize){
-   let query=client.from('alunos').select('id,data').order('id',{ascending:true});
-   if(year)query=query.filter('data->>anoLectivo','eq',year);
-   const {data,error}=await query.range(from,from+pageSize-1);
-   if(error)throw new Error('Não foi possível consultar os alunos actuais no Supabase: '+(error.message||error));
-   const page=Array.isArray(data)?data:[];
-   page.forEach(record=>{
-    const student=matching().unwrapCurrentStudentRecord(record);
-    if(student&&(!year||String(student.anoLectivo||'')===String(year)))remote.push(student);
-   });
-   if(page.length<pageSize)break;
+  try{
+   const pageSize=1000,remote=[];
+   for(let from=0;;from+=pageSize){
+    let query=client.from('alunos').select('id,data').order('id',{ascending:true});
+    if(year)query=query.filter('data->>anoLectivo','eq',year);
+    const {data,error}=await query.range(from,from+pageSize-1);
+    if(error)throw error;
+    const page=Array.isArray(data)?data:[];
+    page.forEach(record=>{
+     const student=matching().unwrapCurrentStudentRecord(record);
+     if(student&&(!year||String(student.anoLectivo||'')===String(year)))remote.push(student);
+    });
+    if(page.length<pageSize)break;
+   }
+   // RLS pode devolver zero linhas sem erro. Se há cache local, não tratar
+   // uma resposta vazia como prova de que a escola não tem alunos.
+   if(remote.length===0){
+    const local=await readLocal();
+    if(local.length)return {roster:local,complete:false,source:'local-cache-after-empty-supabase'};
+   }
+   return {roster:remote,complete:true,source:'supabase'};
+  }catch(error){
+   console.error('[Histórico Escolar] Consulta remota da lista actual falhou; a cache será usada apenas para revisão, nunca para rejeição automática.',error);
+   return {roster:await readLocal(),complete:false,source:'local-cache-after-supabase-error',error:String(error.message||error)};
   }
-  return {roster:remote,complete:true,source:'supabase'};
  }
- const local=await window.dbAll('alunos');
- const roster=(Array.isArray(local)?local:[])
-  .map(record=>matching().unwrapCurrentStudentRecord(record))
-  .filter(student=>student&&(!year||String(student.anoLectivo||student.ano||'')===String(year)));
- return {roster,complete:false,source:'local-cache'};
+ return {roster:await readLocal(),complete:false,source:'local-cache'};
 }
 function normalizeStudent(a){
  const m=matching();
@@ -116,9 +129,13 @@ async function importFiles(files){
  // A lista de alunos actuais é carregada e indexada uma única vez para todos os ficheiros.
  let currentIndex=null;
  try{
-  const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
-  currentIndex=buildCurrentIndex(roster);
- }catch(error){console.warn('[Histórico Escolar] Não foi possível pré-carregar a lista actual; a revisão tentará novamente por ficheiro.',error);}
+  const loaded=await loadCurrentRosterForMatching();
+  currentIndex=buildCurrentIndex(loaded.roster,loaded.complete);
+  console.info('[Histórico Escolar] Lista de correspondência:',loaded.source,loaded.roster.length,'alunos; completa:',loaded.complete);
+ }catch(error){
+  console.error('[Histórico Escolar] Lista actual indisponível; as linhas não serão rejeitadas por ausência de correspondência.',error);
+  currentIndex=buildCurrentIndex([],false);
+ }
  // Cada ficheiro é independente: um modelo inválido não impede os restantes.
  for(const item of prepared){
   const {file,buffer,meta,parsed}=item;
@@ -399,8 +416,9 @@ async function renderImport(id){
      const [kind,id]=selected.split(':');
      if(kind==='history') studentId=id;
      else{
-      const roster=(await window.dbAll('alunos')).find(x=>String(x.id)===id);
-      if(!roster) throw new Error('O aluno actual seleccionado já não existe na lista.');
+      const loaded=await loadCurrentRosterForMatching();
+      const roster=loaded.roster.find(x=>String(x.id)===id);
+      if(!roster) throw new Error('O aluno seleccionado já não está acessível na lista actual do Supabase/cache.');
       currentStudent=normalizeStudent(roster);
      }
     }
