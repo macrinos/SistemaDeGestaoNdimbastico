@@ -11,7 +11,8 @@ on:
       - 'scripts/validate_academic_year_lifecycle_schema.mjs'
       - 'scripts/validate_academic_year_results_rpc.mjs'
       - 'scripts/validate_begin_academic_year_closure.mjs'
-      - 'scripts/validate_academic_year_lifecycle_ui.mjs'\n      - 'scripts/validate_academic_year_identity_review.mjs'
+      - 'scripts/validate_academic_year_lifecycle_ui.mjs'
+      - 'scripts/validate_academic_year_identity_review.mjs'
       - 'supabase/migrations/**'
       - '.github/workflows/year-transition-validation.yml'
   pull_request:
@@ -45,5 +46,7 @@ jobs:
         run: node scripts/validate_begin_academic_year_closure.mjs
       - name: Validar ligação do assistente às RPCs
         run: node scripts/validate_academic_year_lifecycle_ui.mjs
-      - name: Validar identidade histórica e revisão administrativa\n        run: node scripts/validate_academic_year_identity_review.mjs\n      - name: Verificar sintaxe JavaScript do assistente
+      - name: Validar identidade histórica e revisão administrativa
+        run: node scripts/validate_academic_year_identity_review.mjs
+      - name: Verificar sintaxe JavaScript do assistente
         run: node --check js/academic-year-lifecycle.js
