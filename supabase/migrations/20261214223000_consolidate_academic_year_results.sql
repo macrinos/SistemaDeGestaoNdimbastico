@@ -58,7 +58,7 @@ begin
       using errcode = '22023';
   end if;
 
-  if v_closure.status not in ('draft','validating','blocked','reopened') then
+  if v_closure.status not in ('draft','validating','blocked','results_consolidated','reopened') then
     raise exception 'O estado actual do encerramento não permite consolidar resultados: %', v_closure.status
       using errcode = '55000';
   end if;
@@ -86,6 +86,7 @@ begin
 
   -- Limpa apenas os resultados desta versão, dentro da mesma transacção.
   delete from public.academic_year_transitions where closure_id = p_closure_id;
+  delete from public.academic_year_identity_reviews where closure_id = p_closure_id;
   delete from public.academic_year_results where closure_id = p_closure_id;
 
   for v_result in select value from jsonb_array_elements(p_results)
