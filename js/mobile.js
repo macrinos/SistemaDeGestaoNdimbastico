@@ -276,7 +276,8 @@ function _mostrarBotaoInstalar() {
 // ── 6. MOBILE PWA ────────────────────────────────────────────────
 
 const _isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
-  || (window.innerWidth <= 768);
+  || (window.innerWidth <= 768)
+  || (window.innerWidth <= 1024 && window.matchMedia && window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches);
 
 // ── PWA já registado acima via _registerSW() ──────────────────────
 
@@ -288,7 +289,7 @@ function _injectMobileCSS() {
   link.id = 'sge-mobile-css';
   link.rel = 'stylesheet';
   link.href = 'css/mobile.css';
-  link.media = '(max-width:768px)';
+  link.media = '(max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse)';
   document.head.appendChild(link);
 }
 
@@ -614,7 +615,7 @@ if (_isMobile) {
 }
 
 window.addEventListener('resize', () => {
-  if (window.innerWidth <= 768 && !document.getElementById('sge-mobile-css')) {
+  if ((window.innerWidth <= 768 || (window.innerWidth <= 1024 && window.matchMedia && window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches)) && !document.getElementById('sge-mobile-css')) {
     _injectMobileCSS();
     setTimeout(_initMobileNav, 500);
   }
