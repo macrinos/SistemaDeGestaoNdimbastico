@@ -560,10 +560,14 @@
           await _dbDel('users', id).catch(() => {});
         } else {
           if (!data || !data.id) continue;
-          const local = await _dbGet('users', data.id).catch(() => null);
-          const srvTs = data._updatedAt || 0;
-          const locTs = local ? (local._updatedAt || 0) : -1;
-          if (!local || srvTs >= locTs) await _dbPut('users', data).catch(() => {});
+          if (typeof window._sgeUpsertRemoteUser === 'function') {
+            await window._sgeUpsertRemoteUser(data).catch(() => false);
+          } else {
+            const local = await _dbGet('users', data.id).catch(() => null);
+            const srvTs = data._updatedAt || 0;
+            const locTs = local ? (local._updatedAt || 0) : -1;
+            if (!local || srvTs >= locTs) await _dbPut('users', data).catch(() => {});
+          }
 
           const u = _currentUser();
           if (u && u.id === data.id && ['rejected','deleted','blocked'].includes(data.status)) {
