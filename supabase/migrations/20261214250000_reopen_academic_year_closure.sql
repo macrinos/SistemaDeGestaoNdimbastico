@@ -11,6 +11,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_parent public.academic_year_closures%rowtype;
+  v_school_year text;
   v_cfg_data jsonb;
   v_active_year text;
   v_version integer;
@@ -23,7 +24,9 @@ begin
     raise exception 'O motivo da reabertura é obrigatório e deve ter pelo menos 10 caracteres.';
   end if;
 
-  perform pg_advisory_xact_lock(hashtext('academic-year-closure-reopen:'||p_closure_id::text));
+  select school_year into v_school_year from public.academic_year_closures where id=p_closure_id;
+  if not found then raise exception 'Versão do encerramento não encontrada.'; end if;
+  perform pg_advisory_xact_lock(hashtext('academic-year-closure:'||v_school_year));
 
   select * into v_parent
   from public.academic_year_closures
