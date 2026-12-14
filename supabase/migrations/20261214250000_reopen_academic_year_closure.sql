@@ -30,7 +30,7 @@ begin
   where id=p_closure_id
   for update;
   if not found then raise exception 'Versão do encerramento não encontrada.'; end if;
-  if v_parent.status not in ('archived','opened') then
+  if v_parent.status not in ('archived','transition_ready','opened') then
     raise exception 'Só é possível reabrir um encerramento arquivado ou já aberto.';
   end if;
   if not exists (
@@ -52,16 +52,23 @@ begin
   if v_parent.status='opened' and v_active_year is distinct from v_parent.next_school_year then
     raise exception 'O Ano Lectivo activo foi alterado depois da abertura anterior. A reabertura exige reconciliação manual da configuração.';
   end if;
-  if v_parent.status='archived' and v_active_year is distinct from v_parent.school_year then
+  if v_parent.status in ('archived','transition_ready') and v_active_year is distinct from v_parent.school_year then
     raise exception 'O Ano Lectivo activo não corresponde ao ano arquivado. Não será alterado automaticamente.';
   end if;
 
   if exists (
     select 1 from public.academic_year_closures
     where school_year=v_parent.school_year
+      and id<>p_closure_id
       and status in ('draft','validating','blocked','results_consolidated','reviewing','transition_ready','reopened')
   ) then
     raise exception 'Já existe outra versão activa deste Ano Lectivo.';
+  end if;
+
+  if v_parent.status='transition_ready' then
+    update public.academic_year_closures
+       set status='superseded',updated_by=auth.uid(),updated_at=now()
+     where id=p_closure_id;
   end if;
 
   select coalesce(max(closure_version),0)+1 into v_version
