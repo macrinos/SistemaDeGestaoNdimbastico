@@ -618,7 +618,7 @@ async function archiveCurrentClosure(){
    'encerramento/auditoria.json':yearAudit
   };
   const zip=new JSZip(),fileManifest=[],counts={};
-  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações, dados de importação, decisões de transição e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
+  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
   payloads['LEIA-ME.txt']=readme;
   for(const [path,value] of Object.entries(payloads)){
    const content=typeof value==='string'?value:JSON.stringify(value,null,2);
