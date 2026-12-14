@@ -159,6 +159,10 @@ test('a acta usa a lista integral de candidatos e não o filtro visual', () => {
   const filter = load.indexOf('if (filtNeg)');
   assert.ok(saveFull >= 0 && filter > saveFull,
     'A lista completa deve ser guardada antes de aplicar filtros.');
+  assert.ok(
+    !load.includes("window._cnListaAtual[S.ano+'_'+c+'_'+t] = lista"),
+    'A lista integral não pode ser substituída pela lista filtrada.'
+  );
   const conclusionStart = source.indexOf('async function _concluirConselho');
   const conclusionEnd = source.indexOf('function _imprimirActaCN', conclusionStart);
   const conclusion = source.slice(conclusionStart, conclusionEnd);
