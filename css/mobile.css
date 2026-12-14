@@ -93,3 +93,30 @@ input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea 
 button, a, input, select, textarea { touch-action:manipulation; }
 #content, #main, #main-system { min-width:0; overflow-x:hidden; }
 @media (max-width:360px) { #sge-mob-topbar { padding-left:8px!important; padding-right:8px!important; } .sh-actions .btn { min-width:0; } }
+
+
+/* M2 — estrutura móvel: barra única, cabeçalho e gaveta em grupos. */
+#mobile-bottom-nav { display:none!important; }
+#sge-mob-topbar { gap:8px!important; }
+.sge-mob-heading { display:flex; flex:1; min-width:0; flex-direction:column; justify-content:center; gap:2px; }
+#sge-mob-title { font-size:16px!important; line-height:20px; }
+#sge-mob-subtitle { color:var(--tx3); font-size:12px; line-height:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sge-mob-actions { display:flex; align-items:center; gap:2px; flex-shrink:0; }
+#sge-mob-search-btn, #sge-mob-more-btn { width:40px; min-width:40px; height:44px; border:0; border-radius:50%; background:transparent; color:var(--tx); font-size:24px; line-height:1; }
+#sge-mob-notif-btn { min-width:44px; min-height:44px; }
+#sge-mob-more-btn { font-size:26px; }
+.msid-header { padding-top:calc(44px + var(--mob-safe-top)); }
+.msid-profile-copy { min-width:0; flex:1; }
+.msid-year { color:var(--tx3); font-size:12px; margin-top:4px; }
+.msid-sec { display:flex; align-items:center; min-height:44px; cursor:pointer; list-style:none; font-size:12px; }
+.msid-sec::-webkit-details-marker { display:none; }
+.msid-sec::after { content:'⌄'; margin-left:auto; font-size:16px; transition:transform .15s; }
+.msid-group[open] > .msid-sec::after { transform:rotate(180deg); }
+.msid-group-items { padding-bottom:5px; }
+.msid-item { min-height:48px; }
+.msid-label { flex:1; min-width:0; }
+.msid-fb { min-height:44px; }
+.msid-fb-dot { width:9px; height:9px; }
+.mbot-btn { min-height:54px; font-size:12px; }
+.mbot-icon { font-size:22px; }
+.mbot-btn.active { background:color-mix(in srgb, var(--ac) 12%, transparent); border-radius:18px; }

@@ -292,6 +292,27 @@ function _injectMobileCSS() {
   document.head.appendChild(link);
 }
 
+
+function _sgeMobileSetHeading(tab) {
+ const title=document.getElementById('sge-mob-title'),subtitle=document.getElementById('sge-mob-subtitle');if(!title||!subtitle)return;
+ const source=tab?document.querySelector('#sidebar .nav-btn[data-tab="'+String(tab).replace(/["\\]/g,'')+'"]'):null;let label='SGE Escolar';
+ if(source){const clone=source.cloneNode(true);clone.querySelectorAll('.nav-icon,span[id]').forEach(x=>x.remove());label=clone.textContent.trim()||tab;}title.textContent=label;
+ const year=document.getElementById('s-year')?.textContent.trim(),ids={alunos:['al-cls','al-trm'],minipautas:['mp-cls','mp-trm','mp-dis','mp-tri'],pautastrim:['pt-cls','pt-trm','pt-tri'],pautageral:['pg-cls','pg-trm'],conselho:['cn-cls','cn-trm'],termos:['ter-cls','ter-trm']};
+ const selected=(ids[tab]||[]).map(id=>{const el=document.getElementById(id);if(!el)return '';const op=el.options&&el.selectedIndex>=0?el.options[el.selectedIndex]:null;return op?op.textContent.trim():String(el.value||'').trim();}).filter(x=>x&&!/^seleccion|^selecion/i.test(x));
+ subtitle.textContent=[year?'Ano lectivo '+year:'',selected.join(' · ')].filter(Boolean).join('  •  ')||'Sistema de Gestão Escolar';
+}
+function _sgeMobileTabIsAllowed(tab) {
+ const original=document.querySelector('#sidebar .nav-btn[data-tab="'+String(tab).replace(/["\\]/g,'')+'"]');if(!original||original.disabled||original.classList.contains('disabled'))return false;
+ let node=original;while(node&&node.id!=='sidebar'){if(node.hidden||node.style.display==='none'||node.classList.contains('hidden')||node.classList.contains('d-none'))return false;node=node.parentElement;}
+ return !(window.getComputedStyle&&window.getComputedStyle(original).display==='none');
+}
+window.sgeMobileRefreshPermissions=function(){
+ const side=document.getElementById('sge-mob-sidebar'),bottom=document.getElementById('sge-mob-botnav');
+ if(side){side.querySelectorAll('.msid-item[data-tab]').forEach(x=>{const ok=_sgeMobileTabIsAllowed(x.dataset.tab);x.hidden=!ok;x.style.display=ok?'':'none';});
+ side.querySelectorAll('.msid-group[data-section]').forEach(g=>{const ok=Array.from(g.querySelectorAll('.msid-item[data-tab]')).some(x=>!x.hidden);g.hidden=!ok;g.style.display=ok?'':'none';});}
+ if(bottom)bottom.querySelectorAll('.mbot-btn[data-mbot]').forEach(x=>{const tab=x.dataset.mbot,ok=tab==='__menu__'||_sgeMobileTabIsAllowed(tab);x.hidden=!ok;x.style.display=ok?'':'none';});
+};
+
 // ── Mobile Nav Init ───────────────────────────────────────────────
 function _initMobileNav() {
   if (document.getElementById('sge-mob-topbar')) return;
@@ -300,9 +321,13 @@ function _initMobileNav() {
   const topbar = document.createElement('div');
   topbar.id = 'sge-mob-topbar';
   topbar.innerHTML = `
-    <button id="sge-mob-menu-btn">☰</button>
-    <div id="sge-mob-title">🏫 SGE Escolar</div>
-    <button id="sge-mob-notif-btn">🔔<span id="sge-mob-notif-badge" style="display:none">0</span></button>
+    <button id="sge-mob-menu-btn" type="button" aria-label="Abrir menu">☰</button>
+    <div class="sge-mob-heading"><div id="sge-mob-title">SGE Escolar</div><div id="sge-mob-subtitle">A carregar o ano lectivo…</div></div>
+    <div class="sge-mob-actions">
+      <button id="sge-mob-search-btn" type="button" aria-label="Pesquisar">⌕</button>
+      <button id="sge-mob-notif-btn" type="button" aria-label="Notificações">🔔<span id="sge-mob-notif-badge" style="display:none">0</span></button>
+      <button id="sge-mob-more-btn" type="button" aria-label="Mais opções">⋮</button>
+    </div>
   `;
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
@@ -332,18 +357,16 @@ function _initMobileNav() {
     const hasBadge = !!btn.querySelector('span[id]');
     navHTML += `<div class="msid-item" data-tab="${tab}"><span class="msid-icon">${icon}</span><span style="flex:1">${label}</span>${hasBadge?`<span class="msid-badge" id="msbd-${tab}"></span>`:''}</div>`;
   });
-  navSections.forEach(sec => {
-    const hd = sec.querySelector('.nav-section-hd > span');
-    if (hd) navHTML += `<div class="msid-sec" data-section="${sec.dataset.section}">${hd.textContent}</div>`;
-    sec.querySelectorAll('.nav-btn[data-tab]').forEach(btn => {
-      const icon = btn.querySelector('.nav-icon')?.textContent || '•';
-      const tab = btn.dataset.tab;
-      const clone = btn.cloneNode(true);
-      clone.querySelectorAll('.nav-icon, span[id]').forEach(e => e.remove());
-      const label = clone.textContent.trim() || tab;
-      const hasBadge = !!btn.querySelector('span[id]');
-      navHTML += `<div class="msid-item" data-tab="${tab}"><span class="msid-icon">${icon}</span><span style="flex:1">${label}</span>${hasBadge?`<span class="msid-badge" id="msbd-${tab}"></span>`:''}</div>`;
+  navSections.forEach((sec, sectionIndex) => {
+    const hd=sec.querySelector('.nav-section-hd > span'), items=[];
+    sec.querySelectorAll('.nav-btn[data-tab]').forEach(btn=>{
+      const icon=btn.querySelector('.nav-icon')?.textContent||'•',tab=btn.dataset.tab,clone=btn.cloneNode(true);
+      clone.querySelectorAll('.nav-icon,span[id]').forEach(x=>x.remove());
+      const label=clone.textContent.trim()||tab,hasBadge=!!btn.querySelector('span[id]');
+      items.push(`<div class="msid-item" data-tab="${tab}"><span class="msid-icon">${icon}</span><span class="msid-label">${label}</span>${hasBadge?`<span class="msid-badge" id="msbd-${tab}"></span>`:''}</div>`);
     });
+    if(hd)navHTML+=`<details class="msid-group" data-section="${sec.dataset.section}" ${sectionIndex===0?'open':''}><summary class="msid-sec">${hd.textContent}</summary><div class="msid-group-items">${items.join('')}</div></details>`;
+    else navHTML+=items.join('');
   });
 
   const uName = document.getElementById('user-name')?.textContent || 'Utilizador';
@@ -352,7 +375,7 @@ function _initMobileNav() {
   sidebar.innerHTML = `
     <div class="msid-header">
       <div class="msid-avatar"><span id="msid-avi-emo">👤</span><img id="msid-avi-img" style="display:none;width:100%;height:100%;object-fit:cover" alt=""></div>
-      <div><div class="msid-name" id="msid-uname">${uName}</div><div class="msid-role" id="msid-urole">${uRole}</div></div>
+      <div><div class="msid-profile-copy"><div class="msid-name" id="msid-uname">${uName}</div><div class="msid-role" id="msid-urole">${uRole}</div><div class="msid-year" id="msid-year"></div></div></div>
       <button class="msid-close" id="sge-mob-close">✕</button>
     </div>
     <div style="flex:1;overflow-y:auto">${navHTML}</div>
@@ -364,7 +387,7 @@ function _initMobileNav() {
       <div class="msid-tdot" data-theme="t-orange" style="background:#f97316"></div>
       <div class="msid-tdot" data-theme="t-light"  style="background:linear-gradient(135deg,#e2e8f0,#f8fafc);border-color:#cbd5e1!important"></div>
     </div>
-    <div class="msid-fb"><div class="msid-fb-dot" id="msid-fb-dot"></div><span id="msid-fb-txt">Firebase</span></div>
+    <div class="msid-fb" role="status" aria-live="polite"><div class="msid-fb-dot" id="msid-fb-dot"></div><span id="msid-fb-txt">A verificar ligação · Supabase</span></div>
     <div style="padding:10px 16px 16px">
       <button id="sge-mob-logout-btn" style="width:100%;padding:11px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:10px;color:#ef4444;font-family:'Outfit',sans-serif;font-size:14px;font-weight:600;cursor:pointer;touch-action:manipulation">🚪 Sair</button>
     </div>
@@ -446,8 +469,7 @@ function _initMobileNav() {
     const item = sidebar.querySelector(`.msid-item[data-tab="${tab}"]`);
     const icon  = item?.querySelector('.msid-icon')?.textContent || '';
     const label = item?.querySelector('span:nth-child(2)')?.textContent?.trim() || tab;
-    const te = document.getElementById('sge-mob-title');
-    if (te) te.textContent = (icon + ' ' + label).trim();
+    _sgeMobileSetHeading(tab);
     sidebar.querySelectorAll('.msid-item').forEach(i => i.classList.toggle('active', i.dataset.tab === tab));
     botNav.querySelectorAll('.mbot-btn').forEach(b => b.classList.toggle('active', b.dataset.mbot === tab));
   };
@@ -462,6 +484,11 @@ function _initMobileNav() {
     if (bell) bell.click();
     else _goTab('comunicados');
   });
+  document.getElementById('sge-mob-search-btn').addEventListener('click', () => {
+    const search = document.getElementById('btn-global-search');
+    if (search) search.click(); else { const field=document.getElementById('sge-global-search'); if(field)field.focus(); }
+  });
+  document.getElementById('sge-mob-more-btn').addEventListener('click', openNav);
 
   sidebar.querySelectorAll('.msid-item[data-tab]').forEach(item => {
     item.addEventListener('click', () => _goTab(item.dataset.tab));
@@ -495,11 +522,13 @@ function _initMobileNav() {
     const mEmo = document.getElementById('msid-avi-emo');
     if (aImg && mImg) { mImg.src = aImg.src; mImg.style.display = aImg.style.display; }
     if (aEmo && mEmo) mEmo.style.display = aEmo.style.display;
-    // FB status
-    const fbt = document.getElementById('fb-status-text'); const mft = document.getElementById('msid-fb-txt');
-    if (fbt && mft) mft.textContent = fbt.textContent;
-    const fbd = document.getElementById('msid-fb-dot');    const fbe = document.getElementById('fb-status');
-    if (fbd && fbe) fbd.style.background = fbe.classList.contains('offline') ? '#ef4444' : '#22c55e';
+    // Estado real do Supabase.
+    const status=document.getElementById('sb-status'),statusText=document.getElementById('sb-status-text'),dot=document.getElementById('msid-fb-dot'),statusLabel=document.getElementById('msid-fb-txt');
+    if(status&&dot&&statusLabel){let state='offline';if(status.classList.contains('syncing'))state='syncing';else if(status.classList.contains('online'))state='online';
+      dot.style.background=state==='online'?'var(--ok)':state==='syncing'?'var(--info)':'var(--danger)';dot.dataset.state=state;
+      statusLabel.textContent=state==='online'?'Online · Supabase':state==='syncing'?'A sincronizar · Supabase':'Offline · Supabase';statusLabel.dataset.state=state;
+      if(statusText)statusLabel.title=statusText.textContent.trim();}
+    const ys=document.getElementById('s-year'),yt=document.getElementById('msid-year');if(ys&&yt)yt.textContent='Ano lectivo '+ys.textContent.trim();
     // Badges bottom nav
     const cb = document.getElementById('com-badge');          const mbc = document.getElementById('mbot-com');
     if (cb && mbc) { const v=cb.textContent; const show=cb.style.display!=='none'&&v&&v!=='0'; mbc.textContent=v; mbc.classList.toggle('show',!!show); }
@@ -524,18 +553,17 @@ function _initMobileNav() {
       const id = ap.id.replace('tab-','');
       sidebar.querySelectorAll('.msid-item').forEach(i => i.classList.toggle('active', i.dataset.tab === id));
       botNav.querySelectorAll('.mbot-btn').forEach(b => b.classList.toggle('active', b.dataset.mbot === id));
-      const item = sidebar.querySelector(`.msid-item[data-tab="${id}"]`);
-      if (item) {
-        const icon  = item.querySelector('.msid-icon')?.textContent || '';
-        const label = item.querySelector('span:nth-child(2)')?.textContent?.trim() || id;
-        const te = document.getElementById('sge-mob-title');
-        if (te && te.textContent === '🏫 SGE Escolar') te.textContent = (icon+' '+label).trim();
-      }
+      _sgeMobileSetHeading(id);
     }
   };
 
-  setInterval(_sync, 1500); // fallback para alterações que o MutationObserver não capture
-  setTimeout(_sync, 800);
+  // .tab-pane.active não é observado no menu lateral; fallback leve de 5 s.
+  window._sgeMobileSync=_sync;
+  setInterval(_sync,5000);
+  document.addEventListener('visibilitychange',_sync);
+  window.addEventListener('online',_sync);
+  window.addEventListener('offline',_sync);
+  setTimeout(_sync,800);
 
   // ── MutationObserver: reagir imediatamente a mudanças de texto/atributos nos badges ──
   // Observa os nós-fonte (sidebar desktop, badges de notificação) e dispara _sync
@@ -544,8 +572,8 @@ function _initMobileNav() {
     const _moTargets = [
       document.getElementById('user-name'),
       document.getElementById('user-role'),
-      document.getElementById('fb-status'),
-      document.getElementById('fb-status-text'),
+      document.getElementById('sb-status'),
+      document.getElementById('sb-status-text'),
       document.getElementById('com-badge'),
       document.getElementById('users-pending-badge'),
       document.getElementById('notif-badge'),
@@ -562,6 +590,8 @@ function _initMobileNav() {
   } catch(e) {
     // MutationObserver não disponível — o setInterval acima serve de fallback
   }
+  if(typeof window.sgeMobileRefreshPermissions==='function')window.sgeMobileRefreshPermissions();
+  const initialPane=document.querySelector('.tab-pane.active');if(initialPane)_sgeMobileSetHeading(initialPane.id.replace('tab-',''));
 }
 
 // ── Activar ───────────────────────────────────────────────────────

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { JSDOM } from 'jsdom';
+const html=readFileSync(new URL('../index.html',import.meta.url),'utf8'),mobileJs=readFileSync(new URL('../js/mobile.js',import.meta.url),'utf8'),mobileCss=readFileSync(new URL('../css/mobile.css',import.meta.url),'utf8'),appJs=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+assert.ok(appJs.includes("window.sgeMobileRefreshPermissions==='function'"),'applyPermissions deve refrescar a navegação móvel.');
+assert.ok(mobileCss.includes('#mobile-bottom-nav { display:none!important; }'),'A barra antiga deve ficar escondida no CSS móvel.');
+const dom=new JSDOM(html,{runScripts:'outside-only',url:'https://sge.test/',pretendToBeVisual:true,beforeParse(w){Object.defineProperty(w,'innerWidth',{value:360,configurable:true});}});
+const w=dom.window,d=w.document;w.eval(mobileJs);d.dispatchEvent(new w.Event('DOMContentLoaded'));await new Promise(r=>w.setTimeout(r,650));
+for(const id of ['sge-mob-topbar','sge-mob-botnav','sge-mob-sidebar','sge-mob-overlay'])assert.ok(d.getElementById(id),'Deve criar #'+id+'.');
+assert.equal(d.querySelectorAll('#sge-mob-sidebar details.msid-group').length,5,'Cinco grupos recolhíveis.');
+assert.ok(d.getElementById('msid-year'),'Cartão de perfil com ano lectivo.');
+const status=d.getElementById('sb-status'),statusText=d.getElementById('sb-status-text'),dot=d.getElementById('msid-fb-dot'),label=d.getElementById('msid-fb-txt');
+for(const [state,expected,color] of [['online','Online · Supabase','var(--ok)'],['syncing','A sincronizar · Supabase','var(--info)'],['offline','Offline · Supabase','var(--danger)']]){status.className=state;statusText.textContent=state;w._sgeMobileSync();assert.equal(label.textContent,expected,'Estado '+state);assert.equal(dot.style.background,color,'Cor '+state);}
+const original=d.querySelector('#sidebar .nav-btn[data-tab="minipautas"]');assert.ok(original);original.style.display='none';w.sgeMobileRefreshPermissions();
+assert.equal(d.querySelector('#sge-mob-botnav [data-mbot="minipautas"]').hidden,true,'Restrição na barra.');
+assert.equal(d.querySelector('#sge-mob-sidebar .msid-item[data-tab="minipautas"]').hidden,true,'Restrição na gaveta.');
+assert.equal(d.querySelector('#sge-mob-botnav [data-mbot="__menu__"]').hidden,false,'Mais/Menu fica visível.');
+const style=d.createElement('style');style.textContent=mobileCss;d.head.appendChild(style);
+assert.equal(w.getComputedStyle(d.getElementById('mobile-bottom-nav')).display,'none','Barra antiga escondida.');
+assert.equal(w.getComputedStyle(d.getElementById('sge-mob-botnav')).display,'flex','Barra móvel visível.');
+console.log('M2 mobile shell: PASS — 4 IDs, 5 grupos, 3 estados Supabase, permissões e barra inferior única.');w.close();
