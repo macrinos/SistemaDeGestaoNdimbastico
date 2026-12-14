@@ -6,8 +6,6 @@ on:
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
       - 'tests/academic-history-matching.test.js'
-      - 'js/academic-history-matching.js'
-      - 'tests/academic-history-matching.test.js'
       - 'tests/academic-history-xlsm.test.js'
       - '.github/workflows/academic-history-tests.yml'
   push:
