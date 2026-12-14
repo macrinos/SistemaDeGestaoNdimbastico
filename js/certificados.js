@@ -92,9 +92,11 @@ function _sgeCanonicalCertSlot(disc, isEJA) {
   return name;
 }
 
-async function calcNotasCiclo(aAtual) {
-  const todos = await getAllAlunosAno();
-  const notas = await getAllNotasAno();
+async function calcNotasCiclo(aAtual, dadosPartilhados) {
+  // No cálculo em lote, reutilizar as leituras completas de alunos/notas.
+  // Evita repetir duas consultas IndexedDB por cada aluno.
+  const todos = dadosPartilhados?.todos || await getAllAlunosAno();
+  const notas = dadosPartilhados?.notas || await getAllNotasAno();
   const ciclo = cicloClasses(aAtual.classe);
   const idxAtual = ciclo.indexOf(aAtual.classe);
   const npClasse = {};
@@ -305,7 +307,8 @@ async function calcularMediasTodosCertificados() {
   if(saveBtn){saveBtn.disabled=true;saveBtn.style.display='none';}
   if(host)host.innerHTML='';
   try {
-    const [todosAlunos]=await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
+    const [todosAlunos,todasNotas]=await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
+    const dadosPartilhados={todos:todosAlunos,notas:todasNotas};
     const alunos=todosAlunos.filter(a=>['9','EJA2'].includes(String(a.classe)))
       .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
     if(!alunos.length){
@@ -315,7 +318,7 @@ async function calcularMediasTodosCertificados() {
     if(progress)progress.textContent='A calcular em paralelo as médias de '+alunos.length+' alunos…';
     const resultados=await Promise.all(alunos.map(async aluno=>{
       try{
-        const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno);
+        const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,dadosPartilhados);
         return {aluno,calculo:calcularMediaFinalCertificado(dados,aluno),erro:''};
       }catch(error){return {aluno,calculo:null,erro:error.message||'Falha no cálculo'};}
     }));
