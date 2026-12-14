@@ -394,7 +394,7 @@ async function archiveCurrentClosure(){
   const legacyAuditAll=await fetchAllRows(client,'historico');
   const relatedDocIds=new Set([
    ...students.map(row=>row.id),...notes.map(row=>row.id),
-   ...allHistoryStudentIds,...historyEnrollments.map(row=>row.id),
+   ...allHistoryStudentIds,...allHistoryLinks.map(row=>row.current_student_id),...historyEnrollments.map(row=>row.id),
    ...importIds,...importRows.map(row=>row.id)
   ].map(String));
   const legacyAudit=legacyAuditAll.filter(row=>{
