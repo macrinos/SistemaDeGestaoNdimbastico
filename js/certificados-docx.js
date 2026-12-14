@@ -353,13 +353,22 @@
   }
   function markLanguage(npClasse, classCode, selectedLanguage) {
     const otherLanguage = selectedLanguage === 'Língua Francesa' ? 'Língua Inglesa' : 'Língua Francesa';
-    const selected = mark(npClasse, classCode, selectedLanguage);
-    return selected || mark(npClasse, classCode, otherLanguage);
+    const selectedValue = findValue(npClasse && npClasse[classCode], selectedLanguage);
+    return selectedValue !== undefined && selectedValue !== null && selectedValue !== ''
+      ? mark(npClasse, classCode, selectedLanguage)
+      : mark(npClasse, classCode, otherLanguage);
   }
   function finalLanguageText(mFinais, selectedLanguage) {
-    return finalText(mFinais, 'Língua Estrangeira') ||
-      finalText(mFinais, selectedLanguage) ||
-      finalText(mFinais, selectedLanguage === 'Língua Francesa' ? 'Língua Inglesa' : 'Língua Francesa');
+    const slotValue = findValue(mFinais, 'Língua Estrangeira');
+    if (slotValue !== undefined && slotValue !== null && slotValue !== '') {
+      return finalText(mFinais, 'Língua Estrangeira');
+    }
+    const selectedValue = findValue(mFinais, selectedLanguage);
+    if (selectedValue !== undefined && selectedValue !== null && selectedValue !== '') {
+      return finalText(mFinais, selectedLanguage);
+    }
+    const otherLanguage = selectedLanguage === 'Língua Francesa' ? 'Língua Inglesa' : 'Língua Francesa';
+    return finalText(mFinais, otherLanguage);
   }
   function linguaOpcaoDaTurma(aluno) {
     const s = state();
