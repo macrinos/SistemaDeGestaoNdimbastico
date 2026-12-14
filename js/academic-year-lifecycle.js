@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.2.0';
-let installed=false, lastAnalysis=null, lastClosureId=null;
+let installed=false, lastAnalysis=null, lastClosureId=null, reviewStarted=false;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -91,6 +91,7 @@ async function analyze(){
 }
 async function persistResults(){
  assertAdmin();
+ if(reviewStarted)throw new Error('A revisão administrativa já começou. A consolidação está bloqueada para preservar as decisões e a auditoria.');
  if(!lastAnalysis)throw new Error('Execute primeiro a análise do Ano Lectivo.');
  const client=rawClient();
  const btn=$('ayl-consolidate');
@@ -167,20 +168,15 @@ async function loadIdentityReviews(){
 }
 async function prepareIdentityReviews(){
  assertAdmin();
- if(!lastAnalysis)throw new Error('Execute primeiro a análise e guarde a consolidação dos resultados.');
+ if(!lastAnalysis)throw new Error('Execute primeiro a análise do Ano Lectivo.');
+ if(!lastClosureId)await persistResults();
  const client=rawClient();
- if(!lastClosureId){
-  const begin=await client.rpc('begin_academic_year_closure',{
-   p_school_year:lastAnalysis.year,p_next_school_year:lastAnalysis.nextYear
-  });
-  if(begin.error)throw begin.error;
-  lastClosureId=begin.data;
- }
  const btn=$('ayl-prepare-identities');
  if(btn){btn.disabled=true;btn.textContent='A preparar correspondências…';}
  try{
   const prepared=await client.rpc('prepare_academic_year_identity_reviews',{p_closure_id:lastClosureId});
   if(prepared.error)throw prepared.error;
+  reviewStarted=true;
   await loadIdentityReviews();
   if(window.toast)window.toast('Revisão preparada: '+Number(prepared.data?.pending_reviews||0)+' identidade(s) pendente(s).','success',5000);
   return prepared.data;
