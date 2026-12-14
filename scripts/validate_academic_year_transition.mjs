@@ -8,7 +8,7 @@ const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 assert.ok(migration.includes('security invoker'), 'A RPC de transição deve respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'Apenas o administrador pode executar a transição.');
-assert.ok(migration.includes("v_closure.status<>'reviewing'"), 'A revisão administrativa tem de anteceder a materialização.');
+assert.ok(migration.includes("v_closure.status <> 'reviewing'"), 'A revisão administrativa tem de anteceder a materialização.');
 assert.ok(migration.includes("v_closure.status<>'reviewing'"), 'A transição exige revisão administrativa concluída.');
 assert.ok(!migration.includes("a.archive_status='verified'"), 'A materialização deve anteceder o arquivo final.');
 assert.ok(migration.includes("identity_status not in ('linked','created_new')"), 'Identidades pendentes bloqueiam a transição.');
