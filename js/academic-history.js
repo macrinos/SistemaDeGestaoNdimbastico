@@ -339,9 +339,6 @@ async function renderImport(id){
   context={rows:Array.isArray(ctx?.rows)?ctx.rows:[]};
   loadedRoster=roster;
  }
- if(!context?.rows?.length&&allRows.some(r=>['candidate','pending'].includes(r.match_status))){
-  context=await rpc('get_academic_history_import_review_context',{p_import_id:id});
- }
  const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
  const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
