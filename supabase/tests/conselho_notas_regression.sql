@@ -22,13 +22,13 @@ select set_config(
 
 set local role authenticated;
 
-do $$
+do $cn$
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'É necessário um administrador activo para executar estes testes.';
   end if;
 end;
-$;
+$cn$;
 
 -- 1) Aprovação normal: só a disciplina votada passa a 10.
 insert into public.alunos(id, data) values
@@ -70,7 +70,7 @@ select public.sge_conselho_guardar_voto(
   )
 );
 
-do $$
+do $cn$
 declare v_votos jsonb;
 begin
   select data->'votos' into v_votos from public.cfg
@@ -79,9 +79,9 @@ begin
     '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR',v_votos
   );
 end;
-$;
+$cn$;
 
-do $$
+do $cn$
 declare
   v_original numeric;
   v_oficial numeric;
@@ -151,7 +151,7 @@ begin
     raise exception 'A conclusão repetida duplicou decisões.';
   end if;
 end;
-$;
+$cn$;
 
 -- 2) 9.ª/EJA2: a nota original auditada tem de respeitar a fórmula MFED.
 -- MFD=6, NE=12 => round(6*0.6 + 12*0.4) = 8; nota oficial após Conselho = 10.
@@ -182,7 +182,7 @@ select public.sge_conselho_guardar_voto(
   )
 );
 
-do $$
+do $cn$
 declare v_votos jsonb;
 begin
   select data->'votos' into v_votos from public.cfg
@@ -191,9 +191,9 @@ begin
     '2098/2099','EJA2','E','ACTA DE TESTE — NÃO UTILIZAR',v_votos
   );
 end;
-$;
+$cn$;
 
-do $$
+do $cn$
 declare
   v_original numeric;
   v_oficial numeric;
@@ -218,11 +218,11 @@ begin
     raise exception 'As notas originais do exame foram alteradas.';
   end if;
 end;
-$;
+$cn$;
 
 -- 3) Professor membro do júri sem atribuição lectiva na turma:
 -- consegue consultar alunos/notas e votar, mas não consegue editar classificações.
-do $$
+do $cn$
 declare
   v_teacher uuid;
   v_admin uuid;
@@ -356,11 +356,11 @@ begin
     true
   );
 end;
-$;
+$cn$;
 
 -- 4) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
-do $$
+do $cn$
 declare
   v_aluno_rejeitado boolean := false;
   v_voto_rejeitado boolean := false;
@@ -387,7 +387,7 @@ begin
     raise exception 'A validação preventiva de aluno/voto não bloqueou dados inválidos.';
   end if;
 end;
-$;
+$cn$;
 
 -- 5) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
 -- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
@@ -427,7 +427,7 @@ select public.sge_conselho_guardar_voto(
 );
 
 -- Guardar um snapshot e simular uma segunda gravação concorrente.
-do $$
+do $cn$
 declare
   v_snapshot_antigo jsonb;
   v_rejeitada boolean := false;
@@ -467,7 +467,7 @@ begin
     raise exception 'O snapshot desactualizado deixou decisões ou acta gravadas.';
   end if;
 end;
-$;
+$cn$;
 
 -- Mesmo com o snapshot actualizado, uma nota positiva entretanto alterada
 -- invalida a conclusão completa e não deixa decisões parciais.
@@ -475,7 +475,7 @@ update public.notas
    set data = data || jsonb_build_object('mt1',12,'mt2',12,'mt3',12)
  where id='TEST_CN_ROLLBACK_B__Matemática__2098_2099';
 
-do $$
+do $cn$
 declare
   v_rejeitada boolean := false;
   v_decisoes integer;
@@ -511,6 +511,6 @@ begin
       v_decisoes, v_actas;
   end if;
 end;
-$;
+$cn$;
 
 rollback;
