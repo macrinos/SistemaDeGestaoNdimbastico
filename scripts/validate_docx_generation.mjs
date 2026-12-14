@@ -6,12 +6,12 @@ import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 
 const certSource = fs.readFileSync('js/certificados.js','utf8');
 const mediaStart = certSource.indexOf('const CERT_SLOTS_9');
-const mediaEnd = certSource.indexOf('\\nlet _certMediasBusy',mediaStart);
+const mediaEnd = certSource.indexOf('\nlet _certMediasBusy',mediaStart);
 assert(mediaStart>=0&&mediaEnd>mediaStart,'o cálculo oficial das médias deve existir no módulo de certificados');
 const mediaContext = vm.createContext({
   colTitulo: classe => ({'7':'7.ª Classe','8':'8.ª Classe','9':'9.ª Classe',EJA1:'1.º Ano EJA',EJA2:'2.º Ano EJA'}[classe]||classe)
 });
-vm.runInContext(certSource.slice(mediaStart,mediaEnd)+'\\nthis.calcularMediaFinalCertificado=calcularMediaFinalCertificado;',mediaContext);
+vm.runInContext(certSource.slice(mediaStart,mediaEnd)+'\nthis.calcularMediaFinalCertificado=calcularMediaFinalCertificado;',mediaContext);
 const disciplinas9=['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 const dadosMedia9={disciplinasPorClasse:{'7':disciplinas9,'8':disciplinas9,'9':disciplinas9},npClasse:{}};
 for(const classe of ['7','8','9']){
