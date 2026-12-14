@@ -9,16 +9,20 @@ on:
       - 'js/melhorias.js'
       - 'js/sge-topbar.js'
       - 'js/mobile-lists.js'
+      - 'js/mobile-evaluation.js'
+      - 'scripts/test-mobile-evaluation.mjs'
       - 'css/styles.css'
       - 'css/mobile.css'
       - 'scripts/mobile-css-baseline.css'
       - 'scripts/test-mobile-css-equivalence.mjs'
       - 'scripts/test-mobile-shell.mjs'
       - 'scripts/test-mobile-lists.mjs'
+      - 'scripts/test-mobile-evaluation.mjs'
       - 'sw.js'
       - 'scripts/test-contract-ids.mjs'
       - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
+      - 'scripts/test-mobile-evaluation.mjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
     branches: [main, redesign, redesign-mobile-main]
@@ -54,6 +58,8 @@ jobs:
         run: node scripts/test-mobile-shell.mjs
       - name: Testar listas móveis e gerador real de Mini-Pautas
         run: node scripts/test-mobile-lists.mjs
+      - name: Testar ergonomia móvel das Mini-Pautas
+        run: node scripts/test-mobile-evaluation.mjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
