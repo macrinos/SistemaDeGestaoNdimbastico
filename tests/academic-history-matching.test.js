@@ -68,10 +68,14 @@ test('aluno ausente em ambas as fontes é ignorado sem revisão',()=>{
   action:'ignore',reason:'no_match_in_current_roster'
  });
 });
-test('correspondência parcial em qualquer fonte continua a exigir revisão',()=>{
+test('candidato parcial histórico é ignorado se o aluno não consta da lista actual',()=>{
  const none={decision:'no_candidate',candidates:[]};
  const partial={decision:'manual_review',candidates:[{student:{id:'1'}}]};
- assert.equal(matching.resolveIdentityDecision(partial,none).action,'review');
+ assert.equal(matching.resolveIdentityDecision(partial,none).action,'ignore');
+});
+test('correspondência parcial na lista actual continua a exigir revisão',()=>{
+ const none={decision:'no_candidate',candidates:[]};
+ const partial={decision:'manual_review',candidates:[{student:{id:'1'}}]};
  assert.equal(matching.resolveIdentityDecision(none,partial).action,'review');
 });
 
