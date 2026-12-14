@@ -784,10 +784,11 @@ function mapGrades(enrollment){
  const by={};
  for(const g of enrollment.grades||[]){
   const key=g.discipline_code+(g.discipline_variant?'|'+g.discipline_variant:'');
-  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true};
+  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true};
   const type=String(g.grade_type||'').toUpperCase();
   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
   else if(type==='MFD')by[key].mfd=g.grade_value;
+  else if(type==='FINAL')by[key].final=g.grade_value;
   else if(type==='NE'||type==='REC')by[key][type.toLowerCase()]=g.grade_value;
  }
  return by;
@@ -820,7 +821,7 @@ async function getTermData(student){
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
-    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,_historicMFD:g.mfd,_academicHistory:true
+    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.final??g.mfd,_academicHistory:true
    });
   });
  }
@@ -839,10 +840,10 @@ async function renderStudentHistory(studentId,target){
     const grades=item.grades||[];
     const by={};
     grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
-    const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
+    const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??'—')+'</td><td class="tc">'+esc(g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
     return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='column_header'?'':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
      '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Ficheiro: '+esc(e.source_file_name||'')+' · Folha: '+esc(e.source_sheet||'')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
-     '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
+     '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>Final oficial</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
    }).join('')+'</div>';
  }catch(e){host.innerHTML='<div class="alert a-w">Não foi possível consultar o histórico: '+esc(e.message)+'</div>';}
 }
