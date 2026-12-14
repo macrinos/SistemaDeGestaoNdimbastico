@@ -10,6 +10,8 @@ on:
       - 'js/sge-topbar.js'
       - 'js/mobile-lists.js'
       - 'js/mobile-evaluation.js'
+      - 'js/mobile-ux.js'
+      - 'scripts/test-mobile-ux.mjs'
       - 'scripts/test-mobile-evaluation.mjs'
       - 'scripts/test-mobile-evaluation-tables.mjs'
       - 'css/styles.css'
@@ -51,6 +53,8 @@ jobs:
         run: node scripts/test-mobile-evaluation.mjs
       - name: Testar cartões móveis e modo tabela das pautas/estatísticas
         run: node scripts/test-mobile-evaluation-tables.mjs
+      - name: Testar acabamento móvel de formulários, feed e estados
+        run: node scripts/test-mobile-ux.mjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
