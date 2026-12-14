@@ -38,6 +38,8 @@ create table if not exists public.academic_year_results (
   closure_id uuid not null references public.academic_year_closures(id) on delete restrict,
   current_student_id text not null,
   academic_student_id uuid references public.academic_history_students(id) on delete restrict,
+  identity_status text not null default 'pending'
+    check (identity_status in ('pending','linked','created_new','ambiguous')),
   process_number text,
   student_name text not null,
   class_code text not null,
@@ -51,6 +53,27 @@ create table if not exists public.academic_year_results (
   created_at timestamptz not null default now(),
   unique (closure_id, current_student_id)
 );
+
+create table if not exists public.academic_year_identity_reviews (
+  id uuid primary key default gen_random_uuid(),
+  closure_id uuid not null references public.academic_year_closures(id) on delete restrict,
+  current_student_id text not null,
+  candidate_student_ids uuid[] not null default '{}'::uuid[],
+  selected_academic_student_id uuid references public.academic_history_students(id) on delete restrict,
+  resolution_type text check (resolution_type is null or resolution_type in ('link_existing','create_new')),
+  review_status text not null default 'pending'
+    check (review_status in ('pending','resolved','rejected')),
+  decision_note text,
+  created_by uuid references auth.users(id) on delete set null,
+  decided_by uuid references auth.users(id) on delete set null,
+  decided_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (closure_id, current_student_id)
+);
+
+create index if not exists academic_year_identity_reviews_status_idx
+  on public.academic_year_identity_reviews(closure_id, review_status);
 
 create index if not exists academic_year_results_class_idx
   on public.academic_year_results(closure_id, class_code, group_name);
@@ -119,6 +142,7 @@ create index if not exists academic_year_audit_closure_idx
 
 alter table public.academic_year_closures enable row level security;
 alter table public.academic_year_results enable row level security;
+alter table public.academic_year_identity_reviews enable row level security;
 alter table public.academic_year_transitions enable row level security;
 alter table public.academic_year_archives enable row level security;
 alter table public.academic_year_audit_log enable row level security;
@@ -129,6 +153,10 @@ create policy academic_year_closures_admin_all on public.academic_year_closures
 
 drop policy if exists academic_year_results_admin_all on public.academic_year_results;
 create policy academic_year_results_admin_all on public.academic_year_results
+  for all to authenticated using (private.is_admin()) with check (private.is_admin());
+
+drop policy if exists academic_year_identity_reviews_admin_all on public.academic_year_identity_reviews;
+create policy academic_year_identity_reviews_admin_all on public.academic_year_identity_reviews
   for all to authenticated using (private.is_admin()) with check (private.is_admin());
 
 drop policy if exists academic_year_transitions_admin_all on public.academic_year_transitions;
@@ -147,11 +175,12 @@ create policy academic_year_audit_admin_read on public.academic_year_audit_log
 -- explícita de private.is_admin() e registo obrigatório na tabela de auditoria.
 grant select on public.academic_year_closures to authenticated;
 grant select on public.academic_year_results to authenticated;
+grant select on public.academic_year_identity_reviews to authenticated;
 grant select on public.academic_year_transitions to authenticated;
 grant select on public.academic_year_archives to authenticated;
 grant select on public.academic_year_audit_log to authenticated;
 revoke insert, update, delete on public.academic_year_closures,
-  public.academic_year_results, public.academic_year_transitions,
+  public.academic_year_results, public.academic_year_identity_reviews, public.academic_year_transitions,
   public.academic_year_archives, public.academic_year_audit_log from authenticated;
 revoke all on sequence public.academic_year_audit_log_id_seq from authenticated;
 revoke all on public.academic_year_closures, public.academic_year_results,
@@ -187,6 +216,7 @@ create policy academic_year_archive_objects_admin_delete_orphan on storage.objec
 
 comment on table public.academic_year_closures is 'Versões auditáveis do encerramento de cada Ano Lectivo.';
 comment on table public.academic_year_results is 'Resultados oficiais consolidados por aluno no encerramento anual.';
+comment on table public.academic_year_identity_reviews is 'Revisão humana das ligações entre alunos operacionais e identidades do Histórico Escolar.';
 comment on table public.academic_year_transitions is 'Destino e revisão administrativa de cada aluno na passagem de ano.';
 comment on table public.academic_year_archives is 'Metadados e integridade das cópias ZIP integrais no Supabase Storage.';
 comment on table public.academic_year_audit_log is 'Auditoria imutável das operações de encerramento, reabertura e transição.';
