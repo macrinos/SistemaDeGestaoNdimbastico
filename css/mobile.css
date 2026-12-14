@@ -163,7 +163,6 @@ button, a, input, select, textarea { touch-action:manipulation; }
   #mp-container .sge-mp-save-hint { margin:8px 0 10px; padding:9px 11px; border-radius:10px; background:var(--bg2); color:var(--tx2); font-size:12px; line-height:1.45; }
   #mp-container .sge-mp-student-name { font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
 }
-@media print { #mp-container .sge-mp-save-hint { display:none!important; } }
 
 
 /* M5 — pautas e estatísticas em cartões por aluno, com alternância para tabela. */
