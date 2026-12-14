@@ -1,8 +1,8 @@
-/* Gestão segura do ciclo anual — fase inicial de análise, sem alterações aos dados. */
+/* Gestão segura do ciclo anual — análise e consolidação persistente dos resultados. */
 (function(){
 'use strict';
-const VERSION='0.1.0';
-let installed=false, lastAnalysis=null;
+const VERSION='0.2.0';
+let installed=false, lastAnalysis=null, lastClosureId=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -87,6 +87,71 @@ async function analyze(){
   if(btn){btn.disabled=false;btn.textContent='Actualizar análise';}
  }
 }
+async function persistResults(){
+ assertAdmin();
+ if(!lastAnalysis)throw new Error('Execute primeiro a análise do Ano Lectivo.');
+ const client=rawClient();
+ const btn=$('ayl-consolidate');
+ if(btn){btn.disabled=true;btn.textContent='A guardar resultados…';}
+ try{
+  const begin=await client.rpc('begin_academic_year_closure',{
+   p_school_year:lastAnalysis.year,
+   p_next_school_year:lastAnalysis.nextYear
+  });
+  if(begin.error)throw begin.error;
+  const closureId=begin.data;
+  if(!closureId)throw new Error('O Supabase não devolveu o identificador do encerramento.');
+  const results=lastAnalysis.rows.map(({student,result})=>{
+   const status=result.status||'';
+   const finalStatus=result.key==='approved'||result.key==='finalist'?'aprovado':
+    status==='Recurso'?'recurso':
+    status==='Desistido/a'?'desistente':
+    result.key==='review'?'reprovado':'por_apurar';
+   const gradeRows=lastAnalysis.notes.filter(n=>String(n.alunoId)===String(student.id));
+   return {
+    current_student_id:String(student.id),
+    academic_student_id:null,
+    identity_status:'pending',
+    process_number:student.processo||null,
+    student_name:student.nome||'',
+    class_code:String(student.classe||''),
+    group_name:student.turma||null,
+    shift:student.periodo||null,
+    foreign_language:student.lingua||null,
+    final_status:finalStatus,
+    is_finalist:result.key==='finalist',
+    result_data:{
+     calculated_status:status||null,
+     classification_key:result.key,
+     missing_disciplines:result.gradeCheck.missing||[],
+     discipline_count:result.gradeCheck.disciplineCount||0,
+     grades:gradeRows
+    }
+   };
+  });
+  const saved=await client.rpc('consolidate_academic_year_results',{
+   p_closure_id:closureId,
+   p_school_year:lastAnalysis.year,
+   p_next_school_year:lastAnalysis.nextYear,
+   p_results:results,
+   p_validation_report:{
+    created_at:lastAnalysis.createdAt,
+    counts:lastAnalysis.counts,
+    by_class:lastAnalysis.byClass,
+    blockers:lastAnalysis.blockers,
+    source:'official_sge_calculation'
+   }
+  });
+  if(saved.error)throw saved.error;
+  lastClosureId=closureId;
+  const host=$('ayl-persist-result');
+  if(host)host.innerHTML='<div class="alert a-in">Resultados guardados no Supabase. Processo: <code>'+esc(closureId)+'</code>. Estado: <strong>'+esc(saved.data?.status||'registado')+'</strong>. Nenhuma matrícula foi criada.</div>';
+  if(window.toast)window.toast('Resultados do Ano Lectivo guardados no Supabase.','success',5000);
+  return saved.data;
+ }finally{
+  if(btn){btn.disabled=false;btn.textContent='Guardar consolidação no Supabase';}
+ }
+}
 function renderAnalysis(data){
  const host=$('ayl-analysis-result');if(!host)return;
  const c=data.counts;
@@ -107,7 +172,13 @@ function renderAnalysis(data){
   '<div class="alert '+(data.blockers.length?'a-w':'a-in')+'" style="margin-top:14px">'+
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
   '</div>'+
-  '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. Esta análise é preliminar; ainda não consolida resultados nem cria matrículas.</div>';
+  '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
+  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>';
+ const save=$('ayl-consolidate');
+ if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
+  console.error('[Ano Lectivo] Consolidação:',error);
+  if(window.toast)window.toast(error.message||String(error),'error',7000);
+ }));
 }
 function metric(label,value){return '<div class="card" style="padding:12px;margin:0"><div style="font-size:11px;color:var(--tx2)">'+esc(label)+'</div><div style="font-size:22px;font-weight:800">'+Number(value||0)+'</div></div>';}
 function renderRows(title,rows){
@@ -152,7 +223,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,getLastAnalysis:()=>lastAnalysis};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
