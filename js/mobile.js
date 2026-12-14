@@ -474,8 +474,8 @@ function _initMobileNav() {
       const resetDashboardScroll = () => {
         const content = document.getElementById('content');
         const dashboard = document.getElementById('tab-dashboard');
-        if (content) content.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-        if (dashboard) dashboard.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        if (content) content.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        if (dashboard) dashboard.scrollTo({ top: 0, left: 0, behavior: 'auto' });
         if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
         window.scrollTo(0, 0);
       };
