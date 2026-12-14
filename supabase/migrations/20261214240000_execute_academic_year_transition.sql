@@ -79,14 +79,6 @@ begin
              raw_formula=p_raw_formula
        where id=v_id;
 
-      insert into public.academic_history_audit_log
-        (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
-      values (
-        'grade',v_id::text,'updated',
-        jsonb_build_object('grade_value',v_existing.grade_value,'raw_value',v_existing.raw_value,'raw_formula',v_existing.raw_formula,'discipline_name',v_existing.discipline_name),
-        jsonb_build_object('grade_value',p_grade_value,'raw_value',p_raw_value,'raw_formula',p_raw_formula,'discipline_name',p_discipline_name),
-        'Sincronização oficial do encerramento do Ano Lectivo.',auth.uid()
-      );
     end if;
   else
     insert into public.academic_history_grades
@@ -97,15 +89,6 @@ begin
        p_grade_type,coalesce(p_assessment_period,''),p_grade_value,p_raw_value,p_raw_formula,true,auth.uid())
     returning id into v_id;
 
-    insert into public.academic_history_audit_log
-      (entity_type,entity_id,action,after_data,reason,actor_id)
-    values (
-      'grade',v_id::text,'created',
-      jsonb_build_object('enrollment_id',p_enrollment_id,'discipline_code',p_discipline_code,
-        'discipline_variant',coalesce(p_discipline_variant,''),'grade_type',p_grade_type,
-        'grade_value',p_grade_value),
-      'Classificação materializada a partir das notas operacionais do Ano Lectivo.',auth.uid()
-    );
   end if;
   return v_id;
 end;
@@ -162,6 +145,7 @@ declare
   v_council jsonb;
   v_enrollment_count integer := 0;
   v_grade_count integer := 0;
+  v_student_grade_count integer := 0;
   v_new_students_count integer := 0;
   v_finalists_count integer := 0;
   v_skipped_count integer := 0;
@@ -234,6 +218,7 @@ begin
     order by class_code,student_name,current_student_id
     for update
   loop
+    v_student_grade_count := 0;
     select * into v_transition
     from public.academic_year_transitions
     where closure_id=p_closure_id and current_student_id=v_result.current_student_id
@@ -446,7 +431,7 @@ begin
           )::text
         );
       end if;
-      v_grade_count := v_grade_count
+      v_student_grade_count := v_student_grade_count
         + case when v_mt1 is not null then 1 else 0 end
         + case when v_mt2 is not null then 1 else 0 end
         + case when v_mt3 is not null then 1 else 0 end
@@ -455,6 +440,14 @@ begin
         + case when v_rec is not null then 1 else 0 end
         + case when v_official is not null then 1 else 0 end;
     end loop;
+    v_grade_count := v_grade_count+v_student_grade_count;
+    insert into public.academic_history_audit_log
+      (entity_type,entity_id,action,after_data,reason,actor_id)
+    values (
+      'enrollment_grades',v_enrollment_id::text,'committed',
+      jsonb_build_object('closure_id',p_closure_id,'school_year',v_closure.school_year,'grade_records',v_student_grade_count),
+      'Lote de classificações sincronizado a partir das notas operacionais e decisões oficiais do Conselho.',auth.uid()
+    );
 
     if v_foreign_language is not null then
       update public.academic_history_enrollments set foreign_language=v_foreign_language,updated_at=now() where id=v_enrollment_id;
