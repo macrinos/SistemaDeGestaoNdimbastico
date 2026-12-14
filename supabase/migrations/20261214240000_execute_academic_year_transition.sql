@@ -31,70 +31,78 @@ begin
 end;
 $$;
 
-create or replace function private.upsert_academic_year_grade(
+create or replace function private.upsert_academic_year_grades_batch(
   p_enrollment_id uuid,
-  p_discipline_code text,
-  p_discipline_name text,
-  p_discipline_variant text,
-  p_grade_type text,
-  p_assessment_period text,
-  p_grade_value numeric,
-  p_raw_value text,
-  p_raw_formula text
+  p_grades jsonb
 )
-returns uuid
+returns integer
 language plpgsql
 security invoker
 set search_path = public, pg_temp
 as $$
 declare
-  v_existing public.academic_history_grades%rowtype;
-  v_id uuid;
+  v_rows integer := 0;
 begin
-  if p_grade_value is null then return null; end if;
-  if p_grade_value < 0 or p_grade_value > 20 then
-    raise exception 'Classificação % inválida para %.',p_grade_value,p_grade_type;
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas o administrador pode materializar classificações históricas.';
+  end if;
+  if p_enrollment_id is null or jsonb_typeof(p_grades) is distinct from 'array' then
+    raise exception 'Lote de classificações inválido.';
+  end if;
+  if jsonb_array_length(p_grades)=0 then return 0; end if;
+
+  if exists (
+    select 1
+    from jsonb_to_recordset(p_grades) as g(
+      discipline_code text,discipline_name text,discipline_variant text,
+      grade_type text,assessment_period text,grade_value numeric,
+      raw_value text,raw_formula text
+    )
+    where nullif(trim(g.discipline_code),'') is null
+       or nullif(trim(g.discipline_name),'') is null
+       or g.grade_type not in ('MT1','MT2','MT3','MFD','NE','REC','FINAL')
+       or coalesce(g.discipline_variant,'') not in ('','ingles','frances')
+       or g.grade_value is null or g.grade_value<0 or g.grade_value>20
+  ) then
+    raise exception 'O lote contém classificações fora do formato ou intervalo permitido.';
   end if;
 
-  select * into v_existing
-  from public.academic_history_grades
-  where enrollment_id=p_enrollment_id
-    and discipline_code=p_discipline_code
-    and discipline_variant=coalesce(p_discipline_variant,'')
-    and grade_type=p_grade_type
-  for update;
+  insert into public.academic_history_grades (
+    enrollment_id,discipline_code,discipline_name,discipline_variant,
+    grade_type,assessment_period,grade_value,raw_value,raw_formula,
+    is_applicable,created_by
+  )
+  select
+    p_enrollment_id,g.discipline_code,g.discipline_name,coalesce(g.discipline_variant,''),
+    g.grade_type,coalesce(g.assessment_period,''),g.grade_value,g.raw_value,g.raw_formula,
+    true,auth.uid()
+  from jsonb_to_recordset(p_grades) as g(
+    discipline_code text,discipline_name text,discipline_variant text,
+    grade_type text,assessment_period text,grade_value numeric,
+    raw_value text,raw_formula text
+  )
+  on conflict (enrollment_id,discipline_code,discipline_variant,grade_type)
+  do update set
+    discipline_name=excluded.discipline_name,
+    assessment_period=excluded.assessment_period,
+    grade_value=excluded.grade_value,
+    raw_value=excluded.raw_value,
+    raw_formula=excluded.raw_formula,
+    is_applicable=true
+  where public.academic_history_grades.discipline_name is distinct from excluded.discipline_name
+     or public.academic_history_grades.assessment_period is distinct from excluded.assessment_period
+     or public.academic_history_grades.grade_value is distinct from excluded.grade_value
+     or public.academic_history_grades.raw_value is distinct from excluded.raw_value
+     or public.academic_history_grades.raw_formula is distinct from excluded.raw_formula
+     or public.academic_history_grades.is_applicable is distinct from true;
 
-  if found then
-    v_id := v_existing.id;
-    if v_existing.grade_value is distinct from p_grade_value
-       or v_existing.raw_value is distinct from p_raw_value
-       or v_existing.raw_formula is distinct from p_raw_formula
-       or v_existing.discipline_name is distinct from p_discipline_name
-       or v_existing.assessment_period is distinct from coalesce(p_assessment_period,'')
-       or v_existing.is_applicable is distinct from true then
-      update public.academic_history_grades
-         set discipline_name=p_discipline_name,
-             assessment_period=coalesce(p_assessment_period,''),
-             grade_value=p_grade_value,
-             raw_value=p_raw_value,
-             raw_formula=p_raw_formula,
-             is_applicable=true
-       where id=v_id;
-
-    end if;
-  else
-    insert into public.academic_history_grades
-      (enrollment_id,discipline_code,discipline_name,discipline_variant,grade_type,
-       assessment_period,grade_value,raw_value,raw_formula,is_applicable,created_by)
-    values
-      (p_enrollment_id,p_discipline_code,p_discipline_name,coalesce(p_discipline_variant,''),
-       p_grade_type,coalesce(p_assessment_period,''),p_grade_value,p_raw_value,p_raw_formula,true,auth.uid())
-    returning id into v_id;
-
-  end if;
-  return v_id;
+  get diagnostics v_rows = row_count;
+  return v_rows;
 end;
 $$;
+
+revoke all on function private.upsert_academic_year_grades_batch(uuid,jsonb) from public,anon;
+grant execute on function private.upsert_academic_year_grades_batch(uuid,jsonb) to authenticated;
 
 create or replace function public.execute_academic_year_transition(p_closure_id uuid)
 returns jsonb
@@ -150,6 +158,8 @@ declare
   v_enrollment_count integer := 0;
   v_grade_count integer := 0;
   v_student_grade_count integer := 0;
+  v_grade_batch jsonb := '[]'::jsonb;
+  v_batch_upserted_count integer := 0;
   v_new_students_count integer := 0;
   v_finalists_count integer := 0;
   v_skipped_count integer := 0;
@@ -227,6 +237,8 @@ begin
     for update
   loop
     v_student_grade_count := 0;
+    v_grade_batch := '[]'::jsonb;
+    v_batch_upserted_count := 0;
     select * into v_transition
     from public.academic_year_transitions
     where closure_id=p_closure_id and current_student_id=v_result.current_student_id
@@ -325,44 +337,56 @@ begin
     end if;
 
     for v_discipline in
-      select d.*
+      select d.*,
+             note_match.note_count,
+             note_match.note_data,
+             name_match.note_name,
+             council_match.decision_count,
+             council_match.decision_data
       from public.academic_history_curriculum_disciplines d
+      cross join lateral (
+        select count(*)::integer as note_count,
+               (array_agg(grade_rows.grade))[1] as note_data
+        from jsonb_array_elements(coalesce(v_result.result_data->'grades','[]'::jsonb)) as grade_rows(grade)
+        where lower(trim(coalesce(grade_rows.grade->>'disciplina','')))=lower(trim(d.discipline_name))
+           or exists (
+             select 1 from unnest(d.aliases) as aliases(alias_value)
+             where lower(trim(alias_value))=lower(trim(coalesce(grade_rows.grade->>'disciplina','')))
+           )
+      ) note_match
+      cross join lateral (
+        select case
+          when d.is_foreign_language_slot
+           and (nullif(trim(note_match.note_data->>'disciplina'),'') is null
+             or lower(trim(note_match.note_data->>'disciplina'))=lower(trim(d.discipline_name)))
+          then case when v_foreign_language='frances' then 'Língua Francesa'
+                    when v_foreign_language='ingles' then 'Língua Inglesa'
+                    else d.discipline_name end
+          else coalesce(nullif(trim(note_match.note_data->>'disciplina'),''),d.discipline_name)
+        end as note_name
+      ) name_match
+      cross join lateral (
+        select count(*)::integer as decision_count,
+               (array_agg(council_rows.decision))[1] as decision_data
+        from jsonb_array_elements(v_council) as council_rows(decision)
+        where council_rows.decision->>'alunoId'=v_result.current_student_id
+          and lower(trim(coalesce(council_rows.decision->>'disciplina','')))=lower(trim(name_match.note_name))
+      ) council_match
       where d.curriculum_id=v_curriculum_id
       order by d.sort_order
     loop
-      select count(*) into v_note_count
-      from jsonb_array_elements(coalesce(v_result.result_data->'grades','[]'::jsonb)) as grade_rows(grade)
-      where (
-        lower(trim(coalesce(grade->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
-        or exists (
-          select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
-          where lower(trim(alias_value))=lower(trim(coalesce(grade->>'disciplina','')))
-        )
-      );
+      v_note_count := v_discipline.note_count;
       if v_note_count>1 then
         raise exception 'Existem várias fichas operacionais para a disciplina % do aluno %.',v_discipline.discipline_name,v_result.student_name;
       end if;
-
-      v_note_data := '{}'::jsonb;
-      if v_note_count=1 then
-        select grade into v_note_data
-        from jsonb_array_elements(coalesce(v_result.result_data->'grades','[]'::jsonb)) as grade_rows(grade)
-        where (
-          lower(trim(coalesce(grade->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
-          or exists (
-            select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
-            where lower(trim(alias_value))=lower(trim(coalesce(grade->>'disciplina','')))
-          )
-        )
-        limit 1;
+      v_note_data := coalesce(v_discipline.note_data,'{}'::jsonb);
+      v_note_name := v_discipline.note_name;
+      v_decision_count := v_discipline.decision_count;
+      if v_decision_count>1 then
+        raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note_name;
       end if;
+      v_decision := v_discipline.decision_data;
 
-      v_note_name := coalesce(
-        nullif(trim(v_note_data->>'disciplina'),''),
-        case when v_discipline.is_foreign_language_slot and v_foreign_language='frances' then 'Língua Francesa'
-             when v_discipline.is_foreign_language_slot and v_foreign_language='ingles' then 'Língua Inglesa'
-             else v_discipline.discipline_name end
-      );
       v_variant := '';
       v_discipline_name := v_discipline.discipline_name;
       if v_discipline.is_foreign_language_slot then
@@ -397,29 +421,28 @@ begin
         else v_mfd
       end;
 
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT1','T1',v_mt1,v_note_data->>'mt1',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT2','T2',v_mt2,v_note_data->>'mt2',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MT3','T3',v_mt3,v_note_data->>'mt3',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'MFD','',v_mfd,null,'Média arredondada das MT1, MT2 e MT3.');
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'NE','',v_ne,v_note_data->>'ne',null);
-      perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note_data->>'rec',null);
-
-      select count(*) into v_decision_count
-      from jsonb_array_elements(v_council) as council_rows(decision)
-      where decision->>'alunoId'=v_result.current_student_id
-        and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name));
-      if v_decision_count>1 then
-        raise exception 'Existem decisões duplicadas do Conselho para % / %.',v_result.student_name,v_note_name;
+      if v_mt1 is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','MT1','assessment_period','T1','grade_value',v_mt1,'raw_value',v_note_data->>'mt1','raw_formula',null));
       end if;
-      v_decision := null;
+      if v_mt2 is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','MT2','assessment_period','T2','grade_value',v_mt2,'raw_value',v_note_data->>'mt2','raw_formula',null));
+      end if;
+      if v_mt3 is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','MT3','assessment_period','T3','grade_value',v_mt3,'raw_value',v_note_data->>'mt3','raw_formula',null));
+      end if;
+      if v_mfd is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','MFD','assessment_period','','grade_value',v_mfd,'raw_value',null,'raw_formula','Média arredondada das MT1, MT2 e MT3.'));
+      end if;
+      if v_ne is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','NE','assessment_period','','grade_value',v_ne,'raw_value',v_note_data->>'ne','raw_formula',null));
+      end if;
+      if v_rec is not null then
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object('discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,'discipline_variant',v_variant,'grade_type','REC','assessment_period','','grade_value',v_rec,'raw_value',v_note_data->>'rec','raw_formula',null));
+      end if;
+
       v_official := v_final;
       v_original := v_final;
       if v_decision_count=1 then
-        select decision into v_decision
-        from jsonb_array_elements(v_council) as council_rows(decision)
-        where decision->>'alunoId'=v_result.current_student_id
-          and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name))
-        limit 1;
         v_original := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOriginal'),'value');
         v_official := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOficial'),'value');
         if v_official is null then v_official := 10; end if;
@@ -431,31 +454,27 @@ begin
         raise exception 'O aluno aprovado % não tem classificação final oficial na disciplina %.',v_result.student_name,v_note_name;
       end if;
       if v_official is not null then
-        perform private.upsert_academic_year_grade(
-          v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'FINAL','',
-          v_official,v_official::text,
-          jsonb_build_object(
+        v_grade_batch := v_grade_batch || jsonb_build_array(jsonb_build_object(
+          'discipline_code',v_discipline.discipline_code,'discipline_name',v_discipline_name,
+          'discipline_variant',v_variant,'grade_type','FINAL','assessment_period','',
+          'grade_value',v_official,'raw_value',v_official::text,
+          'raw_formula',jsonb_build_object(
             'original_calculated',v_original,
             'council_decision',case when v_decision_count=1 then v_decision else null end,
             'official_result',v_official
           )::text
-        );
+        ));
       end if;
-      v_student_grade_count := v_student_grade_count
-        + case when v_mt1 is not null then 1 else 0 end
-        + case when v_mt2 is not null then 1 else 0 end
-        + case when v_mt3 is not null then 1 else 0 end
-        + case when v_mfd is not null then 1 else 0 end
-        + case when v_ne is not null then 1 else 0 end
-        + case when v_rec is not null then 1 else 0 end
-        + case when v_official is not null then 1 else 0 end;
     end loop;
+    v_student_grade_count := jsonb_array_length(v_grade_batch);
+    v_batch_upserted_count := private.upsert_academic_year_grades_batch(v_enrollment_id,v_grade_batch);
     v_grade_count := v_grade_count+v_student_grade_count;
+   v_grade_count := v_grade_count+v_student_grade_count;
     insert into public.academic_history_audit_log
       (entity_type,entity_id,action,after_data,reason,actor_id)
     values (
       'enrollment_grades',v_enrollment_id::text,'committed',
-      jsonb_build_object('closure_id',p_closure_id,'school_year',v_closure.school_year,'grade_records',v_student_grade_count),
+      jsonb_build_object('closure_id',p_closure_id,'school_year',v_closure.school_year,'grade_records',v_student_grade_count,'rows_inserted_or_updated',v_batch_upserted_count),
       'Lote de classificações sincronizado a partir das notas operacionais e decisões oficiais do Conselho.',auth.uid()
     );
 
