@@ -259,7 +259,14 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   const conflictNote=conflicts.length
    ? ' Conflito de classificação registado para auditoria; mantida automaticamente a primeira ocorrência da Pauta Final.'
    : '';
-  if(!name||row.parser_duplicate||nameCounts.get(name)>1)return;
+  if(!name)return;
+  const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
+  if(currentMatch.decision==='no_candidate'){
+   decisions.push({row_id:ctx.row_id,action:'rejected',
+    note:'Ignorado automaticamente: aluno não encontrado na lista actual do sistema.'});
+   return;
+  }
+  if(row.parser_duplicate||nameCounts.get(name)>1)return;
   if((ctx.duplicates||[]).length){
    decisions.push({row_id:ctx.row_id,action:'duplicate',note:'Matrícula histórica desta classe/ano já existente.'});
    return;
@@ -276,7 +283,6 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
     : historySimilar.length
      ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates:historySimilar}
      : {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]};
-  const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   const identityDecision=m.resolveIdentityDecision(historyMatch,currentMatch);
   if(identityDecision.action==='review')return;
   if(identityDecision.action==='ignore'){
