@@ -16,7 +16,7 @@ assert.ok(migration.includes("jsonb_set(v_cfg_data,'{v,ano}'"), 'A alteração d
 assert.ok(migration.includes("set status='opened',opened_at=now()"), 'O processo anual deve ficar marcado como aberto.');
 assert.ok(migration.includes("'academic_year_opened'"), 'A abertura deve ser auditada.');
 assert.ok(migration.includes("v_current_enrollments_count<>v_results_count"), 'A abertura deve bloquear Histórico Escolar incompleto.');
-assert.ok(migration.includes("t.new_student_id is null or l.id is null or e.id is null"), 'A abertura deve validar cada matrícula e ligação histórica do próximo ano.');
+assert.ok(migration.includes("t.new_student_id is null or l.id is null or e.id is null or a.id is null"), 'A abertura deve validar o registo operacional, matrícula e ligação histórica do próximo ano.');
 assert.ok(migration.includes("t.transition_type='finalist' and t.new_student_id is not null"), 'Finalistas não podem receber matrícula no novo ano.');
 assert.ok(migration.includes("if v_closure.status='opened' then"), 'A RPC deve ser idempotente.');
 
