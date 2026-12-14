@@ -8,7 +8,7 @@ const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 assert.ok(migration.includes('security invoker'), 'A abertura deve respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'A abertura deve ser exclusiva do administrador.');
-assert.ok(migration.includes("v_closure.status<>'transition_ready'"), 'Só se pode abrir depois da transição concluída.');
+assert.ok(migration.includes("v_closure.status<>'archived'"), 'Só se pode abrir depois do arquivo final verificado.');
 assert.ok(migration.includes("a.archive_status='verified'"), 'A abertura exige arquivo integral verificado.');
 assert.ok(migration.includes("v_current_year is distinct from v_closure.school_year"), 'A abertura não pode substituir um ano activo diferente.');
 assert.ok(migration.includes("v_cfg_data #>> '{v,ano}'"), 'A RPC deve validar a configuração cfg/main real.');
@@ -21,7 +21,7 @@ assert.ok(migration.includes("t.transition_type not in ('promote','repeat')") &&
 assert.ok(migration.includes("next_row.data->>'anoLectivo'=v_closure.next_school_year"), 'A abertura deve detectar registos operacionais indevidos no ano seguinte.');
 assert.ok(migration.includes("if v_closure.status='opened' then"), 'A RPC deve ser idempotente.');
 
-assert.ok(transitionSql.includes("v_closure.status in ('transition_ready','opened')"), 'O resumo da transição deve continuar disponível após a abertura.');
+assert.ok(transitionSql.includes("v_closure.status in ('transition_ready','archived','opened')"), 'O resumo da transição deve continuar disponível após a abertura.');
 assert.ok(lifecycle.includes("rpc('open_academic_year'"), 'A interface deve chamar a RPC de abertura.');
 assert.ok(lifecycle.includes("Object.assign(window.S,cfgData.v)"), 'A interface deve sincronizar as definições recebidas do Supabase.');
 assert.ok(lifecycle.includes("window._invalidarCache?.('alunos')"), 'A abertura deve invalidar a cache operacional.');
