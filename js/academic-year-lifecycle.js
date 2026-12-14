@@ -157,7 +157,10 @@ async function persistResults(){
   });
   if(saved.error)throw saved.error;
   lastClosureId=closureId;
+  lastClosureSchoolYear=lastAnalysis.year;
+  lastClosureNextYear=lastAnalysis.nextYear;
   lastClosureStatus=saved.data?.status||'results_consolidated';
+  renderArchiveButton();
   const host=$('ayl-persist-result');
   if(host)host.innerHTML='<div class="alert a-in">Resultados guardados no Supabase. Processo: <code>'+esc(closureId)+'</code>. Estado: <strong>'+esc(saved.data?.status||'registado')+'</strong>. Nenhuma matrícula foi criada.</div>';
   if(window.toast)window.toast('Resultados do Ano Lectivo guardados no Supabase.','success',5000);
