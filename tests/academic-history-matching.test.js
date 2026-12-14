@@ -55,10 +55,17 @@ test('nome em falta bloqueia associação',()=>{
 });
 
 
-test('sem correspondência na lista actual nem no histórico, a linha é ignorada e não revista',()=>{
+test('aluno ausente da lista actual é ignorado mesmo que exista identidade histórica antiga',()=>{
+ const history={decision:'auto_link',student:{id:'hist-1'}};
+ const current={decision:'no_candidate',candidates:[]};
+ assert.deepEqual(matching.resolveIdentityDecision(history,current),{
+  action:'ignore',reason:'no_match_in_current_roster'
+ });
+});
+test('aluno ausente em ambas as fontes é ignorado sem revisão',()=>{
  const none={decision:'no_candidate',candidates:[]};
  assert.deepEqual(matching.resolveIdentityDecision(none,none),{
-  action:'ignore',reason:'no_match_in_historical_or_current_roster'
+  action:'ignore',reason:'no_match_in_current_roster'
  });
 });
 test('correspondência parcial em qualquer fonte continua a exigir revisão',()=>{
@@ -76,10 +83,10 @@ test('nome exacto e único na lista actual prevalece sobre candidato histórico 
  assert.equal(r.action,'auto_link_current');
  assert.equal(r.student.id,'c1');
 });
-test('nome exacto e único no histórico avança automaticamente quando não há conflito actual',()=>{
+test('identidade histórica sem aluno correspondente no sistema actual nunca é importada',()=>{
  const history={decision:'auto_link',student:{id:'h1'}};
  const current={decision:'no_candidate',candidates:[]};
- assert.equal(matching.resolveIdentityDecision(history,current).action,'auto_link_history');
+ assert.equal(matching.resolveIdentityDecision(history,current).action,'ignore');
 });
 test('homónimos exactos na lista actual continuam em revisão',()=>{
  const history={decision:'no_candidate',candidates:[]};
