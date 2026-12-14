@@ -78,6 +78,11 @@ begin
     raise exception 'O Histórico Escolar do ano de origem está incompleto (% matrículas para % resultados).',v_current_enrollments_count,v_results_count;
   end if;
 
+  if exists (select 1 from public.academic_year_identity_reviews i where i.closure_id=p_closure_id and i.review_status='pending')
+     or exists (select 1 from public.academic_year_results r where r.closure_id=p_closure_id and (r.identity_status not in ('linked','created_new') or r.final_status in ('recurso','por_apurar'))) then
+    raise exception 'Ainda existem identidades ou resultados por resolver.';
+  end if;
+
   if exists (
     select 1
     from public.academic_year_transitions t
@@ -91,9 +96,13 @@ begin
       on e.academic_student_id=r.academic_student_id
      and e.class_code=t.to_class
      and e.school_year=v_closure.next_school_year
+    left join public.alunos a
+      on a.id=t.new_student_id
+     and a.data->>'anoLectivo'=v_closure.next_school_year
+     and a.data->>'classe'=t.to_class
     where t.closure_id=p_closure_id
       and t.transition_type in ('promote','repeat')
-      and (t.new_student_id is null or l.id is null or e.id is null)
+      and (t.new_student_id is null or l.id is null or e.id is null or a.id is null)
   ) then
     raise exception 'Existem alunos autorizados sem registo operacional, ligação histórica ou matrícula no novo ano.';
   end if;
