@@ -1,8 +1,8 @@
 /* Gestão segura do ciclo anual — análise e consolidação persistente dos resultados. */
 (function(){
 'use strict';
-const VERSION='0.4.0';
-let installed=false, lastAnalysis=null, lastClosureId=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
+const VERSION='0.5.0';
+let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -235,27 +235,36 @@ async function approveRepeat(transitionId,noteId){
 async function resumeCurrentClosure(){
  assertAdmin();
  const year=String(window.S&&window.S.ano||'').trim();
- const result=await rawClient().from('academic_year_closures')
+ let result=await rawClient().from('academic_year_closures')
   .select('id,status,school_year,next_school_year,closure_version')
   .eq('school_year',year)
-  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived'])
+  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
  if(result.error)throw result.error;
  if(!result.data){
-  if(window.toast)window.toast('Não existe um processo de encerramento em curso para '+year+'.','warning',5000);
+  result=await rawClient().from('academic_year_closures')
+   .select('id,status,school_year,next_school_year,closure_version')
+   .eq('next_school_year',year).eq('status','opened')
+   .order('closure_version',{ascending:false}).limit(1).maybeSingle();
+  if(result.error)throw result.error;
+ }
+ if(!result.data){
+  if(window.toast)window.toast('Não existe um processo de encerramento em curso ou aberto para '+year+'.','warning',5000);
   return null;
  }
  lastClosureId=result.data.id;
+ lastClosureSchoolYear=result.data.school_year;
+ lastClosureNextYear=result.data.next_school_year;
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
- if(result.data.status==='archived'||result.data.status==='transition_ready'){
+ if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'){
   const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
   if(archive.error)throw archive.error;
   if(!archive.data)throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
   lastArchiveMeta=archive.data;lastArchiveBlob=null;
-  if(result.data.status==='transition_ready'){
+  if(result.data.status==='transition_ready'||result.data.status==='opened'){
    const materialized=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
    if(materialized.error)throw materialized.error;
    lastTransitionSummary=materialized.data;
@@ -308,16 +317,23 @@ async function sha256Hex(value){
 }
 function renderArchiveButton(){
  const host=$('ayl-archive-action');if(!host)return;
- if((lastClosureStatus==='archived'||lastClosureStatus==='transition_ready')&&lastArchiveMeta){
+ if((lastClosureStatus==='archived'||lastClosureStatus==='transition_ready'||lastClosureStatus==='opened')&&lastArchiveMeta){
   const summary=lastTransitionSummary||{};
+  const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
   host.innerHTML='<div class="alert a-in">Arquivo integral verificado no Supabase · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
    '<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>'+
    (lastClosureStatus==='archived'
     ? '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-execute-transition">Criar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">Esta operação cria novos registos para os alunos autorizados, sem alterar os registos do ano arquivado.</div></div>'
-    : '<div class="alert a-ok" style="margin-top:12px">Transição concluída · Matrículas do novo ano: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+' · Matrículas históricas actualizadas: '+Number(summary.current_year_enrollments||0)+'.</div>');
+    : lastClosureStatus==='transition_ready'
+      ? '<div class="alert a-ok" style="margin-top:12px">Transição concluída · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">Abrir Ano Lectivo '+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.</div></div>'
+      : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>');
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
    const status=$('ayl-transition-status');if(status)status.textContent='Transição não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  $('ayl-open-next-year')?.addEventListener('click',()=>openNextAcademicYear().catch(error=>{
+   const status=$('ayl-open-year-status');if(status)status.textContent='Abertura não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
   return;
@@ -331,7 +347,56 @@ function renderArchiveButton(){
  }));
 }
 function nextYearFromArchive(){
- return lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
+ return lastClosureNextYear||lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
+}
+async function openNextAcademicYear(){
+ assertAdmin();
+ if(!lastClosureId||lastClosureStatus!=='transition_ready'||!lastArchiveMeta)throw new Error('A transição tem de estar concluída e arquivada antes da abertura do novo ano.');
+ const target=nextYearFromArchive();
+ if(!window.confirm('Confirmar a abertura do Ano Lectivo '+target+'? O ano activo do sistema será alterado, sem eliminar os registos do ano anterior.'))return null;
+ const button=$('ayl-open-next-year'),status=$('ayl-open-year-status');
+ if(button){button.disabled=true;button.textContent='A abrir Ano Lectivo…';}
+ if(status)status.textContent='A validar as matrículas e a actualizar a configuração central…';
+ try{
+  const opened=await rawClient().rpc('open_academic_year',{p_closure_id:lastClosureId});
+  if(opened.error)throw opened.error;
+  lastClosureStatus='opened';
+  lastTransitionSummary={...(lastTransitionSummary||{}),...(opened.data||{})};
+  if(window.S&&typeof window.S==='object'){
+   let cfgData=null;
+   try{
+    const cfg=await rawClient().from('cfg').select('data').eq('id','main').maybeSingle();
+    if(cfg.error)throw cfg.error;
+    cfgData=cfg.data?.data;
+   }catch(error){console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas não foi possível reler cfg/main:',error);}
+   if(cfgData&&cfgData.v&&typeof cfgData.v==='object'){
+    Object.assign(window.S,cfgData.v);
+   }else{
+    window.S.ano=target;
+   }
+   if(typeof window.dbPut==='function'){
+    const oldSuppress=window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC=true;
+    try{await window.dbPut('cfg',{k:'main',v:window.S,_updatedAt:cfgData?._updatedAt||Date.now(),_syncPending:false});}
+    finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
+   }
+  }
+  window._invalidarCache?.('alunos');
+  window._invalidarCache?.('notas');
+  window.applySettings?.();
+  window._iniciarListenerNotasTempoReal?.();
+  if(window.loadDash)await window.loadDash();
+  const activeTab=document.querySelector('.tab-pane.active')?.id||'';
+  if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
+  if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
+  if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
+  if(activeTab==='tab-pautageral'&&window.loadPG)await window.loadPG();
+  renderArchiveButton();
+  if(window.toast)window.toast('Ano Lectivo '+target+' aberto e sincronizado com o Supabase.','success',7000);
+  return opened.data;
+ }finally{
+  if(button){button.disabled=false;button.textContent='Abrir Ano Lectivo '+target;}
+ }
 }
 async function executeYearTransition(){
  assertAdmin();
@@ -671,7 +736,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
