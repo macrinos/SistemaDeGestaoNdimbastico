@@ -8,6 +8,7 @@ function makeXLSX(sheet){
   utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}};
 }
 test('só aceita nomes humanos da coluna C a partir da linha 16',()=>{
+ assert.equal(xlsm.likelyStudentName('Maria Joaquina Costa'),true,'nome humano Maria');
  const sheet={'!ref':'A1:H20',B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
   D14:{v:'Matemática'},E14:{v:'Matemática'},F14:{v:'Matemática'},G14:{v:'Matemática'},
   D15:{v:'MT1'},E15:{v:'MT2'},F15:{v:'MT3'},G15:{v:'MFD'},
