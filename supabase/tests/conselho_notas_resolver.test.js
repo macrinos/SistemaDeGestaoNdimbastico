@@ -280,6 +280,37 @@ test('todos os anos usados nos Termos individuais exigem validação remota', ()
     'A emissão individual não pode aceitar apenas a cache das decisões.');
 });
 
+
+test('uma falha de escrita da cache local não invalida uma RPC remota bem-sucedida', async () => {
+  const start=source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
+  const end=source.indexOf('\n}\n\nasync function _sgeIntegrarDecisoesActaLocal',start);
+  const implementation=source.slice(start,end+2);
+  const context={Map,Date,console,window:{},_normDisc:v=>String(v||'').toLowerCase(),
+    _sgeConselhoRawClient:()=>({rpc:async()=>({data:[{alunoId:'A1',disciplina:'Matemática',notaOficial:10}],error:null})}),
+    dbPut:async()=>{throw new Error('IndexedDB indisponível');},dbGet:async()=>null};
+  vm.createContext(context);
+  vm.runInContext(implementation+'\nthis.load=_sgeCarregarDecisoesConselho;this.require=_sgeExigirDecisoesConselhoActualizadas;',context);
+  const mapa=await context.load('2026/2027',true);
+  assert.equal(mapa.size,1);
+  assert.equal(context.window._sgeConselhoDecisoesErro,null,
+    'A validação remota bem-sucedida não pode ser marcada como falhada pela cache.');
+  const validated=await context.require('2026/2027');
+  assert.equal(validated.size,1);
+});
+
+test('uma falha remota continua a bloquear emissão mesmo quando a cache antiga existe', async () => {
+  const start=source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
+  const end=source.indexOf('\n}\n\nasync function _sgeIntegrarDecisoesActaLocal',start);
+  const implementation=source.slice(start,end+2);
+  const context={Map,Date,console,window:{},_normDisc:v=>String(v||'').toLowerCase(),
+    _sgeConselhoRawClient:()=>({rpc:async()=>({data:null,error:new Error('offline')})}),
+    dbPut:async()=>{},dbGet:async()=>({decisoes:[{alunoId:'A1',disciplina:'Matemática',notaOficial:10}]})};
+  vm.createContext(context);
+  vm.runInContext(implementation+'\nthis.require=_sgeExigirDecisoesConselhoActualizadas;',context);
+  await assert.rejects(context.require('2026/2027'),/não foi possível confirmar no Supabase/i);
+  assert.equal(context.window._sgeConselhoDecisoesErro,'2026/2027');
+});
+
 test('a emissão oficial falha em modo offline mesmo quando existe cache local', () => {
   const start = source.indexOf('async function _sgeCarregarDecisoesConselho');
   const end = source.indexOf('async function _sgeExigirDecisoesConselhoActualizadas', start);
