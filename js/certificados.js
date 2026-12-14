@@ -528,7 +528,8 @@ async function previewCertificado(aid) {
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
 
   const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
-  const calculoMedia = calcularMediaFinalCertificado(dadosCiclo,a);
+  const calculadorMedia = window.calcularMediaFinalCertificado || calcularMediaFinalCertificado;
+  const calculoMedia = calculadorMedia(dadosCiclo,a);
   const { ciclo, idxAtual, dd, npClasse } = dadosCiclo;
   const { mFinais, mGeral } = calculoMedia;
   const tabela = buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral);
