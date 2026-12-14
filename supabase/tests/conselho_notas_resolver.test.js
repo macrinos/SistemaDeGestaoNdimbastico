@@ -208,10 +208,10 @@ test('o Termo PDF usa a mesma classificação oficial da Pauta Geral e do Certif
   const aluno={id:'ALUNO-1',classe:'8'};
   const nota={mt1:6,mt2:7,mt3:8};
   const original=7;
-  const pauta=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  const termo=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  const certificado=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
-  assert.deepEqual([pauta,termo,certificado],[10,10,10],
+  const notaPauta=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  const notaTermo=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  const notaCertificado=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  assert.deepEqual([notaPauta,notaTermo,notaCertificado],[10,10,10],
     'A comparação automática deve confirmar igualdade das três saídas usando o resolvedor real');
   assert.equal(api._sgeNotaFinalOficial(aluno,'Português',nota,'2026/2027',original,false),original,
     'A aprovação não altera uma disciplina que não foi votada');
