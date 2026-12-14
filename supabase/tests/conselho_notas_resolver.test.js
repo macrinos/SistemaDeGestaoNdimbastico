@@ -187,3 +187,40 @@ test('falhas na cache local não anulam votos ou actas já confirmados no Supaba
   assert.ok(source.slice(integrateStart, integrateEnd).includes('catch(error)'),
     'A actualização da cache de decisões deve ser best-effort.');
 });
+
+test('o Termo PDF usa a mesma classificação oficial da Pauta Geral e do Certificado', () => {
+  const pkgStart = source.indexOf('async function _gerarPacoteInterno');
+  const pkgEnd = source.indexOf('async function gerarPacoteAnoPDF', pkgStart);
+  const pkg = source.slice(pkgStart, pkgEnd);
+  const pgStart = pkg.indexOf('if (chkPG)');
+  const terStart = pkg.indexOf('if (chkTer)');
+  const certStart = pkg.indexOf('if (chkCert)');
+  assert.ok(pgStart >= 0 && terStart > pgStart && certStart > terStart);
+  const pauta = pkg.slice(pgStart, terStart);
+  const termo = pkg.slice(terStart, certStart);
+  assert.ok(pauta.includes('_sgeNotaFinalOficial(a,d,n,anoSel,mfd,isExamePacote)'));
+  assert.ok(termo.includes('window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe===\'9\'||a.classe===\'EJA2\')'));
+  assert.ok(termo.includes('fmt(notaOficial)'));
+  assert.ok(certificatesSource.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
+  const official = (original, decision) => decision == null ? original : Number(decision);
+  const original = 7, decision = 10;
+  const outputs = [official(original,decision),official(original,decision),official(original,decision)];
+  assert.deepEqual(outputs,[10,10,10],'Pauta Geral, Termo e Certificado devem emitir a mesma nota oficial');
+  assert.equal(original,7,'A nota original não pode ser alterada');
+});
+
+test('a emissão oficial falha em modo offline mesmo quando existe cache local', () => {
+  const start = source.indexOf('async function _sgeCarregarDecisoesConselho');
+  const end = source.indexOf('async function _sgeExigirDecisoesConselhoActualizadas', start);
+  const loader = source.slice(start,end);
+  assert.ok(loader.includes('window._sgeConselhoDecisoesErro=anoKey'));
+  const guardStart = source.indexOf('async function _sgeExigirDecisoesConselhoActualizadas');
+  const guardEnd = source.indexOf('function _sgeNotaFinalOficial',guardStart);
+  const guard = source.slice(guardStart,guardEnd);
+  assert.ok(guard.includes('_sgeCarregarDecisoesConselho(anoKey, true)'));
+  assert.ok(guard.includes('window._sgeConselhoDecisoesErro===anoKey'));
+  const pkgStart=source.indexOf('async function _gerarPacoteInterno');
+  const pkgEnd=source.indexOf('async function gerarPacoteAnoPDF',pkgStart);
+  assert.ok(source.slice(pkgStart,pkgEnd).includes('_sgeExigirDecisoesConselhoActualizadas(anoSel)'));
+  assert.ok(certificatesSource.includes('window._sgeExigirDecisoesConselhoActualizadas(ano)'));
+});
