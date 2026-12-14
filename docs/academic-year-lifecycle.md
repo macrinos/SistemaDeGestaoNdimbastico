@@ -75,7 +75,7 @@
 
 ## Fase 4 — arquivo integral verificável
 
-- O arquivo reúne os alunos e notas operacionais do ano, configurações desse ano, médias de certificados, identidades permanentes, ligações do ano, todas as matrículas e classificações históricas dessas identidades, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica relacionada, resultados finais, revisões, transições e auditoria do encerramento.
+- O arquivo reúne os alunos e notas operacionais do ano, configurações desse ano, médias de certificados, identidades permanentes, ligações do ano, todas as matrículas e classificações históricas dessas identidades, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica relacionada, resultados finais, decisões oficiais do Conselho de Notas, revisões, transições e auditoria do encerramento.
 - A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
 - O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
 - A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes ou resultados por apurar.
