@@ -13,6 +13,7 @@ on:
       - ".github/workflows/validar-historico-escolar.yml"
       - "supabase/migrations/20261213200000_academic_history_core.sql"
       - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
       - "js/academic-history*.js"
       - "js/app.js"
@@ -95,6 +96,7 @@ jobs:
           paths = [
               Path("supabase/migrations/20261213200000_academic_history_core.sql"),
               Path("supabase/migrations/20261213213000_academic_history_workflows.sql"),
+              Path("supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -139,6 +141,10 @@ jobs:
           assert "academic_history_imports_active_sha256_unique" in core
           assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type)" in core.lower()
           assert "unique (academic_student_id, class_code, school_year)" in core.lower()
+          bulk_reject_sql = paths[2].read_text(encoding="utf-8")
+          assert "v_action not in ('confirmed_existing', 'create_new', 'duplicate', 'rejected')" in bulk_reject_sql
+          assert "private.can_manage_academic_history()" in bulk_reject_sql
+          assert "security definer" not in bulk_reject_sql.lower()
           workflow_sql = paths[1].read_text(encoding="utf-8")
           assert "from public.academic_history_students s" in workflow_sql
           assert "for update" in workflow_sql.lower()
