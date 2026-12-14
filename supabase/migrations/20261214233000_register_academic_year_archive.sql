@@ -69,8 +69,8 @@ begin
     raise exception 'Esta versão do Ano Lectivo já tem um arquivo verificado. Reabra o processo para criar uma nova versão.';
   end if;
 
-  if v_closure.status <> 'reviewing' then
-    raise exception 'O processo tem de estar em revisão administrativa para ser arquivado.';
+  if v_closure.status <> 'transition_ready' then
+    raise exception 'A transição e a materialização histórica têm de estar concluídas antes do arquivo final.';
   end if;
   if p_manifest->>'school_year' is distinct from v_closure.school_year
      or p_manifest->>'next_school_year' is distinct from v_closure.next_school_year then
