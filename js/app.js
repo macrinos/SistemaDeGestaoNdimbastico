@@ -8172,7 +8172,9 @@ async function previewTermo(aid, modoEdicao){
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc = _sgeNotaFinalOficial(aHist,d,{...n,rec:null},anoH,mfd,true);
+        const temBaseExame = mfd!==null && ne!==null && ne!==undefined && ne!=='';
+        const notaExameTermo = aHist._historicoCentral && !temBaseExame ? {...n,ne:null,rec:null} : {...n,rec:null};
+        const mt_calc = _sgeNotaFinalOficial(aHist,d,notaExameTermo,anoH,mfd,true);
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
