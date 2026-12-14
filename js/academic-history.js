@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.3.0-column-c-resumable';
+const VERSION='academic-history-ui/1.4.0-multi-model-resumable';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -73,7 +73,7 @@ async function importFiles(files){
    const meta=metadataFromFile(file,defaults);
    if(!meta.source_class_code||!meta.source_school_year) throw new Error('Não foi possível identificar classe e ano lectivo. Renomeie o ficheiro com a classe e o ano lectivo (ex.: 7ª Classe A - Manhã 2024 a 2025.xlsm).');
    const parsed=window.AcademicHistoryXLSM.parseWorkbookBuffer(buffer,file.name,meta);
-   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado na folha «Pauta Final».');
+   if(!parsed.rows.length) throw new Error('Nenhum aluno encontrado nas folhas de identificação do modelo («Pauta Final» ou «Lista dos alunos»).');
    prepared.push({file,buffer,meta,parsed});
   }catch(error){
    summary.push({file:file.name,rows:0,pendingRows:0,error:String(error.message||error)});
@@ -440,7 +440,7 @@ async function onImportClick(){
    const host=$('ah-review');
    const statusTitle=committedRows?'✓ Dados copiados com sucesso':'Nenhum dado foi copiado';
    const errorsHtml=errorSummary?'<div class="alert a-w mt">Ficheiros não processados: '+esc(errorSummary)+'</div>':'';
-   if(host)host.innerHTML='<div class="card"><strong>'+statusTitle+'</strong><p>'+esc(message)+'</p><p class="muted">Foram lidas exclusivamente as folhas «Pauta Final». Os dados copiados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p>'+errorsHtml+'</div>';
+   if(host)host.innerHTML='<div class="card"><strong>'+statusTitle+'</strong><p>'+esc(message)+'</p><p class="muted">Os alunos foram identificados segundo o modelo do ficheiro e as classificações foram extraídas da «Pauta Final». Os dados copiados já estão disponíveis para os termos de frequência e certificados dos alunos associados.</p>'+errorsHtml+'</div>';
    toast(message+(errorSummary?' Alguns ficheiros não foram processados: '+errorSummary:''),errorSummary?'warning':'success',9000);
   }
  }catch(e){console.error('[Histórico Escolar] Importação:',e);toast(e.message||'Falha na importação.','error');}
@@ -452,7 +452,7 @@ function renderTab(){
  if(pane.dataset.ahReady==='1'){restorePendingImports();return;}
  pane.dataset.ahReady='1';
  pane.innerHTML='<div class="sh"><div class="sh-title">📚 Histórico Escolar</div></div>'+
-  '<div class="card mb"><div class="card-title">Importar histórico escolar</div><p class="muted">Seleccione os ficheiros Excel. O sistema abre cada ficheiro, lê exclusivamente a folha «Pauta Final», extrai os alunos e classificações e copia os dados automaticamente. Só pedirá intervenção quando encontrar nomes ambíguos, duplicados ou dados inconsistentes.</p>'+
+  '<div class="card mb"><div class="card-title">Importar histórico escolar</div><p class="muted">Seleccione os ficheiros Excel. O sistema reconhece os modelos 2024/2025 e 2025/2026: no primeiro, lê alunos e classificações da «Pauta Final»; no segundo, identifica os alunos em «Lista dos alunos» e obtém as classificações da «Pauta Final». Só pedirá intervenção quando encontrar nomes ambíguos, duplicados ou dados inconsistentes.</p>'+
   '<div class="fg mt"><label class="fl">Ficheiros Excel (XLSM/XLSX/XLS)</label>'+
   '<input id="ah-files" type="file" accept=".xlsm,.xlsx,.xls" multiple style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0" aria-label="Seleccionar ficheiros Excel do computador">'+
   '<div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">'+
