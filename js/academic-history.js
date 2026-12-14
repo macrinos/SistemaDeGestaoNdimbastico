@@ -213,6 +213,13 @@ function matchCurrentFast(sourceName,index){
  for(const token of new Set(name.split(' ').filter(Boolean))){
   for(const student of index.byToken.get(token)||[])pool.set(student.id,student);
  }
+ // Preserva a correspondência integral mesmo quando os nomes aparecem
+ // em ordem diferente no Excel e na ficha actual.
+ const exactByTokens=[...pool.values()].filter(student=>m.compareNameTokens(name,student.normalized).sameName);
+ if(exactByTokens.length===1)return index.complete
+  ? {decision:'auto_link',reason:'exact_unique_name',student:exactByTokens[0],candidates:[{student:exactByTokens[0],score:1,reason:'exact_unique_name'}]}
+  : {decision:'manual_review',reason:'incomplete_current_roster',candidates:[{student:exactByTokens[0],score:1,reason:'exact_name_in_local_cache'}]};
+ if(exactByTokens.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exactByTokens.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
  const candidates=[...pool.values()].map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
   .filter(x=>x.comparison.matchedTokens>=2)
   .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}))
