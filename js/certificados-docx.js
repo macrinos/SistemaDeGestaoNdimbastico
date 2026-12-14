@@ -134,21 +134,21 @@
     return fallback || '____________________';
   }
   function normalizarLocalidade(value) {
-    return String(value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '')
-      .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9 ]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function artigoLocalidade(value) {
     const nome = normalizarLocalidade(value);
     const de = new Set(['benguela','luanda','namibe','zaire','cunene','moxico','malanje','cuando','cubango','cuando cubango']);
-    const do = new Set(['lobito','balombo','bie','huambo','cuito','cubal','sumbe','porto amboim','soyo','mbanza kongo','ondjiva','menongue','luena','caxito','ndalatando','uige']);
+    const comDo = new Set(['lobito','balombo','bie','huambo','cuito','cubal','sumbe','porto amboim','soyo','mbanza kongo','ondjiva','menongue','luena','caxito','ndalatando','uige']);
     const da = new Set(['catumbela','ganda','huila','caconda','cacula','chibia','humpata','matala','cahama','bibala','baia farta','lunda norte','lunda sul']);
     if (de.has(nome)) return 'de';
-    if (do.has(nome)) return 'do';
+    if (comDo.has(nome)) return 'do';
     if (da.has(nome)) return 'da';
     return /a$/.test(nome) ? 'da' : 'de';
   }
   function localidadeComPreposicao(value) {
-    const nome = String(value || '').trim().replace(/^(?:do|da|de)\\s+/i, '');
+    const nome = String(value || '').trim().replace(/^(?:do|da|de)\s+/i, '');
     if (!nome || nome === '____________________') return nome || '____________________';
     return artigoLocalidade(nome) + ' ' + nome;
   }
@@ -231,9 +231,9 @@
           }
           if (tokenIndex >= 0) {
             let numberStart = marker + tokenIndex + token.length;
-            while (numberStart < bookMarker && /\\s/.test(full[numberStart])) numberStart++;
+            while (numberStart < bookMarker && /\s/.test(full[numberStart])) numberStart++;
             let numberEnd = bookMarker;
-            while (numberEnd > numberStart && /\\s/.test(full[numberEnd - 1])) numberEnd--;
+            while (numberEnd > numberStart && /\s/.test(full[numberEnd - 1])) numberEnd--;
             if (numberEnd >= numberStart) replaceSpan(nodes, numberStart, numberEnd - numberStart, numeroProcesso);
           }
         }
@@ -241,32 +241,32 @@
 
       // Ano lectivo de conclusão acompanha o ano lectivo activo no sistema.
       value = textOf(p);
-      if (/concluiu\\s+no\\s+ano\\s+lectivo/i.test(value)) {
-        replaceRegex(p, /concluiu\\s+no\\s+ano\\s+lectivo\\s+\\d{4}\\s*\\/\\s*\\d{4}/i,
+      if (/concluiu\s+no\s+ano\s+lectivo/i.test(value)) {
+        replaceRegex(p, /concluiu\s+no\s+ano\s+lectivo\s+\d{4}\s*\/\s*\d{4}/i,
           'concluiu no ano lectivo ' + anoConclusao);
       }
 
       // O número do registo é sempre deixado para preenchimento manual.
       value = textOf(p);
-      if (/registo\\s+n[.º°o]*\\s*\\d+/i.test(value)) {
-        replaceRegex(p, /registo\\s+n[.º°o]*\\s*\\d+/i, 'registo nº ________');
+      if (/registo\s+n[.º°o]*\s*\d+/i.test(value)) {
+        replaceRegex(p, /registo\s+n[.º°o]*\s*\d+/i, 'registo nº ________');
       }
 
       // Média Final do Ciclo no texto deve coincidir com a média da tabela.
       value = textOf(p);
-      if (/média\\s+final\\s+do\\s+ciclo/i.test(value)) {
-        replaceRegex(p, /média\\s+final\\s+do\\s+ciclo\\s*(?:de\\s*)?:?\\s*\\d+(?:[,.]\\d+)?\\s*valores?/i,
+      if (/média\s+final\s+do\s+ciclo/i.test(value)) {
+        replaceRegex(p, /média\s+final\s+do\s+ciclo\s*(?:de\s*)?:?\s*\d+(?:[,.]\d+)?\s*valores?/i,
           'Média Final do Ciclo de ' + mediaFinal + ' valores');
       }
 
-      if (!/certifica\\s+que/i.test(textOf(p))) return;
+      if (!/certifica\s+que/i.test(textOf(p))) return;
 
-      replaceRegex(p, /certifica que\\s+[\\s\\S]*?,?\\s+filho\\(a\\)/i,
+      replaceRegex(p, /certifica que\s+[\s\S]*?,?\s+filho\(a\)/i,
         'certifica que ' + nome + ' filho(a)');
       boldExactText(p, nome);
-      replaceRegex(p, /filho\\(a\\) de[\\s\\S]*?nascido\\(a\\)/i,
+      replaceRegex(p, /filho\(a\) de[\s\S]*?nascido\(a\)/i,
         'filho(a) de ' + pai + ' e de ' + mae + ', nascido(a)');
-      replaceRegex(p, /nascido\\(a\\) aos\\s+\\d{2}\\/\\d{2}\\/\\d{4}/i,
+      replaceRegex(p, /nascido\(a\) aos\s+\d{2}\/\d{2}\/\d{4}/i,
         'nascido(a) aos ' + nascimento);
 
       // Naturalidade, município e província recebem artigos correctos em português.
@@ -274,10 +274,10 @@
       const municipioTexto = localidadeComPreposicao(municipio);
       const provinciaTexto = localidadeComPreposicao(provincia);
       replaceRegex(p,
-        /natural\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?\\s+Município\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?\\s+Província\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?/i,
+        /natural\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?\s+Município\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?\s+Província\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?/i,
         'natural ' + naturalTexto + ', Município ' + municipioTexto + ', Província ' + provinciaTexto + ',');
 
-      replaceRegex(p, /portador\\(a\\) do B\\.I\\.\\/Passaporte nº.*?,\\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
+      replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
         'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
     });
   }
@@ -425,7 +425,7 @@
       compression: 'DEFLATE',
       compressionOptions: { level: 6 }
     });
-    const safeName = String(aluno.nome || 'Aluno').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
+    const safeName = String(aluno.nome || 'Aluno').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'');
     const fileName = 'Certificado_' + (isEJA ? 'EJA2_' : '9Classe_') + safeName + '.docx';
     if (options.download === false) return { blob, fileName };
     const url = URL.createObjectURL(blob);
