@@ -6780,6 +6780,31 @@ function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
   return Number.isFinite(oficial)?oficial:10;
 }
 
+async function _sgeIntegrarDecisoesActaLocal(ano, decisoes) {
+  const anoKey=String(ano||'');
+  if(!anoKey||!Array.isArray(decisoes)||!decisoes.length)return;
+  const mapa=_sgeConselhoDecisoesPorAno.get(anoKey)||new Map();
+  decisoes.forEach(d=>{
+    if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
+  });
+  _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
+  _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+  const id='__cn_decisoes_'+anoKey;
+  const anterior=await dbGet('cfg',id);
+  const merged=new Map();
+  (anterior&&Array.isArray(anterior.decisoes)?anterior.decisoes:[]).forEach(d=>{
+    if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
+  });
+  decisoes.forEach(d=>{
+    if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
+  });
+  const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC=true;
+  try{await dbPut('cfg',{id,ano:anoKey,decisoes:[...merged.values()],actualizadoEm:Date.now()});}
+  finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
+}
+
+
 // ── Persistência transaccional do Conselho de Notas (Supabase) ─────────────
 function _sgeConselhoRawClient() {
   const base = window._SB || (typeof SB !== 'undefined' ? SB : null);
@@ -7301,6 +7326,7 @@ async function _concluirConselho(c, t, lista, isExame) {
     if (!acObj || acObj.status !== 'concluido' || !Array.isArray(acObj.decisoes)) {
       throw new Error('O servidor não confirmou a conclusão integral da acta e das decisões.');
     }
+    await _sgeIntegrarDecisoesActaLocal(S.ano,acObj.decisoes);
     const cfgObj = { ...acObj, id: '__acta_' + acObj.id };
     const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
     window.__SGE_SUPPRESS_AUTO_SYNC = true;
