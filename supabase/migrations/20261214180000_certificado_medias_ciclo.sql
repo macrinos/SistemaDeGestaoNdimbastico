@@ -21,9 +21,10 @@ create table if not exists public.certificado_medias_ciclo (
 alter table public.certificado_medias_ciclo enable row level security;
 
 drop policy if exists certificado_medias_read_staff on public.certificado_medias_ciclo;
-create policy certificado_medias_read_staff
+drop policy if exists certificado_medias_read_admin on public.certificado_medias_ciclo;
+create policy certificado_medias_read_admin
   on public.certificado_medias_ciclo for select to authenticated
-  using (private.is_active_staff());
+  using (private.is_admin());
 
 drop policy if exists certificado_medias_insert_admin on public.certificado_medias_ciclo;
 create policy certificado_medias_insert_admin
