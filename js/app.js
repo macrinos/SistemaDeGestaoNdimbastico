@@ -4446,45 +4446,17 @@ function closeMo(id){const m=$(id);if(m)m.classList.remove('open');}
 window.openMo = openMo;
 window.closeMo = closeMo;
 
-function _sgeResolveDeviceTheme(preference) {
-  if (preference === 'system') {
-    try {
-      return window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 't-light' : 't-blue';
-    } catch(e) { return 't-blue'; }
-  }
-  return ['t-blue','t-green','t-purple','t-orange','t-light'].includes(preference) ? preference : 't-blue';
+function _sgeResolveDeviceTheme() { return 't-blue'; }
+function _sgeApplyDeviceTheme() {
+  document.body.className = 't-blue';
+  return 't-blue';
 }
-function _sgeApplyDeviceTheme(preference) {
-  const resolved = _sgeResolveDeviceTheme(preference);
-  document.body.className = resolved;
-  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===resolved));
-  const selector = document.getElementById('sge-device-theme');
-  if (selector && selector.value !== preference) selector.value = preference;
-  return resolved;
+function setTheme(){
+  // O tema visual do sistema é fixo. Mantém-se a função para compatibilidade
+  // com chamadas antigas, mas nenhuma preferência de tema pode ser alterada.
+  document.body.className = 't-blue';
 }
-function setTheme(t){
-  const temasPermitidos = ['system','t-blue','t-green','t-purple','t-orange','t-light'];
-  if (!temasPermitidos.includes(t)) return;
-  const deviceKey = currentUser && currentUser.id ? 'sge_device_theme_' + currentUser.id : null;
-  if (deviceKey) {
-    try { localStorage.setItem(deviceKey, t); }
-    catch(e) { console.warn('[SGE] Não foi possível guardar o tema neste dispositivo:', e); }
-  }
-  _sgeApplyDeviceTheme(t);
-  // A preferência fica apenas neste dispositivo/conta; nunca altera S.tema.
-}
-if (!window._sgeSystemThemeListener && window.matchMedia) {
-  window._sgeSystemThemeListener = true;
-  const _sgeSystemThemeQuery = window.matchMedia('(prefers-color-scheme: light)');
-  const _sgeOnSystemThemeChange = () => {
-    const uid = currentUser && currentUser.id;
-    let preference = null;
-    try { preference = uid ? localStorage.getItem('sge_device_theme_' + uid) : null; } catch(e) {}
-    if (preference === 'system') _sgeApplyDeviceTheme('system');
-  };
-  if (_sgeSystemThemeQuery.addEventListener) _sgeSystemThemeQuery.addEventListener('change', _sgeOnSystemThemeChange);
-  else if (_sgeSystemThemeQuery.addListener) _sgeSystemThemeQuery.addListener(_sgeOnSystemThemeChange);
-}
+// O tema é fixo; não acompanha nem altera a preferência visual do dispositivo.
 
 function startClock(){setInterval(()=>{const e=$('clock');if(e)e.textContent=new Date().toLocaleTimeString('pt-AO');},1000);}
 
@@ -4740,12 +4712,7 @@ function _carregarTab(n) {
 }
 
 function applySettings(){
-  let temaAplicado = S.tema || 't-blue';
-  try {
-    const pessoal = currentUser && currentUser.id ? localStorage.getItem('sge_device_theme_' + currentUser.id) : null;
-    if (pessoal && ['system','t-blue','t-green','t-purple','t-orange','t-light'].includes(pessoal)) temaAplicado = _sgeResolveDeviceTheme(pessoal);
-  } catch(e) {}
-  document.body.className=temaAplicado;
+  document.body.className='t-blue';
   document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===temaAplicado));
   document.title=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
   const sn=$('s-name'); if(sn) sn.textContent=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
@@ -15146,12 +15113,7 @@ async function initProfilePersonalization() {
   if (!host) return;
   let panel = document.getElementById('sge-personal-profile-controls');
   if (!panel) { panel = document.createElement('div'); panel.id = 'sge-personal-profile-controls'; panel.style.cssText = 'display:grid;gap:7px;margin-top:8px'; host.appendChild(panel); }
-  const activeTheme = (() => { try { return localStorage.getItem('sge_device_theme_' + currentUser.id) || S.tema || 't-blue'; } catch(e) { return S.tema || 't-blue'; } })();
-  const safeTheme = ['system','t-blue','t-green','t-purple','t-orange','t-light'].includes(activeTheme) ? activeTheme : 't-blue';
-  _sgeApplyDeviceTheme(safeTheme);
-  panel.innerHTML = '<div style="display:flex;gap:5px;align-items:center"><button type="button" id="sge-profile-emoji-btn" style="flex:1;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">' + (currentUser.emojiPerfil || '😀') + ' Emoji do perfil</button><select id="sge-device-theme" aria-label="Tema deste dispositivo" title="Tema apenas neste dispositivo" style="flex:1;min-width:0;padding:5px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px"><option value="system">📱 Igual ao dispositivo</option><option value="t-blue">🔵 Azul escuro</option><option value="t-green">🟢 Verde</option><option value="t-purple">🟣 Roxo</option><option value="t-orange">🟠 Laranja</option><option value="t-light">⚪ Claro</option></select></div><div style="font-size:9px;color:var(--tx3)">Preferência individual, guardada neste dispositivo. A opção automática acompanha o modo claro/escuro do sistema.</div><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
-  const theme = document.getElementById('sge-device-theme');
-  if (theme) { theme.value = safeTheme; theme.onchange = () => setTheme(theme.value); }
+  panel.innerHTML = '<button type="button" id="sge-profile-emoji-btn" style="width:100%;padding:5px 6px;background:var(--bg0);border:1px solid var(--br2);border-radius:5px;color:var(--tx2);font-size:10px;cursor:pointer">' + (currentUser.emojiPerfil || '😀') + ' Emoji do perfil</button><div id="sge-profile-emoji-picker" style="display:none;grid-template-columns:repeat(6,1fr);gap:4px;padding:7px;background:var(--bg0);border:1px solid var(--br2);border-radius:7px"></div>';
   const picker = document.getElementById('sge-profile-emoji-picker');
   if (picker) {
     picker.style.display = 'none';
