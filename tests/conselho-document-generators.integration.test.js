@@ -78,7 +78,8 @@ function makeCertificateContext(student,records){
  context.calcularMediaFinalCertificado=mockCalcularMedia;
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
- vm.runInContext(build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
+ const calculatorStub='function calcularMediaFinalCertificado(data,aluno){return {mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]};}';
+ vm.runInContext(calculatorStub+'\n'+build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
  context.getStudentHistory=async()=>records;
  context._setHistoryRecords=records;
  context.window.AcademicHistory={};
