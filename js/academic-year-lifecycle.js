@@ -20,7 +20,9 @@ function assertAdmin(){
  const client=rawClient();
  if(!client||typeof client.from!=='function'||typeof client.rpc!=='function')throw new Error('Cliente Supabase indisponível. A análise foi cancelada.');
 }
-function normalizeIdentityName(value){return String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleUpperCase('pt-PT').replace(/[^A-Z0-9]+/g,' ').trim().replace(/\\s+/g,' ');}\nfunction normalizeIdentityProcess(value){return String(value??'').normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\\s+/g,'');}\nfunction hasValue(value){return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
+function normalizeIdentityName(value){return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleUpperCase('pt-PT').replace(/[^A-Z0-9]+/g,' ').trim().replace(/\s+/g,' ');}
+function normalizeIdentityProcess(value){return String(value??'').normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\s+/g,'');}
+function hasValue(value){return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
 function inspectGrades(student,notesMap,year){
  const disciplines=typeof window.discs==='function'?window.discs(student):[];
  let any=false,missing=[];
@@ -125,7 +127,8 @@ async function persistResults(){
      classification_key:result.key,
      missing_disciplines:result.gradeCheck.missing||[],
      discipline_count:result.gradeCheck.disciplineCount||0,
-     grades:gradeRows,\n     process_number_normalized:normalizeIdentityProcess(student.processo||''),\n     full_name_normalized:normalizeIdentityName(student.nome||''),\n     birth_date:student.dnasc||student.dataNascimento||student.data_nascimento||null,\n     sex:student.sexo||student.sex||null
+     grades:gradeRows,
+     process_number_normalized:normalizeIdentityProcess(student.processo||''),\n     full_name_normalized:normalizeIdentityName(student.nome||''),\n     birth_date:student.dnasc||student.dataNascimento||student.data_nascimento||null,\n     sex:student.sexo||student.sex||null
     }
    };
   });
