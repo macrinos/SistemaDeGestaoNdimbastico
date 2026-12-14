@@ -26,9 +26,11 @@ create table if not exists public.academic_year_closures (
   unique (school_year, closure_version)
 );
 
+-- Só pode existir um processo de trabalho activo por ano.
+-- Versões já arquivadas permanecem preservadas e podem coexistir com a versão reaberta.
 create unique index if not exists academic_year_closures_one_active_version
   on public.academic_year_closures(school_year)
-  where status <> 'superseded';
+  where status in ('draft','validating','blocked','results_consolidated','reviewing','transition_ready','reopened');
 
 create index if not exists academic_year_closures_status_idx
   on public.academic_year_closures(status, school_year);
