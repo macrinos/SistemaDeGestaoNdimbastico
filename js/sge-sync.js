@@ -294,6 +294,13 @@
           const data = d.data ? d.data() : d;
           const id   = (data && data.id) ? data.id : d.id;
           if (!id) continue;
+          if (store === 'users' && typeof window._sgeUpsertRemoteUser === 'function') {
+            if (!idSet.has(id)) novos++;
+            // Os perfis remotos podem conter contas legadas com e-mail repetido.
+            // Reconciliar por e-mail antes de gravar no IndexedDB, mesmo se o ID já existir.
+            ops.push(window._sgeUpsertRemoteUser({ ...data, id }).catch(() => false));
+            continue;
+          }
           if (!idSet.has(id)) {
             novos++;
             ops.push(_dbPut(store, { ...data, id }).catch(() => {}));
