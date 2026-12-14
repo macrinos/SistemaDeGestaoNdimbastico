@@ -38,12 +38,12 @@
 
 ## Fase 1 — acesso fiável aos dados de cada ano
 
-- Criar consultas explícitas por ano para alunos e notas.
+- Criar consultas explícitas por ano para os dados operacionais do ano a encerrar (alunos e notas).
 - Consultar Supabase com paginação; não assumir o limite de 1.000 linhas como total.
 - Em modo online, erro remoto deve propagar-se e bloquear a operação, não simular ausência de dados.
-- Em modo offline, usar IndexedDB e filtrar pelo ano exacto.
-- Manter caches do ano activo separadas das consultas históricas.
-- Corrigir consumidores que procuravam o ano anterior através dos carregadores do ano activo.
+- Em modo offline, usar IndexedDB e filtrar pelo ano exacto, identificando o resultado como cópia local.
+- Manter caches do ano activo separadas das consultas por ano.
+- Não procurar anos anteriores na tabela operacional `alunos`: os anos importados pertencem ao Histórico Escolar central e devem ser consultados através das identidades ligadas. O encerramento do ano activo, por sua vez, parte da tabela operacional actual e consolida os resultados no Histórico Escolar central.
 
 ## Segurança e entrega
 
