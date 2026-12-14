@@ -110,8 +110,8 @@ test('os Certificados aplicam a nota oficial do Conselho ao calcular o ciclo', (
   assert.notEqual(start, -1, 'Motor de cálculo do certificado encontrado');
   assert.notEqual(end, -1, 'Fim do motor do certificado encontrado');
   const calc = certificatesSource.slice(start, end);
-  assert.ok(calc.includes('await window._sgeCarregarDecisoesConselho(ano)'),
-    'As decisões oficiais do ano lectivo devem ser carregadas antes do cálculo.');
+  assert.ok(calc.includes('await window._sgeExigirDecisoesConselhoActualizadas(ano)'),
+    'O cálculo do certificado exige validação remota actual das decisões do ano lectivo.');
   assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'),
     'Cada classificação final do certificado deve passar pelo resolvedor central.');
 });
@@ -145,7 +145,7 @@ test('a geração do certificado usa o cálculo oficial em cada classe do ciclo'
   assert.notEqual(start, -1);
   assert.notEqual(end, -1);
   const calc = cert.slice(start, end);
-  assert.ok(calc.includes('await window._sgeCarregarDecisoesConselho(ano)'));
+  assert.ok(calc.includes('await window._sgeExigirDecisoesConselhoActualizadas(ano)'));
   assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
 });
 
@@ -202,11 +202,20 @@ test('o Termo PDF usa a mesma classificação oficial da Pauta Geral e do Certif
   assert.ok(termo.includes('window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe===\'9\'||a.classe===\'EJA2\')'));
   assert.ok(termo.includes('fmt(notaOficial)'));
   assert.ok(certificatesSource.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
-  const official = (original, decision) => decision == null ? original : Number(decision);
-  const original = 7, decision = 10;
-  const outputs = [official(original,decision),official(original,decision),official(original,decision)];
-  assert.deepEqual(outputs,[10,10,10],'Pauta Geral, Termo e Certificado devem emitir a mesma nota oficial');
-  assert.equal(original,7,'A nota original não pode ser alterada');
+  const api = resolverContext();
+  const mapa = new Map([[api._sgeChaveDecisaoConselho('2026/2027','ALUNO-1','Matemática'),{notaOriginal:7,notaOficial:10}]]);
+  api._sgeConselhoDecisoesPorAno.set('2026/2027',mapa);
+  const aluno={id:'ALUNO-1',classe:'8'};
+  const nota={mt1:6,mt2:7,mt3:8};
+  const original=7;
+  const pauta=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  const termo=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  const certificado=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
+  assert.deepEqual([pauta,termo,certificado],[10,10,10],
+    'A comparação automática deve confirmar igualdade das três saídas usando o resolvedor real');
+  assert.equal(api._sgeNotaFinalOficial(aluno,'Português',nota,'2026/2027',original,false),original,
+    'A aprovação não altera uma disciplina que não foi votada');
+  assert.deepEqual({...nota},{mt1:6,mt2:7,mt3:8},'As notas trimestrais originais permanecem intactas');
 });
 
 test('a emissão oficial falha em modo offline mesmo quando existe cache local', () => {
