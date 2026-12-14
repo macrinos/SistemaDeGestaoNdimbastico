@@ -19,6 +19,7 @@ for (const name of files) {
     const diagnosticBook = XLSX.read(buffer, { type: 'buffer', cellFormula: true, cellText: true });
     const finalName = diagnosticBook.SheetNames.find(sheet => sheet.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z]/gi,'').toLowerCase() === 'pautafinal');
     const finalSheet = finalName ? diagnosticBook.Sheets[finalName] : null;
+    const parsed = parser.parseWorkbookBuffer(buffer, name);
     const identitySheetName = parsed.diagnostics.identitySource || parsed.sheetName;
     const identitySheet = diagnosticBook.Sheets[identitySheetName];
     if (!identitySheet) throw new Error('A folha de origem da identidade não existe no XLSM: ' + identitySheetName);
@@ -37,7 +38,6 @@ for (const name of files) {
         }
       }
     }
-    const parsed = parser.parseWorkbookBuffer(buffer, name);
     const learningPath = ['EJA1','EJA2'].includes(parser.inferMetadata(name).source_class_code) ? 'eja' : 'regular';
     const recognizedHeaderRows = [];
     if (range) {
