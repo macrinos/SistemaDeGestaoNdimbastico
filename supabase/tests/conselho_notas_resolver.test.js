@@ -254,6 +254,29 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
   assert.equal(readValue(context._sgeHtmlCelulaNotaOficial(exameOficial,0,'')),'10',
     'A nota final oficial de exame da 9.ª Classe também deve ser 10.');
 });
+
+test('todos os anos usados nos Termos individuais exigem validação remota', () => {
+  const previewStart = source.indexOf('async function previewTermo');
+  const previewEnd = source.indexOf('\\nasync function ', previewStart + 20);
+  assert.notEqual(previewStart, -1, 'Pré-visualização do Termo encontrada.');
+  assert.ok(previewEnd > previewStart, 'Fim da pré-visualização do Termo encontrado.');
+  const preview = source.slice(previewStart, previewEnd);
+  assert.ok(preview.includes('await _sgeExigirDecisoesConselhoActualizadas(anoH)'),
+    'Cada matrícula histórica usada no Termo deve validar o respectivo ano no servidor.');
+  assert.ok(!preview.includes('_sgeCarregarDecisoesConselho(anoH)'),
+    'A cache local não pode substituir a validação remota do ano histórico.');
+
+  const individualStart = source.indexOf('async function imprimirTermoUnicoAnoAnt');
+  const individualEnd = source.indexOf('\\nasync function ', individualStart + 20);
+  assert.notEqual(individualStart, -1, 'Emissão individual de Termo histórico encontrada.');
+  assert.ok(individualEnd > individualStart, 'Fim da emissão individual histórica encontrado.');
+  const individual = source.slice(individualStart, individualEnd);
+  assert.ok(individual.includes('await _sgeExigirDecisoesConselhoActualizadas(anoH)'),
+    'Cada coluna histórica do Termo individual deve validar remotamente o seu ano lectivo.');
+  assert.ok(!individual.includes('_sgeCarregarDecisoesConselho(anoH)'),
+    'A emissão individual não pode aceitar apenas a cache das decisões.');
+});
+
 test('a emissão oficial falha em modo offline mesmo quando existe cache local', () => {
   const start = source.indexOf('async function _sgeCarregarDecisoesConselho');
   const end = source.indexOf('async function _sgeExigirDecisoesConselhoActualizadas', start);
