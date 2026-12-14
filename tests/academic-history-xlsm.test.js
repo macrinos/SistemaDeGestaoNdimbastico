@@ -77,7 +77,7 @@ test('modelo 2025/2026 mantém os cabeçalhos fixos para todos os alunos, inclui
  };
  const sheets={'Lista dos alunos':roster,'Pauta Final':final};
  const XLSX={read:(_b,opts)=>opts?.bookSheets?{SheetNames:Object.keys(sheets)}:{SheetNames:opts.sheets,Sheets:Object.fromEntries(opts.sheets.map(name=>[name,sheets[name]]))},
-  utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}};
+  utils:{encode_cell:encode}
  global.window={XLSX};
  try{
   const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'8ª Classe A - Manhã 2025 a 2026.xlsm');
