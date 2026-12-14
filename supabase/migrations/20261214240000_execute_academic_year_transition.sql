@@ -67,7 +67,7 @@ begin
     raise exception 'O lote contém classificações fora do formato ou intervalo permitido.';
   end if;
 
-  insert into public.academic_history_grades (
+  insert into public.academic_history_grades as current_grade (
     enrollment_id,discipline_code,discipline_name,discipline_variant,
     grade_type,assessment_period,grade_value,raw_value,raw_formula,
     is_applicable,created_by
@@ -89,12 +89,12 @@ begin
     raw_value=excluded.raw_value,
     raw_formula=excluded.raw_formula,
     is_applicable=true
-  where public.academic_history_grades.discipline_name is distinct from excluded.discipline_name
-     or public.academic_history_grades.assessment_period is distinct from excluded.assessment_period
-     or public.academic_history_grades.grade_value is distinct from excluded.grade_value
-     or public.academic_history_grades.raw_value is distinct from excluded.raw_value
-     or public.academic_history_grades.raw_formula is distinct from excluded.raw_formula
-     or public.academic_history_grades.is_applicable is distinct from true;
+  where current_grade.discipline_name is distinct from excluded.discipline_name
+     or current_grade.assessment_period is distinct from excluded.assessment_period
+     or current_grade.grade_value is distinct from excluded.grade_value
+     or current_grade.raw_value is distinct from excluded.raw_value
+     or current_grade.raw_formula is distinct from excluded.raw_formula
+     or current_grade.is_applicable is distinct from true;
 
   get diagnostics v_rows = row_count;
   return v_rows;
