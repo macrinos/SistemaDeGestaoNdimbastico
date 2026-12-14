@@ -17,7 +17,8 @@ assert.ok(migration.includes("set status='opened',opened_at=now()"), 'O processo
 assert.ok(migration.includes("'academic_year_opened'"), 'A abertura deve ser auditada.');
 assert.ok(migration.includes("v_current_enrollments_count<>v_results_count"), 'A abertura deve bloquear Histórico Escolar incompleto.');
 assert.ok(migration.includes("t.new_student_id is null or l.id is null or e.id is null or a.id is null"), 'A abertura deve validar o registo operacional, matrícula e ligação histórica do próximo ano.');
-assert.ok(migration.includes("t.transition_type='finalist' and t.new_student_id is not null"), 'Finalistas não podem receber matrícula no novo ano.');
+assert.ok(migration.includes("t.transition_type not in ('promote','repeat')") && migration.includes('t.new_student_id is not null'), 'Finalistas e resultados sem transição não podem receber nova matrícula.');
+assert.ok(migration.includes("next_row.data->>'anoLectivo'=v_closure.next_school_year"), 'A abertura deve detectar registos operacionais indevidos no ano seguinte.');
 assert.ok(migration.includes("if v_closure.status='opened' then"), 'A RPC deve ser idempotente.');
 
 assert.ok(transitionSql.includes("v_closure.status in ('transition_ready','opened')"), 'O resumo da transição deve continuar disponível após a abertura.');
