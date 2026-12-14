@@ -7,6 +7,7 @@ const improvements = readFileSync(new URL('../js/melhorias.js', import.meta.url)
 const styles = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
 const mobileSource = readFileSync(new URL('../js/mobile.js', import.meta.url), 'utf8');
 const mobileListsSource = readFileSync(new URL('../js/mobile-lists.js', import.meta.url), 'utf8');
+const appSource = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 const redesignCssMarker = '/* ═══════════════════════════════════════════════════════════════════════\n   CABEÇALHO DESKTOP — FASE 2 (769px+)';
 const redesignCssStart = styles.indexOf(redesignCssMarker);
 assert.ok(redesignCssStart > 0 && styles.slice(0, redesignCssStart).trimEnd().endsWith('@media screen {'), 'Todo o CSS acrescentado no redesign deve estar isolado em @media screen.');
@@ -61,8 +62,9 @@ assert.ok(document.querySelector('#tab-dashboard .dash-shortcut-category.admin-o
 assert.ok(document.querySelector('#sidebar .user-info'), 'A classe .user-info deve permanecer na barra lateral.');
 assert.ok(document.querySelector('#topbar .tb-right'), 'A classe .tb-right deve permanecer no cabeçalho.');
 assert.equal(document.getElementById('notif-panel').style.display, 'none', 'O painel de notificações deve iniciar fechado para compatibilidade com o handler existente.');
-assert.equal(document.querySelectorAll('#topbar .theme-dots .tdot').length, 5, 'Os cinco seletores de tema devem continuar disponíveis no menu do utilizador.');
-assert.deepEqual([...document.querySelectorAll('#topbar .theme-dots .tdot')].map(x=>x.dataset.theme), ['t-blue','t-green','t-purple','t-orange','t-light']);
+assert.equal(document.querySelectorAll('#topbar .theme-dots .tdot, #mobile-theme-picker .tdot, #sge-device-theme').length, 0, 'A interface não deve expor selectors de tema.');
+assert.doesNotMatch(html,/mobile-theme-picker|theme-dots|sge-device-theme|data-theme="t-(?:blue|green|purple|orange|light)"/, 'O HTML não deve conter controlos para mudar o tema.');
+assert.doesNotMatch(appSource,/sge-device-theme|sge_device_theme_|localStorage\.setItem\([^)]*theme/i, 'A aplicação não deve guardar preferências individuais de tema.');
 const scriptOrder = [...document.querySelectorAll('script[defer]')].map(x=>x.getAttribute('src'));
 assert.ok(scriptOrder.indexOf('js/app.js') < scriptOrder.indexOf('js/melhorias.js'), 'app.js deve carregar antes de melhorias.js.');
 assert.equal(scriptOrder.indexOf('js/sge-topbar.js'), scriptOrder.indexOf('js/melhorias.js') + 1, 'sge-topbar.js deve carregar imediatamente depois de melhorias.js.');
@@ -104,21 +106,12 @@ const topbarSource = readFileSync(new URL('../js/sge-topbar.js', import.meta.url
 const behaviorDom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://sge.test/' });
 const behaviorWindow = behaviorDom.window;
 const behaviorDocument = behaviorWindow.document;
-const themeButtons = [...behaviorDocument.querySelectorAll('#topbar .theme-dots .tdot[role="button"]')];
-const themeClicks = new Map(themeButtons.map(button => [button, 0]));
-themeButtons.forEach(button => button.addEventListener('click', () => themeClicks.set(button, themeClicks.get(button) + 1)));
 let photoInputClicks = 0, logoutClicks = 0;
 behaviorDocument.getElementById('sidebar-foto-input').click = () => { photoInputClicks++; };
 behaviorDocument.getElementById('logout-btn').addEventListener('click', () => { logoutClicks++; });
 const stopBehaviorDomObservers = trackMutationObservers(behaviorWindow);
 behaviorWindow.eval(topbarSource);
 behaviorDocument.dispatchEvent(new behaviorWindow.Event('DOMContentLoaded'));
-for (const button of themeButtons) {
-  button.dispatchEvent(new behaviorWindow.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  assert.equal(themeClicks.get(button), 1, 'Enter deve activar o selector de tema através de click().');
-  button.dispatchEvent(new behaviorWindow.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
-  assert.equal(themeClicks.get(button), 2, 'Espaço deve activar o selector de tema através de click().');
-}
 const userToggle = behaviorDocument.getElementById('tb-user-menu-toggle');
 const userMenu = behaviorDocument.getElementById('tb-user-menu');
 const openUserMenu = () => { if (userMenu.hidden) userToggle.click(); assert.equal(userMenu.hidden, false); };
