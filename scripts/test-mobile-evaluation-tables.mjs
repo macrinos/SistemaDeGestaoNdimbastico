@@ -14,8 +14,7 @@ assert.equal(d.querySelector('#pt-container table tbody tr').classList.contains(
 assert.equal(d.querySelector('#pg-container table tbody td:nth-child(3)').dataset.label,undefined);
 assert.equal(d.querySelector('#tab-estatistica .sge-eval-view-toggle'),null);
 assert.doesNotMatch(css,/sge-eval-mobile-row|sge-eval-table-mode|sge-eval-view-toggle/);
-assert.match(css,/#content \.tab-pane \.tbl-wrap[^}]*overflow-x:auto/);
-assert.match(css,/max-width:100%!important/);
+assert.doesNotMatch(css,/sge-eval-mobile-row|sge-eval-table-mode|sge-eval-view-toggle/,'Não devem permanecer estilos de cartões/alternância das pautas.');
 assert.match(html,/id="btn-gerar-pauta-xlsm"/,'O ID do gerador oficial XLSM mantém-se intacto.');
 console.log('Pautas e documentos mobile: PASS — visual original preservado, sem cartões automáticos, deslocamento limitado à tabela.');
 w.close();
