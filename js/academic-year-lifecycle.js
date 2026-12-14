@@ -1,7 +1,7 @@
 /* Gestão segura do ciclo anual — análise e consolidação persistente dos resultados. */
 (function(){
 'use strict';
-const VERSION='0.2.0';
+const VERSION='0.3.0';
 let installed=false, lastAnalysis=null, lastClosureId=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -441,7 +441,7 @@ async function archiveCurrentClosure(){
    next_school_year:closure.next_school_year,
    closure_version:closure.closure_version,
    generated_at:new Date().toISOString(),
-   generator:'SGE Academic Year Lifecycle 0.3.0',
+   generator:'SGE Academic Year Lifecycle '+VERSION,
    counts,
    files:fileManifest,
    original_excel_files_included:false,
@@ -600,6 +600,7 @@ function open(){
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
   $('ayl-resume')?.addEventListener('click',()=>resumeCurrentClosure().catch(error=>{console.error('[Ano Lectivo] Retoma:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);}));
+  if(lastClosureId)renderArchiveButton();
   // Ocultar e neutralizar os controlos antigos: não podem alterar S.ano fora do novo fluxo.
   ['btn-exportar-antes-concluir','btn-exec-novo-ano'].forEach(id=>{const el=$(id);if(el){const clone=el.cloneNode(true);clone.style.display='none';clone.disabled=true;el.parentNode.replaceChild(clone,el);}});
   const status=$('mo-novo-ano-export-status');if(status)status.style.display='none';
