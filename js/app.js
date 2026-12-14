@@ -5070,7 +5070,8 @@ function renderDashCharts(alunos,notas){
   });
   if(alunos.length>0){
     const dd=discs(alunos[0]);
-    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>calcMFD(n.mt1,n.mt2,n.mt3)).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const alunosPorId=new Map(alunos.map(a=>[String(a.id),a]));
+    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=calcMFD(n.mt1,n.mt2,n.mt3);return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
     const ctx4=$('ch-dis');
     if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
       type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
@@ -7025,7 +7026,7 @@ async function loadConselho(){
       discsNeg.reduce((acc,d)=>{
         const n2=getN_map(notasMap,a.id,d,S.ano);
         const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-        const mark2=isExame?calcNotaFinalEJA(n2,mfd2):mfd2;
+        const mark2=_sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,isExame);
         acc[d]=mark2!==null&&mark2!==undefined?Math.round(mark2):0; return acc;
       },{})
     ));
@@ -7506,7 +7507,7 @@ function _abrirModalExportarActas() {
           ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
             const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
-            const mark = calcNotaFinalEJA(n2,mfd2);
+            const mark = _sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,true);
             if(mark===null || mark===undefined || Number(mark)<9.5) dNeg.push(d);
           });
           candidatosT.push({a,neg:dNeg.length,discsNeg:dNeg});
@@ -8520,7 +8521,8 @@ async function loadEst(){
       if(n.mt1!==null) valsT1.push(n.mt1);
       if(n.mt2!==null) valsT2.push(n.mt2);
       if(n.mt3!==null) valsT3.push(n.mt3);
-      let v = tri ? n['mt'+tri] : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      let v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null){
         valsFin.push(v);
         if(v>=10) pos++; else neg++;
@@ -8637,7 +8639,8 @@ async function loadEst(){
     const dd2=discs(a); let neg=0;
     dd2.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
-      const v=tri?n['mt'+tri]:calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      const v=tri?n['mt'+tri]:_sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null&&v<10) neg++;
     });
     if(neg>=2) riscoAlunos.push({a,neg});
@@ -8746,7 +8749,8 @@ async function loadHonra(alunos,notas){
     let tot=0;
     dd.forEach(d=>{
       const n=getN(notas,a.id,d,S.ano);
-      const v = tri ? n['mt'+tri] : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      const v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       tot += (v !== null ? v : 0);
     });
     return { a, avg: Math.round(tot/12*100)/100 };
@@ -15187,7 +15191,8 @@ async function loadDashboardComparacaoTurmas() {
       const dd = discs(a);
       const mfds = dd.map(d => {
         const n = getN(notas, a.id, d, S.ano);
-        return calcMFD(n.mt1, n.mt2, n.mt3);
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       }).filter(v => v !== null);
       return mfds.length ? mfds.reduce((s, v) => s + v, 0) / mfds.length : null;
     }).filter(v => v !== null);
