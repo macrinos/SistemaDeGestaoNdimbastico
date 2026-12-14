@@ -1,0 +1,19 @@
+name: Academic history parser tests
+on:
+  pull_request:
+    paths:
+      - 'js/academic-history-xlsm.js'
+      - 'js/academic-history.js'
+      - 'tests/academic-history-xlsm.test.js'
+      - '.github/workflows/academic-history-tests.yml'
+  push:
+    branches: [main]
+jobs:
+  parser-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/academic-history-xlsm.test.js
