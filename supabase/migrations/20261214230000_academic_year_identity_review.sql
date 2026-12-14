@@ -215,6 +215,12 @@ begin
     if v_name is null or v_name_norm is null then
       raise exception 'Os dados do aluno não permitem criar uma identidade permanente.';
     end if;
+    if v_process_norm is not null and exists (
+      select 1 from public.academic_history_students s
+      where s.process_number_normalized = v_process_norm
+    ) then
+      raise exception 'Já existe uma identidade histórica com este número de processo. Pesquise e associe a identidade existente.';
+    end if;
 
     insert into public.academic_history_students (
       process_number, process_number_normalized, full_name, full_name_normalized,
@@ -329,6 +335,13 @@ begin
          decided_at = now(),
          updated_at = now()
    where id = v_transition.id;
+
+  update public.academic_year_closures c
+     set result_counts = coalesce(c.result_counts,'{}'::jsonb) || jsonb_build_object(
+       'administrative_review',(select count(*) from public.academic_year_transitions t where t.closure_id=v_transition.closure_id and t.review_status='pending'),
+       'repeat_approved',(select count(*) from public.academic_year_transitions t where t.closure_id=v_transition.closure_id and t.transition_type='repeat' and t.review_status='approved')
+     ), updated_by=auth.uid(), updated_at=now()
+   where c.id=v_transition.closure_id;
 
   insert into public.academic_year_audit_log
     (closure_id,entity_type,entity_id,action,before_data,after_data,reason,actor_id)
