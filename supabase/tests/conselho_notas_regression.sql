@@ -70,9 +70,16 @@ select public.sge_conselho_guardar_voto(
   )
 );
 
-select public.sge_conselho_concluir(
-  '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR'
-);
+do $$
+declare v_votos jsonb;
+begin
+  select data->'votos' into v_votos from public.cfg
+   where id='__cn_votos_2098/2099_8_Y';
+  perform public.sge_conselho_concluir(
+    '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR',v_votos
+  );
+end
+$$;
 
 do $$
 declare
@@ -132,7 +139,8 @@ begin
 
   -- Repetir a conclusão não pode duplicar decisões.
   perform public.sge_conselho_concluir(
-    '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR'
+    '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR',
+    (select data->'votos' from public.cfg where id='__cn_votos_2098/2099_8_Y')
   );
 
   select count(*) into v_qtd
@@ -174,9 +182,16 @@ select public.sge_conselho_guardar_voto(
   )
 );
 
-select public.sge_conselho_concluir(
-  '2098/2099','EJA2','E','ACTA DE TESTE — NÃO UTILIZAR'
-);
+do $$
+declare v_votos jsonb;
+begin
+  select data->'votos' into v_votos from public.cfg
+   where id='__cn_votos_2098/2099_EJA2_E';
+  perform public.sge_conselho_concluir(
+    '2098/2099','EJA2','E','ACTA DE TESTE — NÃO UTILIZAR',v_votos
+  );
+end
+$$;
 
 do $$
 declare
@@ -254,7 +269,8 @@ declare
 begin
   begin
     perform public.sge_conselho_concluir(
-      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR'
+      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR',
+      (select data->'votos' from public.cfg where id='__cn_votos_2098/2099_8_X')
     );
   exception when check_violation then
     v_rejeitada := true;
