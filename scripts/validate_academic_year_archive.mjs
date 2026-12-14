@@ -12,6 +12,8 @@ assert.ok(migration.includes("p_storage_path not like 'closures/'"), 'O caminho 
 assert.ok(migration.includes("p_sha256 !~ '^[0-9a-f]{64}$'"), 'O SHA-256 tem de ser validado.');
 assert.ok(migration.includes("v_pending_identities>0 or v_unlinked_results>0"), 'Identidades pendentes devem bloquear o arquivo.');
 assert.ok(migration.includes('v_pending_transitions>0 or v_unresolved_results>0'), 'Revisões e resultados por apurar devem bloquear o arquivo.');
+assert.ok(migration.indexOf('Bloqueia primeiro a versão anual') < migration.indexOf('select * into v_existing'), 'O registo deve serializar tentativas concorrentes.');
+assert.ok(migration.includes('jsonb_typeof(p_manifest->\'files\') is distinct from \'array\''), 'O manifesto deve conter a lista de ficheiros.');
 assert.ok(migration.includes('storage.objects o'), 'A RPC deve confirmar que o objecto existe no bucket privado.');
 assert.ok(migration.includes("archive_status='verified'"), 'Só deve registar arquivo verificado.');
 assert.ok(migration.includes('archive_uploaded_verified'), 'O registo do arquivo deve ser auditado.');
