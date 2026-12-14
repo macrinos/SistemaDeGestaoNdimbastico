@@ -469,7 +469,6 @@ begin
     v_student_grade_count := jsonb_array_length(v_grade_batch);
     v_batch_upserted_count := private.upsert_academic_year_grades_batch(v_enrollment_id,v_grade_batch);
     v_grade_count := v_grade_count+v_student_grade_count;
-   v_grade_count := v_grade_count+v_student_grade_count;
     insert into public.academic_history_audit_log
       (entity_type,entity_id,action,after_data,reason,actor_id)
     values (
