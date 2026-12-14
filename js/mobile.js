@@ -309,7 +309,7 @@ function _sgeMobileTabIsAllowed(tab) {
 window.sgeMobileRefreshPermissions=function(){
  const side=document.getElementById('sge-mob-sidebar'),bottom=document.getElementById('sge-mob-botnav');
  if(side){side.querySelectorAll('.msid-item[data-tab]').forEach(x=>{const ok=_sgeMobileTabIsAllowed(x.dataset.tab);x.hidden=!ok;x.style.display=ok?'':'none';});
- side.querySelectorAll('.msid-group[data-section]').forEach(g=>{const ok=Array.from(g.querySelectorAll('.msid-item[data-tab]')).some(x=>!x.hidden);g.hidden=!ok;g.style.display=ok?'':'none';});}
+ side.querySelectorAll('.msid-group').forEach(g=>{const ok=Array.from(g.querySelectorAll('.msid-item[data-tab]')).some(x=>!x.hidden);g.hidden=!ok;g.style.display=ok?'':'none';});}
  if(bottom)bottom.querySelectorAll('.mbot-btn[data-mbot]').forEach(x=>{const tab=x.dataset.mbot,ok=tab==='__menu__'||_sgeMobileTabIsAllowed(tab);x.hidden=!ok;x.style.display=ok?'':'none';});
 };
 
@@ -365,7 +365,7 @@ function _initMobileNav() {
       const label=clone.textContent.trim()||tab,hasBadge=!!btn.querySelector('span[id]');
       items.push(`<div class="msid-item" data-tab="${tab}"><span class="msid-icon">${icon}</span><span class="msid-label">${label}</span>${hasBadge?`<span class="msid-badge" id="msbd-${tab}"></span>`:''}</div>`);
     });
-    if(hd)navHTML+=`<details class="msid-group" data-section="${sec.dataset.section}" ${sectionIndex===0?'open':''}><summary class="msid-sec">${hd.textContent}</summary><div class="msid-group-items">${items.join('')}</div></details>`;
+    if(hd)navHTML+=`<details class="msid-group" ${sectionIndex===0?'open':''}><summary class="msid-sec">${hd.textContent}</summary><div class="msid-group-items">${items.join('')}</div></details>`;
     else navHTML+=items.join('');
   });
 
@@ -525,8 +525,8 @@ function _initMobileNav() {
     // Estado real do Supabase.
     const status=document.getElementById('sb-status'),statusText=document.getElementById('sb-status-text'),dot=document.getElementById('msid-fb-dot'),statusLabel=document.getElementById('msid-fb-txt');
     if(status&&dot&&statusLabel){let state='offline';if(status.classList.contains('syncing'))state='syncing';else if(status.classList.contains('online'))state='online';
-      dot.style.background=state==='online'?'var(--ok)':state==='syncing'?'var(--info)':'var(--danger)';dot.dataset.state=state;
-      statusLabel.textContent=state==='online'?'Online · Supabase':state==='syncing'?'A sincronizar · Supabase':'Offline · Supabase';statusLabel.dataset.state=state;
+      dot.style.background=state==='online'?'var(--ok)':state==='syncing'?'var(--info)':'var(--danger)';
+      statusLabel.textContent=state==='online'?'Online · Supabase':state==='syncing'?'A sincronizar · Supabase':'Offline · Supabase';
       if(statusText)statusLabel.title=statusText.textContent.trim();}
     const ys=document.getElementById('s-year'),yt=document.getElementById('msid-year');if(ys&&yt)yt.textContent='Ano lectivo '+ys.textContent.trim();
     // Badges bottom nav
@@ -584,6 +584,7 @@ function _initMobileNav() {
     ].filter(Boolean);
 
     const _mo = new MutationObserver(() => _sync());
+    window._sgeMobileDisconnectObserver = () => _mo.disconnect();
     _moTargets.forEach(el => {
       _mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class','src','style'] });
     });

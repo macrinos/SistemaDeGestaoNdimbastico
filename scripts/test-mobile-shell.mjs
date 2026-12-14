@@ -15,7 +15,7 @@ const original=d.querySelector('#sidebar .nav-btn[data-tab="minipautas"]');asser
 assert.equal(d.querySelector('#sge-mob-botnav [data-mbot="minipautas"]').hidden,true,'Restrição na barra.');
 assert.equal(d.querySelector('#sge-mob-sidebar .msid-item[data-tab="minipautas"]').hidden,true,'Restrição na gaveta.');
 assert.equal(d.querySelector('#sge-mob-botnav [data-mbot="__menu__"]').hidden,false,'Mais/Menu fica visível.');
-const style=d.createElement('style');style.textContent=mobileCss;d.head.appendChild(style);
+const style=d.createElement('style');style.textContent=mobileCss.replace(/@media\s*\(max-width:768px\)\s*\{/g, '').replace(/^\s*}\s*$/gm, '');d.head.appendChild(style);
 assert.equal(w.getComputedStyle(d.getElementById('mobile-bottom-nav')).display,'none','Barra antiga escondida.');
 assert.equal(w.getComputedStyle(d.getElementById('sge-mob-botnav')).display,'flex','Barra móvel visível.');
-console.log('M2 mobile shell: PASS — 4 IDs, 5 grupos, 3 estados Supabase, permissões e barra inferior única.');w.close();
+w._sgeMobileDisconnectObserver?.();console.log('M2 mobile shell: PASS — 4 IDs, 5 grupos, 3 estados Supabase, permissões e barra inferior única.');w.close();

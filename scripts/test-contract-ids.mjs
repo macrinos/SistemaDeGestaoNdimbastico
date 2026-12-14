@@ -5,6 +5,8 @@ import { JSDOM } from 'jsdom';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const improvements = readFileSync(new URL('../js/melhorias.js', import.meta.url), 'utf8');
 const styles = readFileSync(new URL('../css/styles.css', import.meta.url), 'utf8');
+const mobileSource = readFileSync(new URL('../js/mobile.js', import.meta.url), 'utf8');
+const mobileListsSource = readFileSync(new URL('../js/mobile-lists.js', import.meta.url), 'utf8');
 const redesignCssMarker = '/* ═══════════════════════════════════════════════════════════════════════\n   CABEÇALHO DESKTOP — FASE 2 (769px+)';
 const redesignCssStart = styles.indexOf(redesignCssMarker);
 assert.ok(redesignCssStart > 0 && styles.slice(0, redesignCssStart).trimEnd().endsWith('@media screen {'), 'Todo o CSS acrescentado no redesign deve estar isolado em @media screen.');
@@ -672,6 +674,12 @@ assert.ok(adminAppSource.includes('function loadControlTab') && adminAppSource.i
 assert.ok(adminAppSource.includes('function loadJurisConselho') && adminAppSource.includes('class="juris-trm-chk"') && adminAppSource.includes('juris-cls-sel'), 'A configuração de Júris deve continuar gerada dinamicamente.');
 assert.ok(adminAppSource.includes('function renderHistStats') && adminAppSource.includes('function renderHistTable') && adminAppSource.includes('hist-pg'), 'As estatísticas, linhas e paginação do Histórico devem continuar dinâmicas.');
 assert.ok(adminTabVisualCss.includes('#def-subtabs') && !/#[^\\s,{]*def-sub-sistema[^}]*display\\s*:/i.test(adminTabVisualCss), 'O Grupo 3E não deve substituir a lógica de visibilidade de #def-sub-sistema.');
+
+for (const id of ['sge-mob-topbar','sge-mob-botnav','sge-mob-sidebar','sge-mob-overlay']) assert.ok(mobileSource.includes("id = '"+id+"'"), 'mobile.js deve criar #'+id+'.');
+for (const id of ['al-tbody','al-search','al-cls','al-trm','users-pending','users-approved','hist-tbody','hist-pagination','com-subtabs','comunicados-container','conversas-lista']) assert.equal(document.querySelectorAll('#'+id).length,1,'Contrato M3 #'+id+' preservado.');
+const mobileAppSource=readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+for (const token of ['btn-ver','btn-edit','btn-del','class="user-card"']) assert.ok(mobileAppSource.includes(token),'Contrato '+token+' preservado.');
+assert.ok(mobileListsSource.includes('data-label')&&mobileListsSource.includes('sge-mob-avatar'),'Listas móveis acrescentam data-label e avatares.');
 
 console.log(JSON.stringify({ resultado:'PASS', idsProtegidos:requiredIds.length+tabs.length+dashboardIds.length, abas:tabs.length, grupos:5, pesquisa:{campoRapidoUnico:true,painelAvancadoRenomeado:true} }, null, 2));
 dom.window.close();
