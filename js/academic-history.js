@@ -531,10 +531,17 @@ function restoreReportImportIds(){
  }catch(_){}
 }
 function safeSheetName(value,used){
- let base=String(value||'Turma').replace(/[\\/?*:[\\]]/g,' ').replace(/\\s+/g,' ').trim().slice(0,25)||'Turma';
+ // Excel proíbe : \ / ? * [ ] e limita nomes de folhas a 31 caracteres.
+ let base=String(value||'Turma')
+  .replace(/[\u003A\u005C\u002F\u003F\u002A\u005B\u005D]/g,' ')
+  .replace(/\s+/g,' ').trim().replace(/^'+|'+$/g,'').slice(0,31)||'Turma';
  let name=base,n=2;
- while(used.has(name.toLowerCase())){name=(base.slice(0,27-String(n).length)+' '+n).slice(0,31);n++;}
- used.add(name.toLowerCase());return name;
+ while(used.has(name.toLocaleLowerCase('pt-PT'))){
+  const suffix=' '+n++;
+  name=base.slice(0,31-suffix.length).trimEnd()+suffix;
+ }
+ used.add(name.toLocaleLowerCase('pt-PT'));
+ return name;
 }
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
