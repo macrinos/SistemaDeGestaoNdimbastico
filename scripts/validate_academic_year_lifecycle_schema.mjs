@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const sql = readFileSync(new URL('../supabase/migrations/20261214210000_academic_year_lifecycle_foundation.sql', import.meta.url), 'utf8');
+assert.match(sql, /council_decisions_snapshot jsonb not null default '\[\]'::jsonb/i, 'A fotografia das decisões oficiais do Conselho deve ficar persistida no processo anual.');
 
 assert.match(sql, /unique \(school_year, closure_version\)/i,
   'Cada versão do encerramento deve ser única por ano.');
