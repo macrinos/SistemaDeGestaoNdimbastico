@@ -597,6 +597,7 @@ begin
              or v_new_enrollment.foreign_language is distinct from v_foreign_language then
             raise exception 'A reabertura alteraria o currículo ou a língua de uma matrícula do ano activo para %; é necessária reconciliação manual.',v_result.student_name;
           end if;
+          update public.academic_history_enrollments set group_name=v_group,shift=v_shift,updated_at=now() where id=v_new_enrollment.id;
           v_enrollment_id := v_new_enrollment.id;
         else
           raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
