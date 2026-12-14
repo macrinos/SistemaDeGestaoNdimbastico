@@ -7,7 +7,8 @@ create or replace function public.consolidate_academic_year_results(
   p_school_year text,
   p_next_school_year text,
   p_results jsonb,
-  p_validation_report jsonb default '{}'::jsonb
+  p_validation_report jsonb default '{}'::jsonb,
+  p_council_decisions jsonb default '[]'::jsonb
 )
 returns jsonb
 language plpgsql
@@ -37,6 +38,9 @@ begin
 
   if p_results is null or jsonb_typeof(p_results) <> 'array' or jsonb_array_length(p_results) = 0 then
     raise exception 'A consolidação exige uma lista não vazia de resultados.' using errcode = '22023';
+  end if;
+  if p_council_decisions is null or jsonb_typeof(p_council_decisions) <> 'array' then
+    raise exception 'A fotografia das decisões oficiais do Conselho tem de ser uma lista JSON.' using errcode = '22023';
   end if;
 
   select * into v_closure
@@ -165,6 +169,7 @@ begin
         'pending',v_pending
       ),
       validation_report=coalesce(p_validation_report,'{}'::jsonb),
+      council_decisions_snapshot=p_council_decisions,
       results_consolidated_at=case when v_pending=0 then now() else null end,
       updated_by=auth.uid(),
       updated_at=now()
@@ -190,7 +195,7 @@ begin
 end;
 $$;
 
-grant execute on function public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb) to authenticated;
+grant execute on function public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb,jsonb) to authenticated;
 grant insert, update, delete on public.academic_year_results, public.academic_year_transitions to authenticated;
 grant update on public.academic_year_closures to authenticated;
 grant insert on public.academic_year_audit_log to authenticated;
