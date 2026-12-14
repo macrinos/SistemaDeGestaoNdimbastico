@@ -104,4 +104,52 @@ assert.match(source, /async function getNotasAnoLectivo\\(ano\\)/);
 assert.match(source, /window\\.getAlunosAnoLectivo = getAlunosAnoLectivo/);
 assert.match(source, /window\\.getNotasAnoLectivo = getNotasAnoLectivo/);
 
+
+const elements = {
+  'ayl-analysis-result': { innerHTML: '' },
+  'ayl-analyze': { disabled: false, textContent: 'Analisar' }
+};
+const documentMock = {
+  getElementById: id => elements[id] || null,
+  addEventListener() {}
+};
+const lifecycleStudents = [
+  { id: 's7', nome: 'Aluno A', processo: '1', classe: '7', turma: 'A' },
+  { id: 's9', nome: 'Aluno B', processo: '2', classe: '9', turma: 'B' },
+  { id: 's8', nome: 'Aluno C', processo: '3', classe: '8', turma: 'C' },
+  { id: 's9r', nome: 'Aluno D', processo: '4', classe: '9', turma: 'D' },
+  { id: 's-no', nome: 'Aluno E', processo: '5', classe: 'EJA1', turma: 'E' }
+];
+const lifecycleNotes = lifecycleStudents.slice(0, 4).map(student => ({
+  id: student.id, alunoId: student.id, disciplina: 'Matemática',
+  mt1: 12, mt2: 13, mt3: 14, mac1: null, mac2: null, mac3: null, ne: 12, rec: null
+}));
+const lifecycleWindow = {
+  currentUser: { role: 'admin' },
+  S: { ano: '2026/2027' },
+  __SGE_OFFLINE_MODE: false,
+  _SB: { _client: { from() { return {}; }, rpc() { return {}; } } },
+  getAlunosAnoLectivo: async () => lifecycleStudents,
+  getNotasAnoLectivo: async () => lifecycleNotes,
+  _sgeExigirDecisoesConselhoActualizadas: async () => {},
+  _buildNotasMap: () => new Map(),
+  discs: () => ['Matemática'],
+  getN_map: (_map, id) => lifecycleNotes.find(note => note.id === id) || {},
+  calcMFD: (a, b, c) => (a + b + c) / 3,
+  calcSit: student => student.id === 's7' ? 'Transita'
+    : student.id === 's9' ? 'Apto/a'
+    : student.id === 's8' ? 'Não Transita' : 'Não Apto/a',
+  addEventListener() {}
+};
+new Function('window', 'document', 'setTimeout', lifecycleSource)(
+  lifecycleWindow, documentMock, () => {}
+);
+const analysis = await lifecycleWindow.AcademicYearLifecycle.analyze();
+assert.equal(analysis.counts.approved, 1, 'Aprovado não finalista fica proposto para transição');
+assert.equal(analysis.counts.finalist, 1, 'Aprovado na 9.ª fica finalista');
+assert.equal(analysis.counts.review, 2, 'Reprovados ficam para revisão administrativa');
+assert.equal(analysis.counts.pending, 1, 'Aluno sem notas fica pendente, não desistente');
+assert.ok(elements['ayl-analysis-result'].innerHTML.includes('Encerramento bloqueado'),
+  'Pendências impedem a conclusão');
+
 console.log('PASS — acesso separado e paginado aos dados de cada ano lectivo.');
