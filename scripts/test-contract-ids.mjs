@@ -61,7 +61,7 @@ assert.ok(document.querySelector('#topbar .tb-right'), 'A classe .tb-right deve 
 assert.equal(document.getElementById('notif-panel').style.display, 'none', 'O painel de notificações deve iniciar fechado para compatibilidade com o handler existente.');
 assert.equal(document.querySelectorAll('#topbar .theme-dots .tdot').length, 5, 'Os cinco seletores de tema devem continuar disponíveis no menu do utilizador.');
 assert.deepEqual([...document.querySelectorAll('#topbar .theme-dots .tdot')].map(x=>x.dataset.theme), ['t-blue','t-green','t-purple','t-orange','t-light']);
-const scriptOrder = [...document.querySelectorAll('script[defer]')].map(x=>x.getAttribute('src'));
+const scriptOrder = [...document.querySelectorAll('script[defer]')].map(x=>(x.getAttribute('src')||'').split('?')[0].replace(/^\//,''));
 assert.ok(scriptOrder.indexOf('js/app.js') < scriptOrder.indexOf('js/melhorias.js'), 'app.js deve carregar antes de melhorias.js.');
 assert.equal(scriptOrder.indexOf('js/sge-topbar.js'), scriptOrder.indexOf('js/melhorias.js') + 1, 'sge-topbar.js deve carregar imediatamente depois de melhorias.js.');
 assert.ok(scriptOrder.indexOf('js/sge-topbar.js') < scriptOrder.indexOf('js/mobile.js'), 'sge-topbar.js deve carregar antes de mobile.js.');
