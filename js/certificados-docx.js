@@ -197,8 +197,8 @@
   }
   function limparPontuacaoProvincia(paragraph) {
     // Corrige os artefactos específicos dos dois modelos oficiais.
-    replaceRegex(paragraph, /(Província\\s+(?:(?:do|da|de)\\s+)?[^,]*?),\\s*enguela\\b,?/i, '$1,');
-    replaceRegex(paragraph, /(Província\\s+(?:(?:do|da|de)\\s+)?[^,]*?),\\s*,+/i, '$1,');
+    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*enguela\\b,?/i, '$1,');
+    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*,+/i, '$1,');
   }
   function updateBody(doc, aluno, data) {
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
