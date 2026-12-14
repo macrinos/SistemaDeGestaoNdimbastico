@@ -127,3 +127,20 @@
 - Incluídos testes estáticos para a RPC, validação da configuração, matrículas, finalistas, auditoria, idempotência e interface.
 - A abertura real não foi executada na base de produção: as migrações anuais continuam por aplicar até à conclusão integral do fluxo.
 - A próxima fase é a reabertura administrativa auditada de um ano já aberto, incluindo a protecção das matrículas do ano seguinte e a gestão de versões do arquivo.
+
+## Fase 7 — reabertura administrativa auditada
+
+- A reabertura é exclusiva do administrador e exige motivo com pelo menos 10 caracteres.
+- A versão anterior nunca é alterada para apagar ou substituir o arquivo. É criada uma nova versão com `previous_version_id`, número sequencial, motivo e data de reabertura.
+- Se a versão anterior já estava em `transition_ready`, passa a `superseded` para libertar a versão activa; o seu arquivo e as decisões continuam preservados.
+- O início normal de um encerramento bloqueia a criação de uma nova versão quando já existe um encerramento arquivado ou aberto. A nova versão só pode nascer pela RPC de reabertura.
+- A reanálise recebe explicitamente o ano de origem; não altera `S.ano` nem muda o ano activo do sistema.
+- Se o ano seguinte já estiver aberto, a reconciliação reutiliza os registos operacionais existentes e preserva as classificações já lançadas quando a classe de destino continua igual.
+- Se a nova decisão exigir retirar uma matrícula existente, mudar a classe de um aluno com classificações no novo ano, ou converter um finalista que já tenha matrícula, a operação bloqueia. Não elimina nem desloca dados do ano activo automaticamente; exige reconciliação administrativa explícita.
+- Se o ano seguinte ainda não tiver sido aberto, a nova versão pode voltar a executar a transição normal, desde que não existam classificações incompatíveis no destino.
+- A conclusão da nova versão mantém o ano activo quando este já tinha sido aberto; a RPC regista `academic_year_reconciled` em vez de alterar novamente `cfg/main`.
+
+## Validação da Fase 7
+
+- Incluídos testes estáticos para autorização, motivo obrigatório, linhagem de versões, auditoria, bloqueio de novas versões sem reabertura, preservação das classificações do ano activo e reanálise do ano de origem.
+- A reabertura real não foi executada em produção; nenhuma migração do ciclo anual foi aplicada.
