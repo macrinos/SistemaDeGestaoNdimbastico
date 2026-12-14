@@ -84,6 +84,9 @@
     if (historyMatch?.decision === 'auto_link') {
       return { action: 'auto_link_history', student: historyMatch.student };
     }
+    if (currentMatch?.decision === 'unavailable') {
+      return { action: 'review', reason: 'current_roster_unavailable' };
+    }
     if (historyMatch?.decision === 'manual_review' || currentMatch?.decision === 'manual_review') {
       return { action: 'review' };
     }
