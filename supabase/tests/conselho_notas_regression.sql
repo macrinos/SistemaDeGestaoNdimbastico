@@ -257,20 +257,68 @@ select public.sge_conselho_guardar_voto(
     'situacao','Apto/a','notasNeg',jsonb_build_object('Matemática',5))
 );
 
-update public.notas
-   set data = data || jsonb_build_object('mt1',12,'mt2',12,'mt3',12)
- where id='TEST_CN_ROLLBACK_B__Matemática__2098_2099';
-
-do $$
+-- Guardar um snapshot e simular uma segunda gravação concorrente.
+do $
 declare
+  v_snapshot_antigo jsonb;
   v_rejeitada boolean := false;
   v_decisoes integer;
   v_actas integer;
 begin
+  select data->'votos' into v_snapshot_antigo
+    from public.cfg where id='__cn_votos_2098/2099_8_X';
+
+  perform public.sge_conselho_guardar_voto(
+    '2098/2099','8','X','TEST_CN_ROLLBACK_B',
+    jsonb_build_object('nome','B','discsVotadas',jsonb_build_array('Matemática'),
+      'pontosVotados',jsonb_build_object('Matemática',4),'naoVotadas','[]'::jsonb,
+      'situacao','Apto/a','notasNeg',jsonb_build_object('Matemática',5))
+  );
+
   begin
     perform public.sge_conselho_concluir(
-      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR',
-      (select data->'votos' from public.cfg where id='__cn_votos_2098/2099_8_X')
+      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR',v_snapshot_antigo
+    );
+  exception when serialization_failure then
+    v_rejeitada := true;
+  end;
+
+  if not v_rejeitada then
+    raise exception 'A conclusão devia rejeitar um snapshot de votos desactualizado.';
+  end if;
+
+  select count(*) into v_decisoes
+    from private.conselho_decisoes
+   where ano='2098/2099'
+     and aluno_id in ('TEST_CN_ROLLBACK_A','TEST_CN_ROLLBACK_B');
+  select count(*) into v_actas
+    from public.cfg where id='__acta_acta_2098/2099_8_X';
+
+  if v_decisoes <> 0 or v_actas <> 0 then
+    raise exception 'O snapshot desactualizado deixou decisões ou acta gravadas.';
+  end if;
+end
+$;
+
+-- Mesmo com o snapshot actualizado, uma nota positiva entretanto alterada
+-- invalida a conclusão completa e não deixa decisões parciais.
+update public.notas
+   set data = data || jsonb_build_object('mt1',12,'mt2',12,'mt3',12)
+ where id='TEST_CN_ROLLBACK_B__Matemática__2098_2099';
+
+do $
+declare
+  v_rejeitada boolean := false;
+  v_decisoes integer;
+  v_actas integer;
+  v_snapshot jsonb;
+begin
+  select data->'votos' into v_snapshot
+    from public.cfg where id='__cn_votos_2098/2099_8_X';
+
+  begin
+    perform public.sge_conselho_concluir(
+      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR',v_snapshot
     );
   exception when check_violation then
     v_rejeitada := true;
@@ -294,6 +342,6 @@ begin
       v_decisoes, v_actas;
   end if;
 end
-$$;
+$;
 
 rollback;
