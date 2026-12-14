@@ -13262,7 +13262,8 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     if (aHist) {
       anoH = aHist.anoLectivo || ano;
       trm  = aHist.turma;
-      await _sgeCarregarDecisoesConselho(anoH);
+      if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
+      await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = pos>=0 ? String(pos+1) : '--';
