@@ -6732,44 +6732,57 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
   if(!anoKey)return new Map();
   const anterior=_sgeConselhoDecisoesTs.get(anoKey)||0;
   if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<15000)return _sgeConselhoDecisoesPorAno.get(anoKey);
+
+  // A validação remota e a persistência da cache são operações distintas:
+  // apenas uma falha da RPC pode invalidar a confirmação remota.
+  let listaRemota;
   try {
     const raw=_sgeConselhoRawClient();
     if(!raw||typeof raw.rpc!=='function'||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
-    const {data,error}=await raw.rpc('sge_conselho_decisoes_ano',{p_ano:anoKey});
-    if(error)throw error;
-    const lista=Array.isArray(data)?data:[];
-    const mapa=new Map();
-    lista.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
-    _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
-    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
-    const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC=true;
-    try{await dbPut('cfg',{id:'__cn_decisoes_'+anoKey,ano:anoKey,decisoes:lista,actualizadoEm:Date.now()});}
-    finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
-    window._sgeConselhoDecisoesErro=null;
-    return mapa;
-  } catch(error) {
-    // A cache local não comprova que contém a última acta confirmada.
+    const resposta=await raw.rpc('sge_conselho_decisoes_ano',{p_ano:anoKey});
+    if(resposta.error)throw resposta.error;
+    listaRemota=Array.isArray(resposta.data)?resposta.data:[];
+  } catch(remoteError) {
     window._sgeConselhoDecisoesErro=anoKey;
-    console.warn('[Conselho] Não foi possível validar decisões oficiais no servidor:',error);
-    const local=await dbGet('cfg','__cn_decisoes_'+anoKey);
+    console.warn('[Conselho] Não foi possível validar decisões oficiais no servidor:',remoteError);
+    let local=null;
+    try { local=await dbGet('cfg','__cn_decisoes_'+anoKey); }
+    catch(cacheReadError) {
+      console.warn('[Conselho] Também não foi possível ler a cache local:',cacheReadError);
+    }
     const listaLocal=local&&Array.isArray(local.decisoes)?local.decisoes:null;
     if(listaLocal){
-      const mapa=new Map();
-      listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
-      _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
+      const mapaLocal=new Map();
+      listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapaLocal.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+      _sgeConselhoDecisoesPorAno.set(anoKey,mapaLocal);
       _sgeConselhoDecisoesTs.set(anoKey,Date.now());
-      return mapa;
+      return mapaLocal;
     }
     if(!_sgeConselhoDecisoesPorAno.has(anoKey))_sgeConselhoDecisoesPorAno.set(anoKey,new Map());
     _sgeConselhoDecisoesTs.set(anoKey,Date.now());
-    window._sgeConselhoDecisoesErro=anoKey;
     if(!window._sgeConselhoAvisoOffline&&typeof toast==='function'){
       window._sgeConselhoAvisoOffline=true;
       toast('Aviso: não foi possível actualizar decisões do Conselho; será usada a última cópia local disponível.','warning',7000);
     }
     return _sgeConselhoDecisoesPorAno.get(anoKey);
   }
+
+  const mapa=new Map();
+  listaRemota.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapa.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+  _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
+  _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+  // RPC bem-sucedida = validação remota concluída. A cache é best-effort.
+  window._sgeConselhoDecisoesErro=null;
+  const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC=true;
+  try {
+    await dbPut('cfg',{id:'__cn_decisoes_'+anoKey,ano:anoKey,decisoes:listaRemota,actualizadoEm:Date.now()});
+  } catch(cacheWriteError) {
+    console.warn('[Conselho] Decisões validadas no Supabase; falhou apenas a gravação da cache local:',cacheWriteError);
+  } finally {
+    window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;
+  }
+  return mapa;
 }
 
 async function _sgeExigirDecisoesConselhoActualizadas(ano) {
@@ -8172,8 +8185,9 @@ async function previewTermo(aid, modoEdicao){
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const temBaseExame = mfd!==null && ne!==null && ne!==undefined && ne!=='';
-        const notaExameTermo = aHist._historicoCentral && !temBaseExame ? {...n,ne:null,rec:null} : {...n,rec:null};
+        // A fórmula 60/40 aceita cada componente isoladamente:
+        // MFD sem NE => 60%; NE sem MFD => 40%; ambos ausentes => sem nota.
+        const notaExameTermo = {...n,rec:null};
         const mt_calc = _sgeNotaFinalOficial(aHist,d,notaExameTermo,anoH,mfd,true);
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
