@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('js/app.js', 'utf8');
+const certificatesSource = fs.readFileSync('js/certificados.js', 'utf8');
 const start = source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
 const endMarker = '\n}\n\nasync function _sgeIntegrarDecisoesActaLocal';
 const end = source.indexOf(endMarker, start);
@@ -101,4 +102,16 @@ test('uma acta concluída apresenta sempre o texto imutável gravado no servidor
     context.run({estado:'rascunho',votos:{}}, [], '8', 'A', '2026/2027', false),
     'texto recalculado'
   );
+});
+
+test('os Certificados aplicam a nota oficial do Conselho ao calcular o ciclo', () => {
+  const start = certificatesSource.indexOf('async function calcNotasCiclo');
+  const end = certificatesSource.indexOf('function buildTabela', start);
+  assert.notEqual(start, -1, 'Motor de cálculo do certificado encontrado');
+  assert.notEqual(end, -1, 'Fim do motor do certificado encontrado');
+  const calc = certificatesSource.slice(start, end);
+  assert.ok(calc.includes('await window._sgeCarregarDecisoesConselho(ano)'),
+    'As decisões oficiais do ano lectivo devem ser carregadas antes do cálculo.');
+  assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'),
+    'Cada classificação final do certificado deve passar pelo resolvedor central.');
 });
