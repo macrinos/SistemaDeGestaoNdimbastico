@@ -27,8 +27,8 @@ begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'É necessário um administrador activo para executar estes testes.';
   end if;
-end
-$$;
+end;
+$;
 
 -- 1) Aprovação normal: só a disciplina votada passa a 10.
 insert into public.alunos(id, data) values
@@ -78,8 +78,8 @@ begin
   perform public.sge_conselho_concluir(
     '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR',v_votos
   );
-end
-$$;
+end;
+$;
 
 do $$
 declare
@@ -150,8 +150,8 @@ begin
   if v_qtd <> 1 then
     raise exception 'A conclusão repetida duplicou decisões.';
   end if;
-end
-$$;
+end;
+$;
 
 -- 2) 9.ª/EJA2: a nota original auditada tem de respeitar a fórmula MFED.
 -- MFD=6, NE=12 => round(6*0.6 + 12*0.4) = 8; nota oficial após Conselho = 10.
@@ -190,8 +190,8 @@ begin
   perform public.sge_conselho_concluir(
     '2098/2099','EJA2','E','ACTA DE TESTE — NÃO UTILIZAR',v_votos
   );
-end
-$$;
+end;
+$;
 
 do $$
 declare
@@ -217,8 +217,8 @@ begin
   if (v_nota->>'mt1')::numeric <> 5 or (v_nota->>'ne')::numeric <> 12 then
     raise exception 'As notas originais do exame foram alteradas.';
   end if;
-end
-$$;
+end;
+$;
 
 -- 3) Professor membro do júri sem atribuição lectiva na turma:
 -- consegue consultar alunos/notas e votar, mas não consegue editar classificações.
@@ -355,8 +355,8 @@ begin
     json_build_object('sub',v_admin::text,'role','authenticated')::text,
     true
   );
-end
-$$;
+end;
+$;
 
 -- 4) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
@@ -386,8 +386,8 @@ begin
   if not v_aluno_rejeitado or not v_voto_rejeitado then
     raise exception 'A validação preventiva de aluno/voto não bloqueou dados inválidos.';
   end if;
-end
-$$;
+end;
+$;
 
 -- 5) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
 -- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
@@ -466,8 +466,8 @@ begin
   if v_decisoes <> 0 or v_actas <> 0 then
     raise exception 'O snapshot desactualizado deixou decisões ou acta gravadas.';
   end if;
-end
-$$;
+end;
+$;
 
 -- Mesmo com o snapshot actualizado, uma nota positiva entretanto alterada
 -- invalida a conclusão completa e não deixa decisões parciais.
@@ -510,7 +510,7 @@ begin
     raise exception 'Falha de atomicidade: % decisões e % actas ficaram gravadas.',
       v_decisoes, v_actas;
   end if;
-end
-$$;
+end;
+$;
 
 rollback;
