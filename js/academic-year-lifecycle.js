@@ -22,6 +22,7 @@ function assertAdmin(){
 }
 function normalizeIdentityName(value){return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleUpperCase('pt-PT').replace(/[^A-Z0-9]+/g,' ').trim().replace(/\s+/g,' ');}
 function normalizeIdentityProcess(value){return String(value??'').normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\s+/g,'');}
+function normalizeIdentityBirthDate(value){const raw=String(value??'').trim();if(/^\\d{4}-\\d{2}-\\d{2}$/.test(raw))return raw;const m=raw.match(/^(\\d{1,2})[\\/.-](\\d{1,2})[\\/.-](\\d{4})$/);if(!m)return null;const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);const date=new Date(Date.UTC(year,month-1,day));return date.getUTCFullYear()===year&&date.getUTCMonth()===month-1&&date.getUTCDate()===day?year+'-'+String(month).padStart(2,'0')+'-'+String(day).padStart(2,'0'):null;}
 function hasValue(value){return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
 function inspectGrades(student,notesMap,year){
  const disciplines=typeof window.discs==='function'?window.discs(student):[];
@@ -131,7 +132,7 @@ async function persistResults(){
      grades:gradeRows,
      process_number_normalized:normalizeIdentityProcess(student.processo||''),
      full_name_normalized:normalizeIdentityName(student.nome||''),
-     birth_date:student.dnasc||student.dataNascimento||student.data_nascimento||null,
+     birth_date:normalizeIdentityBirthDate(student.dnasc||student.dataNascimento||student.data_nascimento||null),
      sex:student.sexo||student.sex||null
     }
    };
