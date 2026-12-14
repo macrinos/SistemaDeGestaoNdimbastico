@@ -15,7 +15,7 @@ assert.ok(reopen.includes("v_parent.status not in ('archived','transition_ready'
 assert.ok(reopen.includes("a.archive_status='verified'"), 'A versão anterior tem de possuir arquivo verificado.');
 assert.ok(reopen.includes("v_parent.status='opened' and v_active_year is distinct from v_parent.next_school_year"), 'A reabertura não pode alterar uma configuração activa divergente.');
 assert.ok(reopen.includes("v_parent.status in ('archived','transition_ready') and v_active_year is distinct from v_parent.school_year"), 'A reabertura antes da activação exige que o ano de origem continue activo.');
-assert.ok(reopen.includes("closure_version=v_version,'reopened'"), 'A reabertura deve criar uma nova versão.');
+assert.ok(reopen.includes("v_parent.next_school_year,v_version,'reopened'"), 'A reabertura deve criar uma nova versão.');
 assert.ok(reopen.includes('previous_version_id'), 'A nova versão deve apontar para a anterior.');
 assert.ok(reopen.includes("set status='superseded'"), 'A versão transition_ready substituída deve deixar de ser a versão activa.');
 assert.ok(reopen.includes("'closure_reopened_as_new_version'") && reopen.includes("'closure_reopened'"), 'A reabertura deve auditar a versão anterior e a nova.');
