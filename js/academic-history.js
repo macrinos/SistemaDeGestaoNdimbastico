@@ -742,8 +742,8 @@ function patchGetN(){
 function patchCertificateCalc(){
  if(window._ahCertPatched||typeof window.calcNotasCiclo!=='function')return;
  const original=window.calcNotasCiclo;
- window.calcNotasCiclo=async function(student){
-  const result=await original(student);
+ window.calcNotasCiclo=async function(student,dadosPartilhados){
+  const result=await original(student,dadosPartilhados);
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
