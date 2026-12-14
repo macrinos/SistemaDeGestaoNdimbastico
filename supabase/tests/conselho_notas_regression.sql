@@ -1,0 +1,283 @@
+-- Testes de regressão do Conselho de Notas.
+-- Executar num ambiente Supabase com pelo menos um administrador activo.
+-- Todo o cenário decorre numa única transacção e termina em ROLLBACK:
+-- não deixa alunos, notas, votos, actas ou decisões de teste na base de dados.
+
+begin;
+
+select set_config(
+  'request.jwt.claims',
+  json_build_object(
+    'sub', (
+      select id::text
+      from public.profiles
+      where role = 'admin' and status = 'active'
+      order by created_at
+      limit 1
+    ),
+    'role', 'authenticated'
+  )::text,
+  true
+);
+
+set local role authenticated;
+
+do $$
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'É necessário um administrador activo para executar estes testes.';
+  end if;
+end
+$$;
+
+-- 1) Aprovação normal: só a disciplina votada passa a 10.
+insert into public.alunos(id, data) values
+('TEST_CN_OK_2098', jsonb_build_object(
+  'id','TEST_CN_OK_2098','nome','TESTE CN OK',
+  'anoLectivo','2098/2099','classe','8','turma','Y'
+)),
+('TEST_CN_OTHER_2098', jsonb_build_object(
+  'id','TEST_CN_OTHER_2098','nome','TESTE CN OUTRO',
+  'anoLectivo','2098/2099','classe','8','turma','Y'
+));
+
+insert into public.notas(id, data) values
+('TEST_CN_OK_2098__Matemática__2098_2099', jsonb_build_object(
+  'id','TEST_CN_OK_2098__Matemática__2098_2099',
+  'alunoId','TEST_CN_OK_2098','disciplina','Matemática',
+  'anoLectivo','2098/2099','mt1',5,'mt2',6,'mt3',7
+)),
+('TEST_CN_OK_2098__Língua Portuguesa__2098_2099', jsonb_build_object(
+  'id','TEST_CN_OK_2098__Língua Portuguesa__2098_2099',
+  'alunoId','TEST_CN_OK_2098','disciplina','Língua Portuguesa',
+  'anoLectivo','2098/2099','mt1',12,'mt2',13,'mt3',14
+)),
+('TEST_CN_OTHER_2098__Matemática__2098_2099', jsonb_build_object(
+  'id','TEST_CN_OTHER_2098__Matemática__2098_2099',
+  'alunoId','TEST_CN_OTHER_2098','disciplina','Matemática',
+  'anoLectivo','2098/2099','mt1',5,'mt2',6,'mt3',7
+));
+
+select public.sge_conselho_guardar_voto(
+  '2098/2099','8','Y','TEST_CN_OK_2098',
+  jsonb_build_object(
+    'nome','TESTE CN OK',
+    'discsVotadas',jsonb_build_array('Matemática'),
+    'pontosVotados',jsonb_build_object('Matemática',4),
+    'naoVotadas','[]'::jsonb,
+    'situacao','Apto/a',
+    'notasNeg',jsonb_build_object('Matemática',6)
+  )
+);
+
+select public.sge_conselho_concluir(
+  '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR'
+);
+
+do $$
+declare
+  v_original numeric;
+  v_oficial numeric;
+  v_nota jsonb;
+  v_qtd integer;
+  v_acta jsonb;
+  v_decisoes jsonb;
+begin
+  select nota_original, nota_oficial
+    into v_original, v_oficial
+    from private.conselho_decisoes
+   where ano='2098/2099'
+     and aluno_id='TEST_CN_OK_2098'
+     and disciplina='Matemática';
+
+  if v_original <> 6 or v_oficial <> 10 then
+    raise exception 'Aprovação incorrecta: original %, oficial %.', v_original, v_oficial;
+  end if;
+
+  select data into v_nota
+    from public.notas
+   where id='TEST_CN_OK_2098__Matemática__2098_2099';
+
+  if (v_nota->>'mt1')::numeric <> 5
+     or (v_nota->>'mt2')::numeric <> 6
+     or (v_nota->>'mt3')::numeric <> 7 then
+    raise exception 'As notas originais do professor foram alteradas.';
+  end if;
+
+  select count(*) into v_qtd
+    from private.conselho_decisoes
+   where ano='2098/2099';
+
+  if v_qtd <> 1 then
+    raise exception 'A decisão afectou outro aluno ou outra disciplina: % decisões.', v_qtd;
+  end if;
+
+  v_decisoes := public.sge_conselho_decisoes_ano('2098/2099');
+  if jsonb_array_length(v_decisoes) <> 1
+     or not (v_decisoes @> jsonb_build_array(jsonb_build_object(
+       'alunoId','TEST_CN_OK_2098',
+       'disciplina','Matemática',
+       'notaOficial',10
+     ))) then
+    raise exception 'A consulta de decisões devolveu resultados fora do âmbito: %.', v_decisoes;
+  end if;
+
+  select data into v_acta
+    from public.cfg
+   where id='__acta_acta_2098/2099_8_Y';
+
+  if v_acta->>'status' <> 'concluido' then
+    raise exception 'A acta não foi concluída na mesma transacção.';
+  end if;
+
+  -- Repetir a conclusão não pode duplicar decisões.
+  perform public.sge_conselho_concluir(
+    '2098/2099','8','Y','ACTA DE TESTE — NÃO UTILIZAR'
+  );
+
+  select count(*) into v_qtd
+    from private.conselho_decisoes
+   where ano='2098/2099';
+
+  if v_qtd <> 1 then
+    raise exception 'A conclusão repetida duplicou decisões.';
+  end if;
+end
+$$;
+
+-- 2) 9.ª/EJA2: a nota original auditada tem de respeitar a fórmula MFED.
+-- MFD=6, NE=12 => round(6*0.6 + 12*0.4) = 8; nota oficial após Conselho = 10.
+insert into public.alunos(id, data) values (
+  'TEST_CN_EJA2_2098', jsonb_build_object(
+    'id','TEST_CN_EJA2_2098','nome','TESTE CN EJA2',
+    'anoLectivo','2098/2099','classe','EJA2','turma','E'
+  )
+);
+
+insert into public.notas(id, data) values (
+  'TEST_CN_EJA2_2098__Matemática__2098_2099', jsonb_build_object(
+    'id','TEST_CN_EJA2_2098__Matemática__2098_2099',
+    'alunoId','TEST_CN_EJA2_2098','disciplina','Matemática',
+    'anoLectivo','2098/2099','mt1',5,'mt2',6,'mt3',7,'ne',12
+  )
+);
+
+select public.sge_conselho_guardar_voto(
+  '2098/2099','EJA2','E','TEST_CN_EJA2_2098',
+  jsonb_build_object(
+    'nome','TESTE CN EJA2',
+    'discsVotadas',jsonb_build_array('Matemática'),
+    'pontosVotados',jsonb_build_object('Matemática',2),
+    'naoVotadas','[]'::jsonb,
+    'situacao','Apto/a',
+    'notasNeg',jsonb_build_object('Matemática',8)
+  )
+);
+
+select public.sge_conselho_concluir(
+  '2098/2099','EJA2','E','ACTA DE TESTE — NÃO UTILIZAR'
+);
+
+do $$
+declare
+  v_original numeric;
+  v_oficial numeric;
+  v_nota jsonb;
+begin
+  select nota_original, nota_oficial
+    into v_original, v_oficial
+    from private.conselho_decisoes
+   where ano='2098/2099'
+     and aluno_id='TEST_CN_EJA2_2098'
+     and disciplina='Matemática';
+
+  if v_original <> 8 or v_oficial <> 10 then
+    raise exception 'Fórmula EJA2 incorrecta: original %, oficial %.', v_original, v_oficial;
+  end if;
+
+  select data into v_nota
+    from public.notas
+   where id='TEST_CN_EJA2_2098__Matemática__2098_2099';
+
+  if (v_nota->>'mt1')::numeric <> 5 or (v_nota->>'ne')::numeric <> 12 then
+    raise exception 'As notas originais do exame foram alteradas.';
+  end if;
+end
+$$;
+
+-- 3) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
+-- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
+insert into public.alunos(id, data) values
+('TEST_CN_ROLLBACK_A', jsonb_build_object(
+  'id','TEST_CN_ROLLBACK_A','nome','TESTE ROLLBACK A',
+  'anoLectivo','2098/2099','classe','8','turma','X'
+)),
+('TEST_CN_ROLLBACK_B', jsonb_build_object(
+  'id','TEST_CN_ROLLBACK_B','nome','TESTE ROLLBACK B',
+  'anoLectivo','2098/2099','classe','8','turma','X'
+));
+
+insert into public.notas(id, data) values
+('TEST_CN_ROLLBACK_A__Matemática__2098_2099', jsonb_build_object(
+  'id','TEST_CN_ROLLBACK_A__Matemática__2098_2099',
+  'alunoId','TEST_CN_ROLLBACK_A','disciplina','Matemática',
+  'anoLectivo','2098/2099','mt1',4,'mt2',5,'mt3',6
+)),
+('TEST_CN_ROLLBACK_B__Matemática__2098_2099', jsonb_build_object(
+  'id','TEST_CN_ROLLBACK_B__Matemática__2098_2099',
+  'alunoId','TEST_CN_ROLLBACK_B','disciplina','Matemática',
+  'anoLectivo','2098/2099','mt1',4,'mt2',5,'mt3',6
+));
+
+select public.sge_conselho_guardar_voto(
+  '2098/2099','8','X','TEST_CN_ROLLBACK_A',
+  jsonb_build_object('nome','A','discsVotadas',jsonb_build_array('Matemática'),
+    'pontosVotados',jsonb_build_object('Matemática',5),'naoVotadas','[]'::jsonb,
+    'situacao','Apto/a','notasNeg',jsonb_build_object('Matemática',5))
+);
+select public.sge_conselho_guardar_voto(
+  '2098/2099','8','X','TEST_CN_ROLLBACK_B',
+  jsonb_build_object('nome','B','discsVotadas',jsonb_build_array('Matemática'),
+    'pontosVotados',jsonb_build_object('Matemática',5),'naoVotadas','[]'::jsonb,
+    'situacao','Apto/a','notasNeg',jsonb_build_object('Matemática',5))
+);
+
+update public.notas
+   set data = data || jsonb_build_object('mt1',12,'mt2',12,'mt3',12)
+ where id='TEST_CN_ROLLBACK_B__Matemática__2098_2099';
+
+do $$
+declare
+  v_rejeitada boolean := false;
+  v_decisoes integer;
+  v_actas integer;
+begin
+  begin
+    perform public.sge_conselho_concluir(
+      '2098/2099','8','X','ACTA DE TESTE — NÃO UTILIZAR'
+    );
+  exception when check_violation then
+    v_rejeitada := true;
+  end;
+
+  if not v_rejeitada then
+    raise exception 'A conclusão devia ser rejeitada após a alteração da nota.';
+  end if;
+
+  select count(*) into v_decisoes
+    from private.conselho_decisoes
+   where ano='2098/2099'
+     and aluno_id in ('TEST_CN_ROLLBACK_A','TEST_CN_ROLLBACK_B');
+
+  select count(*) into v_actas
+    from public.cfg
+   where id='__acta_acta_2098/2099_8_X';
+
+  if v_decisoes <> 0 or v_actas <> 0 then
+    raise exception 'Falha de atomicidade: % decisões e % actas ficaram gravadas.',
+      v_decisoes, v_actas;
+  end if;
+end
+$$;
+
+rollback;
