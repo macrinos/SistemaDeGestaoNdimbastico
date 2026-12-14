@@ -1,0 +1,50 @@
+name: Validar Conselho de Notas
+
+on:
+  pull_request:
+    paths:
+      - 'js/app.js'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/validar-conselho-notas.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'js/app.js'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/validar-conselho-notas.yml'
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Validar sintaxe JavaScript
+        run: node --check js/app.js
+
+      - name: Instalar parser PostgreSQL
+        run: python -m pip install --quiet pglast
+
+      - name: Validar sintaxe das migrações e testes SQL
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+
+          files = sorted(Path("supabase/migrations").glob("*.sql"))
+          files += sorted(Path("supabase/tests").glob("*.sql"))
+          if not files:
+              raise SystemExit("Nenhum ficheiro SQL encontrado.")
+          for path in files:
+              parse_sql(path.read_text(encoding="utf-8"))
+              print(f"SQL válido: {path}")
+          PY
