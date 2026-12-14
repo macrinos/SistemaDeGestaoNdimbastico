@@ -12998,6 +12998,7 @@ async function abrirAnoDetalhe(ano) {
 
   const todos = await getAllAlunosAno(); // OPT-1
   const todasNotas = await getAllNotasAno(); // OPT-5
+  await _sgeCarregarDecisoesConselho(ano);
   _alunosAnoDetalhe = todos.filter(a => a.anoLectivo === ano);
   window._alunosAnoDetalhe = _alunosAnoDetalhe;
   _notasAnoDetalhe  = todasNotas.filter(n => n.anoLectivo === ano);
