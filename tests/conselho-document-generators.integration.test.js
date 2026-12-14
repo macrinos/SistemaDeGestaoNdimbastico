@@ -159,6 +159,7 @@ test('Certificado completo usa histórico central de todas as classes anteriores
    _sgeExigirDecisoesConselhoActualizadas:async y=>years.push(y),
    _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
    _sgeHtmlCelulaNotaOficial:v=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
+   calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
    addEventListener:(name,fn)=>{handlers[name]=fn;}};
   const client={rpc:async(name)=>name==='get_student_academic_history'?{data:records,error:null}:{data:[],error:null}};
   window._SB={_client:client};
