@@ -205,5 +205,5 @@ drop policy if exists academic_year_audit_admin_insert on public.academic_year_a
 create policy academic_year_audit_admin_insert on public.academic_year_audit_log
   for insert to authenticated with check (private.is_admin());
 
-comment on function public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb)
+comment on function public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb,jsonb)
 is 'Consolida resultados oficiais e destinos preliminares numa única transacção; requer administrador e mantém RLS.';
