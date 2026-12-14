@@ -592,6 +592,11 @@ begin
       if v_new_enrollment.final_status is not null or exists (select 1 from public.academic_history_grades g where g.enrollment_id=v_new_enrollment.id) then
         if v_previous_closure_status='opened' then
           -- O ano seguinte já está activo: preservar as classificações que já foram lançadas.
+          if v_new_enrollment.curriculum_id is distinct from v_curriculum_id
+             or v_new_enrollment.learning_path is distinct from v_learning_path
+             or v_new_enrollment.foreign_language is distinct from v_foreign_language then
+            raise exception 'A reabertura alteraria o currículo ou a língua de uma matrícula do ano activo para %; é necessária reconciliação manual.',v_result.student_name;
+          end if;
           v_enrollment_id := v_new_enrollment.id;
         else
           raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
