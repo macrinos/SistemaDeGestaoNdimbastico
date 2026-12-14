@@ -4,8 +4,7 @@ on:
   pull_request:
     paths:
       - 'js/app.js'
-      - 'js/academic-history.js'
-      - 'tests/conselho-document-generators.integration.test.js'
+      - 'js/certificados.js'
       - 'js/academic-history.js'
       - 'tests/conselho-document-generators.integration.test.js'
       - 'supabase/migrations/**'
@@ -16,6 +15,9 @@ on:
       - main
     paths:
       - 'js/app.js'
+      - 'js/certificados.js'
+      - 'js/academic-history.js'
+      - 'tests/conselho-document-generators.integration.test.js'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
       - '.github/workflows/validar-conselho-notas.yml'
