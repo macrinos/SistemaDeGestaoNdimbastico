@@ -169,3 +169,21 @@ test('a acta usa a lista integral de candidatos e não o filtro visual', () => {
   assert.ok(conclusion.includes('window._cnListaAtual&&window._cnListaAtual[vKey] || lista'),
     'A conclusão deve usar a lista integral, mesmo com filtros activos.');
 });
+
+
+test('falhas na cache local não anulam votos ou actas já confirmados no Supabase', () => {
+  const voteStart = source.indexOf('async function _sgeGuardarVotoConselho');
+  const voteEnd = source.indexOf('\n// ========== CONSELHO DE NOTAS', voteStart);
+  const conclusionStart = source.indexOf('async function _concluirConselho');
+  const conclusionEnd = source.indexOf('\nfunction _imprimirActaCN', conclusionStart);
+  const integrateStart = source.indexOf('async function _sgeIntegrarDecisoesActaLocal');
+  const integrateEnd = source.indexOf('\n// Disponibilizar o resolvedor', integrateStart);
+  assert.ok(source.slice(voteStart, voteEnd).includes('catch (cacheError)'),
+    'A falha do IndexedDB não deve mascarar um voto já gravado remotamente.');
+  assert.ok(source.slice(conclusionStart, conclusionEnd).includes('let actaConfirmada = null'),
+    'A conclusão deve distinguir a confirmação remota da actualização local.');
+  assert.ok(source.slice(conclusionStart, conclusionEnd).includes('if (actaConfirmada)'),
+    'Depois do commit remoto, a interface não pode afirmar que nenhuma decisão foi confirmada.');
+  assert.ok(source.slice(integrateStart, integrateEnd).includes('catch(error)'),
+    'A actualização da cache de decisões deve ser best-effort.');
+});
