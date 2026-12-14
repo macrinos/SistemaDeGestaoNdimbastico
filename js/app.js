@@ -6986,13 +6986,43 @@ async function loadConselho(){
     if (prevVal && !discsComNeg.has(prevVal)) discSel.value = '';
   }
 
+  // Ler sempre o estado persistido antes de qualquer saída antecipada.
+  // Depois da aprovação oficial, os alunos votados deixam de ser candidatos;
+  // a acta tem, ainda assim, de continuar acessível para consulta/impressão.
+  const _estadoCN = await _sgeCarregarEstadoConselho(S.ano, c, t);
+  const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
+  let _actaSalva = _estadoCN.acta || _estadoCN.draft || {};
+  if (!Object.keys(_actaSalva).length) {
+    try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
+  }
+  const _vKey = S.ano+'_'+c+'_'+t;
+  if (!window._cnVotos) window._cnVotos = {};
+  window._cnVotos[_vKey] = _actaSalva.votos || {};
+  if (!window._cnEstado) window._cnEstado = {};
+  window._cnEstado[_vKey] = _actaSalva;
+
   // Aplicar filtros adicionais
   let lista = candidatos;
   if (filtNeg) lista = lista.filter(({neg}) => neg === parseInt(filtNeg));
   if (filtDisc) lista = lista.filter(({discsNeg}) => discsNeg.includes(filtDisc));
 
   if(!lista.length){
-    cont.innerHTML='<div class="empty"><div class="empty-ico">✅</div><h3>Nenhum aluno para este filtro</h3><p>Ajuste os filtros ou todos têm mais de 3 negativas.</p></div>';
+    const temActaOuRascunho = Object.keys(_actaSalva).length > 0;
+    if (temActaOuRascunho) {
+      cont.innerHTML='<div class="card" style="background:#fff;color:#111;border:1px solid #ddd;padding:14px;border-radius:10px">'
+        +'<div style="font-weight:700;margin-bottom:8px">📄 Acta do Conselho de Notas</div>'
+        +'<div style="font-size:12px;color:#555;margin-bottom:10px">'+((_actaSalva.estado==='concluido'||_actaSalva.status==='concluido'||_actaSalva.concluidoEm)?'🔒 Conselho concluído — decisões oficiais confirmadas.':'Rascunho de votação recuperado do Supabase.')+'</div>'
+        +'<pre id="cn-acta-salva-sem-candidatos" style="white-space:pre-wrap;font:12px/1.8 Arial,sans-serif;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;color:#111"></pre>'
+        +'<button class="btn btn-p btn-sm" id="btn-print-acta-cn-vazia" style="margin-top:10px">🖨️ Imprimir Acta</button>'
+        +'</div>';
+      const actaTexto = _gerarTextoActa(_actaSalva,candidatos,c,t,S.ano,isExame);
+      const previewSem = document.getElementById('cn-acta-salva-sem-candidatos');
+      if (previewSem) previewSem.textContent = actaTexto;
+      const btnSem = document.getElementById('btn-print-acta-cn-vazia');
+      if (btnSem) btnSem.addEventListener('click',()=>_imprimirActaCN(c,t,candidatos,isExame));
+    } else {
+      cont.innerHTML='<div class="empty"><div class="empty-ico">✅</div><h3>Nenhum aluno para este filtro</h3><p>Ajuste os filtros ou todos têm mais de 3 negativas.</p></div>';
+    }
     return;
   }
 
@@ -7078,14 +7108,6 @@ async function loadConselho(){
       +'</tr>';
   });
 
-  // O estado remoto é a fonte de verdade: rascunho de votos e acta concluída.
-  const _estadoCN = await _sgeCarregarEstadoConselho(S.ano, c, t);
-  const _actaKey = 'cn_acta_'+S.ano+'_'+c+'_'+t;
-  let _actaSalva = _estadoCN.acta || _estadoCN.draft || {};
-  if (!Object.keys(_actaSalva).length) {
-    try { const _raw=localStorage.getItem(_actaKey); if(_raw) _actaSalva=JSON.parse(_raw); } catch(e){}
-  }
-
   // Guardar lista para uso no export de actas
   if (!window._cnListaAtual) window._cnListaAtual = {};
   window._cnListaAtual[S.ano+'_'+c+'_'+t] = lista;
@@ -7113,13 +7135,6 @@ async function loadConselho(){
     +'<button class="btn btn-p btn-sm" id="btn-print-acta-cn">🖨️ Imprimir Acta</button>'
     +'</div>'
     +'</div>';
-
-  // Inicializar votos a partir do estado confirmado no Supabase.
-  if (!window._cnVotos) window._cnVotos = {};
-  const _vKey = S.ano+'_'+c+'_'+t;
-  window._cnVotos[_vKey] = _actaSalva.votos || {};
-  if (!window._cnEstado) window._cnEstado = {};
-  window._cnEstado[_vKey] = _actaSalva;
 
   // Restaurar estado visual dos botões votado
   Object.keys(window._cnVotos[_vKey]).forEach(aid => {
