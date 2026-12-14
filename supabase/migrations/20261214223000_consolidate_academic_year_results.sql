@@ -35,7 +35,7 @@ begin
     raise exception 'Identificação do encerramento incompleta.' using errcode = '22023';
   end if;
 
-  if jsonb_typeof(p_results) <> 'array' or jsonb_array_length(p_results) = 0 then
+  if p_results is null or jsonb_typeof(p_results) <> 'array' or jsonb_array_length(p_results) = 0 then
     raise exception 'A consolidação exige uma lista não vazia de resultados.' using errcode = '22023';
   end if;
 
@@ -61,7 +61,7 @@ begin
 
   if exists (
     select 1
-    from jsonb_array_elements(p_results) e
+    from jsonb_array_elements(p_results) as rows(e)
     where nullif(trim(e->>'current_student_id'), '') is null
        or nullif(trim(e->>'student_name'), '') is null
        or nullif(trim(e->>'class_code'), '') is null
@@ -75,7 +75,7 @@ begin
   if (
     select count(*) from jsonb_array_elements(p_results)
   ) <> (
-    select count(distinct e->>'current_student_id') from jsonb_array_elements(p_results) e
+    select count(distinct e->>'current_student_id') from jsonb_array_elements(p_results) as rows(e)
   ) then
     raise exception 'A lista contém identificadores de alunos repetidos.' using errcode = '23505';
   end if;
@@ -88,7 +88,7 @@ begin
   loop
     v_student_id := trim(v_result->>'current_student_id');
     v_status := v_result->>'final_status';
-    v_finalist := coalesce((v_result->>'is_finalist')::boolean, false);
+    v_finalist := coalesce(nullif(v_result->>'is_finalist','')::boolean, false);
 
     if v_finalist and not (
       (v_result->>'class_code' in ('9','9ª','9.ª','9ª Classe','9.ª Classe') and v_status='aprovado')
