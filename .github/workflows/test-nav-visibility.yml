@@ -2,24 +2,26 @@ name: Teste de visibilidade do menu
 
 on:
   push:
-    branches: [main, redesign-mobile-main]
+    branches: [redesign-mobile]
     paths:
       - 'index.html'
       - 'js/app.js'
       - 'js/melhorias.js'
       - 'js/sge-topbar.js'
+      - 'js/mobile-lists.js'
       - 'css/styles.css'
       - 'css/mobile.css'
       - 'scripts/mobile-css-baseline.css'
       - 'scripts/test-mobile-css-equivalence.mjs'
       - 'scripts/test-mobile-shell.mjs'
+      - 'scripts/test-mobile-lists.mjs'
       - 'sw.js'
       - 'scripts/test-contract-ids.mjs'
       - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
-    branches: [main, redesign-mobile-main]
+    branches: [redesign-mobile]
     paths:
       - 'index.html'
       - 'js/app.js'
@@ -50,6 +52,8 @@ jobs:
         run: node scripts/test-mobile-css-equivalence.mjs
       - name: Testar estrutura móvel, ligação e permissões
         run: node scripts/test-mobile-shell.mjs
+      - name: Testar listas móveis e gerador real de Mini-Pautas
+        run: node scripts/test-mobile-lists.mjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
