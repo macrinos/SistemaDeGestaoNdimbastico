@@ -197,14 +197,8 @@ begin
     );
   end if;
 
-  if v_closure.status<>'archived' then
-    raise exception 'O arquivo integral verificado tem de existir antes da criação das matrículas do novo ano.';
-  end if;
-  if not exists (
-    select 1 from public.academic_year_archives a
-    where a.closure_id=p_closure_id and a.archive_status='verified'
-  ) then
-    raise exception 'Não existe arquivo integral verificado para este processo.';
+  if v_closure.status<>'reviewing' then
+    raise exception 'A revisão administrativa tem de estar concluída antes da materialização do Histórico Escolar e das matrículas.';
   end if;
 
   if not exists (select 1 from public.academic_year_results where closure_id=p_closure_id) then
