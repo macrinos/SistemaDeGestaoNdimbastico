@@ -298,7 +298,7 @@ begin
     raise exception 'O snapshot desactualizado deixou decisões ou acta gravadas.';
   end if;
 end
-$;
+$$;
 
 -- Mesmo com o snapshot actualizado, uma nota positiva entretanto alterada
 -- invalida a conclusão completa e não deixa decisões parciais.
@@ -342,6 +342,6 @@ begin
       v_decisoes, v_actas;
   end if;
 end
-$;
+$$;
 
 rollback;
