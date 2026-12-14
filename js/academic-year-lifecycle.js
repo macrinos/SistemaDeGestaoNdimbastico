@@ -397,7 +397,7 @@ async function reopenCurrentClosure(){
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
- if(!window.confirm('Criar uma nova versão do encerramento de '+lastClosureSchoolYear+'? A versão e o arquivo anteriores serão preservados.'))return null;
+ if(!window.confirm('Criar uma nova versão do encerramento de '+lastClosureSchoolYear+'? A versão e todos os registos anteriores serão preservados.'))return null;
  const button=$('ayl-reopen-closure')||$('ayl-reopen-transition');
  const buttonLabel=button?.textContent||'Reabrir encerramento com motivo';
  if(button){button.disabled=true;button.textContent='A reabrir…';}
