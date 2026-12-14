@@ -148,13 +148,13 @@
     return /a$/.test(nome) ? 'da' : 'de';
   }
   function localidadeComPreposicao(value) {
-    const nome = String(value || '').trim();
+    const nome = String(value || '').trim().replace(/^(?:do|da|de)\\s+/i, '');
     if (!nome || nome === '____________________') return nome || '____________________';
     return artigoLocalidade(nome) + ' ' + nome;
   }
   function slotCertificado(disciplina) {
     const nome = normalizarLocalidade(disciplina);
-    if (nome === 'lingua inglesa' || nome === 'lingua francesa') return 'Língua Estrangeira';
+    if (nome === 'lingua inglesa' || nome === 'lingua francesa' || nome === 'lingua estrangeira') return 'Língua Estrangeira';
     if (/^(ed )?fisica$/.test(nome) || nome.includes('educacao fisica')) return 'Ed. Física';
     if (nome.includes('moral') || nome === 'emc' || nome === 'e m c') return 'E.M.C';
     if (nome.includes('visual') || nome === 'evp' || nome === 'e v p') return 'E.V.P';
@@ -255,8 +255,8 @@
       // Média Final do Ciclo no texto deve coincidir com a média da tabela.
       value = textOf(p);
       if (/média\\s+final\\s+do\\s+ciclo/i.test(value)) {
-        replaceRegex(p, /média\\s+final\\s+do\\s+ciclo\\s*:?\\s*\\d+(?:[,.]\\d+)?\\s*valores?/i,
-          'Média Final do Ciclo ' + mediaFinal + ' valores');
+        replaceRegex(p, /média\\s+final\\s+do\\s+ciclo\\s*(?:de\\s*)?:?\\s*\\d+(?:[,.]\\d+)?\\s*valores?/i,
+          'Média Final do Ciclo de ' + mediaFinal + ' valores');
       }
 
       if (!/certifica\\s+que/i.test(textOf(p))) return;
