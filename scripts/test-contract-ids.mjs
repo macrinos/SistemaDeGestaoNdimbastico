@@ -55,7 +55,7 @@ for (const shortcut of dashboardShortcuts) {
 for (const id of ['ds-ano','ds-tot','ds-mf','ds-cls','ds-trm','ds-bkp','ds-prof-total','ds-prof-turmas','ch-cls','ch-sex','ch-tri','ch-dis','notif-card','notif-list','dash-comparacao-turmas']) {
   assert.equal(document.querySelectorAll('#'+id).length, 1, 'O dashboard deve preservar o contrato funcional: #'+id);
 }
-assert.ok(document.querySelector('#tab-dashboard .dash-shortcut-category.admin-only'), 'Os atalhos administrativos devem conservar a restrição admin-only.');
+assert.ok(document.querySelector('#tab-dashboard .dash-shortcut.admin-only[data-tab="definicoes"]'), 'O atalho para Definições deve conservar a restrição admin-only.');
 assert.ok(document.querySelector('#sidebar .user-info'), 'A classe .user-info deve permanecer na barra lateral.');
 assert.ok(document.querySelector('#topbar .tb-right'), 'A classe .tb-right deve permanecer no cabeçalho.');
 assert.equal(document.getElementById('notif-panel').style.display, 'none', 'O painel de notificações deve iniciar fechado para compatibilidade com o handler existente.');
