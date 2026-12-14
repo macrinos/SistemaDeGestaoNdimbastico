@@ -474,9 +474,8 @@ async function archiveCurrentClosure(){
 
   report('A exportar dados operacionais e Histórico Escolar…');
   const year=closure.school_year;
-  const councilResult=await client.rpc('sge_conselho_decisoes_ano',{p_ano:year});
-  if(councilResult.error)throw new Error('Não foi possível exportar as decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
-  const councilDecisions=Array.isArray(councilResult.data)?councilResult.data:[];
+  const councilDecisions=Array.isArray(closure.council_decisions_snapshot)?closure.council_decisions_snapshot:[];
+  if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
   const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
