@@ -168,7 +168,7 @@ async function loadIdentityReviews(){
 }
 async function prepareIdentityReviews(){
  assertAdmin();
- if(!lastAnalysis)throw new Error('Execute primeiro a análise do Ano Lectivo.');
+ if(!lastAnalysis&&!lastClosureId)throw new Error('Execute a análise ou retome um processo de encerramento existente.');
  if(!lastClosureId)await persistResults();
  const client=rawClient();
  const btn=$('ayl-prepare-identities');
@@ -227,6 +227,35 @@ async function approveRepeat(transitionId,noteId){
  await loadTransitionReviews();
  if(window.toast)window.toast('Repetência aprovada e auditada. Ainda não foi criada matrícula.','success',5000);
 }
+
+async function resumeCurrentClosure(){
+ assertAdmin();
+ const year=String(window.S&&window.S.ano||'').trim();
+ const result=await rawClient().from('academic_year_closures')
+  .select('id,status,school_year,next_school_year,closure_version')
+  .eq('school_year',year)
+  .in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','reopened'])
+  .order('closure_version',{ascending:false})
+  .limit(1)
+  .maybeSingle();
+ if(result.error)throw result.error;
+ if(!result.data){
+  if(window.toast)window.toast('Não existe um processo de encerramento em curso para '+year+'.','warning',5000);
+  return null;
+ }
+ lastClosureId=result.data.id;
+ reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
+ if(result.data.status==='reviewing'||result.data.status==='transition_ready'){
+  await loadIdentityReviews();
+  await loadTransitionReviews();
+ }else{
+  await prepareIdentityReviews();
+  await loadTransitionReviews();
+ }
+ if(window.toast)window.toast('Processo '+result.data.closure_version+' de '+year+' retomado. Estado: '+result.data.status+'.','success',5000);
+ return result.data;
+}
+
 async function loadTransitionReviews(){
  const result=await rawClient().rpc('get_academic_year_transition_reviews',{p_closure_id:lastClosureId});
  if(result.error)throw result.error;
@@ -333,11 +362,12 @@ function open(){
   const body=$('mo-novo-ano-body');
   if(body)body.innerHTML=
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
-   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button></div>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
    '<div id="ayl-analysis-result"></div>';
   const run=()=>analyze().catch(error=>{console.error('[Ano Lectivo] Análise:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);});
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
+  $('ayl-resume')?.addEventListener('click',()=>resumeCurrentClosure().catch(error=>{console.error('[Ano Lectivo] Retoma:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);}));
   // Ocultar e neutralizar os controlos antigos: não podem alterar S.ano fora do novo fluxo.
   ['btn-exportar-antes-concluir','btn-exec-novo-ano'].forEach(id=>{const el=$(id);if(el){const clone=el.cloneNode(true);clone.style.display='none';clone.disabled=true;el.parentNode.replaceChild(clone,el);}});
   const status=$('mo-novo-ano-export-status');if(status)status.style.display='none';
@@ -362,7 +392,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
