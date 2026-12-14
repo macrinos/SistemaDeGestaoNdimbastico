@@ -234,7 +234,7 @@ async function resumeCurrentClosure(){
  const result=await rawClient().from('academic_year_closures')
   .select('id,status,school_year,next_school_year,closure_version')
   .eq('school_year',year)
-  .in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','reopened'])
+  .in('status',['blocked','results_consolidated','reviewing','transition_ready'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
