@@ -13110,6 +13110,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     if (aHist) {
       anoH = aHist.anoLectivo || ano;
       trm  = aHist.turma;
+      await _sgeCarregarDecisoesConselho(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = pos>=0 ? String(pos+1) : '--';
@@ -13117,7 +13118,8 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     let lns='';
     dd.forEach(d => {
       const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdBase = calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = aHist ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2') : mfdBase;
       const neg = mfd!==null && Math.round(mfd)<10;
       const fmt = v => v!==null ? parseFloat(v).toFixed(1) : '--';
       lns += '<tr style="border-bottom:1px solid #e5e7eb">'
@@ -13132,7 +13134,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     // Situação final para esta coluna
     let sitTxt = '', sitColor = '#111';
     if (aHist && !eColFutura) {
-      const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); return calcMFD(n.mt1,n.mt2,n.mt3); });
+      const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
       const semNota = mfds.filter(v=>v===null).length;
       const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
       if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
