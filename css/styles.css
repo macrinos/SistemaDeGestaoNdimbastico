@@ -2968,3 +2968,44 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-definicoes #def-sub-escola > .g2 { grid-column:1; }
   #tab-definicoes #def-sub-escola > .card { grid-column:1!important; }
 }
+
+
+/* Cabeçalhos de avaliação: altura natural e compacta, alinhada com o Conselho de Notas. */
+#tab-minipautas .eval-header,
+#tab-pautastrim .eval-header,
+#tab-pautageral .eval-header {
+  height:auto!important;
+  min-height:0!important;
+  padding:15px 18px!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px!important;
+}
+#tab-minipautas .eval-title-block,
+#tab-pautastrim .eval-title-block,
+#tab-pautageral .eval-title-block {
+  flex:0 1 auto!important;
+  min-height:0!important;
+}
+#tab-minipautas .eval-actions,
+#tab-pautastrim .eval-actions,
+#tab-pautageral .eval-actions {
+  flex:0 1 auto!important;
+  margin:0!important;
+  align-self:center!important;
+}
+@media screen and (max-width:768px) {
+  #tab-minipautas .eval-header,
+  #tab-pautastrim .eval-header,
+  #tab-pautageral .eval-header {
+    align-items:stretch!important;
+    padding:13px!important;
+    gap:10px!important;
+  }
+  #tab-minipautas .eval-actions,
+  #tab-pautastrim .eval-actions,
+  #tab-pautageral .eval-actions {
+    width:100%!important;
+    align-self:stretch!important;
+  }
+}
