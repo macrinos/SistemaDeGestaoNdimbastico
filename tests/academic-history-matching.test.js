@@ -25,7 +25,7 @@ test('abreviatura por inicial exige pelo menos dois componentes coincidentes',()
  assert.equal(r.candidates[0].comparison.abbreviatedTokens.length,1);
 });
 test('menos de dois nomes coincidentes não apresenta candidato',()=>{
- for(const candidate of ['Ana Paula Nunes','Maria Costa','Paulo Silva']){
+ for(const candidate of ['Ana Teresa Nunes','Maria Costa','Paulo Silva']){
   const r=matching.evaluateMatch({name:'Ana Paula Silva'},[{id:'1',name:candidate}]);
   assert.equal(r.decision,'no_candidate',candidate);
   assert.equal(r.candidates.length,0);
