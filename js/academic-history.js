@@ -38,7 +38,22 @@ function currentYear(){return (window.S&&window.S.ano)||'';}
  * Offline, usa a cache local mas marca-a como incompleta para nunca rejeitar
  * automaticamente alunos apenas porque ainda não foram sincronizados.
  */
+let currentRosterCache=null;
+let currentRosterLoad=null;
 async function loadCurrentRosterForMatching(){
+ const year=currentYear();
+ if(currentRosterCache&&currentRosterCache.year===year)return currentRosterCache.result;
+ if(currentRosterLoad&&currentRosterLoad.year===year)return currentRosterLoad.promise;
+ const promise=loadCurrentRosterForMatchingUncached().then(result=>{
+  if(result.source==='supabase')currentRosterCache={year,result};
+  return result;
+ }).finally(()=>{
+  if(currentRosterLoad&&currentRosterLoad.promise===promise)currentRosterLoad=null;
+ });
+ currentRosterLoad={year,promise};
+ return promise;
+}
+async function loadCurrentRosterForMatchingUncached(){
  const year=currentYear();
  const readLocal=async()=>{
   const local=await window.dbAll('alunos');
@@ -217,12 +232,16 @@ function matchCurrentFast(sourceName,index){
 }
 async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
- const context=await rpc('get_academic_history_import_review_context',{p_import_id:importId});
- const contextRows=Array.isArray(context?.rows)?context.rows:[];
- const contextBySource=new Map(contextRows.map(row=>[String(row.source_sheet)+'|'+String(row.source_row),row]));
  const storedImport=await getImport(importId);
- const activeRowIds=new Set((storedImport?.rows||[])
+ const storedRows=storedImport?.rows||[];
+ const activeRowIds=new Set(storedRows
   .filter(row=>['candidate','pending'].includes(row.match_status)).map(row=>String(row.id)));
+ const context=activeRowIds.size
+  ? await rpc('get_academic_history_import_review_context',{p_import_id:importId})
+  : {rows:[]};
+ const contextRows=Array.isArray(context?.rows)?context.rows:[];
+ // O RPC só devolve row_id; ligar primeiro à linha guardada e depois ao contexto.
+ const mappedContext=m.mapImportReviewContext(parsedRows,storedRows,contextRows);
  if(!currentIndex){
   const loaded=await loadCurrentRosterForMatching();
   currentIndex=buildCurrentIndex(loaded.roster,loaded.complete);
@@ -233,9 +252,8 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(key)nameCounts.set(key,(nameCounts.get(key)||0)+1);
  });
  const decisions=[];
- parsedRows.forEach(row=>{
-  const ctx=contextBySource.get(String(row.source_sheet)+'|'+String(row.source_row))||{};
-  if(!ctx.row_id||!activeRowIds.has(String(ctx.row_id)))return;
+ mappedContext.forEach(({source:row,context:ctx})=>{
+  if(!ctx?.row_id||!activeRowIds.has(String(ctx.row_id)))return;
   const name=m.normalizeStudentName(row.source_full_name||'');
   const conflicts=row.raw_student_data?.grade_conflicts||[];
   const conflictNote=conflicts.length
@@ -295,9 +313,7 @@ async function renderImport(id){
  const host=$('ah-review');
  if(!host) return;
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
- let [result,context]=await Promise.all([
-  getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
- ]);
+ let result=await getImport(id),context={rows:[]};
  if(!result?.import) throw new Error('Importação não encontrada.');
  let allRows=result.rows||[];
  // Reavaliar automaticamente as linhas pendentes ao abrir a importação.
@@ -322,6 +338,9 @@ async function renderImport(id){
    getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
   ]);
   allRows=result?.rows||[];
+ }
+ if(!context?.rows?.length&&allRows.some(r=>['candidate','pending'].includes(r.match_status))){
+  context=await rpc('get_academic_history_import_review_context',{p_import_id:id});
  }
  const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
