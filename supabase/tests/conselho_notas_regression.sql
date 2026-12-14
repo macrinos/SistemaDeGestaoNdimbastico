@@ -349,6 +349,12 @@ begin
      ))) then
     raise exception 'O júri não conseguiu consultar a decisão oficial da sua turma: %.',v_decisoes;
   end if;
+
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub',v_admin::text,'role','authenticated')::text,
+    true
+  );
 end
 $$;
 
