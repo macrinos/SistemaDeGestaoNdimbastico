@@ -431,6 +431,10 @@ begin
       end if;
     end loop;
 
+    if v_foreign_language is not null then
+      update public.academic_history_enrollments set foreign_language=v_foreign_language,updated_at=now() where id=v_enrollment_id;
+    end if;
+
     if v_transition.transition_type='finalist' then
       v_finalists_count := v_finalists_count+1;
       continue;
@@ -478,6 +482,12 @@ begin
              updated_at=now()
        where id=v_result.current_student_id;
       v_student_data := v_student_data||jsonb_build_object('masterId',v_master_id,'_updatedAt',v_now_ms);
+    end if;
+
+    if (select count(*) from public.alunos
+        where data->>'anoLectivo'=v_closure.school_year
+          and data->>'masterId'=v_master_id)<>1 then
+      raise exception 'O masterId do aluno % não é exclusivo no Ano Lectivo de origem.',v_result.student_name;
     end if;
 
     if (select count(*) from public.alunos
@@ -542,6 +552,9 @@ begin
     for update;
 
     if found then
+      if v_new_enrollment.final_status is not null or exists (select 1 from public.academic_history_grades g where g.enrollment_id=v_new_enrollment.id) then
+        raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
+      end if;
       update public.academic_history_enrollments
          set curriculum_id=v_curriculum_id,group_name=v_group,shift=v_shift,
              learning_path=v_learning_path,foreign_language=v_foreign_language,
