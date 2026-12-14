@@ -284,10 +284,16 @@ function renderAnalysis(data){
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
   '</div>'+
   '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
-  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+\n  '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
+  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+
+  '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
  const save=$('ayl-consolidate');
  if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
   console.error('[Ano Lectivo] Consolidação:',error);
+  if(window.toast)window.toast(error.message||String(error),'error',7000);
+ }));
+ const prepare=$('ayl-prepare-identities');
+ if(prepare)prepare.addEventListener('click',()=>prepareIdentityReviews().then(loadTransitionReviews).catch(error=>{
+  console.error('[Ano Lectivo] Revisão de identidades:',error);
   if(window.toast)window.toast(error.message||String(error),'error',7000);
  }));
 }
