@@ -146,6 +146,12 @@ function install(){
  replaceOpenButton('btn-concluir-ano-def');
  installed=true;
 }
+// Desactivar também as entradas globais do fluxo antigo, que alterava S.ano
+// sem arquivo nem revisão administrativa.
+window.mostrarConcluirAno=open;
+window.executarNovoAno=function(){
+ if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
+};
 window.AcademicYearLifecycle={version:VERSION,analyze,open,getLastAnalysis:()=>lastAnalysis};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
