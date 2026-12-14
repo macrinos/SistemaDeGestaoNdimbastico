@@ -26,6 +26,7 @@ assert.ok(migration.includes('Recursos e situações por apurar continuam penden
 
 assert.ok(js.includes('prepare_academic_year_identity_reviews'), 'A interface deve preparar candidatos.');
 assert.ok(js.includes('get_academic_year_identity_reviews'), 'A interface deve consultar a fila de revisão.');
+assert.ok(js.includes('search_academic_history_candidates'), 'A Secretaria deve poder pesquisar manualmente outras identidades existentes.');
 assert.ok(js.includes('resolve_academic_year_identity'), 'A interface deve permitir associar/criar identidade.');
 assert.ok(js.includes('get_academic_year_transition_reviews'), 'A interface deve consultar as reprovações pendentes.');
 assert.ok(js.includes('approve_academic_year_repeat'), 'A interface deve permitir aprovar repetência.');
