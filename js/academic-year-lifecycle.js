@@ -244,7 +244,8 @@ function renderIdentityReviews(rows){
    return '<div class="card" style="padding:10px;margin:8px 0"><div><strong>'+esc(row.student_name)+'</strong> · '+esc(row.class_code)+' · '+esc(row.group_name||'Sem turma')+'<div class="muted" style="font-size:11px">Processo actual: '+esc(row.process_number||'—')+' · Candidatos encontrados: '+candidates.length+' · Estado: '+esc(row.review_status)+'</div></div>'+
     (row.review_status==='pending'?'<div style="display:grid;gap:7px;margin-top:8px">'+
      '<input id="ayl-identity-search-'+index+'" class="form-control" placeholder="Pesquisar outra identidade por nome ou processo">'+
-     '<button class="btn btn-s btn-sm" data-ayl-search="ayl-identity-search-'+index+'" data-select="'+sid+'">Pesquisar identidade existente</button>'+\n     '<select id="'+sid+'" class="form-control">'+(candidates.length?options:'<option value="">Sem candidato automático — pode criar nova identidade</option>')+'</select>'+
+     '<button class="btn btn-s btn-sm" data-ayl-search="ayl-identity-search-'+index+'" data-select="'+sid+'">Pesquisar identidade existente</button>'+
+     '<select id="'+sid+'" class="form-control">'+(candidates.length?options:'<option value="">Sem candidato automático — pode criar nova identidade</option>')+'</select>'+
      '<input id="'+nid+'" class="form-control" placeholder="Justificação obrigatória (mínimo 5 caracteres)">'+
      '<div style="display:flex;gap:7px;flex-wrap:wrap">'+
       (candidates.length?'<button class="btn btn-p btn-sm" data-ayl-link="'+esc(row.review_id)+'" data-select="'+sid+'" data-note="'+nid+'">Associar identidade seleccionada</button>':'')+
@@ -253,7 +254,11 @@ function renderIdentityReviews(rows){
     '</div>';
   }).join(''):'<div class="alert a-in">Não existem revisões de identidade para este processo.</div>')+
   '<div class="muted" style="font-size:11px">Pendentes: '+pending.length+' · Total: '+rows.length+'</div>';
- host.querySelectorAll('[data-ayl-search]').forEach(button=>button.addEventListener('click',()=>{\n  searchIdentityCandidates(button.dataset.aylSearch,button.dataset.select)\n   .catch(error=>window.toast?.(error.message||String(error),'error',7000));\n }));\n host.querySelectorAll('[data-ayl-link]').forEach(button=>button.addEventListener('click',()=>{
+ host.querySelectorAll('[data-ayl-search]').forEach(button=>button.addEventListener('click',()=>{
+  searchIdentityCandidates(button.dataset.aylSearch,button.dataset.select)
+   .catch(error=>window.toast?.(error.message||String(error),'error',7000));
+ }));
+ host.querySelectorAll('[data-ayl-link]').forEach(button=>button.addEventListener('click',()=>{
   resolveIdentity(button.dataset.aylLink,'link_existing',button.dataset.select,button.dataset.note)
    .catch(error=>window.toast?.(error.message||String(error),'error',7000));
  }));
