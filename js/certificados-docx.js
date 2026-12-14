@@ -274,7 +274,7 @@
       const municipioTexto = localidadeComPreposicao(municipio);
       const provinciaTexto = localidadeComPreposicao(provincia);
       replaceRegex(p,
-        /natural\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,\\s*Município\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,\\s*Província\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,/i,
+        /natural\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?\\s+Município\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?\\s+Província\\s+(?:(?:do|da|de)\\s+)?([^,]+?)\\s*,?/i,
         'natural ' + naturalTexto + ', Município ' + municipioTexto + ', Província ' + provinciaTexto + ',');
 
       replaceRegex(p, /portador\\(a\\) do B\\.I\\.\\/Passaporte nº.*?,\\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
