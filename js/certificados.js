@@ -257,7 +257,8 @@ function calcularMediaFinalCertificado(data, aluno) {
     });
     if (valores.length === classes.length) {
       const media = valores.reduce((a,b)=>a+b,0)/classes.length;
-      medias[slot] = media; mFinais[slot] = Math.round(media); somaMedias += media;
+      const mediaFinalDisciplina = Math.round(media);
+      medias[slot] = media; mFinais[slot] = mediaFinalDisciplina; somaMedias += mediaFinalDisciplina;
       if (slot === 'Língua Estrangeira') {
         // A tabela apresenta apenas a língua efectivamente cursada no último
         // ano do ciclo, embora a média considere as classes anteriores.
@@ -285,7 +286,7 @@ function renderResultadosMediasCertificados(resultados) {
     const head='<tr><th>Aluno</th><th>Turma</th>'+grupo.slots.map(s=>'<th>'+escHTML(s)+'</th>').join('')+'<th>Média Geral</th><th>Estado</th></tr>';
     const body=linhas.map(item=>{
       const c=item.calculo;
-      const valores=grupo.slots.map(slot=>'<td class="tc">'+(c?fmt(c.medias[slot]):'—')+'</td>').join('');
+      const valores=grupo.slots.map(slot=>'<td class="tc">'+(c?fmt(c.mFinais[slot]):'—')+'</td>').join('');
       const media=c&&c.mGeral!==null?'<strong>'+numExt(c.mGeral)+'</strong>':'—';
       const estado=item.erro?'Erro: '+item.erro:c.faltas.length?'Incompleto ('+c.faltas.length+' em falta)':'Completo';
       const faltas=c&&c.faltas.length?'<div class="muted" style="font-size:10px;max-width:260px">'+escHTML(c.faltas.join('; '))+'</div>':'';
