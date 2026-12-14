@@ -115,13 +115,19 @@ async function calcNotasCiclo(aAtual) {
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
+    if (typeof window._sgeCarregarDecisoesConselho === 'function') {
+      await window._sgeCarregarDecisoesConselho(ano);
+    }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
       const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
       const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
         ? window.calcNotaFinalEJA
         : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
-      npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+      const notaBase = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+      npClasse[cl][disc] = typeof window._sgeNotaFinalOficial === 'function'
+        ? window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)
+        : notaBase;
     });
   }
 
