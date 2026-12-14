@@ -521,6 +521,13 @@ async function archiveCurrentClosure(){
  assertAdmin();
  if(!lastClosureId||lastClosureStatus!=='transition_ready'||!lastTransitionSummary)throw new Error('A transição tem de estar materializada antes de criar o arquivo final.');
  const client=rawClient(),button=$('ayl-create-archive'),status=$('ayl-archive-status');
+ const existing=await client.from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
+ if(existing.error)throw existing.error;
+ if(existing.data){
+  lastArchiveMeta=existing.data;lastArchiveBlob=null;lastClosureStatus='archived';reviewStarted=false;
+  renderArchiveButton();
+  return existing.data;
+ }
  if(button){button.disabled=true;button.textContent='A preparar arquivo…';}
  const report=message=>{if(status)status.textContent=message;};
  try{
@@ -675,6 +682,7 @@ async function archiveCurrentClosure(){
   });
   if(registered.error)throw registered.error;
   lastClosureStatus='archived';
+  reviewStarted=false;
   lastArchiveBlob=blob;
   lastArchiveMeta={archive_id:registered.data?.archive_id,storage_path:storagePath,file_name:fileName,sha256:archiveSha,file_size_bytes:blob.size};
   renderArchiveButton();
