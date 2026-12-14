@@ -21,6 +21,17 @@
 
   // Mantém /, -, . e outros separadores: não fundir números de processo
   // que apenas parecem iguais depois de remover pontuação.
+  // A tabela public.alunos guarda os campos do aluno dentro de data (JSONB).
+  // O adaptador local devolve o objecto achatado; esta função suporta ambos.
+  function unwrapCurrentStudentRecord(record) {
+    if (!record || typeof record !== 'object') return null;
+    const payload = record.data && typeof record.data === 'object' && !Array.isArray(record.data)
+      ? record.data : record;
+    const id = record.id ?? payload.id;
+    if (id === null || id === undefined || String(id).trim() === '') return null;
+    return { ...payload, id: String(id) };
+  }
+
   function normalizeProcessNumber(value) {
     return String(value ?? '')
       .normalize('NFKC')
@@ -73,6 +84,9 @@
     if (historyMatch?.decision === 'auto_link') {
       return { action: 'auto_link_history', student: historyMatch.student };
     }
+    if (currentMatch?.decision === 'unavailable') {
+      return { action: 'review', reason: 'current_roster_unavailable' };
+    }
     if (historyMatch?.decision === 'manual_review' || currentMatch?.decision === 'manual_review') {
       return { action: 'review' };
     }
@@ -120,6 +134,7 @@
   }
   return Object.freeze({
     normalizeStudentName,
+    unwrapCurrentStudentRecord,
     normalizeProcessNumber,
     similarity,
     compareNameTokens,

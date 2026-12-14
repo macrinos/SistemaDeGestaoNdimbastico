@@ -86,3 +86,18 @@ test('homónimos exactos na lista actual continuam em revisão',()=>{
  const current={decision:'manual_review',reason:'duplicate_exact_names',candidates:[{student:{id:'1'}},{student:{id:'2'}}]};
  assert.equal(matching.resolveIdentityDecision(history,current).action,'review');
 });
+
+test('desembrulha aluno guardado na coluna JSONB data do Supabase',()=>{
+ const r=matching.unwrapCurrentStudentRecord({id:'sup-1',data:{nome:'Ana Maria Silva',anoLectivo:'2026/2027',classe:'8'}});
+ assert.deepEqual(r,{id:'sup-1',nome:'Ana Maria Silva',anoLectivo:'2026/2027',classe:'8'});
+});
+test('aceita registo local já achatado e ignora linha remota inválida',()=>{
+ assert.deepEqual(matching.unwrapCurrentStudentRecord({id:'loc-1',nome:'João Costa'}),{id:'loc-1',nome:'João Costa'});
+ assert.equal(matching.unwrapCurrentStudentRecord({data:{nome:'Sem ID'}}),null);
+});
+
+test('lista actual incompleta nunca transforma ausência local em rejeição automática',()=>{
+ const none={decision:'no_candidate',candidates:[]};
+ const unavailable={decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
+ assert.equal(matching.resolveIdentityDecision(none,unavailable).action,'review');
+});
