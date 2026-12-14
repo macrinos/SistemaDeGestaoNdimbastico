@@ -67,6 +67,18 @@ begin
     raise exception 'O lote contém classificações fora do formato ou intervalo permitido.';
   end if;
 
+  if exists (
+    select 1 from jsonb_to_recordset(p_grades) as g(
+      discipline_code text,discipline_name text,discipline_variant text,
+      grade_type text,assessment_period text,grade_value numeric,
+      raw_value text,raw_formula text
+    )
+    group by g.discipline_code,coalesce(g.discipline_variant,''),g.grade_type
+    having count(*)>1
+  ) then
+    raise exception 'O lote contém classificações duplicadas para a mesma disciplina e componente.';
+  end if;
+
   insert into public.academic_history_grades as current_grade (
     enrollment_id,discipline_code,discipline_name,discipline_variant,
     grade_type,assessment_period,grade_value,raw_value,raw_formula,
