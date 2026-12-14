@@ -69,7 +69,7 @@
 
 - Implementadas na branch as RPCs de preparação/consulta/resolução de identidades e aprovação de repetência.
 - Implementada a interface administrativa para confirmar candidatos, pesquisar identidades, criar identidade, autorizar repetência e retomar a revisão persistida depois de recarregar a página.
-- Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `515153d687280828453e40191622373a2a24b7fb`, incluindo a prioridade às ligações históricas já confirmadas.
+- Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `8eee0858573abace201381c76d861499fa2f04c5`.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
 
@@ -87,5 +87,7 @@
 
 - Implementada na branch a geração ZIP paginada, o manifesto com hashes por ficheiro, o upload privado, o download de verificação e o registo transaccional do arquivo.
 - Implementada a recuperação e descarga de um arquivo já verificado após recarregar a página.
-- A validação GitHub Actions desta fase está em execução; não integrar na `main` nem aplicar migrações em produção antes de confirmar todos os testes.
+- Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `e1115eebf42d1ead3b790756d4ab337f45a15d4b`.
+- O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
+- Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
 - Próxima fase: preparar e criar, de forma idempotente e transaccional, as matrículas do novo Ano Lectivo, sem alterar matrículas históricas.
