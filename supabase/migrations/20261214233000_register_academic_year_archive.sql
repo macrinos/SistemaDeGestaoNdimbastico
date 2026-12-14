@@ -40,7 +40,7 @@ begin
      or p_file_size_bytes > 104857600
      or coalesce(jsonb_typeof(p_manifest),'') <> 'object'
      or p_manifest->>'closure_id' is distinct from p_closure_id::text
-     or jsonb_typeof(p_manifest->'files') <> 'array'
+     or jsonb_typeof(p_manifest->'files') is distinct from 'array'
      or nullif(p_manifest->>'schema_version','') is null then
     raise exception 'Metadados do arquivo inválidos ou fora dos limites permitidos.';
   end if;
