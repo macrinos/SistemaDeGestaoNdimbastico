@@ -50,8 +50,8 @@ begin
     );
   end if;
 
-  if v_closure.status<>'transition_ready' then
-    raise exception 'A transição tem de estar concluída antes da abertura do novo Ano Lectivo.';
+  if v_closure.status<>'archived' then
+    raise exception 'O arquivo final verificado tem de estar concluído antes da abertura do novo Ano Lectivo.';
   end if;
   if v_closure.previous_version_id is not null then
     select status into v_previous_status from public.academic_year_closures where id=v_closure.previous_version_id;
