@@ -334,7 +334,11 @@ async function calcularMediasTodosCertificados() {
     const erros=resultados.filter(x=>x.erro).length;
     const comZeros=resultados.filter(x=>x.calculo&&x.calculo.faltas.length).length;
     if(progress)progress.textContent='Concluído em paralelo: '+resultados.length+' aluno(s); '+comZeros+' com classificações em falta (contadas como zero); '+erros+' erro(s). As médias estão disponíveis localmente para os certificados.';
-    if(saveBtn){saveBtn.disabled=erros>0;saveBtn.style.display='';}
+    if(saveBtn){
+      const admin=!!(window.currentUser&&(window.currentUser.profileRole==='admin'||window.currentUser.role==='admin'));
+      saveBtn.disabled=erros>0||!admin;
+      saveBtn.style.display=admin?'':'none';
+    }
   }catch(error){
     console.error('[Certificados] Cálculo das médias:',error);
     if(progress)progress.textContent='Falha ao calcular: '+(error.message||error);
