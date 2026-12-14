@@ -31,6 +31,9 @@ jobs:
       - name: Validar sintaxe JavaScript
         run: node --check js/app.js
 
+      - name: Testes de regressão do resolvedor de notas oficiais
+        run: node --test supabase/tests/conselho_notas_resolver.test.js
+
       - name: Instalar parser PostgreSQL
         run: python -m pip install --quiet pglast
 
