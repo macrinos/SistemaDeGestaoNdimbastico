@@ -103,10 +103,27 @@
 - A promoção segue 7.ª→8.ª, 8.ª→9.ª e EJA1→EJA2. A repetência mantém a classe e só é aceite depois da revisão administrativa. A turma e o turno são preservados como destino inicial, incluindo quando já existia uma matrícula do próximo ano criada anteriormente.
 - Os aprovados da 9.ª Classe e EJA2 são finalistas e não recebem matrícula no ano seguinte. Transferidos, desistentes e anulados também não recebem matrícula automática.
 - A execução é transaccional: falha de currículo, identidade, classificação, duplicação ou conflito em qualquer aluno reverte todo o lote. A RPC é idempotente; repetir a chamada depois de concluída devolve o resumo sem duplicar alunos ou matrículas.
-- A transição termina em `transition_ready`. Não altera automaticamente `S.ano` nem abre o ano seguinte; a activação do novo Ano Lectivo será uma fase separada e explícita.
+- A transição termina em `transition_ready`. Não altera automaticamente `S.ano`; a abertura do novo Ano Lectivo é uma fase separada e explícita.
 
 ## Validação da Fase 5
 
 - Incluídos testes estáticos para segurança da RPC, arquivo prévio, identidade, currículos, notas oficiais, Conselho de Notas, finalistas, idempotência e interface.
 - A validação end-to-end com dados reais não foi executada: as migrações do ciclo anual continuam fora da base de produção e não serão aplicadas antes de a implementação estar completa.
 - A cópia de arquivo continua limitada a 100 MB; a execução das matrículas não altera esse limite.
+
+## Fase 6 — abertura explícita do novo Ano Lectivo
+
+- A abertura só é permitida depois da materialização do Histórico Escolar e das matrículas do novo ano, com arquivo integral verificado.
+- A RPC valida que o ano activo em `cfg/main` ainda é o ano de origem; se a configuração tiver sido alterada por outra via, a abertura é bloqueada em vez de sobrescrever a alteração.
+- A RPC valida que existe uma matrícula histórica do ano de origem para cada resultado e que cada aluno autorizado a continuar tem novo registo operacional, ligação histórica e matrícula do próximo ano.
+- A RPC confirma que os finalistas não receberam nova matrícula.
+- A alteração de `cfg/main.v.ano`, a mudança do processo para `opened`, a data de abertura e o registo de auditoria são feitos na mesma transacção.
+- A interface relê a configuração central, actualiza a cache local, invalida as caches de alunos/notas, reinicia o listener de notas e actualiza o painel activo.
+- A operação é idempotente. Se o processo já estiver aberto e a configuração continuar no ano de destino, a RPC devolve o resumo sem reescrever a configuração.
+- O processo aberto continua localizável através do ano seguinte, mesmo depois de a aplicação passar a usar esse ano como activo.
+
+## Validação da Fase 6
+
+- Incluídos testes estáticos para a RPC, validação da configuração, matrículas, finalistas, auditoria, idempotência e interface.
+- A abertura real não foi executada na base de produção: as migrações anuais continuam por aplicar até à conclusão integral do fluxo.
+- A próxima fase é a reabertura administrativa auditada de um ano já aberto, incluindo a protecção das matrículas do ano seguinte e a gestão de versões do arquivo.
