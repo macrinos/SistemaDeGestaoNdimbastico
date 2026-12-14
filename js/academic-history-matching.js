@@ -64,6 +64,16 @@
       abbreviatedTokens: abbreviations, coverage: matchedTokens / Math.max(left.length, right.length, 1) };
   }
 
+  function resolveIdentityDecision(historyMatch, currentMatch) {
+    if (historyMatch?.decision === 'manual_review' || currentMatch?.decision === 'manual_review') {
+      return { action: 'review' };
+    }
+    if (historyMatch?.decision === 'no_candidate' && currentMatch?.decision === 'no_candidate') {
+      return { action: 'ignore', reason: 'no_match_in_historical_or_current_roster' };
+    }
+    return { action: 'continue' };
+  }
+
   function similarity(a, b) {
     if (!a || !b) return 0;
     if (a === b) return 1;
@@ -105,6 +115,7 @@
     normalizeProcessNumber,
     similarity,
     compareNameTokens,
-    evaluateMatch
+    evaluateMatch,
+    resolveIdentityDecision
   });
 });
