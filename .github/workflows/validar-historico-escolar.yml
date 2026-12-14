@@ -27,6 +27,7 @@ on:
       - ".github/workflows/validar-historico-escolar.yml"
       - "supabase/migrations/20261213200000_academic_history_core.sql"
       - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
       - "js/academic-history*.js"
       - "js/app.js"
