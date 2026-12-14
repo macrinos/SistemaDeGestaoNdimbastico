@@ -133,6 +133,7 @@
 <style>
   #sb-status,
   #def-lic-card, #sge-lic-statusbar, .login-tabs, #register-form { display:none !important; }
+  @media (max-width: 680px) { .teacher-assignments-grid { grid-template-columns: minmax(0,1fr) !important; } }
 </style>
 <link rel="stylesheet" href="css/styles.css">
 
@@ -384,8 +385,6 @@
           <div id="prazo-countdown-banner" style="display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;cursor:default;transition:.3s"></div>
           <button class="btn btn-yl" id="btn-concluir-ano">🏁 Concluir Ano Lectivo</button>
           <button class="btn btn-p" id="btn-anos-ant">🕓 Anos Anteriores</button>
-          <button class="btn btn-s" id="btn-goto-def">⚙️ Definições</button>
-          <button class="btn btn-p admin-only" id="btn-gerir-professores" style="display:none">👨‍🏫 Gerir Professores</button>
         </div>
       </section>
 
@@ -418,53 +417,16 @@
       <section class="dash-shortcuts-section" aria-labelledby="dash-shortcuts-title">
         <div class="dash-section-heading">
           <div><span class="dash-eyebrow">NAVEGAÇÃO RÁPIDA</span><h2 id="dash-shortcuts-title">Acesso directo</h2></div>
-          <span class="dash-section-note">Seleccione uma operação para abrir a respectiva área.</span>
+          <span class="dash-section-note">Seleccione uma das sete áreas principais do sistema.</span>
         </div>
-
-        <div class="dash-shortcut-category">
-          <div class="dash-category-heading"><span class="dash-category-icon">🏫</span><div><h3>Gestão Escolar</h3><p>Matrículas, alunos e comunicação</p></div></div>
-          <div class="dash-shortcut-grid">
-            <button type="button" class="nav-btn dash-shortcut" data-tab="matricula" data-dash-shortcut="matricula"><span class="dash-shortcut-icon">📝</span><span class="dash-shortcut-copy"><strong>Nova Matrícula</strong><small>Registar um novo aluno</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="alunos" data-dash-shortcut="alunos"><span class="dash-shortcut-icon">👥</span><span class="dash-shortcut-copy"><strong>Lista dos Alunos</strong><small>Consultar e gerir matrículas</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="dados" data-dash-shortcut="dados"><span class="dash-shortcut-icon">📋</span><span class="dash-shortcut-copy"><strong>Dados dos Alunos</strong><small>Consultar fichas individuais</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="comunicados" data-dash-shortcut="comunicados"><span class="dash-shortcut-icon">📢</span><span class="dash-shortcut-copy"><strong>Comunicados</strong><small>Mensagens e avisos da escola</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          </div>
-        </div>
-
-        <div class="dash-shortcut-category">
-          <div class="dash-category-heading"><span class="dash-category-icon">📊</span><div><h3>Avaliação</h3><p>Lançamento e consolidação de notas</p></div></div>
-          <div class="dash-shortcut-grid">
-            <button type="button" class="nav-btn dash-shortcut" data-tab="minipautas" data-dash-shortcut="minipautas"><span class="dash-shortcut-icon">📊</span><span class="dash-shortcut-copy"><strong>Mini-Pautas</strong><small>Lançar e consultar notas</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="pautastrim" data-dash-shortcut="pautastrim"><span class="dash-shortcut-icon">📈</span><span class="dash-shortcut-copy"><strong>Pautas Trimestrais</strong><small>Resultados por trimestre</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="pautageral" data-dash-shortcut="pautageral"><span class="dash-shortcut-icon">🗂️</span><span class="dash-shortcut-copy"><strong>Pauta Geral</strong><small>Consolidado anual</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="conselho" data-dash-shortcut="conselho"><span class="dash-shortcut-icon">⚖️</span><span class="dash-shortcut-copy"><strong>Conselho de Notas</strong><small>Consultar decisões finais</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          </div>
-        </div>
-
-        <div class="dash-shortcut-category">
-          <div class="dash-category-heading"><span class="dash-category-icon">📄</span><div><h3>Documentos</h3><p>Documentação escolar e individual</p></div></div>
-          <div class="dash-shortcut-grid">
-            <button type="button" class="nav-btn dash-shortcut" data-tab="boletim" data-dash-shortcut="boletim"><span class="dash-shortcut-icon">📄</span><span class="dash-shortcut-copy"><strong>Boletim do Aluno</strong><small>Emitir boletins de avaliação</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="termos" data-dash-shortcut="termos"><span class="dash-shortcut-icon">📜</span><span class="dash-shortcut-copy"><strong>Termos de Frequência</strong><small>Consultar e emitir termos</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="certificados" data-dash-shortcut="certificados"><span class="dash-shortcut-icon">🎓</span><span class="dash-shortcut-copy"><strong>Certificados</strong><small>Emitir certificados oficiais</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="cartao" data-dash-shortcut="cartao"><span class="dash-shortcut-icon">🪪</span><span class="dash-shortcut-copy"><strong>Cartões de Estudantes</strong><small>Gerar cartões escolares</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          </div>
-        </div>
-
-        <div class="dash-shortcut-category">
-          <div class="dash-category-heading"><span class="dash-category-icon">📉</span><div><h3>Relatórios</h3><p>Indicadores e análise de resultados</p></div></div>
-          <div class="dash-shortcut-grid">
-            <button type="button" class="nav-btn dash-shortcut" data-tab="estatistica" data-dash-shortcut="estatistica"><span class="dash-shortcut-icon">📉</span><span class="dash-shortcut-copy"><strong>Estatística</strong><small>Analisar dados escolares</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          </div>
-        </div>
-
-        <div class="dash-shortcut-category admin-only" aria-label="Atalhos de administração">
-          <div class="dash-category-heading"><span class="dash-category-icon">⚙️</span><div><h3>Administração</h3><p>Configuração e gestão do sistema</p></div></div>
-          <div class="dash-shortcut-grid">
-            <button type="button" class="nav-btn dash-shortcut" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições da Escola</strong><small>Configurar dados e parâmetros</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="users" data-dash-shortcut="users"><span class="dash-shortcut-icon">👤</span><span class="dash-shortcut-copy"><strong>Gestão de Utilizadores</strong><small>Gerir contas e permissões</small></span><span class="dash-shortcut-arrow">↗</span></button>
-            <button type="button" class="nav-btn dash-shortcut" data-tab="historicoescolar" data-dash-shortcut="historicoescolar"><span class="dash-shortcut-icon">📚</span><span class="dash-shortcut-copy"><strong>Histórico Escolar</strong><small>Importar e consultar classificações anteriores</small></span><span class="dash-shortcut-arrow">↗</span></button>
-          </div>
+        <div class="dash-shortcut-grid">
+          <button type="button" class="nav-btn dash-shortcut" data-tab="alunos" data-dash-shortcut="alunos"><span class="dash-shortcut-icon">👥</span><span class="dash-shortcut-copy"><strong>Lista dos Alunos</strong><small>Consultar e gerir matrículas</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut" data-tab="minipautas" data-dash-shortcut="minipautas"><span class="dash-shortcut-icon">📊</span><span class="dash-shortcut-copy"><strong>Mini-Pautas</strong><small>Lançar e consultar notas</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut" data-tab="pautastrim" data-dash-shortcut="pautastrim"><span class="dash-shortcut-icon">📈</span><span class="dash-shortcut-copy"><strong>Pautas Trimestrais</strong><small>Resultados por trimestre</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut" data-tab="pautageral" data-dash-shortcut="pautageral"><span class="dash-shortcut-icon">🗂️</span><span class="dash-shortcut-copy"><strong>Pautas Gerais</strong><small>Consolidado anual</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut" data-tab="termos" data-dash-shortcut="termos"><span class="dash-shortcut-icon">📜</span><span class="dash-shortcut-copy"><strong>Termos de Frequência</strong><small>Consultar e emitir termos</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut" data-tab="certificados" data-dash-shortcut="certificados"><span class="dash-shortcut-icon">🎓</span><span class="dash-shortcut-copy"><strong>Certificados</strong><small>Emitir certificados oficiais</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" class="nav-btn dash-shortcut admin-only" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições</strong><small>Configurar o sistema</small></span><span class="dash-shortcut-arrow">↗</span></button>
         </div>
       </section>
 
@@ -945,10 +907,7 @@
         </div>
       </div>
       <div id="teacher-accounts-status" style="margin:0 0 10px"></div>
-      <div class="card">
-        <div class="card-title mb">Utilizadores Pendentes</div>
-        <div id="users-pending"></div>
-      </div>
+      <div id="users-pending-card" style="display:none" aria-hidden="true"><div id="users-pending"></div></div>
       <div class="card mt">
         <div class="card-title mb">Utilizadores Aprovados</div>
         <div id="users-approved-controls" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><select class="fc" id="users-sort" style="max-width:170px"><option value="alpha">Ordenar: Alfabética</option><option value="class">Por classe</option><option value="turma">Por turma</option><option value="gender">Por género</option></select><select class="fc" id="users-filter-class" style="max-width:150px"><option value="">Todas as classes</option></select><select class="fc" id="users-filter-turma" style="max-width:140px"><option value="">Todas as turmas</option></select><select class="fc" id="users-filter-gender" style="max-width:140px"><option value="">Todos os géneros</option><option value="M">Masculino</option><option value="F">Feminino</option></select></div>
@@ -1032,7 +991,7 @@
             </div>
           </div>
         </div>
-        <div class="card">
+        <div class="card" id="def-card-cabecalho" style="display:none">
           <div class="card-title mb" style="margin-bottom:12px">📋 Cabeçalho Institucional</div>
           <div class="fg"><label class="fl">Linha 1</label><input type="text" class="fc" id="d-cab1"></div>
           <div class="fg"><label class="fl">Linha 2</label><input type="text" class="fc" id="d-cab2"></div>
@@ -1076,7 +1035,7 @@
           </div>
           <div id="d-conselho-data-preview" style="margin-top:10px;padding:8px 12px;background:var(--bg2);border-radius:8px;font-size:12px;color:var(--tx2);font-style:italic"></div>
         </div>
-        <div class="card">
+        <div class="card" id="def-card-cert-config" style="display:none">
           <div class="card-title mb" style="margin-bottom:12px">🎓 Configurações de Certificados</div>
           <div class="alert a-in" style="margin-bottom:12px;font-size:11px">ℹ️ Estes dados aparecem automaticamente em todos os certificados emitidos. Podem ser editados por aluno antes de imprimir.</div>
           <div class="fg"><label class="fl">Nº do Certificado (Prefixo/Sequência)</label><input type="text" class="fc" id="d-cert-num" placeholder="ex: MBA02/2025"></div>
@@ -1092,11 +1051,23 @@
           </div>
           <div class="fg"><label class="fl">Município da Escola</label><input type="text" class="fc" id="d-cert-municipio-escola" placeholder="ex: Catumbela"></div>
         </div>
-        <div class="card">
-          <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Directores de Turma</div>
-          <div class="alert a-in" style="margin-bottom:10px;font-size:11px">ℹ️ A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
-          <div id="d-dt-list"></div>
-          <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
+      </div>
+
+      <div class="card mt" id="section-teacher-assignments">
+        <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Gestão Pedagógica dos Professores</div>
+        <div class="alert a-in mb">Organize as disciplinas atribuídas aos professores e os Directores de Turma. As atribuições continuam a alimentar as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
+        <div class="teacher-assignments-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
+          <section style="min-width:0">
+            <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ac)">📚 Disciplinas dos Professores</div>
+            <div id="def-profs-list" style="margin-bottom:10px"></div>
+            <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
+          </section>
+          <section style="min-width:0">
+            <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ac)">👩‍🏫 Directores de Turma</div>
+            <div class="alert a-in" style="margin-bottom:10px;font-size:11px">A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
+            <div id="d-dt-list"></div>
+            <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
+          </section>
         </div>
       </div>
 
@@ -1840,7 +1811,7 @@
       </div>
 
       <!-- DIZERES DO CERTIFICADO -->
-      <div class="card mt" style="border:1px solid rgba(59,130,246,.35)">
+      <div class="card mt" id="def-card-cert-dizeres" style="display:none">
         <div class="card-title mb" style="margin-bottom:12px;color:#2563eb">📝 Dizeres Padrão do Certificado</div>
         <div class="alert a-in" style="margin-bottom:10px;font-size:11px">ℹ️ Edite o texto completo do certificado numa só caixa. Use <code style="background:var(--bg3);padding:1px 4px;border-radius:3px">{MARCAÇÕES}</code> para inserir dados automáticos.</div>
         <div style="background:var(--bg3);border-radius:8px;padding:9px 11px;margin-bottom:10px;font-size:10px;color:var(--tx3);line-height:1.9;border:1px solid var(--br)">
@@ -1897,7 +1868,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
             <div><h3>⚙️ Administração e regras académicas</h3><p>Controlos que determinam o funcionamento académico e as permissões de configuração.</p></div>
           </header>
           <div class="def-system-grid">
-            <div class="card" style="border:1px solid rgba(245,158,11,.4)">
+            <div class="card" id="def-card-vip-registos" style="display:none">
               <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🔐 Controlo de Registos de Utilizadores <span class="def-vip-tag">VIP</span></div>
               <div class="alert a-wa mb">Quando activado, novos registos só poderão escolher o cargo de Professor. Os cargos de administração ficam ocultos.</div>
               <label class="def-setting-toggle"><input type="checkbox" id="d-bloquear-admin-reg"> Bloquear registo de Administradores (apenas Professor permitido)</label>
@@ -1908,12 +1879,6 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div class="alert a-in mb">Adicione, remova, renomeie, reordene disciplinas e defina o divisor da média. As alterações reflectem-se nas pautas e documentos.</div>
               <div id="def-discs-classe-list" style="margin-bottom:10px"></div>
               <button class="btn btn-p btn-sm" id="btn-salvar-discs-classe">💾 Guardar Disciplinas por Classe</button>
-            </div>
-            <div class="card" id="section-discs-prof" style="border:1px solid rgba(59,130,246,.4)">
-              <div class="card-title mb" style="margin-bottom:12px;color:#3b82f6">📚 Disciplinas dos Professores <span class="def-vip-tag">VIP</span></div>
-              <div class="alert a-in mb">Atribua disciplinas aos professores. A Mini-Pauta apresenta apenas as disciplinas atribuídas a cada docente.</div>
-              <div id="def-profs-list" style="margin-bottom:10px"></div>
-              <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
             </div>
           </div>
         </section>
@@ -1940,7 +1905,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div id="autosync-status" class="def-muted-status"></div>
             </div>
 
-            <div class="card" id="section-quota-usage">
+            <div class="card" id="section-quota-usage" style="display:none">
               <div class="card-title mb" style="margin-bottom:12px">📊 Utilização e limites da Base de Dados</div>
               <div class="def-quota-heading"><span>Utilização diária</span><strong id="quota-pct-label">0%</strong></div>
               <div class="def-quota-track"><div id="quota-bar"></div></div>
