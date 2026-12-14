@@ -1,7 +1,7 @@
 /* Gestão segura do ciclo anual — análise e consolidação persistente dos resultados. */
 (function(){
 'use strict';
-const VERSION='0.6.0';
+const VERSION='0.6.1';
 let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
