@@ -90,4 +90,23 @@
 - Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `c3e2aff28776527195ebe7da5f7302a3a19bfcb5` (workflow «Validação da transição do Ano Lectivo», todos os passos concluídos).
 - O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
 - Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
-- Próxima fase: preparar e criar, de forma idempotente e transaccional, as matrículas do novo Ano Lectivo, sem alterar matrículas históricas.
+- A fase seguinte materializa o Histórico Escolar e cria as matrículas do novo Ano Lectivo, de forma idempotente e transaccional, sem alterar os registos operacionais do ano arquivado.
+
+## Fase 5 — materialização do Histórico Escolar e matrículas do ano seguinte
+
+- A execução só é permitida depois do arquivo integral estar registado como `verified`; o ZIP preserva o estado anterior à criação das novas matrículas.
+- Para cada aluno com identidade histórica resolvida, é criada ou reconciliada a matrícula do ano que termina, com classe, turma, turno, percurso, língua e resultado final.
+- As classificações são lidas da tabela operacional `notas` e mapeadas pelo currículo central da classe. São preservadas MT1, MT2, MT3, MFD, NE e REC. A classificação oficial final é registada separadamente em `FINAL`.
+- O cálculo de MFD e a fórmula de exame EJA/9.ª reproduzem as regras usadas no sistema operacional. A decisão do Conselho de Notas é lida directamente da RPC oficial; quando existe, a nota original é validada e a nota oficial fica em `FINAL`, sem apagar MFD/NE/REC.
+- Cada sincronização de classificações fica auditada por matrícula; alterações a classificações já importadas mantêm o arquivo anterior como prova do estado anterior.
+- Para cada transição `promote` ou `repeat` autorizada, é criado um novo registo em `alunos`, com novo identificador, preservando os dados pessoais e o `masterId`. A identidade histórica permanente é ligada ao novo identificador no ano seguinte.
+- A promoção segue 7.ª→8.ª, 8.ª→9.ª e EJA1→EJA2. A repetência mantém a classe e só é aceite depois da revisão administrativa. A turma e o turno são preservados como destino inicial, incluindo quando já existia uma matrícula do próximo ano criada anteriormente.
+- Os aprovados da 9.ª Classe e EJA2 são finalistas e não recebem matrícula no ano seguinte. Transferidos, desistentes e anulados também não recebem matrícula automática.
+- A execução é transaccional: falha de currículo, identidade, classificação, duplicação ou conflito em qualquer aluno reverte todo o lote. A RPC é idempotente; repetir a chamada depois de concluída devolve o resumo sem duplicar alunos ou matrículas.
+- A transição termina em `transition_ready`. Não altera automaticamente `S.ano` nem abre o ano seguinte; a activação do novo Ano Lectivo será uma fase separada e explícita.
+
+## Validação da Fase 5
+
+- Incluídos testes estáticos para segurança da RPC, arquivo prévio, identidade, currículos, notas oficiais, Conselho de Notas, finalistas, idempotência e interface.
+- A validação end-to-end com dados reais não foi executada: as migrações do ciclo anual continuam fora da base de produção e não serão aplicadas antes de a implementação estar completa.
+- A cópia de arquivo continua limitada a 100 MB; a execução das matrículas não altera esse limite.
