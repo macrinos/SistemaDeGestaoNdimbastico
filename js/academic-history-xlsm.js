@@ -86,7 +86,7 @@
   function likelyStudentName(value){
     const s=text(value);
     if(s.length<5||s.length>100||/[0-9]/.test(s)) return false;
-    if(classifyDiscipline(s,'regular')) return false;
+    if(/^(lingua portuguesa|lingua estrangeira|matematica|biologia|fisica|quimica|geografia|historia|educacao fisica|educacao moral e civica|educacao visual e plastica|educacao laboral|ingles|frances)$/.test(norm(s))) return false;
     const n=norm(s);
     if(/^(nao transita|transita|nao aprovado|aprovado|reprovado|reprovada|desistente|transferido|anulado|por apurar|apto|inapto|total|media|media geral|pauta final|conselho de notas)$/.test(n)) return false;
     if(/\b(nao transita|nao aprovado|conselho de notas|media da turma|total de alunos)\b/.test(n)) return false;
