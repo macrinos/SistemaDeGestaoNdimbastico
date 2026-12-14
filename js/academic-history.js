@@ -469,14 +469,14 @@ async function restorePendingImports(options={}){
   host.querySelectorAll('[data-delete-import]').forEach(btn=>btn.addEventListener('click',async()=>{
    const id=btn.dataset.deleteImport;
    const item=actionable.find(x=>String(x.id)===String(id));
-   if(!item||!confirm('Eliminar a importação pendente «'+item.file_name+'» e as respectivas linhas por rever? Esta operação não pode ser anulada. Históricos já gravados nunca são eliminados.'))return;
+   if(!item||!confirm('Eliminar as linhas ainda não gravadas da importação «'+item.file_name+'»? As matrículas e classificações já gravadas serão preservadas. Poderá importar novamente o mesmo ficheiro.'))return;
    btn.disabled=true;
    try{
-    await rpc('delete_academic_history_import_pending',{p_import_id:id});
+    const deletion=await rpc('delete_academic_history_import_pending',{p_import_id:id});
     try{localStorage.removeItem('sge:academic-history:review-draft:'+id);if(localStorage.getItem('sge:academic-history:last-import')===String(id))localStorage.removeItem('sge:academic-history:last-import');}catch(_){}
     const review=$('ah-review');
     if(idImportAtual===id&&review)review.innerHTML='<div class="card"><strong>Importação eliminada.</strong><p class="muted">Pode seleccionar novamente o ficheiro Excel para uma nova importação.</p></div>';
-    toast('Importação pendente eliminada.','success');
+    toast('Pendentes eliminados ('+Number(deletion.deleted_rows||0)+' linha(s)); '+Number(deletion.preserved_enrollments||0)+' matrícula(s) histórica(s) preservada(s). Pode importar novamente o ficheiro.','success',9000);
     await restorePendingImports({open:false});
    }catch(error){btn.disabled=false;toast(error.message||'Não foi possível eliminar a importação.','error');}
   }));
