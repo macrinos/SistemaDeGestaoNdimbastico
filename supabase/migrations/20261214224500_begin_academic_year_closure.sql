@@ -43,7 +43,7 @@ begin
 
   if exists (
     select 1 from public.academic_year_closures
-    where school_year=p_school_year and status in ('archived','opened')
+    where school_year=p_school_year and status in ('archived','opened','superseded')
   ) then
     raise exception 'Este Ano Lectivo já foi encerrado. Para alterar os resultados, use a reabertura administrativa auditada.';
   end if;
