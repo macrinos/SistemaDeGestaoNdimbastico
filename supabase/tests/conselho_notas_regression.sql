@@ -231,6 +231,7 @@ declare
   v_alteradas integer;
   v_original numeric;
   v_oficial numeric;
+  v_decisoes jsonb;
 begin
   select p.id into v_teacher
     from public.profiles p
@@ -330,8 +331,22 @@ begin
     raise exception 'O voto do júri não foi concluído correctamente: original %, oficial %.',
       v_original,v_oficial;
   end if;
+
+  -- O mesmo professor deve conseguir consultar a decisão oficial da turma do júri.
+  perform set_config(
+    'request.jwt.claims',
+    json_build_object('sub',v_teacher::text,'role','authenticated')::text,
+    true
+  );
+  select public.sge_conselho_decisoes_ano('2098/2099') into v_decisoes;
+  if jsonb_array_length(v_decisoes)<>1
+     or not (v_decisoes @> jsonb_build_array(jsonb_build_object(
+       'alunoId','TEST_CN_JURY_2098','disciplina','Matemática','notaOficial',10
+     ))) then
+    raise exception 'O júri não conseguiu consultar a decisão oficial da sua turma: %.',v_decisoes;
+  end if;
 end
-$$;
+$;
 
 -- 4) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
