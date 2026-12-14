@@ -7983,8 +7983,8 @@ async function previewTermo(aid, modoEdicao){
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
       const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
-      const mfd = aHist && !aHist._historicoCentral
-        ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2')
+      const mfd = aHist && !aHist._historicoCentral && aHist.classe!=='9' && aHist.classe!=='EJA2'
+        ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,false)
         : mfdBase;
       const rowDisc = aHist?._historicoCentral && n.disciplina ? n.disciplina : d;
       const neg = mfd!==null && Math.round(mfd)<10;
