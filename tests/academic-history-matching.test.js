@@ -58,3 +58,22 @@ test('correspondência parcial em qualquer fonte continua a exigir revisão',()=
  assert.equal(matching.resolveIdentityDecision(partial,none).action,'review');
  assert.equal(matching.resolveIdentityDecision(none,partial).action,'review');
 });
+
+
+test('nome exacto e único na lista actual prevalece sobre candidato histórico parcial',()=>{
+ const history={decision:'manual_review',candidates:[{student:{id:'h1'}}]};
+ const current={decision:'auto_link',student:{id:'c1'}};
+ const r=matching.resolveIdentityDecision(history,current);
+ assert.equal(r.action,'auto_link_current');
+ assert.equal(r.student.id,'c1');
+});
+test('nome exacto e único no histórico avança automaticamente quando não há conflito actual',()=>{
+ const history={decision:'auto_link',student:{id:'h1'}};
+ const current={decision:'no_candidate',candidates:[]};
+ assert.equal(matching.resolveIdentityDecision(history,current).action,'auto_link_history');
+});
+test('homónimos exactos na lista actual continuam em revisão',()=>{
+ const history={decision:'no_candidate',candidates:[]};
+ const current={decision:'manual_review',reason:'duplicate_exact_names',candidates:[{student:{id:'1'}},{student:{id:'2'}}]};
+ assert.equal(matching.resolveIdentityDecision(history,current).action,'review');
+});
