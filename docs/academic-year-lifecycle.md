@@ -144,3 +144,12 @@
 
 - Incluídos testes estáticos para autorização, motivo obrigatório, linhagem de versões, auditoria, bloqueio de novas versões sem reabertura, preservação das classificações do ano activo e reanálise do ano de origem.
 - A reabertura real não foi executada em produção; nenhuma migração do ciclo anual foi aplicada.
+
+## Estado global da implementação
+
+- Branch de trabalho: `feat/conclusao-transicao-ano-lectivo`.
+- Validação GitHub Actions concluída com sucesso no commit `7f9d911edf3e9262a26e392e3de8fe996538020c`: workflows de transição anual e de regressão do Histórico Escolar, incluindo todos os testes estáticos e verificações de sintaxe.
+- A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
+- A branch está 206 commits à frente e 0 atrás da `main`; a `main` permanece intacta.
+- Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
+- Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
