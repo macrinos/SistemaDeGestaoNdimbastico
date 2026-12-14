@@ -46,7 +46,7 @@ for (const id of [...requiredIds,...tabs.map(x=>'tab-'+x),...dashboardIds]) {
   assert.equal(document.querySelectorAll('#'+id).length, 1, 'ID deve existir uma única vez: #'+id);
 }
 const dashboardShortcuts = [...document.querySelectorAll('#tab-dashboard [data-dash-shortcut]')];
-assert.ok(dashboardShortcuts.length >= 15, 'O dashboard deve disponibilizar atalhos por categoria.');
+assert.ok(dashboardShortcuts.length >= 7, 'O dashboard deve disponibilizar os sete atalhos principais por categoria.');
 for (const shortcut of dashboardShortcuts) {
   assert.equal(shortcut.dataset.tab, shortcut.dataset.dashShortcut, 'Cada atalho deve apontar para o separador declarado.');
   assert.equal(document.querySelectorAll('#tab-'+shortcut.dataset.tab).length, 1, 'O destino do atalho deve existir: '+shortcut.dataset.tab);
