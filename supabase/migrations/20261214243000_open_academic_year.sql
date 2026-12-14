@@ -108,14 +108,29 @@ begin
   end if;
 
   if exists (
+    select 1
+    from public.academic_year_transitions t
+    join public.academic_year_results r
+      on r.closure_id=t.closure_id and r.current_student_id=t.current_student_id
+    where t.closure_id=p_closure_id
+      and t.transition_type not in ('promote','repeat')
+      and (
+        t.new_student_id is not null
+        or exists (select 1 from public.academic_history_student_links l where l.academic_student_id=r.academic_student_id and l.current_school_year=v_closure.next_school_year)
+        or exists (select 1 from public.academic_history_enrollments e where e.academic_student_id=r.academic_student_id and e.school_year=v_closure.next_school_year)
+        or exists (
+          select 1 from public.alunos current_row
+          join public.alunos next_row
+            on next_row.data->>'masterId'=current_row.data->>'masterId'
+           and next_row.data->>'anoLectivo'=v_closure.next_school_year
+          where current_row.id=r.current_student_id
+            and nullif(current_row.data->>'masterId','') is not null
+        )
+      )
+  ) or exists (
     select 1 from public.academic_year_transitions t
     where t.closure_id=p_closure_id
-      and (
-        (t.transition_type='finalist' and t.new_student_id is not null)
-        or (t.transition_type not in ('promote','repeat') and t.new_student_id is not null)
-        or t.review_status='pending'
-        or t.transition_type in ('manual_review','pending')
-      )
+      and (t.review_status='pending' or t.transition_type in ('manual_review','pending'))
   ) then
     raise exception 'Existem destinos indevidos, finalistas matriculados ou revisões pendentes.';
   end if;
