@@ -170,7 +170,7 @@ async function generatedDoc(classe,id) {
   if(classe==='9') {
     assert.equal(rows.length,16,'a tabela da 9.ª Classe deve manter 16 linhas');
     assert(bodyText.includes('13') && bodyText.includes('14'),'as classificações históricas devem ser inseridas');
-    const french=textCells(rows[1]),english=textCells(rows[2]);
+    const french=textCells(rows[2]),english=textCells(rows[3]);
     assert.deepEqual(french.slice(1,4),['13','14','15'],'as notas históricas devem ir para a linha da língua Francesa definida na turma');
     assert.notEqual(french[4],'--','a média final da língua de opção deve aparecer na linha Francesa');
     assert.deepEqual(english.slice(1,5),['--','--','--','--'],'a língua não escolhida deve conter -- em todas as colunas');
@@ -178,7 +178,7 @@ async function generatedDoc(classe,id) {
     assert.equal(rows.length,14,'a tabela EJA deve manter 14 linhas');
     assert(!bodyText.includes('Educação Física'),'Educação Física não pode surgir no certificado EJA');
     assert(bodyText.includes('Língua Inglesa'),'a língua estrangeira seleccionada deve manter a linha própria');
-    const french=textCells(rows[1]),english=textCells(rows[2]);
+    const french=textCells(rows[2]),english=textCells(rows[3]);
     assert.deepEqual(french.slice(1,3),['--','--'],'a linha Francesa deve ficar inactiva quando a turma escolhe Inglês');
     assert.equal(french[4],'--','a média final da língua não escolhida deve ser --');
     assert.deepEqual(english.slice(1,3),['12','13'],'as notas da língua de opção Inglesa devem aparecer na linha Inglesa');
