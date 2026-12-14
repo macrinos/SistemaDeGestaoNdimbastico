@@ -21,4 +21,4 @@ jobs:
         with:
           node-version: 22
       - run: node --check js/academic-history.js
-      - run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-matching.test.js
+      - run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js
