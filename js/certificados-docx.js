@@ -140,7 +140,7 @@
   function artigoLocalidade(value) {
     const nome = normalizarLocalidade(value);
     const de = new Set(['benguela','luanda','namibe','zaire','cunene','moxico','malanje','cuando','cubango','cuando cubango']);
-    const do = new Set(['lobito','balombo','bie','huambo','cuito','cub al','cub al','sumbe','porto amboim','soyo','mbanza kongo','ondjiva','menongue','luena','caxito','ndalatando','uige']);
+    const do = new Set(['lobito','balombo','bie','huambo','cuito','cubal','sumbe','porto amboim','soyo','mbanza kongo','ondjiva','menongue','luena','caxito','ndalatando','uige']);
     const da = new Set(['catumbela','ganda','huila','caconda','cacula','chibia','humpata','matala','cahama','bibala','baia farta','lunda norte','lunda sul']);
     if (de.has(nome)) return 'de';
     if (do.has(nome)) return 'do';
@@ -156,8 +156,8 @@
     const nome = normalizarLocalidade(disciplina);
     if (nome === 'lingua inglesa' || nome === 'lingua francesa') return 'Língua Estrangeira';
     if (/^(ed )?fisica$/.test(nome) || nome.includes('educacao fisica')) return 'Ed. Física';
-    if (nome.includes('moral') || nome === 'emc') return 'E.M.C';
-    if (nome.includes('visual') || nome === 'evp') return 'E.V.P';
+    if (nome.includes('moral') || nome === 'emc' || nome === 'e m c') return 'E.M.C';
+    if (nome.includes('visual') || nome === 'evp' || nome === 'e v p') return 'E.V.P';
     if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
     return String(disciplina || '').trim();
   }
