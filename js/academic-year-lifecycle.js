@@ -265,6 +265,11 @@ async function resumeCurrentClosure(){
  lastClosureVersion=result.data.closure_version;
  lastClosureReopenReason=result.data.reopen_reason||null;
  lastClosurePreviousStatus=null;
+ if(result.data.previous_version_id){
+  const previous=await rawClient().from('academic_year_closures').select('status').eq('id',result.data.previous_version_id).maybeSingle();
+  if(previous.error)throw previous.error;
+  lastClosurePreviousStatus=previous.data?.status||null;
+ }
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
  lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;
@@ -344,7 +349,7 @@ function renderArchiveButton(){
    (lastClosureStatus==='archived'
     ? '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-execute-transition">Criar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">Esta operação cria novos registos para os alunos autorizados, sem alterar os registos do ano arquivado.</div></div>'
     : lastClosureStatus==='transition_ready'
-      ? '<div class="alert a-ok" style="margin-top:12px">Transição concluída · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">Abrir Ano Lectivo '+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.</div></div>'
+      ? '<div class="alert a-ok" style="margin-top:12px">Transição concluída · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
       : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
    '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div></div>';
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
@@ -379,28 +384,34 @@ async function reopenCurrentClosure(){
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
- const button=$('ayl-reopen-closure'),status=$('ayl-reopen-status');
+ const button=$('ayl-reopen-closure');
  if(button){button.disabled=true;button.textContent='A reabrir…';}
- const result=await rawClient().rpc('reopen_academic_year_closure',{p_closure_id:lastClosureId,p_reason:String(reason).trim()});
- if(result.error)throw result.error;
- lastClosureId=result.data.closure_id;
- lastClosureSchoolYear=result.data.school_year;
- lastClosureNextYear=result.data.next_school_year;
- lastClosureVersion=result.data.closure_version;
- lastClosureReopenReason=String(reason).trim();
- lastClosurePreviousStatus=result.data.previous_status;
- lastClosureStatus='reopened';
- reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastAnalysis=null;
- renderArchiveButton();
- if(window.toast)window.toast('Nova versão de encerramento criada. A reanalisar '+lastClosureSchoolYear+'.','success',6000);
- await analyze(lastClosureSchoolYear);
- return result.data;
+ try{
+  const result=await rawClient().rpc('reopen_academic_year_closure',{p_closure_id:lastClosureId,p_reason:String(reason).trim()});
+  if(result.error)throw result.error;
+  lastClosureId=result.data.closure_id;
+  lastClosureSchoolYear=result.data.school_year;
+  lastClosureNextYear=result.data.next_school_year;
+  lastClosureVersion=result.data.closure_version;
+  lastClosureReopenReason=String(reason).trim();
+  lastClosurePreviousStatus=result.data.previous_status;
+  lastClosureStatus='reopened';
+  reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastAnalysis=null;
+  renderArchiveButton();
+  if(window.toast)window.toast('Nova versão de encerramento criada. A reanalisar '+lastClosureSchoolYear+'.','success',6000);
+  await analyze(lastClosureSchoolYear);
+  return result.data;
+ }finally{
+  if(button){button.disabled=false;button.textContent='Reabrir encerramento com motivo';}
+ }
 }
 async function openNextAcademicYear(){
  assertAdmin();
  if(!lastClosureId||lastClosureStatus!=='transition_ready'||!lastArchiveMeta)throw new Error('A transição tem de estar concluída e arquivada antes da abertura do novo ano.');
  const target=nextYearFromArchive();
- if(!window.confirm('Confirmar a abertura do Ano Lectivo '+target+'? O ano activo do sistema será alterado, sem eliminar os registos do ano anterior.'))return null;
+ const reconciliation=lastClosurePreviousStatus==='opened';
+ const confirmText=reconciliation?'Confirmar a reconciliação do encerramento de '+lastClosureSchoolYear+'? O Ano Lectivo '+target+' já está activo e não será alterado.':'Confirmar a abertura do Ano Lectivo '+target+'? O ano activo do sistema será alterado, sem eliminar os registos do ano anterior.';
+ if(!window.confirm(confirmText))return null;
  const button=$('ayl-open-next-year'),status=$('ayl-open-year-status');
  if(button){button.disabled=true;button.textContent='A abrir Ano Lectivo…';}
  if(status)status.textContent='A validar as matrículas e a actualizar a configuração central…';
@@ -447,8 +458,8 @@ async function openNextAcademicYear(){
    console.warn('[Ano Lectivo] O ano foi aberto no Supabase, mas a interface precisa de actualização:',refreshError);
   }
   renderArchiveButton();
-  if(localRefreshError)window.toast?.('Ano Lectivo '+target+' aberto no Supabase. Recarregue a aplicação para concluir a actualização deste dispositivo.','warning',9000);
-  else if(window.toast)window.toast('Ano Lectivo '+target+' aberto e sincronizado com o Supabase.','success',7000);
+  if(localRefreshError)window.toast?.('Encerramento reconciliado no Supabase. Recarregue a aplicação para concluir a actualização deste dispositivo.','warning',9000);
+  else if(window.toast)window.toast(reconciliation?'Reabertura reconciliada e auditada. O Ano Lectivo activo foi preservado.':'Ano Lectivo '+target+' aberto e sincronizado com o Supabase.','success',7000);
   return opened.data;
  }finally{
   if(button){button.disabled=false;button.textContent='Abrir Ano Lectivo '+target;}
@@ -791,7 +802,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
