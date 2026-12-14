@@ -372,7 +372,7 @@ async function archiveCurrentClosure(){
    ...historyLinks.map(row=>row.academic_student_id),
    ...results.map(row=>row.academic_student_id)
   ].filter(Boolean).map(String)));
-  const historyEnrollments=await fetchRowsByIds(client,'academic_history_enrollments','academic_student_id',historyStudentIds);
+  const allHistoryLinks=await fetchRowsByIds(client,'academic_history_student_links','academic_student_id',historyStudentIds);\n  const historyEnrollments=await fetchRowsByIds(client,'academic_history_enrollments','academic_student_id',historyStudentIds);
   const allHistoryStudentIds=Array.from(new Set([...historyStudentIds,...historyEnrollments.map(row=>row.academic_student_id)].filter(Boolean).map(String)));
   const historyStudents=await fetchRowsByIds(client,'academic_history_students','id',allHistoryStudentIds);
   const historyGrades=await fetchRowsByIds(client,'academic_history_grades','enrollment_id',historyEnrollments.map(row=>row.id));
@@ -386,8 +386,8 @@ async function archiveCurrentClosure(){
   const historyImports=await fetchRowsByIds(client,'academic_history_imports','id',importIds);
   const importRows=await fetchRowsByIds(client,'academic_history_import_rows','import_id',importIds);
   const historyAuditIds=Array.from(new Set([
-   ...allHistoryStudentIds,...historyEnrollments.map(row=>row.id),
-   ...importIds,...importRows.map(row=>row.id)
+   ...allHistoryStudentIds,...allHistoryLinks.map(row=>row.current_student_id),...historyEnrollments.map(row=>row.id),
+   ...importIds,...importRows.map(row=>row.id),...allHistoryLinks.map(row=>row.id)
   ].filter(Boolean).map(String)));
   const historyAudit=await fetchRowsByIds(client,'academic_history_audit_log','entity_id',historyAuditIds);
   const legacyAuditAll=await fetchAllRows(client,'historico');
@@ -410,7 +410,8 @@ async function archiveCurrentClosure(){
    'escola/definicoes-escola.json':schoolSettings,
    'escola/configuracoes-ano.json':yearConfig,
    'historico/identidades.json':historyStudents,
-   'historico/ligacoes-ano.json':historyLinks,
+   'historico/ligacoes-ano-corrente.json':historyLinks,
+   'historico/ligacoes-todos-os-anos.json':allHistoryLinks,
    'historico/matriculas-todas-as-classes-e-anos.json':historyEnrollments,
    'historico/classificacoes.json':historyGrades,
    'historico/curriculos.json':curricula,
