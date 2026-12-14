@@ -778,7 +778,10 @@
         <div class="card mb">
           <div class="card-title">Cálculo das Médias Finais do Ciclo</div>
           <p class="muted">Calcula, para todos os alunos elegíveis da 9.ª Classe e do 2.º Ano EJA, a média de cada disciplina a partir das classificações finais das três classes do Ensino Básico ou das duas classes do EJA. A Média Geral é a média aritmética das médias finais das disciplinas oficiais. Não altera notas nem grava classificações.</p>
-          <button type="button" class="btn btn-p" id="btn-calcular-medias-cert">🧮 Calcular médias de todos os alunos</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-p" id="btn-calcular-medias-cert">🧮 Calcular médias de todos os alunos</button>
+            <button type="button" class="btn btn-g" id="btn-salvar-medias-cert" style="display:none" disabled>☁️ Salvar Médias na base de dados</button>
+          </div>
           <div id="cert-medias-progress" class="muted" style="margin-top:10px" aria-live="polite">Ainda não foi executado nenhum cálculo.</div>
         </div>
         <div id="cert-medias-resultados"></div>
