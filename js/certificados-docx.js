@@ -254,9 +254,9 @@
 
       // Média Final do Ciclo no texto deve coincidir com a média da tabela.
       value = textOf(p);
-      if (/média\s+final\s+do\s+ciclo/i.test(value)) {
-        replaceRegex(p, /média\s+final\s+do\s+ciclo\s*(?:de\s*)?:?\s*\d+(?:[,.]\d+)?\s*valores?/i,
-          'Média Final do Ciclo de ' + mediaFinal + ' valores');
+      if (/média\s+final(?:\s+do\s+ciclo)?/i.test(value)) {
+        replaceRegex(p, /média\s+final(?:\s+do\s+ciclo)?\s+(?:de\s*)?:?\s*\d+(?:[,.]\d+)?(?:\s*\([^)]*\))?\s+valores?/i,
+          'Média Final de ' + mediaFinal + ' (' + extenso(data.mGeral) + ') valores');
       }
 
       if (!/certifica\s+que/i.test(textOf(p))) return;
@@ -276,6 +276,11 @@
       replaceRegex(p,
         /natural\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?\s+Município\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?\s+Província\s+(?:(?:do|da|de)\s+)?([^,]+?)\s*,?/i,
         'natural ' + naturalTexto + ', Município ' + municipioTexto + ', Província ' + provinciaTexto + ',');
+      // Remove o fragmento residual "enguela" que alguns modelos Word deixam
+      // imediatamente depois da província de Benguela.
+      if (normalizarLocalidade(provincia) === 'benguela') {
+        replaceRegex(p, /(Província\s+(?:(?:do|da|de)\s+)?Benguela\s*,)\s*enguela\b/i, '$1');
+      }
 
       replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
         'portador(a) do B.I./Passaporte nº ' + bi + ', passado pelo arquivo de Identificação ' + arquivo + ' aos ' + biData + ',');
@@ -405,9 +410,14 @@
     const isEJA = aluno.classe === 'EJA2';
     if (aluno.classe !== '9' && !isEJA) throw new Error('Os modelos oficiais disponíveis são para a 9.ª Classe e o 2.º Ano EJA.');
     const data = await window.calcNotasCiclo(aluno);
-    // A média do certificado é a soma das médias finais por disciplina,
-    // dividida pelo número oficial de disciplinas do ciclo (12 na 9.ª; 11 no EJA).
-    const dataCertificado = { ...data, mGeral: calcularMediaFinalCiclo(data, isEJA) };
+    if (typeof window.calcularMediaFinalCertificado !== 'function') {
+      throw new Error('O cálculo central das médias finais do certificado não está disponível. Actualize a página e tente novamente.');
+    }
+    const calculoMedia = window.calcularMediaFinalCertificado(data,aluno);
+    if (calculoMedia.faltas.length) {
+      throw new Error('Certificado não emitido: faltam classificações finais em '+calculoMedia.faltas.join(', ')+'. Verifique o Histórico Escolar.');
+    }
+    const dataCertificado = { ...data, mFinais:calculoMedia.mFinais, mGeral:calculoMedia.mGeral };
     const templateUrl = TEMPLATES[aluno.classe];
     const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Não foi possível carregar o modelo DOCX original (' + response.status + ').');
