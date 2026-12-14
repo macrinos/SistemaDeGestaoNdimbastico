@@ -696,18 +696,24 @@ function patchCertificateCalc(){
  const original=window.calcNotasCiclo;
  window.calcNotasCiclo=async function(student){
   const result=await original(student);
-  let history=[];
-  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Histórico central indisponível; certificado mantém cálculo anterior.',error);return result;}
   const cycle=result.ciclo||(['EJA1','EJA2'].includes(student.classe)?['EJA1','EJA2']:['7','8','9']);
   const idx=cycle.indexOf(student.classe);
   if(idx<=0)return result;
+
+  // A consulta central é obrigatória quando o Certificado depende de classes
+  // anteriores. Não emitir um documento aparentemente completo com cache vazia.
+  const history=await getStudentHistory(student.id);
   for(let i=0;i<idx;i++){
    const cl=cycle[i],item=chooseEnrollment(history,cl);
    if(!item)continue;
    const e=item.enrollment,grades=mapGrades(item),disciplines=[];
-   // Se existe matrícula histórica central, esta substitui integralmente
-   // qualquer valor legado calculado pela rotina anterior. MFD ausente fica ausente.
-   result.npClasse[cl] = {};
+   if(!e.school_year)throw new Error('Certificado cancelado: o histórico central da '+cl+' não identifica o ano lectivo.');
+   if(typeof window._sgeExigirDecisoesConselhoActualizadas==='function'){
+    await window._sgeExigirDecisoesConselhoActualizadas(e.school_year);
+   }
+   // Uma matrícula central confirmada substitui a coluna legada inteira.
+   result.npClasse[cl]={};
+   const alunoHistorico={...student,id:student.id,classe:cl};
    Object.entries(grades).forEach(([key,g])=>{
     const [code,variant]=key.split('|');
     if(cl.startsWith('EJA')&&code==='educacao_fisica')return;
@@ -717,17 +723,21 @@ function patchCertificateCalc(){
      if(!disc)return;
     }
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
-    const mfd=g.mfd!=null?Number(g.mfd):null;
-    if(mfd==null||!Number.isFinite(Number(mfd)))return;
-    result.npClasse[cl][disc]=Math.round(Number(mfd));
+    const mfd=g.mfd==null||g.mfd===''?null:Number(g.mfd);
+    if(mfd===null||!Number.isFinite(mfd))return;
+    const nota={mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec};
+    const oficial=typeof window._sgeNotaFinalOficial==='function'
+      ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
+      : mfd;
+    if(oficial===null||oficial===undefined||!Number.isFinite(Number(oficial)))return;
+    result.npClasse[cl][disc]=Math.round(Number(oficial));
     disciplines.push(disc);
    });
    result.disciplinasPorClasse[cl]=Array.from(new Set(disciplines));
   }
+
   const all=new Set();
   Object.values(result.disciplinasPorClasse||{}).forEach(ds=>(ds||[]).forEach(d=>all.add(d)));
-  // Preservar a ordem oficial das linhas do certificado; a RPC devolve
-  // classificações ordenadas por código técnico, não pela sequência curricular.
   const certificateOrder=['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral','Educação Laboral e Empreendedorismo','Empreendedorismo'];
   const rank=d=>{const i=certificateOrder.indexOf(d);return i<0?999:i;};
   result.dd=Array.from(all).sort((a,b)=>rank(a)-rank(b)||String(a).localeCompare(String(b),'pt-PT'));
@@ -748,8 +758,6 @@ function patchCertificateCalc(){
     /Educação Física|Ed\. Física/i.test(d)?'Ed. Física':d;
    const v=result.npClasse[cl]?.[d];if(v==null)return;(valuesBySlot[slot] ||= []).push(Number(v));
   }));
-  // Ausência de MFD não é zero: só entram na média as disciplinas com
-  // classificação histórica oficial efectivamente registada.
   const averages=slots.map(slot=>{
    const v=valuesBySlot[slot]||[];
    return v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):null;
@@ -760,6 +768,9 @@ function patchCertificateCalc(){
  window._ahCertPatched=true;
 }
 function install(){
+ // Instalar os motores de consulta usados pelos documentos mesmo quando a
+ // aba de gestão do Histórico Escolar não está montada no DOM.
+ if(canManageHistory()){patchGetN();patchCertificateCalc();}
  if(!document.getElementById('tab-historicoescolar'))return;
  // A sessão Supabase pode ser restaurada depois do DOMContentLoaded. Não
  // abandonar a instalação por ainda não existir currentUser nesse instante.
@@ -771,7 +782,7 @@ function install(){
    b.style.display='';nav.appendChild(b);
   }
   renderTab();
-  patchGetN();patchCertificateCalc();attachHistoryButton();
+  attachHistoryButton();
  }
 }
 // Revalidar quando o utilizador abre a aba: cobre sessões restauradas sem
