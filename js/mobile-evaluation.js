@@ -46,14 +46,84 @@
     const field=(input.dataset.campo||'').toUpperCase();
     return name+' — '+field;
   }
+
+  function headerLabels(table){
+    const rows=Array.from(table.querySelectorAll('thead tr'));
+    if(!rows.length)return [];
+    const grid=[];
+    rows.forEach((row,ri)=>{
+      grid[ri]=grid[ri]||[];
+      let col=0;
+      Array.from(row.children).forEach(cell=>{
+        while(grid[ri][col])col++;
+        const rs=Math.max(1,cell.rowSpan||1),cs=Math.max(1,cell.colSpan||1);
+        for(let r=ri;r<ri+rs;r++){
+          grid[r]=grid[r]||[];
+          for(let c=col;c<col+cs;c++)grid[r][c]=cell;
+        }
+        col+=cs;
+      });
+    });
+    const width=Math.max(0,...grid.map(r=>r.length));
+    return Array.from({length:width},(_,col)=>{
+      const parts=[];
+      grid.forEach(row=>{
+        const cell=row[col];
+        const value=cell?cell.textContent.replace(/\\s+/g,' ').trim():'';
+        if(value&&!parts.includes(value))parts.push(value);
+      });
+      return parts.join(' · ');
+    });
+  }
+  function enhanceEvaluationTables(){
+    const containers=[
+      ...document.querySelectorAll('#pt-container'),
+      ...document.querySelectorAll('#pg-container'),
+      ...document.querySelectorAll('#tab-estatistica')
+    ];
+    containers.forEach(container=>{
+      container.querySelectorAll('table').forEach(table=>{
+        if(!table.querySelector('thead th'))return;
+        const labels=headerLabels(table);
+        if(!labels.length)return;
+        table.classList.add('sge-eval-mobile-table');
+        Array.from(table.querySelectorAll('tbody tr')).forEach(row=>{
+          if(row.querySelector('td[colspan]'))return;
+          row.classList.add('sge-eval-mobile-row');
+          Array.from(row.cells).forEach((cell,index)=>{
+            if(cell.tagName!=='TD')return;
+            if(!cell.dataset.label)cell.dataset.label=labels[index]||('Coluna '+(index+1));
+            if(index===1 && (container.id==='pt-container'||container.id==='pg-container'))cell.classList.add('sge-eval-student-name');
+          });
+        });
+        if(container.id!=='pt-container'&&container.id!=='pg-container'&&!container.closest('#tab-estatistica'))return;
+        let toolbar=table.parentElement&&table.parentElement.querySelector(':scope > .sge-eval-view-toolbar');
+        if(!toolbar){
+          toolbar=document.createElement('div');
+          toolbar.className='sge-eval-view-toolbar no-print';
+          toolbar.innerHTML='<span>Apresentação</span><button type="button" class="btn btn-sm sge-eval-view-toggle">Ver tabela</button>';
+          table.parentElement.insertBefore(toolbar,table);
+          const button=toolbar.querySelector('button');
+          button.addEventListener('click',()=>{
+            const active=container.classList.toggle('sge-eval-table-mode');
+            button.textContent=active?'Ver cartões':'Ver tabela';
+            button.setAttribute('aria-pressed',active?'true':'false');
+          });
+        }
+      });
+    });
+  }
   function start(){
     enhanceMiniPauta();
     const root=document.getElementById('mp-container');
     if(root&&!root.dataset.sgeMpObserver){
       root.dataset.sgeMpObserver='1';
-      new MutationObserver(enhanceMiniPauta).observe(root,{childList:true,subtree:true});
+      new MutationObserver(()=>{
+        enhanceMiniPauta();
+        enhanceEvaluationTables();
+      }).observe(root,{childList:true,subtree:true});
     }
   }
-  window.sgeMobileEvaluationRefresh=enhanceMiniPauta;
+  window.sgeMobileEvaluationRefresh=enhanceMiniPauta;\n  window.sgeMobileEvaluationTablesRefresh=enhanceEvaluationTables;
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();
 })();

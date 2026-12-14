@@ -11,6 +11,7 @@ on:
       - 'js/mobile-lists.js'
       - 'js/mobile-evaluation.js'
       - 'scripts/test-mobile-evaluation.mjs'
+      - 'scripts/test-mobile-evaluation-tables.mjs'
       - 'css/styles.css'
       - 'css/mobile.css'
       - 'scripts/mobile-css-baseline.css'
@@ -48,6 +49,8 @@ jobs:
         run: node scripts/test-mobile-lists.mjs
       - name: Testar ergonomia móvel das Mini-Pautas
         run: node scripts/test-mobile-evaluation.mjs
+      - name: Testar cartões móveis e modo tabela das pautas/estatísticas
+        run: node scripts/test-mobile-evaluation-tables.mjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
