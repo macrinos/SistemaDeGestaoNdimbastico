@@ -14,6 +14,7 @@ for (const fn of [
 
 assert.ok(migration.includes('security invoker'), 'As RPCs devem respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'As operações devem exigir administrador autenticado.');
+assert.ok(migration.includes('from public.academic_history_student_links l'), 'Ligações históricas já confirmadas devem ter prioridade.');
 assert.ok(migration.includes("process_number_normalized = v_result.result_data->>'process_number_normalized'"), 'A proposta deve priorizar o número de processo normalizado.');
 assert.ok(migration.includes("full_name_normalized = v_result.result_data->>'full_name_normalized'"), 'O nome exacto só pode ser a segunda hipótese.');
 assert.ok(migration.includes("'ambiguous' else 'pending'"), 'Candidatos ambíguos devem permanecer pendentes.');
