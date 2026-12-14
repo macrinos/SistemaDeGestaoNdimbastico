@@ -258,10 +258,15 @@ function calcularMediaFinalCertificado(data, aluno) {
     if (valores.length === classes.length) {
       const media = valores.reduce((a,b)=>a+b,0)/classes.length;
       medias[slot] = media; mFinais[slot] = Math.round(media); somaMedias += media;
-      disciplinasOriginais.forEach(nome=>{mFinais[nome]=Math.round(media);});
       if (slot === 'Língua Estrangeira') {
-        mFinais['Língua Inglesa']=Math.round(media);
-        mFinais['Língua Francesa']=Math.round(media);
+        // A tabela apresenta apenas a língua efectivamente cursada no último
+        // ano do ciclo, embora a média considere as classes anteriores.
+        const ultimaClasse = classes[classes.length-1];
+        const linguaFinal = ((data.disciplinasPorClasse && data.disciplinasPorClasse[ultimaClasse]) || [])
+          .find(nome => normalizarSlotMediaCertificado(nome) === slot);
+        if (linguaFinal) mFinais[linguaFinal] = Math.round(media);
+      } else {
+        disciplinasOriginais.forEach(nome=>{mFinais[nome]=Math.round(media);});
       }
     } else {
       medias[slot]=null; mFinais[slot]=null;
