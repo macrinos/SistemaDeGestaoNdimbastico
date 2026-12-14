@@ -220,7 +220,38 @@ begin
 end
 $$;
 
--- 3) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
+-- 3) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
+-- nem objectos sem disciplinas votadas.
+do $
+declare
+  v_aluno_rejeitado boolean := false;
+  v_voto_rejeitado boolean := false;
+begin
+  begin
+    perform public.sge_conselho_guardar_voto(
+      '2098/2099','8','Y','TEST_CN_ALUNO_INEXISTENTE',
+      jsonb_build_object('nome','INVÁLIDO','discsVotadas',jsonb_build_array('Matemática'))
+    );
+  exception when foreign_key_violation then
+    v_aluno_rejeitado := true;
+  end;
+
+  begin
+    perform public.sge_conselho_guardar_voto(
+      '2098/2099','8','Y','TEST_CN_OK_2098',
+      jsonb_build_object('nome','INVÁLIDO','discsVotadas','[]'::jsonb)
+    );
+  exception when invalid_parameter_value then
+    v_voto_rejeitado := true;
+  end;
+
+  if not v_aluno_rejeitado or not v_voto_rejeitado then
+    raise exception 'A validação preventiva de aluno/voto não bloqueou dados inválidos.';
+  end if;
+end
+$;
+
+-- 4) Atomicidade: se uma nota muda depois do voto, nenhuma parte da acta
 -- pode ser gravada, nem mesmo uma decisão anterior ao aluno inválido.
 insert into public.alunos(id, data) values
 ('TEST_CN_ROLLBACK_A', jsonb_build_object(
