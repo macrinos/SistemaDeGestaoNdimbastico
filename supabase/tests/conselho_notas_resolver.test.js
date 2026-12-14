@@ -66,3 +66,17 @@ test('em 9.ª/EJA2, conserva a nota de exame original e só aplica 10 à discipl
   assert.equal(exame.ne,12);
   assert.equal(exame.rec,null);
 });
+
+test('a acta persistida é carregada antes de sair quando já não existem candidatos', () => {
+  const start = source.indexOf('async function loadConselho');
+  const end = source.indexOf('function _abrirModalVotado', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const load = source.slice(start, end);
+  const stateRead = load.indexOf('const _estadoCN = await _sgeCarregarEstadoConselho');
+  const noCandidates = load.indexOf('if(!lista.length)');
+  assert.ok(stateRead >= 0 && noCandidates > stateRead,
+    'O estado remoto deve ser lido antes do retorno por lista vazia.');
+  assert.ok(load.includes('cn-acta-salva-sem-candidatos'),
+    'A acta concluída deve continuar consultável quando as aprovações retiram os alunos da lista.');
+});
