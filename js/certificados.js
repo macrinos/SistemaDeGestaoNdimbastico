@@ -319,19 +319,19 @@ async function calcularMediasTodosCertificados() {
         return {aluno,calculo:calcularMediaFinalCertificado(dados,aluno),erro:''};
       }catch(error){return {aluno,calculo:null,erro:error.message||'Falha no cálculo'};}
     }));
-    _certMediasResultadosMemoria=resultados.filter(x=>x.calculo);
+    _certMediasResultadosMemoria=resultados;
     _certMediasAnoCalculado=(typeof S==='object'&&S&&S.ano)?S.ano:(window.S&&window.S.ano)||'';
     try{
       localStorage.setItem('sge_cert_medias_ciclo_local',JSON.stringify({
         ano:_certMediasAnoCalculado,calculadoEm:new Date().toISOString(),
-        resultados:_certMediasResultadosMemoria.map(x=>({aluno:{id:x.aluno.id,nome:x.aluno.nome,classe:x.aluno.classe,turma:x.aluno.turma,anoLectivo:x.aluno.anoLectivo},calculo:x.calculo}))
+        resultados:_certMediasResultadosMemoria.filter(x=>x.calculo).map(x=>({aluno:{id:x.aluno.id,nome:x.aluno.nome,classe:x.aluno.classe,turma:x.aluno.turma,anoLectivo:x.aluno.anoLectivo},calculo:x.calculo}))
       }));
     }catch(e){console.warn('[Certificados] Cache local das médias indisponível:',e);}
     renderResultadosMediasCertificados(resultados);
     const erros=resultados.filter(x=>x.erro).length;
     const comZeros=resultados.filter(x=>x.calculo&&x.calculo.faltas.length).length;
     if(progress)progress.textContent='Concluído em paralelo: '+resultados.length+' aluno(s); '+comZeros+' com classificações em falta (contadas como zero); '+erros+' erro(s). As médias estão disponíveis localmente para os certificados.';
-    if(saveBtn){saveBtn.disabled=false;saveBtn.style.display='';}
+    if(saveBtn){saveBtn.disabled=erros>0;saveBtn.style.display='';}
   }catch(error){
     console.error('[Certificados] Cálculo das médias:',error);
     if(progress)progress.textContent='Falha ao calcular: '+(error.message||error);
@@ -344,6 +344,8 @@ async function calcularMediasTodosCertificados() {
 async function salvarMediasCertificadosSupabase(){
   const btn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress');
   if(!_certMediasResultadosMemoria.length){if(progress)progress.textContent='Calcule primeiro as médias.';return;}
+  const falhas=_certMediasResultadosMemoria.filter(x=>!x.calculo);
+  if(falhas.length){if(progress)progress.textContent='Gravação bloqueada: '+falhas.length+' aluno(s) tiveram erro de cálculo. Execute novamente o cálculo para garantir que todas as médias ficam gravadas.';return;}
   const client=window._SB&&(window._SB._clientWrite||window._SB._client);
   if(!client||typeof client.from!=='function'){if(progress)progress.textContent='Supabase indisponível; as médias continuam disponíveis localmente.';return;}
   if(!window.currentUser||window.currentUser.profileRole!=='admin'){if(progress)progress.textContent='Apenas o Administrador pode guardar as médias.';return;}
