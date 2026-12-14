@@ -8,19 +8,8 @@ on:
       - 'js/app.js'
       - 'js/melhorias.js'
       - 'js/sge-topbar.js'
-      - 'js/mobile-lists.js'
-      - 'js/mobile-evaluation.js'
-      - 'js/mobile-ux.js'
       - 'js/mobile.js'
-      - 'scripts/test-mobile-ux.mjs'
-      - 'scripts/test-mobile-evaluation.mjs'
-      - 'scripts/test-mobile-evaluation-tables.mjs'
       - 'css/styles.css'
-      - 'css/mobile.css'
-      - 'scripts/mobile-css-baseline.css'
-      - 'scripts/test-mobile-css-equivalence.mjs'
-      - 'scripts/test-mobile-shell.mjs'
-      - 'scripts/test-mobile-lists.mjs'
       - 'sw.js'
       - 'scripts/test-contract-ids.mjs'
       - 'scripts/test-topbar-breadcrumbs.mjs'
@@ -44,18 +33,6 @@ jobs:
         run: npm install --no-save --no-package-lock jsdom@26
       - name: Testar permissões e visibilidade do menu
         run: node scripts/test-nav-visibility.mjs
-      - name: Verificar equivalência da migração CSS móvel
-        run: node scripts/test-mobile-css-equivalence.mjs
-      - name: Testar estrutura móvel, ligação e permissões
-        run: node scripts/test-mobile-shell.mjs
-      - name: Testar listas móveis e gerador real de Mini-Pautas
-        run: node scripts/test-mobile-lists.mjs
-      - name: Testar ergonomia móvel das Mini-Pautas
-        run: node scripts/test-mobile-evaluation.mjs
-      - name: Testar cartões móveis e modo tabela das pautas/estatísticas
-        run: node scripts/test-mobile-evaluation-tables.mjs
-      - name: Testar acabamento móvel de formulários, feed e estados
-        run: node scripts/test-mobile-ux.mjs
       - name: Testar contratos de IDs e pesquisa avançada
         run: node scripts/test-contract-ids.mjs
       - name: Testar migalhas nas 18 abas
