@@ -239,11 +239,34 @@ async function renderImport(id){
  const host=$('ah-review');
  if(!host) return;
  host.innerHTML='<div class="card">A carregar linhas de revisão…</div>';
- const [result,context]=await Promise.all([
+ let [result,context]=await Promise.all([
   getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
  ]);
  if(!result?.import) throw new Error('Importação não encontrada.');
- const allRows=result.rows||[];
+ let allRows=result.rows||[];
+ // Reavaliar automaticamente as linhas pendentes ao abrir a importação.
+ // Isto corrige também importações antigas que ficaram em revisão antes da
+ // regra de prioridade das correspondências exactas estar activa.
+ const pendingBefore=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
+ const confirmedBefore=allRows.some(r=>['confirmed_existing','create_new'].includes(r.match_status));
+ // Reavaliar pendentes e, mesmo sem pendentes, tentar concluir a gravação
+ // de identidades que já foram confirmadas numa sessão anterior.
+ if(result.import.import_status==='review'&&(pendingBefore.length||confirmedBefore)){
+  const parsedForRecheck=allRows.map(row=>({
+   source_sheet:row.source_sheet,source_row:row.source_row,
+   source_full_name:row.source_full_name,
+   parser_duplicate:row.parser_duplicate??row.raw_student_data?.parser_duplicate,
+   raw_student_data:row.raw_student_data||{}
+  }));
+  const reconciliation=await autoReviewImport(id,parsedForRecheck);
+  if(reconciliation.commitError){
+   throw new Error('As identidades estão confirmadas, mas a gravação do Histórico Escolar falhou: '+reconciliation.commitError);
+  }
+  [result,context]=await Promise.all([
+   getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
+  ]);
+  allRows=result?.rows||[];
+ }
  const rows=allRows.filter(r=>['candidate','pending'].includes(r.match_status));
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
  const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
