@@ -5,9 +5,11 @@ const mobileCss = readFileSync(new URL('../css/mobile.css', import.meta.url), 'u
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const mobileJs = readFileSync(new URL('../js/mobile.js', import.meta.url), 'utf8');
 assert.ok(baseline.length > 8000, 'Baseline deve conter o CSS original completo.');
-assert.ok(mobileCss.includes(baseline), 'css/mobile.css deve preservar integralmente o CSS injectado original, byte-a-byte.');
+assert.equal(mobileCss, '@media (max-width:768px) {\n'+baseline.trim()+'\n}\n', 'css/mobile.css deve regressar exactamente ao CSS móvel de base, sem camadas adicionais de redesign.');
 assert.ok(mobileCss.startsWith('@media (max-width:768px) {'), 'Todo o CSS móvel deve ficar isolado em @media (max-width:768px).');
 assert.ok(html.includes('id="sge-mobile-css" rel="stylesheet" href="css/mobile.css" media="(max-width:768px)"'), 'O CSS deve carregar depois de styles.css apenas até 768px.');
 assert.ok(!mobileJs.includes('s.textContent = `'), 'mobile.js não deve injectar o CSS.');
 assert.ok(mobileJs.includes("link.id = 'sge-mobile-css'"), 'O ID contratual deve ter fallback.');
+assert.ok(!mobileJs.includes('mob-ready'), 'Não deve permanecer o contentor flex experimental que afectou o layout.');
+assert.ok(!mobileJs.includes('visualViewport.addEventListener'), 'Não deve permanecer o corrector experimental de rotação.');
 console.log('M1 CSS equivalence: PASS — '+baseline.length+' caracteres originais preservados byte-a-byte; '+(mobileCss.length-baseline.length)+' caracteres adicionais de regras M1–M3.');
