@@ -382,7 +382,18 @@ begin
                (array_agg(council_rows.decision))[1] as decision_data
         from jsonb_array_elements(v_council) as council_rows(decision)
         where council_rows.decision->>'alunoId'=v_result.current_student_id
-          and lower(trim(coalesce(council_rows.decision->>'disciplina','')))=lower(trim(name_match.note_name))
+          and (
+            lower(trim(coalesce(council_rows.decision->>'disciplina','')))=lower(trim(name_match.note_name))
+            or lower(trim(coalesce(council_rows.decision->>'disciplina','')))=lower(trim(d.discipline_name))
+            or (d.is_foreign_language_slot and lower(trim(coalesce(council_rows.decision->>'disciplina',''))) in (
+              case when lower(name_match.note_name) like '%fran%' then 'francês' else 'inglês' end,
+              case when lower(name_match.note_name) like '%fran%' then 'língua francesa' else 'língua inglesa' end
+            ))
+            or (not d.is_foreign_language_slot and exists (
+              select 1 from unnest(d.aliases) as aliases(alias_value)
+              where lower(trim(alias_value))=lower(trim(coalesce(council_rows.decision->>'disciplina','')))
+            ))
+          )
       ) council_match
       where d.curriculum_id=v_curriculum_id
       order by d.sort_order
