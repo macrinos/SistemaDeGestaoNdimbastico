@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.2.0';
-let installed=false, lastAnalysis=null, lastClosureId=null, reviewStarted=false;
+let installed=false, lastAnalysis=null, lastClosureId=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -152,6 +152,7 @@ async function persistResults(){
   });
   if(saved.error)throw saved.error;
   lastClosureId=closureId;
+  lastClosureStatus=saved.data?.status||'results_consolidated';
   const host=$('ayl-persist-result');
   if(host)host.innerHTML='<div class="alert a-in">Resultados guardados no Supabase. Processo: <code>'+esc(closureId)+'</code>. Estado: <strong>'+esc(saved.data?.status||'registado')+'</strong>. Nenhuma matrícula foi criada.</div>';
   if(window.toast)window.toast('Resultados do Ano Lectivo guardados no Supabase.','success',5000);
@@ -178,7 +179,9 @@ async function prepareIdentityReviews(){
   const prepared=await client.rpc('prepare_academic_year_identity_reviews',{p_closure_id:lastClosureId});
   if(prepared.error)throw prepared.error;
   reviewStarted=true;
+  lastClosureStatus='reviewing';
   await loadIdentityReviews();
+  renderArchiveButton();
   if(window.toast)window.toast('Revisão preparada: '+Number(prepared.data?.pending_reviews||0)+' identidade(s) pendente(s).','success',5000);
   return prepared.data;
  }finally{
@@ -235,7 +238,7 @@ async function resumeCurrentClosure(){
  const result=await rawClient().from('academic_year_closures')
   .select('id,status,school_year,next_school_year,closure_version')
   .eq('school_year',year)
-  .in('status',['blocked','results_consolidated','reviewing','transition_ready'])
+  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
@@ -246,9 +249,16 @@ async function resumeCurrentClosure(){
  }
  lastClosureId=result.data.id;
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
- if(result.data.status==='reviewing'||result.data.status==='transition_ready'){
+ lastClosureStatus=result.data.status;
+ if(result.data.status==='archived'){
+  const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
+  if(archive.error)throw archive.error;
+  if(!archive.data)throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
+  lastArchiveMeta=archive.data;lastArchiveBlob=null;renderArchiveButton();
+ }else if(result.data.status==='reviewing'||result.data.status==='transition_ready'){
   await loadIdentityReviews();
   await loadTransitionReviews();
+  renderArchiveButton();
  }else{
   await prepareIdentityReviews();
   await loadTransitionReviews();
@@ -257,6 +267,227 @@ async function resumeCurrentClosure(){
  return result.data;
 }
 
+
+async function fetchAllRows(client,table,filter,orderColumn){
+ const pageSize=1000,rows=[];
+ let expected=null;
+ for(let offset=0;;offset+=pageSize){
+  let query=client.from(table).select('*',{count:'exact'}).order(orderColumn||'id',{ascending:true});
+  if(filter)query=filter(query);
+  const result=await query.range(offset,offset+pageSize-1);
+  if(result.error)throw new Error('Falha ao exportar '+table+': '+(result.error.message||String(result.error)));
+  if(expected===null&&Number.isFinite(result.count))expected=result.count;
+  const page=Array.isArray(result.data)?result.data:[];
+  rows.push(...page);
+  if(page.length<pageSize)break;
+ }
+ if(expected!==null&&rows.length!==expected)throw new Error('Exportação incompleta de '+table+': '+rows.length+' de '+expected+' registos.');
+ return rows;
+}
+async function fetchRowsByIds(client,table,column,ids){
+ const unique=Array.from(new Set((ids||[]).filter(value=>value!==null&&value!==undefined&&String(value)!=='' ).map(String)));
+ const rows=[];
+ for(let i=0;i<unique.length;i+=100){
+  const chunk=unique.slice(i,i+100);
+  rows.push(...await fetchAllRows(client,table,q=>q.in(column,chunk)));
+ }
+ return rows;
+}
+async function sha256Hex(value){
+ if(!window.crypto||!window.crypto.subtle)throw new Error('O navegador não permite verificar SHA-256. Utilize HTTPS numa versão actualizada do Chrome/Edge.');
+ const buffer=value instanceof Blob?await value.arrayBuffer():new TextEncoder().encode(String(value)).buffer;
+ const digest=await window.crypto.subtle.digest('SHA-256',buffer);
+ return Array.from(new Uint8Array(digest)).map(byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+function renderArchiveButton(){
+ const host=$('ayl-archive-action');if(!host)return;
+ if(lastClosureStatus==='archived'&&lastArchiveMeta){
+  host.innerHTML='<div class="alert a-in">Arquivo integral verificado no Supabase · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div><button class="btn btn-p" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>';
+  $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
+  return;
+ }
+ if(!lastClosureId||!reviewStarted||lastClosureStatus!=='reviewing'){host.innerHTML='';return;}
+ host.innerHTML='<div style="margin-top:14px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px"></div></div>';
+ $('ayl-create-archive')?.addEventListener('click',()=>archiveCurrentClosure().catch(error=>{
+  console.error('[Ano Lectivo] Arquivo:',error);
+  const status=$('ayl-archive-status');if(status)status.innerHTML='<span style="color:var(--danger)">Arquivo não concluído: '+esc(error.message||String(error))+'</span>';
+  if(window.toast)window.toast(error.message||String(error),'error',8000);
+ }));
+}
+async function downloadArchiveCopy(){
+ if(!lastArchiveMeta)throw new Error('Metadados do arquivo não estão disponíveis.');
+ let blob=lastArchiveBlob;
+ if(!blob){
+  const result=await rawClient().storage.from('academic-year-archives').download(lastArchiveMeta.storage_path);
+  if(result.error)throw result.error;
+  blob=result.data;
+  const digest=await sha256Hex(blob);
+  if(digest!==lastArchiveMeta.sha256||blob.size!==Number(lastArchiveMeta.file_size_bytes))throw new Error('A cópia descarregada não passou na verificação de integridade.');
+  lastArchiveBlob=blob;
+ }
+ const url=URL.createObjectURL(blob),anchor=document.createElement('a');
+ anchor.href=url;anchor.download=lastArchiveMeta.file_name;anchor.style.display='none';
+ document.body.appendChild(anchor);anchor.click();anchor.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function archiveCurrentClosure(){
+ assertAdmin();
+ if(!lastClosureId||!reviewStarted||lastClosureStatus!=='reviewing')throw new Error('Retome e conclua a revisão administrativa antes de arquivar.');
+ const client=rawClient(),button=$('ayl-create-archive'),status=$('ayl-archive-status');
+ if(button){button.disabled=true;button.textContent='A preparar arquivo…';}
+ const report=message=>{if(status)status.textContent=message;};
+ try{
+  report('A validar se todas as identidades e decisões estão resolvidas…');
+  const [closureRows,results,identityReviews,transitions]=await Promise.all([
+   fetchAllRows(client,'academic_year_closures',q=>q.eq('id',lastClosureId)),
+   fetchAllRows(client,'academic_year_results',q=>q.eq('closure_id',lastClosureId)),
+   fetchAllRows(client,'academic_year_identity_reviews',q=>q.eq('closure_id',lastClosureId)),
+   fetchAllRows(client,'academic_year_transitions',q=>q.eq('closure_id',lastClosureId))
+  ]);
+  const closure=closureRows[0];
+  if(!closure)throw new Error('Processo anual não encontrado.');
+  const pendingIdentities=identityReviews.filter(row=>row.review_status==='pending').length;
+  const unlinked=results.filter(row=>!['linked','created_new'].includes(row.identity_status)).length;
+  const pendingTransitions=transitions.filter(row=>row.review_status==='pending').length;
+  const unresolved=results.filter(row=>row.final_status==='por_apurar').length;
+  if(closure.status!=='reviewing'||pendingIdentities||unlinked||pendingTransitions||unresolved){
+   throw new Error('Existem pendências impeditivas: identidades '+pendingIdentities+', resultados sem identidade '+unlinked+', revisões administrativas '+pendingTransitions+', resultados por apurar '+unresolved+'.');
+  }
+
+  report('A exportar dados operacionais e Histórico Escolar…');
+  const year=closure.school_year;
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
+   fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
+   fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
+   fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
+   fetchAllRows(client,'school_settings'),
+   fetchAllRows(client,'cfg',q=>q.filter('data->>ano','eq',year)),
+   fetchAllRows(client,'academic_history_student_links',q=>q.eq('current_school_year',year)),
+   fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year))
+  ]);
+  const historyStudentIds=Array.from(new Set([
+   ...historyLinks.map(row=>row.academic_student_id),
+   ...results.map(row=>row.academic_student_id)
+  ].filter(Boolean).map(String)));
+  const historyEnrollments=await fetchRowsByIds(client,'academic_history_enrollments','academic_student_id',historyStudentIds);
+  const allHistoryStudentIds=Array.from(new Set([...historyStudentIds,...historyEnrollments.map(row=>row.academic_student_id)].filter(Boolean).map(String)));
+  const historyStudents=await fetchRowsByIds(client,'academic_history_students','id',allHistoryStudentIds);
+  const historyGrades=await fetchRowsByIds(client,'academic_history_grades','enrollment_id',historyEnrollments.map(row=>row.id));
+  const curriculumIds=Array.from(new Set(historyEnrollments.map(row=>row.curriculum_id).filter(Boolean).map(String)));
+  const curricula=await fetchRowsByIds(client,'academic_history_curricula','id',curriculumIds);
+  const curriculumDisciplines=await fetchRowsByIds(client,'academic_history_curriculum_disciplines','curriculum_id',curriculumIds);
+  const importIds=Array.from(new Set([
+   ...historyImportsByYear.map(row=>row.id),
+   ...historyEnrollments.map(row=>row.import_id)
+  ].filter(Boolean).map(String)));
+  const historyImports=await fetchRowsByIds(client,'academic_history_imports','id',importIds);
+  const importRows=await fetchRowsByIds(client,'academic_history_import_rows','import_id',importIds);
+  const historyAuditIds=Array.from(new Set([
+   ...allHistoryStudentIds,...historyEnrollments.map(row=>row.id),
+   ...importIds,...importRows.map(row=>row.id)
+  ].filter(Boolean).map(String)));
+  const historyAudit=await fetchRowsByIds(client,'academic_history_audit_log','entity_id',historyAuditIds);
+  const legacyAuditAll=await fetchAllRows(client,'historico');
+  const relatedDocIds=new Set([
+   ...students.map(row=>row.id),...notes.map(row=>row.id),
+   ...allHistoryStudentIds,...historyEnrollments.map(row=>row.id),
+   ...importIds,...importRows.map(row=>row.id)
+  ].map(String));
+  const legacyAudit=legacyAuditAll.filter(row=>{
+   const data=row.data||{};
+   if(relatedDocIds.has(String(data.docId||'')))return true;
+   const context=JSON.stringify([data.antes,data.depois,data.descricao,data.area]||[]);
+   return context.includes(year);
+  });
+  const yearAudit=await fetchAllRows(client,'academic_year_audit_log',q=>q.eq('closure_id',lastClosureId));
+  const payloads={
+   'operacional/alunos.json':students,
+   'operacional/notas.json':notes,
+   'operacional/medias-certificados.json':certificateMeans,
+   'escola/definicoes-escola.json':schoolSettings,
+   'escola/configuracoes-ano.json':yearConfig,
+   'historico/identidades.json':historyStudents,
+   'historico/ligacoes-ano.json':historyLinks,
+   'historico/matriculas-todas-as-classes-e-anos.json':historyEnrollments,
+   'historico/classificacoes.json':historyGrades,
+   'historico/curriculos.json':curricula,
+   'historico/disciplinas-curriculares.json':curriculumDisciplines,
+   'historico/importacoes.json':historyImports,
+   'historico/linhas-importadas.json':importRows,
+   'historico/auditoria-importacoes.json':historyAudit,
+   'auditoria/historico-legado-relacionado.json':legacyAudit,
+   'encerramento/processo.json':[closure],
+   'encerramento/resultados.json':results,
+   'encerramento/revisoes-identidade.json':identityReviews,
+   'encerramento/transicoes.json':transitions,
+   'encerramento/auditoria.json':yearAudit
+  };
+  const zip=new JSZip(),fileManifest=[],counts={};
+  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, identidades permanentes, histórico de matrículas e classificações, dados de importação, decisões de transição e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
+  payloads['LEIA-ME.txt']=readme;
+  for(const [path,value] of Object.entries(payloads)){
+   const content=typeof value==='string'?value:JSON.stringify(value,null,2);
+   const bytes=new TextEncoder().encode(content);
+   const hash=await sha256Hex(content);
+   const records=Array.isArray(value)?value.length:(value&&typeof value==='object'?1:0);
+   fileManifest.push({path,sha256:hash,size_bytes:bytes.byteLength,records});
+   counts[path]=records;
+   zip.file(path,content);
+  }
+  const manifest={
+   schema_version:'1.0.0',
+   closure_id:lastClosureId,
+   school_year:year,
+   next_school_year:closure.next_school_year,
+   closure_version:closure.closure_version,
+   generated_at:new Date().toISOString(),
+   generator:'SGE Academic Year Lifecycle 0.3.0',
+   counts,
+   files:fileManifest,
+   original_excel_files_included:false,
+   original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.'
+  };
+  zip.file('manifest.json',JSON.stringify(manifest,null,2));
+  report('A comprimir e calcular SHA-256…');
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+  if(blob.size>104857600)throw new Error('O arquivo excede o limite de 100 MB do bucket privado ('+blob.size+' bytes).');
+  const archiveSha=await sha256Hex(blob);
+  const fileName='arquivo-ano-lectivo-'+String(year).replace(/[^A-Za-z0-9_-]+/g,'-')+'-v'+closure.closure_version+'.zip';
+  const storagePath='closures/'+lastClosureId+'/'+archiveSha+'.zip';
+  report('A enviar arquivo para o Storage privado…');
+  const upload=await client.storage.from('academic-year-archives').upload(storagePath,blob,{
+   contentType:'application/zip',cacheControl:'0',upsert:false
+  });
+  if(upload.error){
+   const existing=await client.storage.from('academic-year-archives').download(storagePath);
+   if(existing.error)throw upload.error;
+   if(await sha256Hex(existing.data)!==archiveSha)throw new Error('Já existe um ficheiro com o mesmo caminho mas conteúdo diferente.');
+  }
+  report('A descarregar novamente para verificar integridade…');
+  const verification=await client.storage.from('academic-year-archives').download(storagePath);
+  if(verification.error)throw verification.error;
+  const verifiedSha=await sha256Hex(verification.data);
+  if(verifiedSha!==archiveSha||verification.data.size!==blob.size)throw new Error('O arquivo descarregado do Supabase não corresponde ao ZIP original.');
+  report('Integridade confirmada. A registar o arquivo e a fechar esta versão…');
+  const registered=await client.rpc('register_academic_year_archive',{
+   p_closure_id:lastClosureId,
+   p_storage_path:storagePath,
+   p_file_name:fileName,
+   p_sha256:archiveSha,
+   p_file_size_bytes:blob.size,
+   p_manifest:manifest
+  });
+  if(registered.error)throw registered.error;
+  lastClosureStatus='archived';
+  lastArchiveBlob=blob;
+  lastArchiveMeta={archive_id:registered.data?.archive_id,storage_path:storagePath,file_name:fileName,sha256:archiveSha,file_size_bytes:blob.size};
+  renderArchiveButton();
+  if(window.toast)window.toast('Arquivo anual criado, verificado e registado no Supabase.','success',6000);
+  return registered.data;
+ }finally{
+  if(button){button.disabled=false;button.textContent='📦 Criar e verificar arquivo integral';}
+ }
+}
 async function loadTransitionReviews(){
  const result=await rawClient().rpc('get_academic_year_transition_reviews',{p_closure_id:lastClosureId});
  if(result.error)throw result.error;
@@ -344,7 +575,7 @@ function renderAnalysis(data){
   if(window.toast)window.toast(error.message||String(error),'error',7000);
  }));
  const prepare=$('ayl-prepare-identities');
- if(prepare)prepare.addEventListener('click',()=>prepareIdentityReviews().then(loadTransitionReviews).catch(error=>{
+ if(prepare)prepare.addEventListener('click',()=>prepareIdentityReviews().then(loadTransitionReviews).then(renderArchiveButton).catch(error=>{
   console.error('[Ano Lectivo] Revisão de identidades:',error);
   if(window.toast)window.toast(error.message||String(error),'error',7000);
  }));
@@ -364,7 +595,7 @@ function open(){
   if(body)body.innerHTML=
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
-   '<div id="ayl-analysis-result"></div>';
+   '<div id="ayl-analysis-result"></div><div id="ayl-archive-action"></div>';
   const run=()=>analyze().catch(error=>{console.error('[Ano Lectivo] Análise:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);});
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
@@ -393,7 +624,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
