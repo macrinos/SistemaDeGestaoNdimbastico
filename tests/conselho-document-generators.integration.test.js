@@ -73,7 +73,9 @@ function makeCertificateContext(student,records){
  vm.runInContext(historySource,context,{filename:'academic-history.js'});
  // The module installs the real history-backed certificate wrapper on login.
  handlers['sge-login-ok']();
- window.calcularMediaFinalCertificado=(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]});
+ const mockCalcularMedia=(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]});
+ context.window.calcularMediaFinalCertificado=mockCalcularMedia;
+ context.calcularMediaFinalCertificado=mockCalcularMedia;
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
  vm.runInContext(build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
