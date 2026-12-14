@@ -521,7 +521,8 @@ function setReportImportIds(ids){
  lastReportImportIds=[...new Set((ids||[]).map(String).filter(Boolean))];
  try{localStorage.setItem('sge:academic-history:report-import-ids',JSON.stringify(lastReportImportIds));}catch(_){}
  const box=$('ah-report-actions');
- if(box)box.style.display=lastReportImportIds.length?'':'none';
+ // O relatório deve permanecer acessível mesmo depois de recarregar a página.
+ if(box)box.style.display='';
 }
 function restoreReportImportIds(){
  try{
@@ -537,10 +538,17 @@ function safeSheetName(value,used){
 }
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
- const ids=lastReportImportIds.length?lastReportImportIds:(()=>{
+ let ids=lastReportImportIds.length?lastReportImportIds:(()=>{
   try{return JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');}catch(_){return [];}
  })();
- if(!ids.length)throw new Error('Não existem importações disponíveis para gerar o relatório.');
+ // Se o navegador não conservar a lista local (ou for outro dispositivo),
+ // recuperar as importações directamente do servidor.
+ if(!ids.length){
+  const listed=await rpc('list_academic_history_imports');
+  ids=(Array.isArray(listed)?listed:[]).map(item=>item.id).filter(Boolean);
+  setReportImportIds(ids);
+ }
+ if(!ids.length)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
  const imports=await Promise.all([...new Set(ids)].map(id=>getImport(id)));
  const groups=new Map();
  for(const data of imports){
@@ -666,7 +674,7 @@ function renderTab(){
   '<span class="muted" id="ah-files-label" aria-live="polite">Nenhum ficheiro seleccionado.</span></div>'+
   '</div><button type="button" class="btn btn-p mt" id="ah-import-btn">Ler e copiar dados</button></div>'+
   '<div id="ah-pending-imports" class="card mb">A verificar importações por rever…</div>'+
-  '<div id="ah-report-actions" class="card mb" style="display:none"><div class="flex wrap aic gap"><div style="flex:1"><strong>Relatório da importação</strong><p class="muted">Resumo por turma, dados copiados e lista alfabética dos alunos não encontrados.</p></div><button type="button" class="btn btn-p" id="ah-generate-report">📊 Gerar relatório Excel</button></div></div>'+
+  '<div id="ah-report-actions" class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>Relatório da importação</strong><p class="muted">Resumo por turma, dados copiados e lista alfabética dos alunos não encontrados.</p></div><button type="button" class="btn btn-p" id="ah-generate-report">📊 Gerar relatório Excel</button></div></div>'+
   '<div id="ah-review"></div>';
  $('ah-choose-files')?.addEventListener('click',()=>$('ah-files')?.click());
  $('ah-files')?.addEventListener('change',()=>{
