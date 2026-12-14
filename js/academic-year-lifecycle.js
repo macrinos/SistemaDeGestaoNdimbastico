@@ -20,7 +20,7 @@ function assertAdmin(){
  const client=rawClient();
  if(!client||typeof client.from!=='function'||typeof client.rpc!=='function')throw new Error('Cliente Supabase indisponível. A análise foi cancelada.');
 }
-function hasValue(value){return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
+function normalizeIdentityName(value){return String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleUpperCase('pt-PT').replace(/[^A-Z0-9]+/g,' ').trim().replace(/\\s+/g,' ');}\nfunction normalizeIdentityProcess(value){return String(value??'').normalize('NFKC').trim().toLocaleUpperCase('pt-PT').replace(/\\s+/g,'');}\nfunction hasValue(value){return value!==null&&value!==undefined&&value!==''&&Number.isFinite(Number(value));}
 function inspectGrades(student,notesMap,year){
  const disciplines=typeof window.discs==='function'?window.discs(student):[];
  let any=false,missing=[];
@@ -152,6 +152,111 @@ async function persistResults(){
   if(btn){btn.disabled=false;btn.textContent='Guardar consolidação no Supabase';}
  }
 }
+
+async function loadIdentityReviews(){
+ const client=rawClient();
+ const rows=await client.rpc('get_academic_year_identity_reviews',{p_closure_id:lastClosureId});
+ if(rows.error)throw rows.error;
+ renderIdentityReviews(Array.isArray(rows.data)?rows.data:[]);
+}
+async function prepareIdentityReviews(){
+ assertAdmin();
+ if(!lastAnalysis)throw new Error('Execute primeiro a análise e guarde a consolidação dos resultados.');
+ const client=rawClient();
+ if(!lastClosureId){
+  const begin=await client.rpc('begin_academic_year_closure',{
+   p_school_year:lastAnalysis.year,p_next_school_year:lastAnalysis.nextYear
+  });
+  if(begin.error)throw begin.error;
+  lastClosureId=begin.data;
+ }
+ const btn=$('ayl-prepare-identities');
+ if(btn){btn.disabled=true;btn.textContent='A preparar correspondências…';}
+ try{
+  const prepared=await client.rpc('prepare_academic_year_identity_reviews',{p_closure_id:lastClosureId});
+  if(prepared.error)throw prepared.error;
+  await loadIdentityReviews();
+  if(window.toast)window.toast('Revisão preparada: '+Number(prepared.data?.pending_reviews||0)+' identidade(s) pendente(s).','success',5000);
+  return prepared.data;
+ }finally{
+  if(btn){btn.disabled=false;btn.textContent='Preparar / actualizar revisão de identidades';}
+ }
+}
+async function resolveIdentity(reviewId,type,selectId,noteId){
+ assertAdmin();
+ const select=$(selectId),note=$(noteId);
+ const payload={
+  p_review_id:reviewId,
+  p_resolution_type:type,
+  p_academic_student_id:type==='link_existing'?(select?.value||null):null,
+  p_decision_note:note?.value||''
+ };
+ const result=await rawClient().rpc('resolve_academic_year_identity',payload);
+ if(result.error)throw result.error;
+ await loadIdentityReviews();
+ if(window.toast)window.toast(type==='create_new'?'Nova identidade histórica criada e associada.':'Identidade histórica associada.','success',5000);
+}
+async function approveRepeat(transitionId,noteId){
+ assertAdmin();
+ const result=await rawClient().rpc('approve_academic_year_repeat',{
+  p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
+ });
+ if(result.error)throw result.error;
+ await loadTransitionReviews();
+ if(window.toast)window.toast('Repetência aprovada e auditada. Ainda não foi criada matrícula.','success',5000);
+}
+async function loadTransitionReviews(){
+ const result=await rawClient().rpc('get_academic_year_transition_reviews',{p_closure_id:lastClosureId});
+ if(result.error)throw result.error;
+ renderTransitionReviews(Array.isArray(result.data)?result.data:[]);
+}
+function renderIdentityReviews(rows){
+ const host=$('ayl-identity-reviews');if(!host)return;
+ const pending=rows.filter(row=>row.review_status==='pending');
+ host.innerHTML='<h4 style="margin:14px 0 8px">Revisão das identidades do Histórico Escolar</h4>'+
+  '<div class="muted" style="font-size:12px;margin-bottom:8px">Nenhuma associação é automática. Confirme a identidade ou crie uma nova, sempre com justificação.</div>'+
+  (rows.length?rows.map((row,index)=>{
+   const sid='ayl-identity-select-'+index,nid='ayl-identity-note-'+index;
+   const candidates=Array.isArray(row.candidates)?row.candidates:[];
+   const options=candidates.map(candidate=>'<option value="'+esc(candidate.id)+'">'+esc(candidate.full_name)+' · Processo '+esc(candidate.process_number||'—')+(candidate.birth_date?' · '+esc(candidate.birth_date):'')+'</option>').join('');
+   return '<div class="card" style="padding:10px;margin:8px 0"><div><strong>'+esc(row.student_name)+'</strong> · '+esc(row.class_code)+' · '+esc(row.group_name||'Sem turma')+'<div class="muted" style="font-size:11px">Processo actual: '+esc(row.process_number||'—')+' · Candidatos encontrados: '+candidates.length+' · Estado: '+esc(row.review_status)+'</div></div>'+
+    (row.review_status==='pending'?'<div style="display:grid;gap:7px;margin-top:8px">'+
+     '<select id="'+sid+'" class="form-control">'+(candidates.length?options:'<option value="">Sem candidato automático — pode criar nova identidade</option>')+'</select>'+
+     '<input id="'+nid+'" class="form-control" placeholder="Justificação obrigatória (mínimo 5 caracteres)">'+
+     '<div style="display:flex;gap:7px;flex-wrap:wrap">'+
+      (candidates.length?'<button class="btn btn-p btn-sm" data-ayl-link="'+esc(row.review_id)+'" data-select="'+sid+'" data-note="'+nid+'">Associar identidade seleccionada</button>':'')+
+      '<button class="btn btn-s btn-sm" data-ayl-create="'+esc(row.review_id)+'" data-note="'+nid+'">Criar nova identidade</button>'+
+     '</div></div>':'<div class="muted" style="margin-top:6px">Resolvida: '+esc(row.resolution_type||'')+'</div>')+
+    '</div>';
+  }).join(''):'<div class="alert a-in">Não existem revisões de identidade para este processo.</div>')+
+  '<div class="muted" style="font-size:11px">Pendentes: '+pending.length+' · Total: '+rows.length+'</div>';
+ host.querySelectorAll('[data-ayl-link]').forEach(button=>button.addEventListener('click',()=>{
+  resolveIdentity(button.dataset.aylLink,'link_existing',button.dataset.select,button.dataset.note)
+   .catch(error=>window.toast?.(error.message||String(error),'error',7000));
+ }));
+ host.querySelectorAll('[data-ayl-create]').forEach(button=>button.addEventListener('click',()=>{
+  resolveIdentity(button.dataset.aylCreate,'create_new',null,button.dataset.note)
+   .catch(error=>window.toast?.(error.message||String(error),'error',7000));
+ }));
+}
+function renderTransitionReviews(rows){
+ const host=$('ayl-transition-reviews');if(!host)return;
+ const pending=rows.filter(row=>row.review_status==='pending');
+ host.innerHTML='<h4 style="margin:14px 0 8px">Revisão administrativa das reprovações</h4>'+
+  '<div class="muted" style="font-size:12px;margin-bottom:8px">A aprovação abaixo autoriza a repetência na mesma classe. Não altera notas nem cria matrícula. Recursos e resultados por apurar permanecem bloqueados.</div>'+
+  (rows.length?rows.map((row,index)=>{
+   const nid='ayl-repeat-note-'+index;
+   return '<div class="card" style="padding:10px;margin:8px 0"><strong>'+esc(row.student_name)+'</strong> · '+esc(row.class_code)+' · '+esc(row.final_status)+
+    (row.review_status==='pending'&&row.final_status==='reprovado'?'<div style="display:grid;gap:7px;margin-top:8px"><input id="'+nid+'" class="form-control" placeholder="Fundamentação da decisão (mínimo 5 caracteres)"><button class="btn btn-p btn-sm" data-ayl-repeat="'+esc(row.transition_id)+'" data-note="'+nid+'">Autorizar repetência</button></div>':'<div class="muted" style="font-size:11px">Estado da revisão: '+esc(row.review_status)+'</div>')+
+    '</div>';
+  }).join(''):'<div class="alert a-in">Não existem transições pendentes.</div>')+
+  '<div class="muted" style="font-size:11px">Pendentes: '+pending.length+' · Total: '+rows.length+'</div>';
+ host.querySelectorAll('[data-ayl-repeat]').forEach(button=>button.addEventListener('click',()=>{
+  approveRepeat(button.dataset.aylRepeat,button.dataset.note)
+   .catch(error=>window.toast?.(error.message||String(error),'error',7000));
+ }));
+}
+
 function renderAnalysis(data){
  const host=$('ayl-analysis-result');if(!host)return;
  const c=data.counts;
@@ -173,7 +278,7 @@ function renderAnalysis(data){
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
   '</div>'+
   '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
-  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>';
+  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+\n  '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
  const save=$('ayl-consolidate');
  if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
   console.error('[Ano Lectivo] Consolidação:',error);
