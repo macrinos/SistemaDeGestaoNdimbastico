@@ -24,7 +24,7 @@ assert.ok(migration.includes("'anoLectivo',v_closure.next_school_year"), 'O novo
 assert.ok(migration.includes("'year_transition'"), 'A ligação histórica do novo ano deve identificar a transição.');
 assert.ok(migration.includes("max(attempt_number),0)+1"), 'As tentativas de repetência devem ser numeradas.');
 assert.ok(migration.includes("set status='transition_ready'"), 'A transição deve terminar em estado próprio, sem abrir automaticamente o ano.');
-assert.ok(migration.includes("if v_closure.status='transition_ready' then"), 'A execução tem de ser idempotente.');
+assert.ok(migration.includes("if v_closure.status in ('transition_ready','opened') then"), 'A execução tem de ser idempotente.');
 
 assert.ok(lifecycle.includes("rpc('execute_academic_year_transition'"), 'A interface deve chamar a RPC transaccional.');
 assert.ok(lifecycle.includes('window.confirm('), 'A criação das novas matrículas exige confirmação explícita.');
