@@ -6790,18 +6790,23 @@ async function _sgeIntegrarDecisoesActaLocal(ano, decisoes) {
   _sgeConselhoDecisoesPorAno.set(anoKey,mapa);
   _sgeConselhoDecisoesTs.set(anoKey,Date.now());
   const id='__cn_decisoes_'+anoKey;
-  const anterior=await dbGet('cfg',id);
-  const merged=new Map();
-  (anterior&&Array.isArray(anterior.decisoes)?anterior.decisoes:[]).forEach(d=>{
-    if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
-  });
-  decisoes.forEach(d=>{
-    if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
-  });
-  const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
-  window.__SGE_SUPPRESS_AUTO_SYNC=true;
-  try{await dbPut('cfg',{id,ano:anoKey,decisoes:[...merged.values()],actualizadoEm:Date.now()});}
-  finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
+  try {
+    const anterior=await dbGet('cfg',id);
+    const merged=new Map();
+    (anterior&&Array.isArray(anterior.decisoes)?anterior.decisoes:[]).forEach(d=>{
+      if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
+    });
+    decisoes.forEach(d=>{
+      if(d&&d.alunoId&&d.disciplina)merged.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);
+    });
+    const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
+    window.__SGE_SUPPRESS_AUTO_SYNC=true;
+    try{await dbPut('cfg',{id,ano:anoKey,decisoes:[...merged.values()],actualizadoEm:Date.now()});}
+    finally{window.__SGE_SUPPRESS_AUTO_SYNC=prev||false;}
+  } catch(error) {
+    // A transacção remota já foi confirmada. Falha na cache local não a desfaz.
+    console.warn('[Conselho] Decisões oficiais confirmadas no Supabase; cache local não actualizada:',error);
+  }
 }
 
 // Disponibilizar o resolvedor às extensões de documentos (ex.: Certificados).
@@ -6893,8 +6898,13 @@ async function _sgeGuardarVotoConselho(ano, classe, turma, alunoId, voto) {
   }
   const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
   window.__SGE_SUPPRESS_AUTO_SYNC = true;
-  try { await dbPut('cfg', data); }
-  finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
+  try {
+    try { await dbPut('cfg', data); }
+    catch (cacheError) {
+      // A RPC já confirmou o voto no Supabase; não apresentar falso erro de gravação.
+      console.warn('[Conselho] Voto confirmado no Supabase; cache local não actualizada:',cacheError);
+    }
+  } finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
   try {
     localStorage.setItem('cn_acta_' + ano + '_' + classe + '_' + turma, JSON.stringify(data));
   } catch (e) {}
@@ -7357,6 +7367,7 @@ async function _concluirConselho(c, t, lista, isExame) {
   const vKey = S.ano+'_'+c+'_'+t;
   const preview = document.getElementById('cn-acta-preview');
   const btn = document.getElementById('btn-concluir-conselho');
+  let actaConfirmada = null;
   if (btn) { btn.disabled = true; btn.textContent = 'A concluir e validar...'; }
   try {
     // A acta é preparada a partir da versão mais recente lida directamente
@@ -7385,12 +7396,18 @@ async function _concluirConselho(c, t, lista, isExame) {
     if (!acObj || acObj.status !== 'concluido' || !Array.isArray(acObj.decisoes)) {
       throw new Error('O servidor não confirmou a conclusão integral da acta e das decisões.');
     }
+    // A partir daqui a transacção PostgreSQL já foi confirmada.
+    actaConfirmada = acObj;
     await _sgeIntegrarDecisoesActaLocal(S.ano,acObj.decisoes);
     const cfgObj = { ...acObj, id: '__acta_' + acObj.id };
     const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
     window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    try { await dbPut('cfg', cfgObj); }
-    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
+    try {
+      try { await dbPut('cfg', cfgObj); }
+      catch(cacheError) {
+        console.warn('[Conselho] Acta confirmada no Supabase; cache local não actualizada:',cacheError);
+      }
+    } finally { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; }
     if (preview) preview.textContent = acObj.texto || texto;
     if (!window._cnEstado) window._cnEstado = {};
     window._cnEstado[vKey] = acObj;
@@ -7399,9 +7416,18 @@ async function _concluirConselho(c, t, lista, isExame) {
     document.querySelectorAll('#cn-container .btn-cn-votado').forEach(b => { b.disabled = true; b.style.opacity = '.55'; });
     if(typeof toast==='function') toast('Conselho concluído. Acta e '+acObj.totalDisciplinasAprovadas+' decisão(ões) confirmadas no Supabase.','success',6000);
   } catch (error) {
-    console.error('[Conselho] Falha transaccional ao concluir:', error);
-    if (btn) { btn.disabled = false; btn.textContent = 'Concluir Conselho'; }
-    if(typeof toast==='function') toast('O Conselho NÃO foi concluído. Nenhuma decisão foi confirmada: '+(error.message||error),'error',8000);
+    console.error('[Conselho] Falha ao finalizar a interface do Conselho:', error);
+    if (actaConfirmada) {
+      // Nunca afirmar que a transacção falhou depois de o Supabase a confirmar.
+      if (btn) { btn.disabled = true; btn.textContent = '🔒 Conselho concluído'; }
+      if (preview) preview.textContent = actaConfirmada.texto || '';
+      if (!window._cnEstado) window._cnEstado = {};
+      window._cnEstado[vKey] = actaConfirmada;
+      if(typeof toast==='function') toast('Acta e decisões confirmadas no Supabase. Houve apenas uma falha ao actualizar a interface/cache local: '+(error.message||error),'warning',8000);
+    } else {
+      if (btn) { btn.disabled = false; btn.textContent = 'Concluir Conselho'; }
+      if(typeof toast==='function') toast('O Conselho NÃO foi concluído. Nenhuma decisão foi confirmada: '+(error.message||error),'error',8000);
+    }
   }
 }
 
