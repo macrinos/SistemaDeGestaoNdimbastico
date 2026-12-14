@@ -5,7 +5,7 @@ const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const css=readFileSync(new URL('../css/mobile.css',import.meta.url),'utf8');
 const js=readFileSync(new URL('../js/mobile-ux.js',import.meta.url),'utf8');
 assert.match(html,/mobile-ux\.js/);
-assert.match(css,/sge-mob-form-card/);assert.match(css,/sgeMobSheetIn/);assert.match(css,/sgeMobShimmer/);
+assert.doesNotMatch(css,/sge-mob-form-card|sgeMobSheetIn|sgeMobShimmer/,'O rollback não deve reintroduzir os estilos experimentais de formulários, modais ou skeletons.');
 const dom=new JSDOM(`<!doctype html><body>
 <div id="tab-matricula"><div class="card"><div class="g2"><div class="fg"><label>Nome</label><input id="nome"></div></div></div></div>
 <div id="notif-list"><div>Professor lançou notas</div><div>Nova actividade</div></div>
