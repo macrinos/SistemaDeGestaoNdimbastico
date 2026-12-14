@@ -157,42 +157,13 @@ async function importFiles(files){
   const {file,buffer,meta,parsed}=item;
   try{
    const hash=await sha256(buffer);
-   // Retomar a importação já registada em vez de rejeitar o mesmo ficheiro.
-   const existing=await rpc('find_academic_history_import_by_sha256',{p_file_sha256:hash});
-   if(existing?.id){
-    if(existing.import_status==='committed'||existing.import_status==='review'){
-     const refreshedRows=parsed.rows.map(row=>({...row,raw_student_data:{
-      ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
-      parser_duplicate:!!row.parser_duplicate,source_file:file.name
-     }}));
-     // Primeiro repara notas de matrículas já confirmadas, sem recriar alunos,
-     // alterar ligações ou apagar classificações que já existam.
-     const gradeRepair=await rpc('repair_academic_history_import_committed_grades',{
-      p_import_id:existing.id,p_rows:refreshedRows
-     });
-     let automatic={autoReviewed:0,pendingRows:0,commit:null,commitError:null,error:null};
-     if(existing.import_status==='review'){
-      // As linhas pendentes são reconciliadas separadamente das matrículas
-      // já gravadas; o RPC aceita agora identidade em C (modelo antigo) ou D
-      // (Lista dos alunos dos modelos 2025/2026).
-      await rpc('refresh_academic_history_import_pending_rows',{p_import_id:existing.id,p_rows:refreshedRows});
-      automatic=await autoReviewImport(existing.id,parsed.rows,currentIndex);
-     }
-     const stored=await getImport(existing.id);
-     const storedRows=stored?.rows||[];
-     const pendingRows=storedRows.filter(row=>['candidate','pending'].includes(row.match_status)).length;
-     summary.push({id:existing.id,file:file.name,rows:storedRows.length,pendingRows,...automatic,
-      repairedRows:Number(gradeRepair?.processed_rows||0),repairedGrades:Number(gradeRepair?.grade_rows_upserted||0),
-      skippedRepairRows:Number(gradeRepair?.skipped_rows||0),resumed:true});
-     continue;
-    }
-    throw new Error('Este ficheiro já possui uma importação em estado «'+existing.import_status+'». Consulte a lista de importações antes de tentar novamente.');
-   }
+   // Cada novo carregamento substitui transaccionalmente os dados da
+   // mesma classe/ano/turma/turno, em vez de apenas reparar notas antigas.
    const payload=parsed.rows.map(row=>({...row,raw_student_data:{
     ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
     parser_duplicate:!!row.parser_duplicate,source_file:file.name
    }}));
-   const importId=await rpc('create_academic_history_import_with_rows',{p_metadata:{
+   const importId=await rpc('replace_academic_history_import_with_rows',{p_metadata:{
     file_name:file.name,file_sha256:hash,file_size_bytes:file.size,
     source_school_year:meta.source_school_year,source_class_code:meta.source_class_code,
     source_group:meta.source_group,source_shift:meta.source_shift,parser_version:VERSION
