@@ -2,7 +2,7 @@ name: Teste de visibilidade do menu
 
 on:
   push:
-    branches: [main, redesign, redesign-mobile-main]
+    branches: [main, redesign, redesign-mobile-main, redesign-mobile-round2]
     paths:
       - 'index.html'
       - 'js/app.js'
@@ -17,26 +17,14 @@ on:
       - 'scripts/test-mobile-css-equivalence.mjs'
       - 'scripts/test-mobile-shell.mjs'
       - 'scripts/test-mobile-lists.mjs'
-      - 'scripts/test-mobile-evaluation.mjs'
       - 'sw.js'
       - 'scripts/test-contract-ids.mjs'
       - 'scripts/test-topbar-breadcrumbs.mjs'
       - 'scripts/test-nav-visibility.mjs'
-      - 'scripts/test-mobile-evaluation.mjs'
       - '.github/workflows/test-nav-visibility.yml'
   pull_request:
     branches: [main, redesign, redesign-mobile-main]
     paths:
-      - 'index.html'
-      - 'js/app.js'
-      - 'js/melhorias.js'
-      - 'js/sge-topbar.js'
-      - 'css/styles.css'
-      - 'sw.js'
-      - 'scripts/test-contract-ids.mjs'
-      - 'scripts/test-topbar-breadcrumbs.mjs'
-      - 'scripts/test-nav-visibility.mjs'
-      - '.github/workflows/test-nav-visibility.yml'
 
 jobs:
   jsdom-menu:
