@@ -184,8 +184,8 @@ revoke insert, update, delete on public.academic_year_closures,
   public.academic_year_archives, public.academic_year_audit_log from authenticated;
 revoke all on sequence public.academic_year_audit_log_id_seq from authenticated;
 revoke all on public.academic_year_closures, public.academic_year_results,
-  public.academic_year_transitions, public.academic_year_archives,
-  public.academic_year_audit_log from anon;
+  public.academic_year_identity_reviews, public.academic_year_transitions,
+  public.academic_year_archives, public.academic_year_audit_log from anon;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('academic-year-archives','academic-year-archives',false,104857600,array['application/zip'])
