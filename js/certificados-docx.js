@@ -423,7 +423,10 @@
     if (calculoMedia.faltas.length) {
       throw new Error('Certificado não emitido: faltam classificações finais em '+calculoMedia.faltas.join(', ')+'. Verifique o Histórico Escolar.');
     }
-    const dataCertificado = { ...data, mFinais:calculoMedia.mFinais, mGeral:calculoMedia.mGeral };
+    // Os zeros contam para o cálculo, mas ficam ocultos nas classificações do certificado.
+    const mediasVisiveis = Object.fromEntries(Object.entries(calculoMedia.mFinais)
+      .map(([disciplina,valor])=>[disciplina,Number(valor)===0?null:valor]));
+    const dataCertificado = { ...data, mFinais:mediasVisiveis, mGeral:calculoMedia.mGeral };
     const templateUrl = TEMPLATES[aluno.classe];
     const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Não foi possível carregar o modelo DOCX original (' + response.status + ').');
