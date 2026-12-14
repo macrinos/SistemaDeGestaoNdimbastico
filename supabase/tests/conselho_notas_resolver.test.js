@@ -83,7 +83,7 @@ test('a acta persistida é carregada antes de sair quando já não existem candi
 
 test('uma acta concluída apresenta sempre o texto imutável gravado no servidor', () => {
   const start = source.indexOf('function _sgeTextoActaVisivel');
-  const endMarker = '\\n}\\n\\nfunction _gerarTextoActa';
+  const endMarker = '\n}\n\nfunction _gerarTextoActa';
   const end = source.indexOf(endMarker, start);
   assert.notEqual(start, -1, 'Helper de apresentação da acta encontrado');
   assert.notEqual(end, -1, 'Fim do helper encontrado');
@@ -92,7 +92,7 @@ test('uma acta concluída apresenta sempre o texto imutável gravado no servidor
     _gerarTextoActa: () => 'texto recalculado'
   };
   vm.createContext(context);
-  vm.runInContext(helper + '\\nthis.run=_sgeTextoActaVisivel;', context);
+  vm.runInContext(helper + '\nthis.run=_sgeTextoActaVisivel;', context);
   assert.equal(
     context.run({status:'concluido',texto:'ACTA ORIGINAL CONFIRMADA'}, [], '8', 'A', '2026/2027', false),
     'ACTA ORIGINAL CONFIRMADA'
