@@ -29,6 +29,41 @@
       .replace(/\s+/g, '');
   }
 
+
+  function compareNameTokens(a, b) {
+    const left = [...new Set(normalizeStudentName(a).split(' ').filter(Boolean))];
+    const right = [...new Set(normalizeStudentName(b).split(' ').filter(Boolean))];
+    const rightUnused = new Set(right);
+    const matched = [];
+    const abbreviations = [];
+    for (const token of left) {
+      if (rightUnused.has(token)) {
+        matched.push(token);
+        rightUnused.delete(token);
+      }
+    }
+    // Só se aceita uma inicial quando identifica um único nome ainda livre.
+    for (const token of left.filter(value => value.length === 1)) {
+      const options = [...rightUnused].filter(value => value.startsWith(token));
+      if (options.length === 1) {
+        abbreviations.push({ initial: token, full: options[0] });
+        rightUnused.delete(options[0]);
+      }
+    }
+    const leftUnused = new Set(left.filter(token => !matched.includes(token) && !abbreviations.some(x => x.initial === token)));
+    for (const token of right.filter(value => value.length === 1)) {
+      const options = [...leftUnused].filter(value => value.startsWith(token));
+      if (options.length === 1) {
+        abbreviations.push({ initial: token, full: options[0] });
+        leftUnused.delete(options[0]);
+      }
+    }
+    const matchedTokens = matched.length + abbreviations.length;
+    const sameName = left.length >= 2 && left.length === right.length && left.every(token => right.includes(token));
+    return { sameName, matchedTokens, exactTokens: matched.length,
+      abbreviatedTokens: abbreviations, coverage: matchedTokens / Math.max(left.length, right.length, 1) };
+  }
+
   function similarity(a, b) {
     if (!a || !b) return 0;
     if (a === b) return 1;
@@ -37,11 +72,8 @@
     for (let i = 1; i <= a.length; i += 1) {
       current = [i];
       for (let j = 1; j <= b.length; j += 1) {
-        current[j] = Math.min(
-          current[j - 1] + 1,
-          previous[j] + 1,
-          previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
-        );
+        current[j] = Math.min(current[j - 1] + 1, previous[j] + 1,
+          previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
       }
       for (let j = 0; j <= b.length; j += 1) previous[j] = current[j];
     }
@@ -49,99 +81,30 @@
   }
 
   function evaluateMatch(source, existingStudents, options) {
-    const threshold = Number.isFinite(options?.similarityThreshold)
-      ? Math.min(1, Math.max(0, options.similarityThreshold))
-      : 0.82;
     const name = normalizeStudentName(source?.name ?? source?.full_name);
-    if (!name) {
-      return { decision: 'manual_review', reason: 'missing_source_name', candidates: [] };
-    }
-
-    const sourceProcess = normalizeProcessNumber(source?.process_number ?? source?.source_process_number);
+    if (!name) return { decision: 'manual_review', reason: 'missing_source_name', candidates: [] };
     const normalized = (Array.isArray(existingStudents) ? existingStudents : [])
       .filter(Boolean)
-      .map(student => ({
-        student,
-        name: normalizeStudentName(student.name ?? student.full_name),
-        process: normalizeProcessNumber(student.process_number ?? student.process ?? student.processo)
-      }))
+      .map(student => ({ student, name: normalizeStudentName(student.name ?? student.full_name) }))
       .filter(item => item.name);
-
-    const exactNames = normalized.filter(item => item.name === name);
-    if (sourceProcess) {
-      const exactPairs = normalized.filter(item => item.name === name && item.process === sourceProcess);
-      if (exactPairs.length === 1) {
-        return {
-          decision: 'auto_link',
-          reason: 'exact_name_and_process',
-          student: exactPairs[0].student,
-          candidates: [{ student: exactPairs[0].student, score: 1, reason: 'exact_name_and_process' }]
-        };
-      }
-      if (exactPairs.length > 1) {
-        return {
-          decision: 'manual_review',
-          reason: 'duplicate_exact_name_and_process',
-          candidates: exactPairs.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_name_and_process' }))
-        };
-      }
-      const processMatches = normalized.filter(item => item.process === sourceProcess);
-      if (processMatches.length) {
-        return {
-          decision: 'manual_review',
-          reason: 'process_match_name_mismatch',
-          candidates: processMatches.map(item => ({ student: item.student, score: similarity(name, item.name), reason: 'process_match_name_mismatch' }))
-        };
-      }
-      if (exactNames.length) {
-        return {
-          decision: 'manual_review',
-          reason: 'name_match_process_mismatch_or_missing',
-          candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: item.process ? 'name_match_process_mismatch' : 'candidate_process_missing' }))
-        };
-      }
-    } else {
-      if (exactNames.length === 1) {
-        return {
-          decision: 'auto_link',
-          reason: 'exact_unique_name',
-          student: exactNames[0].student,
-          candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }]
-        };
-      }
-      if (exactNames.length > 1) {
-        return {
-          decision: 'manual_review',
-          reason: 'duplicate_exact_names',
-          candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_name' }))
-        };
-      }
-    }
-
-    const candidates = normalized
-      .map(item => ({ ...item, score: similarity(name, item.name) }))
-      .filter(item => item.score >= threshold)
-      .map(item => ({
-        student: item.student,
-        score: item.score,
-        reason: 'similar_name_requires_review'
-      }))
+    const exactNames = normalized.filter(item => compareNameTokens(name, item.name).sameName);
+    if (exactNames.length === 1) return { decision: 'auto_link', reason: 'exact_unique_name',
+      student: exactNames[0].student, candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }] };
+    if (exactNames.length > 1) return { decision: 'manual_review', reason: 'duplicate_exact_names',
+      candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_names' })) };
+    const candidates = normalized.map(item => ({ ...item, comparison: compareNameTokens(name, item.name) }))
+      .filter(item => item.comparison.matchedTokens >= 2)
+      .map(item => ({ student: item.student, score: item.comparison.coverage,
+        reason: 'at_least_two_name_tokens_match', comparison: item.comparison }))
       .sort((a, b) => b.score - a.score);
-
-    if (candidates.length) {
-      return { decision: 'manual_review', reason: 'candidate_requires_human_confirmation', candidates };
-    }
-    return {
-      decision: 'no_candidate',
-      reason: 'no_safe_match_found_new_identity_requires_review',
-      candidates: []
-    };
+    if (candidates.length) return { decision: 'manual_review', reason: 'at_least_two_name_tokens_match', candidates };
+    return { decision: 'no_candidate', reason: 'fewer_than_two_name_tokens_match', candidates: [] };
   }
-
   return Object.freeze({
     normalizeStudentName,
     normalizeProcessNumber,
     similarity,
+    compareNameTokens,
     evaluateMatch
   });
 });

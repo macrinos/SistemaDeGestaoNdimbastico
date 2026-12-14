@@ -134,7 +134,7 @@ async function importFiles(files){
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
 function buildCurrentIndex(roster){
- const m=matching(),byName=new Map(),byToken=new Map(),all=[];
+ const m=matching(),byName=new Map(),all=[];
  (roster||[]).forEach(source=>{
   const name=m.normalizeStudentName(source.nome||source.full_name||'');
   if(!name)return;
@@ -142,38 +142,22 @@ function buildCurrentIndex(roster){
   all.push(item);
   if(!byName.has(name))byName.set(name,[]);
   byName.get(name).push(item);
-  const tokens=[...new Set(name.split(' ').filter(token=>token.length>=3))];
-  tokens.forEach(token=>{if(!byToken.has(token))byToken.set(token,[]);byToken.get(token).push(item);});
  });
- return {byName,byToken,all};
-}
-function promoteStrongUniqueMatch(result){
- if(result?.decision!=='manual_review')return result;
- const candidates=(result.candidates||[]).slice().sort((a,b)=>Number(b.score||0)-Number(a.score||0));
- const first=candidates[0],second=candidates[1];
- const score=Number(first?.score||0),margin=score-Number(second?.score||0);
- if(first?.student&&score>=0.93&&(!second||margin>=0.08)){
-  return {decision:'auto_link',reason:'high_confidence_unique_name',student:first.student,candidates};
- }
- return result;
+ return {byName,all};
 }
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
- const exact=index.byName.get(name)||[];
- if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:exact};
- if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact};
- const shortlist=new Map();
- const tokens=[...new Set(name.split(' ').filter(token=>token.length>=3))];
- tokens.forEach(token=>(index.byToken.get(token)||[]).forEach(item=>shortlist.set(item.id,item)));
- const similar=[];
- shortlist.forEach(item=>{
-  const score=m.similarity(name,item.normalized);
-  if(score>=0.78)similar.push({student:item,score,reason:'similar_name_requires_review'});
- });
- similar.sort((a,b)=>b.score-a.score);
- return promoteStrongUniqueMatch({decision:similar.length?'manual_review':'no_candidate',
-  reason:similar.length?'candidate_requires_human_confirmation':'no_safe_match_found',candidates:similar});
+ const exact=index.all.filter(student=>m.compareNameTokens(name,student.normalized).sameName);
+ if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]};
+ if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
+ const candidates=index.all.map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
+  .filter(x=>x.comparison.matchedTokens>=2)
+  .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}))
+  .sort((a,b)=>b.score-a.score);
+ return candidates.length
+  ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates}
+  : {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]};
 }
 async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
@@ -207,7 +191,17 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
    return;
   }
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
-  const historyMatch=promoteStrongUniqueMatch(m.evaluateMatch({name:row.source_full_name},historyCandidates,{similarityThreshold:0.78}));
+  const exactHistory=historyCandidates.filter(x=>m.compareNameTokens(name,x.name).sameName);
+  const historySimilar=historyCandidates.map(student=>({student,comparison:m.compareNameTokens(name,student.name)}))
+   .filter(x=>x.comparison.matchedTokens>=2)
+   .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}));
+  const historyMatch=exactHistory.length===1
+   ? {decision:'auto_link',reason:'exact_unique_name',student:exactHistory[0],candidates:exactHistory}
+   : exactHistory.length>1
+    ? {decision:'manual_review',reason:'duplicate_exact_names',candidates:exactHistory}
+    : historySimilar.length
+     ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates:historySimilar}
+     : {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]};
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   if(historyMatch.decision==='manual_review'||currentMatch.decision==='manual_review')return;
   if(historyMatch.decision==='auto_link'){
@@ -258,11 +252,12 @@ async function renderImport(id){
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
  const candidateSets=rows.map(row=>{
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
-  const history=(ctx.candidates||[]).map(x=>({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,
-   exact:matching().normalizeStudentName(x.full_name)===matching().normalizeStudentName(sourceName)}));
+  const history=(ctx.candidates||[]).filter(x=>matching().compareNameTokens(sourceName,x.full_name).matchedTokens>=2)
+   .map(x=>({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,
+   exact:matching().compareNameTokens(sourceName,x.full_name).sameName}));
   const currentMatch=matchCurrentFast(sourceName,currentIndex);
-  const current=(currentMatch.candidates||[]).map(x=>{
-   const item=x.student||x;
+  const current=(currentMatch.candidates||[]).filter(x=>x.student).map(x=>{
+   const item=x.student;
    return {value:'current:'+item.id,label:'Aluno actual: '+item.name,kind:'current',item:item.source||item,exact:currentMatch.decision==='auto_link'};
   });
   const options=Array.from(new Map([...history,...current].map(x=>[x.value,x])).values());
@@ -469,8 +464,22 @@ async function restorePendingImports(options={}){
    return;
   }
   host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Só aparecem importações com linhas que ainda exigem uma decisão. As decisões confirmadas ficam guardadas no servidor.</p>'+
-   actionable.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' resolvidas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button></div>').join('');
+   actionable.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' resolvidas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button><button type="button" class="btn btn-s btn-sm" data-delete-import="'+esc(item.id)+'">Eliminar pendente</button></div>').join('');
   host.querySelectorAll('[data-resume-import]').forEach(btn=>btn.addEventListener('click',()=>openImport(btn.dataset.resumeImport)));
+  host.querySelectorAll('[data-delete-import]').forEach(btn=>btn.addEventListener('click',async()=>{
+   const id=btn.dataset.deleteImport;
+   const item=actionable.find(x=>String(x.id)===String(id));
+   if(!item||!confirm('Eliminar as linhas ainda não gravadas da importação «'+item.file_name+'»? As matrículas e classificações já gravadas serão preservadas. Poderá importar novamente o mesmo ficheiro.'))return;
+   btn.disabled=true;
+   try{
+    const deletion=await rpc('delete_academic_history_import_pending',{p_import_id:id});
+    try{localStorage.removeItem('sge:academic-history:review-draft:'+id);if(localStorage.getItem('sge:academic-history:last-import')===String(id))localStorage.removeItem('sge:academic-history:last-import');}catch(_){}
+    const review=$('ah-review');
+    if(idImportAtual===id&&review)review.innerHTML='<div class="card"><strong>Importação eliminada.</strong><p class="muted">Pode seleccionar novamente o ficheiro Excel para uma nova importação.</p></div>';
+    toast('Pendentes eliminados ('+Number(deletion.deleted_rows||0)+' linha(s)); '+Number(deletion.preserved_enrollments||0)+' matrícula(s) histórica(s) preservada(s). Pode importar novamente o ficheiro.','success',9000);
+    await restorePendingImports({open:false});
+   }catch(error){btn.disabled=false;toast(error.message||'Não foi possível eliminar a importação.','error');}
+  }));
   if(options.open===false)return;
   const remembered=(()=>{try{return localStorage.getItem('sge:academic-history:last-import')||'';}catch(_){return '';}})();
   const target=actionable.find(item=>String(item.id)===remembered)||actionable[0];
