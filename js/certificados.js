@@ -202,8 +202,8 @@ function buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral) {
       const disp = (!f && v!==null && v!==undefined) ? Math.round(v) : '';
       const neg  = !f && v!==null && v!==undefined && Math.round(v)<10;
       const estiloCelula = 'text-align:center;padding:3px 6px;border:1px solid #888;font-size:'+fsc+(neg?';color:#c00;font-weight:bold':'')+(f?';color:#ddd':'');
-      t += (typeof window._sgeHtmlCelulaNotaOficial === 'function')
-        ? window._sgeHtmlCelulaNotaOficial(f ? null : v, 0, estiloCelula)
+      t += (!f && v!==null && v!==undefined && typeof window._sgeHtmlCelulaNotaOficial === 'function')
+        ? window._sgeHtmlCelulaNotaOficial(v, 0, estiloCelula)
         : '<td style="'+estiloCelula+'">'+disp+'</td>';
     }
     t += '<td style="text-align:center;padding:3px 6px;border:1px solid #888;font-size:'+fsc+';font-weight:bold'+(mf!==null&&mf<10?';color:#c00':'')+'">'+(mf!==null?numExt(mf):'')+'</td>';
