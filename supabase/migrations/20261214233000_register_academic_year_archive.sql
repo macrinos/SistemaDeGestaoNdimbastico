@@ -25,6 +25,9 @@ declare
   v_unlinked_results integer;
   v_pending_transitions integer;
   v_unresolved_results integer;
+  v_missing_current_history integer;
+  v_missing_next_enrollments integer;
+  v_excluded_next_enrollments integer;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode registar o arquivo anual.';
@@ -97,6 +100,78 @@ begin
      or v_pending_transitions>0 or v_unresolved_results>0 then
     raise exception 'Arquivo bloqueado: identidades pendentes %, resultados sem identidade %, revisões administrativas pendentes %, resultados por apurar %.',
       v_pending_identities,v_unlinked_results,v_pending_transitions,v_unresolved_results;
+  end if;
+
+  select count(*) into v_missing_current_history
+  from public.academic_year_results r
+  where r.closure_id=p_closure_id
+    and not exists (
+      select 1 from public.academic_history_enrollments e
+      where e.academic_student_id=r.academic_student_id
+        and e.school_year=v_closure.school_year
+        and e.class_code=r.class_code
+        and e.source_record_key='academic-year-closure:'||p_closure_id::text||':'||r.current_student_id
+    );
+
+  select count(*) into v_missing_next_enrollments
+  from public.academic_year_transitions t
+  join public.academic_year_results r
+    on r.closure_id=t.closure_id and r.current_student_id=t.current_student_id
+  where t.closure_id=p_closure_id
+    and t.transition_type in ('promote','repeat')
+    and (
+      t.new_student_id is null
+      or not exists (
+        select 1 from public.alunos a
+        where a.id=t.new_student_id
+          and a.data->>'anoLectivo'=v_closure.next_school_year
+          and a.data->>'classe'=t.to_class
+      )
+      or not exists (
+        select 1 from public.academic_history_student_links l
+        where l.academic_student_id=r.academic_student_id
+          and l.current_student_id=t.new_student_id
+          and l.current_school_year=v_closure.next_school_year
+      )
+      or not exists (
+        select 1 from public.academic_history_enrollments e
+        where e.academic_student_id=r.academic_student_id
+          and e.school_year=v_closure.next_school_year
+          and e.class_code=t.to_class
+      )
+    );
+
+  select count(*) into v_excluded_next_enrollments
+  from public.academic_year_transitions t
+  join public.academic_year_results r
+    on r.closure_id=t.closure_id and r.current_student_id=t.current_student_id
+  where t.closure_id=p_closure_id
+    and t.transition_type not in ('promote','repeat')
+    and (
+      t.new_student_id is not null
+      or exists (
+        select 1 from public.academic_history_student_links l
+        where l.academic_student_id=r.academic_student_id
+          and l.current_school_year=v_closure.next_school_year
+      )
+      or exists (
+        select 1 from public.academic_history_enrollments e
+        where e.academic_student_id=r.academic_student_id
+          and e.school_year=v_closure.next_school_year
+      )
+      or exists (
+        select 1 from public.alunos current_row
+        join public.alunos next_row
+          on next_row.data->>'masterId'=current_row.data->>'masterId'
+         and next_row.data->>'anoLectivo'=v_closure.next_school_year
+        where current_row.id=r.current_student_id
+          and nullif(current_row.data->>'masterId','') is not null
+      )
+    );
+
+  if v_missing_current_history>0 or v_missing_next_enrollments>0 or v_excluded_next_enrollments>0 then
+    raise exception 'Arquivo bloqueado: matrículas históricas em falta %, novas matrículas incompletas %, destinos excluídos com matrícula indevida %.',
+      v_missing_current_history,v_missing_next_enrollments,v_excluded_next_enrollments;
   end if;
 
   select nullif(o.metadata->>'size','')::bigint
