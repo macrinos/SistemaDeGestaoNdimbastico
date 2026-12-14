@@ -104,6 +104,7 @@ set search_path = public, pg_temp
 as $$
 declare
   v_closure public.academic_year_closures%rowtype;
+  v_previous_closure_status text;
   v_result public.academic_year_results%rowtype;
   v_transition public.academic_year_transitions%rowtype;
   v_existing_enrollment public.academic_history_enrollments%rowtype;
@@ -292,7 +293,7 @@ begin
         (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
       values (
         'enrollment',v_enrollment_id::text,'updated',v_before,
-        jsonb_build_object('school_year',v_closure.school_year,'class_code',v_result.class_code,'final_status',v_result.final_status,'closure_id',p_closure_id),
+        jsonb_build_object('school_year',v_closure.school_year,'class_code',v_result.class_code,'final_status',v_result.final_status,'closure_id',p_closure_id,'preserved_existing_grades',v_new_enrollment_was_existing and v_previous_closure_status='opened'),
         'Actualização da matrícula histórica com o resultado oficial do encerramento.',auth.uid()
       );
     else
@@ -589,14 +590,20 @@ begin
       v_new_enrollment_was_existing := true;
       v_before := to_jsonb(v_new_enrollment);
       if v_new_enrollment.final_status is not null or exists (select 1 from public.academic_history_grades g where g.enrollment_id=v_new_enrollment.id) then
-        raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
+        if v_previous_closure_status='opened' then
+          -- O ano seguinte já está activo: preservar as classificações que já foram lançadas.
+          v_enrollment_id := v_new_enrollment.id;
+        else
+          raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
+        end if;
+      else
+        update public.academic_history_enrollments
+           set curriculum_id=v_curriculum_id,group_name=v_group,shift=v_shift,
+               learning_path=v_learning_path,foreign_language=v_foreign_language,
+               updated_at=now()
+         where id=v_new_enrollment.id;
+        v_enrollment_id := v_new_enrollment.id;
       end if;
-      update public.academic_history_enrollments
-         set curriculum_id=v_curriculum_id,group_name=v_group,shift=v_shift,
-             learning_path=v_learning_path,foreign_language=v_foreign_language,
-             updated_at=now()
-       where id=v_new_enrollment.id;
-      v_enrollment_id := v_new_enrollment.id;
     else
       select coalesce(max(attempt_number),0)+1 into v_attempt
       from public.academic_history_enrollments
@@ -614,7 +621,7 @@ begin
     insert into public.academic_history_audit_log
       (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
     values (
-      'enrollment',v_enrollment_id::text,case when v_new_enrollment_was_existing then 'updated' else 'created' end,
+      'enrollment',v_enrollment_id::text,case when v_new_enrollment_was_existing and v_previous_closure_status='opened' then 'committed' when v_new_enrollment_was_existing then 'updated' else 'created' end,
       case when v_new_enrollment_was_existing then v_before else null end,
       jsonb_build_object('school_year',v_closure.next_school_year,'class_code',v_transition.to_class,'group_name',v_group,'shift',v_shift,'attempt_number',case when v_new_enrollment_was_existing then v_new_enrollment.attempt_number else v_attempt end,'closure_id',p_closure_id),
       'Matrícula do novo Ano Lectivo criada ou confirmada pela transição anual.',auth.uid()
