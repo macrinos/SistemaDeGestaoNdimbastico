@@ -254,7 +254,7 @@ async function resumeCurrentClosure(){
  if(!result.data){
   result=await rawClient().from('academic_year_closures')
    .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
-   .eq('next_school_year',year).in('status',['opened','reopened'])
+   .eq('next_school_year',year).in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])
    .order('closure_version',{ascending:false}).limit(1).maybeSingle();
   if(result.error)throw result.error;
  }
