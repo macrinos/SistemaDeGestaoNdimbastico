@@ -755,19 +755,34 @@
     <div class="tab-pane" id="tab-certificados">
       <div class="sh">
         <div class="sh-title">🎓 Certificados</div>
-        <div class="sh-actions">
+        <div class="sh-actions" id="cert-top-actions">
           <button class="btn btn-g btn-sm" id="btn-exp-excel-cert">📊 Exportar Excel</button>
           <button class="btn btn-p btn-sm" id="btn-print-cert">🖨️ Imprimir</button>
           <button class="btn btn-g btn-sm" id="btn-certificados-zip" type="button">📦 Exportar seleccionados (ZIP)</button>
         </div>
       </div>
-      <div class="fbar">
-        <div class="fg" style="flex:2"><label class="fl">Pesquisar</label><input type="text" class="fc" id="cert-search" placeholder="Nome ou Nº processo..."></div>
-        <div class="fg"><label class="fl">Classe/Ciclo</label><select class="fc" id="cert-cls"><option value="">Todas</option></select></div>
-        <div class="fg"><label class="fl">Turma</label><select class="fc" id="cert-trm"><option value="">Todas</option></select></div>
+      <div class="itabs" id="cert-subtabs">
+        <button type="button" class="itab active" data-cert-subtab="emissao">🎓 Emissão de Certificados</button>
+        <button type="button" class="itab" data-cert-subtab="medias">📊 Médias Finais do Ciclo</button>
       </div>
-      <div id="cert-lista" class="mb"></div>
-      <div id="cert-preview"></div>
+      <section id="cert-emissao-pane">
+        <div class="fbar">
+          <div class="fg" style="flex:2"><label class="fl">Pesquisar</label><input type="text" class="fc" id="cert-search" placeholder="Nome ou Nº processo..."></div>
+          <div class="fg"><label class="fl">Classe/Ciclo</label><select class="fc" id="cert-cls"><option value="">Todas</option></select></div>
+          <div class="fg"><label class="fl">Turma</label><select class="fc" id="cert-trm"><option value="">Todas</option></select></div>
+        </div>
+        <div id="cert-lista" class="mb"></div>
+        <div id="cert-preview"></div>
+      </section>
+      <section id="cert-medias-pane" style="display:none">
+        <div class="card mb">
+          <div class="card-title">Cálculo das Médias Finais do Ciclo</div>
+          <p class="muted">Calcula, para todos os alunos elegíveis da 9.ª Classe e do 2.º Ano EJA, a média de cada disciplina a partir das classificações finais das três classes do Ensino Básico ou das duas classes do EJA. A Média Geral é a média aritmética das médias finais das disciplinas oficiais. Não altera notas nem grava classificações.</p>
+          <button type="button" class="btn btn-p" id="btn-calcular-medias-cert">🧮 Calcular médias de todos os alunos</button>
+          <div id="cert-medias-progress" class="muted" style="margin-top:10px" aria-live="polite">Ainda não foi executado nenhum cálculo.</div>
+        </div>
+        <div id="cert-medias-resultados"></div>
+      </section>
     </div>
 
     <!-- HISTÓRICO ESCOLAR CENTRAL -->
