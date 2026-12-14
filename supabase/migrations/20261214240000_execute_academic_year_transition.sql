@@ -213,7 +213,7 @@ begin
     raise exception 'Existem destinos que não correspondem ao resultado final oficial. Reveja a classificação e a decisão administrativa.';
   end if;
 
-  v_council := coalesce(public.sge_conselho_decisoes_ano(v_closure.school_year),'[]'::jsonb);
+  v_council := coalesce(v_closure.council_decisions_snapshot,'[]'::jsonb);
   if jsonb_typeof(v_council)<>'array' then
     raise exception 'As decisões oficiais do Conselho de Notas não puderam ser validadas.';
   end if;
