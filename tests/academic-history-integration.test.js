@@ -170,3 +170,11 @@ test('Certificado da 9.ª Classe preserva a língua realmente frequentada em cad
   assert.equal(result.dd.includes('Língua Inglesa'),true);
   assert.equal(result.dd.includes('Ed. Física'),true);
 });
+
+
+// Rejeição em lote: a UI só oferece a acção quando há linhas pendentes,
+// e envia todas numa única RPC transaccional protegida no servidor.
+assert.match(historyUiSource, /id="ah-reject-all"/, 'A revisão deve apresentar Rejeitar todos.');
+assert.match(historyUiSource, /review_academic_history_rows_bulk/, 'A rejeição em lote deve usar a RPC bulk.');
+assert.match(historyUiSource, /action:'rejected'/, 'Cada decisão em lote deve marcar a linha como rejeitada.');
+assert.match(historyUiSource, /Rejeitar definitivamente as /, 'A acção em lote deve pedir confirmação explícita.');

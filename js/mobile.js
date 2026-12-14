@@ -468,6 +468,21 @@ function _initMobileNav() {
       const pane = document.getElementById('tab-' + tab);
       if (pane) pane.classList.add('active');
     }
+    // O Menu Principal deve começar sempre no topo, independentemente do
+    // scroll que o browser tenha restaurado antes/depois da troca de orientação.
+    if (tab === 'dashboard') {
+      const resetDashboardScroll = () => {
+        const content = document.getElementById('content');
+        const dashboard = document.getElementById('tab-dashboard');
+        if (content) content.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        if (dashboard) dashboard.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+        window.scrollTo(0, 0);
+      };
+      resetDashboardScroll();
+      requestAnimationFrame(() => requestAnimationFrame(resetDashboardScroll));
+      [120, 350].forEach(ms => setTimeout(resetDashboardScroll, ms));
+    }
     // Actualizar título e active states
     const item = sidebar.querySelector(`.msid-item[data-tab="${tab}"]`);
     const icon  = item?.querySelector('.msid-icon')?.textContent || '';
@@ -636,8 +651,11 @@ function _sgeSyncMobileViewport() {
     requestAnimationFrame(() => {
       const content = document.getElementById('content');
       const dashboard = document.getElementById('tab-dashboard');
-      if (content && dashboard && dashboard.classList.contains('active')) {
-        content.scrollTop = 0;
+      if (dashboard && dashboard.classList.contains('active')) {
+        if (content) content.scrollTop = 0;
+        dashboard.scrollTop = 0;
+        if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+        window.scrollTo(0, 0);
       }
     });
   });

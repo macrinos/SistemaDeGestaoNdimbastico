@@ -363,7 +363,7 @@ async function renderImport(id){
  });
  host.innerHTML=
   '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+committedCount+' linha(s) já gravadas; '+confirmedWaiting+' identidade(s) confirmadas por gravar; '+rejectedCount+' rejeitada(s)/duplicada(s); '+rows.length+' linha(s) ainda exigem revisão.</p></div>'+
-  '<div class="card"><div class="flex wrap gap"><strong>Linhas que exigem revisão</strong><span class="muted">'+committedCount+' / '+allRows.length+' gravadas</span></div>'+
+  '<div class="card"><div class="flex wrap gap aic"><strong style="flex:1">Linhas que exigem revisão</strong><span class="muted">'+committedCount+' / '+allRows.length+' gravadas</span>'+(rows.length?'<button type="button" class="btn btn-s btn-sm" id="ah-reject-all">Rejeitar todos ('+rows.length+')</button>':'')+'</div>'+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
    const savedChoice=reviewDraft[r.id]?.choice||'';
@@ -383,6 +383,39 @@ async function renderImport(id){
   }).join('')+
   '</div><div class="card mt"><strong>'+(rows.length?'A aguardar apenas a sua confirmação dos nomes assinalados.':'A cópia está pronta para ser concluída.')+'</strong><p class="muted">As restantes linhas consistentes já foram copiadas automaticamente para o Histórico Escolar.</p>'+(rows.length?'':'<button type="button" class="btn btn-p mt" id="ah-retry-commit">Tentar copiar novamente</button>')+'</div>';
 
+ host.querySelector('#ah-reject-all')?.addEventListener('click',async()=>{
+  if(!rows.length)return;
+  const count=rows.length;
+  if(!confirm('Rejeitar definitivamente as '+count+' linha(s) que ainda estão por rever nesta importação? Esta acção não associa nem cria alunos e não pode ser desfeita em lote.'))return;
+  const btn=host.querySelector('#ah-reject-all');
+  if(btn){btn.disabled=true;btn.textContent='A rejeitar…';}
+  try{
+   const result=await rpc('review_academic_history_rows_bulk',{
+    p_import_id:id,
+    p_decisions:rows.map(row=>({row_id:row.id,action:'rejected',note:'Rejeitado em lote pelo responsável durante a revisão.'}))
+   });
+   try{
+    localStorage.removeItem(draftKey);
+   }catch(_){}
+   const latest=await getImport(id);
+   const remaining=(latest?.rows||[]).filter(row=>['candidate','pending'].includes(row.match_status)).length;
+   let commit=null;
+   if(!remaining){
+    commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
+    await restorePendingImports({open:false});
+   }
+   const rejected=Number(result?.reviewed_rows||count);
+   toast(rejected+' linha(s) rejeitada(s) com sucesso.'+(commit?' Os restantes dados consistentes foram concluídos.':''),'success',9000);
+   if(!remaining&&pendingImportQueue.length){
+    await openImport(pendingImportQueue.shift());
+   }else{
+    await renderImport(id);
+   }
+  }catch(error){
+   if(btn){btn.disabled=false;btn.textContent='Rejeitar todos ('+count+')';}
+   toast(error.message||'Não foi possível rejeitar as linhas em lote.','error',9000);
+  }
+ });
  host.querySelector('#ah-retry-commit')?.addEventListener('click',async()=>{
   const btn=host.querySelector('#ah-retry-commit');btn.disabled=true;btn.textContent='A copiar…';
   try{
