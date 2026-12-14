@@ -36,6 +36,10 @@ test('homónimos integrais exigem revisão',()=>{
  assert.equal(r.decision,'manual_review');
  assert.equal(r.reason,'duplicate_exact_names');
 });
+test('um único nome coincidente não basta, mesmo quando é igual',()=>{
+ const r=matching.evaluateMatch({name:'Salvador'},[{id:'1',name:'Salvador'}]);
+ assert.equal(r.decision,'no_candidate');
+});
 test('nome em falta bloqueia associação',()=>{
  const r=matching.evaluateMatch({name:''},[]);
  assert.equal(r.decision,'manual_review');
