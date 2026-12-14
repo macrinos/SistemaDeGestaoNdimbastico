@@ -351,7 +351,7 @@ language plpgsql
 security invoker
 stable
 set search_path = public, pg_temp
-as $
+as $$
 declare v_rows jsonb;
 begin
   if auth.uid() is null or not private.is_admin() then
@@ -375,7 +375,7 @@ begin
     and t.review_status='pending';
   return v_rows;
 end;
-$;
+$$;
 
 revoke all on function public.prepare_academic_year_identity_reviews(uuid) from public, anon;
 revoke all on function public.get_academic_year_identity_reviews(uuid) from public, anon;
