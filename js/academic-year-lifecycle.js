@@ -545,7 +545,9 @@ async function archiveCurrentClosure(){
   const year=closure.school_year;
   const councilDecisions=Array.isArray(closure.council_decisions_snapshot)?closure.council_decisions_snapshot:[];
   if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
-  const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));\n  const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);\n  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
+  const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));
+  const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
