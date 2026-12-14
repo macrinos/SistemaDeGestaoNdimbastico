@@ -4745,7 +4745,6 @@ function applySettings(){
   } catch(e) {}
   document.body.className=temaAplicado;
   document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===temaAplicado));
-  document.querySelectorAll('.tdot').forEach(d=>d.classList.toggle('active',d.dataset.theme===temaAplicado));
   document.title=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
   const sn=$('s-name'); if(sn) sn.textContent=(S.emoji||'🏫')+' '+(S.sname||'SGE Escolar');
   const sy=$('s-year'); if(sy) sy.textContent=S.ano||'2025/2026';
