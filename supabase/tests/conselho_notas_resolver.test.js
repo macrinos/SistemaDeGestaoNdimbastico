@@ -148,3 +148,20 @@ test('a geração do certificado usa o cálculo oficial em cada classe do ciclo'
   assert.ok(calc.includes('await window._sgeCarregarDecisoesConselho(ano)'));
   assert.ok(calc.includes('window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)'));
 });
+
+test('a acta usa a lista integral de candidatos e não o filtro visual', () => {
+  const start = source.indexOf('async function loadConselho');
+  const end = source.indexOf('function _abrirModalVotado', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const load = source.slice(start, end);
+  const saveFull = load.indexOf('window._cnListaAtual[_vKey] = candidatos');
+  const filter = load.indexOf('if (filtNeg)');
+  assert.ok(saveFull >= 0 && filter > saveFull,
+    'A lista completa deve ser guardada antes de aplicar filtros.');
+  const conclusionStart = source.indexOf('async function _concluirConselho');
+  const conclusionEnd = source.indexOf('function _imprimirActaCN', conclusionStart);
+  const conclusion = source.slice(conclusionStart, conclusionEnd);
+  assert.ok(conclusion.includes('window._cnListaAtual&&window._cnListaAtual[vKey] || lista'),
+    'A conclusão deve usar a lista integral, mesmo com filtros activos.');
+});
