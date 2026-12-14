@@ -8,7 +8,7 @@ const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 assert.ok(migration.includes('security invoker'), 'A RPC de transição deve respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'Apenas o administrador pode executar a transição.');
-assert.ok(migration.includes("v_closure.status<>'archived'"), 'O arquivo verificado tem de anteceder a transição.');
+assert.ok(migration.includes("v_closure.status<>'reviewing'"), 'A revisão administrativa tem de anteceder a materialização.');
 assert.ok(migration.includes("a.archive_status='verified'"), 'A transição exige arquivo verificado.');
 assert.ok(migration.includes("identity_status not in ('linked','created_new')"), 'Identidades pendentes bloqueiam a transição.');
 assert.ok(migration.includes("t.review_status='pending' or t.transition_type in ('manual_review','pending')"), 'Revisões pendentes bloqueiam a transição.');
@@ -31,7 +31,7 @@ assert.ok(migration.includes("'anoLectivo',v_closure.next_school_year"), 'O novo
 assert.ok(migration.includes("'year_transition'"), 'A ligação histórica do novo ano deve identificar a transição.');
 assert.ok(migration.includes("max(attempt_number),0)+1"), 'As tentativas de repetência devem ser numeradas.');
 assert.ok(migration.includes("set status='transition_ready'"), 'A transição deve terminar em estado próprio, sem abrir automaticamente o ano.');
-assert.ok(migration.includes("if v_closure.status in ('transition_ready','opened') then"), 'A execução tem de ser idempotente.');
+assert.ok(migration.includes("if v_closure.status in ('transition_ready','archived','opened') then"), 'A execução tem de ser idempotente.');
 
 assert.ok(lifecycle.includes("rpc('execute_academic_year_transition'"), 'A interface deve chamar a RPC transaccional.');
 assert.ok(lifecycle.includes('window.confirm('), 'A criação das novas matrículas exige confirmação explícita.');
