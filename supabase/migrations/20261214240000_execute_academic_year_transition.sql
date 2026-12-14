@@ -153,6 +153,8 @@ declare
   v_master_id text;
   v_existing_next_id text;
   v_existing_next_class text;
+  v_existing_next_group text;
+  v_existing_next_shift text;
   v_group text;
   v_shift text;
   v_attempt integer;
@@ -519,7 +521,8 @@ begin
       raise exception 'Existem vários registos do próximo ano associados ao mesmo masterId de %.',v_result.student_name;
     end if;
 
-    select id,data->>'classe' into v_existing_next_id,v_existing_next_class
+    select id,data->>'classe',data->>'turma',data->>'periodo'
+      into v_existing_next_id,v_existing_next_class,v_existing_next_group,v_existing_next_shift
     from public.alunos
     where data->>'anoLectivo'=v_closure.next_school_year
       and data->>'masterId'=v_master_id
@@ -529,6 +532,8 @@ begin
         raise exception 'Já existe um registo de % no próximo ano com classe diferente da transição aprovada.',v_result.student_name;
       end if;
       v_new_student_id := v_existing_next_id;
+      v_group := coalesce(v_existing_next_group,v_group);
+      v_shift := coalesce(v_existing_next_shift,v_shift);
       update public.alunos
          set data=data||jsonb_build_object('turma',v_group,'periodo',v_shift,'_sitAnoAnterior',coalesce(v_result.result_data->>'calculated_status',v_result.final_status),'_clsAnterior',v_result.class_code,'_anoAnterior',v_closure.school_year,'_updatedAt',v_now_ms),
              updated_at=now()
