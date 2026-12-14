@@ -68,7 +68,7 @@
 ## Estado desta implementação
 
 - Implementadas na branch as RPCs de preparação/consulta/resolução de identidades e aprovação de repetência.
-- Implementada a interface administrativa para confirmar candidatos, criar identidade e autorizar repetência.
+- Implementada a interface administrativa para confirmar candidatos, pesquisar identidades, criar identidade, autorizar repetência e retomar a revisão persistida depois de recarregar a página.
 - Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `515153d687280828453e40191622373a2a24b7fb`, incluindo a prioridade às ligações históricas já confirmadas.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
