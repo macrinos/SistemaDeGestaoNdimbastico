@@ -331,7 +331,7 @@ function renderArchiveButton(){
  }));
 }
 function nextYearFromArchive(){
- return lastAnalysis?.nextYear||'o próximo Ano Lectivo';
+ return lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
 }
 async function executeYearTransition(){
  assertAdmin();
