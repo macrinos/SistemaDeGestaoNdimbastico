@@ -87,14 +87,13 @@
     const s=text(value);
     if(s.length<5||s.length>100||/[0-9]/.test(s)) return false;
     if(classifyDiscipline(s,'regular')) return false;
-    if(/colegio|escola|republica|governo|administracao|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe/.test(norm(s))) return false;
-    const words=s.split(/\s+/).filter(Boolean);
-    if(words.length<2) return false;
     const n=norm(s);
+    if(/^(nao transita|transita|nao aprovado|aprovado|reprovado|reprovada|desistente|transferido|anulado|por apurar|apto|inapto|total|media|media geral|pauta final|conselho de notas)$/.test(n)) return false;
+    if(/\\b(nao transita|nao aprovado|conselho de notas|media da turma|total de alunos)\\b/.test(n)) return false;
+    const words=s.split(/\\s+/).filter(Boolean);
+    if(words.length<2) return false;
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
-      // Cabeçalhos de identificação nunca são nomes, incluindo variantes como
-      // «N.º Processo», «Nº de Processo» e «Número do Processo».
-      && !/(total de alunos|media da turma|director|professor|disciplina|^(?:n(?:\s+o)?|no|numero)(?:\s+(?:de|do))?\s+processo$|^(?:n|num|numero)(?:\s+de)?\s+ordem$|^ordem$|^(?:n|numero)\s+de\s+aluno$)/.test(n);
+      && !/(colegio|escola|republica|governo|administracao|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe|director|professor|assinatura|secretario|presidente|vogal|^(?:n|no|numero)\\s+(?:de|do)?\\s*processo$)/.test(n);
   }
   function readSheetGrid(sheet,XLSX){
     if(!sheet)return [];
@@ -130,60 +129,23 @@
   }
   function findStudentRows(grid,sheet,XLSX){
     const out=[];
-    // Identificar o cabeçalho da coluna de ordem na mesma linha do cabeçalho
-    // do nome. Não confundir "Nº de Negativas" ou outros indicadores estatísticos.
-    const orderHeaderColumns=new Set();
-    const populatedRows=Object.keys(grid).map(Number).sort((a,b)=>a-b);
-    for(const hr of populatedRows){
-      const headerRow=grid[hr]||[];
-      const nameHeaderCols=[];
-      for(let col=0;col<headerRow.length;col++){
-        const label=norm(headerRow[col]?.v);
-        if(/^(?:nome|nome completo|nome do aluno|aluno)$/.test(label))nameHeaderCols.push(col);
-      }
-      if(!nameHeaderCols.length)continue;
-      const firstNameCol=Math.min(...nameHeaderCols);
-      for(let col=0;col<firstNameCol;col++){
-        const label=norm(headerRow[col]?.v);
-        const isOrderHeader=['n','no','num','numero','n ordem','n de ordem','numero de ordem','numero ordem','n aluno','n de aluno'].includes(label)||(/ordem/.test(label)&&!/processo/.test(label));
-        if(isOrderHeader)orderHeaderColumns.add(col);
-      }
-    }
-    const orderColumns=[...orderHeaderColumns].sort((a,b)=>a-b);
-    for(const r of populatedRows){
+    // Regra oficial dos ficheiros históricos: nome exclusivamente na coluna C,
+    // a partir da linha 16. A coluna B contém o número de ordem.
+    const NAME_COL=2, ORDER_COL=1, FIRST_STUDENT_ROW=15;
+    for(let r=FIRST_STUDENT_ROW;r<grid.length;r++){
       const row=grid[r]||[];
-      const candidates=[];
-      for(let c=0;c<row.length;c++){
-        const address=XLSX.utils.encode_cell({r,c});
-        const physicalCell=sheet[address];
-        // Não transformar o valor propagado de uma célula mesclada numa nova linha de aluno.
-        const v=physicalCell?.w??physicalCell?.v;
-        if(physicalCell&&likelyStudentName(v))candidates.push({name:text(v),nameCol:c,nameCellAddress:address});
-      }
-      if(!candidates.length)continue;
-      // A primeira coluna nominal costuma ser a identificação do aluno.
-      const chosen=candidates.sort((a,b)=>a.nameCol-b.nameCol)[0];
-      // Regra oficial dos seis modelos auditados: número de ordem na coluna B,
-      // com a primeira linha de alunos na linha 16. Não depender do texto do cabeçalho.
-      // Mantém-se o reconhecimento por cabeçalho apenas para fixtures/formatos antigos
-      // anteriores à linha 16; nunca se calcula uma sequência artificial.
-      const fixedOrderColumn = r >= 15 ? 1 : -1;
-      const orderCol=fixedOrderColumn>=0?fixedOrderColumn:(orderColumns.find(col=>col<chosen.nameCol)??-1);
-      const orderCellAddress=orderCol>=0?XLSX.utils.encode_cell({r,c:orderCol}):'';
-      let headerRowIndex=-1;
-      for(let hr=r-1;hr>=Math.max(0,r-60);hr--){
-        const hasNameHeader=(grid[hr]||[]).some(cell=>/^(?:nome|nome completo|nome do aluno|aluno)$/.test(norm(cell?.v)));
-        if(hasNameHeader){headerRowIndex=hr;break;}
-      }
-      // Ler a célula original, nunca o valor propagado artificialmente por uma mesclagem.
-      const rawOrderCell=orderCellAddress?sheet[orderCellAddress]:null;
-      const rawOrderNumber=rawOrderCell?text(rawOrderCell.w??rawOrderCell.v):'';
-      // Só valores inteiros são números de ordem válidos.
-      const numericOrderValue=Number(rawOrderNumber.replace(',','.'));
-      const orderNumber=rawOrderNumber!==''&&Number.isFinite(numericOrderValue)&&Number.isInteger(numericOrderValue)&&numericOrderValue>=0?rawOrderNumber:'';
-      // Excluir linhas de cabeçalho e totais que por acaso contenham duas palavras.
-      if(!chosen.name||norm(chosen.name).split(' ').length<2)continue;
-      out.push({rowIndex:r,name:chosen.name,nameCol:chosen.nameCol,nameCellAddress:chosen.nameCellAddress,orderNumber,orderCol,orderCellAddress,orderNumberSource:orderNumber?(fixedOrderColumn>=0?'fixed_column_B':'column_header'):'',headerRowIndex});
+      const nameAddress=XLSX.utils.encode_cell({r,c:NAME_COL});
+      const nameCell=sheet[nameAddress];
+      const name=text(nameCell?.w??nameCell?.v);
+      if(!nameCell||!likelyStudentName(name))continue;
+      const orderAddress=XLSX.utils.encode_cell({r,c:ORDER_COL});
+      const orderCell=sheet[orderAddress];
+      const rawOrder=orderCell?text(orderCell.w??orderCell.v):'';
+      const numericOrder=Number(rawOrder.replace(',','.'));
+      const orderNumber=rawOrder!==''&&Number.isFinite(numericOrder)&&Number.isInteger(numericOrder)&&numericOrder>=0?rawOrder:'';
+      out.push({rowIndex:r,name,nameCol:NAME_COL,nameCellAddress:nameAddress,orderNumber,
+        orderCol:ORDER_COL,orderCellAddress:orderAddress,
+        orderNumberSource:orderNumber?'fixed_column_B':'',headerRowIndex:r-1});
     }
     return out;
   }
