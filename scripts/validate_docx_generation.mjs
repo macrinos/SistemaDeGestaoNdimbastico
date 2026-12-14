@@ -4,6 +4,33 @@ import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 
+const certSource = fs.readFileSync('js/certificados.js','utf8');
+const mediaStart = certSource.indexOf('const CERT_SLOTS_9');
+const mediaEnd = certSource.indexOf('\\nlet _certMediasBusy',mediaStart);
+assert(mediaStart>=0&&mediaEnd>mediaStart,'o cálculo oficial das médias deve existir no módulo de certificados');
+const mediaContext = vm.createContext({
+  colTitulo: classe => ({'7':'7.ª Classe','8':'8.ª Classe','9':'9.ª Classe',EJA1:'1.º Ano EJA',EJA2:'2.º Ano EJA'}[classe]||classe)
+});
+vm.runInContext(certSource.slice(mediaStart,mediaEnd)+'\\nthis.calcularMediaFinalCertificado=calcularMediaFinalCertificado;',mediaContext);
+const disciplinas9=['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const dadosMedia9={disciplinasPorClasse:{'7':disciplinas9,'8':disciplinas9,'9':disciplinas9},npClasse:{}};
+for(const classe of ['7','8','9']){
+  dadosMedia9.npClasse[classe]={};
+  for(const disciplina of disciplinas9)dadosMedia9.npClasse[classe][disciplina]=classe==='7'?14:classe==='8'?16:18;
+}
+delete dadosMedia9.npClasse['9']['Física'];
+const calculo9=mediaContext.calcularMediaFinalCertificado(dadosMedia9,{classe:'9'});
+assert.equal(calculo9.mFinais['Física'],10,'a classificação em falta deve entrar como zero: (14 + 16 + 0) / 3');
+assert.equal(calculo9.mGeral,16,'a média geral deve ser a média das 12 médias finais das disciplinas');
+assert(calculo9.faltas.some(x=>x.includes('9.ª Classe')&&x.includes('Física')),'a falta deve ficar identificada no cálculo');
+
+const disciplinasEJA=['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
+const dadosMediaEJA={disciplinasPorClasse:{EJA1:disciplinasEJA,EJA2:disciplinasEJA},npClasse:{EJA1:{},EJA2:{}}};
+for(const classe of ['EJA1','EJA2'])for(const disciplina of disciplinasEJA)dadosMediaEJA.npClasse[classe][disciplina]=classe==='EJA1'?14:16;
+const calculoEJA=mediaContext.calcularMediaFinalCertificado(dadosMediaEJA,{classe:'EJA2'});
+assert.equal(calculoEJA.mFinais['Física'],15,'a média por disciplina no EJA deve dividir pelas duas classes');
+assert.equal(calculoEJA.mGeral,15,'a média geral EJA deve dividir pelas 11 disciplinas');
+
 const paths = {
   '9': 'docs/modelos-exame/MODELOS DE CERTIFICADOS - 9ª Classe - SEM EMPREEND..docx',
   'EJA2': 'docs/modelos-exame/MODELOS DE CERTIFICADOS - EJA - Cópia.docx'
