@@ -56,7 +56,7 @@
 
 - Reutilizar primeiro uma ligação já confirmada em `academic_history_student_links` para o aluno operacional e o ano lectivo.
 - Sem ligação anterior, propor candidatos por número de processo normalizado exacto; apenas se não houver correspondência, procurar nome normalizado exacto.
-- As propostas nunca associam automaticamente: o administrador confirma uma identidade existente ou decide criar uma nova identidade permanente.
+- As propostas nunca associam automaticamente: o administrador confirma uma identidade existente, pode pesquisar manualmente outras identidades centrais ou decide criar uma nova identidade permanente.
 - A criação de identidade grava nome, número de processo, data de nascimento e sexo quando disponíveis, e cria a ligação ao aluno operacional para o ano lectivo.
 - Uma ligação já existente para outra identidade impede a confirmação e cancela a transacção.
 - Cada resolução exige justificação e gera auditoria com actor, decisão e identidade seleccionada/criada.
