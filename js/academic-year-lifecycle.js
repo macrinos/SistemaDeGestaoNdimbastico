@@ -137,11 +137,15 @@ async function persistResults(){
     }
    };
   });
+  const councilResult=await client.rpc('sge_conselho_decisoes_ano',{p_ano:lastAnalysis.year});
+  if(councilResult.error)throw new Error('Não foi possível fotografar as decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
+  const councilDecisions=Array.isArray(councilResult.data)?councilResult.data:[];
   const saved=await client.rpc('consolidate_academic_year_results',{
    p_closure_id:closureId,
    p_school_year:lastAnalysis.year,
    p_next_school_year:lastAnalysis.nextYear,
    p_results:results,
+   p_council_decisions:councilDecisions,
    p_validation_report:{
     created_at:lastAnalysis.createdAt,
     counts:lastAnalysis.counts,
