@@ -13228,6 +13228,7 @@ async function imprimirTermoAnoAnt(ano) {
     (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;
   }
   const todasNotas = await (window.dbAll||function(){return Promise.resolve([])})('notas');
+  await _sgeCarregarDecisoesConselho(ano);
   const Sv = window.S || {};
   const tf = (Sv.docTipografias && Sv.docTipografias['termo']) || {};
   const docFF = tf.fontFamily || "'Times New Roman', Times, serif";
@@ -13245,7 +13246,8 @@ async function imprimirTermoAnoAnt(ano) {
     let discRows = '';
     dd.forEach(disc => {
       const n = (window.getN||function(){return {mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null}})(todasNotas, a.id, disc, ano);
-      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+      const mfdBase = calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = _sgeNotaFinalOficial(a,disc,n,ano,mfdBase,a.classe==='9'||a.classe==='EJA2');
       const neg = mfd !== null && mfd < 10;
       const fmt = v => v !== null ? parseFloat(v).toFixed(2) : '--';
       discRows += `<tr>
