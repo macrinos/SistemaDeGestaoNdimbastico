@@ -2935,3 +2935,36 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
   #tab-definicoes .def-section-heading { align-items:flex-start; }
   #tab-definicoes .def-year-actions .btn { flex:1 1 100%; }
 }
+
+
+/* Organização da sub-aba Escola: identidade, equipa, documentos e certificados */
+#tab-definicoes #def-sub-escola {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:14px;
+  align-items:start;
+}
+#tab-definicoes #def-sub-escola > .g2 {
+  grid-column:1/-1;
+  margin:0;
+}
+#tab-definicoes #def-sub-escola > .card {
+  min-width:0;
+  margin:0!important;
+}
+#tab-definicoes #def-sub-escola > .card:nth-child(2),
+#tab-definicoes #def-sub-escola > .card:nth-child(3) { min-height:100%; }
+#tab-definicoes #def-sub-escola > .card:nth-child(4) { grid-column:1/-1; }
+#tab-definicoes #def-sub-escola > .card:nth-child(5) { grid-column:1/-1; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(1) { order:1; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(2) { order:2; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(3) { order:3; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(7) { order:4; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(4) { order:5; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(5) { order:6; }
+#tab-definicoes #def-sub-escola > .g2 > .card:nth-child(6) { order:7; }
+@media (max-width:900px) {
+  #tab-definicoes #def-sub-escola { grid-template-columns:minmax(0,1fr); }
+  #tab-definicoes #def-sub-escola > .g2 { grid-column:1; }
+  #tab-definicoes #def-sub-escola > .card { grid-column:1!important; }
+}
