@@ -224,7 +224,7 @@ const CERT_SLOTS_EJA = ['Língua Portuguesa','Língua Estrangeira','Matemática'
 function normalizarSlotMediaCertificado(disciplina) {
   const nome = String(disciplina || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ').trim();
   if (nome === 'lingua inglesa' || nome === 'lingua francesa' || nome === 'lingua estrangeira') return 'Língua Estrangeira';
-  if (nome.includes('fisica')) return 'Ed. Física';
+  if (nome === 'ed fisica' || nome.includes('educacao fisica')) return 'Ed. Física';
   if (nome.includes('moral') || nome === 'emc') return 'E.M.C';
   if (nome.includes('visual') || nome === 'evp') return 'E.V.P';
   if (nome.includes('laboral') || nome.includes('empreendedorismo')) return 'Ed. Laboral';
