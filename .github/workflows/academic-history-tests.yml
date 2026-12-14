@@ -7,6 +7,16 @@ on:
       - 'js/academic-history-matching.js'
       - 'tests/academic-history-matching.test.js'
       - 'tests/academic-history-xlsm.test.js'
+      - 'js/academic-year-lifecycle.js'
+      - 'index.html'
+      - 'supabase/migrations/20261214*_academic_year*.sql'
+      - 'supabase/migrations/20261214*_consolidate_academic_year_results.sql'
+      - 'supabase/migrations/20261214*_begin_academic_year_closure.sql'
+      - 'supabase/migrations/20261214*_register_academic_year_archive.sql'
+      - 'scripts/validate_*academic_year*.mjs'
+      - 'scripts/validate_begin_academic_year_closure.mjs'
+      - 'scripts/validate_year_transition_data_access.mjs'
+      - '.github/workflows/year-transition-validation.yml'
       - '.github/workflows/academic-history-tests.yml'
   push:
     branches: ['**']
@@ -20,3 +30,11 @@ jobs:
           node-version: 22
       - run: node --check js/academic-history.js
       - run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js
+      - run: node --check js/academic-year-lifecycle.js
+      - run: node scripts/validate_year_transition_data_access.mjs
+      - run: node scripts/validate_academic_year_lifecycle_schema.mjs
+      - run: node scripts/validate_academic_year_results_rpc.mjs
+      - run: node scripts/validate_begin_academic_year_closure.mjs
+      - run: node scripts/validate_academic_year_lifecycle_ui.mjs
+      - run: node scripts/validate_academic_year_identity_review.mjs
+      - run: node scripts/validate_academic_year_archive.mjs
