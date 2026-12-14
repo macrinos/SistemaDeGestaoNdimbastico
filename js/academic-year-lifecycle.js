@@ -372,7 +372,8 @@ async function archiveCurrentClosure(){
    ...historyLinks.map(row=>row.academic_student_id),
    ...results.map(row=>row.academic_student_id)
   ].filter(Boolean).map(String)));
-  const allHistoryLinks=await fetchRowsByIds(client,'academic_history_student_links','academic_student_id',historyStudentIds);\n  const historyEnrollments=await fetchRowsByIds(client,'academic_history_enrollments','academic_student_id',historyStudentIds);
+  const allHistoryLinks=await fetchRowsByIds(client,'academic_history_student_links','academic_student_id',historyStudentIds);
+  const historyEnrollments=await fetchRowsByIds(client,'academic_history_enrollments','academic_student_id',historyStudentIds);
   const allHistoryStudentIds=Array.from(new Set([...historyStudentIds,...historyEnrollments.map(row=>row.academic_student_id)].filter(Boolean).map(String)));
   const historyStudents=await fetchRowsByIds(client,'academic_history_students','id',allHistoryStudentIds);
   const historyGrades=await fetchRowsByIds(client,'academic_history_grades','enrollment_id',historyEnrollments.map(row=>row.id));
