@@ -53,7 +53,13 @@ begin
   if v_closure.status<>'transition_ready' then
     raise exception 'A transição tem de estar concluída antes da abertura do novo Ano Lectivo.';
   end if;
-  if v_current_year is distinct from v_closure.school_year then
+  if v_closure.previous_version_id is not null then
+    select status into v_previous_status from public.academic_year_closures where id=v_closure.previous_version_id;
+    if v_previous_status='opened' and v_current_year=v_closure.next_school_year then
+      v_reconciled_after_open := true;
+    end if;
+  end if;
+  if v_current_year is distinct from v_closure.school_year and not v_reconciled_after_open then
     raise exception 'O ano activo nas definições (%), não corresponde ao ano de origem (%). Actualize ou reveja a configuração antes de abrir o novo ano.',v_current_year,v_closure.school_year;
   end if;
   if not exists (
@@ -144,14 +150,14 @@ begin
   where closure_id=p_closure_id and transition_type='finalist';
 
   v_now_ms := floor(extract(epoch from clock_timestamp())*1000)::bigint;
-  v_new_cfg := jsonb_set(
-    jsonb_set(v_cfg_data,'{v,ano}',to_jsonb(v_closure.next_school_year),true),
-    '{_updatedAt}',to_jsonb(v_now_ms),true
-  );
-
-  update public.cfg
-     set data=v_new_cfg,updated_at=now()
-   where id='main';
+  v_new_cfg := v_cfg_data;
+  if not v_reconciled_after_open then
+    v_new_cfg := jsonb_set(
+      jsonb_set(v_cfg_data,'{v,ano}',to_jsonb(v_closure.next_school_year),true),
+      '{_updatedAt}',to_jsonb(v_now_ms),true
+    );
+    update public.cfg set data=v_new_cfg,updated_at=now() where id='main';
+  end if;
 
   update public.academic_year_closures
      set status='opened',opened_at=now(),updated_by=auth.uid(),updated_at=now()
@@ -160,8 +166,8 @@ begin
   insert into public.academic_year_audit_log
     (closure_id,entity_type,entity_id,action,before_data,after_data,reason,actor_id)
   values (
-    p_closure_id,'academic_year_closure',p_closure_id::text,'academic_year_opened',
-    jsonb_build_object('active_school_year',v_closure.school_year,'status','transition_ready'),
+    p_closure_id,'academic_year_closure',p_closure_id::text,case when v_reconciled_after_open then 'academic_year_reconciled' else 'academic_year_opened' end,
+    jsonb_build_object('active_school_year',v_current_year,'status','transition_ready'),
     jsonb_build_object(
       'active_school_year',v_closure.next_school_year,'status','opened',
       'current_year_enrollments',v_current_enrollments_count,
