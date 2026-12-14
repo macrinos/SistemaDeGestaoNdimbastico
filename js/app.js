@@ -3145,8 +3145,9 @@ function applyPermissions() {
       }
     }
   });
+  // Actualiza a navegação móvel depois de aplicar as permissões originais.
+  if(typeof window.sgeMobileRefreshPermissions==='function')window.sgeMobileRefreshPermissions();
 }
-
 function showLoginTab(tab) {
   document.querySelectorAll('.login-tab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.login-form').forEach(f => f.classList.remove('active'));
