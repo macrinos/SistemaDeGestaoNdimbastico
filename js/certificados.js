@@ -115,13 +115,22 @@ async function calcNotasCiclo(aAtual) {
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
+    if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
+      await window._sgeExigirDecisoesConselhoActualizadas(ano);
+    } else if (typeof window._sgeCarregarDecisoesConselho === 'function') {
+      await window._sgeCarregarDecisoesConselho(ano, true);
+      if (window._sgeConselhoDecisoesErro===ano) throw new Error('Emissão do Certificado cancelada: decisões do Conselho não validadas no servidor.');
+    }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
       const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
       const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
         ? window.calcNotaFinalEJA
         : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
-      npClasse[cl][disc] = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+      const notaBase = isExameCl ? _calcFinalEJA(n, mfd) : mfd;
+      npClasse[cl][disc] = typeof window._sgeNotaFinalOficial === 'function'
+        ? window._sgeNotaFinalOficial(aH, disc, n, ano, mfd, isExameCl)
+        : notaBase;
     });
   }
 
@@ -192,7 +201,10 @@ function buildTabela(ciclo, idxAtual, dd, npClasse, mFinais, mGeral) {
       const f = ci>idxAtual;
       const disp = (!f && v!==null && v!==undefined) ? Math.round(v) : '';
       const neg  = !f && v!==null && v!==undefined && Math.round(v)<10;
-      t += '<td style="text-align:center;padding:3px 6px;border:1px solid #888;font-size:'+fsc+(neg?';color:#c00;font-weight:bold':'')+(f?';color:#ddd':'')+'">'+disp+'</td>';
+      const estiloCelula = 'text-align:center;padding:3px 6px;border:1px solid #888;font-size:'+fsc+(neg?';color:#c00;font-weight:bold':'')+(f?';color:#ddd':'');
+      t += (!f && v!==null && v!==undefined && typeof window._sgeHtmlCelulaNotaOficial === 'function')
+        ? window._sgeHtmlCelulaNotaOficial(v, 0, estiloCelula)
+        : '<td style="'+estiloCelula+'">'+disp+'</td>';
     }
     t += '<td style="text-align:center;padding:3px 6px;border:1px solid #888;font-size:'+fsc+';font-weight:bold'+(mf!==null&&mf<10?';color:#c00':'')+'">'+(mf!==null?numExt(mf):'')+'</td>';
     t += '</tr>';
