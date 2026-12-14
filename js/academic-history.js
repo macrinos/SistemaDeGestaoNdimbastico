@@ -506,6 +506,94 @@ async function renderImport(id){
 }
 let idImportAtual=null;
 let pendingImportQueue=[];
+let lastReportImportIds=[];
+function setReportImportIds(ids){
+ lastReportImportIds=[...new Set((ids||[]).map(String).filter(Boolean))];
+ try{localStorage.setItem('sge:academic-history:report-import-ids',JSON.stringify(lastReportImportIds));}catch(_){}
+ const box=$('ah-report-actions');
+ if(box)box.style.display=lastReportImportIds.length?'':'none';
+}
+function restoreReportImportIds(){
+ try{
+  const ids=JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');
+  if(Array.isArray(ids))setReportImportIds(ids);
+ }catch(_){}
+}
+function safeSheetName(value,used){
+ let base=String(value||'Turma').replace(/[\\/?*:[\\]]/g,' ').replace(/\\s+/g,' ').trim().slice(0,25)||'Turma';
+ let name=base,n=2;
+ while(used.has(name.toLowerCase())){name=(base.slice(0,27-String(n).length)+' '+n).slice(0,31);n++;}
+ used.add(name.toLowerCase());return name;
+}
+async function generateImportReport(){
+ if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
+ const ids=lastReportImportIds.length?lastReportImportIds:(()=>{
+  try{return JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');}catch(_){return [];}
+ })();
+ if(!ids.length)throw new Error('Não existem importações disponíveis para gerar o relatório.');
+ const imports=await Promise.all([...new Set(ids)].map(id=>getImport(id)));
+ const groups=new Map();
+ for(const data of imports){
+  if(!data?.import)continue;
+  const meta=data.import,rows=Array.isArray(data.rows)?data.rows:[];
+  const key=[meta.source_school_year,meta.source_class_code,meta.source_group||'',meta.source_shift||''].join('|');
+  if(!groups.has(key))groups.set(key,{year:meta.source_school_year||'',classCode:meta.source_class_code||'',
+   group:meta.source_group||'',shift:meta.source_shift||'',total:0,copied:0,missing:[],files:[]});
+  const group=groups.get(key);
+  group.total+=rows.length;group.files.push(meta.file_name||'');
+  for(const row of rows){
+   if(row.match_status==='committed')group.copied++;
+   const note=String(row.review_note||'');
+   if(row.match_status==='rejected'&&/Ignorado automaticamente: aluno não encontrado na lista actual do sistema/i.test(note)){
+    group.missing.push({name:String(row.source_full_name||'').trim(),classCode:meta.source_class_code||'',
+     group:meta.source_group||'',year:meta.source_school_year||''});
+   }
+  }
+ }
+ if(!groups.size)throw new Error('Não foi possível recuperar os dados das importações para o relatório.');
+ const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
+  a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
+ const wb=XLSX.utils.book_new();
+ const summary=[['RELATÓRIO DE IMPORTAÇÃO — HISTÓRICO ESCOLAR'],['Gerado em',new Date().toLocaleString('pt-PT')],[],
+  ['Classe','Turma','Turno','Ano lectivo','Total de alunos no Excel','Dados copiados','Não encontrados no sistema actual']];
+ for(const g of sorted)summary.push([g.classCode,g.group||'—',g.shift||'—',g.year,g.total,g.copied,g.missing.length]);
+ const totalRow=summary.length+1;
+ summary.push(['TOTAL GERAL','','','',sorted.reduce((n,g)=>n+g.total,0),sorted.reduce((n,g)=>n+g.copied,0),sorted.reduce((n,g)=>n+g.missing.length,0)]);
+ const wsSummary=XLSX.utils.aoa_to_sheet(summary);
+ wsSummary['!cols']=[{wch:18},{wch:14},{wch:16},{wch:18},{wch:25},{wch:18},{wch:29}];
+ wsSummary['!autofilter']={ref:'A4:G'+(summary.length-1)};
+ if(wsSummary['!merges']===undefined)wsSummary['!merges']=[];
+ wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:6}});
+ XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
+ const used=new Set(['resumo']);
+ for(const g of sorted){
+  g.missing.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT',{sensitivity:'base'}));
+  const title=[g.classCode,g.group].filter(Boolean).join(' — ')||g.classCode;
+  const rows=[[ 'RELATÓRIO DE HISTÓRICO ESCOLAR — '+title ],
+   ['Ano lectivo',g.year],['Turno',g.shift||'—'],['Total de alunos no Excel',g.total],
+   ['Dados copiados',g.copied],['Não encontrados no sistema actual',g.missing.length],[],
+   ['Nome do aluno','Classe','Turma','Ano lectivo']];
+  if(g.missing.length)g.missing.forEach(x=>rows.push([x.name,x.classCode,x.group||'—',x.year]));
+  else rows.push(['Nenhum aluno nesta situação.','','','']);
+  const ws=XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols']=[{wch:42},{wch:16},{wch:14},{wch:18}];
+  ws['!autofilter']={ref:'A8:D'+rows.length};
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:3}}];
+  const sheetName=safeSheetName([g.classCode,g.group,g.year].filter(Boolean).join(' '),used);
+  XLSX.utils.book_append_sheet(wb,ws,sheetName);
+ }
+ const now=new Date(),stamp=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'_'+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
+ XLSX.writeFile(wb,'Relatorio_Historico_Escolar_'+stamp+'.xlsx',{compression:true});
+ return {groups:sorted.length,total:sorted.reduce((n,g)=>n+g.total,0),copied:sorted.reduce((n,g)=>n+g.copied,0),missing:sorted.reduce((n,g)=>n+g.missing.length,0)};
+}
+async function onGenerateImportReport(){
+ const btn=$('ah-generate-report');if(btn){btn.disabled=true;btn.textContent='A preparar relatório…';}
+ try{
+  const result=await generateImportReport();
+  toast('Relatório gerado: '+result.groups+' turma(s), '+result.copied+'/'+result.total+' dados copiados e '+result.missing+' aluno(s) não encontrados.','success',9000);
+ }catch(error){console.error('[Histórico Escolar] Relatório:',error);toast(error.message||'Não foi possível gerar o relatório.','error',9000);}
+ finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
+}
 async function openImport(id){
  idImportAtual=id;
  try{localStorage.setItem('sge:academic-history:last-import',String(id));}catch(_){}
@@ -519,6 +607,7 @@ async function onImportClick(){
   btn.disabled=true;btn.textContent='A ler a Pauta Final e a copiar dados…';
   pendingImportQueue=[];
   const result=await importFiles(files);
+  setReportImportIds(result.filter(x=>x.id).map(x=>x.id));
   const committed=result.filter(x=>x.commit);
   const pendingImports=result.filter(x=>x.id&&(x.pendingRows>0||x.error||x.commitError));
   const fileErrors=result.filter(x=>!x.id&&x.error);
@@ -564,6 +653,7 @@ function renderTab(){
   '<span class="muted" id="ah-files-label" aria-live="polite">Nenhum ficheiro seleccionado.</span></div>'+
   '</div><button type="button" class="btn btn-p mt" id="ah-import-btn">Ler e copiar dados</button></div>'+
   '<div id="ah-pending-imports" class="card mb">A verificar importações por rever…</div>'+
+  '<div id="ah-report-actions" class="card mb" style="display:none"><div class="flex wrap aic gap"><div style="flex:1"><strong>Relatório da importação</strong><p class="muted">Resumo por turma, dados copiados e lista alfabética dos alunos não encontrados.</p></div><button type="button" class="btn btn-p" id="ah-generate-report">📊 Gerar relatório Excel</button></div></div>'+
   '<div id="ah-review"></div>';
  $('ah-choose-files')?.addEventListener('click',()=>$('ah-files')?.click());
  $('ah-files')?.addEventListener('change',()=>{
@@ -572,6 +662,8 @@ function renderTab(){
   if(label)label.textContent=files.length?files.length+' ficheiro(s): '+files.map(f=>f.name).join(', '):'Nenhum ficheiro seleccionado.';
  });
  $('ah-import-btn')?.addEventListener('click',onImportClick);
+ $('ah-generate-report')?.addEventListener('click',onGenerateImportReport);
+ restoreReportImportIds();
  restorePendingImports();
 }
 async function restorePendingImports(options={}){
