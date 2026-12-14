@@ -7015,7 +7015,7 @@ async function loadConselho(){
         +'<pre id="cn-acta-salva-sem-candidatos" style="white-space:pre-wrap;font:12px/1.8 Arial,sans-serif;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;color:#111"></pre>'
         +'<button class="btn btn-p btn-sm" id="btn-print-acta-cn-vazia" style="margin-top:10px">🖨️ Imprimir Acta</button>'
         +'</div>';
-      const actaTexto = _gerarTextoActa(_actaSalva,candidatos,c,t,S.ano,isExame);
+      const actaTexto = _sgeTextoActaVisivel(_actaSalva,candidatos,c,t,S.ano,isExame);
       const previewSem = document.getElementById('cn-acta-salva-sem-candidatos');
       if (previewSem) previewSem.textContent = actaTexto;
       const btnSem = document.getElementById('btn-print-acta-cn-vazia');
@@ -7129,7 +7129,7 @@ async function loadConselho(){
     +'<div id="cn-acta-section" style="margin-top:14px;background:#fff;border:1px solid #ddd;border-radius:10px;padding:14px">'
     +'<div style="font-size:13px;font-weight:700;color:#111;margin-bottom:10px">📄 Acta do Conselho de Notas</div>'
     +'<div id="cn-acta-preview" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px;font-family:Arial,sans-serif;font-size:12px;color:#111;min-height:80px;line-height:1.8;white-space:pre-wrap">'
-    +(Object.keys(_actaSalva).length?_gerarTextoActa(_actaSalva,lista,c,t,S.ano,isExame):'<span style="color:#aaa">A acta será gerada automaticamente após marcar os alunos como "Votado" e clicar em "Concluir Conselho".</span>')
+    +(Object.keys(_actaSalva).length?_sgeTextoActaVisivel(_actaSalva,candidatos,c,t,S.ano,isExame):'<span style="color:#aaa">A acta será gerada automaticamente após marcar os alunos como "Votado" e clicar em "Concluir Conselho".</span>')
     +'</div>'
     +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap" class="no-print">'
     +'<button class="btn btn-p btn-sm" id="btn-print-acta-cn">🖨️ Imprimir Acta</button>'
@@ -7288,6 +7288,18 @@ function _atualizarActaPreview(vKey, c, t, lista, isExame) {
   preview.textContent = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
 }
 
+function _sgeTextoActaVisivel(actaData, lista, c, t, ano, isExame) {
+  const concluida = actaData && (
+    actaData.estado === 'concluido' ||
+    actaData.status === 'concluido' ||
+    !!actaData.concluidoEm
+  );
+  if (concluida && typeof actaData.texto === 'string' && actaData.texto.trim()) {
+    return actaData.texto;
+  }
+  return _gerarTextoActa(actaData || {}, lista || [], c, t, ano, isExame);
+}
+
 function _gerarTextoActa(actaData, lista, c, t, ano, isExame) {
   const votos = actaData.votos || actaData || {};
   const escola = S.cab5||S.cab1||'';
@@ -7386,7 +7398,8 @@ async function _concluirConselho(c, t, lista, isExame) {
 function _imprimirActaCN(c, t, lista, isExame) {
   const vKey = S.ano+'_'+c+'_'+t;
   const votos = window._cnVotos&&window._cnVotos[vKey]||{};
-  const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+  const actaSalva = window._cnEstado&&window._cnEstado[vKey]||{};
+  const texto = _sgeTextoActaVisivel(actaSalva, lista, c, t, S.ano, isExame);
   const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
   const dtN = dt?dt.nome:'___________________';
   const escola = S.cab5||S.cab1||'SGE Escolar';
@@ -7587,7 +7600,7 @@ function _abrirModalExportarActas() {
         window._cnEstado[vKeyT] = salvoT;
         if(!window._cnListaAtual)window._cnListaAtual={};
         window._cnListaAtual[vKeyT]=candidatosT;
-        _abrirJanelaActaPDF(cSel,tSel,_gerarTextoActa({votos:window._cnVotos[vKeyT]||{}},candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.cab5||S.cab1||'');
+        _abrirJanelaActaPDF(cSel,tSel,_sgeTextoActaVisivel(salvoT,candidatosT,cSel,tSel,S.ano,isExameT),dtNT,S.cab5||S.cab1||'');
         await new Promise(r=>setTimeout(r,600));
       }
       if(typeof toast==='function') toast('Actas exportadas!','success');
