@@ -6781,7 +6781,7 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
   const prev=window.__SGE_SUPPRESS_AUTO_SYNC;
   window.__SGE_SUPPRESS_AUTO_SYNC=true;
   try {
-    await dbPut('cfg',{id:'__cn_decisoes_'+anoKey,ano:anoKey,decisoes:listaRemota,actualizadoEm:Date.now()});
+    await dbPut('cfg',{k:'__cn_decisoes_'+anoKey,ano:anoKey,decisoes:listaRemota,actualizadoEm:Date.now()});
   } catch(cacheWriteError) {
     console.warn('[Conselho] Decisões validadas no Supabase; falhou apenas a gravação da cache local:',cacheWriteError);
   } finally {
