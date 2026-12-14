@@ -99,10 +99,10 @@ const failingApi = new Function(
 );
 await assert.rejects(() => failingApi.getAlunosAnoLectivo('2025/2026'), /RLS\/network failure/,
   'Falha remota online não pode ser disfarçada com cache local');
-assert.match(source, /async function getAlunosAnoLectivo\\(ano\\)/);
-assert.match(source, /async function getNotasAnoLectivo\\(ano\\)/);
-assert.match(source, /window\\.getAlunosAnoLectivo = getAlunosAnoLectivo/);
-assert.match(source, /window\\.getNotasAnoLectivo = getNotasAnoLectivo/);
+assert.ok(source.includes('async function getAlunosAnoLectivo(ano)'));
+assert.ok(source.includes('async function getNotasAnoLectivo(ano)'));
+assert.ok(source.includes('window.getAlunosAnoLectivo = getAlunosAnoLectivo'));
+assert.ok(source.includes('window.getNotasAnoLectivo = getNotasAnoLectivo'));
 
 
 const elements = {
