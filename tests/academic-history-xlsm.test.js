@@ -5,7 +5,7 @@ const xlsm=require('../js/academic-history-xlsm.js');
 const encode=({r,c})=>{let n=c+1,s='';while(n){const x=(n-1)%26;s=String.fromCharCode(65+x)+s;n=Math.floor((n-1)/26);}return s+(r+1);};
 function makeXLSX(sheet){
  return {read:(_b,opts)=>opts?.bookSheets?{SheetNames:['Pauta Final']}:{SheetNames:['Pauta Final'],Sheets:{'Pauta Final':sheet}},
-  utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}};
+  utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}};
 }
 test('só aceita nomes humanos da coluna C a partir da linha 16',()=>{
  const sheet={'!ref':'A1:H20',B15:{v:'Nº Ordem'},C15:{v:'Nome do Aluno'},
