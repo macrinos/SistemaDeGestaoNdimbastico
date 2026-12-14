@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.4.0-multi-model-resumable';
+const VERSION='academic-history-ui/1.5.0-supabase-roster-match';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -51,11 +51,13 @@ async function loadCurrentRosterForMatching(){
  if(online&&client&&typeof client.from==='function'){
   try{
    const pageSize=1000,remote=[];
+   let expectedCount=null;
    for(let from=0;;from+=pageSize){
-    let query=client.from('alunos').select('id,data').order('id',{ascending:true});
+    let query=client.from('alunos').select('id,data',{count:'exact'}).order('id',{ascending:true});
     if(year)query=query.filter('data->>anoLectivo','eq',year);
-    const {data,error}=await query.range(from,from+pageSize-1);
+    const {data,error,count}=await query.range(from,from+pageSize-1);
     if(error)throw error;
+    if(expectedCount===null&&Number.isFinite(count))expectedCount=count;
     const page=Array.isArray(data)?data:[];
     page.forEach(record=>{
      const student=matching().unwrapCurrentStudentRecord(record);
@@ -63,12 +65,11 @@ async function loadCurrentRosterForMatching(){
     });
     if(page.length<pageSize)break;
    }
-   // RLS pode devolver zero linhas sem erro. Se há cache local, não tratar
-   // uma resposta vazia como prova de que a escola não tem alunos.
-   if(remote.length===0){
-    const local=await readLocal();
-    if(local.length)return {roster:local,complete:false,source:'local-cache-after-empty-supabase'};
-   }
+   // Verificar se a paginação trouxe todos os registos visíveis por RLS.
+   if(expectedCount!==null&&remote.length!==expectedCount)throw new Error('A consulta devolveu '+remote.length+' de '+expectedCount+' alunos visíveis; lista incompleta.');
+   // Uma resposta vazia não prova que a escola não tem alunos: pode resultar
+   // de RLS ou de um filtro/ano incorrecto. Nunca rejeitar por essa ausência.
+   if(remote.length===0)return {roster:await readLocal(),complete:false,source:'local-cache-after-empty-supabase'};
    return {roster:remote,complete:true,source:'supabase'};
   }catch(error){
    console.error('[Histórico Escolar] Consulta remota da lista actual falhou; a cache será usada apenas para revisão, nunca para rejeição automática.',error);
