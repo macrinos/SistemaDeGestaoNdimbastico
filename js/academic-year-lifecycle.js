@@ -139,7 +139,8 @@ async function persistResults(){
   });
   const councilResult=await client.rpc('sge_conselho_decisoes_ano',{p_ano:lastAnalysis.year});
   if(councilResult.error)throw new Error('Não foi possível fotografar as decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
-  const councilDecisions=Array.isArray(councilResult.data)?councilResult.data:[];
+  if(!Array.isArray(councilResult.data))throw new Error('O Supabase não devolveu uma lista válida das decisões oficiais do Conselho.');
+  const councilDecisions=councilResult.data;
   const saved=await client.rpc('consolidate_academic_year_results',{
    p_closure_id:closureId,
    p_school_year:lastAnalysis.year,
