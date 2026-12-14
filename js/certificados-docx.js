@@ -279,7 +279,8 @@
       // Remove o fragmento residual "enguela" que alguns modelos Word deixam
       // imediatamente depois da província de Benguela.
       if (normalizarLocalidade(provincia) === 'benguela') {
-        replaceRegex(p, /(Província\s+(?:(?:do|da|de)\s+)?Benguela\s*,)\s*enguela\b/i, '$1');
+        const duplicado = /(Província\s+(?:(?:do|da|de)\s+)?Benguela\s*,)\s*enguela\b/i.exec(textOf(p));
+        if (duplicado) replaceText(p, duplicado[0], duplicado[1]);
       }
 
       replaceRegex(p, /portador\(a\) do B\.I\.\/Passaporte nº.*?,\s*passado pelo arquivo de Identificação .*? aos .*?,/i,
