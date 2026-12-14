@@ -359,6 +359,9 @@ async function renderImport(id){
     const remaining=(latest?.rows||[]).filter(x=>['candidate','pending'].includes(x.match_status)).length;
     if(!remaining){
      const outcome=await rpc('commit_academic_history_import_ready_rows',{p_import_id:idImportAtual});
+     // Actualizar imediatamente a lista: uma importação sem linhas por rever
+     // deixa de ser uma tarefa pendente, mesmo que continue a existir histórico gravado.
+     await restorePendingImports({open:false});
      const host=$('ah-review');
      const msg=Number(outcome.enrollments_created||0)+' aluno(s) e '+Number(outcome.grades_created||0)+' classificações copiados.';
      if(pendingImportQueue.length){
@@ -448,24 +451,31 @@ function renderTab(){
  $('ah-import-btn')?.addEventListener('click',onImportClick);
  restorePendingImports();
 }
-async function restorePendingImports(){
+async function restorePendingImports(options={}){
  const host=$('ah-pending-imports');if(!host)return;
  try{
   const imports=await rpc('list_academic_history_imports');
   const pending=(Array.isArray(imports)?imports:[]).filter(x=>x.import_status==='review');
-  if(!pending.length){host.innerHTML='<strong>Importações pendentes</strong><p class="muted">Não existem revisões por concluir.</p>';return;}
   const details=await Promise.all(pending.map(async item=>{
    const data=await getImport(item.id),rows=data?.rows||[];
    return {...item,pending:rows.filter(r=>['candidate','pending'].includes(r.match_status)).length,
-    reviewed:rows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length};
+    reviewed:rows.filter(r=>['confirmed_existing','create_new','rejected','duplicate'].includes(r.match_status)).length};
   }));
-  host.innerHTML='<strong>Importações por concluir</strong><p class="muted">O estado da revisão fica guardado no servidor. Pode actualizar o navegador e retomar sem perder decisões já confirmadas.</p>'+
-   details.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' confirmadas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button></div>').join('');
+  // A lista representa exclusivamente trabalho de revisão. Importações sem
+  // linhas candidate/pending saem daqui automaticamente, sem botão de conclusão.
+  const actionable=details.filter(item=>item.pending>0);
+  if(!actionable.length){
+   host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não existem revisões por concluir.</p>';
+   return;
+  }
+  host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Só aparecem importações com linhas que ainda exigem uma decisão. As decisões confirmadas ficam guardadas no servidor.</p>'+
+   actionable.map(item=>'<div class="flex wrap aic gap" style="border-top:1px solid var(--br);padding:9px 0"><div style="flex:1;min-width:220px"><strong>'+esc(item.file_name)+'</strong><div class="muted">'+esc(item.source_school_year)+' · '+esc(classNames[item.source_class_code]||item.source_class_code)+' · '+item.pending+' por rever · '+item.reviewed+' resolvidas</div></div><button type="button" class="btn btn-s btn-sm" data-resume-import="'+esc(item.id)+'">Retomar revisão</button></div>').join('');
   host.querySelectorAll('[data-resume-import]').forEach(btn=>btn.addEventListener('click',()=>openImport(btn.dataset.resumeImport)));
+  if(options.open===false)return;
   const remembered=(()=>{try{return localStorage.getItem('sge:academic-history:last-import')||'';}catch(_){return '';}})();
-  const target=details.find(item=>String(item.id)===remembered)||details[0];
+  const target=actionable.find(item=>String(item.id)===remembered)||actionable[0];
   if(target) await openImport(target.id);
- }catch(error){host.innerHTML='<strong>Importações pendentes</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
+ }catch(error){host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
 }
 async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
