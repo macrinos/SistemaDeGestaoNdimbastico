@@ -96,6 +96,18 @@
     return { action: 'continue' };
   }
 
+  function mapImportReviewContext(parsedRows, storedRows, contextRows) {
+    const sourceKey = row => String(row?.source_sheet ?? '') + '|' + String(row?.source_row ?? '');
+    const storedBySource = new Map((Array.isArray(storedRows) ? storedRows : []).map(row => [sourceKey(row), row]));
+    const contextById = new Map((Array.isArray(contextRows) ? contextRows : [])
+      .filter(row => row?.row_id != null).map(row => [String(row.row_id), row]));
+    return (Array.isArray(parsedRows) ? parsedRows : []).map(source => {
+      const stored = storedBySource.get(sourceKey(source)) || null;
+      const context = stored ? (contextById.get(String(stored.id)) || null) : null;
+      return { source, stored, context };
+    });
+  }
+
   function similarity(a, b) {
     if (!a || !b) return 0;
     if (a === b) return 1;
@@ -139,6 +151,7 @@
     similarity,
     compareNameTokens,
     evaluateMatch,
+    mapImportReviewContext,
     resolveIdentityDecision
   });
 });
