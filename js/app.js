@@ -6781,6 +6781,15 @@ async function _sgeExigirDecisoesConselhoActualizadas(ano) {
   }
   return _sgeConselhoDecisoesPorAno.get(anoKey)||new Map();
 }
+function _sgeHtmlCelulaNotaOficial(valor, casas, estilo) {
+  const n = (valor === null || valor === undefined || valor === '') ? null : Number(valor);
+  const valido = n !== null && Number.isFinite(n);
+  const texto = valido ? (casas === 0 ? String(Math.round(n)) : n.toFixed(Number.isInteger(casas) ? casas : 2)) : '--';
+  const atributo = valido ? String(n) : '';
+  return '<td data-nota-oficial="' + atributo + '"' + (estilo ? ' style="' + estilo + '"' : '') + '>' + texto + '</td>';
+}
+window._sgeHtmlCelulaNotaOficial = _sgeHtmlCelulaNotaOficial;
+
 function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
   const original=isExame?calcNotaFinalEJA(nota,mfd):mfd;
   if(!aluno||!aluno.id)return original;
@@ -8092,7 +8101,8 @@ async function previewTermo(aid, modoEdicao){
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
-      if (!aHist._historicoCentral && anoH) await _sgeCarregarDecisoesConselho(anoH);
+      if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
+      await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
@@ -8110,7 +8120,7 @@ async function previewTermo(aid, modoEdicao){
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
       const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
-      const mfd = aHist && !aHist._historicoCentral && aHist.classe!=='9' && aHist.classe!=='EJA2'
+      const mfd = aHist && aHist.classe!=='9' && aHist.classe!=='EJA2'
         ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,false)
         : mfdBase;
       const rowDisc = aHist?._historicoCentral && n.disciplina ? n.disciplina : d;
@@ -8162,9 +8172,7 @@ async function previewTermo(aid, modoEdicao){
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc = aHist._historicoCentral
-          ? (mfd!==null && (ne!==null && ne!==undefined && ne!=='') ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null)
-          : _sgeNotaFinalOficial(aHist,d,{...n,rec:null},anoH,mfd,true);
+        const mt_calc = _sgeNotaFinalOficial(aHist,d,{...n,rec:null},anoH,mfd,true);
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
@@ -8174,7 +8182,7 @@ async function previewTermo(aid, modoEdicao){
           +'<td style="text-align:center;padding:1px;font-size:8px;color:#555">'+(n.mt3!=null?parseFloat(n.mt3).toFixed(1):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(negMfd?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
           +'<td style="text-align:center;padding:1px;font-size:8px;color:'+(ne!=null&&ne<10?'#dc2626':'#b45309')+'">'+(ne!=null?parseFloat(ne).toFixed(1):'-')+'</td>'
-          +'<td style="text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(negMt?'#dc2626':'#15803d')+';background:'+(negMt?'#fee2e2':'#f0fdf4')+'">'+(mt_calc!=null?Math.round(mt_calc):'--')+'</td>'
+          +_sgeHtmlCelulaNotaOficial(mt_calc,0,'text-align:center;padding:1px;font-size:9px;font-weight:bold;color:'+(negMt?'#dc2626':'#15803d')+';background:'+(negMt?'#fee2e2':'#f0fdf4'))
           +'<td style="text-align:center;padding:1px;font-size:8px;color:'+(rec!=null&&rec<10?'#dc2626':'#9333ea')+'">'+(rec!=null?parseFloat(rec).toFixed(1):'-')+'</td>'
           +'</tr>';
       });
@@ -9645,7 +9653,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
             : mfd;
           if(oficial===null||oficial===undefined){sem++;return'<td style="text-align:center">--</td>';}
           if(Number(oficial)<10)neg++;
-          return`<td style="text-align:center;color:${Number(oficial)<10?'#dc2626':'#111'}">${parseFloat(oficial).toFixed(2)}</td>`;
+          return _sgeHtmlCelulaNotaOficial(oficial,2,'text-align:center;color:'+(Number(oficial)<10?'#dc2626':'#111'));
         }).join('');
         const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
@@ -9666,7 +9674,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         const sit=await (window.calcSit||async function(){return "?"})(a,todasNotas,anoSel);
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
         let dRows='';
-        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const notaOficial=(typeof window._sgeNotaFinalOficial==='function')?window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe==='9'||a.classe==='EJA2'):mfd; const fmt=v=>v!==null&&v!==undefined?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td><td data-nota-oficial="${notaOficial===null||notaOficial===undefined?'':notaOficial}" style="font-weight:700;color:${notaOficial!==null&&notaOficial!==undefined&&notaOficial<10?'#dc2626':'#15803d'}">${fmt(notaOficial)}</td></tr>`; });
+        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const notaOficial=(typeof window._sgeNotaFinalOficial==='function')?window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe==='9'||a.classe==='EJA2'):mfd; const fmt=v=>v!==null&&v!==undefined?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td>${_sgeHtmlCelulaNotaOficial(notaOficial,2,'font-weight:700;color:'+(notaOficial!==null&&notaOficial!==undefined&&notaOficial<10?'#dc2626':'#15803d'))}</tr>`; });
         let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
         htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
           ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
