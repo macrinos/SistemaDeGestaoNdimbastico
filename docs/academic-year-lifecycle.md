@@ -73,26 +73,7 @@
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte materializa o Histórico Escolar e cria as matrículas do novo ano; só depois é produzido o arquivo final completo.
 
-## Fase 4 — arquivo integral verificável
-
-- O arquivo é produzido depois da materialização da transição e reúne os alunos e notas operacionais do ano, configurações, médias de certificados, identidades permanentes, ligações de todos os anos, matrículas e classificações históricas, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica, resultados finais, decisões oficiais do Conselho, revisões, transições, novos registos operacionais do ano seguinte e auditoria do encerramento.
-- A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
-- O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
-- A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes, resultados por apurar ou materialização incompleta.
-- O registo do arquivo, a mudança do estado de `transition_ready` para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
-- O bucket limita cada arquivo a 100 MB; se o ZIP exceder esse limite, a operação é interrompida sem marcar a versão como arquivada.
-- Limitação dos dados actuais: as importações históricas existentes não têm os binários Excel originais guardados no Storage (`storage_path` vazio). O ZIP inclui os hashes, metadados e linhas interpretadas dessas importações, mas não consegue reconstruir os ficheiros Excel originais.
-
-## Estado da Fase 4
-
-- Implementada na branch a geração ZIP paginada, o manifesto com hashes por ficheiro, o upload privado, o download de verificação e o registo transaccional do arquivo.
-- Implementada a recuperação e descarga de um arquivo já verificado após recarregar a página.
-- Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `c3e2aff28776527195ebe7da5f7302a3a19bfcb5` (workflow «Validação da transição do Ano Lectivo», todos os passos concluídos).
-- O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
-- Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
-- A materialização do Histórico Escolar e as matrículas do novo ano antecedem o arquivo final; o ZIP contém também os novos registos operacionais criados para os alunos autorizados.
-
-## Fase 5 — materialização do Histórico Escolar e matrículas do ano seguinte
+## Fase 4 — materialização do Histórico Escolar e matrículas do ano seguinte
 
 - A execução só é permitida depois de concluídas as revisões de identidade e administrativas. O processo passa a `transition_ready`; o ano activo não muda nesta etapa.
 - Para cada aluno com identidade histórica resolvida, é criada ou reconciliada a matrícula histórica do ano que termina, com classe, turma, turno, percurso, língua e resultado final.
@@ -105,11 +86,30 @@
 - A execução é transaccional: falha de currículo, identidade, classificação, duplicação ou conflito em qualquer aluno reverte todo o lote. A RPC é idempotente; repetir a chamada depois de concluída devolve o resumo sem duplicar alunos ou matrículas.
 - A transição termina em `transition_ready`. Nesta fase já existem as matrículas históricas e os novos registos operacionais; o arquivo final é produzido em seguida. Não altera automaticamente `S.ano`.
 
-## Validação da Fase 5
+## Validação da Fase 4
 
 - Incluídos testes estáticos para segurança da RPC, arquivo prévio, identidade, currículos, notas oficiais, Conselho de Notas, finalistas, idempotência e interface.
 - A validação end-to-end com dados reais não foi executada: as migrações do ciclo anual continuam fora da base de produção e não serão aplicadas antes de a implementação estar completa.
 - A cópia de arquivo continua limitada a 100 MB; a execução das matrículas não altera esse limite.
+
+## Fase 5 — arquivo integral verificável
+
+- O arquivo é produzido depois da materialização da transição e reúne os alunos e notas operacionais do ano, configurações, médias de certificados, identidades permanentes, ligações de todos os anos, matrículas e classificações históricas, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica, resultados finais, decisões oficiais do Conselho, revisões, transições, novos registos operacionais do ano seguinte e auditoria do encerramento.
+- A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
+- O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
+- A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes, resultados por apurar ou materialização incompleta.
+- O registo do arquivo, a mudança do estado de `transition_ready` para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
+- O bucket limita cada arquivo a 100 MB; se o ZIP exceder esse limite, a operação é interrompida sem marcar a versão como arquivada.
+- Limitação dos dados actuais: as importações históricas existentes não têm os binários Excel originais guardados no Storage (`storage_path` vazio). O ZIP inclui os hashes, metadados e linhas interpretadas dessas importações, mas não consegue reconstruir os ficheiros Excel originais.
+
+## Estado da Fase 5
+
+- Implementada na branch a geração ZIP paginada, o manifesto com hashes por ficheiro, o upload privado, o download de verificação e o registo transaccional do arquivo.
+- Implementada a recuperação e descarga de um arquivo já verificado após recarregar a página.
+- Testes estáticos do arquivo, validação da identidade, regressões e `node --check` concluídos com sucesso no commit `c3e2aff28776527195ebe7da5f7302a3a19bfcb5` (workflow «Validação da transição do Ano Lectivo», todos os passos concluídos).
+- O teste de CI não executa uma migração nem simula o upload real no navegador; a verificação end-to-end só poderá ocorrer quando todas as fases estiverem integradas para teste.
+- Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
+- A materialização do Histórico Escolar e as matrículas do novo ano antecedem o arquivo final; o ZIP contém também os novos registos operacionais criados para os alunos autorizados.
 
 ## Fase 6 — abertura explícita do novo Ano Lectivo
 
@@ -126,7 +126,7 @@
 
 - Incluídos testes estáticos para a RPC, validação da configuração, matrículas, finalistas, auditoria, idempotência e interface.
 - A abertura real não foi executada na base de produção: as migrações anuais continuam por aplicar até à conclusão integral do fluxo.
-- A próxima fase é a reabertura administrativa auditada de um ano já aberto, incluindo a protecção das matrículas do ano seguinte e a gestão de versões do arquivo.
+- A reabertura administrativa auditada está implementada na Fase 7; o trabalho pendente é a validação end-to-end com dados reais e a revisão final antes da integração na `main`.
 
 ## Fase 7 — reabertura administrativa auditada
 
