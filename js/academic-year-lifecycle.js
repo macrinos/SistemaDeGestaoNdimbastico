@@ -179,7 +179,7 @@ async function loadIdentityReviews(){
 async function prepareIdentityReviews(){
  assertAdmin();
  if(!lastAnalysis&&!lastClosureId)throw new Error('Execute a análise ou retome um processo de encerramento existente.');
- if(!lastClosureId)await persistResults();
+ if(!lastClosureId||lastClosureStatus==='reopened')await persistResults();
  const client=rawClient();
  const btn=$('ayl-prepare-identities');
  if(btn){btn.disabled=true;btn.textContent='A preparar correspondências…';}
