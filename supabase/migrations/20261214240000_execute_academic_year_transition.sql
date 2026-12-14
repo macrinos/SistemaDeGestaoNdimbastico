@@ -411,6 +411,7 @@ begin
         limit 1;
         v_original := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOriginal'),'value');
         v_official := private.academic_year_grade_value(jsonb_build_object('value',v_decision->'notaOficial'),'value');
+        if v_official is null then v_official := 10; end if;
         if v_original is not null and v_final is not null and v_original is distinct from v_final then
           raise exception 'A nota original da acta do Conselho não coincide com o cálculo oficial de % / %. Reveja a acta antes de encerrar.',v_result.student_name,v_note.data->>'disciplina';
         end if;
