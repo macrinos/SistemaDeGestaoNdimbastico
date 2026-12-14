@@ -72,3 +72,20 @@
 - Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `515153d687280828453e40191622373a2a24b7fb`, incluindo a prioridade às ligações históricas já confirmadas.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte é arquivo integral verificável; não criar matrículas nem alterar o ano activo antes de concluir as fases seguintes.
+
+## Fase 4 — arquivo integral verificável
+
+- O arquivo reúne os alunos e notas operacionais do ano, configurações desse ano, médias de certificados, identidades permanentes, ligações do ano, todas as matrículas e classificações históricas dessas identidades, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica relacionada, resultados finais, revisões, transições e auditoria do encerramento.
+- A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
+- O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
+- A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes ou resultados por apurar.
+- O registo do arquivo, a mudança do estado para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
+- O bucket limita cada arquivo a 100 MB; se o ZIP exceder esse limite, a operação é interrompida sem marcar a versão como arquivada.
+- Limitação dos dados actuais: as importações históricas existentes não têm os binários Excel originais guardados no Storage (`storage_path` vazio). O ZIP inclui os hashes, metadados e linhas interpretadas dessas importações, mas não consegue reconstruir os ficheiros Excel originais.
+
+## Estado da Fase 4
+
+- Implementada na branch a geração ZIP paginada, o manifesto com hashes por ficheiro, o upload privado, o download de verificação e o registo transaccional do arquivo.
+- Implementada a recuperação e descarga de um arquivo já verificado após recarregar a página.
+- A validação GitHub Actions desta fase está em execução; não integrar na `main` nem aplicar migrações em produção antes de confirmar todos os testes.
+- Próxima fase: preparar e criar, de forma idempotente e transaccional, as matrículas do novo Ano Lectivo, sem alterar matrículas históricas.
