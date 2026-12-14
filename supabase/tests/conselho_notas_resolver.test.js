@@ -1,0 +1,68 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('js/app.js', 'utf8');
+const start = source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
+const endMarker = '\n}\n\nasync function _sgeIntegrarDecisoesActaLocal';
+const end = source.indexOf(endMarker, start);
+assert.notEqual(start, -1, 'Mapa central das decisões do Conselho encontrado');
+assert.notEqual(end, -1, 'Resolvedor oficial encontrado');
+const implementation = source.slice(start, end + 2);
+
+function resolverContext() {
+  const context = {
+    Map,
+    _normDisc: value => String(value || '').trim().toLowerCase(),
+    calcNotaFinalEJA: (nota, mfd) => {
+      if (nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
+      const temMFD = mfd !== null && mfd !== undefined && mfd !== '';
+      const temNE = nota.ne !== null && nota.ne !== undefined && nota.ne !== '';
+      if (!temMFD && !temNE) return null;
+      return Math.round((temMFD ? Number(mfd) : 0) * 0.6 + (temNE ? Number(nota.ne) : 0) * 0.4);
+    }
+  };
+  vm.createContext(context);
+  vm.runInContext(implementation + '\nthis.api={_sgeConselhoDecisoesPorAno,_sgeChaveDecisaoConselho,_sgeNotaFinalOficial};', context);
+  return context.api;
+}
+
+test('a aprovação altera apenas aluno, disciplina e ano lectivo exactos', () => {
+  const api = resolverContext();
+  const mapa = new Map();
+  mapa.set(api._sgeChaveDecisaoConselho('2026/2027', 'A1', 'Matemática'), { notaOficial: 10 });
+  api._sgeConselhoDecisoesPorAno.set('2026/2027', mapa);
+  const notaOriginal = { mt1: 5, mt2: 6, mt3: 7 };
+  assert.equal(api._sgeNotaFinalOficial({id:'A1'}, 'Matemática', notaOriginal, '2026/2027', 6, false), 10);
+  assert.equal(api._sgeNotaFinalOficial({id:'A2'}, 'Matemática', notaOriginal, '2026/2027', 6, false), 6);
+  assert.equal(api._sgeNotaFinalOficial({id:'A1'}, 'Língua Portuguesa', notaOriginal, '2026/2027', 6, false), 6);
+  assert.equal(api._sgeNotaFinalOficial({id:'A1'}, 'Matemática', notaOriginal, '2025/2026', 6, false), 6);
+  assert.deepEqual({...notaOriginal}, {mt1:5,mt2:6,mt3:7});
+});
+
+test('uma aprovação não altera as notas trimestrais nem a média de outra disciplina', () => {
+  const api = resolverContext();
+  api._sgeConselhoDecisoesPorAno.set('2026/2027', new Map([
+    [api._sgeChaveDecisaoConselho('2026/2027','A1','Matemática'), {notaOficial:10}]
+  ]));
+  const nMat = {mt1:4,mt2:5,mt3:6};
+  const nPort = {mt1:12,mt2:13,mt3:14};
+  assert.equal(api._sgeNotaFinalOficial({id:'A1'},'Matemática',nMat,'2026/2027',5,false),10);
+  assert.equal(api._sgeNotaFinalOficial({id:'A1'},'Língua Portuguesa',nPort,'2026/2027',13,false),13);
+  assert.deepEqual({...nMat},{mt1:4,mt2:5,mt3:6});
+  assert.deepEqual({...nPort},{mt1:12,mt2:13,mt3:14});
+});
+
+test('em 9.ª/EJA2, conserva a nota de exame original e só aplica 10 à disciplina aprovada', () => {
+  const api = resolverContext();
+  api._sgeConselhoDecisoesPorAno.set('2098/2099', new Map([
+    [api._sgeChaveDecisaoConselho('2098/2099','E1','Matemática'), {notaOriginal:8,notaOficial:10}]
+  ]));
+  const exame = {mt1:5,mt2:6,mt3:7,ne:12,rec:null};
+  assert.equal(api._sgeNotaFinalOficial({id:'E1',classe:'EJA2'},'Matemática',exame,'2098/2099',6,true),10);
+  assert.equal(api._sgeNotaFinalOficial({id:'E1',classe:'EJA2'},'Língua Portuguesa',exame,'2098/2099',6,true),8);
+  assert.equal(exame.ne,12);
+  assert.equal(exame.rec,null);
+});
