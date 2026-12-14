@@ -301,7 +301,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  // Gravar já as linhas consistentes. Só ficam pendentes os nomes/dados ambíguos.
  try{commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:importId});}
  catch(error){commitError=String(error.message||error);}
- return {autoReviewed:decisions.length,pendingRows,commit,commitError};
+ return {autoReviewed:decisions.length,pendingRows,commit,commitError,contextRows};
 }
 function rowStatusLabel(row){
  return ({candidate:'Por rever',pending:'Por rever',confirmed_existing:'Identidade confirmada',create_new:'Nova identidade confirmada',rejected:'Rejeitada',duplicate:'Duplicado assinalado'})[row.match_status]||row.match_status;
@@ -334,9 +334,8 @@ async function renderImport(id){
   if(reconciliation.commitError){
    throw new Error('As identidades estão confirmadas, mas a gravação do Histórico Escolar falhou: '+reconciliation.commitError);
   }
-  [result,context]=await Promise.all([
-   getImport(id),rpc('get_academic_history_import_review_context',{p_import_id:id})
-  ]);
+  result=await getImport(id);
+  context={rows:reconciliation.contextRows||[]};
   allRows=result?.rows||[];
  }
  if(!context?.rows?.length&&allRows.some(r=>['candidate','pending'].includes(r.match_status))){
