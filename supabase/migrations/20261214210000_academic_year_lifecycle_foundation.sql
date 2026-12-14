@@ -143,12 +143,17 @@ drop policy if exists academic_year_audit_admin_read on public.academic_year_aud
 create policy academic_year_audit_admin_read on public.academic_year_audit_log
   for select to authenticated using (private.is_admin());
 
-grant select, insert, update on public.academic_year_closures to authenticated;
-grant select, insert, update on public.academic_year_results to authenticated;
-grant select, insert, update on public.academic_year_transitions to authenticated;
-grant select, insert, update on public.academic_year_archives to authenticated;
+-- Escritas apenas por RPCs transaccionais SECURITY DEFINER, com validação
+-- explícita de private.is_admin() e registo obrigatório na tabela de auditoria.
+grant select on public.academic_year_closures to authenticated;
+grant select on public.academic_year_results to authenticated;
+grant select on public.academic_year_transitions to authenticated;
+grant select on public.academic_year_archives to authenticated;
 grant select on public.academic_year_audit_log to authenticated;
-grant usage, select on sequence public.academic_year_audit_log_id_seq to authenticated;
+revoke insert, update, delete on public.academic_year_closures,
+  public.academic_year_results, public.academic_year_transitions,
+  public.academic_year_archives, public.academic_year_audit_log from authenticated;
+revoke all on sequence public.academic_year_audit_log_id_seq from authenticated;
 revoke all on public.academic_year_closures, public.academic_year_results,
   public.academic_year_transitions, public.academic_year_archives,
   public.academic_year_audit_log from anon;
