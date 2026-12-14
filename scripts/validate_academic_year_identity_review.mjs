@@ -21,6 +21,8 @@ assert.ok(migration.includes("full_name_normalized = v_result.result_data->>'ful
 assert.ok(migration.includes("'ambiguous' else 'pending'"), 'Candidatos ambíguos devem permanecer pendentes.');
 assert.ok(migration.includes('insert into public.academic_history_student_links'), 'A resolução deve ligar a identidade permanente ao aluno operacional.');
 assert.ok(migration.includes('on conflict (current_student_id,current_school_year) do nothing'), 'A ligação deve impedir duplicação por aluno/ano.');
+assert.ok(migration.includes('Já existe uma identidade histórica com este número de processo'), 'Não deve criar duplicados quando o número de processo já existe.');
+assert.ok(migration.includes("'repeat_approved'"), 'A aprovação de repetência deve actualizar os indicadores do processo.');
 assert.ok(migration.includes('identity_resolved'), 'A decisão de identidade deve gerar auditoria.');
 assert.ok(migration.includes("v_result.final_status <> 'reprovado'"), 'Só resultados finais reprovados podem ser autorizados a repetir.');
 assert.ok(migration.includes('Recursos e situações por apurar continuam pendentes'), 'Recursos não podem ser convertidos automaticamente em repetência.');
@@ -34,6 +36,7 @@ assert.ok(js.includes('search_academic_history_candidates'), 'A Secretaria deve 
 assert.ok(js.includes('resolve_academic_year_identity'), 'A interface deve permitir associar/criar identidade.');
 assert.ok(js.includes('get_academic_year_transition_reviews'), 'A interface deve consultar as reprovações pendentes.');
 assert.ok(js.includes('approve_academic_year_repeat'), 'A interface deve permitir aprovar repetência.');
+assert.ok(js.includes('normalizeIdentityBirthDate'), 'A data de nascimento deve ser normalizada antes de criar uma identidade.');
 assert.ok(js.includes('process_number_normalized:normalizeIdentityProcess'), 'Os resultados devem preservar o número de processo normalizado.');
 assert.ok(js.includes('full_name_normalized:normalizeIdentityName'), 'Os resultados devem preservar o nome normalizado.');
 assert.ok(js.includes('Nenhuma associação é automática'), 'A UI deve deixar explícito que a associação depende de decisão humana.');
