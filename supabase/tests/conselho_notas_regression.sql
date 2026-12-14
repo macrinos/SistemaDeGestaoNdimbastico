@@ -258,7 +258,7 @@ select public.sge_conselho_guardar_voto(
 );
 
 -- Guardar um snapshot e simular uma segunda gravação concorrente.
-do $
+do $$
 declare
   v_snapshot_antigo jsonb;
   v_rejeitada boolean := false;
@@ -306,7 +306,7 @@ update public.notas
    set data = data || jsonb_build_object('mt1',12,'mt2',12,'mt3',12)
  where id='TEST_CN_ROLLBACK_B__Matemática__2098_2099';
 
-do $
+do $$
 declare
   v_rejeitada boolean := false;
   v_decisoes integer;
