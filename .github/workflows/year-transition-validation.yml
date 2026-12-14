@@ -23,6 +23,7 @@ on:
       - 'scripts/validate_academic_year_results_rpc.mjs'
       - 'scripts/validate_begin_academic_year_closure.mjs'
       - 'scripts/validate_academic_year_lifecycle_ui.mjs'
+      - 'scripts/validate_academic_year_identity_review.mjs'
       - 'supabase/migrations/**'
       - '.github/workflows/year-transition-validation.yml'
 
