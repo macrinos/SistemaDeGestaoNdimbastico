@@ -358,7 +358,8 @@ async function archiveCurrentClosure(){
   const year=closure.school_year;
   const councilResult=await client.rpc('sge_conselho_decisoes_ano',{p_ano:year});
   if(councilResult.error)throw new Error('Não foi possível exportar as decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
-  const councilDecisions=Array.isArray(councilResult.data)?councilResult.data:[];\n  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
+  const councilDecisions=Array.isArray(councilResult.data)?councilResult.data:[];
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
