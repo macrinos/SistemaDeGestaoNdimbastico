@@ -19,6 +19,15 @@ test('três nomes coincidentes com um nome adicional exigem revisão',()=>{
  const r=matching.evaluateMatch({name:'Ana Paula Maria Silva'},[{id:'1',name:'Ana Paula Silva'}]);
  assert.equal(r.decision,'manual_review');
 });
+test('correspondência integral prevalece sobre candidato parcial com três de quatro nomes',()=>{
+ const r=matching.evaluateMatch({name:'Ana Paula Maria Silva'},[
+  {id:'parcial',name:'Ana Paula Maria Sousa'},
+  {id:'exacto',name:'Silva Ana Maria Paula'}
+ ]);
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.student.id,'exacto');
+ assert.equal(r.reason,'exact_unique_name');
+});
 test('abreviatura por inicial exige pelo menos dois componentes coincidentes',()=>{
  const r=matching.evaluateMatch({name:'Joao M Costa'},[{id:'1',name:'Joao Manuel Costa'}]);
  assert.equal(r.decision,'manual_review');
