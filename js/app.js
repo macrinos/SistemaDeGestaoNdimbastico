@@ -7714,10 +7714,10 @@ async function loadPG(){
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         const ne=n.ne; const rec=n.rec;
         const ne_val=(ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc=mfd!==null?Math.round((mfd*0.6+ne_val*0.4)*100)/100:null;
-        const markEfect=rec!==null?rec:(mt_calc!==null?mt_calc:mfd);
-        if(mfd===null){sem++;neg++;}
-        else if(markEfect===null||Math.round(markEfect)<10)neg++;
+        const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
+        const markEfect=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,true);
+        if(markEfect===null){sem++;neg++;}
+        else if(Number(markEfect)<10)neg++;
         const mfdClr=(mfd===null||Math.round(mfd||0)<10)?'#dc2626':'#1d4ed8';
         const mtClr=(mt_calc===null||Math.round(mt_calc||0)<10)?'#dc2626':'#15803d';
         const recClr=(rec===null||Math.round(rec||0)<10)?'#dc2626':'#9333ea';
@@ -8030,13 +8030,13 @@ async function previewTermo(aid, modoEdicao){
       dd.forEach((d,di)=>{
         const n = getTermNote(d);
         const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
-        const mfd = !aHist._historicoCentral
-          ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,true)
-          : mfdBase;
+        const mfd = mfdBase;
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
-        const mt_calc = mfd!==null && (!aHist._historicoCentral || (ne!==null && ne!==undefined && ne!=='')) ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null;
+        const mt_calc = aHist._historicoCentral
+          ? (mfd!==null && (ne!==null && ne!==undefined && ne!=='') ? Math.round((mfd*0.6+ne_v*0.4)*100)/100 : null)
+          : _sgeNotaFinalOficial(aHist,d,{...n,rec:null},anoH,mfd,true);
         const negMfd = mfd!==null&&Math.round(mfd)<10;
         const negMt  = mt_calc!==null&&Math.round(mt_calc)<10;
         lnsExame+='<tr style="border-bottom:1px solid #e5e7eb">'
