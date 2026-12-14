@@ -30,6 +30,40 @@ async function rpc(name,args){
  return data;
 }
 function currentYear(){return (window.S&&window.S.ano)||'';}
+
+/**
+ * Obtém a lista actual directamente da tabela Supabase (fonte de verdade).
+ * A tabela guarda os campos em public.alunos.data (JSONB) e o REST limita
+ * cada resposta; por isso a leitura é paginada até esgotar os resultados.
+ * Offline, usa a cache local mas marca-a como incompleta para nunca rejeitar
+ * automaticamente alunos apenas porque ainda não foram sincronizados.
+ */
+async function loadCurrentRosterForMatching(){
+ const year=currentYear();
+ const client=window._SB&&window._SB._client;
+ const online=navigator.onLine!==false&&!window.__SGE_OFFLINE_MODE;
+ if(online&&client&&typeof client.from==='function'){
+  const pageSize=1000,remote=[];
+  for(let from=0;;from+=pageSize){
+   let query=client.from('alunos').select('id,data').order('id',{ascending:true});
+   if(year)query=query.filter('data->>anoLectivo','eq',year);
+   const {data,error}=await query.range(from,from+pageSize-1);
+   if(error)throw new Error('Não foi possível consultar os alunos actuais no Supabase: '+(error.message||error));
+   const page=Array.isArray(data)?data:[];
+   page.forEach(record=>{
+    const student=matching().unwrapCurrentStudentRecord(record);
+    if(student&&(!year||String(student.anoLectivo||'')===String(year)))remote.push(student);
+   });
+   if(page.length<pageSize)break;
+  }
+  return {roster:remote,complete:true,source:'supabase'};
+ }
+ const local=await window.dbAll('alunos');
+ const roster=(Array.isArray(local)?local:[])
+  .map(record=>matching().unwrapCurrentStudentRecord(record))
+  .filter(student=>student&&(!year||String(student.anoLectivo||student.ano||'')===String(year)));
+ return {roster,complete:false,source:'local-cache'};
+}
 function normalizeStudent(a){
  const m=matching();
  return {
@@ -133,7 +167,7 @@ async function importFiles(files){
  return summary;
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
-function buildCurrentIndex(roster){
+function buildCurrentIndex(roster,complete=true){
  const m=matching(),byName=new Map(),all=[];
  (roster||[]).forEach(source=>{
   const name=m.normalizeStudentName(source.nome||source.full_name||'');
@@ -143,13 +177,15 @@ function buildCurrentIndex(roster){
   if(!byName.has(name))byName.set(name,[]);
   byName.get(name).push(item);
  });
- return {byName,all};
+ return {byName,all,complete:complete===true};
 }
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
  const exact=index.all.filter(student=>m.compareNameTokens(name,student.normalized).sameName);
- if(exact.length===1)return {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]};
+ if(exact.length===1)return index.complete
+  ? {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]}
+  : {decision:'manual_review',reason:'incomplete_current_roster',candidates:[{student:exact[0],score:1,reason:'exact_name_in_local_cache'}]};
  if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
  const candidates=index.all.map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
   .filter(x=>x.comparison.matchedTokens>=2)
@@ -157,7 +193,9 @@ function matchCurrentFast(sourceName,index){
   .sort((a,b)=>b.score-a.score);
  return candidates.length
   ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates}
-  : {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]};
+  : index.complete
+   ? {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]}
+   : {decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
 }
 async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
@@ -168,8 +206,8 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
  const activeRowIds=new Set((storedImport?.rows||[])
   .filter(row=>['candidate','pending'].includes(row.match_status)).map(row=>String(row.id)));
  if(!currentIndex){
-  const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
-  currentIndex=buildCurrentIndex(roster);
+  const loaded=await loadCurrentRosterForMatching();
+  currentIndex=buildCurrentIndex(loaded.roster,loaded.complete);
  }
  const nameCounts=new Map();
  parsedRows.forEach(row=>{
@@ -271,8 +309,8 @@ async function renderImport(id){
  const committedCount=allRows.filter(r=>r.match_status==='committed').length;
  const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length;
  const rejectedCount=allRows.filter(r=>['rejected','duplicate'].includes(r.match_status)).length;
- const currentRoster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
- const currentIndex=buildCurrentIndex(currentRoster);
+ const loadedRoster=await loadCurrentRosterForMatching();
+ const currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
  const candidateSets=rows.map(row=>{
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
@@ -334,8 +372,8 @@ async function renderImport(id){
     const term=card.querySelector('.ah-current-search')?.value||'';
     const mn=matching().normalizeStudentName(term);
     if(mn.length<2)throw new Error('Introduza pelo menos dois caracteres do nome para pesquisar.');
-    const roster=(await window.dbAll('alunos')).filter(a=>!currentYear()||a.ano===currentYear()||a.anoLectivo===currentYear());
-    const found=roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)).slice(0,50);
+    const loaded=await loadCurrentRosterForMatching();
+    const found=loaded.roster.filter(a=>matching().normalizeStudentName(a.nome).includes(mn)).slice(0,50);
     const select=card.querySelector('.ah-choice');
     found.forEach(a=>{
      const value='current:'+a.id;
