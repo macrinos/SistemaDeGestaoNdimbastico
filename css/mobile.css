@@ -1,4 +1,4 @@
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) and (hover:none) {
 :root{--mob-top:56px;--mob-bot:62px;}
 #sidebar,#topbar{display:none!important;}
 body{overflow:hidden!important;}
