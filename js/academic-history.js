@@ -213,7 +213,7 @@ async function importFiles(files){
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
 function buildCurrentIndex(roster,complete=true){
- const m=matching(),byName=new Map(),all=[];
+ const m=matching(),byName=new Map(),byToken=new Map(),all=[];
  (roster||[]).forEach(source=>{
   const name=m.normalizeStudentName(source.nome||source.full_name||'');
   if(!name)return;
@@ -221,18 +221,28 @@ function buildCurrentIndex(roster,complete=true){
   all.push(item);
   if(!byName.has(name))byName.set(name,[]);
   byName.get(name).push(item);
+  for(const token of new Set(name.split(' ').filter(Boolean))){
+   if(!byToken.has(token))byToken.set(token,[]);
+   byToken.get(token).push(item);
+  }
  });
- return {byName,all,complete:complete===true};
+ return {byName,byToken,all,complete:complete===true};
 }
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
- const exact=index.all.filter(student=>m.compareNameTokens(name,student.normalized).sameName);
+ const exact=index.byName.get(name)||[];
  if(exact.length===1)return index.complete
   ? {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]}
   : {decision:'manual_review',reason:'incomplete_current_roster',candidates:[{student:exact[0],score:1,reason:'exact_name_in_local_cache'}]};
  if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
- const candidates=index.all.map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
+ // Índice invertido por tokens: só compara nomes que partilham pelo menos
+ // dois componentes, em vez de percorrer todos os alunos da escola.
+ const pool=new Map();
+ for(const token of new Set(name.split(' ').filter(Boolean))){
+  for(const student of index.byToken.get(token)||[])pool.set(student.id,student);
+ }
+ const candidates=[...pool.values()].map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
   .filter(x=>x.comparison.matchedTokens>=2)
   .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}))
   .sort((a,b)=>b.score-a.score);
@@ -293,7 +303,7 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   if(identityDecision.action==='review')return;
   if(identityDecision.action==='ignore'){
    decisions.push({row_id:ctx.row_id,action:'rejected',
-    note:'Ignorado automaticamente: não existe correspondência com pelo menos dois componentes do nome na lista actual nem no histórico escolar. Aluno ausente da escola/lista actual.'});
+    note:'Ignorado automaticamente: aluno não encontrado na lista actual do sistema.'});
    return;
   }
   if(identityDecision.action==='auto_link_current'){
