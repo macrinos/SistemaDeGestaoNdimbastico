@@ -45,20 +45,24 @@ const settings = {
   certLivroNum:'LIVRO-2026-001',
   certNum:'42/2026',
   ano:'2025/2026',
+  directores:[
+    {classe:'9',turma:'A',lingua:'Francês'},
+    {classe:'EJA2',turma:'B',lingua:'Inglês'}
+  ],
   certMunicipioEscola:'Lobito',
   pautaDia:'13',
   pautaMes:'Dezembro',
   pautaAno:'2026'
 };
 const aluno9 = {
-  id:'aluno-9',classe:'9',nome:'NOME DE TESTE 9A',
+  id:'aluno-9',classe:'9',turma:'A',nome:'NOME DE TESTE 9A',
   pai:'PAI DE TESTE',mae:'MAE DE TESTE',
   nat:'Lobito',mun:'Lobito',prov:'Benguela',
   dnasc:'2009-01-02',bi:'123456789BA001',biLoc:'de Benguela',biDat:'2024-05-06',
   anoLectivo:'2025/2026', processo:'PROC-ALUNO-9A-001'
 };
 const alunoEJA = {
-  id:'aluno-eja',classe:'EJA2',nome:'NOME DE TESTE EJA',
+  id:'aluno-eja',classe:'EJA2',turma:'B',nome:'NOME DE TESTE EJA',
   pai:'PAI EJA',mae:'MAE EJA',
   nat:'Catumbela',mun:'Lobito',prov:'Benguela',
   dnasc:'2008-03-04',bi:'987654321BA001',biLoc:'de Benguela',biDat:'2024-06-07',
@@ -149,6 +153,10 @@ async function generatedDoc(classe,id) {
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
   assert(!/Província\s+(?:de\s+)?Benguela\s*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
     'o fragmento residual enguela não pode duplicar Benguela no certificado');
+  assert(!/Província[^,]*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
+    'o fragmento enguela também deve desaparecer quando o modelo EJA tem campos de município/província em branco');
+  assert(!/Província[^,]*,{2,}/i.test(bodyText.replace(/\s+/g,' ')),
+    'a província não pode ficar seguida de vírgulas duplicadas');
   const mediaEsperada=classe==='9'?'13 (treze valores)':'12 (doze valores)';
   assert(bodyText.includes('Média Final de '+mediaEsperada),'a média do texto corrido deve coincidir com a média calculada');
   assert(!bodyText.includes('PROC-2026-001') && !bodyText.includes('LIVRO-2026-001'),'os números administrativos institucionais não devem ser injectados');
@@ -157,13 +165,24 @@ async function generatedDoc(classe,id) {
   const celulasMedia=rows[rows.length-1].getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','tc');
   const textoMediaTabela=Array.from(celulasMedia[celulasMedia.length-1].getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join('');
   assert.equal(textoMediaTabela,mediaEsperada,'a Média Geral na tabela deve ser igual à média no texto corrido');
+  const textCells = row => Array.from(row.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','tc'))
+    .map(cell=>Array.from(cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(node=>node.textContent).join(''));
   if(classe==='9') {
     assert.equal(rows.length,16,'a tabela da 9.ª Classe deve manter 16 linhas');
     assert(bodyText.includes('13') && bodyText.includes('14'),'as classificações históricas devem ser inseridas');
+    const french=textCells(rows[1]),english=textCells(rows[2]);
+    assert.deepEqual(french.slice(1,4),['13','14','15'],'as notas históricas devem ir para a linha da língua Francesa definida na turma');
+    assert.notEqual(french[4],'--','a média final da língua de opção deve aparecer na linha Francesa');
+    assert.deepEqual(english.slice(1,5),['--','--','--','--'],'a língua não escolhida deve conter -- em todas as colunas');
   } else {
     assert.equal(rows.length,14,'a tabela EJA deve manter 14 linhas');
     assert(!bodyText.includes('Educação Física'),'Educação Física não pode surgir no certificado EJA');
     assert(bodyText.includes('Língua Inglesa'),'a língua estrangeira seleccionada deve manter a linha própria');
+    const french=textCells(rows[1]),english=textCells(rows[2]);
+    assert.deepEqual(french.slice(1,3),['--','--'],'a linha Francesa deve ficar inactiva quando a turma escolhe Inglês');
+    assert.equal(french[4],'--','a média final da língua não escolhida deve ser --');
+    assert.deepEqual(english.slice(1,3),['12','13'],'as notas da língua de opção Inglesa devem aparecer na linha Inglesa');
+    assert.notEqual(english[4],'--','a média final da língua de opção deve aparecer na linha Inglesa');
   }
 }
 await generatedDoc('9','aluno-9');
