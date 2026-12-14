@@ -59,7 +59,7 @@
       }
     }
     const matchedTokens = matched.length + abbreviations.length;
-    const sameName = left.length === right.length && left.every(token => right.includes(token));
+    const sameName = left.length >= 2 && left.length === right.length && left.every(token => right.includes(token));
     return { sameName, matchedTokens, exactTokens: matched.length,
       abbreviatedTokens: abbreviations, coverage: matchedTokens / Math.max(left.length, right.length, 1) };
   }
