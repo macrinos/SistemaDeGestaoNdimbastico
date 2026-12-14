@@ -2023,15 +2023,20 @@ function iniciarAutoSyncPeriodico() {
 }
 
 function _getAutoSyncInterval() {
+  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
   try {
-    const v = localStorage.getItem('sge_autosync_interval');
-    if (v !== null) return parseInt(v);
+    const valorGuardado = Number(localStorage.getItem('sge_autosync_interval'));
+    if (permitidos.includes(valorGuardado)) return valorGuardado;
   } catch(_) {}
-  return 120000; // padrão: 2 minutos
+  // A sincronização automática é obrigatória para proteger os dados pendentes.
+  // Valores antigos/inválidos (incluindo 0) são normalizados para o padrão de 2 minutos.
+  return 120000;
 }
 
 function _setAutoSyncInterval(ms) {
-  try { localStorage.setItem('sge_autosync_interval', String(ms)); } catch(_) {}
+  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
+  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 120000;
+  try { localStorage.setItem('sge_autosync_interval', String(intervalo)); } catch(_) {}
 }
 
 function _atualizarStatusAutoSync() {
@@ -12473,7 +12478,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
       _setAutoSyncInterval(val);
       iniciarAutoSyncPeriodico();
       _atualizarStatusAutoSync();
-      (window.toast||function(){})(val === 0 ? '🚫 Sincronização automática desactivada.' : '✅ Intervalo de sincronização actualizado!', val === 0 ? 'warning' : 'success');
+      (window.toast||function(){})('✅ Intervalo de sincronização actualizado!', 'success');
     });
   }
   

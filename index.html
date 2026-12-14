@@ -1886,121 +1886,104 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
       </div><!-- fim def-sub-escola -->
 
       <!-- SUB-ABA: SISTEMA (apenas para admins) -->
-      <div id="def-sub-sistema">
+      <div id="def-sub-sistema" class="def-system-layout">
 
-      <!-- CONTROLO DE REGISTOS -->
-      <div class="card" style="border:1px solid rgba(245,158,11,.4)">
-        <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🔐 Controlo de Registos de Utilizadores <span style="font-size:10px;background:#f59e0b;color:#fff;padding:2px 8px;border-radius:10px;margin-left:6px">VIP</span></div>
-        <div class="alert a-wa mb">⚠️ Quando activado, novos registos só poderão escolher o cargo de Professor. Os cargos de administração ficam ocultos.</div>
-        <div style="display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg2);border-radius:8px">
-          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px;font-weight:600">
-            <input type="checkbox" id="d-bloquear-admin-reg" style="width:18px;height:18px;cursor:pointer">
-            Bloquear registo de Administradores (apenas Professor permitido)
-          </label>
-        </div>
-        <button class="btn btn-yl btn-sm mt" id="btn-salvar-controlo-reg" style="margin-top:10px">💾 Guardar Configuração</button>
-      </div>
-
-      <!-- GESTÃO DE DISCIPLINAS POR CLASSE — VIP ONLY -->
-      <div class="card mt" style="border:1px solid rgba(168,85,247,.4)" id="section-discs-classe">
-        <div class="card-title mb" style="margin-bottom:12px;color:#a855f7">📋 Disciplinas por Classe <span style="font-size:10px;background:#a855f7;color:#fff;padding:2px 8px;border-radius:10px;margin-left:6px">VIP</span></div>
-        <div class="alert a-in mb">ℹ️ Gira as disciplinas por classe: adicione, remova, renomeie, reordene e defina o divisor para o cálculo da média. As alterações afectam automaticamente todas as pautas e documentos do sistema.</div>
-        <div id="def-discs-classe-list" style="margin-bottom:10px"></div>
-        <button class="btn btn-p btn-sm" id="btn-salvar-discs-classe">💾 Guardar Disciplinas por Classe</button>
-      </div>
-
-      <!-- GESTÃO DE DISCIPLINAS DOS PROFESSORES — VIP ONLY -->
-      <div class="card mt" style="border:1px solid rgba(59,130,246,.4)" id="section-discs-prof">
-        <div class="card-title mb" style="margin-bottom:12px;color:#3b82f6">📚 Disciplinas dos Professores <span style="font-size:10px;background:#3b82f6;color:#fff;padding:2px 8px;border-radius:10px;margin-left:6px">VIP</span></div>
-        <div class="alert a-in mb">ℹ️ Defina ou altere as disciplinas de cada professor. As disciplinas aparecem filtradas na Mini-Pauta de cada professor.</div>
-        <div id="def-profs-list" style="margin-bottom:10px"></div>
-        <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
-      </div>
-
-      <!-- LIMPEZA DE DADOS — VIP ONLY -->
-      
-
-      <!-- SINCRONIZAÇÃO AUTOMÁTICA — configuração de intervalo -->
-      <div class="card mt" style="border:1px solid rgba(34,197,94,.4)" id="section-autosync-config">
-        <div class="card-title mb" style="margin-bottom:12px;color:#22c55e">🔄 Sincronização Automática</div>
-        <div class="alert a-in mb">ℹ️ Define o intervalo de tempo entre sincronizações automáticas com o Supabase.</div>
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;background:var(--bg2);border-radius:8px">
-          <label style="font-size:13px;font-weight:600;color:var(--tx2)">Intervalo:</label>
-          <select class="fc" id="d-autosync-interval" style="max-width:240px">
-            <option value="120000">⏱️ A cada 2 minutos (padrão)</option>
-            <option value="300000">⏱️ A cada 5 minutos</option>
-            <option value="600000">⏱️ A cada 10 minutos</option>
-            <option value="1800000">⏱️ A cada 30 minutos</option>
-            <option value="3600000">⏱️ A cada 1 hora</option>
-            <option value="0">🚫 Desactivar sincronização automática</option>
-          </select>
-          <button class="btn btn-g btn-sm" id="btn-salvar-autosync">💾 Aplicar</button>
-        </div>
-        <div id="autosync-status" style="font-size:11px;color:var(--tx3);margin-top:8px"></div>
-      </div>
-
-      <div style="font-size:10px;color:var(--tx3);padding:7px 10px;background:rgba(59,130,246,.06);border-radius:6px;margin-bottom:14px;border:1px solid rgba(59,130,246,.15)">
-          💾 Configuração guardada localmente — persiste enquanto não apagar os dados do site.
-        </div>
-        <!-- Barra de Quota Diária -->
-        <div style="margin-bottom:4px">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-            <span style="font-size:11px;font-weight:700;color:var(--tx2)">📊 Utilização da Base de Dados</span>
-            <span id="quota-pct-label" style="font-size:11px;color:var(--tx3)">0%</span>
-          </div>
-          <div style="background:var(--bg2);border-radius:6px;height:10px;overflow:hidden;border:1px solid var(--br2)">
-            <div id="quota-bar" style="height:100%;width:0%;border-radius:6px;background:linear-gradient(90deg,#22c55e,#3b82f6);transition:width .6s ease"></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;margin-top:4px">
-            <span id="quota-ops-label" style="font-size:10px;color:var(--tx3)">0 operações hoje</span>
-          </div>
-
-          <div class="card mt">
-        <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
-        <div class="alert a-wa mb">⚠️ Os dados são guardados no IndexedDB localmente e no Supabase quando online. Faça backups regulares.</div>
-        <div class="flex gap wrap">
-          <button class="btn btn-p" id="btn-bkp-now">💾 Backup Local (JSON)</button>
-          <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
-          <input type="file" id="restore-input" accept=".json">
-        </div>
-      </div>
-
-      <div class="card mt" style="border:1px solid rgba(239,68,68,.4)">
-        <div class="card-title mb" style="margin-bottom:12px;color:#ef4444">🧹 Limpar Dados de Navegação</div>
-        <div class="alert a-wa mb" style="font-size:11px">⚠️ Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). <strong>Não apaga dados guardados no Supabase.</strong> Os dados serão sincronizados novamente quando entrar.</div>
-        <div class="flex gap wrap">
-          <button class="btn btn-d" id="btn-limpar-navegacao" style="background:linear-gradient(135deg,#dc2626,#991b1b);color:#fff;border:none">🧹 Limpar Cache Local (SGE)</button>
-        </div>
-        <div id="limpar-nav-status" style="display:none;margin-top:8px;font-size:11px;color:var(--tx2)"></div>
-      </div>
-
-          <div class="card mt" style="border:1px solid #f59e0b66">
-    <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🏁 Gestão de Ano Lectivo</div>
-    <div class="alert a-wa">⚠️ Ao concluir o ano lectivo, todos os dados são salvos e um backup automático é criado.</div>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
-      <button class="btn btn-yl" id="btn-concluir-ano-def">🏁 Concluir Ano Lectivo Actual</button>
-      <button class="btn btn-s" id="btn-consultar-anos">🗂️ Consultar Anos Anteriores</button>
-      <button class="btn btn-s" id="btn-exp-ano-completo" style="background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;border:none" title="Exportar todos os dados do ano lectivo num único PDF">📦 Exportar Ano Completo (PDF)</button>
-    </div>
-  </div>
-
-          <!-- Backoff countdown — visível apenas quando backoff activo -->
-          <div id="quota-backoff-section" style="display:none;margin-top:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);border-radius:8px;padding:10px 12px">
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
-              <span style="font-size:11px;font-weight:700;color:#ef4444">🔴 Limite de utilização do servidor</span>
+        <section class="def-system-section">
+          <header class="def-section-heading">
+            <div><h3>⚙️ Administração e regras académicas</h3><p>Controlos que determinam o funcionamento académico e as permissões de configuração.</p></div>
+          </header>
+          <div class="def-system-grid">
+            <div class="card" style="border:1px solid rgba(245,158,11,.4)">
+              <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🔐 Controlo de Registos de Utilizadores <span class="def-vip-tag">VIP</span></div>
+              <div class="alert a-wa mb">Quando activado, novos registos só poderão escolher o cargo de Professor. Os cargos de administração ficam ocultos.</div>
+              <label class="def-setting-toggle"><input type="checkbox" id="d-bloquear-admin-reg"> Bloquear registo de Administradores (apenas Professor permitido)</label>
+              <button class="btn btn-yl btn-sm mt" id="btn-salvar-controlo-reg">💾 Guardar Configuração</button>
             </div>
-            <span id="quota-backoff-label" style="font-size:11px;color:#fca5a5;display:block;margin-bottom:6px">⏳ Backoff activo...</span>
-            <div style="background:rgba(239,68,68,.2);border-radius:5px;height:8px;overflow:hidden">
-              <div id="quota-backoff-bar" style="height:100%;width:100%;border-radius:5px;background:#ef4444;transition:width 1s linear"></div>
+            <div class="card" id="section-discs-classe" style="border:1px solid rgba(168,85,247,.4)">
+              <div class="card-title mb" style="margin-bottom:12px;color:#a855f7">📋 Disciplinas por Classe <span class="def-vip-tag">VIP</span></div>
+              <div class="alert a-in mb">Adicione, remova, renomeie, reordene disciplinas e defina o divisor da média. As alterações reflectem-se nas pautas e documentos.</div>
+              <div id="def-discs-classe-list" style="margin-bottom:10px"></div>
+              <button class="btn btn-p btn-sm" id="btn-salvar-discs-classe">💾 Guardar Disciplinas por Classe</button>
             </div>
-            <div style="font-size:10px;color:var(--tx3);margin-top:5px">A barra diminui conforme o tempo passa. O sistema volta ao normal automaticamente.</div>
+            <div class="card" id="section-discs-prof" style="border:1px solid rgba(59,130,246,.4)">
+              <div class="card-title mb" style="margin-bottom:12px;color:#3b82f6">📚 Disciplinas dos Professores <span class="def-vip-tag">VIP</span></div>
+              <div class="alert a-in mb">Atribua disciplinas aos professores. A Mini-Pauta apresenta apenas as disciplinas atribuídas a cada docente.</div>
+              <div id="def-profs-list" style="margin-bottom:10px"></div>
+              <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
+            </div>
           </div>
+        </section>
 
-          <div id="quota-alert" style="display:none;margin-top:8px;padding:8px 10px;background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.3);border-radius:6px;font-size:11px;color:#fca5a5">
-            ⚠️ <strong>Quota próxima do limite.</strong> Considere reduzir operações ou aguardar reset da quota (meia-noite).
+        <section class="def-system-section">
+          <header class="def-section-heading">
+            <div><h3>☁️ Dados, sincronização e manutenção</h3><p>Estado da ligação, cópias de segurança e ferramentas de manutenção local.</p></div>
+          </header>
+          <div class="def-system-grid">
+            <div class="card" id="section-autosync-config" style="border:1px solid rgba(34,197,94,.4)">
+              <div class="card-title mb" style="margin-bottom:12px;color:#22c55e">🔄 Sincronização Automática</div>
+              <div class="alert a-in mb">Define a frequência de verificação e sincronização automática com o Supabase. A sincronização mantém-se activa em segundo plano.</div>
+              <div class="def-setting-inline">
+                <label for="d-autosync-interval">Intervalo</label>
+                <select class="fc" id="d-autosync-interval">
+                  <option value="120000">A cada 2 minutos (padrão)</option>
+                  <option value="300000">A cada 5 minutos</option>
+                  <option value="600000">A cada 10 minutos</option>
+                  <option value="1800000">A cada 30 minutos</option>
+                  <option value="3600000">A cada 1 hora</option>
+                        </select>
+                <button class="btn btn-g btn-sm" id="btn-salvar-autosync">💾 Aplicar</button>
+              </div>
+              <div id="autosync-status" class="def-muted-status"></div>
+            </div>
+
+            <div class="card" id="section-quota-usage">
+              <div class="card-title mb" style="margin-bottom:12px">📊 Utilização e limites da Base de Dados</div>
+              <div class="def-quota-heading"><span>Utilização diária</span><strong id="quota-pct-label">0%</strong></div>
+              <div class="def-quota-track"><div id="quota-bar"></div></div>
+              <div class="def-quota-foot"><span id="quota-ops-label">0 operações hoje</span></div>
+              <div id="quota-backoff-section" style="display:none" class="def-quota-backoff">
+                <strong>🔴 Limite de utilização do servidor</strong>
+                <span id="quota-backoff-label">⏳ Backoff activo...</span>
+                <div class="def-quota-track danger"><div id="quota-backoff-bar"></div></div>
+                <small>A barra diminui conforme o tempo passa. O sistema volta ao normal automaticamente.</small>
+              </div>
+              <div id="quota-alert" style="display:none" class="def-quota-alert">⚠️ <strong>Quota próxima do limite.</strong> Aguarde a reposição da quota ou reduza operações não essenciais.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
+              <div class="alert a-wa mb">Crie cópias locais em JSON e restaure uma cópia anterior quando necessário. O backup é uma protecção adicional à sincronização no Supabase.</div>
+              <div class="flex gap wrap">
+                <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup (JSON)</button>
+                <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
+                <input type="file" id="restore-input" accept=".json">
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title mb" style="margin-bottom:12px;color:#ef4444">🧹 Cache e dados locais</div>
+              <div class="alert a-wa mb">Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). Não elimina os registos guardados no Supabase; estes serão novamente carregados quando iniciar sessão.</div>
+              <button class="btn btn-d" id="btn-limpar-navegacao">🧹 Limpar Cache Local</button>
+              <div id="limpar-nav-status" style="display:none;margin-top:8px;font-size:11px;color:var(--tx2)"></div>
+            </div>
           </div>
-        </div>
-      </div><!-- fim def-sub-sistema -->
+        </section>
+
+        <section class="def-system-section">
+          <header class="def-section-heading">
+            <div><h3>📅 Encerramento e consulta de anos lectivos</h3><p>Operações de fecho, consulta do arquivo e exportação dos dados do ano.</p></div>
+          </header>
+          <div class="card def-year-card">
+            <div class="card-title mb" style="margin-bottom:12px;color:#f59e0b">🏁 Gestão de Ano Lectivo</div>
+            <div class="alert a-wa">Ao concluir o ano lectivo, os dados são guardados e é criada uma cópia de segurança automática.</div>
+            <div class="def-year-actions">
+              <button class="btn btn-yl" id="btn-concluir-ano-def">🏁 Concluir Ano Lectivo Actual</button>
+              <button class="btn btn-s" id="btn-consultar-anos">🗂️ Consultar Anos Anteriores</button>
+              <button class="btn btn-s" id="btn-exp-ano-completo" title="Exportar todos os dados do ano lectivo num único PDF">📦 Exportar Ano Completo (PDF)</button>
+            </div>
+          </div>
+        </section>
+      </div>
     </div><!-- fim tab-definicoes -->
 
     <!-- HISTÓRICO -->
