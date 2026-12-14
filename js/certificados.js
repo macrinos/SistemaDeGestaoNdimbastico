@@ -115,8 +115,11 @@ async function calcNotasCiclo(aAtual) {
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
-    if (typeof window._sgeCarregarDecisoesConselho === 'function') {
-      await window._sgeCarregarDecisoesConselho(ano);
+    if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
+      await window._sgeExigirDecisoesConselhoActualizadas(ano);
+    } else if (typeof window._sgeCarregarDecisoesConselho === 'function') {
+      await window._sgeCarregarDecisoesConselho(ano, true);
+      if (window._sgeConselhoDecisoesErro===ano) throw new Error('Emissão do Certificado cancelada: decisões do Conselho não validadas no servidor.');
     }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
