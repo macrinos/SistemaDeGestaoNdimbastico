@@ -567,6 +567,7 @@ async function getAllNotasAno() {
 function _invalidarCache(store) {
   if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; }
   if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; }
+  if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
 window._invalidarCache = _invalidarCache;
 
