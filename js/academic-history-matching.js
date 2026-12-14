@@ -81,15 +81,16 @@
     if (currentMatch?.decision === 'auto_link') {
       return { action: 'auto_link_current', student: currentMatch.student };
     }
-    if (historyMatch?.decision === 'auto_link') {
-      return { action: 'auto_link_history', student: historyMatch.student };
-    }
     // A lista actual é a fonte de verdade. Se o nome do Excel não existe
     // na escola actual, ignora-se a linha mesmo que exista uma identidade
     // histórica antiga; não se deve criar revisão para ex-alunos ausentes.
     if (currentMatch?.decision === 'no_candidate') {
       return { action: 'ignore', reason: 'no_match_in_current_roster' };
     }
+    if (historyMatch?.decision === 'auto_link') {
+      return { action: 'auto_link_history', student: historyMatch.student };
+    }
+
     if (currentMatch?.decision === 'unavailable') {
       return { action: 'review', reason: 'current_roster_unavailable' };
     }
