@@ -34,7 +34,7 @@ assert.ok(lifecycle.includes("lastClosureStatus='transition_ready'"), 'A interfa
 assert.ok(history.includes("else if(type==='FINAL')by[key].final=g.grade_value"), 'O Histórico Escolar deve ler a nota oficial FINAL.');
 assert.ok(history.includes('_historicMFD:g.final??g.mfd'), 'Os documentos históricos devem usar a nota oficial quando existe.');
 assert.ok(history.includes('<th>Final oficial</th>'), 'A consulta do Histórico Escolar deve distinguir MFD de nota final oficial.');
-assert.ok(index.includes('20261214-open-year1'), 'A cache do assistente deve ser renovada.');
+assert.ok(index.includes('20261214-reopen1'), 'A cache do assistente deve ser renovada.');
 assert.ok(index.includes('20261214-official-final1'), 'A cache do Histórico Escolar deve ser renovada.');
 
 console.log('PASS — transição transaccional, arquivo prévio, identidades, classificações oficiais, finalistas, idempotência e interface.');
