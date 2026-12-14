@@ -324,8 +324,8 @@ begin
         and (
           lower(trim(coalesce(n.data->>'disciplina','')))=lower(trim(v_discipline.discipline_name))
           or exists (
-            select 1 from unnest(v_discipline.aliases) a
-            where lower(trim(a))=lower(trim(coalesce(n.data->>'disciplina','')))
+            select 1 from unnest(v_discipline.aliases) as aliases(alias_value)
+            where lower(trim(alias_value))=lower(trim(coalesce(n.data->>'disciplina','')))
           )
         );
       if v_note_count>1 then
