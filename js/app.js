@@ -9497,6 +9497,11 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
   logP('📂 A carregar dados do ano lectivo <strong>'+anoSel+'</strong>...');
   const todosAlunos = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
   const todasNotas  = await (window.dbAll||function(){return Promise.resolve([])})('notas');
+  // O pacote é gerado a partir do IndexedDB, por isso carrega explicitamente
+  // as decisões oficiais do ano antes de calcular pautas, situações e certificados.
+  if (typeof _sgeCarregarDecisoesConselho === 'function') {
+    await _sgeCarregarDecisoesConselho(anoSel, true);
+  }
   const alunosAno   = todosAlunos.filter(a=>a.anoLectivo===anoSel);
   if (!alunosAno.length) { throw new Error('Nenhum aluno encontrado para o ano '+anoSel); }
 
@@ -9585,8 +9590,18 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
       let pgRows='';
       for (let i=0; i<g.alunos.length; i++) {
         const a=g.alunos[i]; let neg=0,sem=0;
-        const mfds=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); if(mfd===null){sem++;return'<td style="text-align:center">--</td>';} if(mfd<10)neg++; return`<td style="text-align:center;color:${mfd<10?'#dc2626':'#111'}">${parseFloat(mfd).toFixed(2)}</td>`; }).join('');
-        const sit=(sem>=5)?'Desistido/a':(neg>0)?((g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'):((g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita');
+        const isExamePacote = g.classe==='9'||g.classe==='EJA2';
+        const mfds=dd.map(d=>{
+          const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel);
+          const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3);
+          const oficial=(typeof window._sgeNotaFinalOficial==='function')
+            ? window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,isExamePacote)
+            : mfd;
+          if(oficial===null||oficial===undefined){sem++;return'<td style="text-align:center">--</td>';}
+          if(Number(oficial)<10)neg++;
+          return`<td style="text-align:center;color:${Number(oficial)<10?'#dc2626':'#111'}">${parseFloat(oficial).toFixed(2)}</td>`;
+        }).join('');
+        const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
         pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
       }
