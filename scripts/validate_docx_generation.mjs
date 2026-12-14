@@ -147,7 +147,7 @@ async function generatedDoc(classe,id) {
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
-  assert(!/Província\\s+(?:de\\s+)?Benguela\\s*,\\s*enguela\\b/i.test(bodyText.replace(/\\s+/g,' ')),
+  assert(!/Província\s+(?:de\s+)?Benguela\s*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
     'o fragmento residual enguela não pode duplicar Benguela no certificado');
   const mediaEsperada=classe==='9'?'13 (treze valores)':'12 (doze valores)';
   assert(bodyText.includes('Média Final de '+mediaEsperada),'a média do texto corrido deve coincidir com a média calculada');
