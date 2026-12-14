@@ -93,12 +93,9 @@ async function importFiles(files){
    // Retomar a importação já registada em vez de rejeitar o mesmo ficheiro.
    const existing=await rpc('find_academic_history_import_by_sha256',{p_file_sha256:hash});
    if(existing?.id){
-    if(existing.import_status==='committed'){
-     summary.push({file:file.name,rows:Number(existing.total_rows||0),alreadyImported:true});
-     continue;
-    }
-    if(existing.import_status==='review'){
-     // Actualizar apenas linhas ainda não revistas segundo o parser actual.
+    if(existing.import_status==='committed'||existing.import_status==='review'){
+     // Reconciliar por folha/linha; o RPC protege as matrículas já gravadas
+     // e reabre apenas linhas antigas ainda não copiadas.
      await rpc('refresh_academic_history_import_pending_rows',{p_import_id:existing.id,p_rows:parsed.rows.map(row=>({...row,raw_student_data:{
       ...row.raw_student_data,learning_path:['EJA1','EJA2'].includes(meta.source_class_code)?'eja':'regular',
       parser_duplicate:!!row.parser_duplicate,source_file:file.name
