@@ -330,7 +330,9 @@ function _initMobileNav() {
       <button id="sge-mob-more-btn" type="button" aria-label="Mais opções">⋮</button>
     </div>
   `;
-  const mainEl = document.getElementById('main') || document.getElementById('main-system');
+  const mainSystem = document.getElementById('main-system');
+  if (mainSystem) mainSystem.classList.add('mob-ready');
+  const mainEl = document.getElementById('main') || mainSystem;
   if (mainEl) mainEl.prepend(topbar);
   else document.body.prepend(topbar);
 
@@ -614,11 +616,36 @@ if (_isMobile) {
   }
 }
 
-window.addEventListener('resize', () => {
-  if ((window.innerWidth <= 768 || (window.innerWidth <= 1024 && window.matchMedia && window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches)) && !document.getElementById('sge-mobile-css')) {
-    _injectMobileCSS();
-    setTimeout(_initMobileNav, 500);
-  }
-});
+// Recalcular o layout após rotação e alterações da área visível (barras do browser).
+// O painel principal é o único cuja posição é reposta; nas restantes abas preserva-se o scroll.
+let _sgeViewportFrame = 0;
+function _sgeSyncMobileViewport() {
+  if (_sgeViewportFrame) cancelAnimationFrame(_sgeViewportFrame);
+  _sgeViewportFrame = requestAnimationFrame(() => {
+    _sgeViewportFrame = 0;
+    const mobileNow = window.innerWidth <= 768 ||
+      (window.innerWidth <= 1024 && window.matchMedia &&
+       window.matchMedia('(orientation: landscape) and (pointer: coarse)').matches);
+    if (!mobileNow) return;
+    if (!document.getElementById('sge-mobile-css')) _injectMobileCSS();
+    const mainSystem = document.getElementById('main-system');
+    if (mainSystem) mainSystem.classList.add('mob-ready');
+    if (!document.getElementById('sge-mob-topbar')) _initMobileNav();
+
+    // Esperar pela aplicação das novas dimensões antes de corrigir o scroll.
+    requestAnimationFrame(() => {
+      const content = document.getElementById('content');
+      const dashboard = document.getElementById('tab-dashboard');
+      if (content && dashboard && dashboard.classList.contains('active')) {
+        content.scrollTop = 0;
+      }
+    });
+  });
+}
+window.addEventListener('resize', _sgeSyncMobileViewport, { passive: true });
+window.addEventListener('orientationchange', _sgeSyncMobileViewport, { passive: true });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', _sgeSyncMobileViewport, { passive: true });
+}
 
 })();

@@ -210,3 +210,51 @@ button, a, input, select, textarea { touch-action:manipulation; }
     -webkit-overflow-scrolling:touch;
   }
 }
+
+
+/* M7 — viewport móvel estável após rotação.
+   Evita altura duplicada no contentor flex e permite ao #content ocupar
+   exactamente o espaço entre o cabeçalho e a navegação inferior. */
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
+  html, body { width:100%; height:100%; min-height:0; }
+  body { overflow:hidden!important; }
+  #main-system.mob-ready {
+    display:flex!important;
+    flex:1 1 auto!important;
+    flex-direction:column!important;
+    width:100%!important;
+    height:100vh!important;
+    height:100dvh!important;
+    min-height:0!important;
+    max-height:100dvh!important;
+    overflow:hidden!important;
+    box-sizing:border-box!important;
+  }
+  #main-system.mob-ready > #main {
+    display:flex!important;
+    flex:1 1 0!important;
+    flex-direction:column!important;
+    width:100%!important;
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    overflow:hidden!important;
+    box-sizing:border-box!important;
+  }
+  #main-system.mob-ready #content {
+    display:block!important;
+    flex:1 1 0!important;
+    width:100%!important;
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    overflow-x:hidden!important;
+    overflow-y:auto!important;
+    overscroll-behavior-y:contain;
+    scroll-behavior:auto!important;
+    -webkit-overflow-scrolling:touch!important;
+    box-sizing:border-box!important;
+  }
+  #sge-mob-topbar { flex:0 0 auto!important; }
+  #sge-mob-botnav { flex:0 0 calc(var(--mob-bot) + var(--mob-safe-bottom))!important; }
+}
