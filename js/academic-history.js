@@ -605,6 +605,9 @@ async function onGenerateImportReport(){
  finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
 }
 async function openImport(id){
+ // Uma abertura explícita do utilizador tem prioridade sobre uma restauração
+ // automática que ainda esteja a consultar importações pendentes.
+ pendingRestoreSequence++;
  idImportAtual=id;
  try{localStorage.setItem('sge:academic-history:last-import',String(id));}catch(_){}
  await renderImport(id);
