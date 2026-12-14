@@ -708,9 +708,10 @@ function patchCertificateCalc(){
    if(!item)continue;
    const e=item.enrollment,grades=mapGrades(item),disciplines=[];
    if(!e.school_year)throw new Error('Certificado cancelado: o histórico central da '+cl+' não identifica o ano lectivo.');
-   if(typeof window._sgeExigirDecisoesConselhoActualizadas==='function'){
-    await window._sgeExigirDecisoesConselhoActualizadas(e.school_year);
+   if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function'){
+    throw new Error('Certificado cancelado: o resolvedor remoto das decisões do Conselho não está disponível.');
    }
+   await window._sgeExigirDecisoesConselhoActualizadas(e.school_year);
    // Uma matrícula central confirmada substitui a coluna legada inteira.
    result.npClasse[cl]={};
    const alunoHistorico={...student,id:student.id,classe:cl};
