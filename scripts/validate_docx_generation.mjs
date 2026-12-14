@@ -73,7 +73,7 @@ const windowObject = {
   dbGet:async (table,id)=>id==='aluno-9'?aluno9:alunoEJA,
   calcNotasCiclo:async aluno=>aluno.classe==='9'?data9:dataEJA,
   calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
-  numExtensoCompleto:n=>String(Math.round(n))+' (doze valores)'
+  numExt:n=>String(Math.round(n))+' ('+(Math.round(n)===13?'treze':'doze')+' valores)'
 };
 const context = {
   window:windowObject,
@@ -120,9 +120,16 @@ async function generatedDoc(classe,id) {
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
+  assert(!/Província\\s+(?:de\\s+)?Benguela\\s*,\\s*enguela\\b/i.test(bodyText.replace(/\\s+/g,' ')),
+    'o fragmento residual enguela não pode duplicar Benguela no certificado');
+  const mediaEsperada=classe==='9'?'13 (treze valores)':'12 (doze valores)';
+  assert(bodyText.includes('Média Final de '+mediaEsperada),'a média do texto corrido deve coincidir com a média calculada');
   assert(!bodyText.includes('PROC-2026-001') && !bodyText.includes('LIVRO-2026-001'),'os números administrativos institucionais não devem ser injectados');
   if(classe==='9') assert(bodyText.includes(aluno9.processo),'o número do processo individual do aluno deve ser preenchido quando existe');
 
+  const celulasMedia=rows[rows.length-1].getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','tc');
+  const textoMediaTabela=Array.from(celulasMedia[celulasMedia.length-1].getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','t')).map(n=>n.textContent).join('');
+  assert.equal(textoMediaTabela,mediaEsperada,'a Média Geral na tabela deve ser igual à média no texto corrido');
   if(classe==='9') {
     assert.equal(rows.length,16,'a tabela da 9.ª Classe deve manter 16 linhas');
     assert(bodyText.includes('13') && bodyText.includes('14'),'as classificações históricas devem ser inseridas');
