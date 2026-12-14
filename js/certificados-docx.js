@@ -351,6 +351,16 @@
     const value = findValue(mFinais, key);
     return value === null || value === undefined || value === '' || Number(value) === 0 ? '' : extenso(value);
   }
+  function markLanguage(npClasse, classCode, selectedLanguage) {
+    const otherLanguage = selectedLanguage === 'Língua Francesa' ? 'Língua Inglesa' : 'Língua Francesa';
+    const selected = mark(npClasse, classCode, selectedLanguage);
+    return selected || mark(npClasse, classCode, otherLanguage);
+  }
+  function finalLanguageText(mFinais, selectedLanguage) {
+    return finalText(mFinais, 'Língua Estrangeira') ||
+      finalText(mFinais, selectedLanguage) ||
+      finalText(mFinais, selectedLanguage === 'Língua Francesa' ? 'Língua Inglesa' : 'Língua Francesa');
+  }
   function linguaOpcaoDaTurma(aluno) {
     const s = state();
     const director = (s.directores || []).find(item =>
@@ -384,10 +394,10 @@
       const isForeignLanguage = originalKey === 'Língua Inglesa' || originalKey === 'Língua Francesa';
       const inactiveLanguage = isForeignLanguage && originalKey !== linguaActiva;
       const key = isForeignLanguage ? linguaActiva : originalKey;
-      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'7',key) : '--'));
-      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'8',key) : '--'));
-      setCellText(cellAt(rows,row,3), inactiveLanguage ? '--' : (key ? mark(data.npClasse,'9',key) : '--'));
-      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : (key ? finalText(data.mFinais,key) : '--'));
+      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : (isForeignLanguage ? markLanguage(data.npClasse,'7',linguaActiva) : (key ? mark(data.npClasse,'7',key) : '--')));
+      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : (isForeignLanguage ? markLanguage(data.npClasse,'8',linguaActiva) : (key ? mark(data.npClasse,'8',key) : '--')));
+      setCellText(cellAt(rows,row,3), inactiveLanguage ? '--' : (isForeignLanguage ? markLanguage(data.npClasse,'9',linguaActiva) : (key ? mark(data.npClasse,'9',key) : '--')));
+      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : (isForeignLanguage ? finalLanguageText(data.mFinais,linguaActiva) : (key ? finalText(data.mFinais,key) : '--')));
     });
     const mediaCells = cellsOf(rows[15]);
     if (!mediaCells.length) throw new Error('A linha da média geral da 9.ª Classe está vazia.');
@@ -415,11 +425,11 @@
       const isForeignLanguage = originalKey === 'Língua Inglesa' || originalKey === 'Língua Francesa';
       const inactiveLanguage = isForeignLanguage && originalKey !== linguaActiva;
       const key = isForeignLanguage ? linguaActiva : originalKey;
-      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : mark(data.npClasse,'EJA1',key));
-      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : mark(data.npClasse,'EJA2',key));
+      setCellText(cellAt(rows,row,1), inactiveLanguage ? '--' : (isForeignLanguage ? markLanguage(data.npClasse,'EJA1',linguaActiva) : mark(data.npClasse,'EJA1',key)));
+      setCellText(cellAt(rows,row,2), inactiveLanguage ? '--' : (isForeignLanguage ? markLanguage(data.npClasse,'EJA2',linguaActiva) : mark(data.npClasse,'EJA2',key)));
       // A coluna 4 é estrutural e permanece vazia no modelo original.
       setCellText(cellAt(rows,row,3), '');
-      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : finalText(data.mFinais,key));
+      setCellText(cellAt(rows,row,4), inactiveLanguage ? '--' : (isForeignLanguage ? finalLanguageText(data.mFinais,linguaActiva) : finalText(data.mFinais,key)));
     });
     const mediaCells = cellsOf(rows[13]);
     if (!mediaCells.length) throw new Error('A linha da média geral EJA está vazia.');
