@@ -6833,10 +6833,13 @@ async function _sgeConselhoRpc(nome, args) {
   return data;
 }
 
-async function _sgeCarregarEstadoConselho(ano, classe, turma) {
+async function _sgeCarregarEstadoConselho(ano, classe, turma, exigirRemoto) {
   const draftId = '__cn_votos_' + ano + '_' + classe + '_' + turma;
   const actaId = '__acta_acta_' + ano + '_' + classe + '_' + turma;
   const raw = _sgeConselhoRawClient();
+  if ((!raw || typeof raw.from !== 'function' || window.__SGE_OFFLINE_MODE) && exigirRemoto) {
+    throw new Error('A conclusão exige uma leitura directa do Supabase. Verifique a ligação e tente novamente.');
+  }
   if (raw && typeof raw.from === 'function' && !window.__SGE_OFFLINE_MODE) {
     try {
       const { data, error } = await raw.from('cfg').select('id,data').in('id', [draftId, actaId]);
@@ -6844,6 +6847,7 @@ async function _sgeCarregarEstadoConselho(ano, classe, turma) {
       const rows = Array.isArray(data) ? data : [];
       const draft = rows.find(x => x.id === draftId)?.data || null;
       const acta = rows.find(x => x.id === actaId)?.data || null;
+      if (exigirRemoto && !draft && !acta) return { draft: null, acta: null };
       if (draft || acta) {
         const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
         window.__SGE_SUPPRESS_AUTO_SYNC = true;
@@ -6857,8 +6861,14 @@ async function _sgeCarregarEstadoConselho(ano, classe, turma) {
         return { draft, acta };
       }
     } catch (error) {
+      if (exigirRemoto) {
+        throw new Error('Não foi possível confirmar os votos no Supabase: ' + (error.message || error));
+      }
       console.warn('[Conselho] Falha ao ler estado remoto; será verificada a cópia local:', error);
     }
+  }
+  if (exigirRemoto) {
+    throw new Error('Não foi possível confirmar os votos no Supabase. A conclusão foi cancelada.');
   }
   const [draftLocal, actaLocal] = await Promise.all([
     dbGet('cfg', draftId),
@@ -7309,19 +7319,31 @@ async function _concluirConselho(c, t, lista, isExame) {
     return;
   }
   const vKey = S.ano+'_'+c+'_'+t;
-  const votos = window._cnVotos&&window._cnVotos[vKey]||{};
-  const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
   const preview = document.getElementById('cn-acta-preview');
   const btn = document.getElementById('btn-concluir-conselho');
   if (btn) { btn.disabled = true; btn.textContent = 'A concluir e validar...'; }
   try {
+    // A acta é preparada a partir da versão mais recente lida directamente
+    // do Supabase. A RPC compara este snapshot sob lock antes de gravar.
+    const estadoAtual = await _sgeCarregarEstadoConselho(S.ano,c,t,true);
+    if (estadoAtual.acta && (estadoAtual.acta.estado==='concluido' || estadoAtual.acta.status==='concluido' || estadoAtual.acta.concluidoEm)) {
+      throw new Error('Este Conselho já foi concluído noutro dispositivo. Actualize a página para consultar a acta.');
+    }
+    if (!estadoAtual.draft || !estadoAtual.draft.votos) {
+      throw new Error('Não existe um rascunho de votos confirmado no Supabase.');
+    }
+    const votos = estadoAtual.draft.votos;
+    if (!window._cnVotos) window._cnVotos = {};
+    window._cnVotos[vKey] = votos;
+    const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
     // Uma única RPC grava as decisões, regista as notas originais/oficiais,
     // guarda a acta e fecha o rascunho na mesma transacção PostgreSQL.
     const acObj = await _sgeConselhoRpc('sge_conselho_concluir', {
       p_ano: String(S.ano),
       p_classe: String(c),
       p_turma: String(t),
-      p_texto: texto
+      p_texto: texto,
+      p_votos_esperados: votos
     });
     if (!acObj || acObj.status !== 'concluido' || !Array.isArray(acObj.decisoes)) {
       throw new Error('O servidor não confirmou a conclusão integral da acta e das decisões.');
