@@ -29,7 +29,9 @@ jobs:
           node-version: '20'
 
       - name: Validar sintaxe JavaScript
-        run: node --check js/app.js
+        run: |
+          node --check js/app.js
+          node --check js/certificados.js
 
       - name: Testes de regressão do resolvedor de notas oficiais
         run: node --test supabase/tests/conselho_notas_resolver.test.js
