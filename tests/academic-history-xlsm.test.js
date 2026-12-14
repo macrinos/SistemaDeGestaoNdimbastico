@@ -32,3 +32,36 @@ test('rejeita expressões de situação escolar como nomes',()=>{
  for(const s of ['Não Transita','Transita','Não Aprovado','Aprovado','O Conselho de Notas','Director de Turma'])assert.equal(xlsm.likelyStudentName(s),false,s);
  assert.equal(xlsm.likelyStudentName('Ana Paula Silva'),true);
 });
+
+
+test('modelo 2025/2026 usa Lista dos alunos (D/C) como identidade e ignora lugares vazios',()=>{
+ const roster={
+  C15:{v:'N.º'},D15:{v:'Nome completo'},
+  C16:{v:1,w:'001'},D16:{v:'Ana Paula Silva'},
+  C17:{v:2},D17:{v:'0'},
+  C18:{v:3},D18:{v:''}
+ };
+ const final={
+  B13:{v:'N.º'},C13:{v:'N.º'},D13:{v:'Nome do aluno'},
+  E14:{v:'Matemática'},F14:{v:'Matemática'},G14:{v:'Matemática'},H14:{v:'Matemática'},
+  E15:{v:'MT1'},F15:{v:'MT2'},G15:{v:'MT3'},H15:{v:'MFD'},
+  C16:{v:1},D16:{v:'Ana Paula Silva'},E16:{v:12},F16:{v:13},G16:{v:14},H16:{v:13}
+ };
+ const sheets={'Lista dos alunos':roster,'Pauta Final':final};
+ const XLSX={
+  read:(_b,opts)=>opts?.bookSheets?{SheetNames:Object.keys(sheets)}:{SheetNames:opts.sheets,Sheets:Object.fromEntries(opts.sheets.map(name=>[name,sheets[name]]))},
+  utils:{encode_cell:encode,decode_cell:address=>{const m=address.match(/^([A-Z]+)(\\d+)$/);let c=0;for(const ch of m[1])c=c*26+ch.charCodeAt(0)-64;return {r:+m[2]-1,c:c-1};}}
+ };
+ global.window={XLSX};
+ try{
+  const parsed=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'8ª Classe A - Manhã 2025 a 2026.xlsm');
+  assert.equal(parsed.rows.length,1);
+  assert.equal(parsed.rows[0].source_full_name,'Ana Paula Silva');
+  assert.equal(parsed.rows[0].source_order_number,'001');
+  assert.equal(parsed.rows[0].raw_student_data.source_name_cell,'D16');
+  assert.equal(parsed.rows[0].raw_student_data.source_order_cell,'C16');
+  assert.equal(parsed.rows[0].raw_student_data.identity_source,'Lista dos alunos');
+  assert.equal(parsed.rows[0].raw_student_data.grades.length,4);
+  assert.equal(parsed.rows[0].raw_student_data.grades[3].grade_type,'MFD');
+ }finally{delete global.window;}
+});
