@@ -242,7 +242,7 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
   assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(oficial,2,'), 'A Pauta Geral PDF deve usar a célula renderizada.');
   assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(notaOficial,2,'), 'O Termo PDF deve usar a célula renderizada.');
   assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(mt_calc,0,'), 'O Termo individual deve usar a célula renderizada.');
-  assert.ok(certificatesSource.includes('window._sgeHtmlCelulaNotaOficial(f ? null : v, 0,'), 'A tabela real do Certificado deve usar a célula renderizada.');
+  assert.ok(certificatesSource.includes('window._sgeHtmlCelulaNotaOficial(v, 0, estiloCelula)'), 'A tabela real do Certificado deve usar a célula renderizada.');
 
   assert.equal(api._sgeNotaFinalOficial(aluno,'Português',nota,'2026/2027',original,false),original,
     'Uma disciplina não votada mantém a nota original.');
@@ -258,7 +258,8 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
 
 test('todos os anos usados nos Termos individuais exigem validação remota', () => {
   const previewStart = source.indexOf('async function previewTermo');
-  const previewEnd = source.indexOf('\\nasync function ', previewStart + 20);
+  const previewEndOffset = source.slice(previewStart + 20).search(/\\n(?:async )?function /);
+  const previewEnd = previewEndOffset < 0 ? -1 : previewStart + 20 + previewEndOffset;
   assert.notEqual(previewStart, -1, 'Pré-visualização do Termo encontrada.');
   assert.ok(previewEnd > previewStart, 'Fim da pré-visualização do Termo encontrado.');
   const preview = source.slice(previewStart, previewEnd);
@@ -268,7 +269,8 @@ test('todos os anos usados nos Termos individuais exigem validação remota', ()
     'A cache local não pode substituir a validação remota do ano histórico.');
 
   const individualStart = source.indexOf('async function imprimirTermoUnicoAnoAnt');
-  const individualEnd = source.indexOf('\\nasync function ', individualStart + 20);
+  const individualEndOffset = source.slice(individualStart + 20).search(/\\n(?:async )?function /);
+  const individualEnd = individualEndOffset < 0 ? -1 : individualStart + 20 + individualEndOffset;
   assert.notEqual(individualStart, -1, 'Emissão individual de Termo histórico encontrada.');
   assert.ok(individualEnd > individualStart, 'Fim da emissão individual histórica encontrado.');
   const individual = source.slice(individualStart, individualEnd);
