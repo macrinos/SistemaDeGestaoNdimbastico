@@ -7004,6 +7004,11 @@ async function loadConselho(){
   if (!window._cnEstado) window._cnEstado = {};
   window._cnEstado[_vKey] = _actaSalva;
 
+  // Guardar a lista integral antes dos filtros; a acta não pode depender
+  // do filtro visual activo no momento da conclusão/impressão.
+  if (!window._cnListaAtual) window._cnListaAtual = {};
+  window._cnListaAtual[_vKey] = candidatos;
+
   // Aplicar filtros adicionais
   let lista = candidatos;
   if (filtNeg) lista = lista.filter(({neg}) => neg === parseInt(filtNeg));
@@ -7288,7 +7293,8 @@ function _atualizarActaPreview(vKey, c, t, lista, isExame) {
     preview.innerHTML='<span style="color:#aaa">A acta será gerada automaticamente após marcar os alunos como "Votado" e clicar em "Concluir Conselho".</span>';
     return;
   }
-  preview.textContent = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+  const listaCompleta = window._cnListaAtual&&window._cnListaAtual[vKey] || lista;
+  preview.textContent = _gerarTextoActa({votos}, listaCompleta, c, t, S.ano, isExame);
 }
 
 function _sgeTextoActaVisivel(actaData, lista, c, t, ano, isExame) {
@@ -7365,7 +7371,8 @@ async function _concluirConselho(c, t, lista, isExame) {
     const votos = estadoAtual.draft.votos;
     if (!window._cnVotos) window._cnVotos = {};
     window._cnVotos[vKey] = votos;
-    const texto = _gerarTextoActa({votos}, lista, c, t, S.ano, isExame);
+    const listaCompleta = window._cnListaAtual&&window._cnListaAtual[vKey] || lista;
+    const texto = _gerarTextoActa({votos}, listaCompleta, c, t, S.ano, isExame);
     // Uma única RPC grava as decisões, regista as notas originais/oficiais,
     // guarda a acta e fecha o rascunho na mesma transacção PostgreSQL.
     const acObj = await _sgeConselhoRpc('sge_conselho_concluir', {
@@ -7402,7 +7409,8 @@ function _imprimirActaCN(c, t, lista, isExame) {
   const vKey = S.ano+'_'+c+'_'+t;
   const votos = window._cnVotos&&window._cnVotos[vKey]||{};
   const actaSalva = window._cnEstado&&window._cnEstado[vKey]||{};
-  const texto = _sgeTextoActaVisivel({ ...actaSalva, votos }, lista, c, t, S.ano, isExame);
+  const listaCompleta = window._cnListaAtual&&window._cnListaAtual[vKey] || lista;
+  const texto = _sgeTextoActaVisivel({ ...actaSalva, votos }, listaCompleta, c, t, S.ano, isExame);
   const dt = (S.directores||[]).find(x=>x.classe===c&&x.turma===t);
   const dtN = dt?dt.nome:'___________________';
   const escola = S.cab5||S.cab1||'SGE Escolar';
