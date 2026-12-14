@@ -17,6 +17,7 @@ assert.ok(migration.includes("v_result.result_data->'grades'"), 'As notas devem 
 assert.ok(!migration.includes('from public.notas n'), 'A materialização não pode divergir das notas fotografadas na consolidação.');
 assert.ok(migration.includes("from public.academic_history_curriculum_disciplines d"), 'As classificações são mapeadas pelo currículo central.');
 assert.ok(migration.includes('upsert_academic_year_grades_batch') && migration.includes('jsonb_to_recordset(p_grades)'), 'As classificações devem ser gravadas em lote por aluno.');
+assert.ok(migration.includes('having count(*)>1'), 'O lote deve rejeitar componentes duplicadas antes do upsert.');
 assert.ok(migration.includes('cross join lateral'), 'As notas e decisões devem ser agrupadas numa leitura por currículo.');
 assert.ok(!migration.includes('private.upsert_academic_year_grade('), 'A transição não pode executar uma chamada SQL por cada classificação.');
 assert.ok(migration.includes("'FINAL'"), 'A nota oficial final deve ser preservada separadamente da MFD.');
