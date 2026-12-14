@@ -414,6 +414,68 @@ const _memCache = {
 };
 const _CACHE_TTL = 10000; // 10 segundos
 
+// Consulta explícita por ano lectivo. Não reutilizar os caches do ano activo
+// quando o fluxo precisa de comparar o ano anterior com o ano corrente.
+const _sgeAnoLectivoCache = new Map();
+async function _sgeGetRegistosAnoLectivo(store, anoLectivo) {
+  const ano = String(anoLectivo || '').trim();
+  if (!ano) throw new Error('Ano lectivo obrigatório para consultar dados históricos.');
+  const cacheKey = store + '|' + ano;
+  const cached = _sgeAnoLectivoCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 5000) return cached.rows;
+
+  const cliente = window._SB && (
+    window._SB._clientWrite || window._SB._client ||
+    (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
+  );
+  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+    const rows = [];
+    const ids = new Set();
+    const pageSize = 1000;
+    let from = 0;
+    while (true) {
+      let consulta = cliente.from(store).select('id,data')
+        .filter('data->>anoLectivo', 'eq', ano)
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      const { data, error } = await consulta;
+      if (error) throw new Error('Não foi possível consultar ' + store + ' de ' + ano + ': ' + (error.message || error));
+      const pagina = Array.isArray(data) ? data : [];
+      for (const row of pagina) {
+        if (!row || !row.id || !row.data || String(row.data.anoLectivo || '') !== ano) continue;
+        const id = String(row.id);
+        if (ids.has(id)) continue;
+        ids.add(id);
+        rows.push({ id, ...row.data });
+      }
+      if (pagina.length < pageSize) break;
+      from += pageSize;
+    }
+    _sgeAnoLectivoCache.set(cacheKey, { ts: Date.now(), rows });
+    return rows;
+  }
+
+  // Offline: usar o índice local por ano; em bases antigas sem índice, filtrar
+  // a store completa. Nunca misturar os resultados de anos diferentes.
+  let locais;
+  try { locais = await dbByIdx(store, 'ano', ano); }
+  catch (_) { locais = await dbAll(store); }
+  const rows = (Array.isArray(locais) ? locais : [])
+    .filter(row => String(row && row.anoLectivo || '') === ano);
+  _sgeAnoLectivoCache.set(cacheKey, { ts: Date.now(), rows });
+  return rows;
+}
+async function getAlunosAnoLectivo(ano) {
+  return _sgeGetRegistosAnoLectivo('alunos', ano);
+}
+async function getNotasAnoLectivo(ano) {
+  const rows = await _sgeGetRegistosAnoLectivo('notas', ano);
+  if (ano) await _sgeCarregarDecisoesConselho(ano);
+  return rows;
+}
+window.getAlunosAnoLectivo = getAlunosAnoLectivo;
+window.getNotasAnoLectivo = getNotasAnoLectivo;
+
 // OPT-1+2: carregar alunos do ano activo via índice IDB (não dbAll)
 async function getAllAlunosAno() {
   if (_memCache.alunos && (Date.now() - _memCache._tsAlunos) < _CACHE_TTL) {
@@ -5714,9 +5776,9 @@ function loadSig(input){
 }
 async function verificarRepetente(processo, classeAtual) {
   if(!processo) return false;
-  const todos = await getAllAlunosAno(); // OPT-1
   const anoAnterior = anoAnt(S.ano);
-  const regAnterior = todos.find(a => a.processo === processo && a.anoLectivo === anoAnterior);
+  const todos = await getAlunosAnoLectivo(anoAnterior);
+  const regAnterior = todos.find(a => String(a.processo||'').trim() === String(processo).trim());
   if (!regAnterior) return false;
   // Se a classe anterior é diferente da actual → aluno foi aprovado (transitou) → é "Antigo"
   // Se a classe anterior é igual à actual → aluno ficou na mesma classe → é "Repetente"
@@ -9071,12 +9133,15 @@ function proxCls(c,sit){
 
 async function loadConf(){
   const ant = anoAnt(S.ano);
-  const todosAlunos = await getAllAlunosAno(); // OPT-1
-  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
+  const [aAnt, alunosAnoActual, notas] = await Promise.all([
+    getAlunosAnoLectivo(ant),
+    getAlunosAnoLectivo(S.ano),
+    getNotasAnoLectivo(ant)
+  ]);
   const cc=gv('cf-cls'), ct=gv('cf-trm');
-  if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
-  if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
-  const notas = await getAllNotasAno(); // OPT-5
+  let alunosAnteriores = aAnt;
+  if(cc) alunosAnteriores = alunosAnteriores.filter(a=>a.classe===cc);
+  if(ct) alunosAnteriores = alunosAnteriores.filter(a=>a.turma===ct);
   const notasMapConf = _buildNotasMap(notas);
   const tbody=$('cf-tbody');
   if(!tbody) return;
@@ -9102,14 +9167,14 @@ async function loadConf(){
   }
 
   let rows='';
-  for(const a of aAnt){
+  for(const a of alunosAnteriores){
     const sit = _calcSitConfPG(a);
     const isAprov = sit==='Transita'||sit==='Apto/a';
     const isDes = sit==='Desistido/a';
     if(confirmarTipo==='aprovados' && (!isAprov || isDes)) continue;
     if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
     if(confirmarTipo==='desistidos' && !isDes) continue;
-    const jaMatric = todosAlunos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
+    const jaMatric = alunosAnoActual.find(x=>String(x.processo||'').trim()===String(a.processo||'').trim());
     rows+='<tr><td>'+a.processo+'</td><td>'+a.nome+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
       +'<td>'+(jaMatric?'<span class="badge b-ok">✅ Matriculado</span>':'<button class="btn btn-p btn-xs btn-cf" data-id="'+a.id+'" data-proc="'+a.processo+'" data-nome="'+escAttr(a.nome)+'" data-cls="'+a.classe+'" data-sit="'+sit+'">✅ Confirmar</button>')+'</td></tr>';
   }
@@ -9142,7 +9207,7 @@ async function execConf(){
   novo._updatedAt = Date.now();
   // Se desistido, marcar o trimestre de desistência para bloquear notas posteriores
   if (sit === 'Desistido/a') {
-    const _notas4Des = await getAllNotasAno(); // OPT-5
+    const _notas4Des = await getNotasAnoLectivo(aOld.anoLectivo);
     const _dd4Des = discs(aOld);
     let _desistidoTriNum = null;
     for(let _t=1;_t<=3;_t++){
@@ -9171,10 +9236,11 @@ async function confTodos(){
   const t=prompt('Turma de destino (A-R):');
   if(!t || !TURMAS.includes(t.toUpperCase())){ toast('Turma inválida.','error'); return; }
   const ant=anoAnt(S.ano);
-  const todos = await getAllAlunosAno(); // OPT-1
-  const notas = await getAllNotasAno(); // OPT-5
+  const [todos, alunosAnoActual, notas] = await Promise.all([
+    getAlunosAnoLectivo(ant), getAlunosAnoLectivo(S.ano), getNotasAnoLectivo(ant)
+  ]);
   const notasMapCT = _buildNotasMap(notas);
-  let aAnt = todos.filter(a=>a.anoLectivo===ant && a.classe===c);
+  let aAnt = todos.filter(a=>a.classe===c);
   const ct=gv('cf-trm'); if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
 
   function _isDesCT(a) {
@@ -9189,7 +9255,7 @@ async function confTodos(){
 
   let n=0;
   for(const a of aAnt){
-    const jaMat = todos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
+    const jaMat = alunosAnoActual.find(x=>String(x.processo||'').trim()===String(a.processo||'').trim());
     if(jaMat) continue;
     const sit = _calcSitCT(a);
     const isAprov = sit==='Transita'||sit==='Apto/a';
@@ -9214,10 +9280,10 @@ async function confTodos(){
 // ========== EXPORTAR CONFIRMAÇÃO COMO DOCX ==========
 async function exportarConfDocx() {
   const ant = anoAnt(S.ano);
-  const todosAlunos = await getAllAlunosAno(); // OPT-1
-  const notas = await getAllNotasAno(); // OPT-5
+  const [aAnt, notas] = await Promise.all([
+    getAlunosAnoLectivo(ant), getNotasAnoLectivo(ant)
+  ]);
   const notasMapECD = _buildNotasMap(notas);
-  let aAnt = todosAlunos.filter(a=>a.anoLectivo===ant);
   const cc=gv('cf-cls'), ct=gv('cf-trm');
   if(cc) aAnt = aAnt.filter(a=>a.classe===cc);
   if(ct) aAnt = aAnt.filter(a=>a.turma===ct);
