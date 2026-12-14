@@ -2,7 +2,7 @@ name: Teste de visibilidade do menu
 
 on:
   push:
-    branches: [main, redesign, redesign-mobile-main, redesign-mobile-round2]
+    branches: [main, redesign, redesign-mobile-main, redesign-mobile-round2, fix/mobile-layout-feedback]
     paths:
       - 'index.html'
       - 'js/app.js'
