@@ -229,6 +229,7 @@ declare
   v_alunos integer;
   v_notas integer;
   v_alteradas integer;
+  v_conclusao_bloqueada boolean := false;
   v_original numeric;
   v_oficial numeric;
   v_decisoes jsonb;
@@ -314,6 +315,18 @@ begin
       'notasNeg',jsonb_build_object('Matemática',6)
     )
   );
+
+  begin
+    perform public.sge_conselho_concluir(
+      '2098/2099','8','J','ACTA DE TESTE — NÃO UTILIZAR',
+      (select data->'votos' from public.cfg where id='__cn_votos_2098/2099_8_J')
+    );
+  exception when insufficient_privilege then
+    v_conclusao_bloqueada := true;
+  end;
+  if not v_conclusao_bloqueada then
+    raise exception 'Um professor membro do júri conseguiu concluir a acta sem ser administrador.';
+  end if;
 
   perform set_config(
     'request.jwt.claims',
