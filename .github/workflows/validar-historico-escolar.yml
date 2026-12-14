@@ -163,7 +163,7 @@ jobs:
           assert "certificateOrder" in history_js
           assert "historicalLanguageFor(e,variant)" in history_js
           assert "calcHistoricMFD" not in history_js
-          assert "const mfd=g.mfd!=null?Number(g.mfd):null" in history_js
+          assert "const mfd=g.mfd==null||g.mfd===''?null:Number(g.mfd)" in history_js
           app_js = Path("js/app.js").read_text(encoding="utf-8")
           assert "n._historicMFD ?? null" in app_js
           assert "choices.length===1&&choices[0].exact" in history_js
