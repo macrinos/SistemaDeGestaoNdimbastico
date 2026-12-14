@@ -350,6 +350,31 @@ async function renderImport(id){
   currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
  }
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
+ // Não mostrar nem deixar pendentes registos sem qualquer correspondência
+ // no próprio histórico e na lista actual completa. São resíduos/linhas
+ // estranhas à identidade escolar e devem ser ignorados automaticamente.
+ if(rows.length&&currentIndex.complete){
+  const orphanRows=rows.filter(row=>{
+   const ctx=contextById.get(row.id)||{};
+   const sourceName=row.source_full_name||'';
+   const hasHistoryCandidate=(ctx.candidates||[]).some(candidate=>
+    matching().compareNameTokens(sourceName,candidate.full_name).matchedTokens>=2);
+   if(hasHistoryCandidate)return false;
+   return matchCurrentFast(sourceName,currentIndex).decision==='no_candidate';
+  });
+  if(orphanRows.length){
+   await rpc('review_academic_history_rows_bulk',{
+    p_import_id:id,
+    p_decisions:orphanRows.map(row=>({
+     row_id:row.id,action:'rejected',
+     note:'Ignorado automaticamente: não existe correspondência no Histórico Escolar nem na lista actual de alunos.'
+    }))
+   });
+   if(!isCurrent())return;
+   await renderImport(id);
+   return;
+  }
+ }
  const candidateSets=rows.map(row=>{
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
   const history=(ctx.candidates||[]).filter(x=>matching().compareNameTokens(sourceName,x.full_name).matchedTokens>=2)
