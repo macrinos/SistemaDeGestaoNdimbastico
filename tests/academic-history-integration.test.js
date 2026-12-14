@@ -178,3 +178,15 @@ assert.match(historyUiSource, /id="ah-reject-all"/, 'A revisão deve apresentar 
 assert.match(historyUiSource, /review_academic_history_rows_bulk/, 'A rejeição em lote deve usar a RPC bulk.');
 assert.match(historyUiSource, /action:'rejected'/, 'Cada decisão em lote deve marcar a linha como rejeitada.');
 assert.match(historyUiSource, /Rejeitar definitivamente as /, 'A acção em lote deve pedir confirmação explícita.');
+assert.match(historyUiSource,/replace_academic_history_import_with_rows/,'Reimportar a mesma origem deve substituir os dados anteriores.');
+assert.match(historyUiSource,/ah-generate-report/,'A interface deve disponibilizar o botão de relatório Excel.');
+assert.match(historyUiSource,/Gerar relatório Excel/,'O relatório deve ser gerado a pedido após a importação.');
+assert.match(historyUiSource,/match_status==='committed'/,'O relatório só deve contar como copiados os registos efectivamente gravados.');
+assert.match(historyUiSource,/Ignorado automaticamente: aluno não encontrado na lista actual do sistema/,'Os alunos ausentes devem ficar identificados para o relatório.');
+assert.match(historyUiSource,/localeCompare\(b\.name,'pt-PT'/,'A lista de alunos não encontrados deve ser ordenada alfabeticamente.');
+assert.match(historyUiSource,/byToken=new Map/,'A revisão deve usar índice invertido de nomes para acelerar a pesquisa.');
+const replaceMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261214190000_academic_history_replace_import.sql'),'utf8');
+assert.match(replaceMigration,/delete from public\.academic_history_grades/i,'A reimportação deve remover as classificações da origem antiga.');
+assert.match(replaceMigration,/delete from public\.academic_history_enrollments/i,'A reimportação deve substituir as matrículas da origem antiga.');
+assert.match(replaceMigration,/pg_advisory_xact_lock/,'A substituição concorrente da mesma turma deve ser serializada.');
+
