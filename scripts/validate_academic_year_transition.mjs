@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const migration = readFileSync(new URL('../supabase/migrations/20261214240000_execute_academic_year_transition.sql', import.meta.url), 'utf8');
+const lifecycle = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
+const history = readFileSync(new URL('../js/academic-history.js', import.meta.url), 'utf8');
+const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+assert.ok(migration.includes('security invoker'), 'A RPC de transição deve respeitar RLS.');
+assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'Apenas o administrador pode executar a transição.');
+assert.ok(migration.includes("v_closure.status<>'archived'"), 'O arquivo verificado tem de anteceder a transição.');
+assert.ok(migration.includes("a.archive_status='verified'"), 'A transição exige arquivo verificado.');
+assert.ok(migration.includes("identity_status not in ('linked','created_new')"), 'Identidades pendentes bloqueiam a transição.');
+assert.ok(migration.includes("t.review_status='pending' or t.transition_type in ('manual_review','pending')"), 'Revisões pendentes bloqueiam a transição.');
+assert.ok(migration.includes("public.sge_conselho_decisoes_ano(v_closure.school_year)"), 'As decisões oficiais do Conselho têm de ser lidas do Supabase.');
+assert.ok(migration.includes("from public.academic_history_curriculum_disciplines d"), 'As classificações são mapeadas pelo currículo central.');
+assert.ok(migration.includes("'FINAL'"), 'A nota oficial final deve ser preservada separadamente da MFD.');
+assert.ok(migration.includes("'MT1'") && migration.includes("'MT2'") && migration.includes("'MT3'") && migration.includes("'MFD'") && migration.includes("'NE'") && migration.includes("'REC'"), 'As componentes de classificação devem ser preservadas.');
+assert.ok(migration.includes("v_result.final_status='aprovado' and v_official is null"), 'Não pode existir aprovação sem nota final oficial por disciplina.');
+assert.ok(migration.includes("v_transition.transition_type='finalist'"), 'Os finalistas são tratados separadamente.');
+assert.ok(migration.includes("if v_transition.transition_type not in ('promote','repeat') then"), 'Finalistas e outros resultados não recebem matrícula do próximo ano.');
+assert.ok(migration.includes("data->>'masterId'=v_master_id"), 'A identidade operacional masterId deve ser preservada e verificada.');
+assert.ok(migration.includes("'anoLectivo',v_closure.next_school_year"), 'O novo registo operacional deve pertencer ao ano seguinte.');
+assert.ok(migration.includes("'year_transition'"), 'A ligação histórica do novo ano deve identificar a transição.');
+assert.ok(migration.includes("max(attempt_number),0)+1"), 'As tentativas de repetência devem ser numeradas.');
+assert.ok(migration.includes("set status='transition_ready'"), 'A transição deve terminar em estado próprio, sem abrir automaticamente o ano.');
+assert.ok(migration.includes("if v_closure.status='transition_ready' then"), 'A execução tem de ser idempotente.');
+
+assert.ok(lifecycle.includes("rpc('execute_academic_year_transition'"), 'A interface deve chamar a RPC transaccional.');
+assert.ok(lifecycle.includes('window.confirm('), 'A criação das novas matrículas exige confirmação explícita.');
+assert.ok(lifecycle.includes('lastClosureStatus=\\'transition_ready\\''), 'A interface deve reflectir o estado concluído.');
+assert.ok(history.includes("else if(type==='FINAL')by[key].final=g.grade_value"), 'O Histórico Escolar deve ler a nota oficial FINAL.');
+assert.ok(history.includes('_historicMFD:g.final??g.mfd'), 'Os documentos históricos devem usar a nota oficial quando existe.');
+assert.ok(history.includes('<th>Final oficial</th>'), 'A consulta do Histórico Escolar deve distinguir MFD de nota final oficial.');
+assert.ok(index.includes('20261214-transition1'), 'A cache do assistente deve ser renovada.');
+assert.ok(index.includes('20261214-official-final1'), 'A cache do Histórico Escolar deve ser renovada.');
+
+console.log('PASS — transição transaccional, arquivo prévio, identidades, classificações oficiais, finalistas, idempotência e interface.');
