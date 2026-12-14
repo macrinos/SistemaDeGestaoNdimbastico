@@ -350,7 +350,7 @@ begin
     raise exception 'O júri não conseguiu consultar a decisão oficial da sua turma: %.',v_decisoes;
   end if;
 end
-$;
+$$;
 
 -- 4) Validação preventiva: não permitir votos para alunos inexistentes/noutra turma
 -- nem objectos sem disciplinas votadas.
