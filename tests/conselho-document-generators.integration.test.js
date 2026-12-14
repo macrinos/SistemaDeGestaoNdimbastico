@@ -167,6 +167,7 @@ test('Certificado completo usa histórico central de todas as classes anteriores
     const npClasse={},disciplinasPorClasse={};cycle.forEach(cl=>{npClasse[cl]={};disciplinasPorClasse[cl]=[];});
     return {ciclo:cycle,idxAtual:cycle.indexOf(a.classe),npClasse,disciplinasPorClasse,dd:[],mFinais:{},mGeral:null};
    }};
+  window.calcNotasCiclo=context.calcNotasCiclo;
   vm.createContext(context);
   vm.runInContext(historySource,context,{filename:'academic-history.js'});
   handlers['sge-login-ok']();
