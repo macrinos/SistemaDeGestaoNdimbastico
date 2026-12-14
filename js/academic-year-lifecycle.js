@@ -593,7 +593,8 @@ async function archiveCurrentClosure(){
   const payloads={
    'operacional/alunos.json':students,
    'operacional/notas.json':notes,
-   'operacional/medias-certificados.json':certificateMeans,\n   'transicao/alunos-novo-ano.json':nextYearStudents,
+   'operacional/medias-certificados.json':certificateMeans,
+   'transicao/alunos-novo-ano.json':nextYearStudents,
    'escola/definicoes-escola.json':schoolSettings,
    'escola/configuracoes-ano.json':yearConfig,
    'historico/identidades.json':historyStudents,
@@ -636,7 +637,8 @@ async function archiveCurrentClosure(){
    generator:'SGE Academic Year Lifecycle '+VERSION,
    counts,
    files:fileManifest,
-   next_year_students_count:nextYearStudents.length,\n   original_excel_files_included:false,
+   next_year_students_count:nextYearStudents.length,
+   original_excel_files_included:false,
    original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.'
   };
   zip.file('manifest.json',JSON.stringify(manifest,null,2));
