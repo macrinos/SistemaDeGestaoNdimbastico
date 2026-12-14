@@ -13,6 +13,7 @@ create table if not exists public.academic_year_closures (
   source_counts jsonb not null default '{}'::jsonb,
   result_counts jsonb not null default '{}'::jsonb,
   validation_report jsonb not null default '{}'::jsonb,
+  council_decisions_snapshot jsonb not null default '[]'::jsonb check (jsonb_typeof(council_decisions_snapshot)='array'),
   started_at timestamptz not null default now(),
   results_consolidated_at timestamptz,
   archived_at timestamptz,
