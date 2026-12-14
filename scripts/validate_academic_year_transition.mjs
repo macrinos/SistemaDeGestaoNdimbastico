@@ -19,6 +19,7 @@ assert.ok(migration.includes("from public.academic_history_curriculum_discipline
 assert.ok(migration.includes('upsert_academic_year_grades_batch') && migration.includes('jsonb_to_recordset(p_grades)'), 'As classificações devem ser gravadas em lote por aluno.');
 assert.ok(migration.includes('having count(*)>1'), 'O lote deve rejeitar componentes duplicadas antes do upsert.');
 assert.ok(migration.includes('cross join lateral'), 'As notas e decisões devem ser agrupadas numa leitura por currículo.');
+assert.ok(migration.includes("case when lower(name_match.note_name) like '%fran%' then 'francês' else 'inglês' end"), 'As decisões do Conselho devem reconhecer os aliases da língua estrangeira correcta.');
 assert.ok(!migration.includes('private.upsert_academic_year_grade('), 'A transição não pode executar uma chamada SQL por cada classificação.');
 assert.ok(migration.includes("'FINAL'"), 'A nota oficial final deve ser preservada separadamente da MFD.');
 assert.ok(migration.includes("'MT1'") && migration.includes("'MT2'") && migration.includes("'MT3'") && migration.includes("'MFD'") && migration.includes("'NE'") && migration.includes("'REC'"), 'As componentes de classificação devem ser preservadas.');
