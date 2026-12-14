@@ -7964,6 +7964,7 @@ async function previewTermo(aid, modoEdicao){
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
+      if (!aHist._historicoCentral && anoH) await _sgeCarregarDecisoesConselho(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
@@ -7980,7 +7981,10 @@ async function previewTermo(aid, modoEdicao){
     let lns='';
     dd.forEach((d,di)=>{
       const n = getTermNote(d);
-      const mfd = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
+      const mfd = aHist && !aHist._historicoCentral
+        ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2')
+        : mfdBase;
       const rowDisc = aHist?._historicoCentral && n.disciplina ? n.disciplina : d;
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
@@ -8025,7 +8029,10 @@ async function previewTermo(aid, modoEdicao){
       lnsExame = '';
       dd.forEach((d,di)=>{
         const n = getTermNote(d);
-        const mfd = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
+        const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
+        const mfd = !aHist._historicoCentral
+          ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,true)
+          : mfdBase;
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
         const ne_v = (ne!==null&&ne!==undefined)?ne:0;
