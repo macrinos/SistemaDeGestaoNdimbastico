@@ -381,7 +381,11 @@ function bindCertificateSubtabs() {
   const calculate=document.getElementById('btn-calcular-medias-cert');
   if(calculate&&calculate.dataset.sgeBound!=='1'){calculate.dataset.sgeBound='1';calculate.addEventListener('click',calcularMediasTodosCertificados);}
   const save=document.getElementById('btn-salvar-medias-cert');
-  if(save&&save.dataset.sgeBound!=='1'){save.dataset.sgeBound='1';save.addEventListener('click',salvarMediasCertificadosSupabase);}
+  if(save){
+    const admin=!!(window.currentUser&&(window.currentUser.profileRole==='admin'||window.currentUser.role==='admin'));
+    if(!admin)save.style.display='none';
+    if(save.dataset.sgeBound!=='1'){save.dataset.sgeBound='1';save.addEventListener('click',salvarMediasCertificadosSupabase);}
+  }
 }
 
 async function loadCertificados() {
