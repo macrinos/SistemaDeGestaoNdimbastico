@@ -106,6 +106,7 @@ declare
   v_transition public.academic_year_transitions%rowtype;
   v_existing_enrollment public.academic_history_enrollments%rowtype;
   v_new_enrollment public.academic_history_enrollments%rowtype;
+  v_new_enrollment_was_existing boolean;
   v_student_data jsonb;
   v_new_data jsonb;
   v_current_link uuid;
@@ -565,6 +566,7 @@ begin
       raise exception 'O registo operacional do próximo ano já está ligado a outra identidade histórica.';
     end if;
 
+    v_new_enrollment_was_existing := false;
     select * into v_new_enrollment
     from public.academic_history_enrollments
     where academic_student_id=v_result.academic_student_id
@@ -573,6 +575,8 @@ begin
     for update;
 
     if found then
+      v_new_enrollment_was_existing := true;
+      v_before := to_jsonb(v_new_enrollment);
       if v_new_enrollment.final_status is not null or exists (select 1 from public.academic_history_grades g where g.enrollment_id=v_new_enrollment.id) then
         raise exception 'Já existem resultados ou classificações no Histórico Escolar para a matrícula do próximo ano de %; é necessária revisão antes de continuar.',v_result.student_name;
       end if;
@@ -595,6 +599,24 @@ begin
          'year-transition:'||p_closure_id::text||':'||v_transition.id::text,auth.uid())
       returning id into v_enrollment_id;
     end if;
+
+    insert into public.academic_history_audit_log
+      (entity_type,entity_id,action,before_data,after_data,reason,actor_id)
+    values (
+      'enrollment',v_enrollment_id::text,case when v_new_enrollment_was_existing then 'updated' else 'created' end,
+      case when v_new_enrollment_was_existing then v_before else null end,
+      jsonb_build_object('school_year',v_closure.next_school_year,'class_code',v_transition.to_class,'group_name',v_group,'shift',v_shift,'attempt_number',case when v_new_enrollment_was_existing then v_new_enrollment.attempt_number else v_attempt end,'closure_id',p_closure_id),
+      'Matrícula do novo Ano Lectivo criada ou confirmada pela transição anual.',auth.uid()
+    );
+
+    insert into public.academic_year_audit_log
+      (closure_id,entity_type,entity_id,action,before_data,after_data,reason,actor_id)
+    values (
+      p_closure_id,'student_transition',v_result.current_student_id,'next_year_student_materialized',
+      jsonb_build_object('current_student_id',v_result.current_student_id,'academic_student_id',v_result.academic_student_id),
+      jsonb_build_object('new_student_id',v_new_student_id,'school_year',v_closure.next_school_year,'class_code',v_transition.to_class,'group_name',v_group,'shift',v_shift,'transition_type',v_transition.transition_type),
+      'Novo registo operacional e matrícula histórica associados à mesma identidade permanente.',auth.uid()
+    );
 
     update public.academic_year_transitions
        set destination_group=v_group,destination_shift=v_shift,new_student_id=v_new_student_id,updated_at=now()
