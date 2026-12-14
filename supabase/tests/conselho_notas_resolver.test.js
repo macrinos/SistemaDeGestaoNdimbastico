@@ -80,3 +80,25 @@ test('a acta persistida é carregada antes de sair quando já não existem candi
   assert.ok(load.includes('cn-acta-salva-sem-candidatos'),
     'A acta concluída deve continuar consultável quando as aprovações retiram os alunos da lista.');
 });
+
+test('uma acta concluída apresenta sempre o texto imutável gravado no servidor', () => {
+  const start = source.indexOf('function _sgeTextoActaVisivel');
+  const endMarker = '\\n}\\n\\nfunction _gerarTextoActa';
+  const end = source.indexOf(endMarker, start);
+  assert.notEqual(start, -1, 'Helper de apresentação da acta encontrado');
+  assert.notEqual(end, -1, 'Fim do helper encontrado');
+  const helper = source.slice(start, end + 2);
+  const context = {
+    _gerarTextoActa: () => 'texto recalculado'
+  };
+  vm.createContext(context);
+  vm.runInContext(helper + '\\nthis.run=_sgeTextoActaVisivel;', context);
+  assert.equal(
+    context.run({status:'concluido',texto:'ACTA ORIGINAL CONFIRMADA'}, [], '8', 'A', '2026/2027', false),
+    'ACTA ORIGINAL CONFIRMADA'
+  );
+  assert.equal(
+    context.run({estado:'rascunho',votos:{}}, [], '8', 'A', '2026/2027', false),
+    'texto recalculado'
+  );
+});
