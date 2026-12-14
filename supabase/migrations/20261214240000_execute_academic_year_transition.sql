@@ -70,13 +70,15 @@ begin
        or v_existing.raw_value is distinct from p_raw_value
        or v_existing.raw_formula is distinct from p_raw_formula
        or v_existing.discipline_name is distinct from p_discipline_name
-       or v_existing.assessment_period is distinct from coalesce(p_assessment_period,'') then
+       or v_existing.assessment_period is distinct from coalesce(p_assessment_period,'')
+       or v_existing.is_applicable is distinct from true then
       update public.academic_history_grades
          set discipline_name=p_discipline_name,
              assessment_period=coalesce(p_assessment_period,''),
              grade_value=p_grade_value,
              raw_value=p_raw_value,
-             raw_formula=p_raw_formula
+             raw_formula=p_raw_formula,
+             is_applicable=true
        where id=v_id;
 
     end if;
@@ -396,7 +398,7 @@ begin
       perform private.upsert_academic_year_grade(v_enrollment_id,v_discipline.discipline_code,v_discipline_name,v_variant,'REC','',v_rec,v_note_data->>'rec',null);
 
       select count(*) into v_decision_count
-      from jsonb_array_elements(v_council) as rows(decision)
+      from jsonb_array_elements(v_council) as council_rows(decision)
       where decision->>'alunoId'=v_result.current_student_id
         and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name));
       if v_decision_count>1 then
@@ -407,7 +409,7 @@ begin
       v_original := v_final;
       if v_decision_count=1 then
         select decision into v_decision
-        from jsonb_array_elements(v_council) as rows(decision)
+        from jsonb_array_elements(v_council) as council_rows(decision)
         where decision->>'alunoId'=v_result.current_student_id
           and lower(trim(coalesce(decision->>'disciplina','')))=lower(trim(v_note_name))
         limit 1;
@@ -615,7 +617,7 @@ begin
     values (
       p_closure_id,'student_transition',v_result.current_student_id,'next_year_student_materialized',
       jsonb_build_object('current_student_id',v_result.current_student_id,'academic_student_id',v_result.academic_student_id),
-      jsonb_build_object('new_student_id',v_new_student_id,'school_year',v_closure.next_school_year,'class_code',v_transition.to_class,'group_name',v_group,'shift',v_shift,'transition_type',v_transition.transition_type),
+      jsonb_build_object('new_student_id',v_new_student_id,'school_year',v_closure.next_school_year,'class_code',v_transition.to_class,'group_name',v_group,'shift',v_shift,'transition_type',v_transition.transition_type,'master_id',v_master_id),
       'Novo registo operacional e matrícula histórica associados à mesma identidade permanente.',auth.uid()
     );
 
