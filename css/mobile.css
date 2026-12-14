@@ -1,4 +1,4 @@
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
 
 :root{--mob-top:56px;--mob-bot:62px;}
 #sidebar,#topbar{display:none!important;}
@@ -124,7 +124,7 @@ button, a, input, select, textarea { touch-action:manipulation; }
 
 }
 
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
 #tab-alunos .alunos-filters,#tab-users .sh,#tab-historico .card:first-of-type,#tab-comunicados #com-painel-comunicados>div:first-child{position:sticky;top:var(--mob-top);z-index:35;background:var(--bg0);padding:8px 0;}
 #tab-alunos .alunos-filters{display:flex;flex-direction:column;gap:8px;}#tab-alunos .alunos-search-field{width:100%;min-width:0;}
 .sge-mob-filter-chips{display:flex;align-items:center;gap:8px;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;white-space:nowrap;padding:3px 1px 8px;scrollbar-width:none;}.sge-mob-filter-chips::-webkit-scrollbar{display:none;}.sge-mob-filter-chips>.fg{flex:0 0 auto;min-width:112px;margin:0;}.sge-mob-filter-chips select{border-radius:22px;min-height:42px;font-size:14px!important;padding:8px 12px;}
@@ -145,7 +145,7 @@ button, a, input, select, textarea { touch-action:manipulation; }
 
 
 /* M6 — acabamento de formulários, feed, estados, notificações e folhas modais. */
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
   #tab-matricula .sge-mob-form-card,#tab-dados .sge-mob-form-card,#tab-definicoes .sge-mob-form-card,#tab-users .sge-mob-form-card { padding:14px!important; border-radius:16px!important; box-shadow:0 2px 10px rgba(0,0,0,.06)!important; }
   .sge-mob-form-card .g2,.sge-mob-form-card .g3,.sge-mob-form-card .g4 { display:grid!important; grid-template-columns:minmax(0,1fr)!important; gap:12px!important; }
   .sge-mob-form-card .fg { min-width:0!important; margin:0!important; }
@@ -177,7 +177,7 @@ button, a, input, select, textarea { touch-action:manipulation; }
 
 /* Correcção de ergonomia: os documentos mantêm a sua tabela original.
    O deslocamento horizontal fica limitado ao contentor da tabela. */
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
   #content, #content .tab-pane { min-width:0!important; max-width:100%!important; }
   #content .tab-pane { overflow-x:hidden!important; }
   #content .tab-pane .tbl-wrap { display:block!important; width:100%!important; max-width:100%!important; min-width:0!important; overflow-x:auto!important; overflow-y:visible!important; -webkit-overflow-scrolling:touch; }
@@ -193,7 +193,7 @@ button, a, input, select, textarea { touch-action:manipulation; }
 }
 
 
-@media (max-width:768px) {
+@media (max-width:768px), (max-width:1024px) and (orientation:landscape) and (pointer:coarse) {
   /* Pré-visualizações de documentos: deslocamento local, sem alargar a página. */
   #tab-termos #ter-preview,
   #tab-certificados #cert-preview,
