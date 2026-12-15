@@ -8217,7 +8217,7 @@ async function previewTermo(aid, modoEdicao){
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
-      await _sgeExigirDecisoesConselhoActualizadas(anoH);
+      if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
@@ -13209,7 +13209,7 @@ function bindClearButtons() {
   if (reset) reset.remove();
   _atualizarStatusAutoSync();
 }
-// ── ANOS LECTIVOS ANTERIORES (EDIÇÃO VIP) ────────────────────────────────
+// ── ANOS LECTIVOS ANTERIORES (HISTÓRICO CENTRAL — CONSULTA) ───────────────
 
 let _anoDetalheAtual = null;
 let _alunosAnoDetalhe = [];
@@ -13237,7 +13237,7 @@ async function abrirConsultaAnos() {
           <strong>${ano}</strong>
           <span style="color:var(--tx2);font-size:12px;margin-left:8px">· ${count} alunos</span>
         </div>
-        <button class="btn btn-p btn-sm btn-abrir-ano" data-ano="${ano}">📂 Consultar / Editar</button>
+        <button class="btn btn-p btn-sm btn-abrir-ano" data-ano="${ano}">📂 Consultar</button>
       </div>`;
     }).join('');
   }
@@ -13345,7 +13345,6 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const a = _alunosAnt.find(x => x.id === alunoId);
   if (!a) { (window.toast||function(){})('Aluno não encontrado.','error'); return; }
 
-  await _sgeExigirDecisoesConselhoActualizadas(ano);
   if (!a._academicStudentId || !window.AcademicHistory?.getStudentHistoryByAcademicId) {
     throw new Error('A identidade histórica permanente deste aluno não está disponível para emitir o Termo.');
   }
@@ -13401,7 +13400,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       anoH = aHist.anoLectivo || ano;
       trm  = aHist.turma;
       if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
-      await _sgeExigirDecisoesConselhoActualizadas(anoH);
+      if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
