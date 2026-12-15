@@ -916,7 +916,7 @@
         otherWarning.hidden=count===0;
       };
       updateOtherWarning(defaultKind);
-      if(other>0)warnings.appendChild(otherWarning);
+      warnings.appendChild(otherWarning);
       warn(context.students.length>60,'A turma excede os 60 registos previstos na folha Dados dos Alunos; a geração avisará se algum registo não couber.');
       if(warnings.childNodes.length)dialog.appendChild(warnings);
       section('Disciplinas, professores e notas');
