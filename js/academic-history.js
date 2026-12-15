@@ -634,6 +634,7 @@ async function generateImportReport(){
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
  const used=new Set(['resumo']);
  for(const g of sorted){
+  g.missing.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT',{sensitivity:'base'}));
   g.exceptions.sort((a,b)=>String(a.fileName).localeCompare(String(b.fileName),'pt-PT')||
    Number(a.sourceRow||0)-Number(b.sourceRow||0));
   const title=[g.classCode,g.group].filter(Boolean).join(' — ')||g.classCode;
