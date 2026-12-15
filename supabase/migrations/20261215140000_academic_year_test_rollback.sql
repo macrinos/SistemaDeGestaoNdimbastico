@@ -135,11 +135,14 @@ begin
   v_closure_id := case when tg_op='DELETE' then old.id else new.id end;
 
   if tg_op='INSERT' then
+    if current_setting('app.academic_year_test_mode',true) is distinct from 'true' then
+      return new;
+    end if;
     v_before := private.capture_academic_year_test_snapshot(v_closure_id);
     insert into public.academic_year_test_snapshots(
-      closure_id,before_snapshot,after_snapshot,snapshot_status,sealed_at,created_by
+      closure_id,before_snapshot,after_snapshot,is_test,snapshot_status,sealed_at,created_by
     ) values (
-      v_closure_id,v_before,v_before,'sealed',now(),auth.uid()
+      v_closure_id,v_before,v_before,true,'sealed',now(),auth.uid()
     ) on conflict (closure_id) do nothing;
     return new;
   end if;
@@ -172,17 +175,18 @@ security invoker
 set search_path = public, pg_temp
 as $$
 begin
-  if not exists (
-    select 1 from public.academic_year_test_snapshots s
-    where s.closure_id=old.id
-  ) then
+  if current_setting('app.academic_year_test_mode',true)='true'
+     and not exists (
+       select 1 from public.academic_year_test_snapshots s
+       where s.closure_id=old.id
+     ) then
     insert into public.academic_year_test_snapshots(
-      closure_id,before_snapshot,after_snapshot,snapshot_status,sealed_at,created_by
+      closure_id,before_snapshot,after_snapshot,is_test,snapshot_status,sealed_at,created_by
     ) values (
       old.id,
       private.capture_academic_year_test_snapshot(old.id),
       private.capture_academic_year_test_snapshot(old.id),
-      'sealed',now(),auth.uid()
+      true,'sealed',now(),auth.uid()
     ) on conflict (closure_id) do nothing;
   end if;
   if new.status='superseded' and exists (
@@ -225,26 +229,61 @@ as $$
 declare
   v_closure_id uuid;
   v_status text;
+  v_existing_next_year text;
+  v_before jsonb;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode iniciar um teste reversível.';
   end if;
 
-  v_closure_id := public.begin_academic_year_closure(p_school_year,p_next_school_year);
-  select status into v_status from public.academic_year_closures where id=v_closure_id for update;
-  if v_status<>'draft' then
-    raise exception 'O modo de teste só pode ser activado antes da consolidação dos resultados. Estado actual: %.',v_status;
-  end if;
+  select id,status,next_school_year
+    into v_closure_id,v_status,v_existing_next_year
+  from public.academic_year_closures
+  where school_year=p_school_year
+    and status in ('draft','validating','blocked','results_consolidated','reviewing','transition_ready')
+  order by closure_version desc
+  limit 1
+  for update;
 
-  update public.academic_year_test_snapshots
-     set is_test=true,
-         after_snapshot=private.capture_academic_year_test_snapshot(v_closure_id),
-         snapshot_status='sealed',
-         sealed_at=now(),
-         updated_at=now()
-   where closure_id=v_closure_id and snapshot_status<>'rolled_back';
-  if not found then
-    raise exception 'Não foi possível armar a fotografia inicial do teste reversível.';
+  if found then
+    if v_status<>'draft' or v_existing_next_year is distinct from p_next_school_year then
+      raise exception 'O modo de teste só pode ser activado num processo ainda em rascunho e com o mesmo ano de destino. Estado actual: %.',v_status;
+    end if;
+    if exists (
+      select 1 from public.academic_year_test_snapshots s
+      where s.closure_id=v_closure_id and s.is_test=true
+    ) then
+      return v_closure_id;
+    end if;
+    v_before := private.capture_academic_year_test_snapshot(v_closure_id);
+    insert into public.academic_year_test_snapshots(
+      closure_id,before_snapshot,after_snapshot,is_test,snapshot_status,sealed_at,created_by
+    ) values (
+      v_closure_id,v_before,v_before,true,'sealed',now(),auth.uid()
+    )
+    on conflict (closure_id) do update set
+      before_snapshot=excluded.before_snapshot,
+      after_snapshot=excluded.after_snapshot,
+      is_test=true,
+      snapshot_status='sealed',
+      sealed_at=now(),
+      blocked_reason=null,
+      updated_at=now();
+  else
+    perform set_config('app.academic_year_test_mode','true',true);
+    v_closure_id := public.begin_academic_year_closure(p_school_year,p_next_school_year);
+    perform set_config('app.academic_year_test_mode','',true);
+
+    update public.academic_year_test_snapshots
+       set is_test=true,
+           after_snapshot=private.capture_academic_year_test_snapshot(v_closure_id),
+           snapshot_status='sealed',
+           sealed_at=now(),
+           updated_at=now()
+     where closure_id=v_closure_id and snapshot_status<>'rolled_back';
+    if not found then
+      raise exception 'Não foi possível armar a fotografia inicial do teste reversível.';
+    end if;
   end if;
 
   insert into public.academic_year_audit_log(
