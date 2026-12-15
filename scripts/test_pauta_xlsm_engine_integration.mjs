@@ -72,7 +72,7 @@ function fixture(classCode, group, tie=false) {
       nat:i===0?'':'Lobito',mun:i===0?'':'Lobito',prov:i===0?'':'Benguela',
       pai:i===0?'':'Pai Teste '+i,mae:i===0?'':'Mãe Teste '+i,
       bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':'Lobito',
-      deficiencia:'',enc:'',tel:''
+      deficiencia:'',enc:i===0?'':'Encarregado Teste '+i,tel:i===0?'':'92300000'+i
     };
   });
 }
@@ -239,6 +239,31 @@ async function generate(classCode,mapFile,template,options={}) {
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
   const studentData=await sheetDoc(zip,map.sheets.studentData);
   const termosXml=await sheetXml(zip,'Termos de Frequência');
+  assert.equal(cellValueXml(termosXml,'F13'),'Nome do Aluno: Aluno Teste 01',classCode+': nome do aluno no primeiro termo');
+  assert.equal(cellValueXml(termosXml,'E16'),'Encarregado de Educação: —',classCode+': campo de encarregado vazio identificado');
+  assert.equal(cellValueXml(termosXml,'E17'),'Contacto: —',classCode+': campo de contacto vazio identificado');
+  const secondTermOffset=48;
+  assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Nome do Aluno: Aluno Teste 02',classCode+': nome do segundo aluno no termo correcto');
+  assert.equal(cellValueXml(termosXml,'E'+(16+secondTermOffset)),'Encarregado de Educação: Encarregado Teste 1',classCode+': encarregado do segundo aluno');
+  assert.equal(cellValueXml(termosXml,'E'+(17+secondTermOffset)),'Contacto: 923000001',classCode+': contacto do segundo aluno');
+  if(['7','8'].includes(classCode)){
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito, Município de Lobito',classCode+': naturalidade e município');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Benguela',classCode+': província');
+    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15',classCode+': dia de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
+  } else {
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade no termo');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município no termo');
+    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província no termo');
+    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data de nascimento no termo');
+  }
+  assert.equal(cellValueXml(termosXml,'L'+(14+secondTermOffset)),'Pai Teste 1',classCode+': pai no termo');
+  assert.equal(cellValueXml(termosXml,'V'+(14+secondTermOffset)),'Mãe Teste 1',classCode+': mãe no termo');
+  assert.equal(cellValueXml(termosXml,'I'+(15+secondTermOffset)),'BI-1',classCode+': BI no termo');
+  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),'Lobito',classCode+': local de emissão do BI no termo');
+  assert.equal(cellValueXml(termosXml,'T'+(15+secondTermOffset)),'01/02/2020',classCode+': data de emissão do BI no termo');
+
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
@@ -320,6 +345,9 @@ async function generate(classCode,mapFile,template,options={}) {
   // Professores são facultativos: a sua ausência ou atribuição parcial nunca bloqueia
   // a validação da geração. O foco obrigatório deste teste são os dados dos alunos.
   assert.equal(audit.alunosOutraLingua,options.tie?29:1,classCode+': contagem de alunos de outra língua');
+  assert.equal(audit.identificacaoTermos,58,classCode+': alunos com identificação escrita nos termos');
+  assert.equal(audit.encarregadosTermos,57,classCode+': encarregados escritos nos termos');
+  assert.equal(audit.contactosTermos,57,classCode+': contactos escritos nos termos');
   const historicClassesByModel = { '7': [], '8': ['7'], '9': ['7','8'], EJA1: [], EJA2: ['EJA1'] };
   const expectedClasses = historicClassesByModel[classCode];
   const expectedHistory = expectedClasses.length * 58;
