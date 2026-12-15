@@ -1191,15 +1191,11 @@
         write('Q' + (13 + offset), origin);
         write('V' + (13 + offset), provincia);
       } else {
-        setRich('Q' + (13 + offset), [
-          { text: 'da ', bold: false }, { text: naturalidade, bold: true }
-        ]);
-        setRich('V' + (13 + offset), [
-          { text: 'da ', bold: false }, { text: municipio, bold: true }
-        ]);
-        setRich('AA' + (13 + offset), [
-          { text: 'de ', bold: false }, { text: provincia, bold: true }
-        ]);
+        // Estes campos recebem o texto completo vindo do cadastro (incluindo
+        // preposições como «da», «do» ou «de», quando fazem parte do valor).
+        write('Q' + (13 + offset), naturalidade);
+        write('V' + (13 + offset), municipio);
+        write('AA' + (13 + offset), provincia);
       }
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
@@ -1215,9 +1211,7 @@
       write('L' + (14 + offset), father);
       write('V' + (14 + offset), mother);
       write('I' + (15 + offset), student.bi || '');
-      setRich('P' + (15 + offset), [
-        { text: 'de ', bold: false }, { text: String(student.biLoc || '').trim(), bold: true }
-      ]);
+      write('P' + (15 + offset), student.biLoc || '');
       write('T' + (15 + offset), formatPortugueseDate(student.biDat));
 
       // Preservar literalmente os rótulos, os sublinhados e as barras do
