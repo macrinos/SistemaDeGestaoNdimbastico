@@ -1067,8 +1067,9 @@ function mapGrades(enrollment){
  const by={};
  for(const g of enrollment.grades||[]){
   const key=g.discipline_code+(g.discipline_variant?'|'+g.discipline_variant:'');
-  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true};
+  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true,_manualOverride:false};
   const type=String(g.grade_type||'').toUpperCase();
+  if(['MT1','MT2','MT3','MFD'].includes(type)&&g.grade_source==='manual')by[key]._manualOverride=true;
   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
   else if(type==='MFD')by[key].mfd=g.grade_value;
   else if(type==='FINAL')by[key].final=g.grade_value;
@@ -1331,7 +1332,7 @@ function patchCertificateCalc(){
     // A classificação FINAL foi consolidada na transição anual e já incorpora
     // a decisão oficial do Conselho. Nunca a recalcular com o ID operacional actual.
     const finalArquivada=g.final==null||g.final===''?null:Number(g.final);
-    const oficial=Number.isFinite(finalArquivada)
+    const oficial=!g._manualOverride&&Number.isFinite(finalArquivada)
       ? finalArquivada
       : (mfd!==null&&Number.isFinite(mfd)
         ? (typeof window._sgeNotaFinalOficial==='function'
