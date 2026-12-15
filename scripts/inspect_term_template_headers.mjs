@@ -54,7 +54,7 @@ for (const [mapFile, template] of specs) {
   const firstBlockCells=cells.filter(c=>Number(c.ref.match(/\d+/)?.[0])<=48);
   const firstBlockMerges=merges.filter(ref=>[...ref.matchAll(/\d+/g)].some(x=>Number(x[0])<=48));
   const textCells=cells.filter(c=>/[A-Za-zÀ-ÿ]/.test(c.value)).slice(0,180);
-  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear,drawingTargets,drawingTexts,textCells,firstBlockCells,firstBlockMerges,sharedStringsLength:ss.length,rawFirstCells});
+  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear,drawingTargets,drawingTexts,textCells,firstBlockCells,firstBlockMerges,sharedStringsLength:ss.length,sharedStringsSample:ss.slice(220,280),rawFirstCells});
   console.log('MERGES_NEAR',JSON.stringify(mergesNear));
 }
 
