@@ -47,7 +47,7 @@ assert.match(engine, /Encarregado de educação/);
 assert.match(engine, /Local de trabalho/);
 assert.match(engine, /Contactos/);
 assert.match(engine, /function setRichText\(ref, runs, replaceFormula = false\)/);
-assert.match(engine, /function underlineField\(value, width\)/);
+assert.match(engine, /const underlineField = \(value, width\) =>/);
 assert.match(engine, /bold\.setAttribute\('val', '0'\)/);
 assert.match(engine, /text: '_'.repeat\(Math.max\(0, width - text.length\)\)/);
 assert.match(engine, /return \{ clear, set, setRichText \}/);
