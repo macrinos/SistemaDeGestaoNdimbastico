@@ -293,6 +293,32 @@ begin
   from public.academic_history_students s
   where s.identity_data->>'closure_id'=p_closure_id::text;
 
+  -- Uma identidade criada durante o encerramento pode ter sido entretanto usada
+  -- por uma importação histórica independente. Nesse caso não é seguro eliminá-la.
+  if exists (
+    select 1 from public.academic_history_import_rows ir
+    where ir.proposed_student_id=any(v_created_identity_ids)
+  ) then
+    update public.academic_year_test_snapshots
+       set snapshot_status='blocked',
+           blocked_reason='Uma identidade criada pelo encerramento passou a ser referenciada por uma importação histórica.',
+           updated_at=now()
+     where closure_id=p_closure_id;
+    insert into public.academic_year_audit_log(
+      closure_id,entity_type,entity_id,action,before_data,after_data,reason,actor_id
+    ) values (
+      p_closure_id,'academic_year_rollback',p_closure_id::text,'rollback_blocked',
+      jsonb_build_object('created_identity_ids',to_jsonb(v_created_identity_ids)),
+      jsonb_build_object('status','blocked','dependency','academic_history_import_rows'),
+      'A reversão foi bloqueada para preservar uma importação histórica que utiliza uma identidade criada nesta execução. '||trim(p_reason),
+      auth.uid()
+    );
+    return jsonb_build_object(
+      'closure_id',p_closure_id,'status','blocked',
+      'message','Uma identidade criada nesta execução já é utilizada por uma importação histórica. Nenhum dado operacional foi eliminado.'
+    );
+  end if;
+
   -- Desassocia referências operacionais às identidades que nasceram nesta execução.
   update public.academic_year_results
      set academic_student_id=null,identity_status='pending'
