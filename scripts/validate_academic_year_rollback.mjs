@@ -15,7 +15,8 @@ const requiredSql = [
   'private.capture_academic_year_test_snapshot',
   'academic_year_test_snapshot_after_insert',
   'academic_year_test_snapshot_before_update',
-  "new.status in ('transition_ready','opened')",
+  "new.status<>'rolled_back'",
+  "snapshot_status='sealed'",
   'public.begin_academic_year_test_closure',
   'is_test=true',
   'private.guard_academic_year_test_scope_mutation',
@@ -36,6 +37,8 @@ const requiredSql = [
   'public.academic_history_enrollments',
   'public.academic_history_grades',
   'public.academic_history_students',
+  'public.academic_history_import_rows',
+  'ir.proposed_student_id=any(v_created_identity_ids)',
   "set data=v_before->'cfg'->'data'",
   "'archive_retained',true",
   "'audit_retained',true"
