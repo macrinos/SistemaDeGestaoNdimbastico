@@ -66,8 +66,8 @@ function fixture(classCode, group) {
     const minority=i===57;
     return {
       id:classCode+'-'+i, nome:'Aluno Teste '+String(i+1).padStart(2,'0'), processo:'PROC-'+classCode+'-'+(i+1),
-      classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2005-01-01':'2008-06-15',
-      idadeFicheiro:i===0?21:null, pai:i===0?'':'Pai Teste',mae:i===0?'':'Mãe Teste',bi:'BI-'+i,nat:'Lobito',
+      classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2000-01-01':'2008-06-15',
+      idadeFicheiro:i===0?21:null, pai:i===0?'':'Pai Teste',mae:i===0?'':'Mãe Teste',bi:i===0?'':'BI-'+i,nat:i===0?'':'Lobito',
       sexo:i%2?'F':'M',vez:i===1?'3ª':'',repetente:i===2,obs:i===1?'Observação teste':'',
       deficiencia:'',enc:'',tel:''
     };
@@ -77,8 +77,9 @@ function notesFor(students) {
   const byId={};
   for(const student of students){
     const lang=student.lingua==='Francês'?'Língua Francesa':'Língua Inglesa';
+    const ownLanguageMark=student.lingua==='Francês'?18:12;
     byId[student.id]={};
-    for(const disc of [...disciplines,lang]) byId[student.id][disc]={mac1:12, npt1:13, mac2:14, npt2:15, mac3:16, npt3:17, ne:12, rec:null};
+    for(const disc of [...disciplines,lang]) byId[student.id][disc]={mac1:disc===lang?ownLanguageMark:12, npt1:13, mac2:14, npt2:15, mac3:16, npt3:17, ne:12, rec:null};
   }
   return byId;
 }
@@ -174,10 +175,15 @@ async function generate(classCode,mapFile,template) {
   assert.equal(cellValue(lista,'D16'),'21',classCode+': idade de ficheiro');
   const langStart=map.miniGrades.subjectBlockRows[1];
   const langCol=map.miniGrades.quarter1.mac;
-  assert.equal(cellValue(mini,langCol+(langStart+57)),'12',classCode+': notas do aluno com língua minoritária');
+  assert.equal(cellValue(mini,langCol+(langStart+57)),'18',classCode+': notas da língua própria do aluno minoritário');
   const teacherCount=Array.from({length:12},(_,i)=>cellValue(inicio,'E'+(11+i))).filter(Boolean).length;
   if(classCode!=='EJA1') assert.equal(teacherCount,12,classCode+': professores não foram escritos');
-  assert.equal(audit.professores,12,classCode+': contagem de professores na auditoria');
+  assert.equal(audit.professores,12,classCode+': contagem de professores efectivamente atribuídos');
+  if(classCode==='EJA1'){
+    const plan=await sheetDoc(zip,map.sheets.teacherPlan);
+    const planTeachers=Array.from({length:12},(_,i)=>cellValue(plan,'B'+(2+i))).filter(Boolean).length;
+    assert.equal(planTeachers,12,'EJA1: professores atribuídos na Planificação Docente');
+  }
   assert.equal(audit.alunosOutraLingua,1,classCode+': contagem de alunos de outra língua');
   const expectedHistory=classCode==='9'?116:['8','EJA2'].includes(classCode)?58:0;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');

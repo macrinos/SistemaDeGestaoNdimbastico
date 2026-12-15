@@ -739,7 +739,8 @@
     return { kind:ordered[0][0], counts, tie:ordered.length>1 && ordered[0][1]===ordered[1][1], tied:ordered.filter(x=>x[1]===ordered[0][1]).map(x=>x[0]) };
   }
   function classDisciplines(students, classCode, languageKindValue) {
-    const source = window.discs(students[0]);
+    const reference = students[0] ? { ...students[0], lingua: languageDisc(languageKindValue) } : { classe: classCode, lingua: languageDisc(languageKindValue) };
+    const source = window.discs(reference);
     if (!Array.isArray(source)) return source;
     const result = source.slice();
     // Todos os modelos com opção de língua estrangeira (incluindo EJA)
