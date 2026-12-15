@@ -247,7 +247,31 @@
     }
     return count;
   }
-  function cloneRowForInsertion(doc, sheetData, sourceRow, targetRow) {
+  function indexSharedFormulaMasters(doc) {
+    const masters = new Map();
+    const data = firstByName(doc, 'sheetData');
+    for (const row of getRows(data)) {
+      const rowNum = Number(row.getAttribute('r'));
+      for (const cell of Array.from(row.children).filter(n => n.localName === 'c')) {
+        const formula = firstByName(cell, 'f');
+        if (!formula || formula.getAttribute('t') !== 'shared' || !formula.textContent) continue;
+        const si = formula.getAttribute('si');
+        if (si === null || si === '') {
+          throw new Error('Fórmula partilhada sem identificador na célula ' + cell.getAttribute('r') + '.');
+        }
+        if (masters.has(si)) {
+          throw new Error('Identificador de fórmula partilhada duplicado (' + si + ').');
+        }
+        masters.set(si, {
+          formula: formula.textContent,
+          row: rowNum,
+          ref: cell.getAttribute('r')
+        });
+      }
+    }
+    return masters;
+  }
+  function cloneRowForInsertion(doc, sheetData, sourceRow, targetRow, sharedMasters, insertionAt, insertionCount, sheetName) {
     const source = findRow(sheetData, sourceRow);
     if (!source) throw new Error('Não foi possível clonar a linha modelo ' + sourceRow + '.');
     const clone = source.cloneNode(true);
@@ -262,9 +286,23 @@
         if (f.getAttribute('t') === 'array') {
           throw new Error('Foi encontrada uma fórmula matricial na linha ' + sourceRow + '. A expansão automática desta folha foi interrompida para não corromper a matriz.');
         }
+        let formulaText = f.textContent || '';
+        let formulaBaseRow = sourceRow;
         if (f.getAttribute('t') === 'shared') {
-          if (!f.textContent) {
-            throw new Error('O modelo usa uma fórmula partilhada sem fórmula local na linha ' + sourceRow + '. A expansão foi interrompida para preservar a integridade.');
+          if (!formulaText) {
+            const si = f.getAttribute('si');
+            const master = si === null ? null : sharedMasters.get(si);
+            if (!master) {
+              throw new Error('Não foi encontrada a fórmula principal do grupo partilhado da célula ' + cell.getAttribute('r') + ' (si=' + si + '). A expansão foi interrompida para preservar a integridade.');
+            }
+            formulaText = master.formula;
+            formulaBaseRow = master.row;
+            // Se a linha-mestre também for deslocada por esta inserção,
+            // ajustar primeiro a fórmula e a posição de origem.
+            if (formulaBaseRow >= insertionAt) {
+              formulaText = shiftFormulaForSheet(formulaText, sheetName, sheetName, insertionAt, insertionCount);
+              formulaBaseRow += insertionCount;
+            }
           }
           // A cópia recebe fórmula normal independente; não pode reutilizar o
           // identificador/ref da fórmula partilhada da linha original.
@@ -272,7 +310,7 @@
           f.removeAttribute('si');
           f.removeAttribute('ref');
         }
-        f.textContent = translateCopiedFormula(f.textContent || '', targetRow - sourceRow);
+        f.textContent = translateCopiedFormula(formulaText, targetRow - formulaBaseRow);
       }
       for (const child of Array.from(cell.children)) {
         if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
@@ -289,9 +327,12 @@
     const cloneOwners = new Map();
     for (const op of ops) {
       const sourceRow = op.copyFrom || (op.at - 1);
+      const sharedMasters = indexSharedFormulaMasters(doc);
       const clones = [];
       for (let i = 0; i < op.count; i++) {
-        const clone = cloneRowForInsertion(doc, data, sourceRow, op.at + i);
+        const clone = cloneRowForInsertion(
+          doc, data, sourceRow, op.at + i, sharedMasters, op.at, op.count, sheetName
+        );
         clones.push(clone);
         cloneOwners.set(clone, op.at);
       }
