@@ -9,7 +9,8 @@
     "students": "Lista",
     "miniGrades": "Mini-Pautas",
     "finalGrade": "Pauta Final",
-    "teacherPlan": "Planificação Docente"
+    "teacherPlan": "Planificação Docente",
+    "studentData": "Dados dos Alunos"
   },
   "metadata": {
     "school": "Início!C4",
@@ -421,5 +422,26 @@
     "preserveAllExistingFormulas": true,
     "directWritesAllowed": false,
     "note": "These sheets are formula-driven rollups from Mini-Pautas; preserve their formulas. The transition Pauta Final reads MT1/MT2/MT3 from these sheets."
+  },
+  "studentData": {
+    "firstRow": 5,
+    "lastRow": 64,
+    "layout": "split-date-parts",
+    "columns": {
+      "birthDay": "C",
+      "birthMonth": "D",
+      "birthYear": "E",
+      "naturalidade": "F",
+      "municipio": "G",
+      "provincia": "H",
+      "pai": "I",
+      "mae": "J",
+      "processo": "K",
+      "bi": "L",
+      "biDat": "M",
+      "biLoc": "N",
+      "sexo": "O"
+    },
+    "birthDateFormula": ""
   }
 }
