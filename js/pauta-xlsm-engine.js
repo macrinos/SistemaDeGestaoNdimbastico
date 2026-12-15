@@ -868,7 +868,7 @@
     if (formulaColumn) {
       const monthArray='{'+PORTUGUESE_MONTHS.map(month=>'"'+month+'"').join(',')+'}';
       for (let row=first;row<=last;row++) {
-        setCellFormula(doc,formulaColumn+row,'DATE(E'+row+',MATCH(D'+row+','+monthArray+',0),C'+row+')');
+        setCellFormula(doc,formulaColumn+row,'IF(OR(C'+row+'="",D'+row+'="",E'+row+'=""),"",DATE(E'+row+',MATCH(D'+row+','+monthArray+',0),C'+row+'))');
       }
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
