@@ -4520,6 +4520,14 @@ function calcSit(aluno, notas, ano) {
   return neg>0 ? 'Não Transita' : 'Transita';
 }
 
+function _sgeHistoricStatusLabel(status,classCode) {
+  const isExamClass = String(classCode || '') === '9' || String(classCode || '') === 'EJA2';
+  const labels = isExamClass
+    ? {aprovado:'Apto/a',reprovado:'Não Apto/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}
+    : {aprovado:'Transita',reprovado:'Não Transita',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'};
+  return labels[String(status || '').toLowerCase()] || 'Por Apurar';
+}
+
 function sitBadge(s) {
   if(!s) return '';
   if(s==='Transita'||s==='Apto/a') return '<span class="badge b-ok">'+s+'</span>';
@@ -8313,12 +8321,8 @@ async function previewTermo(aid, modoEdicao){
     if (aHist && !eColFutura) {
       const notasCol = todasNotas.filter(n => n.anoLectivo === anoH);
       // Usar exactamente a mesma lógica da Pauta Geral (considera REC, NE, MFD)
-      const historicoEhExame = aHist.classe === '9' || aHist.classe === 'EJA2';
-      const statusHistorico = historicoEhExame
-        ? {aprovado:'Apto/a',reprovado:'Não Apto/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}
-        : {aprovado:'Transita',reprovado:'Não Transita',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'};
       const sitCalc = aHist._historicoCentral
-        ? (statusHistorico[String(aHist._historicoStatus || '').toLowerCase()] || 'Por Apurar')
+        ? _sgeHistoricStatusLabel(aHist._historicoStatus,aHist.classe)
         : await calcSit(aHist, notasCol, anoH);
       // A situação arquivada não deve ser recalculada com regras de outro ano lectivo.
       sitCol = sitCalc.toUpperCase();
@@ -13447,7 +13451,7 @@ async function abrirAnoDetalhe(ano) {
   for (let i = 0; i < _alunosAnoDetalhe.length; i++) {
     const a = _alunosAnoDetalhe[i];
     const sit = a._historicoCentral
-      ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[a._historicoStatus] || 'Por Apurar')
+      ? _sgeHistoricStatusLabel(a._historicoStatus,a.classe)
       : await calcSit(a, todasNotas, ano);
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#ef4444' : '#22c55e';
     html += `<tr style="border-bottom:1px solid var(--br)">
@@ -13565,7 +13569,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     let sitTxt = '', sitColor = '#111';
     if (aHist && !eColFutura) {
       if (aHist._historicoCentral) {
-        sitTxt = ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[aHist._historicoStatus] || 'Por Apurar');
+        sitTxt = _sgeHistoricStatusLabel(aHist._historicoStatus,aHist.classe);
         sitColor = (sitTxt.includes('Não') || sitTxt==='Desistente') ? '#dc2626' : '#15803d';
       } else {
         const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
