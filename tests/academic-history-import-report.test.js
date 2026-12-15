@@ -51,7 +51,7 @@ const context = {
 vm.runInNewContext(source,context,{filename:'academic-history.js'});
 
 test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
-  const result=await window.AcademicHistory.generateImportReport();
+  const result=await window.AcademicHistory.generateImportReport({incompleteHistoryRows:[]});
   assert.equal(rpcCalls.length,1);
   assert.equal(rpcCalls[0].name,'get_academic_history_import_report');
   assert.equal(result.groups,56);
