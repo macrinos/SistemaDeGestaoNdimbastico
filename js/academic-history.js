@@ -844,9 +844,9 @@ function mapGrades(enrollment){
  return by;
 }
 async function getTermData(student){
- if(!canManageHistory()) return {students:[],notes:[]};
+ if(!canManageHistory()) return {students:[],notes:[],blockedTransfers:[]};
  let history=[];
- try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
+ try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[],blockedTransfers:[]};}
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
  const students=[],notes=[],blockedTransfers=[];
@@ -885,7 +885,7 @@ async function getTermData(student){
    });
   });
  }
- return {students,notes};
+ return {students,notes,blockedTransfers};
 }
 async function fetchHistoryRows(client,table,columns,filter){
  const rows=[],pageSize=500;
