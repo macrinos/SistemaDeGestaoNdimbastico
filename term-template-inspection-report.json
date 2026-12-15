@@ -2297,7 +2297,9 @@
       "V46:AB46",
       "V47:AB47",
       "K47:Q47"
-    ]
+    ],
+    "sharedStringsLength": 480,
+    "rawFirstCells": []
   },
   {
     "model": "8a-transicao",
@@ -4597,7 +4599,9 @@
       "V46:AB46",
       "V47:AB47",
       "K47:Q47"
-    ]
+    ],
+    "sharedStringsLength": 480,
+    "rawFirstCells": []
   },
   {
     "model": "9a-exame",
@@ -7438,7 +7442,9 @@
       "F14:H14",
       "V46:AB46",
       "J14:K14"
-    ]
+    ],
+    "sharedStringsLength": 536,
+    "rawFirstCells": []
   },
   {
     "model": "eja1-transicao",
@@ -8451,7 +8457,9 @@
       "O13:P13",
       "T13:U13",
       "Y13:Z13"
-    ]
+    ],
+    "sharedStringsLength": 498,
+    "rawFirstCells": []
   },
   {
     "model": "eja2-exame",
@@ -9484,6 +9492,8 @@
       "V34:AB34",
       "O13:P13",
       "G41:AC41"
-    ]
+    ],
+    "sharedStringsLength": 459,
+    "rawFirstCells": []
   }
 ]
