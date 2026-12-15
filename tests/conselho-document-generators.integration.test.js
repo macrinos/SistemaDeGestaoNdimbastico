@@ -206,7 +206,7 @@ test('Certificado completo usa histórico central de todas as classes anteriores
 });
 
 
-test('os três geradores completos recusam emissão quando a validação remota está offline',async()=>{
+test('Pauta Geral e Termo continuam a exigir validação remota quando estão offline',async()=>{
  const pautaFn=extractAsync(appSource,'exportarExcelPG');
  const student={id:'S9',nome:'Aluno Teste',classe:'9',turma:'A',anoLectivo:'2026/2027'};
  const aoa=[],book={Sheets:{}},written={done:false};
@@ -228,29 +228,6 @@ test('os três geradores completos recusam emissão quando a validação remota 
  await assert.rejects(termo.run('S9',false),/offline/);
  assert.doesNotMatch(host.innerHTML,/ter-print-area/,'Termo não pode ser apresentado sem validação remota.');
 
- const records=[{enrollment:enrollment('7','2024/2025'),grades:[grade('matematica','Matemática','MFD',14)]}];
- const handlers={},pane={dataset:{},innerHTML:''},pv={innerHTML:'',querySelector:()=>null};
- const document={getElementById:id=>id==='tab-historicoescolar'?pane:id==='cert-preview'?pv:null,
-  addEventListener:(n,f)=>{handlers['document:'+n]=f;}};
- const window={currentUser:{role:'admin'},AcademicHistoryMatching:{normalizeStudentName:x=>String(x||'').toLowerCase()},
-  _sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('offline');},
-  _sgeHtmlCelulaNotaOficial:v=>'<td>'+v+'</td>',addEventListener:(n,f)=>{handlers[n]=f;}};
- window._SB={_client:{rpc:async()=>({data:records,error:null})}};
- const certificate={window,document,console,Map,Set,Math,Number,String,Array,Object,Date,navigator:{onLine:false},
-  setTimeout:()=>0,clearTimeout:()=>{},dbGet:async()=>student,S:()=>({ano:'2026/2027'}),
-  getDocTypo:()=>({fontSizeTable:'10px'}),colTitulo:x=>x,numExt:x=>String(x),fmtDate:x=>x||'',
-  gerarCab:()=>'',getAllAlunosAno:async()=>[student],getAllNotasAno:async()=>[],discs:()=>[],
-  calcMFD:()=>null,getN:()=>({mt1:null,mt2:null,mt3:null,ne:null,rec:null}),calcNotaFinalEJA:formulaContext(),
-  calcNotasCiclo:async a=>({ciclo:['7','8','9'],idxAtual:2,npClasse:{'7':{},'8':{},'9':{}},
-   disciplinasPorClasse:{'7':[],'8':[],'9':[]},dd:[],mFinais:{},mGeral:null})};
- window.calcNotasCiclo=certificate.calcNotasCiclo;
- vm.createContext(certificate);vm.runInContext(historySource,certificate,{filename:'academic-history.js'});
- handlers['sge-login-ok']();
- vm.runInContext(extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado'),certificate);
- vm.runInContext(extractFunction(certSource,'buildTabela')+'\n'+extractAsync(certSource,'previewCertificado')+
-  '\nthis.run=previewCertificado;',certificate);
- await assert.rejects(certificate.run('S9'),/offline/);
- assert.doesNotMatch(pv.innerHTML,/cert-print-area/,'Certificado não pode ser montado sem validação remota.');
 });
 
 
@@ -273,7 +250,7 @@ test('Mini-Pauta, Pauta Trimestral e Boletim permanecem limitados ao ano operaci
 test('Certificado DOCX usa o cálculo central com Histórico Escolar',()=>{
  const emit=extractAsync(certDocxSource,'emitDocx');
  assert.match(emit,/window\.calcNotasCiclo\(aluno\)/);
- assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
+ assert.doesNotMatch(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
  assert.match(emit,/window\.calcularMediaFinalCertificado\(data,aluno\)/);
 });
 
@@ -296,13 +273,14 @@ test('Certificados só consideram elegível o aluno com aprovação oficial no a
 });
 
 
-test('Preview, Excel e DOCX bloqueiam certificados de alunos não aprovados',()=>{
+test('Pré-visualização, Excel e DOCX geram certificados sem bloqueio por aprovação',()=>{
  const preview=extractAsync(certSource,'previewCertificado');
  const excel=extractAsync(certSource,'exportarCertExcel');
  const emit=extractAsync(certDocxSource,'emitDocx');
- assert.match(preview,/_sgeVerificarElegibilidadeCertificado\(a,dadosCiclo\)/);
- assert.match(excel,/_sgeVerificarElegibilidadeCertificado\(aluno,dados,notasElegibilidade\)/);
- assert.match(excel,/bloqueados\.push/);
- assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
- assert.match(certDocxSource,/error\.code = 'CERT_NOT_APPROVED'/);
+ const ciclo=extractAsync(certSource,'calcNotasCiclo');
+ assert.doesNotMatch(preview,/_sgeVerificarElegibilidadeCertificado/);
+ assert.doesNotMatch(excel,/_sgeVerificarElegibilidadeCertificado|bloqueados/);
+ assert.doesNotMatch(emit,/_sgeVerificarElegibilidadeCertificado|CERT_NOT_APPROVED/);
+ assert.match(ciclo,/_sgeCarregarDecisoesConselho/);
+ assert.match(ciclo,/catch \(error\)/,'a falha da RPC do Conselho não pode cancelar a geração do certificado');
 });
