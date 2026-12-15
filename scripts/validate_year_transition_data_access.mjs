@@ -128,7 +128,7 @@ const lifecycleWindow = {
   currentUser: { role: 'admin' },
   S: { ano: '2026/2027' },
   __SGE_OFFLINE_MODE: false,
-  _SB: { _client: { from() { return {}; }, rpc() { return {}; } } },
+  _SB: { _client: { from() { return {}; }, async rpc() { return { data: [], error: null }; } } },
   getAlunosAnoLectivo: async () => lifecycleStudents,
   getNotasAnoLectivo: async () => lifecycleNotes,
   _sgeExigirDecisoesConselhoActualizadas: async () => {},
