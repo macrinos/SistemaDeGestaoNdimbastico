@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const migration = readFileSync(new URL('../supabase/migrations/20261214230000_academic_year_identity_review.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../supabase/migrations/20261214230000_academic_year_identity_review.sql', import.meta.url), 'utf8')
+  + '\n' + readFileSync(new URL('../supabase/migrations/20261215120000_academic_year_final_audit_guards.sql', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 
 for (const fn of [
