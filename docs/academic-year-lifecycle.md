@@ -177,10 +177,10 @@
 ## Estado global da implementação
 
 - Branch de trabalho: `feat/conclusao-transicao-ano-lectivo`.
-- Validação GitHub Actions: regressão completa #796 aprovada (45/45 testes, 0 falhas, verificações de sintaxe e validadores das oito fases, incluindo os dois destinos administrativos dos reprovados) no commit `d02010a96921eea564c82a95f70d846e27fcdc92`; validação dedicada da transição anual #237 aprovada no commit `a139ed45db4cd40b6544625fe067d3e7be65c1f5`.
+- Validação GitHub Actions: regressão completa #804 aprovada (45/45 testes, 0 falhas, verificações de sintaxe e validadores das oito fases, incluindo os dois destinos administrativos dos reprovados) no commit `3cfe8562ca6e6def1d30c9ed627e845daa3a983e`; validação dedicada da transição anual #242 aprovada no mesmo commit.
 - A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
-- A migração adicional `20261215120000_academic_year_final_audit_guards.sql` é append-only: preserva as migrações anteriores e acrescenta validação transaccional da fotografia de alunos/notas e bloqueio de decisões retroactivas em versões inactivas.
+- A migração adicional `20261215120000_academic_year_final_audit_guards.sql` é append-only: preserva as migrações anteriores e acrescenta validação transaccional da fotografia de alunos, notas e decisões do Conselho, além do bloqueio de decisões retroactivas em versões inactivas.
 - A migração `20261215130000_academic_year_repeat_decision_outcomes.sql` é append-only: acrescenta o destino `no_continuation`, a decisão negativa de repetência com motivo/auditoria e a validação correspondente na transição transaccional.
 - Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
 - Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
