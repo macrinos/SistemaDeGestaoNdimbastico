@@ -1,0 +1,73 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
+let rpcCalls = [];
+let writtenWorkbook = null;
+const fixtureImports = Array.from({length:56},(_,index)=>({
+  id:'import-'+index,
+  year:'2024/2025',
+  classCode:'7',
+  group:'Turma '+String(index+1).padStart(2,'0'),
+  shift:'Manhã',
+  total:50,
+  copied:49,
+  missing:index<10?[{name:'Aluno em falta '+index,classCode:'7',group:'Turma '+(index+1),year:'2024/2025'}]:[],
+  blocked:[],
+  indeterminate:[]
+}));
+const XLSX = {
+  utils:{
+    book_new(){return {SheetNames:[],Sheets:{}};},
+    aoa_to_sheet(rows){return {rows};},
+    book_append_sheet(book,sheet,name){book.SheetNames.push(name);book.Sheets[name]=sheet;}
+  },
+  writeFile(book,filename){writtenWorkbook={book,filename};}
+};
+const window = {
+  XLSX,
+  S:{ano:'2026/2027'},
+  currentUser:{role:'admin'},
+  _SB:{_client:{async rpc(name,args){
+    rpcCalls.push({name,args});
+    return {data:fixtureImports,error:null};
+  }}},
+  addEventListener(){},
+  AcademicHistoryMatching:{}
+};
+const document = {
+  addEventListener(){},
+  getElementById(){return null;}
+};
+const context = {
+  window,document,navigator:{onLine:true},console,
+  setTimeout(){return 0;},clearTimeout(){},
+  Uint8Array,crypto:globalThis.crypto
+};
+vm.runInNewContext(source,context,{filename:'academic-history.js'});
+
+test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
+  const result=await window.AcademicHistory.generateImportReport();
+  assert.equal(rpcCalls.length,1);
+  assert.equal(rpcCalls[0].name,'get_academic_history_import_report');
+  assert.equal(result.groups,56);
+  assert.equal(result.total,2800);
+  assert.equal(result.copied,2744);
+  assert.equal(result.missing,10);
+  assert.ok(writtenWorkbook);
+  assert.match(writtenWorkbook.filename,/^Relatorio_Historico_Escolar_.*\.xlsx$/);
+  assert.equal(writtenWorkbook.book.SheetNames.length,57);
+  const summary=writtenWorkbook.book.Sheets.Resumo.rows;
+  assert.equal(summary.at(-1)[0],'TOTAL GERAL');
+  assert.equal(summary.at(-1)[4],2800);
+  assert.equal(summary.at(-1)[5],2744);
+  assert.equal(summary.at(-1)[6],10);
+});
+
+test('não mantém a estratégia antiga de descarregar cada importação em paralelo',()=>{
+  assert.match(source,/rpc\('get_academic_history_import_report'\)/);
+  assert.doesNotMatch(source,/Promise\.all\(\[\.\.\.new Set\(ids\)\]\.map\(id=>getImport\(id\)\)\)/);
+});
