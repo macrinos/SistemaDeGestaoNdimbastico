@@ -653,7 +653,7 @@ async function generateImportReport(){
   else rows.push(['—','—','—','—','—','Nenhuma linha fora do estado copiado.','','']);
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!cols']=[{wch:38},{wch:38},{wch:18},{wch:13},{wch:20},{wch:40},{wch:22},{wch:65}];
-  ws['!autofilter']={ref:'A13:H'+rows.length};
+  ws['!autofilter']={ref:'A14:H'+rows.length};
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
   const sheetName=safeSheetName([g.classCode,g.group,g.year].filter(Boolean).join(' '),used);
   XLSX.utils.book_append_sheet(wb,ws,sheetName);
