@@ -12,6 +12,10 @@
     'EJA2': BASE + 'MODELOS%20DE%20CERTIFICADOS%20-%20EJA%20-%20C%C3%B3pia.docx'
   };
 
+  function isAdminUser() {
+    const user=window.currentUser;
+    return !!user && [user.role,user.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  }
   function state() {
     const s = window.S;
     return typeof s === 'function' ? (s() || {}) : (s || {});
@@ -448,6 +452,7 @@
 
   async function emitDocx(alunoId, options) {
     options = options || {};
+    if (!isAdminUser()) throw new Error('Apenas o administrador pode gerar ou visualizar certificados.');
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível. Actualize a página e tente novamente.');
     if (typeof window.dbGet !== 'function' || typeof window.calcNotasCiclo !== 'function') {
       throw new Error('O módulo académico ainda não está pronto. Aguarde alguns segundos e tente novamente.');
@@ -502,6 +507,7 @@
   }
 
   async function exportarCertificadosLote(alunoIds) {
+    if (!isAdminUser()) throw new Error('Apenas o administrador pode gerar ou visualizar certificados.');
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está disponível.');
     const ids = Array.from(new Set((alunoIds || []).map(String).filter(Boolean)));
     if (!ids.length) throw new Error('Seleccione pelo menos um aluno.');
