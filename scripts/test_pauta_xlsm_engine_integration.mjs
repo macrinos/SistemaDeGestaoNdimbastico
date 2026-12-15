@@ -150,7 +150,7 @@ async function generate(classCode,mapFile,template,options={}) {
       const historicStudents=classes.map((cl,index)=>({
         id:'historic-'+student.id+'-'+cl,nome:student.nome,processo:student.processo,
         classe:cl,anoLectivo:'2024/2025',turma:'G',periodo:'Manhã',
-        ordem:String(10+index),_historicoCentral:true,_historicoStatus:'aprovado'
+        ordem:String(10+index),_historicoCentral:true,_historicoStatus:options.historicalStatus||'aprovado'
       }));
       const historicNotes=historicStudents.flatMap(historic=>disciplines.map(d=>({
         id:'note-'+historic.id+'-'+norm(d),alunoId:historic.id,disciplina:d,
