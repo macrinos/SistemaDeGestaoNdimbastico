@@ -71,7 +71,7 @@ begin
   v_name_normalized := trim(upper(regexp_replace(
     translate(v_full_name,
       'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç',
-      'AAAAAEEEEIIIIOOOOOUUUCAAAAAEEEEIIIIOOOOOUUUC'),
+      'AAAAAEEEEIIIIOOOOOUUUUCAAAAAEEEEIIIIOOOOOUUUUC'),
     '[^A-Z0-9]+',' ','g'
   )));
 
