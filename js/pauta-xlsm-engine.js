@@ -840,19 +840,29 @@
         throw new Error('O mapa de integração está incompleto ou não contém os 12 slots de disciplina.');
       }
       const templateUrl = ROOT + encodeURIComponent(cfg.template);
+      reportProgress('a carregar modelo', cfg.template);
       const pkg = await loadWorkbookPackage(templateUrl);
+      reportProgress('modelo carregado', Object.keys(pkg.docs).length + ' folhas');
       for (const sheetName of Object.values(map.sheets)) {
         if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
       }
+      reportProgress('a resolver professores');
       const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines);
+      reportProgress('professores resolvidos');
       setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind);
+      reportProgress('metadados escritos');
       const growth = expandForRoster(pkg, map, students.length);
+      reportProgress('estrutura expandida', JSON.stringify(growth));
       writeList(pkg, map, students, classLanguage);
+      reportProgress('lista de alunos escrita');
       const notesMap = window._buildNotasMap(allNotes);
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
+      reportProgress('mini-pautas escritas');
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
+      reportProgress('a serializar e validar VBA');
       const result = await verifyAndGenerate(pkg, filename);
+      reportProgress('XLSM gerado', result.bytes + ' bytes');
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
@@ -867,6 +877,9 @@
       busy = false;
       if (button) { button.disabled = false; button.textContent = oldText || '📥 Gerar Pauta XLSM'; }
     }
+  }
+  function reportProgress(stage, extra) {
+    try { if (typeof window.__SGE_PautaProgress === 'function') window.__SGE_PautaProgress(stage, extra || ''); } catch (_) {}
   }
   function init() {
     const button = document.getElementById('btn-gerar-pauta-xlsm');

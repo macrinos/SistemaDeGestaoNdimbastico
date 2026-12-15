@@ -55,6 +55,9 @@ function notesFor(students) {
   return byId;
 }
 async function generate(classCode,mapFile,template) {
+  const started = Date.now();
+  const mark = (stage, extra='') => console.log(`[XLSM ${classCode}] ${stage} +${Date.now()-started}ms ${extra}`);
+  mark('INÍCIO');
   const group='H';
   const students=fixture(classCode,group);
   const notes=notesFor(students);
@@ -88,8 +91,11 @@ async function generate(classCode,mapFile,template) {
     const bytes=fs.readFileSync(path.join(root,name));
     return {ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
   };
+  w.__SGE_PautaProgress = (stage, extra='') => mark(stage, extra);
   w.eval(fs.readFileSync(path.join(root,'js/pauta-xlsm-engine.js'),'utf8'));
+  mark('motor carregado; iniciar geração');
   await w.SGEPautaXLSM.gerar();
+  mark('geração concluída; inspeccionar ZIP');
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
   const zip=await JSZip.loadAsync(outputBlob,{checkCRC32:true});
   const map=JSON.parse(fs.readFileSync(path.join(root,'docs/pauta-geral/maps',mapFile),'utf8'));
@@ -122,6 +128,10 @@ async function generate(classCode,mapFile,template) {
   assert.equal(audit.alunosOutraLingua,1,classCode+': contagem de alunos de outra língua');
   console.log('PASS '+classCode+': 58 alunos; língua minoritária com notas; metadados; lista; professores; VBA byte a byte.');
   dom.window.close();
+  mark('MODELO APROVADO');
 }
-for(const [code,map,template] of specs) await generate(code,map,template);
+for(const [code,map,template] of specs) {
+  console.log(`\\n========== MODELO ${code} / ${template} ==========`);
+  await generate(code,map,template);
+}
 console.log('PASS Integração XLSM: 5 modelos executados e inspeccionados; 290 registos de alunos; VBA preservado.');

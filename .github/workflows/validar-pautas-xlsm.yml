@@ -28,6 +28,7 @@ permissions:
 jobs:
   validar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Obter código
         uses: actions/checkout@v4
@@ -42,4 +43,5 @@ jobs:
       - name: Validar cinco mapas e integração
         run: node scripts/validate_pauta_xlsm_engine.mjs
       - name: Executar geração real dos cinco modelos XLSM
+        timeout-minutes: 12
         run: node scripts/test_pauta_xlsm_engine_integration.mjs
