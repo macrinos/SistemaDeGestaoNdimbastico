@@ -126,6 +126,7 @@ jobs:
           assert "revoke all on function private.save_manual_academic_history_term_internal" in manual_term_sql.lower()
           assert "academic_history_audit_log" in manual_term_sql
           assert "grade_source=case when" in manual_term_sql.lower()
+          assert "required_for_enrollment=true" in manual_term_sql.lower()
           assert "round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3,0)" in manual_term_sql.lower()
           assert "revoke all on function public.save_manual_academic_history_term" in manual_term_sql.lower()
           core = paths[0].read_text(encoding="utf-8")
