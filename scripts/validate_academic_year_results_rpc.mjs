@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const sql = readFileSync(new URL('../supabase/migrations/20261214223000_consolidate_academic_year_results.sql', import.meta.url), 'utf8');
+const sql = readFileSync(new URL('../supabase/migrations/20261214223000_consolidate_academic_year_results.sql', import.meta.url), 'utf8')
+  + '\n' + readFileSync(new URL('../supabase/migrations/20261215120000_academic_year_final_audit_guards.sql', import.meta.url), 'utf8');
 assert.match(sql, /security invoker/i, 'A RPC deve respeitar RLS do chamador.');
 assert.match(sql, /auth\.uid\(\) is null or not private\.is_admin\(\)/i, 'A RPC deve exigir administrador autenticado.');
 assert.match(sql, /v_closure.status not in \('draft','validating','blocked','results_consolidated','reopened'\)/i, 'A consolidação pode ser actualizada enquanto a revisão administrativa ainda não começou.');
