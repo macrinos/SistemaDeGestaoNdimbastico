@@ -152,6 +152,8 @@ async function generatedDoc(classe,id) {
   const maeEsperada = classe==='9'?'MAE DE TESTE':'MAE EJA';
   assert(bodyText.includes(paiEsperado) && bodyText.includes(maeEsperada),'os nomes dos pais devem ser substituídos');
   assert(bodyText.includes(classe==='9'?'Lobito':'Catumbela'),'a naturalidade deve ser lida do campo nat da ficha do aluno');
+  assert(bodyText.includes('Província de Benguela,'), 'a província de nascimento deve aparecer por extenso nos dois modelos DOCX');
+  assert(!bodyText.includes('$1'), 'o marcador de captura regex não pode aparecer no certificado');
   assert(!/Província\s+(?:de\s+)?Benguela\s*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
     'o fragmento residual enguela não pode duplicar Benguela no certificado');
   assert(!/Província[^,]*,\s*enguela\b/i.test(bodyText.replace(/\s+/g,' ')),
