@@ -8,6 +8,7 @@ const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),
 const window = {
   S:{ano:'2026/2027'},
   currentUser:{role:'admin'},
+  addEventListener(){},
   AcademicHistoryMatching:{
     normalizeStudentName:value=>String(value||'').toLowerCase(),
     unwrapCurrentStudentRecord:record=>record
