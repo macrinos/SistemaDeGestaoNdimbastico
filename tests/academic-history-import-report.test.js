@@ -43,7 +43,7 @@ const document = {
   getElementById(){return null;}
 };
 const context = {
-  window,document,navigator:{onLine:true},console,
+  window,document,navigator:{onLine:true},console,XLSX,
   setTimeout(){return 0;},clearTimeout(){},
   Uint8Array,crypto:globalThis.crypto
 };
