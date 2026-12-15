@@ -942,6 +942,9 @@
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
     const doc = pkg.docs[termName];
+    // Indexar as células uma única vez: o termo contém milhares de linhas e
+    // a escrita de cada nota histórica não deve voltar a percorrer toda a folha.
+    const writer = createSheetCellWriter(doc);
     const blockByClass = {
       '7':  { title:'7ª Classe', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
       '8':  { title:'8ª Classe', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' },
@@ -959,7 +962,7 @@
     const isLanguageSlot = value => /^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisciplineKey(value));
     const put = (ref, value, kind) => {
       if (value === null || value === undefined || value === '') return;
-      if (setCellValue(doc, ref, value, kind) === false) {
+      if (writer.set(ref, value, kind) === false) {
         throw new Error('Não foi possível preencher o histórico: a célula ' + termName + '!' + ref + ' contém uma fórmula que deve ser preservada.');
       }
     };
