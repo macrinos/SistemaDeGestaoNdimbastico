@@ -413,6 +413,15 @@
     const plainName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(targetSheet)) ? String(targetSheet) : '';
     const quotedMarker = (quotedName + '!').toLowerCase();
     const plainMarker = (plainName ? plainName + '!' : '').toLowerCase();
+    if (!sameSheet) {
+      // Evitar enumerar milhares de nós <f> quando o XML inteiro não contém
+      // qualquer referência à folha expandida. A serialização é uma passagem
+      // linear e muito mais barata do que materializar/ler cada nó de fórmula.
+      const xmlText = new XMLSerializer().serializeToString(doc).toLowerCase();
+      if (!xmlText.includes(quotedMarker) && !(plainMarker && xmlText.includes(plainMarker))) {
+        return { inspected: 0, changed: 0, skippedDocument: true };
+      }
+    }
     const escapeRegex = value => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
     const quotedPattern = new RegExp(escapeRegex(quotedName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g');
     const plainPattern = plainName
