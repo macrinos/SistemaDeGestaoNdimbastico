@@ -1432,15 +1432,12 @@
   }
   function clearFormulaCachedValues(pkg) {
     const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0, sheetsChanged: 0 };
-    pkg.cacheCleanedSheets = pkg.cacheCleanedSheets || new Set();
     const entries = Object.entries(pkg.sheetXmlTexts);
+    // Limpar o XML original de todas as folhas sem serializar DOM. As folhas
+    // alteradas serão serializadas uma única vez mais abaixo e limpas nessa
+    // mesma passagem, evitando percorrer/serializar DOMs enormes duas vezes.
     for (let index = 0; index < entries.length; index++) {
-      const [name, originalXml] = entries[index];
-      // Para folhas já editadas, serializar o DOM uma única vez e aplicar a
-      // limpeza ao XML completo. Evita percorrer milhares de nós DOM e chamar
-      // getElementsByTagNameNS repetidamente por célula.
-      const doc = pkg.docs[name];
-      const xmlText = doc ? serialize(doc) : originalXml;
+      const [name, xmlText] = entries[index];
       const cleaned = clearFormulaCachedValuesInXml(xmlText);
       stats.formulaCells += cleaned.stats.formulaCells;
       stats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
@@ -1448,7 +1445,6 @@
       if (cleaned.xmlText !== xmlText) {
         pkg.sheetXmlTexts[name] = cleaned.xmlText;
         pkg.rawDirtySheets.add(name);
-        if (doc) pkg.cacheCleanedSheets.add(name);
         if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) stats.sheetsChanged++;
       }
       reportProgress('limpeza de caches por folha', (index + 1) + '/' + entries.length + ' · ' + name);
@@ -1522,15 +1518,22 @@
     }
     for (const name of changedSheets) {
       const path = pkg.paths[name];
-      if (path && pkg.docs[name] && !pkg.cacheCleanedSheets?.has(name)) {
-        pkg.zip.file(path, serialize(pkg.docs[name]));
+      if (!path || !pkg.docs[name]) continue;
+      const serialized = serialize(pkg.docs[name]);
+      const cleaned = clearFormulaCachedValuesInXml(serialized);
+      pkg.zip.file(path, cleaned.xmlText);
+      formulaCacheStats.formulaCells += cleaned.stats.formulaCells;
+      formulaCacheStats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
+      formulaCacheStats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
+      if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) {
+        formulaCacheStats.sheetsChanged++;
       }
     }
     for (const name of pkg.rawDirtySheets) {
       const path = pkg.paths[name];
-      if (path && (!pkg.docs[name] || pkg.cacheCleanedSheets?.has(name))) {
-        pkg.zip.file(path, pkg.sheetXmlTexts[name]);
-      }
+      // A folha alterada já foi serializada a partir do DOM acima; não
+      // substituir essa versão pela cópia XML anterior ao preenchimento.
+      if (path && !changedSheets.has(name)) pkg.zip.file(path, pkg.sheetXmlTexts[name]);
     }
     reportProgress('folhas XLSM serializadas', (changedSheets.size + pkg.rawDirtySheets.size) + '/' + pkg.totalSheetCount + ' | DOM ' + pkg.parsedSheetCount + '/' + pkg.totalSheetCount);
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
