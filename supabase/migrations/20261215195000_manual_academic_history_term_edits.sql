@@ -307,11 +307,11 @@ returns jsonb
 language sql
 security invoker
 set search_path = ''
-as $
+as $$
   select private.save_manual_academic_history_term_internal(
     p_current_student_id,p_enrollment,p_grades,p_reason
   );
-$;
+$$;
 
 revoke all on function public.save_manual_academic_history_term(text,jsonb,jsonb,text) from public,anon;
 grant execute on function public.save_manual_academic_history_term(text,jsonb,jsonb,text) to authenticated;
