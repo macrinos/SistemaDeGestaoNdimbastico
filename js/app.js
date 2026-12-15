@@ -4663,7 +4663,7 @@ function showTab(name){
   }
 
   // Tabs permitidas para professores — usar permissões dinâmicas da BD
-  if (isTeacher) {
+  if (isTeacher && !isAdmin) {
     const teacherAllowedTabs = getPermTabsAcesso();
     // Controlo nunca é mostrado para professores
     if (name === 'controlo' || name === 'historico') {
