@@ -1391,7 +1391,7 @@ if(!window._academicHistoryTabClickBound){
   },0);
  });
 }
-window.AcademicHistory={buildImportReportGroups,
+window.AcademicHistory={buildImportReportGroups,generateImportReport,
  version:VERSION,
  getStudentHistory,
  getTermData,
