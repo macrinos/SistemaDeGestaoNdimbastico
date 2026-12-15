@@ -118,7 +118,7 @@ begin
     from jsonb_array_elements(p_results) as rows(e)
     where jsonb_typeof(e->'result_data'->'grades') is distinct from 'array'
        or coalesce((
-         select jsonb_agg(jsonb_build_object('id',n.id::text) || n.data order by n.id)
+         select jsonb_agg(jsonb_build_object('id',n.id::text) || n.data order by n.id::text collate "C")
          from public.notas n
          where n.data->>'anoLectivo'=p_school_year
            and n.data->>'alunoId'=e->>'current_student_id'
