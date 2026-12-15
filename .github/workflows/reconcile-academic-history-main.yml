@@ -165,13 +165,85 @@ jobs:
       - name: Reconcile PR 76 on top of updated PR 75
         run: |
           git checkout -B feat/relatorio-historicos-incompletos origin/feat/relatorio-historicos-incompletos
-          git merge --no-edit origin/feat/historico-escolar-validacao-transicao || {
+          git merge -X ours --no-edit origin/feat/historico-escolar-validacao-transicao || {
             echo "::error::Conflict while reconciling PR 76 with the updated PR 75. No PR 76 merge was pushed."
             git status --short
             git diff --name-only --diff-filter=U
             git diff --cc -- .github/workflows/academic-history-tests.yml .github/workflows/validar-historico-escolar.yml index.html js/academic-history.js js/app.js scripts tests
             exit 1
           }
+          git show origin/feat/historico-escolar-validacao-transicao:js/academic-history.js > /tmp/academic-history-pr75.js
+          git show origin/feat/historico-escolar-validacao-transicao:tests/academic-history-integration.test.js > /tmp/academic-history-integration-pr75.test.js
+          python3 - <<'PY'
+          from pathlib import Path
+          target = Path('js/academic-history.js')
+          source = Path('/tmp/academic-history-pr75.js').read_text()
+          current = target.read_text()
+          start = current.index('function buildImportReportGroups')
+          end = current.index('async function openImport', start)
+          source_start = source.index('function buildImportReportGroups')
+          source_end = source.index('async function openImport', source_start)
+          report = source[source_start:source_end]
+          old = "if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');\\n\\n const sorted="
+          new = """if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
+ const incompleteHistory=await buildIncompleteHistoryReportRows(client);
+ const sorted="""
+          if old not in report:
+              raise SystemExit('Não foi possível integrar a análise de históricos incompletos no relatório agregado.')
+          report = report.replace(old, new, 1)
+          old = "XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');\\n const used=new Set(['resumo']);"
+          new = """XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
+ const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
+ XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
+ const used=new Set(['resumo','históricos incompletos']);"""
+          if old not in report:
+              raise SystemExit('Não foi possível inserir a folha de históricos incompletos.')
+          report = report.replace(old, new, 1)
+          report = report.replace(
+              "return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0)};",
+              "return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0),incompleteHistory:incompleteHistory.length};",
+              1
+          )
+          old_toast = "+result.indeterminate+' com situação indeterminada e '+result.otherStatus+' noutros estados."
+          new_toast = "+result.indeterminate+' com situação indeterminada, '+result.otherStatus+' noutros estados e '+result.incompleteHistory+' aluno(s) com histórico incompleto."
+          if old_toast not in report:
+              raise SystemExit('Não foi possível actualizar a mensagem do relatório.')
+          report = report.replace(old_toast,new_toast,1)
+          target.write_text(current[:start] + report + current[end:])
+
+          index = Path('index.html')
+          html = index.read_text()
+          import re
+          html, count = re.subn(r'js/academic-history\\.js\\?v=[^\\" ]+', 'js/academic-history.js?v=20261215-archive-transition-incomplete1', html, count=1)
+          if count != 1:
+              raise SystemExit('Não foi possível actualizar a versão de cache do Histórico Escolar.')
+
+          validator = Path('scripts/validate_academic_year_transition.mjs')
+          val = validator.read_text()
+          val = val.replace('20261215-import-report-statuses2','20261215-archive-transition-incomplete1')
+          val = val.replace('20261215-import-report-aggregate1','20261215-archive-transition-incomplete1')
+          if 'academic-history.js?v=20261215-archive-transition-incomplete1' not in val:
+              raise SystemExit('A validação não reconhece a nova versão do script do Histórico Escolar.')
+          validator.write_text(val)
+
+          tests = Path('tests/academic-history-integration.test.js')
+          test_text = tests.read_text()
+          source_tests = Path('/tmp/academic-history-integration-pr75.test.js').read_text()
+          marker = "test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada'"
+          if marker not in test_text:
+              source_start = source_tests.index(marker)
+              source_end = source_tests.index('\\n});', source_start) + 4
+              report_test = source_tests[source_start:source_end]
+              insert_before = "test('reimportação substitui todas as importações"
+              pos = test_text.find(insert_before)
+              if pos < 0:
+                  test_text += '\\n\\n' + report_test + '\\n'
+              else:
+                  test_text = test_text[:pos] + report_test + '\\n\\n' + test_text[pos:]
+          tests.write_text(test_text)
+          PY
       - name: Install XLSX test dependency
         run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
       - name: Validate reconciled JavaScript
