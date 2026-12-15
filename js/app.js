@@ -13533,8 +13533,11 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
 }
 
 async function imprimirTermoAnoAnt(ano) {
-  // A emissão oficial exige confirmação remota actual das decisões do Conselho.
-  await _sgeExigirDecisoesConselhoActualizadas(ano);
+  // A emissão oficial exige confirmação remota das decisões do Conselho de Notas.
+  if (typeof window._sgeExigirDecisoesConselhoActualizadas !== 'function') {
+    throw new Error('Não foi possível validar as decisões oficiais do Conselho no servidor.');
+  }
+  await window._sgeExigirDecisoesConselhoActualizadas(ano);
   // Abre uma janela de impressão com o Termo de Frequência do ano lectivo consultado
   if (!_alunosAnoDetalhe || !_alunosAnoDetalhe.length) {
     (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;

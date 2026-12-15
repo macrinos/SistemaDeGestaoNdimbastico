@@ -339,3 +339,59 @@ test('cálculo do Certificado recebe o estado final consolidado do próprio ano'
   assert.equal(result._academicHistoryCurrentStatusPresent,true);
   assert.equal(result._academicHistoryCurrentStatus,'reprovado');
 });
+
+
+test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
+  assert.match(historyUiSource,/statusCounts/);
+  assert.match(historyUiSource,/exceptions/);
+  assert.match(historyUiSource,/sourceRow/);
+  assert.match(historyUiSource,/reportOtherStatus/);
+  assert.match(historyUiSource,/Outros estados/);
+  assert.match(historyUiSource,/A14:H/,'a tabela de ocorrências deve começar na linha correcta');
+  const reportMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
+  assert.match(reportMigration,/'statusCounts'/);
+  assert.match(reportMigration,/'exceptions'/);
+  assert.match(reportMigration,/source_row/);
+  assert.match(reportMigration,/match_status is distinct from 'committed'/);
+});
+
+test('reimportação substitui todas as importações da chave exacta e preserva identidades centrais',()=>{
+  const replaceAllMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
+  assert.match(replaceAllMigration,/pg_advisory_xact_lock/);
+  assert.match(replaceAllMigration,/coalesce\(i\.source_group,''\)=coalesce\(v_group,''\)/);
+  assert.match(replaceAllMigration,/coalesce\(i\.source_shift,''\)=coalesce\(v_shift,''\)/);
+  assert.match(replaceAllMigration,/delete from public\.academic_history_grades/i);
+  assert.match(replaceAllMigration,/delete from public\.academic_history_enrollments/i);
+  assert.match(replaceAllMigration,/delete from public\.academic_history_import_rows/i);
+  assert.match(replaceAllMigration,/delete from public\.academic_history_imports/i);
+  assert.match(replaceAllMigration,/replaced_import_ids/);
+  assert.doesNotMatch(replaceAllMigration,/delete from public\.academic_history_students/i);
+  assert.doesNotMatch(replaceAllMigration,/delete from public\.academic_history_student_links/i);
+  assert.match(replaceAllMigration,/grant execute on function public\.replace_academic_history_import_with_rows/);
+});
+
+
+test('auditoria aceita a acção explícita de substituição integral',()=>{
+  const auditMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql'),'utf8');
+  assert.match(auditMigration,/drop constraint if exists academic_history_audit_log_action_check/i);
+  assert.match(auditMigration,/'replaced'/i);
+  assert.match(auditMigration,/add constraint academic_history_audit_log_action_check/i);
+});
+
+
+test('rejeitados e duplicados saem das tabelas operacionais, ficam arquivados e continuam no relatório',()=>{
+  const archiveMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
+  assert.match(archiveMigration,/create table if not exists public\.academic_history_import_row_archive/i);
+  assert.match(archiveMigration,/enable row level security/i);
+  assert.match(archiveMigration,/private\.archive_academic_history_import_exceptions/i);
+  assert.match(archiveMigration,/on conflict \(source_import_row_id\) do nothing/i);
+  assert.match(archiveMigration,/delete from public\.academic_history_import_rows/i);
+  assert.match(archiveMigration,/match_status in \('rejected','duplicate'\)/i);
+  assert.match(archiveMigration,/perform private\.archive_academic_history_import_exceptions\(p_import_id\)/i);
+  assert.match(archiveMigration,/create trigger academic_history_rotate_archive_batch/i);
+  assert.match(archiveMigration,/create or replace function public\.get_academic_history_import_report/i);
+  assert.match(archiveMigration,/from public\.academic_history_import_row_archive/i);
+  assert.match(archiveMigration,/'fileName',r\.file_name/i);
+  assert.match(archiveMigration,/'importId',r\.source_import_id/i);
+  assert.match(historyUiSource,/importId:row\.importId\|\|item\.sourceImportId\|\|item\.id/);
+});
