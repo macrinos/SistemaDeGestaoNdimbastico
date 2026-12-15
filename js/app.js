@@ -13685,7 +13685,7 @@ async function imprimirTermoAnoAnt(ano) {
     const dd = (window.discs||function(){return []})(a);
     const notas = _notasAnoDetalhe || todasNotas.filter(n => n.anoLectivo === ano);
     const sit = a._historicoCentral
-      ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[a._historicoStatus] || 'Por Apurar')
+      ? _sgeHistoricStatusLabel(a._historicoStatus,a.classe)
       : await (window.calcSit||async function(){return "?"})(a, todasNotas, ano);
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#dc2626' : '#15803d';
 
