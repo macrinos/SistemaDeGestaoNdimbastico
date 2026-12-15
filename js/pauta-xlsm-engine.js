@@ -168,6 +168,21 @@
     }
     cell.removeAttribute('t');
   }
+  function setCellFormula(doc, ref, formula) {
+    const existing = getCell(doc, ref);
+    if (existing && cellFormula(existing)) return false;
+    setCellValue(doc, ref, '', 'text');
+    const cell = getCell(doc, ref);
+    if (!cell) throw new Error('Não foi possível preparar a fórmula em ' + ref + '.');
+    for (const child of Array.from(cell.children)) {
+      if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+    }
+    cell.removeAttribute('t');
+    const f = doc.createElementNS(MAIN_NS, 'f');
+    f.textContent = formula;
+    cell.appendChild(f);
+    return true;
+  }
   function cellText(doc, ref, sharedStrings) {
     const cell = getCell(doc, ref);
     if (!cell) return '';
@@ -789,6 +804,75 @@
       }
     });
   }
+  const PORTUGUESE_MONTHS = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  function parseCalendarDate(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return null;
+    let year, month, day, match;
+    if ((match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})/.exec(raw))) {
+      year=Number(match[1]); month=Number(match[2]); day=Number(match[3]);
+    } else if ((match = /^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/.exec(raw))) {
+      day=Number(match[1]); month=Number(match[2]); year=Number(match[3]);
+    } else return null;
+    const date = new Date(Date.UTC(year, month-1, day));
+    if (date.getUTCFullYear()!==year || date.getUTCMonth()!==month-1 || date.getUTCDate()!==day) return null;
+    return {year,month,day};
+  }
+  function formatPortugueseDate(value) {
+    const parts = parseCalendarDate(value);
+    return parts ? String(parts.day).padStart(2,'0')+'/'+String(parts.month).padStart(2,'0')+'/'+parts.year : '';
+  }
+  function writeStudentData(pkg, map, students) {
+    const config = map.studentData;
+    const doc = pkg.docs[map.sheets.studentData];
+    if (!config || !doc) throw new Error('O mapa ou a folha Dados dos Alunos não está configurado para ' + map.id + '.');
+    const first = Number(config.firstRow || 5);
+    const last = Number(config.lastRow || 64);
+    const capacity = last-first+1;
+    const columns = config.columns || {};
+    const formulaColumn = config.birthDateFormula || '';
+    const inputColumns = [...new Set(Object.values(columns).filter(Boolean))].filter(col=>col!==formulaColumn);
+    for (let row=first; row<=last; row++) {
+      for (const col of inputColumns) clearCellValue(doc,col+row);
+    }
+    const fieldValues = (student) => ({
+      naturalidade: student.nat || '',
+      municipio: student.mun || '',
+      provincia: student.prov || '',
+      pai: student.pai || '',
+      mae: student.mae || '',
+      processo: student.processo || '',
+      bi: student.bi || '',
+      biDat: formatPortugueseDate(student.biDat),
+      biLoc: student.biLoc || '',
+      sexo: student.sexo || ''
+    });
+    const written = Math.min(students.length,capacity);
+    for (let i=0;i<written;i++) {
+      const student=students[i], row=first+i;
+      const estimated=isEstimatedBirthDate(student);
+      const birth=estimated?null:parseCalendarDate(student.dnasc);
+      if (config.layout==='split-date-parts' && birth) {
+        setCellValue(doc,columns.birthDay+row,birth.day,'number');
+        setCellValue(doc,columns.birthMonth+row,PORTUGUESE_MONTHS[birth.month-1],'text');
+        setCellValue(doc,columns.birthYear+row,birth.year,'number');
+      } else if (config.layout==='full-date' && birth && columns.birthDate) {
+        setCellValue(doc,columns.birthDate+row,formatPortugueseDate(student.dnasc),'text');
+      }
+      const values=fieldValues(student);
+      for (const [field,value] of Object.entries(values)) {
+        const col=columns[field];
+        if (col && value!=='' && value!==null && value!==undefined) setCellValue(doc,col+row,String(value),'text');
+      }
+    }
+    if (formulaColumn) {
+      const monthArray='{'+PORTUGUESE_MONTHS.map(month=>'"'+month+'"').join(',')+'}';
+      for (let row=first;row<=last;row++) {
+        setCellFormula(doc,formulaColumn+row,'DATE(E'+row+',MATCH(D'+row+','+monthArray+',0),C'+row+')');
+      }
+    }
+    return {written,omitted:Math.max(0,students.length-capacity),capacity};
+  }
   function createSheetCellWriter(doc) {
     const data = firstByName(doc, 'sheetData');
     if (!data) throw new Error('Folha sem sheetData.');
@@ -1205,6 +1289,8 @@
       reportProgress('estrutura expandida', JSON.stringify(growth));
       writeList(pkg, map, students, classLanguage);
       reportProgress('lista de alunos escrita');
+      const studentDataStats = writeStudentData(pkg, map, students);
+      reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
       const notesMap = window._buildNotasMap(allNotes);
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
@@ -1220,10 +1306,10 @@
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
+          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM gerada. ' + students.length + ' alunos; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', 'success');
+      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
