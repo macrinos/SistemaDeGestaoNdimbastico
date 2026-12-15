@@ -222,6 +222,21 @@ begin
     end if;
     if v_code<>'lingua_estrangeira' then v_variant:=''; end if;
 
+    if v_code='lingua_estrangeira' then
+      update public.academic_history_grades g
+         set discipline_variant=v_variant
+       where g.enrollment_id=v_enrollment_id
+         and g.discipline_code=v_code
+         and g.discipline_variant=''
+         and not exists (
+           select 1 from public.academic_history_grades existing
+           where existing.enrollment_id=g.enrollment_id
+             and existing.discipline_code=g.discipline_code
+             and existing.discipline_variant=v_variant
+             and existing.grade_type=g.grade_type
+         );
+    end if;
+
     v_mt1 := nullif(trim(v_grade->>'mt1'),'')::numeric;
     v_mt2 := nullif(trim(v_grade->>'mt2'),'')::numeric;
     v_mt3 := nullif(trim(v_grade->>'mt3'),'')::numeric;
