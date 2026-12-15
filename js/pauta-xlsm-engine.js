@@ -1545,25 +1545,21 @@
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
     pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
     pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
-    // Serializar para Uint8Array: formato binário comum ao browser e ao
-    // Node/JSZip, permitindo validar o pacote antes de o encapsular num Blob.
-    let lastCompressionProgress = -10;
+    // XLSM é um ZIP de componentes que já incluem conteúdos comprimidos
+    // (imagens, VBA e outros binários). STORE evita recomprimir esses dados e
+    // elimina o principal custo de CPU sem alterar a compatibilidade XLSM.
+    reportProgress('a construir pacote ZIP sem recompressão', '');
     const output = await pkg.zip.generateAsync({
       type: 'uint8array',
-      compression: 'DEFLATE',
-      // Os XLSM já contêm imagens e outros binários comprimidos. O nível 1
-      // reduz drasticamente o custo de CPU sem abandonar o formato ZIP/DEFLATE.
-      compressionOptions: { level: 1 },
-      streamFiles: true
-    }, metadata => {
-      const progress = Math.floor(Number(metadata && metadata.percent || 0) / 10) * 10;
-      if (progress >= lastCompressionProgress + 10) {
-        lastCompressionProgress = progress;
-        reportProgress('compressão XLSM', progress + '%');
-      }
+      compression: 'STORE',
+      streamFiles: false
     });
-    // Reabrir o pacote gerado e comparar o binário VBA byte a byte.
+    reportProgress('pacote ZIP construído', output.byteLength + ' bytes');
+    // Reabrir o pacote gerado com verificação CRC e comparar o binário VBA.
+    reportProgress('a verificar integridade ZIP (CRC)', '');
     const checkZip = await JSZip.loadAsync(output, { checkCRC32: true });
+    reportProgress('integridade ZIP confirmada', '');
+
     const vbaAfterFile = checkZip.file('xl/vbaProject.bin');
     if (!vbaAfterFile) throw new Error('Validação falhou: xl/vbaProject.bin desapareceu durante a geração.');
     const vbaAfter = await vbaAfterFile.async('uint8array');
