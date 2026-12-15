@@ -3,7 +3,7 @@ name: Validar motor de pautas XLSM
 on:
   push:
     branches:
-      - feat/mapas-integracao-pautas-xlsm
+      - feat/mapas-integracao-pautas-xlsm\n      - fix/pauta-xlsm-correccoes
     paths:
       - 'js/pauta-xlsm-engine.js'
       - 'docs/pauta-geral/maps/**'
@@ -32,7 +32,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verificar sintaxe JavaScript
+      - name: Instalar dependências de teste XLSM\n        run: npm install --no-save jsdom@26 jszip@3.10.1\n      - name: Verificar sintaxe JavaScript
         run: node --check js/pauta-xlsm-engine.js
       - name: Validar cinco mapas e integração
         run: node scripts/validate_pauta_xlsm_engine.mjs

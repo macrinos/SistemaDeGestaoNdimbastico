@@ -580,13 +580,47 @@
     if (now.getMonth() < d.getMonth() || (now.getMonth() === d.getMonth() && now.getDate() < d.getDate())) age--;
     return age >= 0 && age < 120 ? age : '';
   }
+  function isEstimatedBirthDate(student) {
+    const date = String(student && student.dnasc || '').trim();
+    return /-01-01$/.test(date) &&
+      !student.pai && !student.mae && !student.bi && !student.nat;
+  }
+  function languageKind(student) {
+    const raw = String(student && student.lingua || (window.discs(student)[1] || '')).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    if (/frances|franc/.test(raw)) return 'fr';
+    if (/ingles|english|ingl/.test(raw)) return 'en';
+    return '';
+  }
+  function languageDisc(kind) { return kind === 'fr' ? 'Língua Francesa' : 'Língua Inglesa'; }
+  function languageLabel(kind) { return kind === 'fr' ? 'Francês' : 'Inglês'; }
+  function chooseClassLanguage(students) {
+    const counts = new Map();
+    for (const student of students) {
+      const kind = languageKind(student);
+      if (kind) counts.set(kind, (counts.get(kind) || 0) + 1);
+    }
+    const ordered = [...counts.entries()].sort((a,b) => b[1]-a[1]);
+    if (!ordered.length) return { kind:'en', counts, tie:false };
+    return { kind:ordered[0][0], counts, tie:ordered.length>1 && ordered[0][1]===ordered[1][1], tied:ordered.filter(x=>x[1]===ordered[0][1]).map(x=>x[0]) };
+  }
+  function classDisciplines(students, classCode, languageKindValue) {
+    const source = window.discs(students[0]);
+    if (!Array.isArray(source)) return source;
+    const result = source.slice();
+    result[1] = classCode === '7' || classCode === '8' || classCode === '9'
+      ? languageDisc(languageKindValue) : 'Língua Estrangeira';
+    return result;
+  }
+  function noteHasValues(note) {
+    return !!note && ['mac1','npt1','mac2','npt2','mac3','npt3','ne','rec','mt1','mt2','mt3'].some(k => note[k] !== null && note[k] !== undefined && note[k] !== '');
+  }
   function validMark(value, label) {
     if (value === null || value === undefined || value === '') return null;
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 20) throw new Error('Nota inválida (' + label + '): ' + value + '. As notas têm de estar entre 0 e 20.');
     return n;
   }
-  function writeList(pkg, map, students) {
+  function writeList(pkg, map, students, classLanguage) {
     const doc = pkg.docs[map.sheets.students];
     const first = map.students.firstRow;
     const capacity = map.students.lastPreparedRow - first + 1;
@@ -601,11 +635,11 @@
         A: {v: i + 1, k: 'number'},
         B: {v: a.processo || '', k: 'text'},
         C: {v: a.nome || '', k: 'text'},
-        D: {v: ageYears(a.dnasc), k: 'number'},
+        D: {v: isEstimatedBirthDate(a) && a.idadeFicheiro ? Number(a.idadeFicheiro) : ageYears(a.dnasc), k: 'number'},
         E: {v: a.sexo || '', k: 'text'},
-        F: {v: a.lingua || '', k: 'text'},
-        G: {v: a.tentativa || a.repetencia || '', k: 'text'},
-        H: {v: a.observacao || '', k: 'text'},
+        F: {v: classLanguage, k: 'text'},
+        G: {v: a.vez || ([true,1,'1','true','sim','yes'].includes(typeof a.repetente==='string'?a.repetente.trim().toLowerCase():a.repetente) ? '2ª' : '1ª'), k: 'text'},
+        H: {v: a.obs || '', k: 'text'},
         I: {v: a.deficiencia || '', k: 'text'},
         L: {v: a.enc || '', k: 'text'},
         M: {v: a.tel || '', k: 'text'}
@@ -617,7 +651,7 @@
       }
     });
   }
-  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock) {
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
     const mg = map.miniGrades;
     extraPerBlock = extraPerBlock || 0;
@@ -631,7 +665,13 @@
       for (let i = 0; i < students.length; i++) {
         const a = students[i];
         const row = start + i;
-        const n = window.getN_map(notasMap, a.id, disc, year);
+        let n = window.getN_map(notasMap, a.id, disc, year);
+        if (d === 1) {
+          const ownLanguage = languageDisc(languageKind(a) || classLanguageKind);
+          const ownNotes = window.getN_map(notasMap, a.id, ownLanguage, year);
+          if (noteHasValues(ownNotes)) n = ownNotes;
+          else n = window.getN_map(notasMap, a.id, languageDisc(classLanguageKind), year);
+        }
         const writes = [
           [mg.quarter1.mac, n.mac1, 'MAC1'],
           [mg.quarter1.npt, n.npt1, 'NPT1'],
@@ -650,23 +690,30 @@
       }
     }
   }
-  function setMeta(pkg, map, classCode, group, students, disciplines) {
+  function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind) {
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
     const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
     const addr = value => String(value || '').split('!').pop();
-    const dt = (window.S && Array.isArray(window.S.directores) ? window.S.directores : [])
-      .find(x => x.classe === classCode && x.turma === group) || {};
-    const shift = dt.periodo || dt.turno || (students[0] && students[0].periodo) || '';
+    const directors = window.S && window.S.directores;
+    const dt = Array.isArray(directors)
+      ? directors.find(x => x.classe === classCode && x.turma === group) || {}
+      : (directors && (directors[classCode + group] || directors[classCode + ':' + group])) || {};
+    const shiftCounts = new Map();
+    students.forEach(a => { const value=String(a.periodo||'').trim(); if(value)shiftCounts.set(value,(shiftCounts.get(value)||0)+1); });
+    const frequentShift = [...shiftCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] || '';
+    const shift = dt.periodo || frequentShift;
     const room = dt.sala || dt.salaNumero || dt.numeroSala || '';
-    if (window.S && window.S.ano) setCellValue(doc, addr(meta.schoolYear), window.S.ano, 'text');
+    setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
     setCellValue(doc, addr(meta.class), classText, 'text');
     setCellValue(doc, addr(meta.group), group, 'text');
-    if (room) setCellValue(doc, addr(meta.room), room, 'text');
-    if (shift) setCellValue(doc, addr(meta.shift), String(shift).toUpperCase(), 'text');
+    setCellValue(doc, addr(meta.room), room, 'text');
+    setCellValue(doc, addr(meta.shift), shift ? String(shift).toUpperCase() : '', 'text');
+    if (meta.director) setCellValue(doc, addr(meta.director), dt.nome || '', 'text');
     disciplines.forEach((d, i) => {
       const subjectCell = 'C' + (11 + i);
-      const label = d.toUpperCase();
+      const label = i === 1 && ['7','8','9'].includes(classCode)
+        ? languageDisc(classLanguageKind).toUpperCase() : d.toUpperCase();
       setCellValue(doc, subjectCell, label, 'text');
     });
   }
@@ -777,7 +824,12 @@
       const students = allStudents.filter(a => a.classe === classCode && a.turma === group)
         .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
-      const disciplines = window.discs(students[0]);
+      const languageChoice = chooseClassLanguage(students);
+      if (languageChoice.tie) throw new Error('A turma tem empate entre línguas. Seleccione a língua da turma na janela de confirmação.');
+      const classLanguageKind = languageChoice.kind;
+      const classLanguage = languageLabel(classLanguageKind);
+      const otherLanguageCount = students.filter(a => languageKind(a) && languageKind(a) !== classLanguageKind).length;
+      const disciplines = classDisciplines(students, classCode, classLanguageKind);
       if (!Array.isArray(disciplines) || disciplines.length !== 12) {
         throw new Error('A turma tem ' + (disciplines ? disciplines.length : 0) + ' disciplinas; o modelo XLSM exige exactamente 12 posições. Corrija a configuração de disciplinas antes de gerar.');
       }
@@ -793,21 +845,21 @@
         if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
       }
       const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines);
-      setMeta(pkg, map, classCode, group, students, disciplines);
+      setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind);
       const growth = expandForRoster(pkg, map, students.length);
-      writeList(pkg, map, students);
+      writeList(pkg, map, students, classLanguage);
       const notesMap = window._buildNotasMap(allNotes);
-      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra);
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
       const result = await verifyAndGenerate(pkg, filename);
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.length, vbaBytes: result.vbaBytes
+          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM gerada. ' + students.length + ' alunos; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes).', 'success');
+      toast('Pauta XLSM gerada. ' + students.length + ' alunos; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');

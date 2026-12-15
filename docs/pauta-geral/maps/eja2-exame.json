@@ -26,7 +26,8 @@
     "foreignLanguageSlot": "Início!C12",
     "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language",
     "studentCountCell": "Início!F8",
-    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula."
+    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula.",
+    "director": "Início!E23"
   },
   "students": {
     "firstRow": 16,
