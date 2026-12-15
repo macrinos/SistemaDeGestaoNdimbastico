@@ -1,0 +1,41 @@
+name: Auditar privacidade dos modelos XLSM
+
+on:
+  push:
+    branches:
+      - fix/pauta-xlsm-correccoes
+    paths:
+      - 'scripts/audit-xlsm-privacy.mjs'
+      - '.github/workflows/auditar-privacidade-modelos.yml'
+      - '*.xlsm'
+      - 'modelos-historico-escolar/*.xlsm'
+      - 'docs/modelos-exame/*.xlsm'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Obter branch de correcções
+        uses: actions/checkout@v4
+        with:
+          ref: fix/pauta-xlsm-correccoes
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar leitor XLSM
+        run: npm install --no-save xlsx@0.18.5
+      - name: Auditar indicadores de dados pessoais sem os expor
+        run: node scripts/audit-xlsm-privacy.mjs
+      - name: Publicar relatório sem conteúdo pessoal
+        uses: actions/upload-artifact@v4
+        with:
+          name: auditoria-privacidade-modelos-xlsm
+          path: reports/privacy-audit/
+          if-no-files-found: error
+          retention-days: 14
