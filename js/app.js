@@ -13533,6 +13533,8 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
 }
 
 async function imprimirTermoAnoAnt(ano) {
+  // A emissão oficial exige confirmação remota actual das decisões do Conselho.
+  await _sgeExigirDecisoesConselhoActualizadas(ano);
   // Abre uma janela de impressão com o Termo de Frequência do ano lectivo consultado
   if (!_alunosAnoDetalhe || !_alunosAnoDetalhe.length) {
     (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;
