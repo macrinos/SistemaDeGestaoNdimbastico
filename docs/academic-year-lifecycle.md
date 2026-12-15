@@ -117,12 +117,12 @@
 - A emissão de Certificados, incluindo a exportação DOCX que reutiliza `window.calcNotasCiclo`, prefere a classificação `FINAL` arquivada quando existe. Esta nota já incorpora a decisão oficial do Conselho e não deve ser recalculada com o identificador operacional actual.
 - Para importações históricas anteriores à materialização anual que ainda não tenham `FINAL`, o Certificado mantém a MFD histórica como fallback. Se não existir MFD nem FINAL, não fabrica uma classificação a partir das MT.
 - O ano activo continua a validar as decisões do Conselho em tempo real. Os anos arquivados usam as classificações e situações já materializadas no Histórico Escolar; os Certificados consultam o Conselho remotamente apenas quando recorrem a dados importados antigos sem `FINAL`, mas com MFD disponível.
-- Testes de integração cobrem a separação MFD/FINAL, precedência de FINAL nos Certificados, fallback de MFD, Termo individual com histórico central, ciclos regular e EJA e bloqueio quando a validação remota está indisponível.
+- Testes de integração cobrem a separação MFD/FINAL, precedência de FINAL nos Certificados, fallback de MFD, Termo individual com histórico central, ciclos regular e EJA, consulta de anos arquivados, Mini-Pauta, Pautas, Boletim e ligação do Certificado DOCX ao cálculo central.
 - A consulta de anos anteriores passou a listar os anos a partir de `academic_history_enrollments`, carregar alunos/notas do Histórico Escolar central e emitir Termos a partir da identidade histórica permanente. Deixou de depender de `getAllAlunosAno()`, que filtra pelo ano activo.
 - A vista de anos arquivados é de consulta: não altera matrículas nem classificações imutáveis; correcções seguem a importação de substituição auditada.
 - A Pauta Geral, a Pauta Trimestral e a exportação Excel do Termo continuam limitadas aos registos operacionais de `S.ano`; não recebem notas de anos arquivados. A auditoria das mini-pautas e dos restantes modelos DOCX continua pendente.
-- GitHub Actions: execução #727 validou os geradores de documentos; execução #738 concluiu com sucesso a regressão completa, incluindo consulta anual central, emissão de Termos, Certificados e `tests/conselho-document-generators.integration.test.js`.
-- Limite actual: esta validação automatizada não substitui a emissão real no navegador com uma cópia isolada da base de dados. A auditoria dos restantes documentos operacionais (pautas, mini-pautas e boletins) e a verificação visual dos modelos DOCX continuam pendentes antes de activar o novo ano.
+- GitHub Actions: execução #741 concluída com sucesso — 42 testes aprovados, 0 falhas — incluindo consulta anual central, Termos, Certificados, Mini-Pauta, Pautas, Boletim e integração do Certificado DOCX.
+- Limite actual: os 42 testes automatizados não substituem a emissão real no navegador com uma cópia isolada da base de dados nem a verificação visual dos modelos DOCX originais. Essas duas validações manuais continuam pendentes antes de activar o novo ano.
 
 ## Fase 7 — abertura explícita do novo Ano Lectivo
 
