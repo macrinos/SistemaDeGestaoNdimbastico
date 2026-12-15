@@ -34,7 +34,7 @@
 ## Regras de destino
 
 - 7.ª aprovada -> 8.ª; 8.ª aprovada -> 9.ª; EJA1 aprovado -> EJA2.
-- Reprovados: revisão administrativa; repetir a mesma classe só após decisão explícita.
+- Reprovados: revisão administrativa; o administrador decide expressamente entre autorizar a repetência na mesma classe ou não autorizar continuidade/matrícula no ano seguinte. Ambas as decisões exigem fundamentação e auditoria.
 - 9.ª aprovada e EJA2 aprovado: finalista, sem matrícula seguinte automática.
 - 9.ª/EJA2 não aprovado: revisão administrativa; repetição possível após decisão.
 - Recurso e situações por apurar: permanecem bloqueados até existir resultado oficial definitivo; não podem ser convertidos em repetência por simples decisão de transição.
@@ -65,7 +65,7 @@
 - Cada resolução exige justificação e gera auditoria com actor, decisão e identidade seleccionada/criada.
 - Os resultados classificados como reprovados ficam em revisão administrativa. Só depois da decisão explícita do administrador podem passar a repetência na mesma classe.
 - Recursos e resultados por apurar não podem ser aprovados como repetência enquanto não existir classificação final.
-- A aprovação da repetência não cria matrícula; apenas regista o destino administrativo para a fase de transição.
+- A aprovação da repetência não cria matrícula; apenas regista o destino administrativo para a fase de transição. A decisão de não autorizar continuidade também é explícita, fundamentada e auditada, e materializa-se sem matrícula no ano seguinte.
 - A consolidação dos resultados fica bloqueada depois de iniciada a revisão, para impedir que alterações posteriores substituam silenciosamente as decisões auditadas.
 - A RPC de aprovação de repetência exige que a versão continue no estado `reviewing`; versões substituídas, arquivadas ou abertas não podem receber decisões retroactivas.
 
@@ -85,7 +85,7 @@
 - O cálculo de MFD e a fórmula de exame EJA/9.ª reproduzem as regras usadas no sistema operacional. As decisões do Conselho de Notas são fotografadas na mesma consolidação em `academic_year_closures.council_decisions_snapshot`; o arquivo ZIP e a materialização histórica usam exactamente essa fotografia. Quando existe decisão, a nota original é validada e a nota oficial fica em `FINAL`, sem apagar MFD/NE/REC.
 - Cada sincronização de classificações fica auditada por matrícula; alterações a classificações já importadas mantêm o arquivo anterior como prova do estado anterior.
 - Para cada transição `promote` ou `repeat` autorizada, é criado um novo registo em `alunos`, com novo identificador, preservando os dados pessoais e o `masterId`. A identidade histórica permanente é ligada ao novo identificador no ano seguinte.
-- A promoção segue 7.ª→8.ª, 8.ª→9.ª e EJA1→EJA2. A repetência mantém a classe e só é aceite depois da revisão administrativa. A turma e o turno são preservados como destino inicial, incluindo quando já existia uma matrícula do próximo ano criada anteriormente.
+- A promoção segue 7.ª→8.ª, 8.ª→9.ª e EJA1→EJA2. A repetência mantém a classe e só é aceite depois da revisão administrativa. Quando o administrador não autoriza a repetência, o aluno mantém o resultado `reprovado` no Histórico Escolar, recebe destino `no_continuation` e não ganha matrícula no próximo ano. A turma e o turno são preservados como destino inicial para os casos autorizados, incluindo quando já existia uma matrícula do próximo ano criada anteriormente.
 - Os aprovados da 9.ª Classe e EJA2 são finalistas e não recebem matrícula no ano seguinte. Transferidos, desistentes e anulados também não recebem matrícula automática.
 - A execução é transaccional: falha de currículo, identidade, classificação, duplicação ou conflito em qualquer aluno reverte todo o lote. A RPC é idempotente; repetir a chamada depois de concluída devolve o resumo sem duplicar alunos ou matrículas.
 - A transição termina em `transition_ready`. Nesta fase já existem as matrículas históricas e os novos registos operacionais; o arquivo final é produzido em seguida. Não altera automaticamente `S.ano`.
@@ -171,6 +171,7 @@
 - A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - A migração adicional `20261215120000_academic_year_final_audit_guards.sql` é append-only: preserva as migrações anteriores e acrescenta validação transaccional da fotografia de alunos/notas e bloqueio de decisões retroactivas em versões inactivas.
+- A migração `20261215130000_academic_year_repeat_decision_outcomes.sql` é append-only: acrescenta o destino `no_continuation`, a decisão negativa de repetência com motivo/auditoria e a validação correspondente na transição transaccional.
 - Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
 - Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
 
