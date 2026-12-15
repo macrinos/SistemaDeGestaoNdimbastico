@@ -17,8 +17,8 @@ const fixtureImports = Array.from({length:56},(_,index)=>({
   total:50,
   copied:49,
   missing:index<10?[{name:'Aluno em falta '+index,classCode:'7',group:'Turma '+(index+1),year:'2024/2025'}]:[],
-  blocked:[],
-  indeterminate:[]
+  statusCounts:index<10?{committed:49,rejected:1}:{committed:49,duplicate:1},
+  exceptions:index<10?[{sourceRow:16,sourceSheet:'Pauta Final',processNumber:'',name:'Aluno em falta '+index,status:'rejected',reason:'Ignorado automaticamente: aluno não encontrado na lista actual do sistema.'}]:[{sourceRow:17,sourceSheet:'Pauta Final',processNumber:'',name:'Aluno duplicado '+index,status:'duplicate',reason:'Matrícula histórica desta classe/ano já existente.'}]
 }));
 const XLSX = {
   utils:{
@@ -63,9 +63,11 @@ test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
   assert.equal(writtenWorkbook.book.SheetNames.length,57);
   const summary=writtenWorkbook.book.Sheets.Resumo.rows;
   assert.equal(summary.at(-1)[0],'TOTAL GERAL');
-  assert.equal(summary.at(-1)[4],2800);
-  assert.equal(summary.at(-1)[5],2744);
-  assert.equal(summary.at(-1)[6],10);
+  assert.equal(summary.at(-1)[4],56,'a coluna de importações deve contar ficheiros/importações');
+  assert.equal(summary.at(-1)[5],2800,'a coluna de total deve reconciliar todas as linhas');
+  assert.equal(summary.at(-1)[6],2744);
+  assert.equal(summary.at(-1)[7],10);
+  assert.equal(summary.at(-1)[8],46);
 });
 
 test('não mantém a estratégia antiga de descarregar cada importação em paralelo',()=>{
