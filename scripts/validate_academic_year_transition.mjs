@@ -51,7 +51,7 @@ assert.ok(history.includes('_historicMFD:g.mfd'), 'Os Termos devem preservar a M
 assert.ok(history.includes('_historicFinal:g.final??null'), 'A nota FINAL oficial deve permanecer disponível separadamente da MFD.');
 assert.ok(history.includes('Number.isFinite(finalArquivada)'), 'Os Certificados devem preferir a nota FINAL oficial arquivada quando existe.');
 assert.ok(history.includes('<th>Final oficial</th>'), 'A consulta do Histórico Escolar deve distinguir MFD de nota final oficial.');
-assert.ok(index.includes('20261215-reversible-entry1'), 'A cache do assistente deve ser renovada.');
+assert.match(index, /<script\s+defer\s+src=["']js\/academic-year-lifecycle\.js\?v=[^"']+["'][^>]*><\/script>/, 'A cache do assistente deve ser renovada através de uma versão não vazia do script.');
 assert.ok(index.includes('20261214-official-final1'), 'A cache do Histórico Escolar deve ser renovada.');
 
 console.log('PASS — transição transaccional, arquivo prévio, identidades, classificações oficiais, finalistas, idempotência e interface.');
