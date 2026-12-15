@@ -67,6 +67,7 @@
 - Recursos e resultados por apurar não podem ser aprovados como repetência enquanto não existir classificação final.
 - A aprovação da repetência não cria matrícula; apenas regista o destino administrativo para a fase de transição.
 - A consolidação dos resultados fica bloqueada depois de iniciada a revisão, para impedir que alterações posteriores substituam silenciosamente as decisões auditadas.
+- A RPC de aprovação de repetência exige que a versão continue no estado `reviewing`; versões substituídas, arquivadas ou abertas não podem receber decisões retroactivas.
 
 ## Estado desta implementação
 
@@ -100,6 +101,7 @@
 - O arquivo é produzido depois da materialização da transição e reúne os alunos e notas operacionais do ano, configurações, médias de certificados, identidades permanentes, ligações de todos os anos, matrículas e classificações históricas, currículos/disciplinas, importações e linhas interpretadas, auditoria histórica, resultados finais, decisões oficiais do Conselho, revisões, transições, novos registos operacionais do ano seguinte e auditoria do encerramento.
 - A exportação é um ZIP com JSON por domínio, `LEIA-ME.txt` e `manifest.json`. O manifesto contém contagens, tamanhos e SHA-256 de cada ficheiro.
 - O ZIP é enviado para o bucket privado `academic-year-archives`; o sistema descarrega-o novamente e compara SHA-256 e tamanho antes de o registar como verificado.
+- A exportação inclui o registo canónico `cfg/main` (incluindo `v.ano` e as definições centrais), além das definições da escola; não filtra a configuração por um campo `data.ano` inexistente no nível superior.
 - A RPC de registo bloqueia a versão anual com `FOR UPDATE`, exige administrador, confirma a existência do objecto no Storage, impede arquivos duplicados da mesma versão, verifica o manifesto e só permite arquivar quando não existirem identidades por resolver, transições pendentes, resultados por apurar ou materialização incompleta.
 - O registo do arquivo, a mudança do estado de `transition_ready` para `archived` e a auditoria são efectuados na mesma transacção. A cópia ZIP pode ser descarregada no momento e novamente depois de recarregar a aplicação, com nova verificação de integridade.
 - O bucket limita cada arquivo a 100 MB; se o ZIP exceder esse limite, a operação é interrompida sem marcar a versão como arquivada.
