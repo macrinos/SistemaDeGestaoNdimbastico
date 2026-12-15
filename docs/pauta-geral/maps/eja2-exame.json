@@ -1,6 +1,6 @@
 {
   "id": "eja2-exame",
-  "template": "2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm",
+  "template": "modelos/pauta-eja2.xlsm",
   "classes": [
     "EJA2"
   ],
