@@ -276,8 +276,8 @@ async function generate(classCode,mapFile,template,options={}) {
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
   assert.deepEqual([...vba],[...originalVba],classCode+': VBA alterado');
-  const originalMedia=Object.keys(original.files).filter(name=>/^xl\\/media\\//.test(name) && !original.files[name].dir).sort();
-  const generatedMedia=Object.keys(zip.files).filter(name=>/^xl\\/media\\//.test(name) && !zip.files[name].dir).sort();
+  const originalMedia=Object.keys(original.files).filter(name=>name.startsWith('xl/media/') && !original.files[name].dir).sort();
+  const generatedMedia=Object.keys(zip.files).filter(name=>name.startsWith('xl/media/') && !zip.files[name].dir).sort();
   assert.deepEqual(generatedMedia,originalMedia,classCode+': ficheiros de imagem do modelo foram removidos ou renomeados');
   for(const mediaName of originalMedia){
     const before=await original.file(mediaName).async('uint8array');
