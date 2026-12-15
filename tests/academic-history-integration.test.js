@@ -433,6 +433,12 @@ test('relatório Excel reconcilia todos os estados e identifica cada linha não 
   assert.match(reportMigration,/match_status is distinct from 'committed'/);
 });
 
+test('Termos encaminha também os registos históricos legados para o Histórico Escolar central',()=>{
+  assert.match(appSource,/historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&!!aHist/);
+  assert.match(appSource,/const centralEdit=ci<idxClsAtual/);
+  assert.match(appSource,/const editClass=centralEdit\?'ter-history-edit-inp':'ter-edit-inp'/);
+});
+
 test('Termos expõe a edição manual auditada de MTs e dos metadados da matrícula histórica',async()=>{
   const {window,calls}=makeHistoryContext([]);
   const payload={
