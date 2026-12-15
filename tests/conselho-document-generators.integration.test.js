@@ -49,6 +49,7 @@ function makeCertificateContext(student,records){
   normalizeStudentName:x=>String(x||'').toLowerCase()
  },_sgeExigirDecisoesConselhoActualizadas:async year=>{years.push(year);},
  _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
+ calcSit:()=> 'Apto/a',
  _sgeHtmlCelulaNotaOficial:(v)=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
  calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
  addEventListener(name,fn){handlers[name]=fn;}};
@@ -78,6 +79,8 @@ function makeCertificateContext(student,records){
  const mockCalcularMedia=(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]});
  context.window.calcularMediaFinalCertificado=mockCalcularMedia;
  context.calcularMediaFinalCertificado=mockCalcularMedia;
+ const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
+ vm.runInContext(eligibility,context);
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
  const calculatorStub='function calcularMediaFinalCertificado(data,aluno){return {mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]};}';
@@ -266,5 +269,24 @@ test('Mini-Pauta, Pauta Trimestral e Boletim permanecem limitados ao ano operaci
 test('Certificado DOCX usa o cálculo central com Histórico Escolar',()=>{
  const emit=extractAsync(certDocxSource,'emitDocx');
  assert.match(emit,/window\.calcNotasCiclo\(aluno\)/);
+ assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
  assert.match(emit,/window\.calcularMediaFinalCertificado\(data,aluno\)/);
+});
+
+
+test('Certificados só consideram elegível o aluno com aprovação oficial no ano final',async()=>{
+ const student={id:'S9',nome:'Aluno Teste',classe:'9',anoLectivo:'2026/2027'};
+ const {context,years}=makeCertificateContext(student,[]);
+ const check=context.window._sgeVerificarElegibilidadeCertificado;
+ assert.equal(typeof check,'function');
+ const archivedRejected=await check(student,{_academicHistoryCurrentStatusPresent:true,_academicHistoryCurrentStatus:'reprovado'});
+ assert.equal(archivedRejected.eligible,false);
+ assert.equal(archivedRejected.status,'reprovado');
+ const archivedApproved=await check(student,{_academicHistoryCurrentStatusPresent:true,_academicHistoryCurrentStatus:'aprovado'});
+ assert.equal(archivedApproved.eligible,true);
+ context.window.calcSit=()=> 'Recurso';
+ const calculatedRejected=await check(student,{});
+ assert.equal(calculatedRejected.eligible,false);
+ assert.equal(calculatedRejected.status,'Recurso');
+ assert.ok(years.includes('2026/2027'),'o estado ainda não materializado é validado no Conselho do ano activo');
 });
