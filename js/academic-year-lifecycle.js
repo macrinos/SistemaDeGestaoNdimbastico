@@ -357,6 +357,8 @@ async function resumeCurrentClosure(){
   await loadIdentityReviews();
   await loadTransitionReviews();
   renderArchiveButton();
+ }else if(lastClosureIsTest&&['draft','validating','blocked'].includes(result.data.status)){
+  renderArchiveButton();
  }else if(result.data.status==='blocked'||result.data.status==='results_consolidated'){
   await prepareIdentityReviews();
   await loadTransitionReviews();
@@ -402,6 +404,14 @@ async function sha256Hex(value){
 }
 function renderArchiveButton(){
  const host=$('ayl-archive-action');if(!host)return;
+ if(lastClosureIsTest&&['draft','validating','blocked'].includes(lastClosureStatus)){
+  host.innerHTML='<div class="alert a-w">Teste reversível activo, ainda sem conclusão. Pode cancelar e restaurar o estado anterior.</div><button class="btn btn-s" id="ayl-rollback-test">Cancelar e reverter teste</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px"></div>';
+  $('ayl-rollback-test')?.addEventListener('click',()=>rollbackYearTest().catch(error=>{
+   const status=$('ayl-rollback-status');if(status)status.textContent='Reversão não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  return;
+ }
  if(lastClosureStatus==='reopened'&&lastClosureId){
   host.innerHTML='<div class="alert a-in">Encerramento reaberto · versão '+Number(lastClosureVersion||0)+' · Ano '+esc(lastClosureSchoolYear||'')+'. Motivo: '+esc(lastClosureReopenReason||'—')+'. A reanálise será feita sobre o ano de origem, sem alterar o ano activo do sistema.</div><button class="btn btn-p" id="ayl-reanalyze-reopened">Reanalisar '+esc(lastClosureSchoolYear||'Ano Lectivo')+'</button><div id="ayl-reopen-analysis-status" class="muted" style="font-size:12px;margin-top:7px"></div>';
   $('ayl-reanalyze-reopened')?.addEventListener('click',()=>analyze(lastClosureSchoolYear).catch(error=>{
