@@ -586,10 +586,15 @@ function expectedHistoricalSchoolYear(currentClass,expectedClass,year){
  return shiftSchoolYearBack(year,offset);
 }
 function chooseCurriculumForMissingEnrollment(curricula,classCode,learningPath,schoolYear){
- const candidates=curricula.filter(item=>String(item.class_code)===String(classCode)&&
-  String(item.learning_path)===String(learningPath)&&item.is_active!==false&&
-  (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)<=0)&&
-  (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)<=0));
+ const candidates=curricula.filter(item=>{
+  if(String(item.class_code)!==String(classCode)||String(item.learning_path)!==String(learningPath))return false;
+  const hasValidity=!!(item.valid_from_school_year||item.valid_to_school_year);
+  // Currículos inactivos continuam válidos para o ano histórico indicado no seu intervalo.
+  // Sem intervalo histórico explícito, só se considera o currículo actualmente activo.
+  if(!hasValidity&&item.is_active===false)return false;
+  return (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)<=0)&&
+   (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)<=0);
+ });
  candidates.sort((a,b)=>compareSchoolYearsDesc(a.valid_from_school_year,b.valid_from_school_year));
  if(!candidates.length)throw new Error('Não existe currículo activo para a '+(classNames[classCode]||classCode)+' ('+learningPath+'). O relatório foi interrompido para evitar uma avaliação incompleta.');
  if(candidates.length>1&&String(candidates[0].valid_from_school_year||'')===String(candidates[1].valid_from_school_year||'')){
@@ -742,7 +747,7 @@ async function buildIncompleteHistoryReportRows(client){
  const targetClasses=[...new Set(Object.values(expectedByClass).flat())];
  const curricula=await fetchHistoryRows(client,'academic_history_curricula',
   'id,curriculum_key,curriculum_name,learning_path,class_code,is_active,valid_from_school_year,valid_to_school_year',
-  q=>q.in('class_code',targetClasses).eq('is_active',true));
+  q=>q.in('class_code',targetClasses));
  const linkedCurriculumIds=[...new Set(enrollments.map(x=>String(x.curriculum_id||'')).filter(Boolean))];
  const missingCurriculumIds=linkedCurriculumIds.filter(id=>!curricula.some(item=>String(item.id)===id));
  const linkedCurricula=missingCurriculumIds.length?await fetchHistoryRowsByIds(client,'academic_history_curricula',
