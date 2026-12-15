@@ -816,15 +816,19 @@ function reportPending(group){
 function reportOtherStatus(group){
  return Math.max(0,group.total-group.copied-group.missing.length-reportStatusCount(group,'duplicate')-reportOtherRejected(group)-reportStatusCount(group,'confirmed_existing')-reportPending(group));
 }
-async function generateImportReport(){
+async function generateImportReport(options={}){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
  const reportImports=await rpc('get_academic_history_import_report');
  if(!Array.isArray(reportImports))throw new Error('O Supabase devolveu um formato inválido para o relatório agregado.');
  const groups=buildImportReportGroups(reportImports);
  if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
- const client=sb();
- if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
- const incompleteHistory=await buildIncompleteHistoryReportRows(client);
+ let incompleteHistory;
+ if(Array.isArray(options.incompleteHistoryRows))incompleteHistory=options.incompleteHistoryRows;
+ else{
+  const client=sb();
+  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
+  incompleteHistory=await buildIncompleteHistoryReportRows(client);
+ }
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
  const totals={total:0,copied:0,missing:0,duplicates:0,rejectedOther:0,confirmed:0,pending:0,otherStatus:0,blocked:0,indeterminate:0};
