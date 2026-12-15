@@ -164,6 +164,7 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   const window={currentUser:{role:'admin'},AcademicHistoryMatching:{normalizeStudentName:x=>String(x||'').toLowerCase()},
    _sgeExigirDecisoesConselhoActualizadas:async y=>years.push(y),
    _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
+   calcSit:()=> 'Apto/a',
    _sgeHtmlCelulaNotaOficial:v=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
    calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
    addEventListener:(name,fn)=>{handlers[name]=fn;}};
@@ -184,6 +185,8 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   vm.createContext(context);
   vm.runInContext(historySource,context,{filename:'academic-history.js'});
   handlers['sge-login-ok']();
+  const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
+  vm.runInContext(eligibility,context);
   const build=extractFunction(certSource,'buildTabela'),preview=extractAsync(certSource,'previewCertificado');
   vm.runInContext(build+'\n'+preview+'\nthis.run=previewCertificado;',context);
   await context.run(student.id);
@@ -243,6 +246,7 @@ test('os três geradores completos recusam emissão quando a validação remota 
  window.calcNotasCiclo=certificate.calcNotasCiclo;
  vm.createContext(certificate);vm.runInContext(historySource,certificate,{filename:'academic-history.js'});
  handlers['sge-login-ok']();
+ vm.runInContext(extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado'),certificate);
  vm.runInContext(extractFunction(certSource,'buildTabela')+'\n'+extractAsync(certSource,'previewCertificado')+
   '\nthis.run=previewCertificado;',certificate);
  await assert.rejects(certificate.run('S9'),/offline/);
