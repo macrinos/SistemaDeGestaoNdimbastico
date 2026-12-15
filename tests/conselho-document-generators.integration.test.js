@@ -108,6 +108,22 @@ test('a fórmula 60/40 calcula MFD-only, NE-only e ambos vazios sem fabricar not
  assert.equal(calc({ne:null,rec:null},null),null);
 });
 
+test('situações históricas usam a designação correcta em cada classe',()=>{
+ const helper=extractFunction(appSource,'_sgeHistoricStatusLabel');
+ const context={};
+ vm.createContext(context);
+ vm.runInContext(helper+';this.label=_sgeHistoricStatusLabel;',context);
+ for(const cl of ['7','8','EJA1']){
+  assert.equal(context.label('aprovado',cl),'Transita');
+  assert.equal(context.label('reprovado',cl),'Não Transita');
+ }
+ for(const cl of ['9','EJA2']){
+  assert.equal(context.label('aprovado',cl),'Apto/a');
+  assert.equal(context.label('reprovado',cl),'Não Apto/a');
+ }
+ assert.equal(context.label('recurso','9'),'Em Recurso');
+});
+
 test('Pauta Geral executa o gerador Excel completo e preserva disciplinas não votadas',async()=>{
  const fn=extractAsync(appSource,'exportarExcelPG');
  const student={id:'S9',nome:'Aluno Teste',classe:'9',turma:'A',anoLectivo:'2026/2027'};
