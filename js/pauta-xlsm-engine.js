@@ -904,6 +904,126 @@
       }
     }
   }
+  async function resolveTermHistory(students, classCode) {
+    const historicalClasses = classCode === '8' ? ['7'] :
+      classCode === '9' ? ['7','8'] :
+      classCode === 'EJA2' ? ['EJA1'] : [];
+    if (!historicalClasses.length) return new Map();
+    const api = window.AcademicHistory;
+    if (!api || typeof api.getTermData !== 'function') {
+      throw new Error('O Histórico Escolar central não está disponível. Não é possível gerar os Termos de Frequência com o histórico anterior.');
+    }
+    const user = window.currentUser || {};
+    const roles = [user.profileRole, user.role].map(role => String(role || '').toLowerCase());
+    const canRead = roles.some(role => role === 'admin' ||
+      ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
+    if (!canRead) {
+      throw new Error('A conta actual não tem permissão para consultar o Histórico Escolar necessário aos Termos de Frequência.');
+    }
+    const result = new Map();
+    let cursor = 0;
+    const concurrency = Math.min(6, students.length);
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      while (cursor < students.length) {
+        const index = cursor++;
+        const student = students[index];
+        const data = await api.getTermData(student);
+        result.set(String(student.id), {
+          students: Array.isArray(data && data.students) ? data.students : [],
+          notes: Array.isArray(data && data.notes) ? data.notes : []
+        });
+      }
+    }));
+    return result;
+  }
+
+  function writeTermHistory(pkg, students, disciplines, historyByStudent) {
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
+    const doc = pkg.docs[termName];
+    const blockByClass = {
+      '7':  { title:'7ª Classe', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
+      '8':  { title:'8ª Classe', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' },
+      '9':  { title:'9ª Classe', startCol:'V', groupCol:'Y', orderCol:'AA', periodCol:'V', yearCol:'Y', dataCols:['V','W','X','Y'], resultCol:'V', directorCol:'V' },
+      EJA1: { title:'1º Ano', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
+      EJA2: { title:'2º Ano', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' }
+    };
+    const statusLabels = {
+      aprovado:'APROVADO/A', reprovado:'NÃO APROVADO/A', recurso:'EM RECURSO',
+      transferido:'TRANSFERIDO/A', desistente:'DESISTENTE', anulado:'ANULADO',
+      por_apurar:'POR APURAR'
+    };
+    const normDisciplineKey = value => String(value || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isLanguageSlot = value => /^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisciplineKey(value));
+    const put = (ref, value, kind) => {
+      if (value === null || value === undefined || value === '') return;
+      if (setCellValue(doc, ref, value, kind) === false) {
+        throw new Error('Não foi possível preencher o histórico: a célula ' + termName + '!' + ref + ' contém uma fórmula que deve ser preservada.');
+      }
+    };
+    const directors = window.S && Array.isArray(window.S.directores) ? window.S.directores : [];
+    const counts = { students:0, enrollments:0, grades:0 };
+    for (let i = 0; i < students.length; i++) {
+      const current = students[i];
+      const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
+      for (const historic of data.students) {
+        const block = blockByClass[String(historic.classe || '')];
+        if (!block) continue;
+        const offset = i * 48;
+        const headerRow = 18 + offset;
+        const dataRow = 21 + offset;
+        const year = String(historic.anoLectivo || '').trim();
+        if (!year) throw new Error('O histórico de ' + current.nome + ' não identifica o ano lectivo; o Termo de Frequência foi cancelado.');
+        const group = String(historic.turma || '--');
+        const period = String(historic.periodo || '--');
+        const order = String(historic.ordem || '--');
+        put(block.startCol + headerRow, block.title, 'text');
+        put(block.groupCol + headerRow, 'Turma: ' + group, 'text');
+        put(block.orderCol + headerRow, 'Nº ' + order, 'text');
+        put(block.periodCol + (19 + offset), 'Período: ' + period, 'text');
+        put(block.yearCol + (19 + offset), 'Ano Lectivo ' + year, 'text');
+
+        const director = directors.find(item => item.classe === historic.classe && item.turma === historic.turma);
+        if (director && director.nome) put(block.directorCol + (35 + offset), director.nome, 'text');
+        const status = statusLabels[String(historic._historicoStatus || '').toLowerCase()];
+        if (status) put(block.resultCol + (34 + offset), status, 'text');
+
+        const studentNotes = data.notes.filter(note =>
+          note && note.alunoId === historic.id && String(note.anoLectivo || '') === year);
+        for (let d = 0; d < disciplines.length; d++) {
+          const discipline = disciplines[d];
+          const note = studentNotes.find(item =>
+            isLanguageSlot(discipline) ? isLanguageSlot(item.disciplina) :
+              normDisciplineKey(item.disciplina) === normDisciplineKey(discipline));
+          if (!note) continue;
+          const cols = block.dataCols;
+          const values = [note.mt1, note.mt2, note.mt3];
+          for (let j = 0; j < 3; j++) {
+            const value = values[j];
+            if (value !== null && value !== undefined && value !== '') {
+              put(cols[j] + (dataRow + d), value, 'number');
+              counts.grades++;
+            }
+          }
+          let mfd = note._historicMFD ?? null;
+          if (historic.classe !== '9' && historic.classe !== 'EJA2' &&
+              typeof window._sgeNotaFinalOficial === 'function') {
+            mfd = window._sgeNotaFinalOficial(historic, discipline, note, year, mfd, false);
+          }
+          if (mfd !== null && mfd !== undefined && mfd !== '') {
+            put(cols[3] + (dataRow + d), Math.round(Number(mfd)), 'number');
+            counts.grades++;
+          }
+        }
+        counts.students++;
+        counts.enrollments++;
+      }
+    }
+    return counts;
+  }
+
   function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind) {
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
@@ -1075,6 +1195,10 @@
       const notesMap = window._buildNotasMap(allNotes);
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
+      const termHistory = await resolveTermHistory(students, classCode);
+      reportProgress('histórico anterior carregado');
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory);
+      reportProgress('histórico preenchido', JSON.stringify(historyStats));
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
       reportProgress('a serializar e validar VBA');
@@ -1083,7 +1207,7 @@
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, vbaBytes: result.vbaBytes
+          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
       toast('Pauta XLSM gerada. ' + students.length + ' alunos; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', 'success');
