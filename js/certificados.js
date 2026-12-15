@@ -568,12 +568,8 @@ async function previewCertificado(aid) {
   const a = await dbGet('alunos', aid);
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
 
+  // A pré-visualização é administrativa e não depende da situação de aprovação.
   const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
-  const elegibilidade = await window._sgeVerificarElegibilidadeCertificado(a,dadosCiclo);
-  if(!elegibilidade.eligible){
-    if(pv)pv.innerHTML='<div class="alert a-w"><strong>Certificado não emitido.</strong><p>O aluno não está aprovado no ano lectivo '+escHTML(elegibilidade.ano)+'. Situação oficial: '+escHTML(elegibilidade.status)+'. Apenas alunos aprovados podem receber certificado de conclusão.</p></div>';
-    return;
-  }
   const calculadorMedia = window.calcularMediaFinalCertificado || calcularMediaFinalCertificado;
   const calculoMedia = calculadorMedia(dadosCiclo,a);
   const { ciclo, idxAtual, dd, npClasse } = dadosCiclo;
@@ -715,19 +711,12 @@ async function exportarCertExcel() {
   if (trmF) alunos = alunos.filter(a => a.turma===trmF);
   if (!alunos.length) { (window.toast||function(){})('Nenhum aluno para exportar.','error'); return; }
 
-  (window.toast||function(){})('A validar a situação final dos alunos...','info');
-  const notasElegibilidade=await getAllNotasAno();
-  const elegiveis=[],bloqueados=[],dadosPorAluno=new Map();
+  (window.toast||function(){})('A preparar os certificados para exportação...','info');
+  const todasNotas=await getAllNotasAno();
+  const dadosPorAluno=new Map();
   for(const aluno of alunos){
-    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:notasElegibilidade});
-    const estado=await window._sgeVerificarElegibilidadeCertificado(aluno,dados,notasElegibilidade);
-    if(estado.eligible){elegiveis.push(aluno);dadosPorAluno.set(String(aluno.id),dados);}
-    else bloqueados.push({nome:aluno.nome||'Aluno',status:estado.status});
-  }
-  alunos=elegiveis;
-  if(!alunos.length){
-    (window.toast||function(){})('Nenhum aluno aprovado está elegível para emissão de certificado. '+bloqueados.length+' aluno(s) bloqueado(s).','warning',8000);
-    return;
+    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:todasNotas});
+    dadosPorAluno.set(String(aluno.id),dados);
   }
 
   const wb = XLSX.utils.book_new();
@@ -865,7 +854,7 @@ async function exportarCertExcel() {
   XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo Geral');
 
   XLSX.writeFile(wb, 'Certificados_'+(Sv.ano||'').replace('/','_')+'.xlsx');
-  (window.toast||function(){})('Excel exportado com ' + alunos.length + ' certificado(s)!'+(bloqueados.length?' '+bloqueados.length+' aluno(s) não aprovado(s) foram excluídos.':''),'success',8000);
+  (window.toast||function(){})('Excel exportado com ' + alunos.length + ' certificado(s)!','success',8000);
 }
 
 // Eventos botões de topo da aba
