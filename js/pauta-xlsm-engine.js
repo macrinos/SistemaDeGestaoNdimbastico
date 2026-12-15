@@ -433,9 +433,22 @@
     insertRowsInSheet(targetDoc, ops, sheetName);
     // Corrigir referências explícitas ao nome da folha em todas as restantes folhas.
     for (const [name, doc] of Object.entries(pkg.docs)) {
-      if (name !== sheetName) shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
+      if (name !== sheetName) {
+        const started = Date.now();
+        const formulaCount = childrenByName(doc, 'f').length;
+        shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
+        if (typeof window.__SGE_PautaProgress === 'function') {
+          window.__SGE_PautaProgress('diagnóstico expansão: referências entre folhas',
+            sheetName + ' -> ' + name + ' | ' + formulaCount + ' fórmulas | ' + (Date.now() - started) + 'ms');
+        }
+      }
     }
+    const namesStarted = Date.now();
     shiftDefinedNames(pkg.workbookDoc, sheetName, at, extra);
+    if (typeof window.__SGE_PautaProgress === 'function') {
+      window.__SGE_PautaProgress('diagnóstico expansão: nomes definidos',
+        sheetName + ' | ' + (Date.now() - namesStarted) + 'ms');
+    }
     return extra;
   }
   function expandMiniPauta(pkg, map, rosterCount) {
