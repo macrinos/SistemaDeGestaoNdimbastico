@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
+const migration = fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215160000_academic_history_import_report_aggregate.sql'),'utf8');
 let rpcCalls = [];
 let writtenWorkbook = null;
 const fixtureImports = Array.from({length:56},(_,index)=>({
@@ -70,4 +71,14 @@ test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
 test('não mantém a estratégia antiga de descarregar cada importação em paralelo',()=>{
   assert.match(source,/rpc\('get_academic_history_import_report'\)/);
   assert.doesNotMatch(source,/Promise\.all\(\[\.\.\.new Set\(ids\)\]\.map\(id=>getImport\(id\)\)\)/);
+});
+
+
+test('RPC agregada mantém invoker, valida administrador e restringe EXECUTE',()=>{
+  assert.match(migration,/security invoker/i);
+  assert.match(migration,/auth\.uid\(\) is null or not private\.can_manage_academic_history\(\)/i);
+  assert.match(migration,/revoke all on function public\.get_academic_history_import_report\(\) from public, anon/i);
+  assert.match(migration,/grant execute on function public\.get_academic_history_import_report\(\) to authenticated/i);
+  assert.match(migration,/jsonb_agg\(jsonb_build_object/i);
+  assert.doesNotMatch(migration,/jsonb_agg\(to_jsonb\(r\)/i);
 });
