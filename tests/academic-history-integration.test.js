@@ -452,8 +452,11 @@ test('Termos expõe a edição manual auditada de MTs e dos metadados da matríc
 });
 
 test('RPC SQL grava MT1/MT2/MT3, recalcula MFD e mantém auditoria e proveniência manual',()=>{
+  assert.match(manualTermMigration,/create or replace function private\.save_manual_academic_history_term_internal/i);
   assert.match(manualTermMigration,/create or replace function public\.save_manual_academic_history_term/i);
   assert.match(manualTermMigration,/security definer/i);
+  assert.match(manualTermMigration,/security invoker/i);
+  assert.match(manualTermMigration,/required_for_enrollment=true/i);
   assert.match(manualTermMigration,/round\(\(coalesce\(v_mt1,0\)\+coalesce\(v_mt2,0\)\+coalesce\(v_mt3,0\)\)\/3,0\)/i);
   assert.match(manualTermMigration,/academic_history_audit_log/i);
   assert.match(manualTermMigration,/grade_source=case when/i);
