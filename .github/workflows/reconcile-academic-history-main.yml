@@ -185,19 +185,12 @@ jobs:
           source_end = source.index('async function openImport', source_start)
           report = source[source_start:source_end]
           old = "if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');\n\n const sorted="
-          new = """if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
- const client=sb();
- if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
- const incompleteHistory=await buildIncompleteHistoryReportRows(client);
- const sorted="""
+          new = "if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');\n const client=sb();\n if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');\n const incompleteHistory=await buildIncompleteHistoryReportRows(client);\n const sorted="
           if old not in report:
               raise SystemExit('Não foi possível integrar a análise de históricos incompletos no relatório agregado.')
           report = report.replace(old, new, 1)
           old = "XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');\n const used=new Set(['resumo']);"
-          new = """XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
- const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
- XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
- const used=new Set(['resumo','históricos incompletos']);"""
+          new = "XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');\n const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);\n XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');\n const used=new Set(['resumo','históricos incompletos']);"
           if old not in report:
               raise SystemExit('Não foi possível inserir a folha de históricos incompletos.')
           report = report.replace(old, new, 1)
