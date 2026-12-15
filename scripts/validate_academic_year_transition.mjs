@@ -7,6 +7,7 @@ const history = readFileSync(new URL('../js/academic-history.js', import.meta.ur
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 assert.ok(migration.includes('security invoker'), 'A RPC de transição deve respeitar RLS.');
+assert.ok(/select\s+status\s+into\s+v_previous_closure_status[\s\S]+?where id=v_closure\.previous_version_id/i.test(migration), 'A transição deve recuperar o estado da versão anterior ao reabrir.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'Apenas o administrador pode executar a transição.');
 assert.ok(migration.includes("v_closure.status<>'reviewing'"), 'A revisão administrativa tem de anteceder a materialização.');
 assert.ok(migration.includes("v_closure.status in ('transition_ready','archived','opened')"), 'A repetição da transição deve ser idempotente depois da materialização e do arquivo.');
