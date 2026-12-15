@@ -27,7 +27,7 @@ assert.ok(lifecycle.includes("rpc('open_academic_year'"), 'A interface deve cham
 assert.ok(lifecycle.includes("Object.assign(window.S,cfgData.v)"), 'A interface deve sincronizar as definições recebidas do Supabase.');
 assert.ok(lifecycle.includes("window._invalidarCache?.('alunos')"), 'A abertura deve invalidar a cache operacional.');
 assert.ok(lifecycle.includes("window._iniciarListenerNotasTempoReal?.()"), 'A abertura deve reiniciar o listener de notas para o novo ano.');
-assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])"), 'O processo aberto deve continuar localizável após mudar o ano activo.');
+assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])"), 'O processo aberto deve continuar localizável após mudar o ano activo.');
 assert.ok(lifecycle.includes("lastClosureStatus==='opened'"), 'A interface deve reconhecer o estado aberto.');
 assert.ok(index.includes('20261215-final-audit2'), 'A cache do assistente deve ser renovada.');
 
