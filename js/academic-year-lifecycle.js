@@ -42,6 +42,23 @@ function inspectGrades(student,notesMap,year){
  }
  return {any,missing,disciplineCount:disciplines.length};
 }
+function stableSnapshotValue(value){
+ if(Array.isArray(value))return value.map(stableSnapshotValue);
+ if(value&&typeof value==='object'){
+  const result={};
+  Object.keys(value).sort().forEach(key=>{result[key]=stableSnapshotValue(value[key]);});
+  return result;
+ }
+ return value;
+}
+function buildSourceSnapshot(students,notes,councilDecisions){
+ const byId=rows=>(rows||[]).slice().sort((a,b)=>String(a?.id||'').localeCompare(String(b?.id||'')));
+ return JSON.stringify(stableSnapshotValue({
+  students:byId(students),
+  notes:byId(notes),
+  council_decisions:Array.isArray(councilDecisions)?councilDecisions:[]
+ }));
+}
 function classify(student,notesMap,year){
  const gradeCheck=inspectGrades(student,notesMap,year);
  if(!gradeCheck.any&&!student._desistidoTri)return {key:'pending',label:'Sem classificações',gradeCheck};
@@ -70,6 +87,10 @@ async function analyze(yearOverride=null){
   if(!students.length)throw new Error('Não foram encontrados alunos operacionais para '+year+'. O encerramento não pode avançar.');
   if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function')throw new Error('O validador remoto das decisões do Conselho não está disponível.');
   await window._sgeExigirDecisoesConselhoActualizadas(year);
+  const councilResult=await rawClient().rpc('sge_conselho_decisoes_ano',{p_ano:year});
+  if(councilResult.error)throw new Error('Não foi possível obter a fotografia das decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
+  if(!Array.isArray(councilResult.data))throw new Error('O Supabase não devolveu uma fotografia válida das decisões do Conselho.');
+  const sourceSnapshot=buildSourceSnapshot(students,notes,councilResult.data);
   const notesMap=window._buildNotasMap(notes);
   const rows=students.map(student=>({student,result:classify(student,notesMap,year)}));
   const counts={total:students.length,notes:notes.length,approved:0,finalist:0,review:0,pending:0};
@@ -83,7 +104,7 @@ async function analyze(yearOverride=null){
   });
   const blockers=[];
   if(counts.pending)blockers.push(counts.pending+' aluno(s) com classificações ausentes/incompletas ou situação por regularizar');
-  lastAnalysis={year,nextYear:nextYear(year),students,notes,rows,counts,byClass,blockers,createdAt:new Date().toISOString()};
+  lastAnalysis={year,nextYear:nextYear(year),students,notes,rows,counts,byClass,blockers,councilDecisions:councilResult.data,sourceSnapshot,createdAt:new Date().toISOString()};
   renderAnalysis(lastAnalysis);
   return lastAnalysis;
  }finally{
@@ -98,6 +119,23 @@ async function persistResults(){
  const btn=$('ayl-consolidate');
  if(btn){btn.disabled=true;btn.textContent='A guardar resultados…';}
  try{
+  // A análise pode ter ficado aberta enquanto as notas ou decisões eram alteradas.
+  // Limpa a cache e compara novamente a fonte remota antes de congelar os resultados.
+  const analyzed=lastAnalysis;
+  if(typeof window._invalidarCache==='function')window._invalidarCache();
+  const [freshStudents,freshNotes]=await Promise.all([
+   window.getAlunosAnoLectivo(analyzed.year),
+   window.getNotasAnoLectivo(analyzed.year)
+  ]);
+  await window._sgeExigirDecisoesConselhoActualizadas(analyzed.year);
+  const freshCouncil=await client.rpc('sge_conselho_decisoes_ano',{p_ano:analyzed.year});
+  if(freshCouncil.error)throw new Error('Não foi possível revalidar as decisões do Conselho antes da consolidação: '+(freshCouncil.error.message||String(freshCouncil.error)));
+  if(!Array.isArray(freshCouncil.data))throw new Error('A revalidação do Conselho não devolveu uma lista válida.');
+  const freshSnapshot=buildSourceSnapshot(freshStudents,freshNotes,freshCouncil.data);
+  if(freshSnapshot!==analyzed.sourceSnapshot){
+   await analyze(analyzed.year);
+   throw new Error('As notas, os alunos ou as decisões do Conselho foram alterados depois da análise. A análise foi actualizada; reveja os novos resultados e volte a guardar a consolidação.');
+  }
   const begin=await client.rpc('begin_academic_year_closure',{
    p_school_year:lastAnalysis.year,
    p_next_school_year:lastAnalysis.nextYear
@@ -137,10 +175,7 @@ async function persistResults(){
     }
    };
   });
-  const councilResult=await client.rpc('sge_conselho_decisoes_ano',{p_ano:lastAnalysis.year});
-  if(councilResult.error)throw new Error('Não foi possível fotografar as decisões oficiais do Conselho: '+(councilResult.error.message||String(councilResult.error)));
-  if(!Array.isArray(councilResult.data))throw new Error('O Supabase não devolveu uma lista válida das decisões oficiais do Conselho.');
-  const councilDecisions=councilResult.data;
+  const councilDecisions=freshCouncil.data;
   const saved=await client.rpc('consolidate_academic_year_results',{
    p_closure_id:closureId,
    p_school_year:lastAnalysis.year,
