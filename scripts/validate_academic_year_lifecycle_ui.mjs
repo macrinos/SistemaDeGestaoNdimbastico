@@ -21,6 +21,14 @@ assert.ok(persistBlock.indexOf('window._invalidarCache()') < persistBlock.indexO
 assert.ok(persistBlock.indexOf('freshSnapshot!==analyzed.sourceSnapshot') < persistBlock.indexOf("rpc('begin_academic_year_closure'"),
   'A consolidação deve detectar alterações antes de iniciar o encerramento.');
 assert.ok(persistBlock.includes('student_snapshot:Object.fromEntries'), 'A consolidação deve enviar a fotografia completa do aluno para validação transaccional.');
+assert.ok(js.includes('lastPendingIdentityCount===0&&lastPendingTransitionCount===0'),
+  'A materialização só deve ser desbloqueada quando as duas filas de revisão estiverem vazias.');
+assert.ok(js.includes("lastPendingIdentityCount=list.filter(row=>row.review_status==='pending').length"),
+  'A interface deve contar as identidades ainda não resolvidas.');
+assert.ok(js.includes("lastPendingTransitionCount=rows.filter(row=>row.review_status==='pending').length"),
+  'A interface deve contar as decisões administrativas ainda pendentes.');
+assert.ok(!js.includes('Revisão administrativa concluída. Identidades e destinos estão prontos'),
+  'A interface não pode declarar a revisão concluída enquanto existirem pendências.');
 assert.ok(persistBlock.includes('await analyze(analyzed.year)'),
   'Se os dados mudarem, a análise deve ser actualizada e a gravação interrompida.');
 
