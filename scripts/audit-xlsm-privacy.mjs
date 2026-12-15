@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import XLSX from 'xlsx';
 
-const root=process.cwd(), dirs=['.','modelos-historico-escolar','docs/modelos-exame'];
+const root=process.cwd(), dirs=['.','modelos','modelos-historico-escolar','docs/modelos-exame'];
 const files=[];
 for(const dir of dirs){const absolute=path.join(root,dir);if(!fs.existsSync(absolute))continue;for(const name of fs.readdirSync(absolute)){if(!/\.xlsm$/i.test(name))continue;const full=path.join(absolute,name);if(fs.statSync(full).isFile())files.push(full);}}
 const seen=new Set(),results=[];
