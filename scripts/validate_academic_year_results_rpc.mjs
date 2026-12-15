@@ -17,4 +17,14 @@ assert.match(sql, /jsonb_typeof\(p_council_decisions\) <> 'array'/i, 'A fotograf
 assert.match(sql, /council_decisions_snapshot=p_council_decisions/i, 'As decisões oficiais do Conselho devem ser congeladas com os resultados.');
 assert.match(sql, /grant execute on function public\.consolidate_academic_year_results\(uuid,text,text,jsonb,jsonb,jsonb\)/i, 'A assinatura da RPC deve incluir a fotografia das decisões do Conselho.');
 assert.match(sql, /insert into public\.academic_year_audit_log/i, 'A consolidação deve gerar auditoria na mesma transacção.');
+
+assert.match(sql, /count\(\*\) into v_current_student_count[\s\S]*v_current_student_count <> jsonb_array_length\(p_results\)/i,
+  'A consolidação deve detectar alunos adicionados ou removidos depois da análise.');
+assert.match(sql, /student_snapshot[\s\S]*a\.data is not distinct from/i,
+  'A consolidação deve comparar a fotografia integral de cada aluno com a fonte actual.');
+assert.match(sql, /jsonb_agg\(jsonb_build_object\('id',n\.id::text\) \|\| n\.data order by n\.id\)/i,
+  'A consolidação deve comparar as classificações completas por aluno com as notas actuais.');
+assert.match(sql, /v_current_note_count <> v_snapshot_note_count/i,
+  'A consolidação deve detectar classificações novas ou removidas depois da análise.');
+
 console.log('PASS — RPC transaccional, autorização, duplicados, finalistas, revisão, fotografia do Conselho e auditoria.');
