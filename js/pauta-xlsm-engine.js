@@ -720,8 +720,16 @@
       const ref = teacherCol + (startRow + i);
       const teacher = String(selectedTeachers && selectedTeachers[i] || '');
       const raw = getCellRaw(inicio, ref);
-      if (raw.formula) clearFormulaCachedValue(inicio, ref);
-      else setCellValue(inicio, ref, teacher, 'text');
+      if (raw.formula && classCode === 'EJA1') {
+        // O EJA1 tem fórmulas matriciais de associação; a escolha é gravada
+        // na Planificação Docente e a fórmula original permanece intacta.
+        clearFormulaCachedValue(inicio, ref);
+      } else {
+        // Nos restantes modelos, a confirmação administrativa prevalece
+        // sobre fórmulas/cache antigas do modelo, incluindo a opção sem professor.
+        if (raw.formula) clearCellInput(inicio, ref);
+        setCellValue(inicio, ref, teacher, 'text');
+      }
       resolved.push({ discipline: disciplines[i], teacher, sourceCell: ref });
     }
     return resolved;
