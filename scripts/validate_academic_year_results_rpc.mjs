@@ -21,7 +21,7 @@ assert.match(sql, /insert into public\.academic_year_audit_log/i, 'A consolidaç
 
 assert.match(sql, /count\(\*\) into v_current_student_count[\s\S]*v_current_student_count <> jsonb_array_length\(p_results\)/i,
   'A consolidação deve detectar alunos adicionados ou removidos depois da análise.');
-assert.match(sql, /student_snapshot[\s\S]*a\.data - 'id' is not distinct from/i,
+assert.match(sql, /student_snapshot[\s\S]*\(a\.data - 'id'\) is not distinct from/i,
   'A consolidação deve comparar a fotografia integral de cada aluno com a fonte actual.');
 assert.match(sql, /jsonb_agg\(jsonb_build_object\('id',n\.id::text\) \|\| n\.data order by n\.id::text collate "C"\)/i,
   'A consolidação deve comparar as classificações completas por aluno com as notas actuais.');
