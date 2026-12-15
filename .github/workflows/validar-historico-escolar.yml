@@ -16,6 +16,9 @@ on:
       - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
       - "supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"
       - "supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"
+      - "supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"
+      - "supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"
+      - "supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
       - "js/academic-history*.js"
       - "js/app.js"
@@ -30,6 +33,9 @@ on:
       - "supabase/migrations/20261213200000_academic_history_core.sql"
       - "supabase/migrations/20261213213000_academic_history_workflows.sql"
       - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
+      - "supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"
+      - "supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"
+      - "supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
       - "js/academic-history*.js"
       - "js/app.js"
@@ -105,6 +111,7 @@ jobs:
               Path("supabase/migrations/20261214143815_academic_history_grade_repair_private_function.sql"),
               Path("supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"),
               Path("supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"),
+              Path("supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -213,6 +220,7 @@ jobs:
           review_sql = workflow_sql.split("create or replace function public.review_academic_history_row", 1)[1].split("create or replace function public.commit_academic_history_import", 1)[0]
           history_replace_sql = paths[6].read_text(encoding="utf-8")
           audit_action_sql = paths[7].read_text(encoding="utf-8")
+          archive_sql = paths[8].read_text(encoding="utf-8")
           assert "v_import_status <> 'review'" in review_sql
           assert "function private.replace_academic_history_import_with_rows" in history_replace_sql.lower()
           assert "pg_advisory_xact_lock" in history_replace_sql
@@ -230,6 +238,16 @@ jobs:
           assert "grant execute on function public.replace_academic_history_import_with_rows" in history_replace_sql.lower()
           assert "drop constraint if exists academic_history_audit_log_action_check" in audit_action_sql.lower()
           assert "replaced" in audit_action_sql.lower()
+          assert "academic_history_import_row_archive" in archive_sql
+          assert "enable row level security" in archive_sql.lower()
+          assert "private.archive_academic_history_import_exceptions" in archive_sql
+          assert "on conflict (source_import_row_id) do nothing" in archive_sql.lower()
+          assert "delete from public.academic_history_import_rows" in archive_sql.lower()
+          assert "match_status in ('rejected','duplicate')" in archive_sql
+          assert "perform private.archive_academic_history_import_exceptions(p_import_id)" in archive_sql
+          assert "row_archive_batch_id" in archive_sql
+          assert "create or replace function public.get_academic_history_import_report" in archive_sql.lower()
+          assert "from public.academic_history_import_row_archive" in archive_sql.lower()
           print(f"SQL parse OK: {parsed_count} statements across {len(paths)} migrations")
           print(f"Security, RLS and transactional invariants OK: {len(required)} tables and 10 RPCs")
           PY
