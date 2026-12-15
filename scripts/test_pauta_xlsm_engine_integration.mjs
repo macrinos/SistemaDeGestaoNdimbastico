@@ -35,7 +35,22 @@ function hasFormula(doc, ref) {
   const cell=cellIndex(doc).get(ref);
   return !!cell?.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f').length;
 }
+async function sheetXml(zip, sheetName) {
+  const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
+  const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
+  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const relMap=new Map([...rel.getElementsByTagName('Relationship')].map(x=>[x.getAttribute('Id'),x.getAttribute('Target')]));
+  const sheet=[...wb.getElementsByTagName('sheet')].find(x=>x.getAttribute('name')===sheetName);
+  assert.ok(sheet,'Folha em falta: '+sheetName);
+  const target=relMap.get(sheet.getAttributeNS(ns,'id'));
+  const filePath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\/+/, '');
+  return zip.file(filePath.replace(/^xl\/\.\//,'xl/')).async('text');
+}
 async function sheetDoc(zip, sheetName) {
+  return readXml(await sheetXml(zip, sheetName));
+}
+function cellValueXml(xml, ref) {
+  const escaped=ref.replace(/[.*+?^${}()|[\]\\]/g,'\\async function sheetDoc(zip, sheetName) {
   const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
   const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
   const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -45,6 +60,28 @@ async function sheetDoc(zip, sheetName) {
   const target=relMap.get(sheet.getAttributeNS(ns,'id'));
   const filePath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\/+/, '');
   return readXml(await zip.file(filePath.replace(/^xl\/\.\//,'xl/')).async('text'));
+}');
+  const match=xml.match(new RegExp('<c\\b[^>]*\\br="' + escaped + '"[^>]*>([\\s\\S]*?)<\\/c>'));
+  if(!match)return '';
+  const body=match[1];
+  const type=(match[0].match(/\\bt="([^"]+)"/)||[])[1]||'';
+  if(type==='inlineStr')return (body.match(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>/)||[])[1]||'';
+  return (body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v>/)||[])[1]||'';
+}
+function hasFormulaXml(xml, ref) {
+  const escaped=ref.replace(/[.*+?^${}()|[\]\\]/g,'\\async function sheetDoc(zip, sheetName) {
+  const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
+  const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
+  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const relMap=new Map([...rel.getElementsByTagName('Relationship')].map(x=>[x.getAttribute('Id'),x.getAttribute('Target')]));
+  const sheet=[...wb.getElementsByTagName('sheet')].find(x=>x.getAttribute('name')===sheetName);
+  assert.ok(sheet,'Folha em falta: '+sheetName);
+  const target=relMap.get(sheet.getAttributeNS(ns,'id'));
+  const filePath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\/+/, '');
+  return readXml(await zip.file(filePath.replace(/^xl\/\.\//,'xl/')).async('text'));
+}');
+  const match=xml.match(new RegExp('<c\\b[^>]*\\br="' + escaped + '"[^>]*>([\\s\\S]*?)<\\/c>'));
+  return !!match && /<f(?:\\s|>)/.test(match[1]);
 }
 function fixture(classCode, group) {
   return Array.from({length:58},(_,i)=>{
@@ -139,7 +176,7 @@ async function generate(classCode,mapFile,template) {
   const inicio=await sheetDoc(zip,map.sheets.metadata);
   const lista=await sheetDoc(zip,map.sheets.students);
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
-  const termos=await sheetDoc(zip,'Termos de Frequência');
+  const termosXml=await sheetXml(zip,'Termos de Frequência');
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
@@ -167,36 +204,36 @@ async function generate(classCode,mapFile,template) {
   const expectedHistory=classCode==='9'?116:['8','EJA2'].includes(classCode)?58:0;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
   if(classCode==='8'){
-    assert.equal(cellValue(termos,'F18'),'7ª Classe','8ª: classe histórica no primeiro bloco');
-    assert.equal(cellValue(termos,'I18'),'Turma: G','8ª: turma histórica');
-    assert.equal(cellValue(termos,'K18'),'Nº 10','8ª: número de ordem histórico');
-    assert.equal(cellValue(termos,'F19'),'Período: Manhã','8ª: período histórico');
-    assert.equal(cellValue(termos,'I19'),'Ano Lectivo 2024/2025','8ª: ano histórico');
-    assert.equal(cellValue(termos,'F21'),'10','8ª: MT1 histórica');
-    assert.equal(cellValue(termos,'G21'),'11','8ª: MT2 histórica');
-    assert.equal(cellValue(termos,'H21'),'12','8ª: MT3 histórica');
-    assert.equal(cellValue(termos,'I21'),'11','8ª: MFD histórica');
-    assert.equal(cellValue(termos,'F34'),'APROVADO/A','8ª: situação histórica');
-    assert.equal(cellValue(termos,'F35'),'Director Histórico 7','8ª: director histórico');
-    assert.ok(hasFormula(termos,'N21'),'8ª: fórmula da classe actual foi preservada');
+    assert.equal(cellValueXml(termosXml,'F18'),'7ª Classe','8ª: classe histórica no primeiro bloco');
+    assert.equal(cellValueXml(termosXml,'I18'),'Turma: G','8ª: turma histórica');
+    assert.equal(cellValueXml(termosXml,'K18'),'Nº 10','8ª: número de ordem histórico');
+    assert.equal(cellValueXml(termosXml,'F19'),'Período: Manhã','8ª: período histórico');
+    assert.equal(cellValueXml(termosXml,'I19'),'Ano Lectivo 2024/2025','8ª: ano histórico');
+    assert.equal(cellValueXml(termosXml,'F21'),'10','8ª: MT1 histórica');
+    assert.equal(cellValueXml(termosXml,'G21'),'11','8ª: MT2 histórica');
+    assert.equal(cellValueXml(termosXml,'H21'),'12','8ª: MT3 histórica');
+    assert.equal(cellValueXml(termosXml,'I21'),'11','8ª: MFD histórica');
+    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','8ª: situação histórica');
+    assert.equal(cellValueXml(termosXml,'F35'),'Director Histórico 7','8ª: director histórico');
+    assert.ok(hasFormulaXml(termosXml,'N21'),'8ª: fórmula da classe actual foi preservada');
   }
   if(classCode==='9'){
-    assert.equal(cellValue(termos,'F18'),'7ª Classe','9ª: 7ª classe histórica');
-    assert.equal(cellValue(termos,'N18'),'8ª Classe','9ª: 8ª classe histórica');
-    assert.equal(cellValue(termos,'F21'),'10','9ª: nota da 7ª classe');
-    assert.equal(cellValue(termos,'N21'),'10','9ª: nota da 8ª classe');
-    assert.equal(cellValue(termos,'F34'),'APROVADO/A','9ª: situação da 7ª classe');
-    assert.equal(cellValue(termos,'N34'),'APROVADO/A','9ª: situação da 8ª classe');
-    assert.ok(hasFormula(termos,'V21'),'9ª: fórmula da classe actual foi preservada');
+    assert.equal(cellValueXml(termosXml,'F18'),'7ª Classe','9ª: 7ª classe histórica');
+    assert.equal(cellValueXml(termosXml,'N18'),'8ª Classe','9ª: 8ª classe histórica');
+    assert.equal(cellValueXml(termosXml,'F21'),'10','9ª: nota da 7ª classe');
+    assert.equal(cellValueXml(termosXml,'N21'),'10','9ª: nota da 8ª classe');
+    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','9ª: situação da 7ª classe');
+    assert.equal(cellValueXml(termosXml,'N34'),'APROVADO/A','9ª: situação da 8ª classe');
+    assert.ok(hasFormulaXml(termosXml,'V21'),'9ª: fórmula da classe actual foi preservada');
   }
   if(classCode==='EJA2'){
-    assert.equal(cellValue(termos,'F18'),'1º Ano','EJA2: identificação do 1º Ano histórico');
-    assert.equal(cellValue(termos,'I18'),'Turma: G','EJA2: turma histórica');
-    assert.equal(cellValue(termos,'K18'),'Nº 10','EJA2: ordem histórica');
-    assert.equal(cellValue(termos,'F21'),'10','EJA2: MT1 histórica');
-    assert.equal(cellValue(termos,'I21'),'11','EJA2: MFD histórica');
-    assert.equal(cellValue(termos,'F34'),'APROVADO/A','EJA2: situação histórica');
-    assert.ok(hasFormula(termos,'N21'),'EJA2: fórmula da classe actual foi preservada');
+    assert.equal(cellValueXml(termosXml,'F18'),'1º Ano','EJA2: identificação do 1º Ano histórico');
+    assert.equal(cellValueXml(termosXml,'I18'),'Turma: G','EJA2: turma histórica');
+    assert.equal(cellValueXml(termosXml,'K18'),'Nº 10','EJA2: ordem histórica');
+    assert.equal(cellValueXml(termosXml,'F21'),'10','EJA2: MT1 histórica');
+    assert.equal(cellValueXml(termosXml,'I21'),'11','EJA2: MFD histórica');
+    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','EJA2: situação histórica');
+    assert.ok(hasFormulaXml(termosXml,'N21'),'EJA2: fórmula da classe actual foi preservada');
   }
   console.log('PASS '+classCode+': 58 alunos; língua minoritária; histórico dos anos anteriores; metadados; lista; professores; VBA byte a byte.');
   dom.window.close();
