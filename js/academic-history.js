@@ -667,7 +667,8 @@ function buildIncompleteHistoryRows(data){
       variant:variant,variantUnknown:!!subject.is_foreign_language_slot&&!variant
      });
     }
-    if(missingSubjects.length)reason='Classificações em falta em '+missingSubjects.length+' de '+required.length+' disciplinas obrigatórias';
+    if(missingSubjects.length===required.length)reason='Matrícula existente sem classificações registadas';
+    else if(missingSubjects.length)reason='Classificações parciais: em falta em '+missingSubjects.length+' de '+required.length+' disciplinas obrigatórias';
    }
    if(reason){
     if(!enrollment)missingSubjects=required.map(subject=>({
