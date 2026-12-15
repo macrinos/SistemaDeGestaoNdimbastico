@@ -13,6 +13,7 @@ const TURMAS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P',
 const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'1º Ano EJA','EJA2':'2º Ano EJA'};
 const CLASSES_LIST = Object.keys(CLASSES_MAP);
 const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const DISC_EJA_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
 const TOTAL_DISC = 12;
 
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
@@ -3868,7 +3869,7 @@ function discs(aluno) {
   // usa-se a opção registada no aluno. Normalizar rótulos evita tratar
   // "Língua Francesa" como Inglês por não ser exactamente "Francês".
   const dtTurma = (S.directores||[]).find(d => d.classe === (aluno&&aluno.classe) && d.turma === (aluno&&aluno.turma));
-  const linguaRaw = (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
+  const linguaRaw = (aluno && aluno._historicalLanguageOverride) || (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
   const lng = /fran[cç]/i.test(String(linguaRaw)) ? 'Língua Francesa' : 'Língua Inglesa';
 
   let lista;
@@ -3880,13 +3881,17 @@ function discs(aluno) {
     if (temIng || temFra) {
       lista = lista.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa');
       lista.push(lng); // adicionar apenas a língua correcta
-    } else if (aluno && ['9','EJA1','EJA2'].includes(aluno.classe)) {
+    } else if (aluno && ['7','8','9','EJA1','EJA2'].includes(aluno.classe)) {
       // Os modelos oficiais destes ciclos exigem uma língua estrangeira activa.
       lista.push(lng);
     }
   } else {
-    lista = [...DISC_BASE];
+    lista = [...(aluno&&aluno.classe==='EJA1'?DISC_EJA_BASE:DISC_BASE)];
     lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
+  }
+  if(aluno&&aluno.classe==='EJA1'){
+    lista=lista.filter(d=>!_sgeIsEducacaoFisica(d)).map(d=>/laboral/i.test(String(d))?'Ed. Laboral':d);
+    if(!lista.some(d=>/laboral/i.test(String(d))))lista.push('Ed. Laboral');
   }
 
   // O modelo oficial da 9.ª Classe analisado é a variante "Sem Empreend.".
@@ -8192,6 +8197,7 @@ async function previewTermo(aid, modoEdicao){
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
   const idxClsAtual = clsOrdem.indexOf(a.classe);
   const dd = discs(a);
+  const escTerm = value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
   const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
   const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
@@ -8205,6 +8211,7 @@ async function previewTermo(aid, modoEdicao){
     // Uma coluna é "futura" (sem dados) se:
     //   ci > idxClsAtual
     const eColFutura = ci > idxClsAtual;
+    let ddCol;
     let aHist = null;
     if (!eColFutura) {
       if (ci === idxClsAtual) {
@@ -8227,11 +8234,21 @@ async function previewTermo(aid, modoEdicao){
         }
       }
     }
+    if(!aHist && !eColFutura && ci<idxClsAtual){
+      aHist={id:'manual-history:'+aid+':'+cl,nome:a.nome,processo:a.processo,ordem:'',classe:cl,anoLectivo:'',turma:'',periodo:a.periodo,lingua:a.lingua,_historicoCentral:true,_historicoStatus:'por_apurar',_manualHistoryMissing:true,_historicoEnrollment:{}};
+    }
+    const historicLanguageNote=aHist?(historicoCentral.notes||[]).find(note=>note.alunoId===aHist.id&&/^Língua (Francesa|Inglesa)$/.test(String(note.disciplina||''))):null;
+    const historicLanguageVariant=aHist?(
+      aHist._historicoEnrollment?.foreign_language||
+      ((aHist.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||'').toLowerCase().includes('ingl')?'ingles':''))||
+      (historicLanguageNote?.disciplina==='Língua Francesa'?'frances':(historicLanguageNote?.disciplina==='Língua Inglesa'?'ingles':''))
+    ):'';
+    ddCol=discs({...a,classe:cl,turma:aHist?.turma||a.turma,lingua:historicLanguageVariant==='frances'?'Francês':(historicLanguageVariant==='ingles'?'Inglês':(aHist?.lingua||a.lingua)),_historicalLanguageOverride:ci<idxClsAtual&&historicLanguageVariant?(historicLanguageVariant==='frances'?'Francês':'Inglês'):undefined,periodo:isNoite?'Noite':a.periodo});
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
-      if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
+      if (!aHist._manualHistoryMissing && (!anoH || anoH === '---')) throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
       if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
@@ -8239,7 +8256,7 @@ async function previewTermo(aid, modoEdicao){
     }
     const getTermNote = disc => {
       const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
-      if(!aHist) return empty;
+      if(!aHist || aHist._manualHistoryMissing) return empty;
       if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
       const normDisc = value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
       const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
@@ -8247,7 +8264,7 @@ async function previewTermo(aid, modoEdicao){
         (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
     };
     let lns='';
-    dd.forEach((d,di)=>{
+    ddCol.forEach((d,di)=>{
       const n = getTermNote(d);
       const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
       const mfd = aHist && aHist.classe!=='9' && aHist.classe!=='EJA2'
@@ -8257,13 +8274,26 @@ async function previewTermo(aid, modoEdicao){
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
-      if (modoEdicao && ci <= idxClsAtual && aHist && !aHist._historicoCentral) {
-        // Células editáveis em todas as colunas não-futuras (actual e passadas)
-        lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt1" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt2" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt3" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+      if (modoEdicao && ci <= idxClsAtual && aHist && (aHist._historicoCentral || aHist._manualHistoryMissing || !aHist._historicoCentral)) {
+        const centralEdit=ci<idxClsAtual;
+        const editClass=centralEdit?'ter-history-edit-inp':'ter-edit-inp';
+        const disciplineCode=(cl==='EJA1'&&['Ed. Laboral','Educação Laboral'].includes(d)?'educacao_laboral_empreendedorismo':({
+          'Língua Portuguesa':'lingua_portuguesa','Língua Inglesa':'lingua_estrangeira','Língua Francesa':'lingua_estrangeira',
+          'Matemática':'matematica','Biologia':'biologia','Física':'fisica','Química':'quimica','Geografia':'geografia',
+          'História':'historia','Ed. Física':'educacao_fisica','Educação Física':'educacao_fisica',
+          'E.M.C':'educacao_moral_civica','Educação Moral e Cívica':'educacao_moral_civica',
+          'E.V.P':'educacao_visual_plastica','Educação Visual e Plástica':'educacao_visual_plastica',
+          'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral','Educação Laboral e Empreendedorismo':'educacao_laboral_empreendedorismo'
+        })[d]||'');
+        const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':(disciplineCode==='educacao_laboral_empreendedorismo'?'Educação Laboral e Empreendedorismo':d);
+        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(historicLanguageVariant||((rowDisc||d).toLowerCase().includes('fran')?'frances':((rowDisc||d).toLowerCase().includes('ingl')?'ingles':''))):'';
+        const inputAttrs=' data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'" data-class-slot="'+escTerm(cl)+'"';
+        const centralAttrs=centralEdit?' data-current-student-id="'+escTerm(aid)+'" data-discipline-code="'+escTerm(disciplineCode)+'" data-discipline-name="'+escTerm(disciplineName)+'" data-discipline-variant="'+escTerm(disciplineVariant)+'"':'';
+        lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'">'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+escTerm(rowDisc.slice(0,15))+'</td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt1"'+inputAttrs+centralAttrs+' value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt2"'+inputAttrs+centralAttrs+' value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt3"'+inputAttrs+centralAttrs+' value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td id="ter-mfd-'+ci+'-'+di+'" style="'+cellStyle+'font-size:9px;font-weight:bold;color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
           +'</tr>';
       } else {
@@ -8320,11 +8350,26 @@ async function previewTermo(aid, modoEdicao){
           +'</tr>';
       });
     }
+    const historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&!!aHist;
+    const classValue=historyHeaderEdit?(aHist._manualHistoryMissing?cl:(aHist.classe||cl)):cl;
+    const headerHtml=historyHeaderEdit
+      ? '<div class="ter-history-meta-wrap" data-class-slot="'+escTerm(cl)+'" style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;justify-content:center;font-size:8px;border-bottom:2px solid #555;padding-bottom:4px;margin-bottom:4px;color:#111">'
+        +'<label>Nº <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="order_number" value="'+escTerm(aHist.ordem||'')+'" style="width:34px;font-size:8px;text-align:center"></label>'
+        +'<label>Classe <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="class_code" style="font-size:8px">'
+        +clsOrdem.slice(0,idxClsAtual).map(code=>'<option value="'+code+'" '+(classValue===code?'selected':'')+'>'+({'7':'7.ª Classe','8':'8.ª Classe','EJA1':'1.º Ano EJA'}[code])+'</option>').join('')
+        +'</select></label>'
+        +'<label>Turma <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="group_name" value="'+escTerm(aHist.turma||'')+'" style="width:34px;font-size:8px"></label>'
+        +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
+        +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
+        +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
+        +'<option value="">—</option><option value="frances" '+((historicLanguageVariant||'')==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((historicLanguageVariant||'')==='ingles'?'selected':'')+'>Inglês</option>'
+        +'</select></label></div>'
+      : '<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
+        +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
+        +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
+        +'</div>';
     cols+='<div style="flex:1;min-width:'+(isExameCl_ter&&!eColFutura?'200px':'150px')+';border:1px solid '+(eColFutura?'#e5e7eb':'#bbb')+';border-radius:4px;padding:5px;'+(eColFutura?'opacity:0.45':'')+'">'
-      +'<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
-      +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
-      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
-      +'</div>'
+      +headerHtml
       +'<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'
       +'<th style="text-align:left;padding:1px 3px;font-size:7px;color:#111">Disciplina</th>'
       +'<th style="color:#111;font-size:7px;text-align:center">MT1</th>'
@@ -8380,7 +8425,7 @@ async function previewTermo(aid, modoEdicao){
   </div>`;
   const barraEdicao = modoEdicao
     ? '<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;background:#eff6ff;border:1px solid #93c5fd;border-radius:6px;margin-bottom:10px" class="no-print">'
-      + '<span style="font-size:12px;color:#1d4ed8;font-weight:600">✏️ Modo de Edição — Altere as MTs directamente na tabela</span>'
+      + '<span style="font-size:12px;color:#1d4ed8;font-weight:600">✏️ Modo de Edição — Altere as MTs e os dados das matrículas históricas</span>'
       + '<button id="btn-ter-salvar" class="btn btn-p btn-sm" style="margin-left:auto">💾 Guardar Alterações</button>'
       + '<button id="btn-ter-cancelar" class="btn btn-s btn-sm">✕ Cancelar</button>'
       + '</div>'
@@ -8399,7 +8444,7 @@ async function previewTermo(aid, modoEdicao){
 
   if (modoEdicao) {
     // Actualizar MFD em tempo real ao editar MTs
-    document.querySelectorAll('.ter-edit-inp').forEach(inp => {
+    document.querySelectorAll('.ter-edit-inp,.ter-history-edit-inp').forEach(inp => {
       inp.addEventListener('input', () => {
         const row = inp.closest('tr');
         if (!row) return;
@@ -8426,7 +8471,7 @@ async function previewTermo(aid, modoEdicao){
     });
 
     document.getElementById('btn-ter-salvar').addEventListener('click', async () => {
-      await salvarEdicaoTermo(aid);
+      try{await salvarEdicaoTermo(aid);}catch(error){console.error('[Termos] Falha ao guardar edição:',error);toast(error.message||'Não foi possível guardar o Termo.','error');}
     });
   }
 }
@@ -8434,7 +8479,67 @@ async function previewTermo(aid, modoEdicao){
 // ══ salvarEdicaoTermo: guarda as MTs editadas no termo e propaga ══
 async function salvarEdicaoTermo(aid) {
   const inputs = document.querySelectorAll('.ter-edit-inp');
-  if (!inputs.length) { toast('Nenhuma alteração para guardar.', 'info'); return; }
+  const historyInputs = Array.from(document.querySelectorAll('.ter-history-edit-inp'));
+  const historyMetaInputs = Array.from(document.querySelectorAll('.ter-history-meta'));
+  const historySlots = new Map();
+  historyMetaInputs.forEach(input=>{
+    const slot=input.dataset.classSlot;
+    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,enrollmentId:input.dataset.enrollmentId||'',meta:{}});
+    historySlots.get(slot).meta[input.dataset.field]=input.value;
+  });
+  historyInputs.forEach(input=>{
+    const slot=input.dataset.classSlot;
+    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,meta:{},grades:new Map()});
+    const state=historySlots.get(slot);
+    if(!state.grades)state.grades=new Map();
+    const code=input.dataset.disciplineCode;
+    if(!state.grades.has(code))state.grades.set(code,{
+      discipline_code:code,discipline_name:input.dataset.disciplineName,
+      discipline_variant:input.dataset.disciplineVariant||'',mt1:null,mt2:null,mt3:null
+    });
+    const grade=state.grades.get(code);
+    const value=input.value===''?null:Number(input.value);
+    if(value!==null&&(!Number.isFinite(value)||value<0||value>20))throw new Error('Nota inválida em '+grade.discipline_name+': use um valor entre 0 e 20.');
+    grade[input.dataset.campo]=value;
+  });
+  let historicalSaved=0;
+  if(historySlots.size){
+    if(!window.AcademicHistory||typeof window.AcademicHistory.saveManualTermData!=='function')throw new Error('O módulo do Histórico Escolar ainda não está disponível. Actualize a página.');
+    const classCodes=new Set();
+    const payloads=[];
+    for(const [slot,state] of historySlots){
+      const enrollment={
+        enrollment_id:state.enrollmentId||null,
+        class_code:state.meta.class_code||slot,
+        school_year:(state.meta.school_year||'').trim(),
+        group_name:(state.meta.group_name||'').trim(),
+        order_number:(state.meta.order_number||'').trim(),
+        shift:(state.meta.shift||'').trim(),
+        foreign_language:state.meta.foreign_language||''
+      };
+      if(!enrollment.school_year)throw new Error('Indique o ano lectivo da matrícula histórica da classe '+enrollment.class_code+'.');
+      if(classCodes.has(enrollment.class_code))throw new Error('A mesma classe foi seleccionada em mais de uma coluna do Termo.');
+      classCodes.add(enrollment.class_code);
+      const grades=[...(state.grades||new Map()).values()].map(grade=>grade.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language?{...grade,discipline_variant:enrollment.foreign_language}:grade);
+      if(!grades.length)throw new Error('Não existem disciplinas para guardar na matrícula histórica '+enrollment.class_code+'.');
+      if(grades.some(grade=>grade.discipline_code==='lingua_estrangeira')&&!enrollment.foreign_language)throw new Error('Seleccione Francês ou Inglês na matrícula histórica da classe '+enrollment.class_code+'.');
+      payloads.push({
+        currentStudentId:state.currentStudentId||aid,
+        enrollment,grades,
+        reason:'Edição manual no Termo de Frequência; MFD recalculado a partir de MT1, MT2 e MT3.'
+      });
+    }
+    for(const payload of payloads){
+      const result=await window.AcademicHistory.saveManualTermData(payload);
+      historicalSaved+=Number(result?.grades_updated||payload.grades.length);
+    }
+    toast('Histórico escolar guardado: '+payloads.length+' matrícula(s), '+historicalSaved+' conjuntos de classificações.','success');
+  }
+  if (!inputs.length) {
+    try{await previewTermo(aid,false);}
+    catch(error){console.error('[Termos] Dados guardados, mas a pré-visualização não foi actualizada:',error);toast('As alterações foram guardadas no Supabase, mas a pré-visualização não foi actualizada: '+(error.message||''),'warning');}
+    return;
+  }
 
   const alteracoes = {}; // chave: "aid|disc|ano" → {mt1,mt2,mt3}
   inputs.forEach(inp => {
@@ -8564,8 +8669,9 @@ async function salvarEdicaoTermo(aid) {
     // Edições no ano actual → sem necessidade de perguntar (já foram guardadas acima)
   }
 
-  // Recarregar o preview sem modo edição
-  await previewTermo(aid, false);
+  // Recarregar o preview sem confundir uma falha de leitura com falha de gravação.
+  try{await previewTermo(aid,false);}
+  catch(error){console.error('[Termos] Dados guardados, mas a pré-visualização não foi actualizada:',error);toast('As alterações foram guardadas, mas a pré-visualização não foi actualizada: '+(error.message||''),'warning');}
   // Recarregar abas abertas que dependem de notas
   const activeTab = document.querySelector('.tab-pane.active');
   if (activeTab) {

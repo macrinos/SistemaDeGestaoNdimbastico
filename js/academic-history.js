@@ -1023,6 +1023,16 @@ async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
  return Array.isArray(data)?data:[];
 }
+async function saveManualTermData(payload){
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem editar o Histórico Escolar.');
+ if(!payload||!payload.currentStudentId||!payload.enrollment||!Array.isArray(payload.grades))throw new Error('Dados incompletos para guardar o Termo de Frequência.');
+ return rpc('save_manual_academic_history_term',{
+  p_current_student_id:String(payload.currentStudentId),
+  p_enrollment:payload.enrollment,
+  p_grades:payload.grades,
+  p_reason:payload.reason||'Edição manual no Termo de Frequência'
+ });
+}
 function compareSchoolYearsDesc(a,b){
  const parts=value=>String(value||'').match(/\d+/g)?.map(Number)||[];
  const aa=parts(a),bb=parts(b);
@@ -1053,12 +1063,24 @@ function historicalLanguageFor(enrollment,gradeVariant){
  if(variant==='ingles')return 'Língua Inglesa';
  return '';
 }
-function mapGrades(enrollment){
+function mapGrades(item){
  const by={};
- for(const g of enrollment.grades||[]){
-  const key=g.discipline_code+(g.discipline_variant?'|'+g.discipline_variant:'');
-  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true};
+ const enrollment=item.enrollment||item;
+ const allGrades=item.grades||enrollment.grades||[];
+ for(const g of allGrades){
+  let variant=g.discipline_variant||'';
+  if(g.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language){
+   if(variant&&variant!==enrollment.foreign_language)continue;
+   if(!variant){
+    const hasSelectedVariant=allGrades.some(other=>other.discipline_code===g.discipline_code&&other.grade_type===g.grade_type&&other.discipline_variant===enrollment.foreign_language);
+    if(hasSelectedVariant)continue;
+    variant=enrollment.foreign_language;
+   }
+  }
+  const key=g.discipline_code+(variant?'|'+variant:'');
+  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant,_academicHistory:true,_manualOverride:false};
   const type=String(g.grade_type||'').toUpperCase();
+  if(['MT1','MT2','MT3','MFD'].includes(type)&&g.grade_source==='manual')by[key]._manualOverride=true;
   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
   else if(type==='MFD')by[key].mfd=g.grade_value;
   else if(type==='FINAL')by[key].final=g.grade_value;
@@ -1079,17 +1101,16 @@ async function getTermData(student){
    blockedTransfers.push({
     studentId:String(student.id),studentName:String(student.nome||student.full_name||''),
     sourceClass:e.class_code,sourceClassName:classNames[e.class_code]||e.class_code,
-    schoolYear:e.school_year,status:e.final_observation||'Não Transita',
+    schoolYear:e.school_year,status:e.final_observation||e.final_status||'Não Transita',
     reason:'Transferência automática bloqueada: situação histórica Não Transita.'
    });
-   continue;
   }
   const synthetic='academic-history:'+e.id;
   const record={
    id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',ordemOrigem:e.order_number_source||'',classe:e.class_code,
    anoLectivo:e.school_year,turma:e.group_name||'',periodo:e.shift||student.periodo,
    lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
-   _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
+   _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,_historicoBloqueadoTransicao:isNonTransitaEnrollment(e),
    _historicoSourceRow:e.source_row||null
   };
   students.push(record);
@@ -1104,7 +1125,7 @@ async function getTermData(student){
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
-    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.mfd,_historicFinal:g.final??null,_academicHistory:true
+    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.mfd,_historicFinal:g.final??null,_manualOverride:!!g._manualOverride,_academicHistory:true
    });
   });
  }
@@ -1143,7 +1164,7 @@ async function materializeHistoryEnrollments(enrollments){
  const [studentRows,curriculumRows,gradeRows]=await Promise.all([
   fetchHistoryRowsByIds(client,'academic_history_students','id,process_number,full_name,birth_date,sex','id',studentIds),
   fetchHistoryRowsByIds(client,'academic_history_curricula','id,curriculum_key,curriculum_name,learning_path,class_code','id',curriculumIds),
-  fetchHistoryRowsByIds(client,'academic_history_grades','id,enrollment_id,discipline_code,discipline_name,grade_type,grade_value,discipline_variant,assessment_period,raw_formula,raw_value','enrollment_id',enrollmentIds)
+  fetchHistoryRowsByIds(client,'academic_history_grades','id,enrollment_id,discipline_code,discipline_name,grade_type,grade_value,discipline_variant,assessment_period,raw_formula,raw_value,grade_source','enrollment_id',enrollmentIds)
  ]);
  const studentsById=new Map(studentRows.map(x=>[String(x.id),x]));
  const curriculaById=new Map(curriculumRows.map(x=>[String(x.id),x]));
@@ -1161,19 +1182,10 @@ async function materializeHistoryEnrollments(enrollments){
    turma:e.group_name||'',periodo:e.shift||'',lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
    _academicStudentId:e.academic_student_id,_historyEnrollmentId:e.id,
    _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
-   _historicoCurriculum:curriculum,_historicoSourceRow:e.source_row||null
+   _historicoCurriculum:curriculum,_historicoSource:e.record_source||'import',_historicoSourceRow:e.source_row||null
   };
   students.push(record);
-  const by={};
-  (gradesByEnrollment.get(String(e.id))||[]).forEach(g=>{
-   const key=String(g.discipline_code)+(g.discipline_variant?'|'+g.discipline_variant:'');
-   by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||''};
-   const type=String(g.grade_type||'').toUpperCase();
-   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
-   else if(type==='MFD'||type==='MFED')by[key].mfd=g.grade_value;
-   else if(type==='FINAL')by[key].final=g.grade_value;
-   else if(type==='NE'||type==='REC')by[key][type.toLowerCase()]=g.grade_value;
-  });
+  const by=mapGrades({enrollment:e,grades:gradesByEnrollment.get(String(e.id))||[]});
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let discipline=disciplineNames[code]||g.discipline;
@@ -1213,7 +1225,7 @@ async function getYearData(year){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('school_year',key));
  return materializeHistoryEnrollments(enrollments);
 }
@@ -1224,7 +1236,7 @@ async function getStudentHistoryByAcademicId(academicStudentId){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('academic_student_id',key));
  return materializeHistoryEnrollments(enrollments);
 }
@@ -1239,11 +1251,24 @@ async function renderStudentHistory(studentId,target){
    records.map(item=>{
     const e=item.enrollment,c=item.curriculum||{};
     const grades=item.grades||[];
+    const visibleGrades=grades.filter(g=>{
+      if(g.discipline_code!=='lingua_estrangeira'||!e.foreign_language)return true;
+      if(g.discipline_variant&&g.discipline_variant!==e.foreign_language)return false;
+      if(!g.discipline_variant&&grades.some(other=>other.discipline_code===g.discipline_code&&other.grade_type===g.grade_type&&other.discipline_variant===e.foreign_language))return false;
+      return true;
+    });
+    const hasManualGrade=visibleGrades.some(g=>g.grade_source==='manual');
+    const sourceLabel=e.record_source==='manual'?'Registo manual':(e.source_file_name||'Importação');
+    const manualLabel=hasManualGrade?' · Contém classificações corrigidas manualmente':'';
     const by={};
-    grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
+    visibleGrades.forEach(g=>{
+      const name=g.discipline_code==='lingua_estrangeira'?historicalLanguageFor(e,g.discipline_variant||e.foreign_language):g.discipline_name;
+      if(!name)return;
+      (by[name] ||= {})[g.grade_type]=g.grade_value;
+    });
     const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??'—')+'</td><td class="tc">'+esc(g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
     return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='column_header'?'':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
-     '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Ficheiro: '+esc(e.source_file_name||'')+' · Folha: '+esc(e.source_sheet||'')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
+     '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Origem: '+esc(sourceLabel)+esc(manualLabel)+' · Folha: '+esc(e.source_sheet||'—')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
      '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>Final oficial</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
    }).join('')+'</div>';
  }catch(e){host.innerHTML='<div class="alert a-w">Não foi possível consultar o histórico: '+esc(e.message)+'</div>';}
@@ -1297,7 +1322,7 @@ function patchCertificateCalc(){
    const e=item.enrollment,grades=mapGrades(item),disciplines=[];
    if(!e.school_year)throw new Error('Certificado cancelado: o histórico central da '+cl+' não identifica o ano lectivo.');
    const requiresDecisionFallback=Object.values(grades).some(g=>
-    (g.final===null||g.final===undefined||g.final==='')&&g.mfd!==null&&g.mfd!==undefined&&g.mfd!==''
+    !g._manualOverride&&(g.final===null||g.final===undefined||g.final==='')&&g.mfd!==null&&g.mfd!==undefined&&g.mfd!==''
    );
    if(requiresDecisionFallback){
     if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function'){
@@ -1322,13 +1347,15 @@ function patchCertificateCalc(){
     // A classificação FINAL foi consolidada na transição anual e já incorpora
     // a decisão oficial do Conselho. Nunca a recalcular com o ID operacional actual.
     const finalArquivada=g.final==null||g.final===''?null:Number(g.final);
-    const oficial=Number.isFinite(finalArquivada)
-      ? finalArquivada
-      : (mfd!==null&&Number.isFinite(mfd)
-        ? (typeof window._sgeNotaFinalOficial==='function'
-          ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
-          : mfd)
-        : null);
+    const oficial=g._manualOverride
+      ? (mfd!==null&&Number.isFinite(mfd)?mfd:null)
+      : (Number.isFinite(finalArquivada)
+        ? finalArquivada
+        : (mfd!==null&&Number.isFinite(mfd)
+          ? (typeof window._sgeNotaFinalOficial==='function'
+            ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
+            : mfd)
+          : null));
     if(oficial===null||oficial===undefined||!Number.isFinite(Number(oficial)))return;
     result.npClasse[cl][disc]=Math.round(Number(oficial));
     disciplines.push(disc);
@@ -1403,6 +1430,7 @@ if(!window._academicHistoryTabClickBound){
 window.AcademicHistory={buildImportReportGroups,generateImportReport,
  version:VERSION,
  getStudentHistory,
+ saveManualTermData,
  getTermData,
  listSchoolYears,
  getYearData,

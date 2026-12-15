@@ -8,6 +8,7 @@ const matching = require('../js/academic-history-matching.js');
 const historySource = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
 const appSource = fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8');
 const historyUiSource = historySource;
+const manualTermMigration = fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215195000_manual_academic_history_term_edits.sql'),'utf8');
 
 function makeHistoryContext(records, options={}) {
   const handlers = {};
@@ -64,8 +65,10 @@ test('Termos recebe MFD histórica original, número de ordem da Pauta Final e p
   ];
   const {window}=makeHistoryContext(records);
   const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'8',periodo:'Manhã'});
-  assert.equal(result.students.length,0,'uma tentativa mais recente Não Transita bloqueia a cópia, mesmo que exista uma tentativa antiga aprovada');
-  assert.equal(result.notes.length,0,'não devem ser copiadas classificações da matrícula bloqueada');
+  assert.equal(result.students.length,1,'a matrícula mais recente reprovada continua visível e editável no Termo');
+  assert.equal(result.students[0]._historicoBloqueadoTransicao,true);
+  assert.equal(result.notes.length,1,'as classificações da matrícula reprovada devem continuar visíveis para correcção manual');
+  assert.equal(result.notes[0]._historicMFD,12);
   assert.equal(result.blockedTransfers.length,1);
   assert.equal(result.blockedTransfers[0].sourceClass,'7');
   assert.equal(result.blockedTransfers[0].schoolYear,'2024/2025');
@@ -84,8 +87,9 @@ test('Não Transita bloqueia as três transferências automáticas e deixa a ori
     const result=await window.AcademicHistory.getTermData({
       id:'aluno-'+item.destination,nome:'Aluno Teste',processo:'001/2025',classe:item.destination
     });
-    assert.equal(result.students.length,0,item.source+' → '+item.destination+': não deve copiar matrícula');
-    assert.equal(result.notes.length,0,item.source+' → '+item.destination+': não deve copiar classificações');
+    assert.equal(result.students.length,1,item.source+' → '+item.destination+': a matrícula reprovada deve continuar visível no Termo');
+    assert.equal(result.students[0]._historicoBloqueadoTransicao,true);
+    assert.equal(result.notes.length,1,item.source+' → '+item.destination+': as classificações devem continuar disponíveis para edição');
     assert.equal(result.blockedTransfers.length,1);
     assert.equal(result.blockedTransfers[0].sourceClass,item.source);
   }
@@ -427,4 +431,80 @@ test('relatório Excel reconcilia todos os estados e identifica cada linha não 
   assert.match(reportMigration,/'exceptions'/);
   assert.match(reportMigration,/source_row/);
   assert.match(reportMigration,/match_status is distinct from 'committed'/);
+});
+
+test('Termos encaminha também os registos históricos legados para o Histórico Escolar central',()=>{
+  assert.match(appSource,/historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&!!aHist/);
+  assert.match(appSource,/const centralEdit=ci<idxClsAtual/);
+  assert.match(appSource,/const editClass=centralEdit\?'ter-history-edit-inp':'ter-edit-inp'/);
+});
+
+test('Termos expõe a edição manual auditada de MTs e dos metadados da matrícula histórica',async()=>{
+  const {window,calls}=makeHistoryContext([]);
+  const payload={
+    currentStudentId:'aluno-actual',
+    enrollment:{class_code:'7',school_year:'2024/2025',group_name:'A',order_number:'2',shift:'Manhã',foreign_language:'frances'},
+    grades:[{discipline_code:'lingua_estrangeira',discipline_name:'Língua Estrangeira',discipline_variant:'frances',mt1:12,mt2:14,mt3:16}],
+    reason:'Correcção manual'
+  };
+  await window.AcademicHistory.saveManualTermData(payload);
+  assert.equal(calls[0].name,'save_manual_academic_history_term');
+  assert.equal(calls[0].args.p_current_student_id,'aluno-actual');
+  assert.equal(calls[0].args.p_enrollment.school_year,'2024/2025');
+  assert.equal(calls[0].args.p_grades[0].mt3,16);
+  assert.match(appSource,/ter-history-meta/);
+  assert.match(appSource,/ter-history-edit-inp/);
+  assert.match(appSource,/saveManualTermData/);
+});
+
+test('RPC SQL grava MT1/MT2/MT3, recalcula MFD e mantém auditoria e proveniência manual',()=>{
+  assert.match(manualTermMigration,/create or replace function private\.save_manual_academic_history_term_internal/i);
+  assert.match(manualTermMigration,/create or replace function public\.save_manual_academic_history_term/i);
+  assert.match(manualTermMigration,/security definer/i);
+  assert.match(manualTermMigration,/security invoker/i);
+  assert.match(manualTermMigration,/required_for_enrollment=true/i);
+  assert.match(manualTermMigration,/round\(\(coalesce\(v_mt1,0\)\+coalesce\(v_mt2,0\)\+coalesce\(v_mt3,0\)\)\/3,0\)/i);
+  assert.match(manualTermMigration,/academic_history_audit_log/i);
+  assert.match(manualTermMigration,/grade_source=case when/i);
+  assert.match(manualTermMigration,/record_source='manual'/i);
+});
+
+test('Notas MT editadas manualmente passam a prevalecer sobre FINAL antigo no certificado',async()=>{
+  const grades=[
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT1',12),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT2',15),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT3',18),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MFD',15),grade_source:'manual'},
+    grade('lingua_portuguesa','Língua Portuguesa','FINAL',8)
+  ];
+  const original=async()=>({
+    ciclo:['EJA1','EJA2'],idxAtual:1,npClasse:{EJA1:{},EJA2:{}},
+    mFinais:{},mGeral:0,disciplinasPorClasse:{EJA1:[],EJA2:[]},dd:[]
+  });
+  const {window,handlers}=makeHistoryContext([{enrollment:enrollment('EJA1'),grades}],{calcNotasCiclo:original,_sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('Conselho indisponível');}});
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
+  assert.equal(result.npClasse.EJA1['Língua Portuguesa'],15,'a MFD recalculada a partir das MT manuais prevalece sobre a FINAL anterior');
+});
+
+test('A consulta do histórico mostra apenas a variante linguística seleccionada',()=>{
+  assert.match(historyUiSource,/const visibleGrades=grades\.filter/);
+  assert.match(historyUiSource,/visibleGrades\.forEach\(g=>/);
+  assert.doesNotMatch(historyUiSource,/const by=\{\};\s*grades\.forEach\(g=>/);
+});
+
+test('A variante linguística histórica evita duplicar notas importadas sem variante',async()=>{
+  const records=[{
+    enrollment:enrollment('7',{foreign_language:'frances'}),
+    grades:[
+      grade('lingua_estrangeira','Língua Estrangeira','MT1',4,''),
+      grade('lingua_estrangeira','Língua Estrangeira','MT1',16,'frances'),
+      grade('lingua_estrangeira','Língua Estrangeira','MFD',16,'frances')
+    ]
+  }];
+  const {window}=makeHistoryContext(records);
+  const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',classe:'8'});
+  assert.equal(result.notes.length,1);
+  assert.equal(result.notes[0].disciplina,'Língua Francesa');
+  assert.equal(result.notes[0].mt1,16);
 });
