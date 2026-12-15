@@ -20,6 +20,7 @@ assert.ok(persistBlock.indexOf('window._invalidarCache()') < persistBlock.indexO
   'A consolidação deve invalidar caches antes da leitura remota.');
 assert.ok(persistBlock.indexOf('freshSnapshot!==analyzed.sourceSnapshot') < persistBlock.indexOf("rpc('begin_academic_year_closure'"),
   'A consolidação deve detectar alterações antes de iniciar o encerramento.');
+assert.ok(persistBlock.includes('student_snapshot:Object.fromEntries'), 'A consolidação deve enviar a fotografia completa do aluno para validação transaccional.');
 assert.ok(persistBlock.includes('await analyze(analyzed.year)'),
   'Se os dados mudarem, a análise deve ser actualizada e a gravação interrompida.');
 
