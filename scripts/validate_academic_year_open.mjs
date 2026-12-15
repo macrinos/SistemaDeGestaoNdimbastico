@@ -7,6 +7,7 @@ const lifecycle = readFileSync(new URL('../js/academic-year-lifecycle.js', impor
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 assert.ok(migration.includes('security invoker'), 'A abertura deve respeitar RLS.');
+assert.ok(migration.includes('v_previous_status text;') && migration.includes('v_reconciled_after_open boolean := false;'), 'As variáveis de reconciliação da reabertura têm de estar declaradas antes de compilar a RPC.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'A abertura deve ser exclusiva do administrador.');
 assert.ok(migration.includes("v_closure.status<>'archived'"), 'Só se pode abrir depois do arquivo final verificado.');
 assert.ok(migration.includes("a.archive_status='verified'"), 'A abertura exige arquivo integral verificado.');
