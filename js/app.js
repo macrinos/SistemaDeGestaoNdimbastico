@@ -8506,7 +8506,7 @@ async function salvarEdicaoTermo(aid) {
       };
       if(classCodes.has(enrollment.class_code))throw new Error('A mesma classe foi seleccionada em mais de uma coluna do Termo.');
       classCodes.add(enrollment.class_code);
-      const grades=[...(state.grades||new Map()).values()];
+      const grades=[...(state.grades||new Map()).values()].map(grade=>grade.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language?{...grade,discipline_variant:enrollment.foreign_language}:grade);
       if(!grades.length)throw new Error('Não existem disciplinas para guardar na matrícula histórica '+enrollment.class_code+'.');
       const result=await window.AcademicHistory.saveManualTermData({
         currentStudentId:state.currentStudentId||aid,
