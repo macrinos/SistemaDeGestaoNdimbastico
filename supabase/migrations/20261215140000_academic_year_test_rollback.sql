@@ -170,7 +170,7 @@ returns trigger
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 begin
   if not exists (
     select 1 from public.academic_year_test_snapshots s
@@ -184,7 +184,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 revoke all on function private.ensure_academic_year_test_snapshot_before_update() from public,anon;
 
