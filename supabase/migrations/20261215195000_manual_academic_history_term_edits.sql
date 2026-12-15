@@ -128,19 +128,6 @@ begin
     limit 1;
   end if;
 
-  select c.id into v_curriculum_id
-  from public.academic_history_curricula c
-  where c.learning_path=v_learning_path
-    and c.class_code=v_class_code
-    and c.is_active=true
-    and (c.valid_from_school_year is null or c.valid_from_school_year<=v_school_year)
-    and (c.valid_to_school_year is null or c.valid_to_school_year>=v_school_year)
-  order by c.created_at desc
-  limit 1;
-  if v_curriculum_id is null then
-    raise exception 'Não existe currículo activo para a classe % no ano lectivo %.',v_class_code,v_school_year;
-  end if;
-
   if nullif(p_enrollment->>'enrollment_id','') is not null then
     select * into v_existing
     from public.academic_history_enrollments e
@@ -157,6 +144,23 @@ begin
       and e.class_code=v_class_code
       and e.school_year=v_school_year
     for update;
+  end if;
+
+  if found and v_existing.class_code=v_class_code and v_existing.school_year=v_school_year then
+    v_curriculum_id := v_existing.curriculum_id;
+  else
+    select c.id into v_curriculum_id
+    from public.academic_history_curricula c
+    where c.learning_path=v_learning_path
+      and c.class_code=v_class_code
+      and c.is_active=true
+      and (c.valid_from_school_year is null or c.valid_from_school_year<=v_school_year)
+      and (c.valid_to_school_year is null or c.valid_to_school_year>=v_school_year)
+    order by c.created_at desc
+    limit 1;
+  end if;
+  if v_curriculum_id is null then
+    raise exception 'Não existe currículo activo para a classe % no ano lectivo %.',v_class_code,v_school_year;
   end if;
 
   if found then
