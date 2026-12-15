@@ -276,6 +276,14 @@ async function generate(classCode,mapFile,template,options={}) {
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
   assert.deepEqual([...vba],[...originalVba],classCode+': VBA alterado');
+  const originalMedia=Object.keys(original.files).filter(name=>/^xl\\/media\\//.test(name) && !original.files[name].dir).sort();
+  const generatedMedia=Object.keys(zip.files).filter(name=>/^xl\\/media\\//.test(name) && !zip.files[name].dir).sort();
+  assert.deepEqual(generatedMedia,originalMedia,classCode+': ficheiros de imagem do modelo foram removidos ou renomeados');
+  for(const mediaName of originalMedia){
+    const before=await original.file(mediaName).async('uint8array');
+    const after=await zip.file(mediaName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': imagem/insígnia alterada em '+mediaName);
+  }
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
   assert.equal(cellValue(inicio,'J7'),options.changeMetadata?'Sala Confirmada':'',classCode+': sala não corresponde à confirmação');
