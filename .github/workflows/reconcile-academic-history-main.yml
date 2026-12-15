@@ -1,0 +1,77 @@
+name: Reconcile academic history branch with main
+
+on:
+  push:
+    branches:
+      - feat/relatorio-historicos-incompletos
+    paths:
+      - '.github/workflows/reconcile-academic-history-main.yml'
+      - 'js/academic-history.js'
+      - 'js/app.js'
+      - 'index.html'
+      - 'supabase/migrations/**'
+      - 'tests/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reconcile-academic-history-main
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: github.ref_name == 'feat/relatorio-historicos-incompletos'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/relatorio-historicos-incompletos
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Merge current main
+        run: |
+          git fetch origin main
+          git merge --no-edit origin/main || {
+            echo "::error::Merge conflict. No branch update was pushed."
+            git status --short
+            git diff --name-only --diff-filter=U
+            exit 1
+          }
+      - name: Install XLSX test dependency
+        run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
+      - name: JavaScript syntax
+        run: |
+          node --check js/academic-history.js
+          node --check js/app.js
+          node --check js/academic-history-xlsm.js
+      - name: Academic history tests
+        run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js
+      - name: Academic year transition validations
+        run: |
+          node scripts/validate_year_transition_data_access.mjs
+          node scripts/validate_academic_year_lifecycle_schema.mjs
+          node scripts/validate_academic_year_results_rpc.mjs
+          node scripts/validate_begin_academic_year_closure.mjs
+          node scripts/validate_academic_year_lifecycle_ui.mjs
+          node scripts/validate_academic_year_identity_review.mjs
+          node scripts/validate_academic_year_archive.mjs
+          node scripts/validate_academic_year_transition.mjs
+          node scripts/validate_academic_year_open.mjs
+          node scripts/validate_academic_year_reopen.mjs
+      - name: Publish reconciled merge
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Unexpected working tree changes after validation."
+            git status --short
+            exit 1
+          fi
+          git push origin HEAD:feat/relatorio-historicos-incompletos
