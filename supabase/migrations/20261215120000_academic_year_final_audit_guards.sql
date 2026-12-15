@@ -27,6 +27,7 @@ declare
   v_current_student_count integer;
   v_current_note_count integer;
   v_snapshot_note_count bigint;
+  v_current_council jsonb;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode consolidar resultados do Ano Lectivo.'
@@ -43,6 +44,11 @@ begin
   end if;
   if p_council_decisions is null or jsonb_typeof(p_council_decisions) <> 'array' then
     raise exception 'A fotografia das decisões oficiais do Conselho tem de ser uma lista JSON.' using errcode = '22023';
+  end if;
+
+  select public.sge_conselho_decisoes_ano(p_school_year) into v_current_council;
+  if v_current_council is distinct from p_council_decisions then
+    raise exception 'As decisões do Conselho foram alteradas depois da análise. Actualize a análise antes de consolidar.';
   end if;
 
   select * into v_closure
