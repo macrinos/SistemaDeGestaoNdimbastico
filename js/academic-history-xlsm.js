@@ -88,8 +88,8 @@
     if(s.length<5||s.length>100||/[0-9]/.test(s)) return false;
     if(/^(lingua portuguesa|lingua estrangeira|matematica|biologia|fisica|quimica|geografia|historia|educacao fisica|educacao moral e civica|educacao visual e plastica|educacao laboral|ingles|frances)$/.test(norm(s))) return false;
     const n=norm(s);
-    if(/^(nao transita|transita|nao aprovado|aprovado|reprovado|reprovada|desistente|transferido|anulado|por apurar|apto|inapto|total|media|media geral|pauta final|conselho de notas)$/.test(n)) return false;
-    if(/\b(nao transita|nao aprovado|conselho de notas|media da turma|total de alunos)\b/.test(n)) return false;
+    if(/^(nao transita|transita|nao aprovado|aprovado|nao apto|nao apto a|apto|apto a|nao apta|nao apta a|apta|inapto|total|media|media geral|pauta final|conselho de notas)$/.test(n)) return false;
+    if(/\b(nao transita|nao aprovado|nao apto|nao apta|conselho de notas|media da turma|total de alunos)\b/.test(n)) return false;
     const words=s.split(/\s+/).filter(Boolean);
     if(words.length<2) return false;
     return !/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|media geral|pauta final|classificacao|classificacao final|situacao|observacao|disciplina|n de negativas|numero de negativas|alunos matriculados|alunos avaliados|alunos desistidos)$/.test(n)
@@ -207,7 +207,10 @@
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
       const raw=cell.v==null?(formula?'='+formula:''):String(cell.v);
-      if(value===null&&!formula&&raw==='')continue;
+      // Uma célula sob cabeçalho curricular válido só é classificação se
+      // contiver um valor numérico entre 0 e 20 (incluindo fórmulas com resultado
+      // numérico em cache). Texto de rodapé, cargos, assinaturas e traços são ignorados.
+      if(value===null)continue;
       const discipline=header.discipline;
       grades.push({
         discipline_code:discipline.code,discipline_name:discipline.name,
@@ -224,13 +227,13 @@
   }
   function extractFinalStatus(row){
     const values=(row||[]).map(cell=>norm(cell?.v)).filter(Boolean);
-    if(values.some(v=>v.includes('nao aprovado')||v.includes('reprovado')||v.includes('nao transita'))) return 'reprovado';
+    if(values.some(v=>v.includes('nao aprovado')||v.includes('nao apto')||v.includes('reprovado')||v.includes('nao transita'))) return 'reprovado';
     if(values.some(v=>v.includes('recurso')||v.includes('exame de recurso'))) return 'recurso';
     if(values.some(v=>v.includes('transferido'))) return 'transferido';
     if(values.some(v=>v.includes('desistente')||v.includes('desistencia'))) return 'desistente';
     if(values.some(v=>v.includes('anulado'))) return 'anulado';
     if(values.some(v=>v.includes('por apurar'))) return 'por_apurar';
-    if(values.some(v=>v.includes('aprovado')||v==='apto'||v==='transita')) return 'aprovado';
+    if(values.some(v=>v.includes('aprovado')||v==='apto'||v==='apto a'||v==='apta'||v==='apta a'||v==='transita')) return 'aprovado';
     return '';
   }
   function reconcileGrades(grades){

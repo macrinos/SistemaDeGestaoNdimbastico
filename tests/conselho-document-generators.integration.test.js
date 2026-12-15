@@ -13,7 +13,13 @@ function extractAsync(source,name){
  const start=source.indexOf('async function '+name+'(');
  assert.notEqual(start,-1,'Gerador '+name+' encontrado');
  const end=source.indexOf('\nasync function ',start+20);
- return source.slice(start,end<0?undefined:end);
+ const extracted=source.slice(start,end<0?undefined:end);
+ if(source===appSource){
+  const helperStart=appSource.indexOf('function _sgeHistoricStatusLabel(');
+  const helperEnd=appSource.indexOf('\nfunction sitBadge',helperStart);
+  if(helperStart>=0&&helperEnd>helperStart)return appSource.slice(helperStart,helperEnd)+'\n'+extracted;
+ }
+ return extracted;
 }
 function extractFunction(source,name){
  const start=source.indexOf('function '+name+'(');
@@ -100,6 +106,22 @@ test('a fórmula 60/40 calcula MFD-only, NE-only e ambos vazios sem fabricar not
  assert.equal(calc({ne:null,rec:null},10),6);
  assert.equal(calc({ne:12,rec:null},null),5);
  assert.equal(calc({ne:null,rec:null},null),null);
+});
+
+test('situações históricas usam a designação correcta em cada classe',()=>{
+ const helper=extractFunction(appSource,'_sgeHistoricStatusLabel');
+ const context={};
+ vm.createContext(context);
+ vm.runInContext(helper+';this.label=_sgeHistoricStatusLabel;',context);
+ for(const cl of ['7','8','EJA1']){
+  assert.equal(context.label('aprovado',cl),'Transita');
+  assert.equal(context.label('reprovado',cl),'Não Transita');
+ }
+ for(const cl of ['9','EJA2']){
+  assert.equal(context.label('aprovado',cl),'Apto/a');
+  assert.equal(context.label('reprovado',cl),'Não Apto/a');
+ }
+ assert.equal(context.label('recurso','9'),'Em Recurso');
 });
 
 test('Pauta Geral executa o gerador Excel completo e preserva disciplinas não votadas',async()=>{

@@ -91,3 +91,30 @@ test('modelo 2025/2026 mantém os cabeçalhos fixos para todos os alunos, inclui
   assert.equal(parsed.rows[1].raw_student_data.grades.find(g=>g.grade_type==='MFD').grade_value,11);
  }finally{delete global.window;}
 });
+
+
+test('ignora texto de rodapé e assinaturas em células que coincidem com colunas de classificação',()=>{
+ const sheet={
+  'B15':{v:'Nº Ordem'},'C15':{v:'Nome do Aluno'},
+  'D14':{v:'Língua Portuguesa'},'E14':{v:'Língua Portuguesa'},'F14':{v:'Língua Portuguesa'},'G14':{v:'Língua Portuguesa'},
+  'H14':{v:'Física'},'I14':{v:'Educação Moral e Cívica'},'J14':{v:'Química'},
+  'D15':{v:'MT1'},'E15':{v:'MT2'},'F15':{v:'MT3'},'G15':{v:'MFD'},'H15':{v:'MT2'},'I15':{v:'MFD'},'J15':{v:'MT2'},
+  'B16':{v:1,w:'001'},'C16':{v:'Francisco Manuel Domingas António'},
+  'D16':{v:12},'E16':{v:13},'F16':{v:14},'G16':{v:13},
+  'H16':{v:'________________________'},'I16':{v:'O DIRECTOR DO COLÉGIO'},'J16':{v:'O CONSELHO DE NOTAS'}
+ };
+ global.window={XLSX:makeXLSX(sheet)};
+ try{
+  const row=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm').rows[0];
+  assert.equal(row.raw_student_data.grades.length,4);
+  assert.deepEqual(row.raw_student_data.grades.map(g=>g.grade_value),[12,13,14,13]);
+  assert.equal(row.raw_student_data.grades.some(g=>/DIRECTOR|CONSELHO|_/.test(g.raw_value)),false);
+ }finally{delete global.window;}
+});
+
+
+test('reconhece as situações Apto/a e Não Apto/a sem as confundir com nomes de alunos',()=>{
+ for(const value of ['Transita','Não Transita','Apto/a','Não Apto/a'])assert.equal(xlsm.likelyStudentName(value),false,value);
+ assert.equal(xlsm.extractFinalStatus([{v:'Apto/a'}]),'aprovado');
+ assert.equal(xlsm.extractFinalStatus([{v:'Não Apto/a'}]),'reprovado');
+});
