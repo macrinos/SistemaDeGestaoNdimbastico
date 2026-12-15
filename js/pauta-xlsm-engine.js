@@ -415,30 +415,34 @@
     const plainMarker = (plainName ? plainName + '!' : '').toLowerCase();
     const quotedRefPattern = /'((?:[^']|'')+)'!(\$?[A-Z]{1,3})(\$?)(\d+)/g;
     const plainRefPattern = /([A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Z]{1,3})(\$?)(\d+)/g;
+    const shiftReferences = segment => {
+      let shifted = segment.replace(quotedRefPattern, (all, quoted, col, absRow, rowText) => {
+        if (quoted.replace(/''/g, "'") !== targetSheet) return all;
+        const row = Number(rowText);
+        return row >= at ? all.slice(0, all.indexOf('!') + 1) + col + absRow + String(row + count) : all;
+      });
+      if (plainName) {
+        shifted = shifted.replace(plainRefPattern, (all, name, col, absRow, rowText) => {
+          if (name !== targetSheet) return all;
+          const row = Number(rowText);
+          return row >= at ? name + '!' + col + absRow + String(row + count) : all;
+        });
+      }
+      return shifted;
+    };
     for (const f of childrenByName(doc, 'f')) {
-      if (f.textContent) {
+      const formula = f.textContent;
+      if (formula) {
         if (sameSheet) {
-          f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
+          f.textContent = shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count);
         } else {
-          const formulaLower = f.textContent.toLowerCase();
+          const formulaLower = formula.toLowerCase();
           if (formulaLower.includes(quotedMarker) || (plainMarker && formulaLower.includes(plainMarker))) {
-            // Uma referência a outra folha é sempre explícita. Os padrões
-            // específicos evitam o parser genérico em milhares de fórmulas.
-            f.textContent = protectFormulaStrings(f.textContent, segment => {
-              let shifted = segment.replace(quotedRefPattern, (all, quoted, col, absRow, rowText) => {
-                if (quoted.replace(/''/g, "'") !== targetSheet) return all;
-                const row = Number(rowText);
-                return row >= at ? all.slice(0, all.indexOf('!') + 1) + col + absRow + String(row + count) : all;
-              });
-              if (plainName) {
-                shifted = shifted.replace(plainRefPattern, (all, name, col, absRow, rowText) => {
-                  if (name !== targetSheet) return all;
-                  const row = Number(rowText);
-                  return row >= at ? name + '!' + col + absRow + String(row + count) : all;
-                });
-              }
-              return shifted;
-            });
+            // Fórmulas sem literais de texto dispensam a passagem pelo parser
+            // de protecção de strings, reduzindo o custo nas folhas extensas.
+            f.textContent = formula.includes('"')
+              ? protectFormulaStrings(formula, shiftReferences)
+              : shiftReferences(formula);
           }
         }
       }
