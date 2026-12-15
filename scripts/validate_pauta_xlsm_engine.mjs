@@ -44,7 +44,7 @@ assert.match(engine, /writeMiniGrades/);
 assert.match(engine, /function writeTermStudentIdentity\(pkg, map, students\)/);
 assert.match(engine, /student\.processo/);
 assert.match(engine, /Encarregado de educação/);
-assert.match(engine, /Local de trabalho /);
+assert.match(engine, /Local de trabalho/);
 assert.match(engine, /Contactos/);
 assert.match(engine, /function setRichText\(ref, runs, replaceFormula = false\)/);
 assert.match(engine, /function underlineField\(value, width\)/);
