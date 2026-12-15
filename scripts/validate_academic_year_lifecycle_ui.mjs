@@ -29,6 +29,10 @@ assert.ok(js.includes("lastPendingTransitionCount=rows.filter(row=>row.review_st
   'A interface deve contar as decisões administrativas ainda pendentes.');
 assert.ok(!js.includes('Revisão administrativa concluída. Identidades e destinos estão prontos'),
   'A interface não pode declarar a revisão concluída enquanto existirem pendências.');
+assert.ok(js.includes("rpc('reject_academic_year_repeat'"),
+  'A interface deve registar a decisão administrativa de não autorizar repetência.');
+assert.ok(js.includes('Não autorizar continuidade'),
+  'A interface deve expor claramente a decisão de não criar matrícula para o reprovado.');
 assert.ok(persistBlock.includes('await analyze(analyzed.year)'),
   'Se os dados mudarem, a análise deve ser actualizada e a gravação interrompida.');
 
