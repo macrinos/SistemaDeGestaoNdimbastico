@@ -3,6 +3,9 @@
 -- O arquivo ZIP e os registos de auditoria são preservados; apenas os dados operacionais
 -- alterados/criados no âmbito do processo são restaurados.
 
+alter table public.academic_year_archives
+  add column if not exists is_test_archive boolean not null default false;
+
 alter table public.academic_year_closures
   drop constraint if exists academic_year_closures_status_check;
 alter table public.academic_year_closures
@@ -1681,6 +1684,10 @@ begin
   update public.academic_year_test_snapshots
      set snapshot_status='rolled_back',rolled_back_at=now(),updated_at=now(),
          blocked_reason=null
+   where closure_id=p_closure_id;
+
+  update public.academic_year_archives
+     set is_test_archive=true
    where closure_id=p_closure_id;
 
   insert into public.academic_year_audit_log(
