@@ -3881,7 +3881,7 @@ function discs(aluno) {
     if (temIng || temFra) {
       lista = lista.filter(d => d !== 'Língua Inglesa' && d !== 'Língua Francesa');
       lista.push(lng); // adicionar apenas a língua correcta
-    } else if (aluno && ['9','EJA1','EJA2'].includes(aluno.classe)) {
+    } else if (aluno && ['7','8','9','EJA1','EJA2'].includes(aluno.classe)) {
       // Os modelos oficiais destes ciclos exigem uma língua estrangeira activa.
       lista.push(lng);
     }
