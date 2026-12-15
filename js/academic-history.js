@@ -575,6 +575,16 @@ function chooseLatestIncompleteEnrollment(items){
   String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||''))
  )[0]||null;
 }
+function shiftSchoolYearBack(year,years){
+ const parts=String(year||'').match(/(\\d{4})\\s*\\/\\s*(\\d{4})/);
+ if(!parts)return String(year||'');
+ const offset=Number(years||0);
+ return (Number(parts[1])-offset)+'/'+(Number(parts[2])-offset);
+}
+function expectedHistoricalSchoolYear(currentClass,expectedClass,year){
+ const offset=currentClass==='9'&&expectedClass==='7'?2:1;
+ return shiftSchoolYearBack(year,offset);
+}
 function chooseCurriculumForMissingEnrollment(curricula,classCode,learningPath,schoolYear){
  const candidates=curricula.filter(item=>String(item.class_code)===String(classCode)&&
   String(item.learning_path)===String(learningPath)&&item.is_active!==false&&
@@ -638,7 +648,7 @@ function buildIncompleteHistoryRows(data){
    const path=classCode.startsWith('EJA')?'eja':'regular';
    const curriculum=enrollment
     ? curriculaById.get(String(enrollment.curriculum_id))
-    : chooseCurriculumForMissingEnrollment(curricula,classCode,path,currentYear());
+    : chooseCurriculumForMissingEnrollment(curricula,classCode,path,expectedHistoricalSchoolYear(student.classCode,classCode,currentYear()));
    if(!curriculum)throw new Error('A matrícula histórica da '+(classNames[classCode]||classCode)+' não referencia um currículo válido. Aluno: '+(student.process||student.name||student.id)+'.');
    const required=subjectsByCurriculum.get(String(curriculum.id))||[];
    if(!required.length)throw new Error('O currículo «'+(curriculum.curriculum_name||curriculum.curriculum_key||curriculum.id)+'» não tem disciplinas obrigatórias configuradas.');
@@ -1392,7 +1402,8 @@ window.AcademicHistory={
  openImport,
  buildIncompleteHistoryRows,
  buildIncompleteHistoryWorksheet,
- chooseLatestIncompleteEnrollment
+ chooseLatestIncompleteEnrollment,
+ expectedHistoricalSchoolYear
 };
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
