@@ -801,7 +801,7 @@ async function getStudentHistory(currentStudentId){
  return Array.isArray(data)?data:[];
 }
 function compareSchoolYearsDesc(a,b){
- const parts=value=>String(value||'').match(/\\d+/g)?.map(Number)||[];
+ const parts=value=>String(value||'').match(/\d+/g)?.map(Number)||[];
  const aa=parts(a),bb=parts(b);
  for(let i=0;i<Math.max(aa.length,bb.length);i++){
   const diff=(bb[i]||0)-(aa[i]||0);
@@ -819,7 +819,7 @@ function chooseEnrollment(items,classCode){
    String(b.enrollment.updated_at||b.enrollment.created_at||'').localeCompare(String(a.enrollment.updated_at||a.enrollment.created_at||'')))[0]||null;
 }
 function isNonTransitaEnrollment(enrollment){
- const normalize=value=>String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+ const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
  const status=normalize(enrollment?.final_status);
  const observation=normalize(enrollment?.final_observation);
  return status==='reprovado'||status==='nao transita'||observation==='nao transita'||observation==='reprovado';
