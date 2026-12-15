@@ -136,6 +136,11 @@ async function generate(classCode,mapFile,template) {
   w.logAction=(...args)=>{audit=args[3];};
   w.URL.createObjectURL=blob=>{outputBlob=blob;return 'blob:sge-test';};
   w.URL.revokeObjectURL=()=>{};
+  // O harness captura o Blob directamente; não precisa de navegar nem aguardar
+  // o temporizador de revogação do URL, que só existe para o browser real.
+  w.HTMLAnchorElement.prototype.click=function(){};
+  const nativeWindowTimeout=w.setTimeout.bind(w);
+  w.setTimeout=(callback,delay,...args)=>delay>=60000?0:nativeWindowTimeout(callback,delay,...args);
   w.fetch=async input=>{
     const url=String(input);
     if(url.startsWith('/docs/pauta-geral/maps/')) {
