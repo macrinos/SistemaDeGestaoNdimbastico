@@ -40,6 +40,6 @@ assert.ok(js.includes("storage.from('academic-year-archives').download"), 'O upl
 assert.ok(js.includes('verifiedSha!==archiveSha'), 'O SHA-256 do ZIP descarregado deve ser comparado.');
 assert.ok(js.includes("rpc('register_academic_year_archive'"), 'O registo final deve ser transaccional no Supabase.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
-assert.match(index, /<script\\s+defer\\s+src=[\"']js\\/academic-year-lifecycle\\.js\\?v=[^\"']+[\"'][^>]*><\\/script>/, 'A referência do script deve incluir uma versão não vazia para invalidar a cache.');
+assert.match(index, /<script\s+defer\s+src=["']js\/academic-year-lifecycle\.js\?v=[^"']+["'][^>]*><\/script>/, 'A referência do script deve incluir uma versão não vazia para invalidar a cache.');
 
 console.log('PASS — arquivo ZIP integral, paginação, SHA-256, Storage privado, bloqueios e auditoria.');
