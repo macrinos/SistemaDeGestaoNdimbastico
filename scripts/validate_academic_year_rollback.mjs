@@ -22,6 +22,7 @@ const requiredSql = [
   "new.status<>'rolled_back'",
   "snapshot_status='sealed'",
   'public.begin_academic_year_test_closure',
+  'public.get_academic_year_test_state',
   'is_test=true',
   'private.guard_academic_year_test_scope_mutation',
   'academic_year_test_guard_alunos',
@@ -71,6 +72,8 @@ for (const check of ['restore_student','restore_history_link','restore_enrollmen
 assert.ok(ui.includes("rpc(requestedTestMode?'begin_academic_year_test_closure'"), 
   'A interface não activa o modo experimental explícito.');
 assert.ok(ui.includes('id="ayl-test-mode"'), 'A interface não oferece a opção de teste reversível.');
+assert.ok(ui.includes("rpc('get_academic_year_test_state'"), 'A interface deve consultar o estado do snapshot por RPC.');
+assert.ok(!ui.includes("from('academic_year_test_snapshots')"), 'A tabela interna de snapshots não deve depender de exposição directa na Data API.');
 assert.ok(ui.includes("rpc('rollback_academic_year_test'"),
   'A interface não chama a RPC de reversão.');
 assert.ok(ui.includes('id="ayl-rollback-test"'),
