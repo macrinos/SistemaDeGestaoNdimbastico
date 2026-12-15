@@ -153,3 +153,29 @@
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
 - Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
+
+
+## Fase 5 — materialização do Histórico Escolar e transição
+
+- A materialização é executada por `execute_academic_year_transition`, numa única transacção, apenas depois da revisão administrativa e da resolução de todas as identidades.
+- Para cada resultado, a função confirma o registo operacional do ano de origem, a identidade histórica associada, a classe, o currículo e a ligação entre o aluno e o Histórico Escolar.
+- As matrículas do ano de origem são criadas ou actualizadas com o resultado final oficial. As classificações são mapeadas pelo currículo central e gravadas em lote, com MT1, MT2, MT3, MFD, NE, REC e FINAL. A nota FINAL mantém a nota oficial do Conselho separada da nota original calculada, com a decisão preservada em `raw_formula`.
+- Os aprovados transitam para 8.ª, 9.ª ou EJA2 conforme o percurso; os reprovados só repetem depois de aprovação administrativa; os finalistas aprovados não recebem matrícula no ano seguinte. Recursos, resultados por apurar, transferências, desistências e anulações não geram matrícula de promoção/repetência.
+- Os novos registos operacionais preservam os dados pessoais do aluno, mantêm o mesmo `masterId`, recebem novo identificador e são ligados à mesma identidade histórica permanente. A matrícula histórica do novo ano usa o currículo e a língua correspondentes.
+- A execução é transaccional e idempotente. Matrículas, ligações e classificações duplicadas são impedidas pelas restrições existentes e pelos bloqueios da RPC. A repetição depois de concluída devolve o resumo anterior, sem criar novos registos.
+- A abertura do ano é uma operação separada: só depois do arquivo verificado, da conferência de matrículas e das ligações é que `open_academic_year` actualiza `cfg/main` e muda o estado para `opened`.
+- A reabertura cria uma nova versão com ligação à anterior. Ao retomar uma versão reaberta, a transição recupera o estado da versão anterior para distinguir uma reabertura antes da abertura do ano de uma reabertura depois de o ano seguinte já ter sido activado. Quando o ano seguinte já foi aberto, as classificações já lançadas nessa matrícula são preservadas.
+
+## Correcções de auditoria da Fase 5
+
+- Declaradas as variáveis de reconciliação que faltavam na RPC de abertura do Ano Lectivo (`v_previous_status` e `v_reconciled_after_open`).
+- A RPC de transição recupera agora o estado da versão anterior através de `previous_version_id`; sem isso, uma reabertura depois da abertura do novo ano não conseguia activar o ramo que preserva as classificações já lançadas.
+- O estado auxiliar de existência da matrícula é reiniciado em cada aluno, evitando que a auditoria de uma matrícula corrente herde o valor do aluno processado anteriormente.
+- A reconsolidação recebeu os privilégios SQL necessários para substituir as revisões de identidade da própria versão; RLS continua a limitar a operação ao administrador.
+- Os workflows GitHub Actions dos testes de Histórico Escolar e da transição anual concluíram com sucesso no commit `7af4067a7f1c620ef97f695003400231c7ec5a22`.
+
+## Limites da validação actual
+
+- Os testes GitHub Actions verificam regras, integrações estáticas, sintaxe JavaScript e regressões do Histórico Escolar. Não substituem uma execução end-to-end das RPCs com uma cópia isolada da base de dados nem um teste real de upload/download no navegador.
+- As migrações anuais continuam fora da base de produção; nenhuma matrícula ou classificação foi alterada em produção por esta implementação.
+- A integração na `main` permanece bloqueada até à revisão integral do fluxo e dos testes end-to-end.
