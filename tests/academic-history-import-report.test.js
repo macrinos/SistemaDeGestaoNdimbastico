@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
-const migration = fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215160000_academic_history_import_report_aggregate.sql'),'utf8');
+const migration = fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215154748_academic_history_import_report_aggregate.sql'),'utf8');
 let rpcCalls = [];
 let writtenWorkbook = null;
 const fixtureImports = Array.from({length:56},(_,index)=>({
