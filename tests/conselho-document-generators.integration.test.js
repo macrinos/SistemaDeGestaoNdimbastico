@@ -81,10 +81,11 @@ function makeCertificateContext(student,records){
  context.calcularMediaFinalCertificado=mockCalcularMedia;
  const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
  vm.runInContext(eligibility,context);
+ const adminGuard=extractFunction(certSource,'isAdminUser');
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
  const calculatorStub='function calcularMediaFinalCertificado(data,aluno){return {mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]};}';
- vm.runInContext(calculatorStub+'\n'+build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
+ vm.runInContext(adminGuard+'\n'+calculatorStub+'\n'+build+'\n'+preview+'\nthis.preview=previewCertificado;',context);
  context.getStudentHistory=async()=>records;
  context._setHistoryRecords=records;
  context.window.AcademicHistory={};
@@ -187,8 +188,9 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   handlers['sge-login-ok']();
   const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
   vm.runInContext(eligibility,context);
+  const adminGuard=extractFunction(certSource,'isAdminUser');
   const build=extractFunction(certSource,'buildTabela'),preview=extractAsync(certSource,'previewCertificado');
-  vm.runInContext(build+'\n'+preview+'\nthis.run=previewCertificado;',context);
+  vm.runInContext(adminGuard+'\n'+build+'\n'+preview+'\nthis.run=previewCertificado;',context);
   await context.run(student.id);
   expectedClasses.forEach(cl=>assert.ok(pv.innerHTML.includes(expectedGrades[cl]),'Certificado contém notas da classe '+cl));
   assert.ok(expectedClasses.every(cl=>years.includes(records.find(x=>x.enrollment.class_code===cl).enrollment.school_year)),
