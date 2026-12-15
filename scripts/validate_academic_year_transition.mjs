@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261214240000_execute_academic_year_transition.sql', import.meta.url), 'utf8');
+const finalOutcomes = readFileSync(new URL('../supabase/migrations/20261215130000_academic_year_repeat_decision_outcomes.sql', import.meta.url), 'utf8');
 const lifecycle = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 const history = readFileSync(new URL('../js/academic-history.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -29,6 +30,12 @@ assert.ok(migration.includes("'MT1'") && migration.includes("'MT2'") && migratio
 assert.ok(migration.includes("v_result.final_status='aprovado' and v_official is null"), 'Não pode existir aprovação sem nota final oficial por disciplina.');
 assert.ok(migration.includes("v_transition.transition_type='finalist'"), 'Os finalistas são tratados separadamente.');
 assert.ok(migration.includes("if v_transition.transition_type not in ('promote','repeat') then"), 'Finalistas e outros resultados não recebem matrícula do próximo ano.');
+assert.ok(finalOutcomes.includes("t.transition_type='no_continuation' and t.review_status='rejected'"),
+  'A transição deve aceitar decisão administrativa negativa sem matrícula para um reprovado.');
+assert.ok(finalOutcomes.includes("'no_continuation'"), 'A decisão negativa deve ser reconhecida como destino sem matrícula.');
+assert.ok(finalOutcomes.includes("check (transition_type in ('promote','repeat','finalist','manual_review','transfer','dropout','void','pending','no_continuation'))"),
+  'O esquema deve permitir o destino administrativo sem continuidade.');
+
 assert.ok(migration.includes("data->>'masterId'=v_master_id"), 'A identidade operacional masterId deve ser preservada e verificada.');
 assert.ok(migration.includes("'anoLectivo',v_closure.next_school_year"), 'O novo registo operacional deve pertencer ao ano seguinte.');
 assert.ok(migration.includes("'year_transition'"), 'A ligação histórica do novo ano deve identificar a transição.');
