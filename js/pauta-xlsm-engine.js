@@ -300,7 +300,7 @@
     const pkg = { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc, dirtySheets, sheetObservers, rawDirtySheets: new Set() };
     const required = new Set(Object.values(map && map.sheets || {}).filter(Boolean));
     for (const name of (map && map.quarterSummarySheets && map.quarterSummarySheets.names) || []) required.add(name);
-    for (const name of Object.keys(paths)) if (/termos?\\s*de\\s*frequ[eê]ncia/i.test(name)) required.add(name);
+    for (const name of Object.keys(paths)) if (norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia') required.add(name);
     for (const name of required) {
       if (!Object.prototype.hasOwnProperty.call(sheetXmlTexts, name)) throw new Error('A folha obrigatória "' + name + '" não existe no modelo.');
       trackSheetDocument(pkg, name, xmlDoc(sheetXmlTexts[name]));
