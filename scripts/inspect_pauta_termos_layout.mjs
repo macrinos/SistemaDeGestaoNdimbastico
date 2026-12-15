@@ -14,7 +14,7 @@ const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const readXml=s=>new JSDOM(s,{contentType:'text/xml'}).window.document;
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const decode=s=>String(s||'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
-function attr(source,name){return (source.match(new RegExp('(?:^|\\\\s)'+name+'="([^"]*)"'))||[])[1]||'';}
+function attr(source,name){return (source.match(new RegExp('(?:^|\\s)'+name+'="([^"]*)"'))||[])[1]||'';}
 function readShared(xml){
   if(!xml)return [];
   return [...xml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>
@@ -36,6 +36,7 @@ for(const file of files){
   const xml=await zip.file(path).async('text');
   const shared=readShared(zip.file('xl/sharedStrings.xml')?await zip.file('xl/sharedStrings.xml').async('text'):'');
   console.log('TERM SHEET: '+term.name+' ('+path+')');
+  console.log('XML DIAGNÓSTICO: '+xml.slice(0,500).replace(/\\s+/g,' ')+' | row tags='+((xml.match(/<row\\b/g)||[]).length)+' | sharedStrings='+shared.length);
   const rowRe=/<row(?:\s[^>]*)?\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g;
   let rowMatch;
   while((rowMatch=rowRe.exec(xml))!==null){
