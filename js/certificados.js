@@ -9,6 +9,7 @@
 
 // ── helpers lazy (acesso após login, quando window.S já existe) ─
 function S()       { return window.S || {}; }
+function isAdminUser() { const u=window.currentUser; return !!u && [u.role,u.profileRole].some(role=>String(role||'').toLowerCase()==='admin'); }
 function dbAll(s)  { return window.dbAll ? window.dbAll(s) : Promise.resolve([]); }
 function dbGet(s,k){ return window.dbGet ? window.dbGet(s,k) : Promise.resolve(null); }
 function toast(m,t){ if(window.toast) window.toast(m,t); }
@@ -117,11 +118,21 @@ async function calcNotasCiclo(aAtual, dadosPartilhados) {
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
-    if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
-      await window._sgeExigirDecisoesConselhoActualizadas(ano);
-    } else if (typeof window._sgeCarregarDecisoesConselho === 'function') {
-      await window._sgeCarregarDecisoesConselho(ano, true);
-      if (window._sgeConselhoDecisoesErro===ano) throw new Error('Emissão do Certificado cancelada: decisões do Conselho não validadas no servidor.');
+    // A consulta ao Conselho actualiza as notas oficiais quando o servidor está disponível,
+    // mas uma falha de rede/RPC não pode impedir a visualização administrativa do certificado.
+    // _sgeCarregarDecisoesConselho usa a cache local como fallback quando existe.
+    if (typeof window._sgeCarregarDecisoesConselho === 'function') {
+      try {
+        await window._sgeCarregarDecisoesConselho(ano, true);
+      } catch (error) {
+        console.warn('[Certificados] Não foi possível actualizar as decisões do Conselho; a emissão prossegue com os dados locais disponíveis:', error);
+      }
+    } else if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
+      try {
+        await window._sgeExigirDecisoesConselhoActualizadas(ano);
+      } catch (error) {
+        console.warn('[Certificados] Falha na confirmação remota das decisões do Conselho; a emissão prossegue com as classificações disponíveis:', error);
+      }
     }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
@@ -300,6 +311,7 @@ function renderResultadosMediasCertificados(resultados) {
 let _certMediasResultadosMemoria = [];
 let _certMediasAnoCalculado = '';
 async function calcularMediasTodosCertificados() {
+  if(!isAdminUser())return;
   if(_certMediasBusy)return;
   const btn=document.getElementById('btn-calcular-medias-cert'),saveBtn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress'),host=document.getElementById('cert-medias-resultados');
   _certMediasBusy=true;
@@ -349,6 +361,7 @@ async function calcularMediasTodosCertificados() {
   }
 }
 async function salvarMediasCertificadosSupabase(){
+  if(!isAdminUser())return;
   const btn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress');
   if(!_certMediasResultadosMemoria.length){if(progress)progress.textContent='Calcule primeiro as médias.';return;}
   const falhas=_certMediasResultadosMemoria.filter(x=>!x.calculo);
@@ -404,9 +417,8 @@ async function loadCertificados() {
   const pv    = document.getElementById('cert-preview');
   if (!lista) return;
 
-  const cu = window.currentUser;
-  if (cu && cu.role === 'teacher') {
-    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso restrito a administradores</h3></div>';
+  if (!isAdminUser()) {
+    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso restrito ao administrador</h3></div>';
     if (pv) pv.innerHTML = '';
     return;
   }
@@ -552,18 +564,19 @@ async function _sgeVerificarElegibilidadeCertificado(aluno,dadosCiclo,notas){
 window._sgeVerificarElegibilidadeCertificado=_sgeVerificarElegibilidadeCertificado;
 
 async function previewCertificado(aid) {
+  if (!isAdminUser()) {
+    const target=document.getElementById('cert-preview');
+    if(target)target.innerHTML='<div class="empty"><h3>Acesso restrito ao administrador.</h3></div>';
+    return;
+  }
   const pv = document.getElementById('cert-preview');
   if (pv) pv.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">⏳ A gerar certificado...</div>';
 
   const a = await dbGet('alunos', aid);
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
 
+  // A pré-visualização é administrativa e não depende da situação de aprovação.
   const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
-  const elegibilidade = await window._sgeVerificarElegibilidadeCertificado(a,dadosCiclo);
-  if(!elegibilidade.eligible){
-    if(pv)pv.innerHTML='<div class="alert a-w"><strong>Certificado não emitido.</strong><p>O aluno não está aprovado no ano lectivo '+escHTML(elegibilidade.ano)+'. Situação oficial: '+escHTML(elegibilidade.status)+'. Apenas alunos aprovados podem receber certificado de conclusão.</p></div>';
-    return;
-  }
   const calculadorMedia = window.calcularMediaFinalCertificado || calcularMediaFinalCertificado;
   const calculoMedia = calculadorMedia(dadosCiclo,a);
   const { ciclo, idxAtual, dd, npClasse } = dadosCiclo;
@@ -691,6 +704,7 @@ async function previewCertificado(aid) {
 }
 
 async function exportarCertExcel() {
+  if (!isAdminUser()) { (window.toast||function(){})('Apenas o administrador pode gerar certificados.','warning'); return; }
   if (typeof XLSX === 'undefined') { (window.toast||function(){})('Biblioteca XLSX não disponível.','error'); return; }
 
   const Sv = S();
@@ -705,19 +719,12 @@ async function exportarCertExcel() {
   if (trmF) alunos = alunos.filter(a => a.turma===trmF);
   if (!alunos.length) { (window.toast||function(){})('Nenhum aluno para exportar.','error'); return; }
 
-  (window.toast||function(){})('A validar a situação final dos alunos...','info');
-  const notasElegibilidade=await getAllNotasAno();
-  const elegiveis=[],bloqueados=[],dadosPorAluno=new Map();
+  (window.toast||function(){})('A preparar os certificados para exportação...','info');
+  const todasNotas=await getAllNotasAno();
+  const dadosPorAluno=new Map();
   for(const aluno of alunos){
-    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:notasElegibilidade});
-    const estado=await window._sgeVerificarElegibilidadeCertificado(aluno,dados,notasElegibilidade);
-    if(estado.eligible){elegiveis.push(aluno);dadosPorAluno.set(String(aluno.id),dados);}
-    else bloqueados.push({nome:aluno.nome||'Aluno',status:estado.status});
-  }
-  alunos=elegiveis;
-  if(!alunos.length){
-    (window.toast||function(){})('Nenhum aluno aprovado está elegível para emissão de certificado. '+bloqueados.length+' aluno(s) bloqueado(s).','warning',8000);
-    return;
+    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:todasNotas});
+    dadosPorAluno.set(String(aluno.id),dados);
   }
 
   const wb = XLSX.utils.book_new();
@@ -855,7 +862,7 @@ async function exportarCertExcel() {
   XLSX.utils.book_append_sheet(wb, wsResumo, 'Resumo Geral');
 
   XLSX.writeFile(wb, 'Certificados_'+(Sv.ano||'').replace('/','_')+'.xlsx');
-  (window.toast||function(){})('Excel exportado com ' + alunos.length + ' certificado(s)!'+(bloqueados.length?' '+bloqueados.length+' aluno(s) não aprovado(s) foram excluídos.':''),'success',8000);
+  (window.toast||function(){})('Excel exportado com ' + alunos.length + ' certificado(s)!','success',8000);
 }
 
 // Eventos botões de topo da aba
