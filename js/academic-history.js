@@ -785,16 +785,36 @@ function buildImportReportGroups(imports){
   const key=[item.year,item.classCode,item.group||'',item.shift||''].join('|');
   if(!groups.has(key))groups.set(key,{
    year:item.year||'',classCode:item.classCode||'',group:item.group||'',shift:item.shift||'',
-   total:0,copied:0,missing:[],blocked:[],indeterminate:[],files:[]
+   total:0,copied:0,missing:[],exceptions:[],blocked:[],indeterminate:[],files:new Set(),importIds:new Set(),statusCounts:{}
   });
   const group=groups.get(key);
   group.total+=Number(item.total||0);
   group.copied+=Number(item.copied||0);
   if(Array.isArray(item.missing))group.missing.push(...item.missing);
+  if(item.fileName)group.files.add(item.fileName);
+  if(item.id)group.importIds.add(item.id);
+  Object.entries(item.statusCounts||{}).forEach(([status,count])=>{
+   group.statusCounts[status]=(group.statusCounts[status]||0)+Number(count||0);
+  });
+  if(Array.isArray(item.exceptions)){
+   item.exceptions.forEach(row=>group.exceptions.push({...row,fileName:row.fileName||item.fileName||'',importId:row.importId||item.sourceImportId||item.id||''}));
+  }
   if(Array.isArray(item.blocked))group.blocked.push(...item.blocked);
   if(Array.isArray(item.indeterminate))group.indeterminate.push(...item.indeterminate);
  }
  return groups;
+}
+function reportStatusCount(group,status){
+ return Number(group.statusCounts?.[status]||0);
+}
+function reportOtherRejected(group){
+ return Math.max(0,reportStatusCount(group,'rejected')-group.missing.length);
+}
+function reportPending(group){
+ return ['candidate','pending','create_new'].reduce((n,status)=>n+reportStatusCount(group,status),0);
+}
+function reportOtherStatus(group){
+ return Math.max(0,group.total-group.copied-group.missing.length-reportStatusCount(group,'duplicate')-reportOtherRejected(group)-reportStatusCount(group,'confirmed_existing')-reportPending(group));
 }
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
@@ -802,10 +822,8 @@ async function generateImportReport(){
  if(!Array.isArray(reportImports))throw new Error('O Supabase devolveu um formato inválido para o relatório agregado.');
  const groups=buildImportReportGroups(reportImports);
  if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
- // A situação final fica guardada na matrícula histórica, não apenas na linha
- // temporária da importação. Consultá-la aqui permite auditar as exclusões.
  const client=sb();
- if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para incluir as situações de transição no relatório.');
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
  const incompleteHistory=await buildIncompleteHistoryReportRows(client);
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
@@ -864,13 +882,13 @@ async function generateImportReport(){
  }
  const now=new Date(),stamp=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'_'+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
  XLSX.writeFile(wb,'Relatorio_Historico_Escolar_'+stamp+'.xlsx',{compression:true});
- return {groups:sorted.length,total:sorted.reduce((n,g)=>n+g.total,0),copied:sorted.reduce((n,g)=>n+g.copied,0),missing:sorted.reduce((n,g)=>n+g.missing.length,0),blocked:sorted.reduce((n,g)=>n+g.blocked.length,0),indeterminate:sorted.reduce((n,g)=>n+g.indeterminate.length,0),incompleteHistory:incompleteHistory.length};
+ return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0),incompleteHistory:incompleteHistory.length};
 }
 async function onGenerateImportReport(){
  const btn=$('ah-generate-report');if(btn){btn.disabled=true;btn.textContent='A preparar relatório…';}
  try{
   const result=await generateImportReport();
-  toast('Relatório gerado: '+result.groups+' turma(s), '+result.copied+'/'+result.total+' dados copiados, '+result.blocked+' bloqueado(s) por Não Transita, '+result.indeterminate+' com situação indeterminada, '+result.missing+' não encontrado(s) e '+result.incompleteHistory+' aluno(s) com histórico incompleto.','success',13000);
+  toast('Relatório gerado: '+result.groups+' turma(s), '+result.imports+' importação(ões), '+result.copied+'/'+result.total+' linhas copiadas, '+result.missing+' não encontradas, '+result.duplicates+' duplicadas, '+result.rejectedOther+' rejeitadas por outros motivos, '+result.blocked+' bloqueadas por Não Transita, '+result.indeterminate+' com situação indeterminada, '+result.otherStatus+' noutros estados e '+result.incompleteHistory+' aluno(s) com histórico incompleto.','success',12000);
  }catch(error){console.error('[Histórico Escolar] Relatório:',error);toast(error.message||'Não foi possível gerar o relatório.','error',9000);}
  finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
 }
