@@ -1320,7 +1320,11 @@
       "T4238:U4238",
       "W4236:X4236",
       "Y4236:AB4236"
-    ]
+    ],
+    "drawingTargets": [
+      "xl/drawings/drawing10.xml"
+    ],
+    "drawingTexts": []
   },
   {
     "model": "8a-transicao",
@@ -2643,7 +2647,11 @@
       "T4238:U4238",
       "W4236:X4236",
       "Y4236:AB4236"
-    ]
+    ],
+    "drawingTargets": [
+      "xl/drawings/drawing10.xml"
+    ],
+    "drawingTexts": []
   },
   {
     "model": "9a-exame",
@@ -4454,7 +4462,11 @@
       "E3616:AC3616",
       "T3517:U3517",
       "J3758:K3758"
-    ]
+    ],
+    "drawingTargets": [
+      "xl/drawings/drawing1.xml"
+    ],
+    "drawingTexts": []
   },
   {
     "model": "eja1-transicao",
@@ -4462,7 +4474,11 @@
     "path": "xl/worksheets/sheet4.xml",
     "matches": [],
     "nearbyCells": [],
-    "mergesNear": []
+    "mergesNear": [],
+    "drawingTargets": [
+      "xl/drawings/drawing3.xml"
+    ],
+    "drawingTexts": []
   },
   {
     "model": "eja2-exame",
@@ -4470,6 +4486,10 @@
     "path": "xl/worksheets/sheet3.xml",
     "matches": [],
     "nearbyCells": [],
-    "mergesNear": []
+    "mergesNear": [],
+    "drawingTargets": [
+      "xl/drawings/drawing2.xml"
+    ],
+    "drawingTexts": []
   }
 ]
