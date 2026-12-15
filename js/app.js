@@ -8274,7 +8274,7 @@ async function previewTermo(aid, modoEdicao){
           'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral'
         })[d]||'';
         const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':d;
-        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(aHist._historicoEnrollment?.foreign_language||((aHist.lingua||a.lingua||'').toLowerCase().includes('fran')?'frances':'ingles')):'';
+        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(aHist._historicoEnrollment?.foreign_language||((aHist.lingua||a.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||a.lingua||'').toLowerCase().includes('ingl')?'ingles':''))):'';
         const inputAttrs=' data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'" data-class-slot="'+escTerm(cl)+'"';
         const centralAttrs=centralEdit?' data-current-student-id="'+escTerm(aid)+'" data-discipline-code="'+escTerm(disciplineCode)+'" data-discipline-name="'+escTerm(disciplineName)+'" data-discipline-variant="'+escTerm(disciplineVariant)+'"':'';
         lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'">'
@@ -8467,7 +8467,59 @@ async function previewTermo(aid, modoEdicao){
 // ══ salvarEdicaoTermo: guarda as MTs editadas no termo e propaga ══
 async function salvarEdicaoTermo(aid) {
   const inputs = document.querySelectorAll('.ter-edit-inp');
-  if (!inputs.length) { toast('Nenhuma alteração para guardar.', 'info'); return; }
+  const historyInputs = Array.from(document.querySelectorAll('.ter-history-edit-inp'));
+  const historyMetaInputs = Array.from(document.querySelectorAll('.ter-history-meta'));
+  const historySlots = new Map();
+  historyMetaInputs.forEach(input=>{
+    const slot=input.dataset.classSlot;
+    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,meta:{}});
+    historySlots.get(slot).meta[input.dataset.field]=input.value;
+  });
+  historyInputs.forEach(input=>{
+    const slot=input.dataset.classSlot;
+    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,meta:{},grades:new Map()});
+    const state=historySlots.get(slot);
+    if(!state.grades)state.grades=new Map();
+    const code=input.dataset.disciplineCode;
+    if(!state.grades.has(code))state.grades.set(code,{
+      discipline_code:code,discipline_name:input.dataset.disciplineName,
+      discipline_variant:input.dataset.disciplineVariant||'',mt1:null,mt2:null,mt3:null
+    });
+    const grade=state.grades.get(code);
+    const value=input.value===''?null:Number(input.value);
+    if(value!==null&&(!Number.isFinite(value)||value<0||value>20))throw new Error('Nota inválida em '+grade.discipline_name+': use um valor entre 0 e 20.');
+    grade[input.dataset.campo]=value;
+  });
+  let historicalSaved=0;
+  if(historySlots.size){
+    if(!window.AcademicHistory||typeof window.AcademicHistory.saveManualTermData!=='function')throw new Error('O módulo do Histórico Escolar ainda não está disponível. Actualize a página.');
+    const classCodes=new Set();
+    for(const [slot,state] of historySlots){
+      const enrollment={
+        class_code:state.meta.class_code||slot,
+        school_year:(state.meta.school_year||'').trim(),
+        group_name:(state.meta.group_name||'').trim(),
+        order_number:(state.meta.order_number||'').trim(),
+        shift:(state.meta.shift||'').trim(),
+        foreign_language:state.meta.foreign_language||''
+      };
+      if(classCodes.has(enrollment.class_code))throw new Error('A mesma classe foi seleccionada em mais de uma coluna do Termo.');
+      classCodes.add(enrollment.class_code);
+      const grades=[...(state.grades||new Map()).values()];
+      if(!grades.length)throw new Error('Não existem disciplinas para guardar na matrícula histórica '+enrollment.class_code+'.');
+      const result=await window.AcademicHistory.saveManualTermData({
+        currentStudentId:state.currentStudentId||aid,
+        enrollment,grades,
+        reason:'Edição manual no Termo de Frequência; MFD recalculado a partir de MT1, MT2 e MT3.'
+      });
+      historicalSaved+=Number(result?.grades_updated||grades.length);
+    }
+    toast('Histórico escolar guardado: '+historySlots.size+' matrícula(s), '+historicalSaved+' conjuntos de classificações.','success');
+  }
+  if (!inputs.length) {
+    await previewTermo(aid,false);
+    return;
+  }
 
   const alteracoes = {}; // chave: "aid|disc|ano" → {mt1,mt2,mt3}
   inputs.forEach(inp => {
