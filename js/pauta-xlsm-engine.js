@@ -651,17 +651,92 @@
       }
     });
   }
+  function createSheetCellWriter(doc) {
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Folha sem sheetData.');
+    const rows = new Map();
+    const cells = new Map();
+    for (const row of Array.from(data.children).filter(node => node.localName === 'row')) {
+      const rowNum = Number(row.getAttribute('r'));
+      rows.set(rowNum, row);
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        cells.set(cell.getAttribute('r'), cell);
+      }
+    }
+    function getOrCreateCell(ref) {
+      const p = splitCellRef(ref);
+      if (!p) throw new Error('Referência de célula inválida: ' + ref);
+      let row = rows.get(p.row);
+      if (!row) {
+        row = doc.createElementNS(MAIN_NS, 'row');
+        row.setAttribute('r', String(p.row));
+        const next = Array.from(data.children).find(node => node.localName === 'row' && Number(node.getAttribute('r')) > p.row);
+        data.insertBefore(row, next || null);
+        rows.set(p.row, row);
+      }
+      let cell = cells.get(ref);
+      if (!cell) {
+        cell = doc.createElementNS(MAIN_NS, 'c');
+        cell.setAttribute('r', ref);
+        const targetCol = colNumber(p.col.replace('$', ''));
+        const next = Array.from(row.children).find(node => {
+          if (node.localName !== 'c') return false;
+          const parsed = splitCellRef(node.getAttribute('r'));
+          return parsed && colNumber(parsed.col.replace('$', '')) > targetCol;
+        });
+        row.insertBefore(cell, next || null);
+        cells.set(ref, cell);
+      }
+      return cell;
+    }
+    function clear(ref) {
+      const cell = cells.get(ref);
+      if (!cell || firstByName(cell, 'f')) return;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+    }
+    function set(ref, value, kind) {
+      const cell = getOrCreateCell(ref);
+      if (firstByName(cell, 'f')) return false;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+      if (value === null || value === undefined || value === '') return true;
+      if (kind === 'number' && Number.isFinite(Number(value))) {
+        const v = doc.createElementNS(MAIN_NS, 'v');
+        v.textContent = String(Number(value));
+        cell.appendChild(v);
+      } else {
+        cell.setAttribute('t', 'inlineStr');
+        const is = doc.createElementNS(MAIN_NS, 'is');
+        const t = doc.createElementNS(MAIN_NS, 't');
+        t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
+        t.textContent = String(value);
+        is.appendChild(t);
+        cell.appendChild(is);
+      }
+      return true;
+    }
+    return { clear, set };
+  }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
     const mg = map.miniGrades;
     extraPerBlock = extraPerBlock || 0;
     const starts = mg.subjectBlockRows;
+    const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+    const writer = createSheetCellWriter(doc);
+    const inputCols = mg.writeOnlyInputColumns || [];
     for (let d = 0; d < disciplines.length; d++) {
       const start = starts[d] + d * extraPerBlock;
       const disc = disciplines[d];
-      const inputCols = mg.writeOnlyInputColumns || [];
-      const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
-      for (let j = 0; j < capacity; j++) for (const col of inputCols) clearCellValue(doc, col + (start + j));
+      for (let j = 0; j < capacity; j++) {
+        const row = start + j;
+        for (const col of inputCols) writer.clear(col + row);
+      }
       for (let i = 0; i < students.length; i++) {
         const a = students[i];
         const row = start + i;
@@ -685,7 +760,9 @@
         for (const [col, value, label] of writes) {
           if (!col) continue;
           const v = validMark(value, a.nome + ' · ' + disc + ' · ' + label);
-          if (setCellValue(doc, col + row, v, 'number') === false) throw new Error('O mapa tenta escrever numa célula calculada: Mini-Pautas!' + col + row + '.');
+          if (writer.set(col + row, v, 'number') === false) {
+            throw new Error('O mapa tenta escrever numa célula calculada: Mini-Pautas!' + col + row + '.');
+          }
         }
       }
     }
