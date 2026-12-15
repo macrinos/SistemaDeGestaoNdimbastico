@@ -57,6 +57,17 @@ function cellValueXml(xml, ref) {
   if(type==='inlineStr')return (body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)||[])[1]||'';
   return (body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)||[])[1]||'';
 }
+function cellDisplayText(doc, ref, sharedStrings) {
+  const cell=cellIndex(doc).get(ref);
+  if(!cell)return '';
+  const type=cell.getAttribute('t');
+  if(type==='s'){
+    const value=cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
+    return sharedStrings[Number(value)]||'';
+  }
+  if(type==='inlineStr') return [...cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(node=>node.textContent||'').join('');
+  return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
+}
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
   if(!match)return '';
@@ -244,6 +255,97 @@ async function generate(classCode,mapFile,template,options={}) {
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
   const studentData=await sheetDoc(zip,map.sheets.studentData);
   const termosXml=await sheetXml(zip,'Termos de Frequência');
+  const termosDoc=readXml(termosXml);
+  const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text'));
+  const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
+    .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
+  const exemplarHeader={
+    E5:'REPÚBLICA DE ANGOLA',
+    E6:'GOVERNO PROVINCIAL DE BENGUELA',
+    E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
+    E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+    E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+    E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+    W12:'Processo Nº',
+    E13:'Nome do aluno:',
+    O13:'natural',
+    T13:'município',
+    Y13:'província',
+    E14:'Nascido   aos',
+    J14:'filho de',
+    T14:'e de',
+    E15:'Portador do BI/Passaporte/Cédula Nº',
+    N15:'Emitido em',
+    S15:'aos',
+    E18:'Disciplina',
+    F18:'7ª Classe',
+    I18:'Turma ___',
+    K18:'Nº ___',
+    M18:'Rúbrica do(a) Director(a)',
+    N18:'8ª Classe',
+    Q18:'Turma ___',
+    S18:'Nº ___',
+    U18:'Rúbrica do(a) Director(a)',
+    AA18:'Nº 1',
+    AC18:'Rúbrica do(a) Director(a)',
+    F19:'Período: _________',
+    I19:'Ano Lectivo ______________',
+    N19:'Período: _________',
+    Q19:'Ano Lectivo ______________',
+    F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
+    N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
+    V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+    E34:'Resultado Final',
+    E35:'O DIRECTOR DE TURMA',
+    E36:'Data',
+    F36:' ________ de ________ de_________',
+    N36:' ________ de ________ de_________',
+    V36:' ________ de ________ de_________',
+    E38:'INFORMAÇÕES IMPORTANTES',
+    E39:'Disciplina com maior aproveitamento',
+    H39:'______________________________________________________________________________________________________________________________________________________',
+    E40:'Tendências reveladas',
+    F40:'___________________________________________________________________________________________________________________________________________________________________',
+    E41:'Aproveitamento final do I Ciclo',
+    G41:'_____________________________________________________________________________________________________________________________________________________________',
+    E42:'Data de conclusão do I Ciclo',
+    G42:'________________________________ / ______________________________________________________ / _______________________________________',
+    E44:'O CONSELHO DE NOTAS',
+    K44:'O SUBDIRECTOR PEDAGÓGICO',
+    V44:'O DIRECTOR',
+    E45:'__________________________________',
+    E46:'__________________________________',
+    K46:'_______________________________________________',
+    V46:'____________________________________________',
+    E47:'__________________________________',
+    K47:'Lic. Raúl Sapalo José',
+    V47:'Dr. Fernando César',
+    L48:'_________/_________________/__________',
+    W48:'_________/_________________/__________'
+  };
+  for(const [ref,expected] of Object.entries(exemplarHeader)){
+    assert.equal(cellDisplayText(termosDoc,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
+  }
+  const exemplarMerges=[
+    'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
+    'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
+    'F14:H14','J14:K14','T14:U14','I15:L15','T15:U15','AA15:AB15',
+    'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
+  ];
+  const actualMerges=new Set([...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','mergeCell')].map(node=>node.getAttribute('ref')));
+  for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
+  const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
+  let exemplarTermDrawing=false;
+  for(const drawingName of drawingNames){
+    const drawingDoc=readXml(await zip.file(drawingName).async('text'));
+    const pics=drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','pic').length;
+    const anchors=drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','twoCellAnchor').length+
+      drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','oneCellAnchor').length;
+    if(pics===89&&anchors===89) exemplarTermDrawing=true;
+  }
+  assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
+  const termRows=[...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','row')].map(row=>Number(row.getAttribute('r')));
+  assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
   assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
