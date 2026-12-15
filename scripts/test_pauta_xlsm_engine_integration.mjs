@@ -248,7 +248,10 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
   assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
   assert.ok(cellTextXml(termosXml,'E16').includes('Local de trabalho'),classCode+': rótulo fixo do local de trabalho preservado');
+  assert.ok(cellTextXml(termosXml,'E16').includes('_____'),classCode+': linhas de preenchimento do encarregado/local de trabalho preservadas');
   assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
+  assert.equal((cellTextXml(termosXml,'E17').match(/\\//g)||[]).length,2,classCode+': separadores dos três contactos preservados');
+  assert.ok(cellTextXml(termosXml,'E17').includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
   const secondTermOffset=48;
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
   assert.ok(cellTextXml(termosXml,'E'+(16+secondTermOffset)).includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
@@ -261,15 +264,15 @@ async function generate(classCode,mapFile,template,options={}) {
     assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
     assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
   } else {
-    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade no termo');
-    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município no termo');
-    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província no termo');
+    assert.equal(cellTextXml(termosXml,'Q'+(13+secondTermOffset)),'da Lobito',classCode+': preposição fixa e naturalidade variável no termo');
+    assert.equal(cellTextXml(termosXml,'V'+(13+secondTermOffset)),'da Lobito',classCode+': preposição fixa e município variável no termo');
+    assert.equal(cellTextXml(termosXml,'AA'+(13+secondTermOffset)),'de Benguela',classCode+': preposição fixa e província variável no termo');
     assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data de nascimento no termo');
   }
   assert.equal(cellValueXml(termosXml,'L'+(14+secondTermOffset)),'Pai Teste 1',classCode+': pai no termo');
   assert.equal(cellValueXml(termosXml,'V'+(14+secondTermOffset)),'Mãe Teste 1',classCode+': mãe no termo');
   assert.equal(cellValueXml(termosXml,'I'+(15+secondTermOffset)),'BI-1',classCode+': BI no termo');
-  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),'Lobito',classCode+': local de emissão do BI no termo');
+  assert.equal(cellTextXml(termosXml,'P'+(15+secondTermOffset)),'de Lobito',classCode+': preposição fixa e local de emissão variável no termo');
   assert.equal(cellValueXml(termosXml,'T'+(15+secondTermOffset)),'01/02/2020',classCode+': data de emissão do BI no termo');
 
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
@@ -283,6 +286,14 @@ async function generate(classCode,mapFile,template,options={}) {
     const before=await original.file(mediaName).async('uint8array');
     const after=await zip.file(mediaName).async('uint8array');
     assert.deepEqual([...after],[...before],classCode+': imagem/insígnia alterada em '+mediaName);
+  }
+  const originalDrawings=Object.keys(original.files).filter(name=>name.startsWith('xl/drawings/') && !original.files[name].dir).sort();
+  const generatedDrawings=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/') && !zip.files[name].dir).sort();
+  assert.deepEqual(generatedDrawings,originalDrawings,classCode+': partes de desenho/posicionamento das insígnias foram removidas ou renomeadas');
+  for(const drawingName of originalDrawings){
+    const before=await original.file(drawingName).async('uint8array');
+    const after=await zip.file(drawingName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': posição/relação de imagem alterada em '+drawingName);
   }
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
