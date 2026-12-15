@@ -49,13 +49,21 @@ async function sheetXml(zip, sheetName) {
 async function sheetDoc(zip, sheetName) {
   return readXml(await sheetXml(zip, sheetName));
 }
+const parsedSheetXmlCache = new Map();
 function cellValueXml(xml, ref) {
-  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
-  if(!match)return '';
-  const body=match[1];
-  const type=(match[0].match(/\bt="([^"]+)"/)||[])[1]||'';
-  if(type==='inlineStr')return (body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)||[])[1]||'';
-  return (body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)||[])[1]||'';
+  let doc=parsedSheetXmlCache.get(xml);
+  if(!doc){
+    doc=readXml(xml);
+    parsedSheetXmlCache.set(xml,doc);
+  }
+  const cell=cellIndex(doc).get(ref);
+  if(!cell)return '';
+  const type=cell.getAttribute('t')||'';
+  if(type==='inlineStr'){
+    return [...cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')]
+      .map(node=>node.textContent||'').join('');
+  }
+  return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
 }
 function cellDisplayText(doc, ref, sharedStrings) {
   const cell=cellIndex(doc).get(ref);
