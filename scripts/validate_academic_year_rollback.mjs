@@ -62,8 +62,8 @@ assert.ok(!/delete\s+from\s+public\.academic_year_archives/i.test(migration),
   'A reversão nunca pode apagar o registo do arquivo.');
 
 assert.ok(databaseTest.trimStart().startsWith('-- Teste de integração'), 'O teste SQL deve identificar o seu objectivo.');
-assert.match(databaseTest, /^--[\\s\\S]*?begin;/i, 'O teste SQL deve iniciar numa transacção.');
-assert.match(databaseTest, /rollback;\\s*$/i, 'O teste SQL deve terminar com ROLLBACK.');
+assert.match(databaseTest, /^--[\s\S]*?begin;/i, 'O teste SQL deve iniciar numa transacção.');
+assert.match(databaseTest, /rollback;\s*$/i, 'O teste SQL deve terminar com ROLLBACK.');
 for (const check of ['restore_student','restore_history_link','restore_enrollment','restore_grade','parallel_write_guard','snapshot_mismatch_guard','audit_preserved']) {
   assert.ok(databaseTest.includes(check), `O teste SQL não cobre ${check}.`);
 }
