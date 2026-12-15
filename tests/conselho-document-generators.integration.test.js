@@ -145,7 +145,8 @@ test('Termo individual executa o gerador HTML completo para 9.ª Classe, histór
  assert.match(host.innerHTML,/2024\/2025/);
  assert.match(host.innerHTML,/2025\/2026/);
  assert.match(host.innerHTML,/data-nota-oficial="5">5<\/td>/,'NE isolada de 12 produz 5 valores (40%).');
- assert.ok(calls.includes('2024/2025')&&calls.includes('2025/2026')&&calls.includes('2026/2027'));
+ assert.ok(calls.includes('2026/2027'),'o ano activo continua a exigir validação remota do Conselho');
+ assert.ok(!calls.includes('2024/2025')&&!calls.includes('2025/2026'),'os anos históricos centrais usam as classificações arquivadas');
 });
 
 test('Certificado completo usa histórico central de todas as classes anteriores no ciclo regular e EJA',async()=>{
