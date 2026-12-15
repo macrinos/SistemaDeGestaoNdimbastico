@@ -5,7 +5,6 @@ on:
     branches:
       - feat/mapas-integracao-pautas-xlsm
       - fix/pauta-xlsm-correccoes
-      - fix/termos-frequencia-identificacao-alunos
     paths:
       - 'js/pauta-xlsm-engine.js'
       - 'docs/pauta-geral/maps/**'
