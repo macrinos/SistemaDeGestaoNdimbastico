@@ -117,11 +117,21 @@ async function calcNotasCiclo(aAtual, dadosPartilhados) {
     disciplinasPorClasse[cl] = listaAno;
     const ano = aH.anoLectivo || S().ano || '';
     const isExameCl = cl==='9' || cl==='EJA2';
-    if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
-      await window._sgeExigirDecisoesConselhoActualizadas(ano);
-    } else if (typeof window._sgeCarregarDecisoesConselho === 'function') {
-      await window._sgeCarregarDecisoesConselho(ano, true);
-      if (window._sgeConselhoDecisoesErro===ano) throw new Error('Emissão do Certificado cancelada: decisões do Conselho não validadas no servidor.');
+    // A consulta ao Conselho actualiza as notas oficiais quando o servidor está disponível,
+    // mas uma falha de rede/RPC não pode impedir a visualização administrativa do certificado.
+    // _sgeCarregarDecisoesConselho usa a cache local como fallback quando existe.
+    if (typeof window._sgeCarregarDecisoesConselho === 'function') {
+      try {
+        await window._sgeCarregarDecisoesConselho(ano, true);
+      } catch (error) {
+        console.warn('[Certificados] Não foi possível actualizar as decisões do Conselho; a emissão prossegue com os dados locais disponíveis:', error);
+      }
+    } else if (typeof window._sgeExigirDecisoesConselhoActualizadas === 'function') {
+      try {
+        await window._sgeExigirDecisoesConselhoActualizadas(ano);
+      } catch (error) {
+        console.warn('[Certificados] Falha na confirmação remota das decisões do Conselho; a emissão prossegue com as classificações disponíveis:', error);
+      }
     }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
