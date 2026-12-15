@@ -1066,6 +1066,7 @@ function historicalLanguageFor(enrollment,gradeVariant){
 function mapGrades(enrollment){
  const by={};
  for(const g of enrollment.grades||[]){
+  if(g.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language&&g.discipline_variant&&g.discipline_variant!==enrollment.foreign_language)continue;
   const key=g.discipline_code+(g.discipline_variant?'|'+g.discipline_variant:'');
   by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true,_manualOverride:false};
   const type=String(g.grade_type||'').toUpperCase();
