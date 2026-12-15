@@ -50,38 +50,16 @@ async function sheetDoc(zip, sheetName) {
   return readXml(await sheetXml(zip, sheetName));
 }
 function cellValueXml(xml, ref) {
-  const escaped=ref.replace(/[.*+?^${}()|[\]\\]/g,'\\async function sheetDoc(zip, sheetName) {
-  const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
-  const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
-  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  const relMap=new Map([...rel.getElementsByTagName('Relationship')].map(x=>[x.getAttribute('Id'),x.getAttribute('Target')]));
-  const sheet=[...wb.getElementsByTagName('sheet')].find(x=>x.getAttribute('name')===sheetName);
-  assert.ok(sheet,'Folha em falta: '+sheetName);
-  const target=relMap.get(sheet.getAttributeNS(ns,'id'));
-  const filePath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\/+/, '');
-  return readXml(await zip.file(filePath.replace(/^xl\/\.\//,'xl/')).async('text'));
-}');
-  const match=xml.match(new RegExp('<c\\b[^>]*\\br="' + escaped + '"[^>]*>([\\s\\S]*?)<\\/c>'));
+  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
   if(!match)return '';
   const body=match[1];
-  const type=(match[0].match(/\\bt="([^"]+)"/)||[])[1]||'';
-  if(type==='inlineStr')return (body.match(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>/)||[])[1]||'';
-  return (body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v>/)||[])[1]||'';
+  const type=(match[0].match(/\bt="([^"]+)"/)||[])[1]||'';
+  if(type==='inlineStr')return (body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)||[])[1]||'';
+  return (body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)||[])[1]||'';
 }
 function hasFormulaXml(xml, ref) {
-  const escaped=ref.replace(/[.*+?^${}()|[\]\\]/g,'\\async function sheetDoc(zip, sheetName) {
-  const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
-  const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
-  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  const relMap=new Map([...rel.getElementsByTagName('Relationship')].map(x=>[x.getAttribute('Id'),x.getAttribute('Target')]));
-  const sheet=[...wb.getElementsByTagName('sheet')].find(x=>x.getAttribute('name')===sheetName);
-  assert.ok(sheet,'Folha em falta: '+sheetName);
-  const target=relMap.get(sheet.getAttributeNS(ns,'id'));
-  const filePath=target.startsWith('/')?target.slice(1):'xl/'+target.replace(/^\/+/, '');
-  return readXml(await zip.file(filePath.replace(/^xl\/\.\//,'xl/')).async('text'));
-}');
-  const match=xml.match(new RegExp('<c\\b[^>]*\\br="' + escaped + '"[^>]*>([\\s\\S]*?)<\\/c>'));
-  return !!match && /<f(?:\\s|>)/.test(match[1]);
+  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
+  return !!match && /<f(?:\s|>)/.test(match[1]);
 }
 function fixture(classCode, group) {
   return Array.from({length:58},(_,i)=>{
