@@ -238,8 +238,7 @@ begin
       grade_value=excluded.grade_value,
       raw_value=excluded.raw_value,
       raw_formula=excluded.raw_formula,
-      grade_source=case when public.academic_history_grades.grade_value is distinct from excluded.grade_value then 'manual' else public.academic_history_grades.grade_source end,
-      created_by=auth.uid();
+      grade_source=case when academic_history_grades.grade_value is distinct from excluded.grade_value then 'manual' else academic_history_grades.grade_source end;
     v_grade_count := v_grade_count+1;
   end loop;
 
