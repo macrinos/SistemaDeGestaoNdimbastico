@@ -15,11 +15,11 @@
   const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
   const XML_NS = 'http://www.w3.org/XML/1998/namespace';
   const MAPS = {
-    'EJA2': { file: 'eja2-exame.json', template: '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm' },
-    '9':    { file: '9a-exame.json', template: '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm' },
-    'EJA1': { file: 'eja1-transicao.json', template: 'Pauta_do_1º_Ano_-_EJA (4).xlsm' },
-    '7':    { file: '7a-transicao.json', template: 'Pautas_da_7ª Classe - A.xlsm' },
-    '8':    { file: '8a-transicao.json', template: 'Pautas_da_8ª Classe - A - Cópia.xlsm' }
+    'EJA2': { file: 'eja2-exame.json', template: 'modelos/pauta-eja2.xlsm' },
+    '9':    { file: '9a-exame.json', template: 'modelos/pauta-9.xlsm' },
+    'EJA1': { file: 'eja1-transicao.json', template: 'modelos/pauta-eja1.xlsm' },
+    '7':    { file: '7a-transicao.json', template: 'modelos/pauta-7.xlsm' },
+    '8':    { file: '8a-transicao.json', template: 'modelos/pauta-8.xlsm' }
   };
   const INPUT_LIST_COLS = ['A','B','C','D','E','F','G','H','I','L','M'];
   let busy = false;
@@ -1605,7 +1605,7 @@
       if (!map.subjectSlots || map.subjectSlots.length !== 12 || !map.miniGrades || !map.finalGrade) {
         throw new Error('O mapa de integração está incompleto ou não contém os 12 slots de disciplina.');
       }
-      const templateUrl = ROOT + encodeURIComponent(cfg.template);
+      const templateUrl = ROOT + cfg.template.split('/').map(encodeURIComponent).join('/');
       reportProgress('a carregar modelo', cfg.template);
       const pkg = await loadWorkbookPackage(templateUrl, map);
       reportProgress('modelo carregado', pkg.parsedSheetCount + '/' + pkg.totalSheetCount + ' folhas analisadas em DOM');
