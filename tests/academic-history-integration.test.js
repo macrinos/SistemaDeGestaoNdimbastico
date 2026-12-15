@@ -477,3 +477,19 @@ test('Notas MT editadas manualmente passam a prevalecer sobre FINAL antigo no ce
   const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
   assert.equal(result.npClasse.EJA1['Língua Portuguesa'],15,'a MFD recalculada a partir das MT manuais prevalece sobre a FINAL anterior');
 });
+
+test('A variante linguística histórica evita duplicar notas importadas sem variante',async()=>{
+  const records=[{
+    enrollment:enrollment('7',{foreign_language:'frances'}),
+    grades:[
+      grade('lingua_estrangeira','Língua Estrangeira','MT1',4,''),
+      grade('lingua_estrangeira','Língua Estrangeira','MT1',16,'frances'),
+      grade('lingua_estrangeira','Língua Estrangeira','MFD',16,'frances')
+    ]
+  }];
+  const {window}=makeHistoryContext(records);
+  const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',classe:'8'});
+  assert.equal(result.notes.length,1);
+  assert.equal(result.notes[0].disciplina,'Língua Francesa');
+  assert.equal(result.notes[0].mt1,16);
+});
