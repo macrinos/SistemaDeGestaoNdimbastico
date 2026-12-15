@@ -99,6 +99,7 @@ const fakeDocument = {
   }
 };
 const windowObject = {
+  currentUser:{role:'admin'},
   JSZip,
   S:()=>settings,
   dbGet:async (table,id)=>id==='aluno-9'?aluno9:alunoEJA,
