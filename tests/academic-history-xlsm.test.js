@@ -111,3 +111,10 @@ test('ignora texto de rodapé e assinaturas em células que coincidem com coluna
   assert.equal(row.raw_student_data.grades.some(g=>/DIRECTOR|CONSELHO|_/.test(g.raw_value)),false);
  }finally{delete global.window;}
 });
+
+
+test('reconhece as situações Apto/a e Não Apto/a sem as confundir com nomes de alunos',()=>{
+ for(const value of ['Transita','Não Transita','Apto/a','Não Apto/a'])assert.equal(xlsm.likelyStudentName(value),false,value);
+ assert.equal(xlsm.extractFinalStatus([{v:'Apto/a'}]),'aprovado');
+ assert.equal(xlsm.extractFinalStatus([{v:'Não Apto/a'}]),'reprovado');
+});
