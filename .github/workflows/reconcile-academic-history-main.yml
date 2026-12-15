@@ -32,6 +32,7 @@ jobs:
       - name: Merge reconciled PR 75 into PR 76
         run: |
           git fetch origin feat/historico-escolar-validacao-transicao
-          git merge -X ours --no-edit origin/feat/historico-escolar-validacao-transicao
+          git merge --no-commit --no-ff -X ours origin/feat/historico-escolar-validacao-transicao
           git checkout HEAD -- .github/workflows/validar-historico-escolar.yml
+          git commit -m "merge: reconcile PR 75 with current main"
           git push origin HEAD:feat/relatorio-historicos-incompletos
