@@ -1320,7 +1320,7 @@ function patchCertificateCalc(){
    const e=item.enrollment,grades=mapGrades(item),disciplines=[];
    if(!e.school_year)throw new Error('Certificado cancelado: o histórico central da '+cl+' não identifica o ano lectivo.');
    const requiresDecisionFallback=Object.values(grades).some(g=>
-    (g.final===null||g.final===undefined||g.final==='')&&g.mfd!==null&&g.mfd!==undefined&&g.mfd!==''
+    !g._manualOverride&&(g.final===null||g.final===undefined||g.final==='')&&g.mfd!==null&&g.mfd!==undefined&&g.mfd!==''
    );
    if(requiresDecisionFallback){
     if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function'){
@@ -1345,13 +1345,15 @@ function patchCertificateCalc(){
     // A classificação FINAL foi consolidada na transição anual e já incorpora
     // a decisão oficial do Conselho. Nunca a recalcular com o ID operacional actual.
     const finalArquivada=g.final==null||g.final===''?null:Number(g.final);
-    const oficial=!g._manualOverride&&Number.isFinite(finalArquivada)
-      ? finalArquivada
-      : (mfd!==null&&Number.isFinite(mfd)
-        ? (typeof window._sgeNotaFinalOficial==='function'
-          ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
-          : mfd)
-        : null);
+    const oficial=g._manualOverride
+      ? (mfd!==null&&Number.isFinite(mfd)?mfd:null)
+      : (Number.isFinite(finalArquivada)
+        ? finalArquivada
+        : (mfd!==null&&Number.isFinite(mfd)
+          ? (typeof window._sgeNotaFinalOficial==='function'
+            ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
+            : mfd)
+          : null));
     if(oficial===null||oficial===undefined||!Number.isFinite(Number(oficial)))return;
     result.npClasse[cl][disc]=Math.round(Number(oficial));
     disciplines.push(disc);
