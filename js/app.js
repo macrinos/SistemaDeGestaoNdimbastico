@@ -8342,14 +8342,14 @@ async function previewTermo(aid, modoEdicao){
     const classValue=historyHeaderEdit?(aHist._manualHistoryMissing?cl:(aHist.classe||cl)):cl;
     const headerHtml=historyHeaderEdit
       ? '<div class="ter-history-meta-wrap" data-class-slot="'+escTerm(cl)+'" style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;justify-content:center;font-size:8px;border-bottom:2px solid #555;padding-bottom:4px;margin-bottom:4px;color:#111">'
-        +'<label>Nº <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="order_number" value="'+escTerm(aHist.ordem||'')+'" style="width:34px;font-size:8px;text-align:center"></label>'
-        +'<label>Classe <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="class_code" style="font-size:8px">'
-        +['7','8','EJA1'].map(code=>'<option value="'+code+'" '+(classValue===code?'selected':'')+'>'+({'7':'7.ª Classe','8':'8.ª Classe','EJA1':'1.º Ano EJA'}[code])+'</option>').join('')
+        +'<label>Nº <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="order_number" value="'+escTerm(aHist.ordem||'')+'" style="width:34px;font-size:8px;text-align:center"></label>'
+        +'<label>Classe <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="class_code" style="font-size:8px">'
+        +clsOrdem.slice(0,idxClsAtual).map(code=>'<option value="'+code+'" '+(classValue===code?'selected':'')+'>'+({'7':'7.ª Classe','8':'8.ª Classe','EJA1':'1.º Ano EJA'}[code])+'</option>').join('')
         +'</select></label>'
-        +'<label>Turma <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="group_name" value="'+escTerm(aHist.turma||'')+'" style="width:34px;font-size:8px"></label>'
-        +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
-        +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
-        +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
+        +'<label>Turma <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="group_name" value="'+escTerm(aHist.turma||'')+'" style="width:34px;font-size:8px"></label>'
+        +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
+        +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
+        +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
         +'<option value="">—</option><option value="frances" '+((aHist._historicoEnrollment?.foreign_language||'')==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((aHist._historicoEnrollment?.foreign_language||'')==='ingles'?'selected':'')+'>Inglês</option>'
         +'</select></label></div>'
       : '<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
@@ -8472,7 +8472,7 @@ async function salvarEdicaoTermo(aid) {
   const historySlots = new Map();
   historyMetaInputs.forEach(input=>{
     const slot=input.dataset.classSlot;
-    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,meta:{}});
+    if(!historySlots.has(slot))historySlots.set(slot,{currentStudentId:input.dataset.currentStudentId,enrollmentId:input.dataset.enrollmentId||'',meta:{}});
     historySlots.get(slot).meta[input.dataset.field]=input.value;
   });
   historyInputs.forEach(input=>{
@@ -8496,6 +8496,7 @@ async function salvarEdicaoTermo(aid) {
     const classCodes=new Set();
     for(const [slot,state] of historySlots){
       const enrollment={
+        enrollment_id:state.enrollmentId||null,
         class_code:state.meta.class_code||slot,
         school_year:(state.meta.school_year||'').trim(),
         group_name:(state.meta.group_name||'').trim(),
