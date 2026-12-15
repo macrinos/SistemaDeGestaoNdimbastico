@@ -3159,7 +3159,14 @@ function applyPermissions() {
 
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
-    if (isAcademicSecretary && ['matricula','alunos','dados','historicoescolar','termos','certificados'].includes(tab)) {
+    // Certificados: acesso exclusivo ao administrador, mesmo para perfis de Secretaria.
+    if (tab === 'certificados' && !isAdmin) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
+
+    if (isAcademicSecretary && ['matricula','alunos','dados','historicoescolar','termos'].includes(tab)) {
       btn.classList.remove('disabled');
       btn.style.display = '';
       return;
@@ -4646,9 +4653,15 @@ function popDiscs(selId, classeId){
 function showTab(name){
   if (!currentUser) return;
   
-  const isAdmin = currentUser.role === 'admin';
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
-  
+
+  // Certificados e respectivos documentos são reservados ao administrador.
+  if (name === 'certificados' && !isAdmin) {
+    toast('A aba Certificados está disponível apenas para o administrador.','warning');
+    return;
+  }
+
   // Tabs permitidas para professores — usar permissões dinâmicas da BD
   if (isTeacher) {
     const teacherAllowedTabs = getPermTabsAcesso();
@@ -4675,7 +4688,9 @@ function showTab(name){
 
 function onLoad(n) {
   if (!currentUser) return;
-  
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (n === 'certificados' && !isAdmin) return;
+
   // Sync automático para tabs que precisam de notas actualizadas dos professores
   const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
   if (tabsComNotas.includes(n) && isOnline && SB) {
