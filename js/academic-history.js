@@ -1125,7 +1125,7 @@ async function getTermData(student){
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
-    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.mfd,_historicFinal:g.final??null,_academicHistory:true
+    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.mfd,_historicFinal:g.final??null,_manualOverride:!!g._manualOverride,_academicHistory:true
    });
   });
  }
@@ -1182,19 +1182,10 @@ async function materializeHistoryEnrollments(enrollments){
    turma:e.group_name||'',periodo:e.shift||'',lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
    _academicStudentId:e.academic_student_id,_historyEnrollmentId:e.id,
    _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
-   _historicoCurriculum:curriculum,_historicoSourceRow:e.source_row||null
+   _historicoCurriculum:curriculum,_historicoSource:e.record_source||'import',_historicoSourceRow:e.source_row||null
   };
   students.push(record);
-  const by={};
-  (gradesByEnrollment.get(String(e.id))||[]).forEach(g=>{
-   const key=String(g.discipline_code)+(g.discipline_variant?'|'+g.discipline_variant:'');
-   by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||''};
-   const type=String(g.grade_type||'').toUpperCase();
-   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
-   else if(type==='MFD'||type==='MFED')by[key].mfd=g.grade_value;
-   else if(type==='FINAL')by[key].final=g.grade_value;
-   else if(type==='NE'||type==='REC')by[key][type.toLowerCase()]=g.grade_value;
-  });
+  const by=mapGrades({enrollment:e,grades:gradesByEnrollment.get(String(e.id))||[]});
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let discipline=disciplineNames[code]||g.discipline;
