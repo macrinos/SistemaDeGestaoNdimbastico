@@ -147,6 +147,11 @@ async function persistResults(){
   const testSnapshot=await client.from('academic_year_test_snapshots').select('is_test').eq('closure_id',closureId).maybeSingle();
   if(testSnapshot.error)throw testSnapshot.error;
   lastClosureIsTest=!!testSnapshot.data?.is_test;
+  lastClosureId=closureId;
+  lastClosureSchoolYear=lastAnalysis.year;
+  lastClosureNextYear=lastAnalysis.nextYear;
+  lastClosureStatus='draft';
+  renderArchiveButton();
   const results=lastAnalysis.rows.map(({student,result})=>{
    const status=result.status||'';
    const finalStatus=result.key==='approved'||result.key==='finalist'?'aprovado':
@@ -302,7 +307,7 @@ async function resumeCurrentClosure(){
  let result=await rawClient().from('academic_year_closures')
   .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
   .eq('school_year',year)
-  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
+  .in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
@@ -310,7 +315,7 @@ async function resumeCurrentClosure(){
  if(!result.data){
   result=await rawClient().from('academic_year_closures')
    .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
-   .eq('next_school_year',year).in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
+   .eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
    .order('closure_version',{ascending:false}).limit(1).maybeSingle();
   if(result.error)throw result.error;
  }
@@ -355,7 +360,7 @@ async function resumeCurrentClosure(){
   await prepareIdentityReviews();
   await loadTransitionReviews();
   renderArchiveButton();
- }else if(result.data.status==='reopened'||result.data.status==='rolled_back'){
+ }else if(['draft','validating','reopened','rolled_back'].includes(result.data.status)){
   renderArchiveButton();
  }
  if(window.toast)window.toast('Processo '+result.data.closure_version+' de '+result.data.school_year+' retomado. Estado: '+result.data.status+'.','success',5000);
