@@ -1403,6 +1403,36 @@ create trigger academic_year_test_snapshot_after_identity_review
   after update on public.academic_year_identity_reviews
   for each row execute function private.refresh_academic_year_test_snapshot_after_identity_review();
 
+create or replace function public.get_academic_year_test_state(p_closure_id uuid)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $
+declare
+  v_state jsonb;
+begin
+  if auth.uid() is null or not private.is_admin() then
+    raise exception 'Apenas o administrador pode consultar o estado da reversão experimental.';
+  end if;
+
+  select jsonb_build_object(
+    'is_test',s.is_test,
+    'snapshot_status',s.snapshot_status,
+    'sealed_at',s.sealed_at,
+    'rolled_back_at',s.rolled_back_at,
+    'blocked_reason',s.blocked_reason
+  ) into v_state
+  from public.academic_year_test_snapshots s
+  where s.closure_id=p_closure_id;
+
+  return coalesce(v_state,jsonb_build_object('is_test',false,'snapshot_status',null));
+end;
+$;
+
+revoke all on function public.get_academic_year_test_state(uuid) from public,anon;
+grant execute on function public.get_academic_year_test_state(uuid) to authenticated;
+
 create or replace function public.rollback_academic_year_test(
   p_closure_id uuid,
   p_reason text
