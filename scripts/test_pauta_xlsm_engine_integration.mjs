@@ -204,7 +204,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const zip=await JSZip.loadAsync(await outputBlob.arrayBuffer(),{checkCRC32:true});
   let formulaCellsChecked=0;
   for(const [entryName,entry] of Object.entries(zip.files)){
-    if(entry.dir || !/^xl\\/worksheets\\/sheet\\d+\\.xml$/.test(entryName)) continue;
+    if(entry.dir || !/^xl\/worksheets\/sheet\d+\.xml$/.test(entryName)) continue;
     const sheet=readXml(await entry.async('text'));
     for(const cell of [...sheet.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')]){
       if(!cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f').length) continue;
