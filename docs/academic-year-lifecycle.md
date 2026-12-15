@@ -13,6 +13,9 @@
 - A matrícula de cada ano é um registo próprio; a matrícula encerrada não é transformada.
 - As classificações históricas permanecem no Histórico Escolar central. Não copiar notas antigas para a tabela operacional do novo ano.
 - A classificação oficial considera decisões concluídas do Conselho de Notas.
+- A análise guarda uma fotografia determinística dos alunos, notas e decisões do Conselho. Antes de consolidar, a interface invalida as caches e volta a consultar as fontes remotas; se detectar alterações, actualiza a análise e exige nova revisão pelo administrador.
+- A RPC de consolidação compara, dentro da transacção, o conjunto de alunos, os dados integrais de cada aluno e todas as classificações com as tabelas operacionais. Qualquer divergência rejeita a gravação, incluindo alunos/notas adicionados, alterados ou removidos depois da análise.
+
 - A transição deve ser idempotente e transaccional.
 - O ano activo só muda depois de arquivo, revisão e preparação das matrículas concluídos.
 - Falhas de consulta ao Supabase não podem ser tratadas como listas vazias nem substituídas silenciosamente por dados locais incompletos.
