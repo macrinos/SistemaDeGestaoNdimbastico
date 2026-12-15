@@ -171,7 +171,8 @@ async function persistResults(){
      process_number_normalized:normalizeIdentityProcess(student.processo||''),
      full_name_normalized:normalizeIdentityName(student.nome||''),
      birth_date:normalizeIdentityBirthDate(student.dnasc||student.dataNascimento||student.data_nascimento||null),
-     sex:student.sexo||student.sex||null
+     sex:student.sexo||student.sex||null,
+     student_snapshot:Object.fromEntries(Object.entries(student).filter(([key])=>key!=='id'))
     }
    };
   });
