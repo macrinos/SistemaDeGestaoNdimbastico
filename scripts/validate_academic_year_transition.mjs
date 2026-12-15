@@ -40,7 +40,9 @@ assert.ok(lifecycle.includes("rpc('execute_academic_year_transition'"), 'A inter
 assert.ok(lifecycle.includes('window.confirm('), 'A criação das novas matrículas exige confirmação explícita.');
 assert.ok(lifecycle.includes("lastClosureStatus='transition_ready'"), 'A interface deve reflectir o estado concluído.');
 assert.ok(history.includes("else if(type==='FINAL')by[key].final=g.grade_value"), 'O Histórico Escolar deve ler a nota oficial FINAL.');
-assert.ok(history.includes('_historicMFD:g.final??g.mfd'), 'Os documentos históricos devem usar a nota oficial quando existe.');
+assert.ok(history.includes('_historicMFD:g.mfd'), 'Os Termos devem preservar a MFD histórica original.');
+assert.ok(history.includes('_historicFinal:g.final??null'), 'A nota FINAL oficial deve permanecer disponível separadamente da MFD.');
+assert.ok(history.includes('Number.isFinite(finalArquivada)'), 'Os Certificados devem preferir a nota FINAL oficial arquivada quando existe.');
 assert.ok(history.includes('<th>Final oficial</th>'), 'A consulta do Histórico Escolar deve distinguir MFD de nota final oficial.');
 assert.ok(index.includes('20261214-reopen4'), 'A cache do assistente deve ser renovada.');
 assert.ok(index.includes('20261214-official-final1'), 'A cache do Histórico Escolar deve ser renovada.');
