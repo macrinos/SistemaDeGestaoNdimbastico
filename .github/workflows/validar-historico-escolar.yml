@@ -105,6 +105,7 @@ jobs:
               Path("supabase/migrations/20261214143815_academic_history_grade_repair_private_function.sql"),
               Path("supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"),
               Path("supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"),
+              Path("supabase/migrations/20261215170000_academic_history_archive_rejected_duplicates.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -230,6 +231,22 @@ jobs:
           assert "grant execute on function public.replace_academic_history_import_with_rows" in history_replace_sql.lower()
           assert "drop constraint if exists academic_history_audit_log_action_check" in audit_action_sql.lower()
           assert "replaced" in audit_action_sql.lower()
+          archive_sql = paths[8].read_text(encoding="utf-8")
+          assert "create table private.academic_history_import_exceptions_archive" in archive_sql.lower()
+          assert "references public.academic_history_imports(id) on delete cascade" in archive_sql.lower()
+          assert "function private.archive_academic_history_import_exceptions" in archive_sql.lower()
+          assert "security definer" in archive_sql.lower()
+          assert "delete from public.academic_history_import_rows" in archive_sql.lower()
+          assert "function public.commit_academic_history_import_ready_rows" in archive_sql.lower()
+          assert "from private.academic_history_import_exceptions_archive" in archive_sql.lower()
+          assert "union all" in archive_sql.lower()
+          assert "enable row level security" in archive_sql.lower()
+          assert "revoke all on table private.academic_history_import_exceptions_archive from public, anon, authenticated" in archive_sql.lower()
+          assert "create policy academic_history_exception_archive_admin_read" in archive_sql.lower()
+          assert "grant select on table private.academic_history_import_exceptions_archive to authenticated" in archive_sql.lower()
+          assert "security invoker" in archive_sql.lower()
+          assert "archived_rejected_rows" in archive_sql.lower()
+          assert "archived_duplicate_rows" in archive_sql.lower()
           print(f"SQL parse OK: {parsed_count} statements across {len(paths)} migrations")
           print(f"Security, RLS and transactional invariants OK: {len(required)} tables and 10 RPCs")
           PY
