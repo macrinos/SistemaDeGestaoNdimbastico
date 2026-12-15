@@ -257,14 +257,15 @@ async function generate(classCode,mapFile,template,options={}) {
   }
   assert.ok(formulaCellsChecked>0,classCode+': não foram encontradas fórmulas para validar limpeza de cache');
   mark('validação de caches concluída',formulaCellsChecked+' fórmulas');
+  mark('a iniciar auditoria estrutural das folhas');
   const map=JSON.parse(fs.readFileSync(path.join(root,'docs/pauta-geral/maps',mapFile),'utf8'));
-  const inicio=await sheetDoc(zip,map.sheets.metadata);
-  const lista=await sheetDoc(zip,map.sheets.students);
-  const mini=await sheetDoc(zip,map.sheets.miniGrades);
-  const studentData=await sheetDoc(zip,map.sheets.studentData);
-  const termosXml=await sheetXml(zip,'Termos de Frequência');
-  const termosDoc=readXml(termosXml);
-  const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text'));
+  const inicio=await sheetDoc(zip,map.sheets.metadata); mark('folha de metadados inspeccionada');
+  const lista=await sheetDoc(zip,map.sheets.students); mark('folha Lista inspeccionada');
+  const mini=await sheetDoc(zip,map.sheets.miniGrades); mark('folha Mini-Pautas inspeccionada');
+  const studentData=await sheetDoc(zip,map.sheets.studentData); mark('folha Dados dos Alunos inspeccionada');
+  const termosXml=await sheetXml(zip,'Termos de Frequência'); mark('XML dos Termos carregado',termosXml.length+' caracteres');
+  const termosDoc=readXml(termosXml); mark('DOM dos Termos construído');
+  const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
     .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
   const exemplarHeader={
