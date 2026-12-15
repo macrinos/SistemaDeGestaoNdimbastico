@@ -339,3 +339,16 @@ test('cálculo do Certificado recebe o estado final consolidado do próprio ano'
   assert.equal(result._academicHistoryCurrentStatusPresent,true);
   assert.equal(result._academicHistoryCurrentStatus,'reprovado');
 });
+
+test('relatório Excel identifica alunos com classes históricas em falta',()=>{
+  assert.match(historyUiSource,/buildIncompleteHistoryReportRows/);
+  assert.match(historyUiSource,/loaded\.complete!==true/,'não deve classificar lacunas com base numa lista local ou parcial');
+  assert.match(historyUiSource,/academic_history_student_links/,'deve usar as associações oficiais entre aluno actual e identidade histórica');
+  assert.match(historyUiSource,/academic_history_enrollments/,'deve verificar a existência da matrícula de cada classe esperada');
+  assert.match(historyUiSource,/academic_history_grades/,'deve distinguir matrícula sem classificações');
+  assert.match(historyUiSource,/expectedByClass=\{\s*'8':\['7'\],'9':\['7','8'\],EJA2:\['EJA1'\]\}/);
+  assert.match(historyUiSource,/Históricos Incompletos/,'o XLSX deve conter uma aba exclusiva para os alunos com lacunas');
+  assert.match(historyUiSource,/Classes com lacunas/);
+  assert.match(historyUiSource,/Sem associação a identidade histórica/);
+  assert.match(historyUiSource,/Matrícula existente sem classificações registadas/);
+});
