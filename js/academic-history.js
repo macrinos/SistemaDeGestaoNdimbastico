@@ -1154,7 +1154,7 @@ async function materializeHistoryEnrollments(enrollments){
  const [studentRows,curriculumRows,gradeRows]=await Promise.all([
   fetchHistoryRowsByIds(client,'academic_history_students','id,process_number,full_name,birth_date,sex','id',studentIds),
   fetchHistoryRowsByIds(client,'academic_history_curricula','id,curriculum_key,curriculum_name,learning_path,class_code','id',curriculumIds),
-  fetchHistoryRowsByIds(client,'academic_history_grades','id,enrollment_id,discipline_code,discipline_name,grade_type,grade_value,discipline_variant,assessment_period,raw_formula,raw_value','enrollment_id',enrollmentIds)
+  fetchHistoryRowsByIds(client,'academic_history_grades','id,enrollment_id,discipline_code,discipline_name,grade_type,grade_value,discipline_variant,assessment_period,raw_formula,raw_value,grade_source','enrollment_id',enrollmentIds)
  ]);
  const studentsById=new Map(studentRows.map(x=>[String(x.id),x]));
  const curriculaById=new Map(curriculumRows.map(x=>[String(x.id),x]));
@@ -1235,7 +1235,7 @@ async function getStudentHistoryByAcademicId(academicStudentId){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('academic_student_id',key));
  return materializeHistoryEnrollments(enrollments);
 }
@@ -1250,11 +1250,14 @@ async function renderStudentHistory(studentId,target){
    records.map(item=>{
     const e=item.enrollment,c=item.curriculum||{};
     const grades=item.grades||[];
+    const hasManualGrade=grades.some(g=>g.grade_source==='manual');
+    const sourceLabel=e.record_source==='manual'?'Registo manual':(e.source_file_name||'Importação');
+    const manualLabel=hasManualGrade?' · Contém classificações corrigidas manualmente':'';
     const by={};
     grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
     const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??'—')+'</td><td class="tc">'+esc(g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
     return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='column_header'?'':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
-     '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Ficheiro: '+esc(e.source_file_name||'')+' · Folha: '+esc(e.source_sheet||'')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
+     '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Origem: '+esc(sourceLabel)+esc(manualLabel)+' · Folha: '+esc(e.source_sheet||'—')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
      '<div class="tbl-wrap"><table><thead><tr><th>Disciplina</th><th>MT1</th><th>MT2</th><th>MT3</th><th>MFD</th><th>Final oficial</th><th>NE</th><th>REC</th></tr></thead><tbody>'+rows+'</tbody></table></div></details>';
    }).join('')+'</div>';
  }catch(e){host.innerHTML='<div class="alert a-w">Não foi possível consultar o histórico: '+esc(e.message)+'</div>';}
