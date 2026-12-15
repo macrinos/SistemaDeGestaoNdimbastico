@@ -11,6 +11,7 @@ const specs = [
 ];
 const decode = s => String(s||'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
 const textOf = s => [...String(s||'').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1])).join('');
+const report = [];
 for (const [mapFile, template] of specs) {
   const map=JSON.parse(fs.readFileSync(path.join('docs/pauta-geral/maps',mapFile),'utf8'));
   const zip=await JSZip.loadAsync(fs.readFileSync(template));
@@ -44,3 +45,6 @@ for (const [mapFile, template] of specs) {
   console.log('NEARBY_CELLS',JSON.stringify(selected));
   console.log('MERGES_NEAR',JSON.stringify(merges.filter(ref=>{const nums=[...ref.matchAll(/\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));})));
 }
+
+fs.writeFileSync('term-template-inspection-report.json', JSON.stringify(report, null, 2));
+console.log('REPORT_WRITTEN term-template-inspection-report.json');
