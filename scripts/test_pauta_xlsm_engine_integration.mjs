@@ -116,6 +116,8 @@ async function generate(classCode,mapFile,template,options={}) {
       const dialog=w.document.querySelector('[role="dialog"]');
       if(!dialog)return;
       modalSnapshot=dialog.textContent||'';
+      const language=dialog.querySelector('[aria-label="Língua estrangeira da turma"]');
+      if(language && options.languageOverride) language.value=options.languageOverride;
       const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===options.dialogChoice);
       observer.disconnect();
       if(button)button.click();
@@ -315,10 +317,10 @@ async function generate(classCode,mapFile,template,options={}) {
 }
 for(const [code,map,template] of specs) {
   console.log(`\\n========== MODELO ${code} / ${template} ==========`);
-  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Confirmar Inglês'}:{});
+  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar'}:{});
 }
 console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
-await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Escolher Francês'});
+await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
 await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
 console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
