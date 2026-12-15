@@ -29,6 +29,6 @@ assert.ok(lifecycle.includes("window._invalidarCache?.('alunos')"), 'A abertura 
 assert.ok(lifecycle.includes("window._iniciarListenerNotasTempoReal?.()"), 'A abertura deve reiniciar o listener de notas para o novo ano.');
 assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])"), 'O processo aberto deve continuar localizável após mudar o ano activo.');
 assert.ok(lifecycle.includes("lastClosureStatus==='opened'"), 'A interface deve reconhecer o estado aberto.');
-assert.ok(index.includes('20261215-reversible-entry1'), 'A cache do assistente deve ser renovada.');
+assert.ok(index.includes('20261215-entryfix2'), 'A cache do assistente deve ser renovada.');
 
 console.log('PASS — abertura atómica do ano, cfg/main, validação de matrículas, auditoria, idempotência e interface.');
