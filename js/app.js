@@ -8192,6 +8192,7 @@ async function previewTermo(aid, modoEdicao){
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
   const idxClsAtual = clsOrdem.indexOf(a.classe);
   const dd = discs(a);
+  const escTerm = value=>String(value??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));
   const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
   const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
   const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
@@ -8205,6 +8206,7 @@ async function previewTermo(aid, modoEdicao){
     // Uma coluna é "futura" (sem dados) se:
     //   ci > idxClsAtual
     const eColFutura = ci > idxClsAtual;
+    const ddCol = discs({...a,classe:cl,periodo:isNoite?'Noite':a.periodo});
     let aHist = null;
     if (!eColFutura) {
       if (ci === idxClsAtual) {
@@ -8227,11 +8229,14 @@ async function previewTermo(aid, modoEdicao){
         }
       }
     }
+    if(!aHist && !eColFutura && ci<idxClsAtual){
+      aHist={id:'manual-history:'+aid+':'+cl,nome:a.nome,processo:a.processo,ordem:'',classe:cl,anoLectivo:'',turma:'',periodo:a.periodo,lingua:a.lingua,_historicoCentral:true,_historicoStatus:'por_apurar',_manualHistoryMissing:true,_historicoEnrollment:{}};
+    }
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
-      if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
+      if (!aHist._manualHistoryMissing && (!anoH || anoH === '---')) throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
       if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
@@ -8239,7 +8244,7 @@ async function previewTermo(aid, modoEdicao){
     }
     const getTermNote = disc => {
       const empty = {mt1:null,mt2:null,mt3:null,ne:null,rec:null};
-      if(!aHist) return empty;
+      if(!aHist || aHist._manualHistoryMissing) return empty;
       if(!aHist._historicoCentral) return getN(todasNotas,aHist.id,disc,anoH);
       const normDisc = value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
       const isLanguageSlot = value=>/^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisc(value));
@@ -8247,7 +8252,7 @@ async function previewTermo(aid, modoEdicao){
         (isLanguageSlot(disc)?isLanguageSlot(n.disciplina):normDisc(n.disciplina)===normDisc(disc))) || empty;
     };
     let lns='';
-    dd.forEach((d,di)=>{
+    ddCol.forEach((d,di)=>{
       const n = getTermNote(d);
       const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
       const mfd = aHist && aHist.classe!=='9' && aHist.classe!=='EJA2'
@@ -8257,13 +8262,26 @@ async function previewTermo(aid, modoEdicao){
       const neg = mfd!==null && Math.round(mfd)<10;
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
-      if (modoEdicao && ci <= idxClsAtual && aHist && !aHist._historicoCentral) {
-        // Células editáveis em todas as colunas não-futuras (actual e passadas)
-        lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'">'
-          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+rowDisc.slice(0,15)+'</td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt1" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt2" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
-          +'<td style="padding:1px"><input class="ter-edit-inp" type="number" min="0" max="20" step="0.1" data-campo="mt3" data-disc="'+d+'" data-aid="'+aHist.id+'" data-ano="'+anoH+'" value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+      if (modoEdicao && ci <= idxClsAtual && aHist && (aHist._historicoCentral || aHist._manualHistoryMissing || !aHist._historicoCentral)) {
+        const centralEdit=!!aHist._historicoCentral;
+        const editClass=centralEdit?'ter-history-edit-inp':'ter-edit-inp';
+        const disciplineCode=({
+          'Língua Portuguesa':'lingua_portuguesa','Língua Inglesa':'lingua_estrangeira','Língua Francesa':'lingua_estrangeira',
+          'Matemática':'matematica','Biologia':'biologia','Física':'fisica','Química':'quimica','Geografia':'geografia',
+          'História':'historia','Ed. Física':'educacao_fisica','Educação Física':'educacao_fisica',
+          'E.M.C':'educacao_moral_civica','Educação Moral e Cívica':'educacao_moral_civica',
+          'E.V.P':'educacao_visual_plastica','Educação Visual e Plástica':'educacao_visual_plastica',
+          'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral'
+        })[d]||'';
+        const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':d;
+        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(aHist._historicoEnrollment?.foreign_language||((aHist.lingua||a.lingua||'').toLowerCase().includes('fran')?'frances':'ingles')):'';
+        const inputAttrs=' data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'" data-class-slot="'+escTerm(cl)+'"';
+        const centralAttrs=centralEdit?' data-current-student-id="'+escTerm(aid)+'" data-discipline-code="'+escTerm(disciplineCode)+'" data-discipline-name="'+escTerm(disciplineName)+'" data-discipline-variant="'+escTerm(disciplineVariant)+'"':'';
+        lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'">'
+          +'<td style="padding:1px 3px;font-size:8px;color:#111">'+escTerm(rowDisc.slice(0,15))+'</td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt1"'+inputAttrs+centralAttrs+' value="'+(n.mt1!==null?n.mt1:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt2"'+inputAttrs+centralAttrs+' value="'+(n.mt2!==null?n.mt2:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
+          +'<td style="padding:1px"><input class="'+editClass+'" type="number" min="0" max="20" step="0.1" data-campo="mt3"'+inputAttrs+centralAttrs+' value="'+(n.mt3!==null?n.mt3:'')+'" placeholder="--" style="width:36px;text-align:center;font-size:8px;border:1px solid #93c5fd;border-radius:3px;padding:1px;background:#eff6ff"></td>'
           +'<td id="ter-mfd-'+ci+'-'+di+'" style="'+cellStyle+'font-size:9px;font-weight:bold;color:'+(neg?'#dc2626':'#1d4ed8')+'">'+(mfd!=null?Math.round(mfd):'--')+'</td>'
           +'</tr>';
       } else {
@@ -8320,11 +8338,26 @@ async function previewTermo(aid, modoEdicao){
           +'</tr>';
       });
     }
+    const historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&aHist&&aHist._historicoCentral;
+    const classValue=historyHeaderEdit?(aHist._manualHistoryMissing?cl:(aHist.classe||cl)):cl;
+    const headerHtml=historyHeaderEdit
+      ? '<div class="ter-history-meta-wrap" data-class-slot="'+escTerm(cl)+'" style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;justify-content:center;font-size:8px;border-bottom:2px solid #555;padding-bottom:4px;margin-bottom:4px;color:#111">'
+        +'<label>Nº <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="order_number" value="'+escTerm(aHist.ordem||'')+'" style="width:34px;font-size:8px;text-align:center"></label>'
+        +'<label>Classe <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="class_code" style="font-size:8px">'
+        +['7','8','EJA1'].map(code=>'<option value="'+code+'" '+(classValue===code?'selected':'')+'>'+({'7':'7.ª Classe','8':'8.ª Classe','EJA1':'1.º Ano EJA'}[code])+'</option>').join('')
+        +'</select></label>'
+        +'<label>Turma <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="group_name" value="'+escTerm(aHist.turma||'')+'" style="width:34px;font-size:8px"></label>'
+        +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
+        +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
+        +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
+        +'<option value="">—</option><option value="frances" '+((aHist._historicoEnrollment?.foreign_language||'')==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((aHist._historicoEnrollment?.foreign_language||'')==='ingles'?'selected':'')+'>Inglês</option>'
+        +'</select></label></div>'
+      : '<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
+        +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
+        +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
+        +'</div>';
     cols+='<div style="flex:1;min-width:'+(isExameCl_ter&&!eColFutura?'200px':'150px')+';border:1px solid '+(eColFutura?'#e5e7eb':'#bbb')+';border-radius:4px;padding:5px;'+(eColFutura?'opacity:0.45':'')+'">'
-      +'<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
-      +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
-      +titulo+' &nbsp;|&nbsp; Turma '+(aHist?trm:'--')+' &nbsp;|&nbsp; '+(aHist?anoH:'---')+(aHist&&aHist.periodo?' · '+aHist.periodo:'')
-      +'</div>'
+      +headerHtml
       +'<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#f0f4f8">'
       +'<th style="text-align:left;padding:1px 3px;font-size:7px;color:#111">Disciplina</th>'
       +'<th style="color:#111;font-size:7px;text-align:center">MT1</th>'
@@ -8380,7 +8413,7 @@ async function previewTermo(aid, modoEdicao){
   </div>`;
   const barraEdicao = modoEdicao
     ? '<div style="display:flex;gap:8px;align-items:center;padding:8px 10px;background:#eff6ff;border:1px solid #93c5fd;border-radius:6px;margin-bottom:10px" class="no-print">'
-      + '<span style="font-size:12px;color:#1d4ed8;font-weight:600">✏️ Modo de Edição — Altere as MTs directamente na tabela</span>'
+      + '<span style="font-size:12px;color:#1d4ed8;font-weight:600">✏️ Modo de Edição — Altere as MTs e os dados das matrículas históricas</span>'
       + '<button id="btn-ter-salvar" class="btn btn-p btn-sm" style="margin-left:auto">💾 Guardar Alterações</button>'
       + '<button id="btn-ter-cancelar" class="btn btn-s btn-sm">✕ Cancelar</button>'
       + '</div>'
@@ -8399,7 +8432,7 @@ async function previewTermo(aid, modoEdicao){
 
   if (modoEdicao) {
     // Actualizar MFD em tempo real ao editar MTs
-    document.querySelectorAll('.ter-edit-inp').forEach(inp => {
+    document.querySelectorAll('.ter-edit-inp,.ter-history-edit-inp').forEach(inp => {
       inp.addEventListener('input', () => {
         const row = inp.closest('tr');
         if (!row) return;
