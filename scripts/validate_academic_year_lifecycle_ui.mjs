@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
-assert.match(js, /client\.rpc\('begin_academic_year_closure'/, 'A UI deve iniciar/recuperar o processo anual no Supabase.');
+assert.match(js, /client\.rpc\(requestedTestMode\?'begin_academic_year_test_closure':'begin_academic_year_closure'/, 'A UI deve iniciar o processo anual normal ou em modo de teste reversível.');
+assert.match(js, /id=\"ayl-test-mode\"/, 'A UI deve expor a opção explícita de teste reversível.');
+assert.match(js, /rpc\('rollback_academic_year_test'/, 'A UI deve disponibilizar a RPC de reversão.');
 assert.match(js, /client\.rpc\('consolidate_academic_year_results'/, 'A UI deve chamar a consolidação transaccional.');
 assert.match(js, /status==='Recurso'\?'recurso'/, 'Recurso não pode ser classificado como aprovado.');
 assert.match(js, /status==='Desistido\/a'\?'desistente'/, 'Desistências devem manter situação própria.');
@@ -18,7 +20,7 @@ assert.ok(analyzeBlock.includes('councilDecisions:councilResult.data'), 'A anál
 const persistBlock = js.slice(js.indexOf('async function persistResults('), js.indexOf('async function loadIdentityReviews('));
 assert.ok(persistBlock.indexOf('window._invalidarCache()') < persistBlock.indexOf('window.getAlunosAnoLectivo(analyzed.year)'),
   'A consolidação deve invalidar caches antes da leitura remota.');
-assert.ok(persistBlock.indexOf('freshSnapshot!==analyzed.sourceSnapshot') < persistBlock.indexOf("rpc('begin_academic_year_closure'"),
+assert.ok(persistBlock.indexOf('freshSnapshot!==analyzed.sourceSnapshot') < persistBlock.indexOf("requestedTestMode?'begin_academic_year_test_closure':'begin_academic_year_closure'"),
   'A consolidação deve detectar alterações antes de iniciar o encerramento.');
 assert.ok(persistBlock.includes('student_snapshot:Object.fromEntries'), 'A consolidação deve enviar a fotografia completa do aluno para validação transaccional.');
 assert.ok(js.includes('lastPendingIdentityCount===0&&lastPendingTransitionCount===0'),
