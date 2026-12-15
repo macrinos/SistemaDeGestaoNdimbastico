@@ -187,6 +187,12 @@ begin
   for update;
   if not found then raise exception 'Processo anual não encontrado.'; end if;
 
+  if v_closure.previous_version_id is not null then
+    select status into v_previous_closure_status
+    from public.academic_year_closures
+    where id=v_closure.previous_version_id;
+  end if;
+
   if v_closure.status in ('transition_ready','archived','opened') then
     return jsonb_build_object(
       'closure_id',p_closure_id,'status',v_closure.status,'idempotent',true,
