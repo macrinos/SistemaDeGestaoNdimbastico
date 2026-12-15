@@ -1428,7 +1428,7 @@ begin
 
   return coalesce(v_state,jsonb_build_object('is_test',false,'snapshot_status',null));
 end;
-$;
+$$;
 
 revoke all on function public.get_academic_year_test_state(uuid) from public,anon;
 grant execute on function public.get_academic_year_test_state(uuid) to authenticated;
