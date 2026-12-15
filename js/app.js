@@ -13271,9 +13271,10 @@ async function abrirAnoDetalhe(ano) {
     throw new Error('O Histórico Escolar central ainda não está disponível. Actualize a página e tente novamente.');
   }
   const archived = await window.AcademicHistory.getYearData(ano);
+  const todasNotas = archived.notes || [];
   _alunosAnoDetalhe = archived.students || [];
   window._alunosAnoDetalhe = _alunosAnoDetalhe;
-  _notasAnoDetalhe = archived.notes || [];
+  _notasAnoDetalhe = todasNotas;
   window._notasAnoDetalhe = _notasAnoDetalhe;
 
   // Os registos do Histórico Escolar central são imutáveis nesta vista.
