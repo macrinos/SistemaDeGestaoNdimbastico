@@ -198,6 +198,7 @@ $$;
 
 grant execute on function public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb,jsonb) to authenticated;
 grant insert, update, delete on public.academic_year_results, public.academic_year_transitions to authenticated;
+grant select, insert, update, delete on public.academic_year_identity_reviews to authenticated;
 grant update on public.academic_year_closures to authenticated;
 grant insert on public.academic_year_audit_log to authenticated;
 grant usage, select on sequence public.academic_year_audit_log_id_seq to authenticated;
