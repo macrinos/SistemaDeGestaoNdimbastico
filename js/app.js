@@ -8531,7 +8531,8 @@ async function salvarEdicaoTermo(aid) {
     toast('Histórico escolar guardado: '+payloads.length+' matrícula(s), '+historicalSaved+' conjuntos de classificações.','success');
   }
   if (!inputs.length) {
-    await previewTermo(aid,false);
+    try{await previewTermo(aid,false);}
+    catch(error){console.error('[Termos] Dados guardados, mas a pré-visualização não foi actualizada:',error);toast('As alterações foram guardadas no Supabase, mas a pré-visualização não foi actualizada: '+(error.message||''),'warning');}
     return;
   }
 
@@ -8663,8 +8664,9 @@ async function salvarEdicaoTermo(aid) {
     // Edições no ano actual → sem necessidade de perguntar (já foram guardadas acima)
   }
 
-  // Recarregar o preview sem modo edição
-  await previewTermo(aid, false);
+  // Recarregar o preview sem confundir uma falha de leitura com falha de gravação.
+  try{await previewTermo(aid,false);}
+  catch(error){console.error('[Termos] Dados guardados, mas a pré-visualização não foi actualizada:',error);toast('As alterações foram guardadas, mas a pré-visualização não foi actualizada: '+(error.message||''),'warning');}
   // Recarregar abas abertas que dependem de notas
   const activeTab = document.querySelector('.tab-pane.active');
   if (activeTab) {
