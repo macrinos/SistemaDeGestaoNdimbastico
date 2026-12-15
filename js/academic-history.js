@@ -590,7 +590,7 @@ async function buildIncompleteHistoryReportRows(client){
   const batch=ids.slice(i,i+100);
   const page=await fetchHistoryRows(client,'academic_history_student_links',
    'id,academic_student_id,current_student_id,current_school_year',
-   q=>q.in('current_student_id',batch).eq('current_school_year',year));
+   q=>q.in('current_student_id',batch));
   links.push(...page);
  }
  const academicIds=[...new Set(links.map(link=>String(link.academic_student_id||'')).filter(Boolean))];
@@ -732,8 +732,6 @@ async function generateImportReport(){
  if(wsSummary['!merges']===undefined)wsSummary['!merges']=[];
  wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:8}});
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
- summary.push([]);
- summary.push(['Alunos com histórico incompleto no ano lectivo activo',incompleteHistory.length]);
  const incompleteRows=[
   ['ALUNOS COM HISTÓRICO INCOMPLETO'],
   ['Ano lectivo actual',currentYear()],
