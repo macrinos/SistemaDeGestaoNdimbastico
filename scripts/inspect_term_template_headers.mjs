@@ -10,37 +10,37 @@ const specs = [
   ['eja2-exame.json','modelos/pauta-eja2.xlsm']
 ];
 const decode = s => String(s||'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
-const textOf = s => [...String(s||'').matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>/g)].map(m=>decode(m[1])).join('');
+const textOf = s => [...String(s||'').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m=>decode(m[1])).join('');
 for (const [mapFile, template] of specs) {
   const map=JSON.parse(fs.readFileSync(path.join('docs/pauta-geral/maps',mapFile),'utf8'));
   const zip=await JSZip.loadAsync(fs.readFileSync(template));
   const wb=await zip.file('xl/workbook.xml').async('string');
   const rel=await zip.file('xl/_rels/workbook.xml.rels').async('string');
-  const rels=new Map([...rel.matchAll(/<Relationship\\b([^>]*)\\/>/g)].map(m=>{const a=Object.fromEntries([...m[1].matchAll(/([\\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));return [a.Id,a.Target]}));
-  const sheets=[...wb.matchAll(/<sheet\\b([^>]*)\\/>/g)].map(m=>{const a=Object.fromEntries([...m[1].matchAll(/([\\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));return {name:a.name,target:rels.get(a['r:id'])};});
-  const term=sheets.find(s=>s.name.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'')==='termosdefrequencia');
+  const rels=new Map([...rel.matchAll(/<Relationship\b([^>]*)\/>/g)].map(m=>{const a=Object.fromEntries([...m[1].matchAll(/([\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));return [a.Id,a.Target]}));
+  const sheets=[...wb.matchAll(/<sheet\b([^>]*)\/>/g)].map(m=>{const a=Object.fromEntries([...m[1].matchAll(/([\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));return {name:a.name,target:rels.get(a['r:id'])};});
+  const term=sheets.find(s=>s.name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]/g,'')==='termosdefrequencia');
   if(!term){console.log('MODEL',map.id,'TERM_SHEET_MISSING',sheets.map(s=>s.name).join('|'));continue;}
   const target=term.target.startsWith('/')?term.target.slice(1):path.posix.normalize(path.posix.join('xl',term.target));
   const xml=await zip.file(target).async('string');
   const ssFile=zip.file('xl/sharedStrings.xml');
-  const ss=ssFile? [...(await ssFile.async('string')).matchAll(/<si>([\\s\\S]*?)<\\/si>/g)].map(m=>textOf(m[1])):[];
+  const ss=ssFile? [...(await ssFile.async('string')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>textOf(m[1])):[];
   const cells=[];
-  for(const m of xml.matchAll(/<c\\b([^>]*)>([\\s\\S]*?)<\\/c>/g)){
-    const a=Object.fromEntries([...m[1].matchAll(/([\\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));const body=m[2];
-    const v=body.match(/<v>([\\s\\S]*?)<\\/v>/);let value='';
+  for(const m of xml.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)){
+    const a=Object.fromEntries([...m[1].matchAll(/([\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));const body=m[2];
+    const v=body.match(/<v>([\s\S]*?)<\/v>/);let value='';
     if(a.t==='s'&&v)value=ss[Number(v[1])]??'';
     else if(a.t==='inlineStr')value=textOf(body);
     else if(v)value=decode(v[1]);
-    if(value!=='')cells.push({ref:a.r,value:String(value).replace(/\\s+/g,' ').trim()});
+    if(value!=='')cells.push({ref:a.r,value:String(value).replace(/\s+/g,' ').trim()});
   }
   const keys=/nome do aluno|filho de|filha de|encarregado|natural de|municipio|município|provincia|província|nascido|portador|passaporte|c[eé]dula|contacto|telefone|local de trabalho|data de nascimento|termos de frequ[eê]ncia/i;
   const matched=cells.filter(c=>keys.test(c.value));
   const rows=new Set();
-  for(const c of matched){const n=Number(c.ref.match(/\\d+/)?.[0]);if(n)for(let r=Math.max(1,n-2);r<=n+2;r++)rows.add(r);}
-  const selected=cells.filter(c=>rows.has(Number(c.ref.match(/\\d+/)?.[0])));
-  const merges=[...xml.matchAll(/<mergeCell\\b[^>]*ref="([^"]+)"/g)].map(m=>m[1]);
+  for(const c of matched){const n=Number(c.ref.match(/\d+/)?.[0]);if(n)for(let r=Math.max(1,n-2);r<=n+2;r++)rows.add(r);}
+  const selected=cells.filter(c=>rows.has(Number(c.ref.match(/\d+/)?.[0])));
+  const merges=[...xml.matchAll(/<mergeCell\b[^>]*ref="([^"]+)"/g)].map(m=>m[1]);
   console.log('MODEL',map.id,'SHEET',term.name,'PATH',target);
   console.log('MATCHES',JSON.stringify(matched));
   console.log('NEARBY_CELLS',JSON.stringify(selected));
-  console.log('MERGES_NEAR',JSON.stringify(merges.filter(ref=>{const nums=[...ref.matchAll(/\\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));})));
+  console.log('MERGES_NEAR',JSON.stringify(merges.filter(ref=>{const nums=[...ref.matchAll(/\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));})));
 }
