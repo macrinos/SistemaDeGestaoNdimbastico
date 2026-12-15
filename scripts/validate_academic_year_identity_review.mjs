@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const migration = readFileSync(new URL('../supabase/migrations/20261214230000_academic_year_identity_review.sql', import.meta.url), 'utf8')
-  + '\n' + readFileSync(new URL('../supabase/migrations/20261215120000_academic_year_final_audit_guards.sql', import.meta.url), 'utf8');
+const migrationBase = readFileSync(new URL('../supabase/migrations/20261214230000_academic_year_identity_review.sql', import.meta.url), 'utf8');
+const guardMigration = readFileSync(new URL('../supabase/migrations/20261215120000_academic_year_final_audit_guards.sql', import.meta.url), 'utf8');
+const migration = migrationBase + '\n' + guardMigration;
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 
 for (const fn of [
@@ -13,7 +14,8 @@ for (const fn of [
   'approve_academic_year_repeat'
 ]) assert.ok(migration.includes('function public.' + fn), 'RPC ausente: ' + fn);
 
-assert.equal(migration.split('$$').length - 1, 10, 'Todas as cinco RPCs devem ter delimitadores SQL completos.');
+assert.equal(migrationBase.split('$').length - 1, 10, 'As cinco RPCs originais devem manter delimitadores SQL completos.');
+assert.equal(guardMigration.split('$').length - 1, 4, 'As duas RPCs adicionais de auditoria devem ter delimitadores SQL completos.');
 assert.ok(migration.includes('security invoker'), 'As RPCs devem respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'As operações devem exigir administrador autenticado.');
 assert.ok(migration.includes('from public.academic_history_student_links l'), 'Ligações históricas já confirmadas devem ter prioridade.');
