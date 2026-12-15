@@ -108,6 +108,7 @@ jobs:
               Path("supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"),
               Path("supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"),
               Path("supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql"),
+              Path("supabase/migrations/20261215195000_manual_academic_history_term_edits.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -116,6 +117,14 @@ jobs:
               parsed_count += len(statements)
               print(f"{path.name}: {len(statements)} statements — syntax OK")
 
+          manual_term_sql = paths[-1].read_text(encoding="utf-8")
+          assert "function public.save_manual_academic_history_term" in manual_term_sql.lower()
+          assert "security definer" in manual_term_sql.lower()
+          assert "private.can_manage_academic_history()" in manual_term_sql
+          assert "academic_history_audit_log" in manual_term_sql
+          assert "grade_source=case when" in manual_term_sql.lower()
+          assert "round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3,0)" in manual_term_sql.lower()
+          assert "revoke all on function public.save_manual_academic_history_term" in manual_term_sql.lower()
           core = paths[0].read_text(encoding="utf-8")
           required = [
               "academic_history_curricula",
