@@ -3890,7 +3890,7 @@ function discs(aluno) {
     lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
   }
   if(aluno&&aluno.classe==='EJA1'){
-    lista=lista.filter(d=>!_sgeIsEducacaoFisica(d));
+    lista=lista.filter(d=>!_sgeIsEducacaoFisica(d)).map(d=>/laboral/i.test(String(d))?'Ed. Laboral':d);
     if(!lista.some(d=>/laboral/i.test(String(d))))lista.push('Ed. Laboral');
   }
 
