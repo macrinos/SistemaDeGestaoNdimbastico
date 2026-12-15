@@ -209,15 +209,14 @@ begin
     group by r.import_id
   ),
   status_stats as (
-    select r.import_id,
-      jsonb_object_agg(coalesce(r.match_status,'<NULL>'),s.amount) as status_counts
-    from public.academic_history_import_rows r
-    join (
-      select import_id,match_status,count(*)::integer as amount
+    select grouped.import_id,
+      jsonb_object_agg(grouped.status_key,grouped.amount) as status_counts
+    from (
+      select import_id,coalesce(match_status,'<NULL>') as status_key,count(*)::integer as amount
       from public.academic_history_import_rows
-      group by import_id,match_status
-    ) s on s.import_id=r.import_id and s.match_status is not distinct from r.match_status
-    group by r.import_id
+      group by import_id,coalesce(match_status,'<NULL>')
+    ) grouped
+    group by grouped.import_id
   )
   select coalesce(jsonb_agg(jsonb_build_object(
     'id',i.id,
