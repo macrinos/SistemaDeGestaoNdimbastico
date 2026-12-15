@@ -1,6 +1,6 @@
 {
   "id": "eja1-transicao",
-  "template": "Pauta_do_1º_Ano_-_EJA (4).xlsm",
+  "template": "modelos/pauta-eja1.xlsm",
   "classes": [
     "EJA1"
   ],
