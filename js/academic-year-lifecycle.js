@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.6.3';
-let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null;
+let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null, lastPendingIdentityCount=null, lastPendingTransitionCount=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -210,7 +210,10 @@ async function loadIdentityReviews(){
  const client=rawClient();
  const rows=await client.rpc('get_academic_year_identity_reviews',{p_closure_id:lastClosureId});
  if(rows.error)throw rows.error;
- renderIdentityReviews(Array.isArray(rows.data)?rows.data:[]);
+ const list=Array.isArray(rows.data)?rows.data:[];
+ lastPendingIdentityCount=list.filter(row=>row.review_status==='pending').length;
+ renderIdentityReviews(list);
+ return list;
 }
 async function prepareIdentityReviews(){
  assertAdmin();
@@ -264,6 +267,7 @@ async function resolveIdentity(reviewId,type,selectId,noteId){
  const result=await rawClient().rpc('resolve_academic_year_identity',payload);
  if(result.error)throw result.error;
  await loadIdentityReviews();
+ if(lastClosureStatus==='reviewing')renderArchiveButton();
  if(window.toast)window.toast(type==='create_new'?'Nova identidade histórica criada e associada.':'Identidade histórica associada.','success',5000);
 }
 async function approveRepeat(transitionId,noteId){
@@ -273,6 +277,7 @@ async function approveRepeat(transitionId,noteId){
  });
  if(result.error)throw result.error;
  await loadTransitionReviews();
+ if(lastClosureStatus==='reviewing')renderArchiveButton();
  if(window.toast)window.toast('Repetência aprovada e auditada. Ainda não foi criada matrícula.','success',5000);
 }
 
@@ -311,7 +316,7 @@ async function resumeCurrentClosure(){
  }
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
- lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;
+ lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;
  if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'){
   const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
   if(archive.error)throw archive.error;
@@ -331,6 +336,7 @@ async function resumeCurrentClosure(){
  }else if(result.data.status==='blocked'||result.data.status==='results_consolidated'){
   await prepareIdentityReviews();
   await loadTransitionReviews();
+  renderArchiveButton();
  }else if(result.data.status==='reopened'){
   renderArchiveButton();
  }
@@ -381,8 +387,10 @@ function renderArchiveButton(){
   return;
  }
  if(lastClosureStatus==='reviewing'&&reviewStarted){
-  const summary=lastTransitionSummary||{};
-  host.innerHTML='<div class="alert a-in">Revisão administrativa concluída. Identidades e destinos estão prontos para materialização transaccional.</div><button class="btn btn-p" id="ayl-execute-transition">Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.</div>';
+  const pendingIdentities=lastPendingIdentityCount===null?'—':lastPendingIdentityCount;
+  const pendingTransitions=lastPendingTransitionCount===null?'—':lastPendingTransitionCount;
+  const ready=lastPendingIdentityCount===0&&lastPendingTransitionCount===0;
+  host.innerHTML='<div class="alert a-in">Revisão persistida · Identidades pendentes: <strong>'+pendingIdentities+'</strong> · Decisões administrativas pendentes: <strong>'+pendingTransitions+'</strong>.</div><button class="btn btn-p" id="ayl-execute-transition" '+(ready?'':'disabled')+'>Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">'+(ready?'Todas as revisões estão resolvidas. A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.':'A materialização só fica disponível quando as duas contagens forem zero.')+'</div>';
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
    const status=$('ayl-transition-status');if(status)status.textContent='Materialização não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
@@ -447,7 +455,7 @@ async function reopenCurrentClosure(){
   lastClosureReopenReason=String(reason).trim();
   lastClosurePreviousStatus=result.data.previous_status;
   lastClosureStatus='reopened';
-  reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastAnalysis=null;
+  reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;lastAnalysis=null;
   renderArchiveButton();
   if(window.toast)window.toast('Nova versão de encerramento criada. A reanalisar '+lastClosureSchoolYear+'.','success',6000);
   await analyze(lastClosureSchoolYear);
@@ -731,7 +739,10 @@ async function archiveCurrentClosure(){
 async function loadTransitionReviews(){
  const result=await rawClient().rpc('get_academic_year_transition_reviews',{p_closure_id:lastClosureId});
  if(result.error)throw result.error;
- renderTransitionReviews(Array.isArray(result.data)?result.data:[]);
+ const rows=Array.isArray(result.data)?result.data:[];
+ lastPendingTransitionCount=rows.filter(row=>row.review_status==='pending').length;
+ renderTransitionReviews(rows);
+ return rows;
 }
 function renderIdentityReviews(rows){
  const host=$('ayl-identity-reviews');if(!host)return;
