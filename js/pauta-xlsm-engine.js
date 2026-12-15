@@ -1308,10 +1308,21 @@
       EJA1: { title:'1º Ano', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
       EJA2: { title:'2º Ano', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' }
     };
-    const statusLabels = {
-      aprovado:'APROVADO/A', reprovado:'NÃO APROVADO/A', recurso:'EM RECURSO',
-      transferido:'TRANSFERIDO/A', desistente:'DESISTENTE', anulado:'ANULADO',
-      por_apurar:'POR APURAR'
+    const statusLabelsByClass = {
+      '7': { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      '8': { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      EJA1: { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      '9': { aprovado:'APTO/A', reprovado:'NÃO APTO/A' },
+      EJA2: { aprovado:'APTO/A', reprovado:'NÃO APTO/A' }
+    };
+    const sharedStatusLabels = {
+      recurso:'EM RECURSO', transferido:'TRANSFERIDO/A', desistente:'DESISTENTE',
+      anulado:'ANULADO', por_apurar:'POR APURAR'
+    };
+    const statusLabelFor = (classCode, status) => {
+      const key = String(status || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();
+      const labels = statusLabelsByClass[String(classCode || '')] || {};
+      return labels[key] || sharedStatusLabels[key] || '';
     };
     const normDisciplineKey = value => String(value || '').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1346,7 +1357,7 @@
 
         const director = directors.find(item => item.classe === historic.classe && item.turma === historic.turma);
         if (director && director.nome) put(block.directorCol + (35 + offset), director.nome, 'text');
-        const status = statusLabels[String(historic._historicoStatus || '').toLowerCase()];
+        const status = statusLabelFor(historic.classe, historic._historicoStatus);
         if (status) put(block.resultCol + (34 + offset), status, 'text');
 
         const notesByDiscipline = new Map();
