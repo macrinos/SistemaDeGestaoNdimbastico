@@ -411,36 +411,10 @@
     const sameSheet = currentSheet === targetSheet;
     const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'";
     const plainName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(targetSheet)) ? String(targetSheet) : '';
-    const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\  function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
-    const targetLower = String(targetSheet).toLowerCase();
-    const escapedTargetLower = targetLower.replace(/'/g, "''");
-    const sameSheet = currentSheet === targetSheet;
-    for (const f of childrenByName(doc, 'f')) {
-      if (f.textContent) {
-        // Numa folha diferente, só fórmulas que mencionem explicitamente a
-        // folha-alvo podem precisar de ajuste. Evita analisar com regex milhares
-        // de fórmulas sem qualquer referência a essa folha.
-        if (sameSheet) {
-          f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
-        } else {
-          const formulaLower = f.textContent.toLowerCase();
-          if (formulaLower.includes(targetLower) || formulaLower.includes(escapedTargetLower)) {
-            f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
-          }
-        }
-      }
-      const ref = f.getAttribute('ref');
-      if (ref && sameSheet) {
-        // Shared formula/array formula ranges belong to the current sheet.
-        f.setAttribute('ref', replaceRefRows(ref, at, count));
-      }
-    }
-  }');
-    const alternatives = [quotedName, plainName].filter(Boolean).map(escapeRegExp).join('|');
-    const referencePattern = sameSheet ? null :
-      new RegExp('(?:' + alternatives + ')!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'gi');
     const quotedMarker = (quotedName + '!').toLowerCase();
     const plainMarker = (plainName ? plainName + '!' : '').toLowerCase();
+    const quotedRefPattern = /'((?:[^']|'')+)'!(\$?[A-Z]{1,3})(\$?)(\d+)/g;
+    const plainRefPattern = /([A-Za-z_][A-Za-z0-9_.]*)!(\$?[A-Z]{1,3})(\$?)(\d+)/g;
     for (const f of childrenByName(doc, 'f')) {
       if (f.textContent) {
         if (sameSheet) {
@@ -448,15 +422,23 @@
         } else {
           const formulaLower = f.textContent.toLowerCase();
           if (formulaLower.includes(quotedMarker) || (plainMarker && formulaLower.includes(plainMarker))) {
-            // A folha externa é explícita na fórmula. Um padrão específico
-            // evita o parser genérico de referências em todas as 25 mil células.
-            f.textContent = protectFormulaStrings(f.textContent, segment => segment.replace(
-              referencePattern,
-              (all, col, absRow, rowText) => {
+            // Uma referência a outra folha é sempre explícita. Os padrões
+            // específicos evitam o parser genérico em milhares de fórmulas.
+            f.textContent = protectFormulaStrings(f.textContent, segment => {
+              let shifted = segment.replace(quotedRefPattern, (all, quoted, col, absRow, rowText) => {
+                if (quoted.replace(/''/g, "'") !== targetSheet) return all;
                 const row = Number(rowText);
                 return row >= at ? all.slice(0, all.indexOf('!') + 1) + col + absRow + String(row + count) : all;
+              });
+              if (plainName) {
+                shifted = shifted.replace(plainRefPattern, (all, name, col, absRow, rowText) => {
+                  if (name !== targetSheet) return all;
+                  const row = Number(rowText);
+                  return row >= at ? name + '!' + col + absRow + String(row + count) : all;
+                });
               }
-            ));
+              return shifted;
+            });
           }
         }
       }
