@@ -695,8 +695,9 @@ async function exportarCertExcel() {
 
   const Sv = S();
   let alunos = await getAllAlunosAno(); // OPT-1
+  const todosAlunosCertificados = alunos || [];
   // A exportação em lote respeita os mesmos dois modelos oficiais disponíveis.
-  alunos = (alunos || []).filter(a => ['9','EJA2'].includes(String(a.classe)));
+  alunos = todosAlunosCertificados.filter(a => ['9','EJA2'].includes(String(a.classe)));
   // getAllAlunosAno já filtra por ano activo
   const clsF = document.getElementById('cert-cls')?.value || '';
   const trmF = document.getElementById('cert-trm')?.value || '';
@@ -708,7 +709,7 @@ async function exportarCertExcel() {
   const notasElegibilidade=await getAllNotasAno();
   const elegiveis=[],bloqueados=[],dadosPorAluno=new Map();
   for(const aluno of alunos){
-    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno);
+    const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:notasElegibilidade});
     const estado=await _sgeVerificarElegibilidadeCertificado(aluno,dados,notasElegibilidade);
     if(estado.eligible){elegiveis.push(aluno);dadosPorAluno.set(String(aluno.id),dados);}
     else bloqueados.push({nome:aluno.nome||'Aluno',status:estado.status});
