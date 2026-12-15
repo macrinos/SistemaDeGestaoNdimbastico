@@ -26,6 +26,8 @@ assert.ok(migration.includes("'repeat_approved'"), 'A aprovação de repetência
 assert.ok(migration.includes('identity_resolved'), 'A decisão de identidade deve gerar auditoria.');
 assert.ok(migration.includes("v_result.final_status <> 'reprovado'"), 'Só resultados finais reprovados podem ser autorizados a repetir.');
 assert.ok(migration.includes('Recursos e situações por apurar continuam pendentes'), 'Recursos não podem ser convertidos automaticamente em repetência.');
+assert.match(migration, /v_closure\.status <> 'reviewing'[\s\S]*A revisão administrativa deste encerramento já não está activa/i, 'A aprovação de repetência deve bloquear versões superseded, arquivadas ou abertas.');
+
 
 assert.ok(js.includes('resumeCurrentClosure'), 'A revisão persistente deve poder ser retomada depois de recarregar a página.');
 assert.ok(js.includes('ayl-resume'), 'A interface deve expor a retoma do processo existente.');
