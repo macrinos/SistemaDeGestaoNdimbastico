@@ -15,15 +15,24 @@ const specs = [
 const disciplines = ['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 const norm = value => String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const readXml = text => new JSDOM(text,{contentType:'text/xml'}).window.document;
+const cellIndexes = new WeakMap();
+function cellIndex(doc) {
+  let index=cellIndexes.get(doc);
+  if(index)return index;
+  index=new Map([...doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')]
+    .map(cell=>[cell.getAttribute('r'),cell]));
+  cellIndexes.set(doc,index);
+  return index;
+}
 function cellValue(doc, ref) {
-  const cell = [...doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')].find(c=>c.getAttribute('r')===ref);
+  const cell=cellIndex(doc).get(ref);
   if(!cell)return '';
   const inline=cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')[0];
   if(cell.getAttribute('t')==='inlineStr'&&inline)return inline.textContent;
   return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
 }
 function hasFormula(doc, ref) {
-  const cell=[...doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')].find(c=>c.getAttribute('r')===ref);
+  const cell=cellIndex(doc).get(ref);
   return !!cell?.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f').length;
 }
 async function sheetDoc(zip, sheetName) {
