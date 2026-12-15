@@ -17,6 +17,8 @@ declare
   v_next_transitions_count integer;
   v_finalists_count integer;
   v_now_ms bigint;
+  v_previous_status text;
+  v_reconciled_after_open boolean := false;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode abrir o novo Ano Lectivo.';
