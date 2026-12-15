@@ -74,9 +74,9 @@ function fixture(classCode, group, tie=false) {
       classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2000-01-01':'2008-06-15',
       idadeFicheiro:i===0?21:null, pai:i===0?'':'Pai Teste',mae:i===0?'':'Mãe Teste',bi:i===0?'':'BI-'+i,nat:i===0?'':'Lobito',
       sexo:i%2?'F':'M',vez:i===1?'3ª':'',repetente:i===2,obs:i===1?'Observação teste':'',
-      nat:i===0?'':'Lobito',mun:i===0?'':'Lobito',prov:i===0?'':'Benguela',
+      nat:i===0?'':(['7','8'].includes(classCode)?'Lobito':'da Lobito'),mun:i===0?'':(['7','8'].includes(classCode)?'Lobito':'do Lobito'),prov:i===0?'':(['7','8'].includes(classCode)?'Benguela':'de Benguela'),
       pai:i===0?'':'Pai Teste '+i,mae:i===0?'':'Mãe Teste '+i,
-      bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':'Lobito',
+      bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':(['7','8'].includes(classCode)?'Lobito':'de Lobito'),
       deficiencia:'',enc:i===0?'':'Encarregado Teste '+i,tel:i===0?'':'92300000'+i
     };
   });
@@ -264,15 +264,15 @@ async function generate(classCode,mapFile,template,options={}) {
     assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
     assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
   } else {
-    assert.equal(cellTextXml(termosXml,'Q'+(13+secondTermOffset)),'da Lobito',classCode+': preposição fixa e naturalidade variável no termo');
-    assert.equal(cellTextXml(termosXml,'V'+(13+secondTermOffset)),'da Lobito',classCode+': preposição fixa e município variável no termo');
-    assert.equal(cellTextXml(termosXml,'AA'+(13+secondTermOffset)),'de Benguela',classCode+': preposição fixa e província variável no termo');
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'da Lobito',classCode+': naturalidade completa no termo');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'do Lobito',classCode+': município completo no termo');
+    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'de Benguela',classCode+': província completa no termo');
     assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data de nascimento no termo');
   }
   assert.equal(cellValueXml(termosXml,'L'+(14+secondTermOffset)),'Pai Teste 1',classCode+': pai no termo');
   assert.equal(cellValueXml(termosXml,'V'+(14+secondTermOffset)),'Mãe Teste 1',classCode+': mãe no termo');
   assert.equal(cellValueXml(termosXml,'I'+(15+secondTermOffset)),'BI-1',classCode+': BI no termo');
-  assert.equal(cellTextXml(termosXml,'P'+(15+secondTermOffset)),'de Lobito',classCode+': preposição fixa e local de emissão variável no termo');
+  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),'de Lobito',classCode+': local de emissão completo no termo');
   assert.equal(cellValueXml(termosXml,'T'+(15+secondTermOffset)),'01/02/2020',classCode+': data de emissão do BI no termo');
 
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
