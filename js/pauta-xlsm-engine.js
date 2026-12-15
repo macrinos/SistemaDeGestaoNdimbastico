@@ -855,7 +855,7 @@
       const student=students[i], row=first+i;
       const estimated=isEstimatedBirthDate(student);
       const birth=estimated?null:parseCalendarDate(student.dnasc);
-      if (config.layout==='split-date-parts' && birth) {
+      if (['split-date-parts','date-parts-with-formula'].includes(config.layout) && birth) {
         setCellValue(doc,columns.birthDay+row,birth.day,'number');
         setCellValue(doc,columns.birthMonth+row,PORTUGUESE_MONTHS[birth.month-1],'text');
         setCellValue(doc,columns.birthYear+row,birth.year,'number');
