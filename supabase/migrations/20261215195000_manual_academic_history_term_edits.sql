@@ -153,9 +153,18 @@ begin
       'grades',coalesce((select jsonb_agg(to_jsonb(g) order by g.discipline_code,g.grade_type)
                          from public.academic_history_grades g where g.enrollment_id=v_existing.id),'[]'::jsonb)
     ) into v_before;
+    if v_existing.class_code is distinct from v_class_code
+       or v_existing.school_year is distinct from v_school_year then
+      select coalesce(max(e.attempt_number),0)+1 into v_attempt
+      from public.academic_history_enrollments e
+      where e.academic_student_id=v_academic_student_id
+        and e.class_code=v_class_code
+        and e.id<>v_enrollment_id;
+    end if;
     update public.academic_history_enrollments
        set class_code=v_class_code,
            school_year=v_school_year,
+           attempt_number=coalesce(v_attempt,v_existing.attempt_number),
            learning_path=v_learning_path,
            group_name=nullif(trim(p_enrollment->>'group_name'),''),
            order_number=nullif(trim(p_enrollment->>'order_number'),''),
