@@ -958,6 +958,7 @@
         });
       };
       buildRows(defaultKind);
+      dialog.appendChild(table);
       langSelect.addEventListener('change',()=>{updateLangSummary(langSelect.value);updateOtherWarning(langSelect.value);buildRows(langSelect.value);});
       const actions=doc.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-end;margin-top:18px;';
       let settled=false;
