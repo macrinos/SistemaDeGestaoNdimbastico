@@ -26,12 +26,12 @@ assert.ok(transition.includes('preservar as classificações que já foram lanç
 assert.ok(open.includes("v_previous_status='opened' and v_current_year=v_closure.next_school_year"), 'A reconciliação deve preservar o ano activo já aberto.');
 
 const reopenUi = lifecycle.slice(lifecycle.indexOf('async function reopenCurrentClosure()'), lifecycle.indexOf('async function openNextAcademicYear()'));
-assert.ok(reopenUi.includes("['transition_ready','archived','opened'].includes(lastClosureStatus)"), 'A reabertura deve estar disponível antes do arquivo final ou depois de fechar o ano.');
+assert.ok(reopenUi.includes("lastClosureIsTest||!['transition_ready','archived','opened'].includes(lastClosureStatus)"), 'A reabertura deve estar disponível antes do arquivo final ou depois de fechar o ano.');
 assert.ok(reopenUi.includes('window.prompt('), 'A interface deve exigir motivo explícito.');
 assert.ok(reopenUi.includes('window.confirm('), 'A criação da nova versão deve exigir confirmação explícita.');
 assert.ok(reopenUi.includes("rpc('reopen_academic_year_closure'"), 'A interface deve chamar a RPC auditada.');
 assert.ok(reopenUi.includes('analyze(lastClosureSchoolYear)'), 'A reabertura deve reanalisar o ano de origem sem trocar o ano activo.');
-assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])"), 'A versão reaberta deve continuar localizável após recarregar.');
+assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])"), 'A versão reaberta deve continuar localizável após recarregar.');
 assert.ok(index.includes('20261215-final-audit2'), 'A cache do assistente deve ser renovada.');
 
 console.log('PASS — reabertura administrativa versionada, motivo obrigatório, auditoria, preservação do ano activo e reconciliação segura.');
