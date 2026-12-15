@@ -17,7 +17,7 @@ test('só aceita nomes humanos da coluna C a partir da linha 16',()=>{
   B18:{v:3},C18:{v:'Maria Joaquina Costa'},D18:{v:14},E18:{v:15},F18:{v:16},G18:{v:15},
   B19:{v:4},C19:{v:'O Conselho de Notas'},D19:{v:10},E19:{v:10},F19:{v:10},G19:{v:10},
   B20:{v:5},C20:{v:'João Pedro Silva'},D20:{v:13},E20:{v:14},F20:{v:15},G20:{v:14},
-  A16:{v:'Nome indevido noutra coluna'},H16:{v:'Não Transita'}};
+  A16:{v:'Nome indevido noutra coluna'},H16:{v:'Não Transita'},H18:{v:'Transita'}};
  global.window={XLSX:makeXLSX(sheet)};
  try{
   const rows=xlsm.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm').rows;
@@ -26,6 +26,9 @@ test('só aceita nomes humanos da coluna C a partir da linha 16',()=>{
   assert.equal(rows[0].raw_student_data.source_name_cell,'C16');
   assert.equal(rows[0].raw_student_data.source_order_cell,'B16');
   assert.equal(rows[0].raw_student_data.grades.length,4);
+  assert.equal(rows[0].raw_student_data.final_status,'reprovado','a situação Não Transita na linha do aluno deve ser preservada no histórico');
+  assert.equal(rows[1].raw_student_data.final_status,'aprovado','a situação Transita na linha do aluno deve ser preservada no histórico');
+  assert.equal(rows[2].raw_student_data.final_status,'','a ausência de situação não deve ser convertida em aprovação ou reprovação');
  }finally{delete global.window;}
 });
 test('rejeita expressões de situação escolar como nomes',()=>{

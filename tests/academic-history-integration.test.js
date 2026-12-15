@@ -64,18 +64,44 @@ test('Termos recebe MFD histórica original, número de ordem da Pauta Final e p
   ];
   const {window}=makeHistoryContext(records);
   const result=await window.AcademicHistory.getTermData({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'8',periodo:'Manhã'});
-  assert.equal(result.students.length,1);
-  assert.equal(result.students[0].anoLectivo,'2023/2024','deve escolher a tentativa aprovada, não a repetência posterior reprovada');
-  assert.equal(result.students[0].ordem,'12');
-  assert.equal(result.students[0].processo,'009/2025','o processo vem do aluno actual, não do Excel histórico');
-  const lp=result.notes.find(n=>n.disciplina==='Língua Portuguesa');
-  assert.equal(lp.mt1,5);
-  assert.equal(lp.mt2,5);
-  assert.equal(lp.mt3,5);
-  assert.equal(lp._historicMFD,16,'MFD importada tem prioridade e não é recalculada a partir de MT1–MT3');
-  assert.equal(lp._historicFinal,10,'FINAL oficial permanece separado da MFD original');
-  const math=result.notes.find(n=>n.disciplina==='Matemática');
-  assert.equal(math._historicMFD,null,'MFD em falta permanece vazia; não se calcula nem se converte em zero');
+  assert.equal(result.students.length,0,'uma tentativa mais recente Não Transita bloqueia a cópia, mesmo que exista uma tentativa antiga aprovada');
+  assert.equal(result.notes.length,0,'não devem ser copiadas classificações da matrícula bloqueada');
+  assert.equal(result.blockedTransfers.length,1);
+  assert.equal(result.blockedTransfers[0].sourceClass,'7');
+  assert.equal(result.blockedTransfers[0].schoolYear,'2024/2025');
+  assert.match(result.blockedTransfers[0].reason,/Não Transita/);
+});
+
+test('Não Transita bloqueia as três transferências automáticas e deixa a origem registada no relatório',async()=>{
+  const cases=[
+    {source:'7',destination:'8'},
+    {source:'8',destination:'9'},
+    {source:'EJA1',destination:'EJA2'}
+  ];
+  for(const item of cases){
+    const records=[{enrollment:enrollment(item.source,{final_status:'reprovado',final_observation:'Não Transita'}),grades:[grade('lingua_portuguesa','Língua Portuguesa','MFD',12)]}];
+    const {window}=makeHistoryContext(records);
+    const result=await window.AcademicHistory.getTermData({
+      id:'aluno-'+item.destination,nome:'Aluno Teste',processo:'001/2025',classe:item.destination
+    });
+    assert.equal(result.students.length,0,item.source+' → '+item.destination+': não deve copiar matrícula');
+    assert.equal(result.notes.length,0,item.source+' → '+item.destination+': não deve copiar classificações');
+    assert.equal(result.blockedTransfers.length,1);
+    assert.equal(result.blockedTransfers[0].sourceClass,item.source);
+  }
+  assert.match(historyUiSource,/Bloqueados por Não Transita/,'o relatório deve apresentar uma coluna própria para exclusões de transferência');
+  assert.match(historyUiSource,/Transferência automática bloqueada/,'o relatório deve explicar a exclusão');
+});
+test('Situação histórica ausente ou por apurar não é convertida em reprovação',async()=>{
+  for(const status of [null,'por_apurar','recurso']){
+    const records=[{enrollment:enrollment('7',{final_status:status,final_observation:''}),grades:[grade('lingua_portuguesa','Língua Portuguesa','MFD',12)]}];
+    const {window}=makeHistoryContext(records);
+    const result=await window.AcademicHistory.getTermData({id:'aluno-8',nome:'Aluno Teste',processo:'001/2025',classe:'8'});
+    assert.equal(result.students.length,1,'situação '+status+' não pode ser presumida como Não Transita');
+    assert.equal(result.notes.length,1);
+    assert.equal(result.blockedTransfers.length,0);
+  }
+  assert.match(historyUiSource,/Situação indeterminada/,'o relatório deve separar estados incompletos de reprovação');
 });
 
 test('Termos só consulta classes anteriores e não mistura notas da matrícula actual',async()=>{
@@ -315,13 +341,33 @@ test('cálculo do Certificado recebe o estado final consolidado do próprio ano'
 });
 
 
+test('relatório de importações combina arquivo permanente e situações de transição sem propagar estados antigos',()=>{
+  const migration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql'),'utf8');
+  assert.match(migration,/with versions as/i);
+  assert.match(migration,/all_rows as/i);
+  assert.match(migration,/row_stats as/i);
+  assert.match(migration,/status_stats as/i);
+  assert.match(migration,/enrollment_stats as/i);
+  assert.match(migration,/'blocked'/);
+  assert.match(migration,/'indeterminate'/);
+  assert.match(migration,/v\.is_current/);
+  assert.match(migration,/security invoker/i);
+  assert.match(migration,/set search_path = public, private, pg_temp/i);
+  assert.match(migration,/revoke all on function public\.get_academic_history_import_report\(\)/i);
+  assert.match(migration,/grant execute on function public\.get_academic_history_import_report\(\) to authenticated/i);
+  const archive=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
+  assert.ok(archive.includes('academic_history_import_row_archive'));
+});
+
 test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
   assert.match(historyUiSource,/statusCounts/);
   assert.match(historyUiSource,/exceptions/);
+  assert.match(historyUiSource,/blocked/);
+  assert.match(historyUiSource,/indeterminate/)
   assert.match(historyUiSource,/sourceRow/);
   assert.match(historyUiSource,/reportOtherStatus/);
   assert.match(historyUiSource,/Outros estados/);
-  assert.match(historyUiSource,/A14:H/,'a tabela de ocorrências deve começar na linha correcta');
+  assert.match(historyUiSource,/A16:H/,'a tabela de ocorrências deve começar na linha correcta');
   const reportMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
   assert.match(reportMigration,/'statusCounts'/);
   assert.match(reportMigration,/'exceptions'/);
