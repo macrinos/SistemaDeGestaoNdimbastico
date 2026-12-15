@@ -290,3 +290,15 @@ test('Certificados só consideram elegível o aluno com aprovação oficial no a
  assert.equal(calculatedRejected.status,'Recurso');
  assert.ok(years.includes('2026/2027'),'o estado ainda não materializado é validado no Conselho do ano activo');
 });
+
+
+test('Preview, Excel e DOCX bloqueiam certificados de alunos não aprovados',()=>{
+ const preview=extractAsync(certSource,'previewCertificado');
+ const excel=extractAsync(certSource,'exportarCertExcel');
+ const emit=extractAsync(certDocxSource,'emitDocx');
+ assert.match(preview,/_sgeVerificarElegibilidadeCertificado\(a,dadosCiclo\)/);
+ assert.match(excel,/_sgeVerificarElegibilidadeCertificado\(aluno,dados,notasElegibilidade\)/);
+ assert.match(excel,/bloqueados\.push/);
+ assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
+ assert.match(certDocxSource,/error\.code = 'CERT_NOT_APPROVED'/);
+});
