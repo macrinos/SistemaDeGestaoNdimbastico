@@ -124,7 +124,10 @@ async function generate(classCode,mapFile,template,options={}) {
           if(input)input.value=value;
         }
         const firstTeacher=dialog.querySelector('select[aria-label^="Professor de "]');
-        if(firstTeacher && firstTeacher.options.length>2)firstTeacher.selectedIndex=2;
+        if(firstTeacher){
+          const alternate=[...firstTeacher.options].find(option=>option.textContent.trim().startsWith('Professor 2'));
+          if(alternate)firstTeacher.value=alternate.value;
+        }
       }
       const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===options.dialogChoice);
       observer.disconnect();
