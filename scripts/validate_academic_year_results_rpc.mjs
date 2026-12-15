@@ -25,6 +25,8 @@ assert.match(sql, /student_snapshot[\s\S]*\(a\.data - 'id'\) is not distinct fro
   'A consolidação deve comparar a fotografia integral de cada aluno com a fonte actual.');
 assert.match(sql, /jsonb_agg\(jsonb_build_object\('id',n\.id::text\) \|\| n\.data order by n\.id::text collate "C"\)/i,
   'A consolidação deve comparar as classificações completas por aluno com as notas actuais.');
+assert.match(sql, /sge_conselho_decisoes_ano\(p_school_year\)[\s\S]*v_current_council is distinct from p_council_decisions/i,
+  'A RPC deve confirmar que as decisões do Conselho não mudaram dentro da transacção.');
 assert.match(sql, /v_current_note_count <> v_snapshot_note_count/i,
   'A consolidação deve detectar classificações novas ou removidas depois da análise.');
 
