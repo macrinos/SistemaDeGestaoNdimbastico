@@ -643,7 +643,7 @@ async function generateImportReport(){
    ['Aluno não encontrado',g.missing.length],['Duplicados',reportStatusCount(g,'duplicate')],
    ['Rejeitados por outros motivos',reportOtherRejected(g)],
    ['Identidade confirmada',reportStatusCount(g,'confirmed_existing')],
-   ['Por rever / criar identidade',reportPending(g),reportOtherStatus(g)],[],
+   ['Por rever / criar identidade',reportPending(g)],['Outros estados',reportOtherStatus(g)],[],
    ['Ficheiro','ID da importação','Folha','Linha Excel','N.º de processo','Nome do aluno','Estado real','Motivo registado']];
   if(g.exceptions.length)g.exceptions.forEach(x=>rows.push([
    x.fileName||'—',x.importId||'—',x.sourceSheet||'—',x.sourceRow??'—',
