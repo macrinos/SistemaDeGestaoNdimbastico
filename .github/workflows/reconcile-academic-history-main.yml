@@ -71,6 +71,28 @@ jobs:
               text = text[:line_end+1] + "assert.ok(index.includes('20261214-official-final1'), 'A cache da nota final oficial deve continuar renovada.');\n" + text[line_end+1:]
               transition.write_text(text)
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          workflow = Path('.github/workflows/validar-historico-escolar.yml')
+          text = workflow.read_text()
+          marker = "assert \"const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length\" in history_js"
+          extra = "          assert \"const pendingForContext=allRows.some(r=>['candidate','pending'].includes(r.match_status))\" in history_js\\n          assert \"let commit=null,commitError=null\" in history_js\\n"
+          if 'const pendingForContext=allRows.some' not in text:
+              if marker not in text:
+                  raise SystemExit('Não foi possível localizar a asserção de referência para preservar os dois contratos de importação.')
+              text = text.replace(marker, extra + '          ' + marker)
+              workflow.write_text(text)
+          transition = Path('scripts/validate_academic_year_transition.mjs')
+          text = transition.read_text()
+          if "20261214-official-final1" not in text:
+              marker = "assert.ok(index.includes('20261215-import-report-statuses2')"
+              pos = text.find(marker)
+              if pos < 0:
+                  raise SystemExit('Não foi possível localizar a validação da cache do relatório.')
+              line_end = text.find('\\n', pos)
+              text = text[:line_end+1] + "assert.ok(index.includes('20261214-official-final1'), 'A cache da nota final oficial deve continuar renovada.');\\n" + text[line_end+1:]
+              transition.write_text(text)
+          PY
           node --check js/academic-history.js
           node --check js/app.js
           node --test tests/academic-history-integration.test.js tests/academic-history-xlsm.test.js
