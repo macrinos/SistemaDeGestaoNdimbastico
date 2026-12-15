@@ -6,6 +6,8 @@ const vm=require('node:vm');
 const appSource=fs.readFileSync('js/app.js','utf8');
 const certSource=fs.readFileSync('js/certificados.js','utf8');
 const historySource=fs.readFileSync('js/academic-history.js','utf8');
+const docModelsSource=fs.readFileSync('js/documents-models.js','utf8');
+const certDocxSource=fs.readFileSync('js/certificados-docx.js','utf8');
 
 function extractAsync(source,name){
  const start=source.indexOf('async function '+name+'(');
@@ -242,4 +244,27 @@ test('os três geradores completos recusam emissão quando a validação remota 
   '\nthis.run=previewCertificado;',certificate);
  await assert.rejects(certificate.run('S9'),/offline/);
  assert.doesNotMatch(pv.innerHTML,/cert-print-area/,'Certificado não pode ser montado sem validação remota.');
+});
+
+
+test('Mini-Pauta, Pauta Trimestral e Boletim permanecem limitados ao ano operacional',()=>{
+ const mini=extractAsync(appSource,'loadMP');
+ assert.match(mini,/getAllAlunosAno\(\)/);
+ assert.match(mini,/getAllNotasAno\(\)/);
+ assert.doesNotMatch(mini,/AcademicHistory/,'a Mini-Pauta não deve misturar classificações arquivadas');
+ const trimestral=extractAsync(appSource,'exportarExcelPT');
+ assert.match(trimestral,/dbByIdx\('alunos','ano',S\.ano\)/);
+ assert.match(trimestral,/getAllNotasAno\(\)/);
+ assert.doesNotMatch(trimestral,/AcademicHistory/);
+ const geral=extractAsync(appSource,'exportarExcelPG');
+ assert.match(geral,/dbByIdx\('alunos','ano',S\.ano\)/);
+ assert.match(geral,/getAllNotasAno\(\)/);
+ const boletim=extractFunction(docModelsSource,'buildBoletimCard');
+ assert.match(boletim,/getN\(notas, aluno\.id, d, Sv\.ano\)/);
+});
+
+test('Certificado DOCX usa o cálculo central com Histórico Escolar',()=>{
+ const emit=extractAsync(certDocxSource,'emitDocx');
+ assert.match(emit,/window\.calcNotasCiclo\(aluno\)/);
+ assert.match(emit,/window\.calcularMediaFinalCertificado\(data,aluno\)/);
 });
