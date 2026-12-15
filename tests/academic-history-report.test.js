@@ -186,7 +186,7 @@ test('agrega os resultados do relatório por ano, classe, turma e turno sem perd
   const group=groups.get('2024/2025|7|A|Manhã');
   assert.equal(group.total,30);
   assert.equal(group.copied,27);
-  assert.deepEqual(group.missing.map(item=>item.name),['Aluno X','Aluno Z']);
+  assert.deepEqual(Array.from(group.missing,item=>item.name),['Aluno X','Aluno Z']);
   assert.equal(group.blocked.length,1);
   assert.equal(group.indeterminate.length,1);
 });
