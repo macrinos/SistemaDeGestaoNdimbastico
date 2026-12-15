@@ -648,8 +648,10 @@
     const source = window.discs(students[0]);
     if (!Array.isArray(source)) return source;
     const result = source.slice();
-    result[1] = classCode === '7' || classCode === '8' || classCode === '9'
-      ? languageDisc(languageKindValue) : 'Língua Estrangeira';
+    // Todos os modelos com opção de língua estrangeira (incluindo EJA)
+    // usam a disciplina efectiva da turma: Inglês ou Francês. O rótulo
+    // genérico "Língua Estrangeira" pertence apenas à estrutura do modelo.
+    result[1] = languageDisc(languageKindValue);
     return result;
   }
   function noteHasValues(note) {
