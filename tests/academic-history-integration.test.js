@@ -233,9 +233,9 @@ test('consulta anual usa matrículas centrais, preserva MFD e FINAL e não depen
   const context={window,document,console,setTimeout:()=>0,clearTimeout:()=>{},Uint8Array,crypto:globalThis.crypto};
   vm.runInNewContext(historySource,context,{filename:'academic-history.js'});
   const years=await window.AcademicHistory.listSchoolYears();
-  assert.deepEqual(Array.from(years),[
+  assert.equal(JSON.stringify(years),JSON.stringify([
     {year:'2025/2026',count:1},{year:'2024/2025',count:1}
-  ]);
+  ]));
   const year=await window.AcademicHistory.getYearData('2024/2025');
   assert.equal(year.students.length,1);
   assert.equal(year.students[0].id,'academic-history:E1');
