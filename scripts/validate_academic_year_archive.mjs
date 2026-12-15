@@ -28,6 +28,12 @@ assert.ok(js.includes('academic_history_grades'), 'O arquivo deve incluir classi
 assert.ok(js.includes('academic_history_import_rows'), 'O arquivo deve incluir linhas de importação interpretadas.');
 assert.ok(js.includes('sge_conselho_decisoes_ano') && js.includes('closure.council_decisions_snapshot') && js.includes('decisoes-conselho.json'), 'O arquivo deve preservar exactamente as decisões oficiais fotografadas na consolidação.');
 assert.ok(js.includes('academic_year_audit_log'), 'O arquivo deve incluir auditoria do encerramento.');
+
+assert.match(js, /fetchAllRows\(client,'cfg',q=>q\.eq\('id','main'\)\)/,
+  'O arquivo deve incluir o registo canónico cfg/main, onde vive a configuração v.ano.');
+assert.doesNotMatch(js, /fetchAllRows\(client,'cfg',q=>q\.filter\('data->>ano'/,
+  'A exportação não pode procurar o ano no nível errado do JSON cfg.');
+
 assert.ok(js.includes('original_excel_files_included:false'), 'A limitação dos binários Excel originais deve ser declarada.');
 assert.ok(js.includes("storage.from('academic-year-archives').upload"), 'O ZIP deve ser enviado para o bucket privado.');
 assert.ok(js.includes("storage.from('academic-year-archives').download"), 'O upload deve ser descarregado para verificação.');
