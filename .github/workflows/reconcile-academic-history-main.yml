@@ -6,6 +6,7 @@ on:
       - feat/relatorio-historicos-incompletos
     paths:
       - '.github/workflows/reconcile-academic-history-main.yml'
+      - 'reconcile.trigger'
       - 'js/academic-history.js'
       - 'js/app.js'
       - 'index.html'
