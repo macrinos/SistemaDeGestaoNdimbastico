@@ -320,40 +320,44 @@ async function generate(classCode,mapFile,template,options={}) {
   // Professores são facultativos: a sua ausência ou atribuição parcial nunca bloqueia
   // a validação da geração. O foco obrigatório deste teste são os dados dos alunos.
   assert.equal(audit.alunosOutraLingua,options.tie?29:1,classCode+': contagem de alunos de outra língua');
-  const expectedHistory=classCode==='9'?116:['8','EJA2'].includes(classCode)?58:0;
+  const historicClassesByModel = { '7': [], '8': ['7'], '9': ['7','8'], EJA1: [], EJA2: ['EJA1'] };
+  const expectedClasses = historicClassesByModel[classCode];
+  const expectedHistory = expectedClasses.length * 58;
+  const expectedHistoricGrades = expectedHistory * disciplines.length * 4;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
-  if(classCode==='8'){
-    assert.equal(cellValueXml(termosXml,'F18'),'7ª Classe','8ª: classe histórica no primeiro bloco');
-    assert.equal(cellValueXml(termosXml,'I18'),'Turma: G','8ª: turma histórica');
-    assert.equal(cellValueXml(termosXml,'K18'),'Nº 10','8ª: número de ordem histórico');
-    assert.equal(cellValueXml(termosXml,'F19'),'Período: Manhã','8ª: período histórico');
-    assert.equal(cellValueXml(termosXml,'I19'),'Ano Lectivo 2024/2025','8ª: ano histórico');
-    assert.equal(cellValueXml(termosXml,'F21'),'10','8ª: MT1 histórica');
-    assert.equal(cellValueXml(termosXml,'G21'),'11','8ª: MT2 histórica');
-    assert.equal(cellValueXml(termosXml,'H21'),'12','8ª: MT3 histórica');
-    assert.equal(cellValueXml(termosXml,'I21'),'11','8ª: MFD histórica');
-    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','8ª: situação histórica');
-    assert.equal(cellValueXml(termosXml,'F35'),'Director Histórico 7','8ª: director histórico');
-    assert.ok(hasFormulaXml(termosXml,'N21'),'8ª: fórmula da classe actual foi preservada');
+  assert.equal(audit.historicoRegistos,expectedHistoricGrades,classCode+': contagem de notas históricas escritas');
+
+  // Auditar todas as matrículas históricas e as 48 notas por matrícula.
+  const historicalBlocks = {
+    '7': {title:'7ª Classe',startCol:'F',groupCol:'I',orderCol:'K',periodCol:'F',yearCol:'I',dataCols:['F','G','H','I'],resultCol:'F',directorCol:'F'},
+    '8': {title:'8ª Classe',startCol:'N',groupCol:'Q',orderCol:'S',periodCol:'N',yearCol:'Q',dataCols:['N','O','P','Q'],resultCol:'N',directorCol:'N'},
+    EJA1: {title:'1º Ano',startCol:'F',groupCol:'I',orderCol:'K',periodCol:'F',yearCol:'I',dataCols:['F','G','H','I'],resultCol:'F',directorCol:'F'}
+  };
+  for(let studentIndex=0;studentIndex<58;studentIndex++){
+    const offset=studentIndex*48;
+    for(let classIndex=0;classIndex<expectedClasses.length;classIndex++){
+      const historicalClass=expectedClasses[classIndex];
+      const block=historicalBlocks[historicalClass];
+      const headerRow=18+offset;
+      const dataRow=21+offset;
+      const expectedOrder=String(10+classIndex);
+      assert.equal(cellValueXml(termosXml,block.startCol+headerRow),block.title,classCode+': classe histórica '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.groupCol+headerRow),'Turma: G',classCode+': turma histórica '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.orderCol+headerRow),'Nº '+expectedOrder,classCode+': ordem histórica '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.periodCol+(19+offset),'Período: Manhã',classCode+': período histórico '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.yearCol+(19+offset)),'Ano Lectivo 2024/2025',classCode+': ano histórico '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.resultCol+(34+offset)),'APROVADO/A',classCode+': situação histórica '+historicalClass+' do aluno '+(studentIndex+1));
+      const expectedDirector = historicalClass==='EJA1' ? 'Director Histórico EJA1' : 'Director Histórico '+historicalClass;
+      assert.equal(cellValueXml(termosXml,block.directorCol+(35+offset)),expectedDirector,classCode+': director histórico '+historicalClass+' do aluno '+(studentIndex+1));
+      for(let disciplineIndex=0;disciplineIndex<disciplines.length;disciplineIndex++){
+        const row=dataRow+disciplineIndex;
+        const grades=block.dataCols.map(col=>cellValueXml(termosXml,col+row));
+        assert.deepEqual(grades,['10','11','12','11'],classCode+': notas históricas '+historicalClass+'/'+disciplines[disciplineIndex]+' do aluno '+(studentIndex+1));
+      }
+    }
   }
-  if(classCode==='9'){
-    assert.equal(cellValueXml(termosXml,'F18'),'7ª Classe','9ª: 7ª classe histórica');
-    assert.equal(cellValueXml(termosXml,'N18'),'8ª Classe','9ª: 8ª classe histórica');
-    assert.equal(cellValueXml(termosXml,'F21'),'10','9ª: nota da 7ª classe');
-    assert.equal(cellValueXml(termosXml,'N21'),'10','9ª: nota da 8ª classe');
-    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','9ª: situação da 7ª classe');
-    assert.equal(cellValueXml(termosXml,'N34'),'APROVADO/A','9ª: situação da 8ª classe');
-    assert.ok(hasFormulaXml(termosXml,'V21'),'9ª: fórmula da classe actual foi preservada');
-  }
-  if(classCode==='EJA2'){
-    assert.equal(cellValueXml(termosXml,'F18'),'1º Ano','EJA2: identificação do 1º Ano histórico');
-    assert.equal(cellValueXml(termosXml,'I18'),'Turma: G','EJA2: turma histórica');
-    assert.equal(cellValueXml(termosXml,'K18'),'Nº 10','EJA2: ordem histórica');
-    assert.equal(cellValueXml(termosXml,'F21'),'10','EJA2: MT1 histórica');
-    assert.equal(cellValueXml(termosXml,'I21'),'11','EJA2: MFD histórica');
-    assert.equal(cellValueXml(termosXml,'F34'),'APROVADO/A','EJA2: situação histórica');
-    assert.ok(hasFormulaXml(termosXml,'N21'),'EJA2: fórmula da classe actual foi preservada');
-  }
+  const currentTermFormulaCell = ({'7':'F21','8':'N21','9':'V21',EJA1:'F21',EJA2:'N21'})[classCode];
+  assert.ok(hasFormulaXml(termosXml,currentTermFormulaCell),classCode+': fórmula do termo da classe actual foi preservada');
   console.log('PASS '+classCode+': 58 alunos; língua minoritária; histórico dos anos anteriores; metadados; lista; VBA byte a byte.');
   dom.window.close();
   mark('MODELO APROVADO');
