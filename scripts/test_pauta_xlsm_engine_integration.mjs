@@ -344,7 +344,7 @@ async function generate(classCode,mapFile,template,options={}) {
       assert.equal(cellValueXml(termosXml,block.startCol+headerRow),block.title,classCode+': classe histórica '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.groupCol+headerRow),'Turma: G',classCode+': turma histórica '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.orderCol+headerRow),'Nº '+expectedOrder,classCode+': ordem histórica '+historicalClass+' do aluno '+(studentIndex+1));
-      assert.equal(cellValueXml(termosXml,block.periodCol+(19+offset),'Período: Manhã',classCode+': período histórico '+historicalClass+' do aluno '+(studentIndex+1));
+      assert.equal(cellValueXml(termosXml,block.periodCol+(19+offset)),'Período: Manhã',classCode+': período histórico '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.yearCol+(19+offset)),'Ano Lectivo 2024/2025',classCode+': ano histórico '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.resultCol+(34+offset)),'APROVADO/A',classCode+': situação histórica '+historicalClass+' do aluno '+(studentIndex+1));
       const expectedDirector = historicalClass==='EJA1' ? 'Director Histórico EJA1' : 'Director Histórico '+historicalClass;
