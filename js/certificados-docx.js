@@ -69,7 +69,8 @@
     const full = nodes.map(n => n.textContent || '').join('');
     const match = full.match(regex);
     if (!match || match.index === undefined) return false;
-    return replaceSpan(nodes, match.index, match[0].length, String(replacement == null ? '' : replacement));
+    const resolved = typeof replacement === 'function' ? replacement(match) : String(replacement == null ? '' : replacement);
+    return replaceSpan(nodes, match.index, match[0].length, String(resolved));
   }
   function createTextRun(doc, sourceRun, value, bold) {
     const run = doc.createElementNS(W, 'w:r');
@@ -201,8 +202,8 @@
   }
   function limparPontuacaoProvincia(paragraph) {
     // Corrige os artefactos específicos dos dois modelos oficiais.
-    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*enguela\b,?/i, '$1,');
-    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*,+/i, '$1,');
+    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*enguela\b,?/i, match => match[1] + ',');
+    replaceRegex(paragraph, /(Província\s+(?:(?:do|da|de)\s+)?[^,]*?),\s*,+/i, match => match[1] + ',');
   }
   function updateBody(doc, aluno, data) {
     const paragraphs = Array.from(doc.getElementsByTagNameNS(W, 'p'));
