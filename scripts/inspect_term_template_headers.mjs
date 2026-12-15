@@ -33,14 +33,14 @@ for (const [mapFile, template] of specs) {
   const ss=ssFile? [...(await ssFile.async('string')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>textOf(m[1])):[];
   const cells=[];
   const rawFirstCells=[];
-  for(const m of xml.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)){
-    const a=Object.fromEntries([...m[1].matchAll(/([\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));const body=m[2];
+  for(const m of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+    const a=Object.fromEntries([...m[1].matchAll(/([\w:]+)="([^"]*)"/g)].map(x=>[x[1],decode(x[2])]));const body=m[2]||'';
     const v=body.match(/<v>([\s\S]*?)<\/v>/);let value='';
     if(a.t==='s'&&v)value=ss[Number(v[1])]??'';
     else if(a.t==='inlineStr')value=textOf(body);
     else if(v)value=decode(v[1]);
     if(value!=='')cells.push({ref:a.r,value:String(value).replace(/\s+/g,' ').trim()});
-    if(Number(String(a.r||'').replace(/[A-Z]/g,''))<=20)rawFirstCells.push({ref:a.r,attrs:a,raw:body,decoded:value,sharedStringIndex:a.t==='s'&&v?Number(v[1]):null});
+
   }
   const keys=/nome do aluno|filho de|filha de|encarregado|natural de|municipio|município|provincia|província|nascido|portador|passaporte|c[eé]dula|contacto|telefone|local de trabalho|data de nascimento|termos de frequ[eê]ncia/i;
   const matched=cells.filter(c=>keys.test(c.value));
@@ -55,7 +55,7 @@ for (const [mapFile, template] of specs) {
   const firstBlockCells=cells.filter(c=>Number(c.ref.match(/\d+/)?.[0])<=48);
   const firstBlockMerges=merges.filter(ref=>[...ref.matchAll(/\d+/g)].some(x=>Number(x[0])<=48));
   const textCells=cells.filter(c=>/[A-Za-zÀ-ÿ]/.test(c.value)).slice(0,180);
-  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear,drawingTargets,drawingTexts,textCells,firstBlockCells,firstBlockMerges,sharedStringsLength:ss.length,sharedStringsSample:ss.slice(220,280),rawFirstCells});
+  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear,drawingTargets,drawingTexts,textCells,firstBlockCells,firstBlockMerges,sharedStringsLength:ss.length});
   console.log('MERGES_NEAR',JSON.stringify(mergesNear));
 }
 
