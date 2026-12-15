@@ -69,6 +69,9 @@ function fixture(classCode, group) {
       classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2000-01-01':'2008-06-15',
       idadeFicheiro:i===0?21:null, pai:i===0?'':'Pai Teste',mae:i===0?'':'Mãe Teste',bi:i===0?'':'BI-'+i,nat:i===0?'':'Lobito',
       sexo:i%2?'F':'M',vez:i===1?'3ª':'',repetente:i===2,obs:i===1?'Observação teste':'',
+      nat:i===0?'':'Lobito',mun:i===0?'':'Lobito',prov:i===0?'':'Benguela',
+      pai:i===0?'':'Pai Teste '+i,mae:i===0?'':'Mãe Teste '+i,
+      bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':'Lobito',
       deficiencia:'',enc:'',tel:''
     };
   });
@@ -155,6 +158,7 @@ async function generate(classCode,mapFile,template) {
   const inicio=await sheetDoc(zip,map.sheets.metadata);
   const lista=await sheetDoc(zip,map.sheets.students);
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
+  const studentData=await sheetDoc(zip,map.sheets.studentData);
   const termosXml=await sheetXml(zip,'Termos de Frequência');
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
@@ -173,6 +177,42 @@ async function generate(classCode,mapFile,template) {
   assert.equal(cellValue(lista,'G16'),'1ª',classCode+': vez predefinida');
   assert.equal(cellValue(lista,'H17'),'Observação teste',classCode+': observação');
   assert.equal(cellValue(lista,'D16'),'21',classCode+': idade de ficheiro');
+  if(['7','8'].includes(classCode)){
+    assert.equal(cellValue(studentData,'C5'),'','Dados dos Alunos: data estimada deve ficar em branco');
+    assert.equal(cellValue(studentData,'D5'),'','Dados dos Alunos: mês estimado deve ficar em branco');
+    assert.equal(cellValue(studentData,'E5'),'','Dados dos Alunos: ano estimado deve ficar em branco');
+    assert.equal(cellValue(studentData,'C6'),'15',classCode+': dia de nascimento');
+    assert.equal(cellValue(studentData,'D6'),'Junho',classCode+': mês de nascimento por extenso');
+    assert.equal(cellValue(studentData,'E6'),'2008',classCode+': ano de nascimento');
+    assert.equal(cellValue(studentData,'F6'),'Lobito',classCode+': naturalidade');
+    assert.equal(cellValue(studentData,'G6'),'Lobito',classCode+': município');
+    assert.equal(cellValue(studentData,'H6'),'Benguela',classCode+': província');
+    assert.equal(cellValue(studentData,'I6'),'Pai Teste 1',classCode+': pai');
+    assert.equal(cellValue(studentData,'J6'),'Mãe Teste 1',classCode+': mãe');
+    assert.equal(cellValue(studentData,'K6'),'PROC-'+classCode+'-2',classCode+': processo');
+    assert.equal(cellValue(studentData,'L6'),'BI-1',classCode+': BI');
+    assert.equal(cellValue(studentData,'M6'),'01/02/2020',classCode+': data de emissão do BI');
+    assert.equal(cellValue(studentData,'N6'),'Lobito',classCode+': local de emissão');
+    assert.equal(cellValue(studentData,'O6'),'F',classCode+': género');
+  } else {
+    assert.equal(cellValue(studentData,'F5'),'','Dados dos Alunos: data estimada deve ficar em branco');
+    assert.equal(cellValue(studentData,'F6'),'15/06/2008',classCode+': data de nascimento completa');
+    assert.equal(cellValue(studentData,'G6'),'Lobito',classCode+': naturalidade');
+    assert.equal(cellValue(studentData,'H6'),'Lobito',classCode+': município');
+    assert.equal(cellValue(studentData,'I6'),'Benguela',classCode+': província');
+    assert.equal(cellValue(studentData,'J6'),'Pai Teste 1',classCode+': pai');
+    assert.equal(cellValue(studentData,'K6'),'Mãe Teste 1',classCode+': mãe');
+    assert.equal(cellValue(studentData,'L6'),'PROC-'+classCode+'-2',classCode+': processo');
+    assert.equal(cellValue(studentData,'M6'),'BI-1',classCode+': BI');
+    assert.equal(cellValue(studentData,'N6'),'01/02/2020',classCode+': data de emissão do BI');
+    assert.equal(cellValue(studentData,'O6'),'Lobito',classCode+': local de emissão');
+    assert.equal(cellValue(studentData,'P6'),'F',classCode+': género');
+  }
+  if(classCode==='EJA1'){
+    assert.ok(hasFormula(studentData,'F5'),'EJA1: fórmula de data de nascimento em F5');
+    assert.ok(hasFormula(studentData,'F64'),'EJA1: fórmula de data de nascimento em F64');
+    assert.match(cellIndex(studentData).get('F5').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent,/DATE\\(E5,MATCH\\(D5,/);
+  }
   const langStart=map.miniGrades.subjectBlockRows[1];
   const langCol=map.miniGrades.quarter1.mac;
   assert.equal(cellValue(mini,langCol+(langStart+57)),'18',classCode+': notas da língua própria do aluno minoritário');
