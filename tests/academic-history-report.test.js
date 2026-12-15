@@ -1,0 +1,126 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
+const window = {
+  S:{ano:'2026/2027'},
+  currentUser:{role:'admin'},
+  AcademicHistoryMatching:{
+    normalizeStudentName:value=>String(value||'').toLowerCase(),
+    unwrapCurrentStudentRecord:record=>record
+  }
+};
+const document = {
+  addEventListener(){},
+  getElementById(){return null;}
+};
+const context = {
+  window,document,navigator:{onLine:false},console,
+  setTimeout(){return 0;},clearTimeout(){},
+  Uint8Array,crypto:globalThis.crypto
+};
+vm.runInNewContext(source,context,{filename:'academic-history.js'});
+const {buildIncompleteHistoryRows,chooseLatestIncompleteEnrollment}=window.AcademicHistory;
+
+const students = [
+  {id:'s-complete',nome:'Aluno Completo',classe:'8',foreign_language:'frances'},
+  {id:'s-no-link',nome:'Sem Associação',classe:'8'},
+  {id:'s-no-enrollment',nome:'Sem Matrícula',classe:'8'},
+  {id:'s-no-grades',nome:'Sem Classificações',classe:'8'},
+  {id:'s-partial',nome:'Histórico Parcial',classe:'8',foreign_language:'frances'},
+  {id:'s-repeat',nome:'Aluno Repetente',classe:'8',foreign_language:'frances'},
+  {id:'s-variant',nome:'Variante Divergente',classe:'8',foreign_language:'frances'}
+];
+const links = [
+  {current_student_id:'s-complete',academic_student_id:'h-complete'},
+  {current_student_id:'s-no-enrollment',academic_student_id:'h-no-enrollment'},
+  {current_student_id:'s-no-grades',academic_student_id:'h-no-grades'},
+  {current_student_id:'s-partial',academic_student_id:'h-partial'},
+  {current_student_id:'s-repeat',academic_student_id:'h-repeat'},
+  {current_student_id:'s-variant',academic_student_id:'h-variant'}
+];
+const enrollments = [
+  {id:'e-complete',academic_student_id:'h-complete',curriculum_id:'c7',class_code:'7',school_year:'2024/2025',attempt_number:1,foreign_language:'frances'},
+  {id:'e-no-grades',academic_student_id:'h-no-grades',curriculum_id:'c7',class_code:'7',school_year:'2024/2025',attempt_number:1,foreign_language:'frances'},
+  {id:'e-partial',academic_student_id:'h-partial',curriculum_id:'c7',class_code:'7',school_year:'2024/2025',attempt_number:1,foreign_language:'frances'},
+  {id:'e-repeat-old',academic_student_id:'h-repeat',curriculum_id:'c7',class_code:'7',school_year:'2023/2024',attempt_number:1,foreign_language:'frances'},
+  {id:'e-repeat-new',academic_student_id:'h-repeat',curriculum_id:'c7',class_code:'7',school_year:'2024/2025',attempt_number:2,foreign_language:'frances'},
+  {id:'e-variant',academic_student_id:'h-variant',curriculum_id:'c7',class_code:'7',school_year:'2024/2025',attempt_number:1,foreign_language:'frances'}
+];
+const curricula = [{
+  id:'c7',curriculum_key:'regular-7-v1',curriculum_name:'7.ª Classe',
+  class_code:'7',learning_path:'regular',is_active:true
+}];
+const curriculumDisciplines = [
+  {curriculum_id:'c7',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',required_for_enrollment:true,is_foreign_language_slot:false},
+  {curriculum_id:'c7',discipline_code:'lingua_estrangeira',discipline_name:'Língua Estrangeira',required_for_enrollment:true,is_foreign_language_slot:true},
+  {curriculum_id:'c7',discipline_code:'matematica',discipline_name:'Matemática',required_for_enrollment:true,is_foreign_language_slot:false}
+];
+function grades(enrollmentId,language='frances',omit=[]){
+  return [
+    {enrollment_id:enrollmentId,discipline_code:'lingua_portuguesa',discipline_variant:'',grade_type:'MFD',grade_value:12,is_applicable:true},
+    {enrollment_id:enrollmentId,discipline_code:'lingua_estrangeira',discipline_variant:language,grade_type:'MFD',grade_value:13,is_applicable:true},
+    {enrollment_id:enrollmentId,discipline_code:'matematica',discipline_variant:'',grade_type:'MFD',grade_value:14,is_applicable:true}
+  ].filter(row=>!omit.includes(row.discipline_code));
+}
+const gradeRows = [
+  ...grades('e-complete'),
+  ...grades('e-partial','frances',['matematica']),
+  ...grades('e-repeat-old'),
+  ...grades('e-repeat-new','frances',['matematica']),
+  ...grades('e-variant','ingles')
+];
+function build(overrides={}){
+  return buildIncompleteHistoryRows({
+    students,links,enrollments,curricula,curriculumDisciplines,grades:gradeRows,
+    ...overrides
+  });
+}
+
+test('classifica aluno com todas as disciplinas e variante linguística correctas como completo',()=>{
+  const rows=build();
+  assert.equal(rows.some(row=>row.name==='Aluno Completo'),false);
+});
+test('detecta aluno sem associação à identidade histórica',()=>{
+  const row=build().find(item=>item.name==='Sem Associação');
+  assert.ok(row);
+  assert.match(row.details,/Sem associação a identidade histórica/);
+  assert.match(row.missingDisciplines,/Matemática/);
+});
+test('detecta aluno associado mas sem matrícula histórica',()=>{
+  const row=build().find(item=>item.name==='Sem Matrícula');
+  assert.ok(row);
+  assert.match(row.details,/Sem matrícula histórica registada/);
+});
+test('detecta matrícula sem qualquer classificação',()=>{
+  const row=build().find(item=>item.name==='Sem Classificações');
+  assert.ok(row);
+  assert.match(row.details,/3 de 3 disciplinas obrigatórias/);
+});
+test('detecta classificação parcial por disciplina',()=>{
+  const row=build().find(item=>item.name==='Histórico Parcial');
+  assert.ok(row);
+  assert.match(row.missingDisciplines,/Matemática/);
+  assert.doesNotMatch(row.missingDisciplines,/Língua Portuguesa/);
+});
+test('a variante francesa não é satisfeita por classificações de Inglês',()=>{
+  const row=build().find(item=>item.name==='Variante Divergente');
+  assert.ok(row);
+  assert.match(row.missingDisciplines,/Língua Estrangeira \(Francês\)/);
+});
+test('selecciona a matrícula mais recente, não uma tentativa antiga completa',()=>{
+  const selected=chooseLatestIncompleteEnrollment(enrollments.filter(item=>item.academic_student_id==='h-repeat'));
+  assert.equal(selected.id,'e-repeat-new');
+  const row=build().find(item=>item.name==='Aluno Repetente');
+  assert.match(row.missingDisciplines,/Matemática/);
+});
+test('ignora disciplinas curriculares não obrigatórias',()=>{
+  const rows=build({curriculumDisciplines:[
+    ...curriculumDisciplines,
+    {curriculum_id:'c7',discipline_code:'optativa',discipline_name:'Optativa',required_for_enrollment:false,is_foreign_language_slot:false}
+  ]});
+  assert.equal(rows.some(row=>row.name==='Aluno Completo'),false);
+});
