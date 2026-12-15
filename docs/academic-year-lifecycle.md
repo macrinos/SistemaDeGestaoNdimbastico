@@ -121,7 +121,7 @@
 - A consulta de anos anteriores passou a listar os anos a partir de `academic_history_enrollments`, carregar alunos/notas do Histórico Escolar central e emitir Termos a partir da identidade histórica permanente. Deixou de depender de `getAllAlunosAno()`, que filtra pelo ano activo.
 - A vista de anos arquivados é de consulta: não altera matrículas nem classificações imutáveis; correcções seguem a importação de substituição auditada.
 - A Pauta Geral, a Pauta Trimestral e a exportação Excel do Termo continuam limitadas aos registos operacionais de `S.ano`; não recebem notas de anos arquivados. A auditoria das mini-pautas e dos restantes modelos DOCX continua pendente.
-- GitHub Actions: execução #727 concluída com sucesso no commit `5e953f177f258a3bf8e31d31b4404bf3d0e38221`, incluindo `tests/conselho-document-generators.integration.test.js`.
+- GitHub Actions: execução #727 validou os geradores de documentos; execução #738 concluiu com sucesso a regressão completa, incluindo consulta anual central, emissão de Termos, Certificados e `tests/conselho-document-generators.integration.test.js`.
 - Limite actual: esta validação automatizada não substitui a emissão real no navegador com uma cópia isolada da base de dados. A auditoria dos restantes documentos operacionais (pautas, mini-pautas e boletins) e a verificação visual dos modelos DOCX continuam pendentes antes de activar o novo ano.
 
 ## Fase 7 — abertura explícita do novo Ano Lectivo
@@ -161,7 +161,7 @@
 ## Estado global da implementação
 
 - Branch de trabalho: `feat/conclusao-transicao-ano-lectivo`.
-- Validação GitHub Actions concluída com sucesso no commit `5491bc4dd72a3f0bb40283af2cddbb617d2e1aa6`: workflows de transição anual e de regressão do Histórico Escolar, incluindo todos os testes estáticos e verificações de sintaxe.
+- Validação GitHub Actions: regressão do Histórico Escolar #738 aprovada e validação da transição anual #199 aprovada. A última validação completa de documentos e consulta anual foi executada no commit `2a702719f6d1092cb5bdb04f30e5f01134309f76`; a especificação foi actualizada posteriormente no commit `0561d8867aae931fe91aac5101cc2330689f60b0`.
 - A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
