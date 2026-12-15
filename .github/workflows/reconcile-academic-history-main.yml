@@ -155,7 +155,8 @@ jobs:
           node --check js/app.js
           node --test tests/academic-history-integration.test.js tests/academic-history-xlsm.test.js
           git push origin HEAD:feat/historico-escolar-validacao-transicao
-          git checkout -- .github/workflows/validar-historico-escolar.yml\n          git add js/academic-history.js scripts/validate_academic_year_transition.mjs tests/academic-history-integration.test.js
+          git checkout -- .github/workflows/validar-historico-escolar.yml
+          git add js/academic-history.js scripts/validate_academic_year_transition.mjs tests/academic-history-integration.test.js
           if ! git diff --cached --quiet; then
             git commit -m "feat: preserve transition outcomes in archived import report"
             git push origin HEAD:feat/historico-escolar-validacao-transicao
