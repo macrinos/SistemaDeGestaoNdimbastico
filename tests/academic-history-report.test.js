@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const XLSX = require('xlsx');
 
 const source = fs.readFileSync(path.join(__dirname,'../js/academic-history.js'),'utf8');
 const window = {
@@ -124,4 +125,26 @@ test('ignora disciplinas curriculares não obrigatórias',()=>{
     {curriculum_id:'c7',discipline_code:'optativa',discipline_name:'Optativa',required_for_enrollment:false,is_foreign_language_slot:false}
   ]});
   assert.equal(rows.some(row=>row.name==='Aluno Completo'),false);
+});
+
+
+test('gera XLSX real e inspecciona directamente a folha Históricos Incompletos',()=>{
+  const rows=build();
+  const worksheet=window.AcademicHistory.buildIncompleteHistoryWorksheet(rows,'2026/2027',XLSX);
+  const workbook=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,worksheet,'Históricos Incompletos');
+  const bytes=XLSX.write(workbook,{type:'buffer',bookType:'xlsx',compression:true});
+  const reopened=XLSX.read(bytes,{type:'buffer'});
+  assert.deepEqual(reopened.SheetNames,['Históricos Incompletos']);
+  const sheet=reopened.Sheets['Históricos Incompletos'];
+  const data=XLSX.utils.sheet_to_json(sheet,{header:1,defval:''});
+  assert.deepEqual(data[3],[
+    'N.º de processo','Nome do aluno','Classe actual','Turma actual',
+    'Classes históricas esperadas','Classes com lacunas','Disciplinas em falta','Detalhe das lacunas'
+  ]);
+  assert.equal(data.length,10);
+  assert.ok(data.some(row=>row[1]==='Histórico Parcial'&&String(row[6]).includes('Matemática')));
+  assert.ok(data.some(row=>row[1]==='Variante Divergente'&&String(row[6]).includes('Francês')));
+  assert.equal(sheet['!autofilter'].ref,'A4:H10');
+  assert.equal(sheet['!merges'][0].e.c,7);
 });
