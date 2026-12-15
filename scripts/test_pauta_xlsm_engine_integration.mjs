@@ -126,7 +126,9 @@ async function generate(classCode,mapFile,template,options={}) {
         const firstTeacher=dialog.querySelector('select[aria-label^="Professor de "]');
         if(firstTeacher){
           const alternate=[...firstTeacher.options].find(option=>option.textContent.trim().startsWith('Professor 2'));
+          console.log('[TEST modal] opções professor 1:',[...firstTeacher.options].map(option=>({text:option.textContent,value:option.value})));
           if(alternate)firstTeacher.value=alternate.value;
+          console.log('[TEST modal] seleccionado:',firstTeacher.value,'esperado alternativo:',alternate&&alternate.value);
         }
       }
       const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===options.dialogChoice);
