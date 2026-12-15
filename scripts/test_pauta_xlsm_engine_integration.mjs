@@ -97,6 +97,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const dom=new JSDOM(html,{url:'https://sge.test/',runScripts:'outside-only',pretendToBeVisual:true});
   const w=dom.window;
   let outputBlob=null, audit=null;
+  const progressEvents=[];
   w.JSZip=JSZip;
   // Usar o Blob nativo do Node no harness para testar a API binária standard.
   w.Blob=globalThis.Blob;
@@ -187,11 +188,16 @@ async function generate(classCode,mapFile,template,options={}) {
     const bytes=fs.readFileSync(path.join(root,name));
     return {ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
   };
-  w.__SGE_PautaProgress = (stage, extra='') => mark(stage, extra);
+  w.__SGE_PautaProgress = (stage, extra='') => { progressEvents.push({stage,extra}); mark(stage, extra); };
   w.eval(fs.readFileSync(path.join(root,'js/pauta-xlsm-engine.js'),'utf8'));
   mark('motor carregado; iniciar geração');
   await w.SGEPautaXLSM.gerar();
   mark('geração concluída; inspeccionar ZIP');
+  const loadEvent=progressEvents.find(event=>event.stage==='modelo carregado');
+  assert.ok(loadEvent,classCode+': não foi reportada a leitura selectiva das folhas');
+  const loadCounts=String(loadEvent.extra).match(/^(\\d+)\\/(\\d+) folhas analisadas em DOM$/);
+  assert.ok(loadCounts,classCode+': formato do diagnóstico de leitura selectiva inválido: '+loadEvent.extra);
+  assert.ok(Number(loadCounts[1])<Number(loadCounts[2]),classCode+': o modelo foi totalmente convertido para DOM; leitura selectiva não foi aplicada');
   if(options.cancelLanguage){
     assert.equal(outputBlob,null,classCode+': cancelar a confirmação não deve gerar ficheiro');
     if(options.realDialog) assert.ok(modalSnapshot.includes('Confirmar língua da turma'),classCode+': a janela de confirmação deve ser apresentada');
