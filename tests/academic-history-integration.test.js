@@ -195,3 +195,56 @@ assert.match(replaceMigration,/delete from public\.academic_history_grades/i,'A 
 assert.match(replaceMigration,/delete from public\.academic_history_enrollments/i,'A reimportação deve substituir as matrículas da origem antiga.');
 assert.match(replaceMigration,/pg_advisory_xact_lock/,'A substituição concorrente da mesma turma deve ser serializada.');
 
+
+
+test('consulta anual usa matrículas centrais, preserva MFD e FINAL e não depende das tabelas operacionais',async()=>{
+  const tables={
+    academic_history_enrollments:[
+      {id:'E1',academic_student_id:'A1',curriculum_id:'C1',school_year:'2024/2025',class_code:'7',group_name:'A',order_number:'12',order_number_source:'fixed_column_B',shift:'Manhã',learning_path:'regular',foreign_language:'frances',attempt_number:1,final_status:'aprovado'},
+      {id:'E2',academic_student_id:'A1',curriculum_id:'C1',school_year:'2025/2026',class_code:'8',group_name:'A',order_number:'8',shift:'Manhã',learning_path:'regular',foreign_language:'ingles',attempt_number:1,final_status:'aprovado'}
+    ],
+    academic_history_students:[{id:'A1',process_number:'009/2025',full_name:'Ana Paula Silva',birth_date:'2010-05-10',sex:'F'}],
+    academic_history_curricula:[{id:'C1',curriculum_key:'regular-7-v1',curriculum_name:'Ensino Geral',learning_path:'regular',class_code:'7'}],
+    academic_history_grades:[
+      {id:'G1',enrollment_id:'E1',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',grade_type:'MFD',grade_value:16,discipline_variant:''},
+      {id:'G2',enrollment_id:'E1',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',grade_type:'FINAL',grade_value:10,discipline_variant:''}
+    ]
+  };
+  const client={from(table){
+    let filters=[],orderBy='id';
+    const query={
+      select(){return query;},
+      order(column){orderBy=column;return query;},
+      eq(column,value){filters.push(row=>String(row[column])===String(value));return query;},
+      in(column,values){filters.push(row=>values.map(String).includes(String(row[column])));return query;},
+      range(from,to){
+        let rows=(tables[table]||[]).filter(row=>filters.every(fn=>fn(row)));
+        rows=rows.slice().sort((a,b)=>String(a[orderBy]||'').localeCompare(String(b[orderBy]||'')));
+        return Promise.resolve({data:rows.slice(from,to+1),error:null});
+      }
+    };
+    return query;
+  }};
+  const handlers={},pane={dataset:{},innerHTML:''};
+  const window={currentUser:{role:'admin'},AcademicHistoryMatching:matching,_SB:{_client:client},
+    addEventListener:(name,fn)=>{handlers[name]=fn;}};
+  const document={getElementById:id=>id==='tab-historicoescolar'?pane:null,
+    addEventListener:(name,fn)=>{handlers['document:'+name]=fn;}};
+  const context={window,document,console,setTimeout:()=>0,clearTimeout:()=>{},Uint8Array,crypto:globalThis.crypto};
+  vm.runInNewContext(historySource,context,{filename:'academic-history.js'});
+  const years=await window.AcademicHistory.listSchoolYears();
+  assert.deepEqual(Array.from(years),[
+    {year:'2025/2026',count:1},{year:'2024/2025',count:1}
+  ]);
+  const year=await window.AcademicHistory.getYearData('2024/2025');
+  assert.equal(year.students.length,1);
+  assert.equal(year.students[0].id,'academic-history:E1');
+  assert.equal(year.students[0].nome,'Ana Paula Silva');
+  assert.equal(year.students[0]._academicStudentId,'A1');
+  const note=year.notes.find(n=>n.disciplina==='Língua Portuguesa');
+  assert.equal(note._historicMFD,16);
+  assert.equal(note._historicFinal,10);
+  const all=await window.AcademicHistory.getStudentHistoryByAcademicId('A1');
+  assert.equal(all.students.length,2,'o Termo de um ano anterior consegue recuperar o percurso completo da identidade');
+  assert.equal(all.notes.length,2);
+});
