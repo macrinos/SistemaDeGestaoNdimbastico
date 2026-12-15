@@ -13,6 +13,7 @@ const TURMAS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P',
 const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'1º Ano EJA','EJA2':'2º Ano EJA'};
 const CLASSES_LIST = Object.keys(CLASSES_MAP);
 const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
+const DISC_EJA_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
 const TOTAL_DISC = 12;
 
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
@@ -3885,8 +3886,12 @@ function discs(aluno) {
       lista.push(lng);
     }
   } else {
-    lista = [...DISC_BASE];
+    lista = [...(aluno&&aluno.classe==='EJA1'?DISC_EJA_BASE:DISC_BASE)];
     lista.splice(1, 0, lng); // insere língua estrangeira na posição 1
+  }
+  if(aluno&&aluno.classe==='EJA1'){
+    lista=lista.filter(d=>!_sgeIsEducacaoFisica(d));
+    if(!lista.some(d=>/laboral/i.test(String(d))))lista.push('Ed. Laboral');
   }
 
   // O modelo oficial da 9.ª Classe analisado é a variante "Sem Empreend.".
