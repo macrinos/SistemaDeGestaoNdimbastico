@@ -13222,7 +13222,13 @@ async function abrirConsultaAnos() {
   if (!window.AcademicHistory || typeof window.AcademicHistory.listSchoolYears !== 'function') {
     throw new Error('O Histórico Escolar central ainda não está disponível. Actualize a página e tente novamente.');
   }
-  const years = await window.AcademicHistory.listSchoolYears();
+  let years;
+  try {
+    years = await window.AcademicHistory.listSchoolYears();
+  } catch (error) {
+    (window.toast||function(){})('Não foi possível consultar o Histórico Escolar central: '+(error.message||String(error)),'error');
+    return;
+  }
   const anos = years.map(item=>item.year);
   const anteriores = anos.filter(a => a !== S.ano);
 
@@ -13270,7 +13276,15 @@ async function abrirAnoDetalhe(ano) {
   if (!window.AcademicHistory || typeof window.AcademicHistory.getYearData !== 'function') {
     throw new Error('O Histórico Escolar central ainda não está disponível. Actualize a página e tente novamente.');
   }
-  const archived = await window.AcademicHistory.getYearData(ano);
+  let archived;
+  try {
+    archived = await window.AcademicHistory.getYearData(ano);
+  } catch (error) {
+    const body = document.getElementById('mo-ano-detalhe-body');
+    if (body) body.innerHTML = '<div class="empty"><div class="empty-ico">⚠️</div><h3>Não foi possível carregar o arquivo</h3><p>'+escHTML(error.message||String(error))+'</p></div>';
+    (window.toast||function(){})('Não foi possível consultar o ano arquivado.','error');
+    return;
+  }
   const todasNotas = archived.notes || [];
   _alunosAnoDetalhe = archived.students || [];
   window._alunosAnoDetalhe = _alunosAnoDetalhe;
@@ -13289,7 +13303,7 @@ async function abrirAnoDetalhe(ano) {
 
   let html = `<div class="alert a-in" style="margin-bottom:12px">
     📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
-    ${isVipUser ? '<span style="color:#fbbf24;margin-left:10px">✏️ Clique em ✏️ para editar dados e notas de cada aluno</span>' : ''}
+    <div style="font-size:11px;margin-top:4px">Arquivo central em modo de consulta. Correcções são efectuadas por reimportação auditada.</div>
   </div>`;
 
   html += `<div style="overflow-y:auto;max-height:420px">
