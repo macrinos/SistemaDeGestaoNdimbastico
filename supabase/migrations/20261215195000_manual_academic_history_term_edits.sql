@@ -44,6 +44,7 @@ declare
   v_before jsonb;
   v_after jsonb;
   v_created boolean := false;
+  v_existing_found boolean := false;
   v_grade_count integer := 0;
   v_attempt integer;
 begin
@@ -145,8 +146,9 @@ begin
       and e.school_year=v_school_year
     for update;
   end if;
+  v_existing_found := found;
 
-  if found and v_existing.class_code=v_class_code and v_existing.school_year=v_school_year then
+  if v_existing_found and v_existing.class_code=v_class_code and v_existing.school_year=v_school_year then
     v_curriculum_id := v_existing.curriculum_id;
   else
     select c.id into v_curriculum_id
@@ -174,7 +176,7 @@ begin
     raise exception 'O Termo não contém todas as disciplinas obrigatórias do currículo da classe %.',v_class_code;
   end if;
 
-  if found then
+  if v_existing_found then
     v_enrollment_id := v_existing.id;
     select jsonb_build_object(
       'enrollment',to_jsonb(v_existing),
