@@ -177,7 +177,7 @@
 ## Estado global da implementação
 
 - Branch de trabalho: `feat/conclusao-transicao-ano-lectivo`.
-- Validação GitHub Actions: regressão completa #787 aprovada (45/45 testes, 0 falhas, verificações de sintaxe e validadores das oito fases) no commit `d2fb53081adc5154db6e6124d7102d001ca194a9`; validação dedicada da transição anual #230 aprovada no mesmo commit.
+- Validação GitHub Actions: regressão completa #796 aprovada (45/45 testes, 0 falhas, verificações de sintaxe e validadores das oito fases, incluindo os dois destinos administrativos dos reprovados) no commit `d02010a96921eea564c82a95f70d846e27fcdc92`; validação dedicada da transição anual #237 aprovada no commit `a139ed45db4cd40b6544625fe067d3e7be65c1f5`.
 - A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - A migração adicional `20261215120000_academic_year_final_audit_guards.sql` é append-only: preserva as migrações anteriores e acrescenta validação transaccional da fotografia de alunos/notas e bloqueio de decisões retroactivas em versões inactivas.
