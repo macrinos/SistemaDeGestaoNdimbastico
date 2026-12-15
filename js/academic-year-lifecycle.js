@@ -946,11 +946,31 @@ function open(){
   const body=$('mo-novo-ano-body');
   if(body)body.innerHTML=
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
-   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-start-reversible" type="button">🛡️ Preparar teste reversível</button><button class="btn btn-s" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
+   '<div id="ayl-test-entry-status" class="muted" style="font-size:12px;margin:6px 0 10px">O teste só começa quando guardar a consolidação. Até lá, esta acção limita-se a analisar os dados e seleccionar o modo reversível.</div>'+
    '<div id="ayl-analysis-result"></div><div id="ayl-archive-action"></div>';
   const run=()=>analyze().catch(error=>{console.error('[Ano Lectivo] Análise:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);});
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
+  $('ayl-start-reversible')?.addEventListener('click',async()=>{
+   const button=$('ayl-start-reversible');
+   const status=$('ayl-test-entry-status');
+   if(button){button.disabled=true;button.textContent='A analisar para teste…';}
+   try{
+    await analyze();
+    const testMode=$('ayl-test-mode');
+    if(!testMode)throw new Error('A análise terminou, mas a opção de modo reversível não foi apresentada. Não guarde a consolidação.');
+    testMode.checked=true;
+    testMode.scrollIntoView?.({behavior:'smooth',block:'center'});
+    if(status)status.textContent='Modo de teste reversível seleccionado. Confirme os resultados e use «Guardar consolidação no Supabase» para iniciar o teste e criar a fotografia anterior.';
+    if(window.toast)window.toast('Análise concluída. Modo de teste reversível seleccionado; ainda não foram alterados dados.','success',6500);
+   }catch(error){
+    if(status)status.textContent='Não foi possível preparar o teste: '+(error.message||String(error));
+    throw error;
+   }finally{
+    if(button){button.disabled=false;button.textContent='🛡️ Preparar teste reversível';}
+   }
+  });
   $('ayl-resume')?.addEventListener('click',()=>resumeCurrentClosure().catch(error=>{console.error('[Ano Lectivo] Retoma:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);}));
   if(lastClosureId)renderArchiveButton();
   // Ocultar e neutralizar os controlos antigos: não podem alterar S.ano fora do novo fluxo.
