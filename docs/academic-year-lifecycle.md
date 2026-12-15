@@ -49,6 +49,16 @@
 - Manter caches do ano activo separadas das consultas por ano.
 - Não procurar anos anteriores na tabela operacional `alunos`: os anos importados pertencem ao Histórico Escolar central e devem ser consultados através das identidades ligadas. O encerramento do ano activo, por sua vez, parte da tabela operacional actual e consolida os resultados no Histórico Escolar central.
 
+## Fase 2 — consolidação das classificações oficiais
+
+- A análise utiliza os alunos e as notas do ano de origem consultados directamente no Supabase, com a fotografia das decisões oficiais do Conselho de Notas.
+- A situação final é calculada pelo motor académico do SGE. Apenas aprovados na 9.ª Classe e no 2.º Ano EJA são finalistas; os restantes resultados seguem as regras de promoção, revisão ou bloqueio.
+- Classificações ausentes/incompletas, recursos e situações por apurar bloqueiam a materialização. Reprovados ficam sujeitos a revisão administrativa e não recebem matrícula automática.
+- A análise guarda uma fotografia determinística dos alunos, notas e decisões do Conselho. Antes de consolidar, a interface invalida caches e reconsulta as fontes; se houver alterações, actualiza a análise e exige nova revisão.
+- A RPC compara, dentro da transacção, a quantidade e os dados integrais dos alunos, todas as classificações e a fotografia actual do Conselho. Uma divergência rejeita a consolidação.
+- A consolidação grava resultados, decisões do Conselho e relatório de validação na mesma transacção, com auditoria. Não cria matrículas nem altera o ano activo.
+- A reconsolidação só é permitida antes de iniciar a revisão administrativa; depois disso, as decisões auditadas ficam protegidas.
+
 ## Segurança e entrega
 
 - Desenvolvimento nesta branch; não integrar na main até todas as fases, migrações, testes e revisão de regressão estarem concluídos.
