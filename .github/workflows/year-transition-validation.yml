@@ -1,0 +1,68 @@
+name: Validação da transição do Ano Lectivo
+
+on:
+  push:
+    branches:
+      - feat/conclusao-transicao-ano-lectivo
+    paths:
+      - 'js/app.js'
+      - 'js/academic-year-lifecycle.js'
+      - 'js/academic-history.js'
+      - 'index.html'
+      - 'scripts/validate_year_transition_data_access.mjs'
+      - 'scripts/validate_academic_year_lifecycle_schema.mjs'
+      - 'scripts/validate_academic_year_results_rpc.mjs'
+      - 'scripts/validate_begin_academic_year_closure.mjs'
+      - 'scripts/validate_academic_year_lifecycle_ui.mjs'
+      - 'scripts/validate_academic_year_identity_review.mjs'
+      - 'scripts/validate_academic_year_archive.mjs'
+      - 'scripts/validate_academic_year_transition.mjs'
+      - 'scripts/validate_academic_year_open.mjs'
+      - 'scripts/validate_academic_year_reopen.mjs'
+      - 'supabase/migrations/**'
+      - '.github/workflows/year-transition-validation.yml'
+  pull_request:
+    paths:
+      - 'js/app.js'
+      - 'js/academic-year-lifecycle.js'
+      - 'scripts/validate_year_transition_data_access.mjs'
+      - 'scripts/validate_academic_year_lifecycle_schema.mjs'
+      - 'scripts/validate_academic_year_results_rpc.mjs'
+      - 'scripts/validate_begin_academic_year_closure.mjs'
+      - 'scripts/validate_academic_year_lifecycle_ui.mjs'
+      - 'scripts/validate_academic_year_identity_review.mjs'
+      - 'supabase/migrations/**'
+      - '.github/workflows/year-transition-validation.yml'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validar consultas por ano e regras iniciais
+        run: node scripts/validate_year_transition_data_access.mjs
+      - name: Validar versões, RLS e arquivo
+        run: node scripts/validate_academic_year_lifecycle_schema.mjs
+      - name: Validar consolidação transaccional dos resultados
+        run: node scripts/validate_academic_year_results_rpc.mjs
+      - name: Validar início idempotente do encerramento
+        run: node scripts/validate_begin_academic_year_closure.mjs
+      - name: Validar ligação do assistente às RPCs
+        run: node scripts/validate_academic_year_lifecycle_ui.mjs
+      - name: Validar identidade histórica e revisão administrativa
+        run: node scripts/validate_academic_year_identity_review.mjs
+      - name: Validar arquivo integral e exportação ZIP
+        run: node scripts/validate_academic_year_archive.mjs
+      - name: Validar materialização histórica e matrículas do novo ano
+        run: node scripts/validate_academic_year_transition.mjs
+      - name: Validar abertura atómica do novo Ano Lectivo
+        run: node scripts/validate_academic_year_open.mjs
+      - name: Validar reabertura administrativa auditada
+        run: node scripts/validate_academic_year_reopen.mjs
+      - name: Verificar sintaxe do Histórico Escolar
+        run: node --check js/academic-history.js
+      - name: Verificar sintaxe JavaScript do assistente
+        run: node --check js/academic-year-lifecycle.js

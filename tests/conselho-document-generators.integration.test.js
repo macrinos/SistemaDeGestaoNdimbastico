@@ -6,6 +6,8 @@ const vm=require('node:vm');
 const appSource=fs.readFileSync('js/app.js','utf8');
 const certSource=fs.readFileSync('js/certificados.js','utf8');
 const historySource=fs.readFileSync('js/academic-history.js','utf8');
+const docModelsSource=fs.readFileSync('js/documents-models.js','utf8');
+const certDocxSource=fs.readFileSync('js/certificados-docx.js','utf8');
 
 function extractAsync(source,name){
  const start=source.indexOf('async function '+name+'(');
@@ -47,6 +49,7 @@ function makeCertificateContext(student,records){
   normalizeStudentName:x=>String(x||'').toLowerCase()
  },_sgeExigirDecisoesConselhoActualizadas:async year=>{years.push(year);},
  _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
+ calcSit:()=> 'Apto/a',
  _sgeHtmlCelulaNotaOficial:(v)=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
  calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
  addEventListener(name,fn){handlers[name]=fn;}};
@@ -76,6 +79,8 @@ function makeCertificateContext(student,records){
  const mockCalcularMedia=(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]});
  context.window.calcularMediaFinalCertificado=mockCalcularMedia;
  context.calcularMediaFinalCertificado=mockCalcularMedia;
+ const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
+ vm.runInContext(eligibility,context);
  const build=extractFunction(certSource,'buildTabela');
  const preview=extractAsync(certSource,'previewCertificado');
  const calculatorStub='function calcularMediaFinalCertificado(data,aluno){return {mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]};}';
@@ -145,7 +150,8 @@ test('Termo individual executa o gerador HTML completo para 9.ª Classe, histór
  assert.match(host.innerHTML,/2024\/2025/);
  assert.match(host.innerHTML,/2025\/2026/);
  assert.match(host.innerHTML,/data-nota-oficial="5">5<\/td>/,'NE isolada de 12 produz 5 valores (40%).');
- assert.ok(calls.includes('2024/2025')&&calls.includes('2025/2026')&&calls.includes('2026/2027'));
+ assert.ok(calls.includes('2026/2027'),'o ano activo continua a exigir validação remota do Conselho');
+ assert.ok(!calls.includes('2024/2025')&&!calls.includes('2025/2026'),'os anos históricos centrais usam as classificações arquivadas');
 });
 
 test('Certificado completo usa histórico central de todas as classes anteriores no ciclo regular e EJA',async()=>{
@@ -158,6 +164,7 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   const window={currentUser:{role:'admin'},AcademicHistoryMatching:{normalizeStudentName:x=>String(x||'').toLowerCase()},
    _sgeExigirDecisoesConselhoActualizadas:async y=>years.push(y),
    _sgeNotaFinalOficial:(a,d,n,y,mfd)=>mfd,
+   calcSit:()=> 'Apto/a',
    _sgeHtmlCelulaNotaOficial:v=>'<td data-nota-oficial="'+(v??'')+'">'+(v??'--')+'</td>',
    calcularMediaFinalCertificado:(data)=>({mFinais:data.mFinais,mGeral:data.mGeral,faltas:[]}),
    addEventListener:(name,fn)=>{handlers[name]=fn;}};
@@ -178,6 +185,8 @@ test('Certificado completo usa histórico central de todas as classes anteriores
   vm.createContext(context);
   vm.runInContext(historySource,context,{filename:'academic-history.js'});
   handlers['sge-login-ok']();
+  const eligibility=extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado');
+  vm.runInContext(eligibility,context);
   const build=extractFunction(certSource,'buildTabela'),preview=extractAsync(certSource,'previewCertificado');
   vm.runInContext(build+'\n'+preview+'\nthis.run=previewCertificado;',context);
   await context.run(student.id);
@@ -237,8 +246,63 @@ test('os três geradores completos recusam emissão quando a validação remota 
  window.calcNotasCiclo=certificate.calcNotasCiclo;
  vm.createContext(certificate);vm.runInContext(historySource,certificate,{filename:'academic-history.js'});
  handlers['sge-login-ok']();
+ vm.runInContext(extractAsync(certSource,'_sgeVerificarElegibilidadeCertificado'),certificate);
  vm.runInContext(extractFunction(certSource,'buildTabela')+'\n'+extractAsync(certSource,'previewCertificado')+
   '\nthis.run=previewCertificado;',certificate);
  await assert.rejects(certificate.run('S9'),/offline/);
  assert.doesNotMatch(pv.innerHTML,/cert-print-area/,'Certificado não pode ser montado sem validação remota.');
+});
+
+
+test('Mini-Pauta, Pauta Trimestral e Boletim permanecem limitados ao ano operacional',()=>{
+ const mini=extractAsync(appSource,'loadMP');
+ assert.match(mini,/getAllAlunosAno\(\)/);
+ assert.match(mini,/getAllNotasAno\(\)/);
+ assert.doesNotMatch(mini,/AcademicHistory/,'a Mini-Pauta não deve misturar classificações arquivadas');
+ const trimestral=extractAsync(appSource,'exportarExcelPT');
+ assert.match(trimestral,/dbByIdx\('alunos','ano',S\.ano\)/);
+ assert.match(trimestral,/getAllNotasAno\(\)/);
+ assert.doesNotMatch(trimestral,/AcademicHistory/);
+ const geral=extractAsync(appSource,'exportarExcelPG');
+ assert.match(geral,/dbByIdx\('alunos','ano',S\.ano\)/);
+ assert.match(geral,/getAllNotasAno\(\)/);
+ const boletim=extractFunction(docModelsSource,'buildBoletimCard');
+ assert.match(boletim,/getN\(notas, aluno\.id, d, Sv\.ano\)/);
+});
+
+test('Certificado DOCX usa o cálculo central com Histórico Escolar',()=>{
+ const emit=extractAsync(certDocxSource,'emitDocx');
+ assert.match(emit,/window\.calcNotasCiclo\(aluno\)/);
+ assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
+ assert.match(emit,/window\.calcularMediaFinalCertificado\(data,aluno\)/);
+});
+
+
+test('Certificados só consideram elegível o aluno com aprovação oficial no ano final',async()=>{
+ const student={id:'S9',nome:'Aluno Teste',classe:'9',anoLectivo:'2026/2027'};
+ const {context,years}=makeCertificateContext(student,[]);
+ const check=context.window._sgeVerificarElegibilidadeCertificado;
+ assert.equal(typeof check,'function');
+ const archivedRejected=await check(student,{_academicHistoryCurrentStatusPresent:true,_academicHistoryCurrentStatus:'reprovado'});
+ assert.equal(archivedRejected.eligible,false);
+ assert.equal(archivedRejected.status,'reprovado');
+ const archivedApproved=await check(student,{_academicHistoryCurrentStatusPresent:true,_academicHistoryCurrentStatus:'aprovado'});
+ assert.equal(archivedApproved.eligible,true);
+ context.window.calcSit=()=> 'Recurso';
+ const calculatedRejected=await check(student,{});
+ assert.equal(calculatedRejected.eligible,false);
+ assert.equal(calculatedRejected.status,'Recurso');
+ assert.ok(years.includes('2026/2027'),'o estado ainda não materializado é validado no Conselho do ano activo');
+});
+
+
+test('Preview, Excel e DOCX bloqueiam certificados de alunos não aprovados',()=>{
+ const preview=extractAsync(certSource,'previewCertificado');
+ const excel=extractAsync(certSource,'exportarCertExcel');
+ const emit=extractAsync(certDocxSource,'emitDocx');
+ assert.match(preview,/_sgeVerificarElegibilidadeCertificado\(a,dadosCiclo\)/);
+ assert.match(excel,/_sgeVerificarElegibilidadeCertificado\(aluno,dados,notasElegibilidade\)/);
+ assert.match(excel,/bloqueados\.push/);
+ assert.match(emit,/window\._sgeVerificarElegibilidadeCertificado\(aluno,data\)/);
+ assert.match(certDocxSource,/error\.code = 'CERT_NOT_APPROVED'/);
 });

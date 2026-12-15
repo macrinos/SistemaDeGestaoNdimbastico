@@ -414,6 +414,68 @@ const _memCache = {
 };
 const _CACHE_TTL = 10000; // 10 segundos
 
+// Consulta explícita por ano lectivo. Não reutilizar os caches do ano activo
+// quando o fluxo precisa de comparar o ano anterior com o ano corrente.
+const _sgeAnoLectivoCache = new Map();
+async function _sgeGetRegistosAnoLectivo(store, anoLectivo) {
+  const ano = String(anoLectivo || '').trim();
+  if (!ano) throw new Error('Ano lectivo obrigatório para consultar dados históricos.');
+  const cacheKey = store + '|' + ano;
+  const cached = _sgeAnoLectivoCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 5000) return cached.rows;
+
+  const cliente = window._SB && (
+    window._SB._clientWrite || window._SB._client ||
+    (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
+  );
+  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+    const rows = [];
+    const ids = new Set();
+    const pageSize = 1000;
+    let from = 0;
+    while (true) {
+      let consulta = cliente.from(store).select('id,data')
+        .filter('data->>anoLectivo', 'eq', ano)
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      const { data, error } = await consulta;
+      if (error) throw new Error('Não foi possível consultar ' + store + ' de ' + ano + ': ' + (error.message || error));
+      const pagina = Array.isArray(data) ? data : [];
+      for (const row of pagina) {
+        if (!row || !row.id || !row.data || String(row.data.anoLectivo || '') !== ano) continue;
+        const id = String(row.id);
+        if (ids.has(id)) continue;
+        ids.add(id);
+        rows.push({ id, ...row.data });
+      }
+      if (pagina.length < pageSize) break;
+      from += pageSize;
+    }
+    _sgeAnoLectivoCache.set(cacheKey, { ts: Date.now(), rows });
+    return rows;
+  }
+
+  // Offline: usar o índice local por ano; em bases antigas sem índice, filtrar
+  // a store completa. Nunca misturar os resultados de anos diferentes.
+  let locais;
+  try { locais = await dbByIdx(store, 'ano', ano); }
+  catch (_) { locais = await dbAll(store); }
+  const rows = (Array.isArray(locais) ? locais : [])
+    .filter(row => String(row && row.anoLectivo || '') === ano);
+  _sgeAnoLectivoCache.set(cacheKey, { ts: Date.now(), rows });
+  return rows;
+}
+async function getAlunosAnoLectivo(ano) {
+  return _sgeGetRegistosAnoLectivo('alunos', ano);
+}
+async function getNotasAnoLectivo(ano) {
+  const rows = await _sgeGetRegistosAnoLectivo('notas', ano);
+  if (ano) await _sgeCarregarDecisoesConselho(ano);
+  return rows;
+}
+window.getAlunosAnoLectivo = getAlunosAnoLectivo;
+window.getNotasAnoLectivo = getNotasAnoLectivo;
+
 // OPT-1+2: carregar alunos do ano activo via índice IDB (não dbAll)
 async function getAllAlunosAno() {
   if (_memCache.alunos && (Date.now() - _memCache._tsAlunos) < _CACHE_TTL) {
@@ -505,6 +567,7 @@ async function getAllNotasAno() {
 function _invalidarCache(store) {
   if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; }
   if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; }
+  if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
 window._invalidarCache = _invalidarCache;
 
@@ -8154,7 +8217,7 @@ async function previewTermo(aid, modoEdicao){
     if(aHist){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
-      await _sgeExigirDecisoesConselhoActualizadas(anoH);
+      if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
@@ -13146,7 +13209,7 @@ function bindClearButtons() {
   if (reset) reset.remove();
   _atualizarStatusAutoSync();
 }
-// ── ANOS LECTIVOS ANTERIORES (EDIÇÃO VIP) ────────────────────────────────
+// ── ANOS LECTIVOS ANTERIORES (HISTÓRICO CENTRAL — CONSULTA) ───────────────
 
 let _anoDetalheAtual = null;
 let _alunosAnoDetalhe = [];
@@ -13156,8 +13219,17 @@ async function abrirConsultaAnos() {
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem consultar anos anteriores.','error'); return;
   }
-  const todos = await getAllAlunosAno(); // OPT-1
-  const anos  = [...new Set(todos.map(a=>a.anoLectivo))].sort().reverse();
+  if (!window.AcademicHistory || typeof window.AcademicHistory.listSchoolYears !== 'function') {
+    throw new Error('O Histórico Escolar central ainda não está disponível. Actualize a página e tente novamente.');
+  }
+  let years;
+  try {
+    years = await window.AcademicHistory.listSchoolYears();
+  } catch (error) {
+    (window.toast||function(){})('Não foi possível consultar o Histórico Escolar central: '+(error.message||String(error)),'error');
+    return;
+  }
+  const anos = years.map(item=>item.year);
   const anteriores = anos.filter(a => a !== S.ano);
 
   let html = '';
@@ -13165,13 +13237,13 @@ async function abrirConsultaAnos() {
     html = '<div class="empty" style="padding:30px"><div class="empty-ico">📅</div><h3>Sem anos anteriores registados</h3></div>';
   } else {
     html = anteriores.map(ano => {
-      const count = todos.filter(a=>a.anoLectivo===ano).length;
+      const count = years.find(item=>item.year===ano)?.count || 0;
       return `<div class="card mb" style="display:flex;align-items:center;justify-content:space-between;padding:10px 14px">
         <div>
           <strong>${ano}</strong>
           <span style="color:var(--tx2);font-size:12px;margin-left:8px">· ${count} alunos</span>
         </div>
-        <button class="btn btn-p btn-sm btn-abrir-ano" data-ano="${ano}">📂 Consultar / Editar</button>
+        <button class="btn btn-p btn-sm btn-abrir-ano" data-ano="${ano}">📂 Consultar</button>
       </div>`;
     }).join('');
   }
@@ -13201,15 +13273,27 @@ async function abrirAnoDetalhe(ano) {
   document.getElementById('mo-ano-detalhe-body').innerHTML = '<div style="padding:20px;text-align:center;color:var(--tx2)">⏳ A carregar dados...</div>';
   openMo('mo-ano-detalhe');
 
-  const todos = await getAllAlunosAno(); // OPT-1
-  const todasNotas = await getAllNotasAno(); // OPT-5
-  await _sgeCarregarDecisoesConselho(ano);
-  _alunosAnoDetalhe = todos.filter(a => a.anoLectivo === ano);
+  if (!window.AcademicHistory || typeof window.AcademicHistory.getYearData !== 'function') {
+    throw new Error('O Histórico Escolar central ainda não está disponível. Actualize a página e tente novamente.');
+  }
+  let archived;
+  try {
+    archived = await window.AcademicHistory.getYearData(ano);
+  } catch (error) {
+    const body = document.getElementById('mo-ano-detalhe-body');
+    if (body) body.innerHTML = '<div class="empty"><div class="empty-ico">⚠️</div><h3>Não foi possível carregar o arquivo</h3><p>'+escHTML(error.message||String(error))+'</p></div>';
+    (window.toast||function(){})('Não foi possível consultar o ano arquivado.','error');
+    return;
+  }
+  const todasNotas = archived.notes || [];
+  _alunosAnoDetalhe = archived.students || [];
   window._alunosAnoDetalhe = _alunosAnoDetalhe;
-  _notasAnoDetalhe  = todasNotas.filter(n => n.anoLectivo === ano);
+  _notasAnoDetalhe = todasNotas;
   window._notasAnoDetalhe = _notasAnoDetalhe;
 
-  const isVipUser = currentUser && (currentUser.role === 'admin');
+  // Os registos do Histórico Escolar central são imutáveis nesta vista.
+  // Correcções devem passar pela importação de substituição auditada.
+  const isVipUser = false;
   const btnSalvar = document.getElementById('btn-ano-detalhe-salvar');
   const btnVoltar = document.getElementById('btn-ano-voltar-actual');
   const btnTermo  = document.getElementById('btn-ano-detalhe-termo');
@@ -13219,7 +13303,7 @@ async function abrirAnoDetalhe(ano) {
 
   let html = `<div class="alert a-in" style="margin-bottom:12px">
     📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
-    ${isVipUser ? '<span style="color:#fbbf24;margin-left:10px">✏️ Clique em ✏️ para editar dados e notas de cada aluno</span>' : ''}
+    <div style="font-size:11px;margin-top:4px">Arquivo central em modo de consulta. Correcções são efectuadas por reimportação auditada.</div>
   </div>`;
 
   html += `<div style="overflow-y:auto;max-height:420px">
@@ -13237,7 +13321,9 @@ async function abrirAnoDetalhe(ano) {
 
   for (let i = 0; i < _alunosAnoDetalhe.length; i++) {
     const a = _alunosAnoDetalhe[i];
-    const sit = await calcSit(a, todasNotas, ano);
+    const sit = a._historicoCentral
+      ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[a._historicoStatus] || 'Por Apurar')
+      : await calcSit(a, todasNotas, ano);
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#ef4444' : '#22c55e';
     html += `<tr style="border-bottom:1px solid var(--br)">
       <td style="padding:6px 8px">${i+1}</td>
@@ -13273,9 +13359,12 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const a = _alunosAnt.find(x => x.id === alunoId);
   if (!a) { (window.toast||function(){})('Aluno não encontrado.','error'); return; }
 
-  await _sgeExigirDecisoesConselhoActualizadas(ano);
-  const todasNotas   = await (window.dbAll||function(){return Promise.resolve([])})('notas');
-  const todosAlunos  = await (window.dbAll||function(){return Promise.resolve([])})('alunos');
+  if (!a._academicStudentId || !window.AcademicHistory?.getStudentHistoryByAcademicId) {
+    throw new Error('A identidade histórica permanente deste aluno não está disponível para emitir o Termo.');
+  }
+  const studentHistory = await window.AcademicHistory.getStudentHistoryByAcademicId(a._academicStudentId);
+  const todasNotas = studentHistory.notes || [];
+  const todosAlunos = studentHistory.students || [];
   const Sv = window.S || {};
   const tf = (Sv.docTipografias && Sv.docTipografias['termo']) || {};
   const docFF = tf.fontFamily || "'Times New Roman', Times, serif";
@@ -13307,9 +13396,16 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       if (ci === idxClsAtual) {
         aHist = a;
       } else {
-        if (a.masterId) aHist = todosAlunos.find(x => x.masterId===a.masterId && x.classe===cl && x.id!==a.id);
-        if (!aHist && a.processo) aHist = todosAlunos.find(x => x.processo===a.processo && x.classe===cl && x.id!==a.id);
-        if (!aHist) aHist = todosAlunos.find(x => x.nome.trim().toLowerCase()===a.nome.trim().toLowerCase() && x.classe===cl && x.id!==a.id);
+        const anteriores = todosAlunos.filter(x =>
+          x._academicStudentId===a._academicStudentId && x.classe===cl && String(x.anoLectivo)<String(ano)
+        );
+        anteriores.sort((x,y)=>{
+          const aprovado=v=>v._historicoStatus==='aprovado'?1:0;
+          return aprovado(y)-aprovado(x) ||
+            String(y.anoLectivo).localeCompare(String(x.anoLectivo)) ||
+            Number(y._historicoEnrollment?.attempt_number||0)-Number(x._historicoEnrollment?.attempt_number||0);
+        });
+        aHist = anteriores[0] || null;
       }
     }
     const titulo = isNoite ? (ci===0?'1º Ano EJA':'2º Ano EJA') : (cl+'ª Classe');
@@ -13318,16 +13414,17 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       anoH = aHist.anoLectivo || ano;
       trm  = aHist.turma;
       if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
-      await _sgeExigirDecisoesConselhoActualizadas(anoH);
+      if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
       const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
-      nOrdem = pos>=0 ? String(pos+1) : '--';
+      nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
     }
     let lns='';
     dd.forEach(d => {
       const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfdBase = calcMFD(n.mt1,n.mt2,n.mt3);
-      const mfd = aHist ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2') : mfdBase;
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD??null) : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = aHist?._historicoCentral ? mfdBase
+        : (aHist ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2') : mfdBase);
       const neg = mfd!==null && Math.round(mfd)<10;
       const fmt = v => v!==null ? parseFloat(v).toFixed(1) : '--';
       lns += '<tr style="border-bottom:1px solid #e5e7eb">'
@@ -13342,12 +13439,17 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     // Situação final para esta coluna
     let sitTxt = '', sitColor = '#111';
     if (aHist && !eColFutura) {
-      const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
-      const semNota = mfds.filter(v=>v===null).length;
-      const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
-      if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
-      else if (negCnt>0) { sitTxt=(cl==='9'||cl==='EJA2')?'Não Apto/a':'Não Transita'; sitColor='#dc2626'; }
-      else { sitTxt=(cl==='9'||cl==='EJA2')?'Apto/a':'Transita'; sitColor='#15803d'; }
+      if (aHist._historicoCentral) {
+        sitTxt = ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[aHist._historicoStatus] || 'Por Apurar');
+        sitColor = (sitTxt.includes('Não') || sitTxt==='Desistente') ? '#dc2626' : '#15803d';
+      } else {
+        const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
+        const semNota = mfds.filter(v=>v===null).length;
+        const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
+        if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
+        else if (negCnt>0) { sitTxt=(cl==='9'||cl==='EJA2')?'Não Apto/a':'Não Transita'; sitColor='#dc2626'; }
+        else { sitTxt=(cl==='9'||cl==='EJA2')?'Apto/a':'Transita'; sitColor='#15803d'; }
+      }
     }
 
     const bgHeader = eColFutura ? '#f3f4f6' : (ci===idxClsAtual ? '#dbeafe' : '#e0f2fe');
@@ -13435,9 +13537,8 @@ async function imprimirTermoAnoAnt(ano) {
   if (!_alunosAnoDetalhe || !_alunosAnoDetalhe.length) {
     (window.toast||function(){})('Nenhum dado carregado para este ano.','warning'); return;
   }
-  await _sgeExigirDecisoesConselhoActualizadas(ano);
-  const todasNotas = await (window.dbAll||function(){return Promise.resolve([])})('notas');
-  await _sgeCarregarDecisoesConselho(ano);
+  // As classificações e decisões dos anos arquivados já estão fotografadas no Histórico Escolar.
+  const todasNotas = _notasAnoDetalhe || [];
   const Sv = window.S || {};
   const tf = (Sv.docTipografias && Sv.docTipografias['termo']) || {};
   const docFF = tf.fontFamily || "'Times New Roman', Times, serif";
@@ -13449,14 +13550,17 @@ async function imprimirTermoAnoAnt(ano) {
   for (const a of _alunosAnoDetalhe) {
     const dd = (window.discs||function(){return []})(a);
     const notas = _notasAnoDetalhe || todasNotas.filter(n => n.anoLectivo === ano);
-    const sit = await (window.calcSit||async function(){return "?"})(a, todasNotas, ano);
+    const sit = a._historicoCentral
+      ? ({aprovado:'Aprovado/a',reprovado:'Não Aprovado/a',recurso:'Em Recurso',transferido:'Transferido/a',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por Apurar'}[a._historicoStatus] || 'Por Apurar')
+      : await (window.calcSit||async function(){return "?"})(a, todasNotas, ano);
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#dc2626' : '#15803d';
 
     let discRows = '';
     dd.forEach(disc => {
       const n = (window.getN||function(){return {mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null}})(todasNotas, a.id, disc, ano);
-      const mfdBase = calcMFD(n.mt1,n.mt2,n.mt3);
-      const mfd = _sgeNotaFinalOficial(a,disc,n,ano,mfdBase,a.classe==='9'||a.classe==='EJA2');
+      const mfdBase = a._historicoCentral ? (n._historicMFD??null) : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = a._historicoCentral ? mfdBase
+        : _sgeNotaFinalOficial(a,disc,n,ano,mfdBase,a.classe==='9'||a.classe==='EJA2');
       const neg = mfd !== null && mfd < 10;
       const fmt = v => v !== null ? parseFloat(v).toFixed(2) : '--';
       discRows += `<tr>

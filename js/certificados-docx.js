@@ -457,6 +457,15 @@
     const isEJA = aluno.classe === 'EJA2';
     if (aluno.classe !== '9' && !isEJA) throw new Error('Os modelos oficiais disponíveis são para a 9.ª Classe e o 2.º Ano EJA.');
     const data = await window.calcNotasCiclo(aluno);
+    if (typeof window._sgeVerificarElegibilidadeCertificado !== 'function') {
+      throw new Error('O validador de aprovação final não está disponível. O Certificado não pode ser emitido.');
+    }
+    const elegibilidade = await window._sgeVerificarElegibilidadeCertificado(aluno,data);
+    if (!elegibilidade.eligible) {
+      const error = new Error('Certificado bloqueado: o aluno não está aprovado no ano lectivo '+elegibilidade.ano+'. Situação oficial: '+elegibilidade.status+'.');
+      error.code = 'CERT_NOT_APPROVED';
+      throw error;
+    }
     if (typeof window.calcularMediaFinalCertificado !== 'function') {
       throw new Error('O cálculo central das médias finais do certificado não está disponível. Actualize a página e tente novamente.');
     }
@@ -504,8 +513,18 @@
     if (!ids.length) throw new Error('Seleccione pelo menos um aluno.');
     const pacote = new window.JSZip();
     const usados = new Set();
+    const bloqueados = [];
     for (let i = 0; i < ids.length; i++) {
-      const item = await emitDocx(ids[i], { download: false });
+      let item;
+      try {
+        item = await emitDocx(ids[i], { download: false });
+      } catch (error) {
+        if (error && error.code === 'CERT_NOT_APPROVED') {
+          bloqueados.push(error.message);
+          continue;
+        }
+        throw error;
+      }
       let name = item.fileName, n = 2;
       while (usados.has(name.toLowerCase())) {
         const dot = name.lastIndexOf('.');
@@ -515,6 +534,7 @@
       pacote.file(name, item.blob);
       if (typeof window.toast === 'function') window.toast('Certificados: ' + (i + 1) + '/' + ids.length + ' preparados.', 'info');
     }
+    if (!usados.size) throw new Error('Nenhum dos alunos seleccionados está aprovado para receber Certificado.');
     const blob = await pacote.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -524,7 +544,10 @@
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    return {count:ids.length, fileName:link.download};
+    if (typeof window.toast === 'function') {
+      window.toast(usados.size+' Certificado(s) exportado(s).'+(bloqueados.length?' '+bloqueados.length+' aluno(s) não aprovado(s) foram excluídos.':''),bloqueados.length?'warning':'success',8000);
+    }
+    return {count:usados.size, skipped:bloqueados.length, fileName:link.download};
   }
   window.sgeExportarCertificadosLote = exportarCertificadosLote;
 
