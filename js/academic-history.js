@@ -748,6 +748,27 @@ async function buildIncompleteHistoryReportRows(client){
   'enrollment_id',enrollmentIds):[];
  return buildIncompleteHistoryRows({students,links,enrollments,curricula,curriculumDisciplines,grades});
 }
+function buildIncompleteHistoryWorksheet(incompleteHistory,year,xlsx){
+ const XLSXLib=xlsx||window.XLSX;
+ if(!XLSXLib||!XLSXLib.utils)throw new Error('A biblioteca Excel ainda não carregou.');
+ const rows=[
+  ['ALUNOS COM HISTÓRICO INCOMPLETO'],
+  ['Ano lectivo actual',year||currentYear()],
+  ['Total de alunos com lacunas',(incompleteHistory||[]).length],
+  ['N.º de processo','Nome do aluno','Classe actual','Turma actual','Classes históricas esperadas','Classes com lacunas','Disciplinas em falta','Detalhe das lacunas']
+ ];
+ if(incompleteHistory?.length){
+  incompleteHistory.forEach(item=>rows.push([
+   item.process||'—',item.name||'Nome não registado',item.currentClass,item.group,
+   item.expected,item.missing,item.missingDisciplines,item.details
+  ]));
+ }else rows.push(['','Nenhum aluno com lacunas históricas detectadas.','','','','','','']);
+ const worksheet=XLSXLib.utils.aoa_to_sheet(rows);
+ worksheet['!cols']=[{wch:18},{wch:42},{wch:18},{wch:18},{wch:30},{wch:30},{wch:58},{wch:68}];
+ worksheet['!autofilter']={ref:'A4:H'+rows.length};
+ worksheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
+ return worksheet;
+}
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
  let ids=lastReportImportIds.length?lastReportImportIds:(()=>{
@@ -827,21 +848,7 @@ async function generateImportReport(){
  if(wsSummary['!merges']===undefined)wsSummary['!merges']=[];
  wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:8}});
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
- const incompleteRows=[
-  ['ALUNOS COM HISTÓRICO INCOMPLETO'],
-  ['Ano lectivo actual',currentYear()],
-  ['Total de alunos com lacunas',incompleteHistory.length],
-  ['N.º de processo','Nome do aluno','Classe actual','Turma actual','Classes históricas esperadas','Classes com lacunas','Disciplinas em falta','Detalhe das lacunas']
- ];
- if(incompleteHistory.length){
-  incompleteHistory.forEach(item=>incompleteRows.push([item.process||'—',item.name||'Nome não registado',item.currentClass,item.group,item.expected,item.missing,item.missingDisciplines,item.details]));
- }else{
-  incompleteRows.push(['','Nenhum aluno com lacunas históricas detectadas.','','','','','','']);
- }
- const wsIncomplete=XLSX.utils.aoa_to_sheet(incompleteRows);
- wsIncomplete['!cols']=[{wch:18},{wch:42},{wch:18},{wch:18},{wch:30},{wch:30},{wch:58},{wch:68}];
- wsIncomplete['!autofilter']={ref:'A4:H'+incompleteRows.length};
- wsIncomplete['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
+ const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
  XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
  const used=new Set(['resumo','históricos incompletos']);
  for(const g of sorted){
@@ -1384,6 +1391,7 @@ window.AcademicHistory={
  renderStudentHistory,
  openImport,
  buildIncompleteHistoryRows,
+ buildIncompleteHistoryWorksheet,
  chooseLatestIncompleteEnrollment
 };
 document.addEventListener('DOMContentLoaded',install);
