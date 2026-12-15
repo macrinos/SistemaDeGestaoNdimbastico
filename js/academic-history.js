@@ -999,7 +999,7 @@ function patchCertificateCalc(){
   // A consulta central é obrigatória quando o Certificado depende de classes
   // anteriores. Não emitir um documento aparentemente completo com cache vazia.
   const history=await getStudentHistory(student.id);
-  const currentYear=String(student.anoLectivo||S().ano||'');
+  const currentYear=String(student.anoLectivo||'');
   const currentEnrollment=history.find(item=>
    String(item.enrollment?.school_year||'')===currentYear &&
    String(item.enrollment?.class_code||'')===String(student.classe||'')
