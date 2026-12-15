@@ -472,7 +472,7 @@ test('Notas MT editadas manualmente passam a prevalecer sobre FINAL antigo no ce
     ciclo:['EJA1','EJA2'],idxAtual:1,npClasse:{EJA1:{},EJA2:{}},
     mFinais:{},mGeral:0,disciplinasPorClasse:{EJA1:[],EJA2:[]},dd:[]
   });
-  const {window,handlers}=makeHistoryContext([{enrollment:enrollment('EJA1'),grades}],{calcNotasCiclo:original});
+  const {window,handlers}=makeHistoryContext([{enrollment:enrollment('EJA1'),grades}],{calcNotasCiclo:original,_sgeExigirDecisoesConselhoActualizadas:async()=>{throw new Error('Conselho indisponível');}});
   handlers['sge-login-ok']();
   const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
   assert.equal(result.npClasse.EJA1['Língua Portuguesa'],15,'a MFD recalculada a partir das MT manuais prevalece sobre a FINAL anterior');
