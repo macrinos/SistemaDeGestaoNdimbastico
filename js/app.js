@@ -8275,7 +8275,7 @@ async function previewTermo(aid, modoEdicao){
       const rowId = modoEdicao ? ('ter-inp-'+ci+'-'+di) : '';
       const cellStyle = 'text-align:center;padding:1px;font-size:8px;';
       if (modoEdicao && ci <= idxClsAtual && aHist && (aHist._historicoCentral || aHist._manualHistoryMissing || !aHist._historicoCentral)) {
-        const centralEdit=!!aHist._historicoCentral;
+        const centralEdit=ci<idxClsAtual;
         const editClass=centralEdit?'ter-history-edit-inp':'ter-edit-inp';
         const disciplineCode=(cl==='EJA1'&&['Ed. Laboral','Educação Laboral'].includes(d)?'educacao_laboral_empreendedorismo':({
           'Língua Portuguesa':'lingua_portuguesa','Língua Inglesa':'lingua_estrangeira','Língua Francesa':'lingua_estrangeira',
@@ -8350,7 +8350,7 @@ async function previewTermo(aid, modoEdicao){
           +'</tr>';
       });
     }
-    const historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&aHist&&aHist._historicoCentral;
+    const historyHeaderEdit=modoEdicao&&ci<idxClsAtual&&!!aHist;
     const classValue=historyHeaderEdit?(aHist._manualHistoryMissing?cl:(aHist.classe||cl)):cl;
     const headerHtml=historyHeaderEdit
       ? '<div class="ter-history-meta-wrap" data-class-slot="'+escTerm(cl)+'" style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;justify-content:center;font-size:8px;border-bottom:2px solid #555;padding-bottom:4px;margin-bottom:4px;color:#111">'
