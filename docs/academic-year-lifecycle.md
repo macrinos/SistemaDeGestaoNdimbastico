@@ -71,8 +71,8 @@
 
 ## Estado desta implementação
 
-- Implementadas na branch as RPCs de preparação/consulta/resolução de identidades e aprovação de repetência.
-- Implementada a interface administrativa para confirmar candidatos, pesquisar identidades, criar identidade, autorizar repetência e retomar a revisão persistida depois de recarregar a página.
+- Implementadas na branch as RPCs de preparação/consulta/resolução de identidades, aprovação de repetência e decisão fundamentada de não continuidade.
+- Implementada a interface administrativa para confirmar candidatos, pesquisar identidades, criar identidade, autorizar repetência, não autorizar continuidade e retomar a revisão persistida depois de recarregar a página.
 - Testes estáticos, verificação de sintaxe JavaScript e workflow GitHub Actions concluídos com sucesso no commit `8eee0858573abace201381c76d861499fa2f04c5`.
 - Migrações ainda não aplicadas no projecto Supabase de produção.
 - A fase seguinte materializa o Histórico Escolar e cria as matrículas do novo ano; só depois é produzido o arquivo final completo.
