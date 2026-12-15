@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 
 const root = process.cwd();
 const specs = [
-  ['eja2-exame.json', '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm', true],
-  ['9a-exame.json', '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm', true],
-  ['eja1-transicao.json', 'Pauta_do_1º_Ano_-_EJA (4).xlsm', false],
-  ['7a-transicao.json', 'Pautas_da_7ª Classe - A.xlsm', false],
-  ['8a-transicao.json', 'Pautas_da_8ª Classe - A - Cópia.xlsm', false]
+  ['eja2-exame.json', 'modelos/pauta-eja2.xlsm', true],
+  ['9a-exame.json', 'modelos/pauta-9.xlsm', true],
+  ['eja1-transicao.json', 'modelos/pauta-eja1.xlsm', false],
+  ['7a-transicao.json', 'modelos/pauta-7.xlsm', false],
+  ['8a-transicao.json', 'modelos/pauta-8.xlsm', false]
 ];
 
 for (const [mapFile, template, exam] of specs) {
