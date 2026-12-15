@@ -25,6 +25,9 @@ declare
   v_transition text;
   v_to_class text;
   v_finalist boolean;
+  v_current_student_count integer;
+  v_current_note_count integer;
+  v_snapshot_note_count bigint;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode consolidar resultados do Ano Lectivo.'
@@ -82,6 +85,58 @@ begin
     select count(distinct e->>'current_student_id') from jsonb_array_elements(p_results) as rows(e)
   ) then
     raise exception 'A lista contém identificadores de alunos repetidos.' using errcode = '23505';
+  end if;
+
+  -- Confirma, dentro da própria transacção, que a fotografia recebida ainda
+  -- corresponde aos registos operacionais do ano. A validação no navegador é
+  -- repetida para UX; esta verificação impede consolidar uma fotografia antiga.
+  select count(*) into v_current_student_count
+  from public.alunos a
+  where a.data->>'anoLectivo'=p_school_year;
+
+  if v_current_student_count <> jsonb_array_length(p_results) then
+    raise exception 'Os alunos do Ano Lectivo foram alterados depois da análise. Actualize a análise antes de consolidar.';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_results) as rows(e)
+    where jsonb_typeof(e->'result_data'->'student_snapshot') is distinct from 'object'
+       or not exists (
+         select 1
+         from public.alunos a
+         where a.id::text=e->>'current_student_id'
+           and a.data->>'anoLectivo'=p_school_year
+           and a.data is not distinct from (e->'result_data'->'student_snapshot')
+       )
+  ) then
+    raise exception 'Os dados de um ou mais alunos foram alterados depois da análise. Actualize a análise antes de consolidar.';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(p_results) as rows(e)
+    where jsonb_typeof(e->'result_data'->'grades') is distinct from 'array'
+       or coalesce((
+         select jsonb_agg(jsonb_build_object('id',n.id::text) || n.data order by n.id)
+         from public.notas n
+         where n.data->>'anoLectivo'=p_school_year
+           and n.data->>'alunoId'=e->>'current_student_id'
+       ),'[]'::jsonb) is distinct from coalesce(e->'result_data'->'grades','[]'::jsonb)
+  ) then
+    raise exception 'As classificações de um ou mais alunos foram alteradas depois da análise. Actualize a análise antes de consolidar.';
+  end if;
+
+  select count(*) into v_current_note_count
+  from public.notas n
+  where n.data->>'anoLectivo'=p_school_year;
+
+  select coalesce(sum(jsonb_array_length(coalesce(e->'result_data'->'grades','[]'::jsonb))),0)
+    into v_snapshot_note_count
+  from jsonb_array_elements(p_results) as rows(e);
+
+  if v_current_note_count <> v_snapshot_note_count then
+    raise exception 'O conjunto de classificações do Ano Lectivo foi alterado depois da análise. Actualize a análise antes de consolidar.';
   end if;
 
   -- Limpa apenas os resultados desta versão, dentro da mesma transacção.
