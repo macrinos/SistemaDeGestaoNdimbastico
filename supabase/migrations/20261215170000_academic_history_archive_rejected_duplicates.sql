@@ -336,17 +336,18 @@ revoke all on function public.get_academic_history_import_report() from public, 
 grant execute on function public.get_academic_history_import_report() to authenticated;
 
 -- Migra também os 428 registos históricos já identificados (266 rejeitados + 162 duplicados).
--- Só os estados rejected/duplicate são retirados das tabelas operacionais; os restantes mantêm-se.
-do $$
-declare
-  v_import record;
-begin
-  for v_import in
-    select distinct import_id
-    from public.academic_history_import_rows
-    where match_status in ('rejected','duplicate')
-  loop
-    perform private.archive_academic_history_import_exceptions(v_import.import_id);
-  end loop;
-end;
-$$;
+-- A migração corre como proprietária da base de dados; não depende de auth.uid().
+insert into public.academic_history_import_exceptions_archive (
+  source_row_id, import_id, source_sheet, source_row,
+  source_process_number, source_full_name, match_status,
+  review_note, row_data, archived_at, archived_by
+)
+select r.id, r.import_id, r.source_sheet, r.source_row,
+       r.source_process_number, r.source_full_name, r.match_status,
+       r.review_note, to_jsonb(r), now(), null
+  from public.academic_history_import_rows r
+ where r.match_status in ('rejected','duplicate')
+on conflict (source_row_id) do nothing;
+
+delete from public.academic_history_import_rows
+ where match_status in ('rejected','duplicate');
