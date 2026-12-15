@@ -99,7 +99,7 @@ test('detecta aluno associado mas sem matrícula histórica',()=>{
 test('detecta matrícula sem qualquer classificação',()=>{
   const row=build().find(item=>item.name==='Sem Classificações');
   assert.ok(row);
-  assert.match(row.details,/3 de 3 disciplinas obrigatórias/);
+  assert.match(row.details,/Matrícula existente sem classificações registadas/);
 });
 test('detecta classificação parcial por disciplina',()=>{
   const row=build().find(item=>item.name==='Histórico Parcial');
