@@ -106,7 +106,7 @@ begin
          from public.alunos a
          where a.id::text=e->>'current_student_id'
            and a.data->>'anoLectivo'=p_school_year
-           and a.data is not distinct from (e->'result_data'->'student_snapshot')
+           and (a.data - 'id') is not distinct from (e->'result_data'->'student_snapshot')
        )
   ) then
     raise exception 'Os dados de um ou mais alunos foram alterados depois da análise. Actualize a análise antes de consolidar.';
