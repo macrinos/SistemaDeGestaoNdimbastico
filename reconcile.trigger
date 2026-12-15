@@ -1,1 +1,1 @@
-Retry sequential PR75 report commit and PR76 merge.
+Retry ordered branch reconciliation without workflow permission changes from runner.
