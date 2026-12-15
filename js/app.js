@@ -8206,7 +8206,7 @@ async function previewTermo(aid, modoEdicao){
     // Uma coluna é "futura" (sem dados) se:
     //   ci > idxClsAtual
     const eColFutura = ci > idxClsAtual;
-    const ddCol = discs({...a,classe:cl,periodo:isNoite?'Noite':a.periodo});
+    let ddCol;
     let aHist = null;
     if (!eColFutura) {
       if (ci === idxClsAtual) {
@@ -8232,6 +8232,13 @@ async function previewTermo(aid, modoEdicao){
     if(!aHist && !eColFutura && ci<idxClsAtual){
       aHist={id:'manual-history:'+aid+':'+cl,nome:a.nome,processo:a.processo,ordem:'',classe:cl,anoLectivo:'',turma:'',periodo:a.periodo,lingua:a.lingua,_historicoCentral:true,_historicoStatus:'por_apurar',_manualHistoryMissing:true,_historicoEnrollment:{}};
     }
+    const historicLanguageNote=aHist?(historicoCentral.notes||[]).find(note=>note.alunoId===aHist.id&&/^Língua (Francesa|Inglesa)$/.test(String(note.disciplina||''))):null;
+    const historicLanguageVariant=aHist?(
+      aHist._historicoEnrollment?.foreign_language||
+      ((aHist.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||'').toLowerCase().includes('ingl')?'ingles':''))||
+      (historicLanguageNote?.disciplina==='Língua Francesa'?'frances':(historicLanguageNote?.disciplina==='Língua Inglesa'?'ingles':''))
+    ):'';
+    ddCol=discs({...a,classe:cl,turma:aHist?.turma||a.turma,lingua:historicLanguageVariant==='frances'?'Francês':(historicLanguageVariant==='ingles'?'Inglês':(aHist?.lingua||a.lingua)),periodo:isNoite?'Noite':a.periodo});
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
@@ -8274,7 +8281,7 @@ async function previewTermo(aid, modoEdicao){
           'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral','Educação Laboral e Empreendedorismo':'educacao_laboral_empreendedorismo'
         })[d]||'');
         const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':(disciplineCode==='educacao_laboral_empreendedorismo'?'Educação Laboral e Empreendedorismo':d);
-        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(aHist._historicoEnrollment?.foreign_language||((aHist.lingua||a.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||a.lingua||'').toLowerCase().includes('ingl')?'ingles':''))):'';
+        const disciplineVariant=disciplineCode==='lingua_estrangeira'?(historicLanguageVariant||((rowDisc||d).toLowerCase().includes('fran')?'frances':((rowDisc||d).toLowerCase().includes('ingl')?'ingles':''))):'';
         const inputAttrs=' data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'" data-class-slot="'+escTerm(cl)+'"';
         const centralAttrs=centralEdit?' data-current-student-id="'+escTerm(aid)+'" data-discipline-code="'+escTerm(disciplineCode)+'" data-discipline-name="'+escTerm(disciplineName)+'" data-discipline-variant="'+escTerm(disciplineVariant)+'"':'';
         lns+='<tr style="border-bottom:1px solid #e5e7eb" data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'">'
@@ -8350,7 +8357,7 @@ async function previewTermo(aid, modoEdicao){
         +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
         +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
         +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
-        +'<option value="">—</option><option value="frances" '+((aHist._historicoEnrollment?.foreign_language||((aHist.lingua||'').toLowerCase().includes('fran')?'frances':''))==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((aHist._historicoEnrollment?.foreign_language||((aHist.lingua||'').toLowerCase().includes('ingl')?'ingles':''))==='ingles'?'selected':'')+'>Inglês</option>'
+        +'<option value="">—</option><option value="frances" '+((historicLanguageVariant||'')==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((historicLanguageVariant||'')==='ingles'?'selected':'')+'>Inglês</option>'
         +'</select></label></div>'
       : '<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
         +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
