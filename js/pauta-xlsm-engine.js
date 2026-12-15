@@ -954,8 +954,7 @@
         const selected=selects.map(select=>{const user=users.find(u=>String(u.id)===select.value);return user?String(user.nome||user.name||''):'';});
         resolve({languageKind:kind,metadata:{shift:controls.shift.value.trim(),room:controls.room.value.trim(),director:controls.director.value.trim()},teachers:selected});
       };
-      const makeButton=(label,kind)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.style.cssText='border:1px solid #2459a6;border-radius:7px;padding:10px 14px;background:#2459a6;color:#fff;font:inherit;font-weight:600;cursor:pointer;';b.addEventListener('click',()=>{langSelect.value=kind;finish(kind);});return b;};
-      actions.append(makeButton(choice.tie?'Escolher Inglês':(defaultKind==='en'?'Confirmar Inglês':'Usar Inglês'),'en'),makeButton(choice.tie?'Escolher Francês':(defaultKind==='fr'?'Confirmar Francês':'Usar Francês'),'fr'));
+      const generateButton=doc.createElement('button');generateButton.type='button';generateButton.textContent='Gerar e descarregar';generateButton.style.cssText='border:1px solid #2459a6;border-radius:7px;padding:10px 14px;background:#2459a6;color:#fff;font:inherit;font-weight:600;cursor:pointer;';generateButton.addEventListener('click',()=>finish(langSelect.value));actions.appendChild(generateButton);
       const cancel=doc.createElement('button');cancel.type='button';cancel.textContent='Cancelar';cancel.style.cssText='border:0;border-radius:7px;padding:10px 14px;background:transparent;color:inherit;font:inherit;cursor:pointer;';cancel.addEventListener('click',()=>finish(null));actions.appendChild(cancel);
       dialog.appendChild(actions);overlay.appendChild(dialog);overlay.addEventListener('click',event=>{if(event.target===overlay)finish(null);});
       doc.addEventListener('keydown',onKeyDown);doc.body.appendChild(overlay);
