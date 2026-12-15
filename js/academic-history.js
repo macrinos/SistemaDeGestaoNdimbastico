@@ -779,72 +779,34 @@ function buildIncompleteHistoryWorksheet(incompleteHistory,year,xlsx){
  worksheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
  return worksheet;
 }
+function buildImportReportGroups(imports){
+ const groups=new Map();
+ for(const item of Array.isArray(imports)?imports:[]){
+  const key=[item.year,item.classCode,item.group||'',item.shift||''].join('|');
+  if(!groups.has(key))groups.set(key,{
+   year:item.year||'',classCode:item.classCode||'',group:item.group||'',shift:item.shift||'',
+   total:0,copied:0,missing:[],blocked:[],indeterminate:[],files:[]
+  });
+  const group=groups.get(key);
+  group.total+=Number(item.total||0);
+  group.copied+=Number(item.copied||0);
+  if(Array.isArray(item.missing))group.missing.push(...item.missing);
+  if(Array.isArray(item.blocked))group.blocked.push(...item.blocked);
+  if(Array.isArray(item.indeterminate))group.indeterminate.push(...item.indeterminate);
+ }
+ return groups;
+}
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
- let ids=lastReportImportIds.length?lastReportImportIds:(()=>{
-  try{return JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');}catch(_){return [];}
- })();
- // Se o navegador não conservar a lista local (ou for outro dispositivo),
- // recuperar as importações directamente do servidor.
- if(!ids.length){
-  const listed=await rpc('list_academic_history_imports');
-  ids=(Array.isArray(listed)?listed:[]).map(item=>item.id).filter(Boolean);
-  setReportImportIds(ids);
- }
- if(!ids.length)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
- const imports=await Promise.all([...new Set(ids)].map(id=>getImport(id)));
- const groups=new Map();
- for(const data of imports){
-  if(!data?.import)continue;
-  const meta=data.import,rows=Array.isArray(data.rows)?data.rows:[];
-  const key=[meta.source_school_year,meta.source_class_code,meta.source_group||'',meta.source_shift||''].join('|');
-  if(!groups.has(key))groups.set(key,{year:meta.source_school_year||'',classCode:meta.source_class_code||'',
-   group:meta.source_group||'',shift:meta.source_shift||'',total:0,copied:0,missing:[],blocked:[],indeterminate:[],files:[]});
-  const group=groups.get(key);
-  group.total+=rows.length;group.files.push(meta.file_name||'');
-  for(const row of rows){
-   if(row.match_status==='committed')group.copied++;
-   const note=String(row.review_note||'');
-   if(row.match_status==='rejected'&&/Ignorado automaticamente: aluno não encontrado na lista actual do sistema/i.test(note)){
-    group.missing.push({name:String(row.source_full_name||'').trim(),classCode:meta.source_class_code||'',
-     group:meta.source_group||'',year:meta.source_school_year||''});
-   }
-  }
- }
- if(!groups.size)throw new Error('Não foi possível recuperar os dados das importações para o relatório.');
+ const reportImports=await rpc('get_academic_history_import_report');
+ if(!Array.isArray(reportImports))throw new Error('O Supabase devolveu um formato inválido para o relatório agregado.');
+ const groups=buildImportReportGroups(reportImports);
+ if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
  // A situação final fica guardada na matrícula histórica, não apenas na linha
  // temporária da importação. Consultá-la aqui permite auditar as exclusões.
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para incluir as situações de transição no relatório.');
  const incompleteHistory=await buildIncompleteHistoryReportRows(client);
- const enrollmentRows=[];
- for(let i=0;i<ids.length;i+=100){
-  const batch=ids.slice(i,i+100);
-  const {data,error}=await client.from('academic_history_enrollments')
-   .select('id,import_id,academic_student_id,school_year,class_code,group_name,final_status,final_observation')
-   .in('import_id',batch);
-  if(error)throw new Error('Não foi possível consultar as situações finais do Histórico Escolar: '+error.message);
-  enrollmentRows.push(...(Array.isArray(data)?data:[]));
- }
- const historyStudentIds=[...new Set(enrollmentRows.map(row=>row.academic_student_id).filter(Boolean).map(String))];
- const historyStudents=historyStudentIds.length
-  ? await fetchHistoryRowsByIds(client,'academic_history_students','id,full_name','id',historyStudentIds)
-  : [];
- const namesById=new Map(historyStudents.map(row=>[String(row.id),row.full_name||'']));
- const groupByImport=new Map();
- for(const g of groups.values())for(const id of ids){
-  const meta=imports.find(item=>String(item?.import?.id||item?.import?.import_id||'')===String(id))?.import;
-  if(meta&&String(meta.source_school_year||'')===g.year&&String(meta.source_class_code||'')===g.classCode&&String(meta.source_group||'')===g.group&&String(meta.source_shift||'')===g.shift)groupByImport.set(String(id),g);
- }
- for(const enrollment of enrollmentRows){
-  const g=groupByImport.get(String(enrollment.import_id));
-  if(!g)continue;
-  const status=String(enrollment.final_status||'').toLowerCase();
-  const item={name:namesById.get(String(enrollment.academic_student_id))||'Identidade histórica sem nome',classCode:enrollment.class_code,
-   group:enrollment.group_name||'—',year:enrollment.school_year,status:enrollment.final_observation||enrollment.final_status||'Situação não registada'};
-  if(isNonTransitaEnrollment(enrollment))g.blocked.push({...item,status:'Não Transita'});
-  else if(!status||status==='por_apurar'||status==='recurso')g.indeterminate.push(item);
- }
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
  const wb=XLSX.utils.book_new();
@@ -1391,7 +1353,7 @@ if(!window._academicHistoryTabClickBound){
   },0);
  });
 }
-window.AcademicHistory={
+window.AcademicHistory={buildImportReportGroups,
  version:VERSION,
  getStudentHistory,
  getTermData,
