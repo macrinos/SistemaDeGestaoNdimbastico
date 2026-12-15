@@ -341,11 +341,11 @@ async function resumeCurrentClosure(){
  if(testSnapshot.error)throw testSnapshot.error;
  lastClosureIsTest=!!testSnapshot.data?.is_test;
  lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;
- if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'){
+ if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'||result.data.status==='rolled_back'){
   const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
   if(archive.error)throw archive.error;
-  if(!archive.data)throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
-  lastArchiveMeta=archive.data;lastArchiveBlob=null;
+  if(!archive.data&&result.data.status!=='rolled_back')throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
+  lastArchiveMeta=archive.data||null;lastArchiveBlob=null;
   if(result.data.status==='transition_ready'||result.data.status==='opened'){
    const materialized=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
    if(materialized.error)throw materialized.error;
@@ -411,7 +411,8 @@ function renderArchiveButton(){
   return;
  }
  if(lastClosureStatus==='rolled_back'){
-  host.innerHTML='<div class="alert a-in">A execução experimental foi revertida. Os dados operacionais e a configuração anterior foram restaurados; o ZIP e a auditoria foram preservados.</div>';
+  host.innerHTML='<div class="alert a-in">A execução experimental foi revertida. Os dados operacionais e a configuração anterior foram restaurados; o ZIP do teste e a auditoria foram preservados.'+(lastArchiveMeta?' O arquivo está identificado como cópia experimental, não como arquivo final do ano.':'')+'</div>'+(lastArchiveMeta?'<button class="btn btn-s" id="ayl-download-archive">Descarregar ZIP experimental preservado</button>':'');
+  $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   return;
  }
  if(lastClosureStatus==='reviewing'&&reviewStarted){
