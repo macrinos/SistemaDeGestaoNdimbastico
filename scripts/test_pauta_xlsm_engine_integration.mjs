@@ -248,7 +248,7 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
   assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
   assert.ok(cellTextXml(termosXml,'E16').includes('Local de trabalho'),classCode+': rótulo fixo do local de trabalho preservado');
-  assert.ok(cellTextXml(termosXml,'E16').includes('_____'),classCode+': linhas de preenchimento do encarregado/local de trabalho preservadas');
+  assert.ok(cellTextXml(termosXml,'E16').includes('_____'),classCode+': sublinhados do modelo original preservados após o preenchimento');
   assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
   assert.equal((cellTextXml(termosXml,'E17').split('/').length-1),2,classCode+': separadores dos três contactos preservados');
   assert.ok(cellTextXml(termosXml,'E17').includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
