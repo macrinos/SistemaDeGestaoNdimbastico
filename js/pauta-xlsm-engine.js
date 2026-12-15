@@ -1384,6 +1384,31 @@
     return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Turma';
   }
+  function clearFormulaCachedValues(pkg) {
+    const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0, sheetsChanged: 0 };
+    for (const doc of Object.values(pkg.docs)) {
+      let changed = false;
+      for (const cell of Array.from(doc.getElementsByTagNameNS(MAIN_NS, 'c'))) {
+        if (!firstByName(cell, 'f')) continue;
+        stats.formulaCells++;
+        for (const child of Array.from(cell.children)) {
+          if (child.localName === 'v') {
+            cell.removeChild(child);
+            stats.cachedValuesRemoved++;
+            changed = true;
+          }
+        }
+        const type = cell.getAttribute('t');
+        if (['str', 'e', 'b', 'n'].includes(type)) {
+          cell.removeAttribute('t');
+          stats.typeAttributesRemoved++;
+          changed = true;
+        }
+      }
+      if (changed) stats.sheetsChanged++;
+    }
+    return stats;
+  }
   function applyCalculationSettings(pkg) {
     // A cadeia de cálculo fica obsoleta depois de inserir linhas e traduzir fórmulas.
     // Removê-la permite ao Excel reconstruí-la a partir das fórmulas originais.
@@ -1435,6 +1460,8 @@
     return { listCapacity, miniExtra, finalExtra, summaryExtra };
   }
   async function verifyAndGenerate(pkg, filename) {
+    const formulaCacheStats = clearFormulaCachedValues(pkg);
+    reportProgress('caches de fórmulas removidas', JSON.stringify(formulaCacheStats));
     applyCalculationSettings(pkg);
     for (const [name, path] of Object.entries(pkg.paths)) {
       pkg.zip.file(path, serialize(pkg.docs[name]));
