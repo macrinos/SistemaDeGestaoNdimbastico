@@ -155,6 +155,12 @@ jobs:
           node --check js/app.js
           node --test tests/academic-history-integration.test.js tests/academic-history-xlsm.test.js
           git push origin HEAD:feat/historico-escolar-validacao-transicao
+          git add .github/workflows/validar-historico-escolar.yml js/academic-history.js scripts/validate_academic_year_transition.mjs tests/academic-history-integration.test.js
+          if ! git diff --cached --quiet; then
+            git commit -m "feat: preserve transition outcomes in archived import report"
+            git push origin HEAD:feat/historico-escolar-validacao-transicao
+          fi
+          git fetch origin feat/historico-escolar-validacao-transicao
       - name: Reconcile PR 76 on top of updated PR 75
         run: |
           git checkout -B feat/relatorio-historicos-incompletos origin/feat/relatorio-historicos-incompletos
