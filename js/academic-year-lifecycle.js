@@ -595,7 +595,7 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
    fetchAllRows(client,'school_settings'),
-   fetchAllRows(client,'cfg',q=>q.filter('data->>ano','eq',year)),
+   fetchAllRows(client,'cfg',q=>q.eq('id','main')),
    fetchAllRows(client,'academic_history_student_links',q=>q.eq('current_school_year',year)),
    fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year))
   ]);
