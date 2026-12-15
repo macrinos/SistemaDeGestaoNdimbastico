@@ -195,7 +195,7 @@ async function generate(classCode,mapFile,template,options={}) {
   mark('geração concluída; inspeccionar ZIP');
   const loadEvent=progressEvents.find(event=>event.stage==='modelo carregado');
   assert.ok(loadEvent,classCode+': não foi reportada a leitura selectiva das folhas');
-  const loadCounts=String(loadEvent.extra).match(/^(\\d+)\\/(\\d+) folhas analisadas em DOM$/);
+  const loadCounts=String(loadEvent.extra).match(/^(\d+)\/(\d+) folhas analisadas em DOM$/);
   assert.ok(loadCounts,classCode+': formato do diagnóstico de leitura selectiva inválido: '+loadEvent.extra);
   assert.ok(Number(loadCounts[1])<Number(loadCounts[2]),classCode+': o modelo foi totalmente convertido para DOM; leitura selectiva não foi aplicada');
   if(options.cancelLanguage){
