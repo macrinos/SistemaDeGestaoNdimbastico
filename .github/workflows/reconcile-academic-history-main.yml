@@ -148,7 +148,7 @@ jobs:
               marker = "  assert.match(historyUiSource,/exceptions/);"
               if marker not in test_text:
                   raise SystemExit('Não foi possível localizar os testes do relatório agregado.')
-              test_text = test_text.replace(marker, marker + "\\n  assert.match(historyUiSource,/blocked/);\\n  assert.match(historyUiSource,/indeterminate/);")
+              test_text = test_text.replace(marker, marker + "\n  assert.match(historyUiSource,/blocked/);\n  assert.match(historyUiSource,/indeterminate/)")
           test.write_text(test_text)
           PY
           node --check js/academic-history.js
