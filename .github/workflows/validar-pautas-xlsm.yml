@@ -4,18 +4,22 @@ on:
   push:
     branches:
       - feat/mapas-integracao-pautas-xlsm
+      - fix/pauta-xlsm-correccoes
     paths:
       - 'js/pauta-xlsm-engine.js'
       - 'docs/pauta-geral/maps/**'
       - 'scripts/validate_pauta_xlsm_engine.mjs'
+      - 'scripts/test_pauta_xlsm_engine_integration.mjs'
       - 'index.html'
       - 'js/app.js'
       - '.github/workflows/validar-pautas-xlsm.yml'
   pull_request:
     paths:
+      - '.github/workflows/validar-pautas-xlsm.yml'
       - 'js/pauta-xlsm-engine.js'
       - 'docs/pauta-geral/maps/**'
       - 'scripts/validate_pauta_xlsm_engine.mjs'
+      - 'scripts/test_pauta_xlsm_engine_integration.mjs'
       - 'index.html'
       - 'js/app.js'
 
@@ -25,6 +29,7 @@ permissions:
 jobs:
   validar:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Obter código
         uses: actions/checkout@v4
@@ -32,7 +37,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Instalar dependências de teste XLSM
+        run: npm install --no-save jsdom@26 jszip@3.10.1
       - name: Verificar sintaxe JavaScript
         run: node --check js/pauta-xlsm-engine.js
       - name: Validar cinco mapas e integração
         run: node scripts/validate_pauta_xlsm_engine.mjs
+      - name: Executar geração real dos cinco modelos XLSM
+        timeout-minutes: 12
+        run: node scripts/test_pauta_xlsm_engine_integration.mjs

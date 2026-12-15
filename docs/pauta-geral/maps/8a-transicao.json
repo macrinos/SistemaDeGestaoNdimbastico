@@ -1,6 +1,6 @@
 {
   "id": "8a-transicao",
-  "template": "Pautas_da_8ª Classe - A - Cópia.xlsm",
+  "template": "modelos/pauta-8.xlsm",
   "classes": [
     "8"
   ],
@@ -9,7 +9,8 @@
     "students": "Lista",
     "miniGrades": "Mini-Pautas",
     "finalGrade": "Pauta Final",
-    "teacherPlan": "Planificação Docente"
+    "teacherPlan": "Planificação Docente",
+    "studentData": "Dados dos Alunos"
   },
   "metadata": {
     "school": "Início!C4",
@@ -26,7 +27,8 @@
     "foreignLanguageSlot": "Início!C12",
     "foreignLanguageReplacement": "LÍNGUA INGLESA or LÍNGUA FRANCESA according to the selected class language",
     "studentCountCell": "Início!F8",
-    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula."
+    "studentCountBehavior": "Set to the exact class/group roster count; if the original cell contains a formula, update its range instead of replacing the formula.",
+    "director": "Início!E23"
   },
   "students": {
     "firstRow": 16,
@@ -420,5 +422,26 @@
     "preserveAllExistingFormulas": true,
     "directWritesAllowed": false,
     "note": "These sheets are formula-driven rollups from Mini-Pautas; preserve their formulas. The transition Pauta Final reads MT1/MT2/MT3 from these sheets."
+  },
+  "studentData": {
+    "firstRow": 5,
+    "lastRow": 64,
+    "layout": "split-date-parts",
+    "columns": {
+      "birthDay": "C",
+      "birthMonth": "D",
+      "birthYear": "E",
+      "naturalidade": "F",
+      "municipio": "G",
+      "provincia": "H",
+      "pai": "I",
+      "mae": "J",
+      "processo": "K",
+      "bi": "L",
+      "biDat": "M",
+      "biLoc": "N",
+      "sexo": "O"
+    },
+    "birthDateFormula": ""
   }
 }
