@@ -409,59 +409,41 @@
   }
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
     const sameSheet = currentSheet === targetSheet;
-    const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'!";
-    const plainName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(targetSheet)) ? String(targetSheet) + '!' : '';
-    const markers = [quotedName, plainName].filter(Boolean);
-    const shiftExternalReferences = formula => {
-      let output = null;
-      let lastCopied = 0;
-      let inString = false;
-      for (let i = 0; i < formula.length;) {
-        const ch = formula[i];
-        if (ch === '"') {
-          if (inString && formula[i + 1] === '"') {
-            i += 2;
-            continue;
-          }
-          inString = !inString;
-          i++;
-          continue;
-        }
-        if (!inString) {
-          const marker = markers.find(value => formula.startsWith(value, i));
-          if (marker) {
-            let p = i + marker.length;
-            if (formula[p] === '$') p++;
-            const colStart = p;
-            while (/[A-Za-z]/.test(formula[p] || '') && p < formula.length) p++;
-            const colLength = p - colStart;
-            if (colLength >= 1 && colLength <= 3) {
-              if (formula[p] === '$') p++;
-              const rowStart = p;
-              while (/[0-9]/.test(formula[p] || '') && p < formula.length) p++;
-              if (p > rowStart) {
-                const row = Number(formula.slice(rowStart, p));
-                if (row >= at) {
-                  if (output === null) output = '';
-                  output += formula.slice(lastCopied, rowStart) + String(row + count);
-                  lastCopied = p;
-                }
-                i = p;
-                continue;
-              }
-            }
-          }
-        }
-        i++;
+    const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'";
+    const plainName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(targetSheet)) ? String(targetSheet) : '';
+    const quotedMarker = (quotedName + '!').toLowerCase();
+    const plainMarker = (plainName ? plainName + '!' : '').toLowerCase();
+    const escapeRegex = value => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const quotedPattern = new RegExp(escapeRegex(quotedName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g');
+    const plainPattern = plainName
+      ? new RegExp('\\b' + escapeRegex(plainName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g')
+      : null;
+    const shiftReferences = segment => {
+      let shifted = segment.replace(quotedPattern, (all, col, absRow, rowText) => {
+        const row = Number(rowText);
+        return row >= at ? all.slice(0, all.indexOf('!') + 1) + col + absRow + String(row + count) : all;
+      });
+      if (plainPattern) {
+        shifted = shifted.replace(plainPattern, (all, col, absRow, rowText) => {
+          const row = Number(rowText);
+          return row >= at ? all.slice(0, all.indexOf('!') + 1) + col + absRow + String(row + count) : all;
+        });
       }
-      return output === null ? formula : output + formula.slice(lastCopied);
+      return shifted;
     };
     for (const f of childrenByName(doc, 'f')) {
       const formula = f.textContent;
       if (formula) {
-        f.textContent = sameSheet
-          ? shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count)
-          : shiftExternalReferences(formula);
+        if (sameSheet) {
+          f.textContent = shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count);
+        } else {
+          const formulaLower = formula.toLowerCase();
+          if (formulaLower.includes(quotedMarker) || (plainMarker && formulaLower.includes(plainMarker))) {
+            f.textContent = formula.includes('"')
+              ? protectFormulaStrings(formula, shiftReferences)
+              : shiftReferences(formula);
+          }
+        }
       }
       const ref = f.getAttribute('ref');
       if (ref && sameSheet) {
