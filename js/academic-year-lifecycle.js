@@ -412,7 +412,7 @@ function renderArchiveButton(){
   const pendingIdentities=lastPendingIdentityCount===null?'—':lastPendingIdentityCount;
   const pendingTransitions=lastPendingTransitionCount===null?'—':lastPendingTransitionCount;
   const ready=lastPendingIdentityCount===0&&lastPendingTransitionCount===0;
-  host.innerHTML=(lastClosureIsTest?'<div class="alert a-w">Modo de teste reversível activo. Os registos de alunos, ligações, matrículas históricas, classificações históricas e cfg/main dos dois anos estão protegidos contra alterações paralelas. Conclua o teste e reverta-o antes de voltar a editar esses dados.</div>':'')+'<div class="alert a-in">Revisão persistida · Identidades pendentes: <strong>'+pendingIdentities+'</strong> · Decisões administrativas pendentes: <strong>'+pendingTransitions+'</strong>.</div><button class="btn btn-p" id="ayl-execute-transition" '+(ready?'':'disabled')+'>Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">'+(ready?'Todas as revisões estão resolvidas. A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.':'A materialização só fica disponível quando as duas contagens forem zero.')+'</div>';
+  host.innerHTML=(lastClosureIsTest?'<div class="alert a-w">Modo de teste reversível activo. Os registos de alunos, ligações, matrículas históricas, classificações históricas e cfg/main dos dois anos estão protegidos contra alterações paralelas. Conclua o teste e reverta-o antes de voltar a editar esses dados.</div>':'')+'<div class="alert a-in">Revisão persistida · Identidades pendentes: <strong>'+pendingIdentities+'</strong> · Decisões administrativas pendentes: <strong>'+pendingTransitions+'</strong>.</div><button class="btn btn-p" id="ayl-execute-transition" '+(ready?'':'disabled')+'>Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">'+(ready?'Todas as revisões estão resolvidas. A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.':'A materialização só fica disponível quando as duas contagens forem zero.')+'</div>'+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Cancelar e reverter teste</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Pode cancelar antes da materialização; as identidades e ligações criadas pelo teste serão removidas.</div>':'');
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
    const status=$('ayl-transition-status');if(status)status.textContent='Materialização não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
@@ -467,7 +467,7 @@ function nextYearFromArchive(){
 }
 async function rollbackYearTest(){
  assertAdmin();
- if(!lastClosureId||!lastClosureIsTest||!['transition_ready','archived','opened'].includes(lastClosureStatus)){
+ if(!lastClosureId||!lastClosureIsTest||!['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened'].includes(lastClosureStatus)){
   throw new Error('A reversão só está disponível depois da materialização do Histórico Escolar.');
  }
  const reason=window.prompt('Justifique a reversão desta execução experimental (mínimo 10 caracteres).');
