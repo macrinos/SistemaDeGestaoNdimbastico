@@ -14,8 +14,8 @@ for (const fn of [
   'approve_academic_year_repeat'
 ]) assert.ok(migration.includes('function public.' + fn), 'RPC ausente: ' + fn);
 
-assert.equal(migrationBase.split(String.fromCharCode(36).repeat(2)).length - 1, 5, 'As cinco RPCs originais devem manter delimitadores SQL completos.');
-assert.equal(guardMigration.split(String.fromCharCode(36).repeat(2)).length - 1, 2, 'As duas RPCs adicionais de auditoria devem ter delimitadores SQL completos.');
+assert.equal(migrationBase.split(String.fromCharCode(36).repeat(2)).length - 1, 10, 'As cinco RPCs originais devem manter delimitadores SQL completos.');
+assert.equal(guardMigration.split(String.fromCharCode(36).repeat(2)).length - 1, 4, 'As duas RPCs adicionais de auditoria devem ter delimitadores SQL completos.');
 assert.ok(migration.includes('security invoker'), 'As RPCs devem respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'As operações devem exigir administrador autenticado.');
 assert.ok(migration.includes('from public.academic_history_student_links l'), 'Ligações históricas já confirmadas devem ter prioridade.');
