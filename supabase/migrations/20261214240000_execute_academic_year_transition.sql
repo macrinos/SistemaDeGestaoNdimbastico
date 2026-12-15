@@ -1,5 +1,5 @@
 -- Materialização transaccional do Histórico Escolar e das matrículas do ano seguinte.
--- Só pode ser executada depois de existir um arquivo anual verificado.
+-- Só pode ser executada depois da revisão administrativa e da resolução de identidades; o arquivo final é criado após esta materialização.
 
 alter table public.academic_history_student_links
   drop constraint if exists academic_history_student_links_link_method_check;
@@ -248,6 +248,7 @@ begin
     order by class_code,student_name,current_student_id
     for update
   loop
+    v_new_enrollment_was_existing := false;
     v_student_grade_count := 0;
     v_grade_batch := '[]'::jsonb;
     v_batch_upserted_count := 0;
