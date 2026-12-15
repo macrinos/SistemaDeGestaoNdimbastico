@@ -145,6 +145,11 @@ for(const [source,dest] of specs) {
  const check=await JSZip.loadAsync(output,{checkCRC32:true});
  const afterVba=await check.file('xl/vbaProject.bin').async('uint8array');
  if(Buffer.compare(Buffer.from(vba),Buffer.from(afterVba))!==0) throw new Error(source+': VBA alterado.');
+  for(const entry of Object.keys(check.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n))) {
+   const xml=await check.file(entry).async('text');
+   const doc=new DOMParser({errorHandler:{warning(){},error(msg){throw new Error(entry+': XML inválido: '+msg);},fatalError(msg){throw new Error(entry+': XML inválido: '+msg);}}}).parseFromString(xml,'application/xml');
+   if(doc.getElementsByTagName('parsererror').length) throw new Error(entry+': XML inválido.');
+  }
  const verify=XLSX.read(output,{type:'buffer',cellFormula:true,cellText:true});
  for(const name of verify.SheetNames) {
   const ws=verify.Sheets[name];
@@ -154,6 +159,15 @@ for(const [source,dest] of specs) {
    if(cell.f && cell.v!==undefined) throw new Error(dest+': cache de fórmula ainda presente em '+name+'!'+address);
   }
  }
+  for(const [sheet,refs] of Object.entries(targets)) for(const ref of refs) {
+   const cell=verify.Sheets[sheet]?.[ref];
+   if(cell && !cell.f && cell.v!==undefined && cell.v!=='') throw new Error(dest+': dado pessoal residual em '+sheet+'!'+ref);
+  }
+  const suspicious=/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\+?244\s*)?9\d{8}|\b\d{9}[A-Z]{2}\d{3}\b/i;
+  for(const sheet of verify.SheetNames) for(const [address,cell] of Object.entries(verify.Sheets[sheet])) {
+   if(address[0]==='!' || cell.f || typeof cell.v!=='string') continue;
+   if(suspicious.test(cell.v)) throw new Error(dest+': padrão de contacto/identificação residual em '+sheet+'!'+address);
+  }
  fs.mkdirSync('modelos',{recursive:true});
  fs.writeFileSync(path.join('modelos',dest),output);
  const sha=crypto.createHash('sha256').update(output).digest('hex');
