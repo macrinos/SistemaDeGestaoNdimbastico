@@ -1,4 +1,5 @@
 // Geração reproduzível das cinco cópias limpas; os modelos-fonte nunca são alterados.
+// Publicação condicionada à validação integral e sincronização do branch.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
