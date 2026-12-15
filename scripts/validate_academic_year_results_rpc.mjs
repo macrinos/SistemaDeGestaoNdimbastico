@@ -22,7 +22,7 @@ assert.match(sql, /count\(\*\) into v_current_student_count[\s\S]*v_current_stud
   'A consolidação deve detectar alunos adicionados ou removidos depois da análise.');
 assert.match(sql, /student_snapshot[\s\S]*a\.data is not distinct from/i,
   'A consolidação deve comparar a fotografia integral de cada aluno com a fonte actual.');
-assert.match(sql, /jsonb_agg\(jsonb_build_object\('id',n\.id::text\) \|\| n\.data order by n\.id\)/i,
+assert.match(sql, /jsonb_agg\(jsonb_build_object\('id',n\.id::text\) \|\| n\.data order by n\.id::text collate "C"\)/i,
   'A consolidação deve comparar as classificações completas por aluno com as notas actuais.');
 assert.match(sql, /v_current_note_count <> v_snapshot_note_count/i,
   'A consolidação deve detectar classificações novas ou removidas depois da análise.');
