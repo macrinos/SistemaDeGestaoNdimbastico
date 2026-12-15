@@ -39,7 +39,7 @@ for (const [mapFile, template] of specs) {
     if(a.t==='s'&&v)value=ss[Number(v[1])]??'';
     else if(a.t==='inlineStr')value=textOf(body);
     else if(v)value=decode(v[1]);
-    const formula=body.match(/<f(?:\\s[^>]*)?>([\\s\\S]*?)<\\/f>/)?.[1]||'';
+    const formula=body.match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/)?.[1]||'';
     if(value!==''||formula)cells.push({ref:a.r,value:String(value).replace(/\s+/g,' ').trim(),formula});
 
   }
