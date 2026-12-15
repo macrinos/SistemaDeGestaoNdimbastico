@@ -76,7 +76,7 @@ jobs:
           workflow = Path('.github/workflows/validar-historico-escolar.yml')
           text = workflow.read_text()
           marker = "assert \"const confirmedWaiting=allRows.filter(r=>['confirmed_existing','create_new'].includes(r.match_status)).length\" in history_js"
-          extra = "          assert \"const pendingForContext=allRows.some(r=>['candidate','pending'].includes(r.match_status))\" in history_js\\n          assert \"let commit=null,commitError=null\" in history_js\\n"
+          extra = "          assert \"const pendingForContext=allRows.some(r=>['candidate','pending'].includes(r.match_status))\" in history_js\n          assert \"let commit=null,commitError=null\" in history_js\n"
           if 'const pendingForContext=allRows.some' not in text:
               if marker not in text:
                   raise SystemExit('Não foi possível localizar a asserção de referência para preservar os dois contratos de importação.')
@@ -89,8 +89,8 @@ jobs:
               pos = text.find(marker)
               if pos < 0:
                   raise SystemExit('Não foi possível localizar a validação da cache do relatório.')
-              line_end = text.find('\\n', pos)
-              text = text[:line_end+1] + "assert.ok(index.includes('20261214-official-final1'), 'A cache da nota final oficial deve continuar renovada.');\\n" + text[line_end+1:]
+              line_end = text.find('\n', pos)
+              text = text[:line_end+1] + "assert.ok(index.includes('20261214-official-final1'), 'A cache da nota final oficial deve continuar renovada.');\n" + text[line_end+1:]
               transition.write_text(text)
           PY
           python3 - <<'PY'
@@ -184,7 +184,7 @@ jobs:
           source_start = source.index('function buildImportReportGroups')
           source_end = source.index('async function openImport', source_start)
           report = source[source_start:source_end]
-          old = "if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');\\n\\n const sorted="
+          old = "if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');\n\n const sorted="
           new = """if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
@@ -193,7 +193,7 @@ jobs:
           if old not in report:
               raise SystemExit('Não foi possível integrar a análise de históricos incompletos no relatório agregado.')
           report = report.replace(old, new, 1)
-          old = "XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');\\n const used=new Set(['resumo']);"
+          old = "XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');\n const used=new Set(['resumo']);"
           new = """XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
  const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
  XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
@@ -216,7 +216,7 @@ jobs:
           index = Path('index.html')
           html = index.read_text()
           import re
-          html, count = re.subn(r'js/academic-history\\.js\\?v=[^\\" ]+', 'js/academic-history.js?v=20261215-archive-transition-incomplete1', html, count=1)
+          html, count = re.subn(r'js/academic-history\.js\?v=[^\\" ]+', 'js/academic-history.js?v=20261215-archive-transition-incomplete1', html, count=1)
           if count != 1:
               raise SystemExit('Não foi possível actualizar a versão de cache do Histórico Escolar.')
 
@@ -234,14 +234,14 @@ jobs:
           marker = "test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada'"
           if marker not in test_text:
               source_start = source_tests.index(marker)
-              source_end = source_tests.index('\\n});', source_start) + 4
+              source_end = source_tests.index('\n});', source_start) + 4
               report_test = source_tests[source_start:source_end]
               insert_before = "test('reimportação substitui todas as importações"
               pos = test_text.find(insert_before)
               if pos < 0:
-                  test_text += '\\n\\n' + report_test + '\\n'
+                  test_text += '\n\n' + report_test + '\n'
               else:
-                  test_text = test_text[:pos] + report_test + '\\n\\n' + test_text[pos:]
+                  test_text = test_text[:pos] + report_test + '\n\n' + test_text[pos:]
           tests.write_text(test_text)
           PY
       - name: Install XLSX test dependency
