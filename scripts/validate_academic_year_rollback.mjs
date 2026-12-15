@@ -20,7 +20,7 @@ const requiredSql = [
   'v_current is distinct from v_snapshot.after_snapshot',
   "snapshot_status='blocked'",
   "status='rolled_back'",
-  "'public.academic_history_student_links'",
+  "'academic_history_student_links'",
   'public.academic_history_enrollments',
   'public.academic_history_grades',
   'public.academic_history_students',
