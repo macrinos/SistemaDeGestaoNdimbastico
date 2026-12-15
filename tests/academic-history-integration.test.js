@@ -456,6 +456,24 @@ test('RPC SQL grava MT1/MT2/MT3, recalcula MFD e mantém auditoria e proveniênc
   assert.match(manualTermMigration,/security definer/i);
   assert.match(manualTermMigration,/round\(\(coalesce\(v_mt1,0\)\+coalesce\(v_mt2,0\)\+coalesce\(v_mt3,0\)\)\/3,0\)/i);
   assert.match(manualTermMigration,/academic_history_audit_log/i);
-  assert.match(manualTermMigration,/grade_source='manual'/i);
+  assert.match(manualTermMigration,/grade_source=case when/i);
   assert.match(manualTermMigration,/record_source='manual'/i);
+});
+
+test('Notas MT editadas manualmente passam a prevalecer sobre FINAL antigo no certificado',async()=>{
+  const grades=[
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT1',12),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT2',15),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MT3',18),grade_source:'manual'},
+    {...grade('lingua_portuguesa','Língua Portuguesa','MFD',15),grade_source:'manual'},
+    grade('lingua_portuguesa','Língua Portuguesa','FINAL',8)
+  ];
+  const original=async()=>({
+    ciclo:['EJA1','EJA2'],idxAtual:1,npClasse:{EJA1:{},EJA2:{}},
+    mFinais:{},mGeral:0,disciplinasPorClasse:{EJA1:[],EJA2:[]},dd:[]
+  });
+  const {window,handlers}=makeHistoryContext([{enrollment:enrollment('EJA1'),grades}],{calcNotasCiclo:original});
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
+  assert.equal(result.npClasse.EJA1['Língua Portuguesa'],15,'a MFD recalculada a partir das MT manuais prevalece sobre a FINAL anterior');
 });
