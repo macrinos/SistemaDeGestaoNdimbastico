@@ -1147,15 +1147,13 @@
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
     const doc = pkg.docs[termName];
+    const writer = createSheetCellWriter(doc);
     const layout = map.studentData && map.studentData.layout;
     const isSplitDate = layout === 'split-date-parts';
     const isLegacyTransition = ['7a-transicao', '8a-transicao'].includes(map.id);
     const write = (ref, value, kind = 'text') => {
-      clearCellInput(doc, ref);
-      if (value !== null && value !== undefined && value !== '') {
-        if (setCellValue(doc, ref, value, kind) === false) {
-          throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
-        }
+      if (writer.set(ref, value, kind, true) === false) {
+        throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
       }
     };
     const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
@@ -1255,9 +1253,9 @@
       }
       cell.removeAttribute('t');
     }
-    function set(ref, value, kind) {
+    function set(ref, value, kind, replaceFormula = false) {
       const cell = getOrCreateCell(ref);
-      if (firstByName(cell, 'f')) return false;
+      if (firstByName(cell, 'f') && !replaceFormula) return false;
       for (const child of Array.from(cell.children)) {
         if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
       }
@@ -1719,9 +1717,9 @@
       writeList(pkg, map, students, classLanguage);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
+      reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
       const termIdentityStats = writeTermStudentIdentity(pkg, map, students);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
-      reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
