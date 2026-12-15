@@ -1251,7 +1251,13 @@ async function renderStudentHistory(studentId,target){
    records.map(item=>{
     const e=item.enrollment,c=item.curriculum||{};
     const grades=item.grades||[];
-    const hasManualGrade=grades.some(g=>g.grade_source==='manual');
+    const visibleGrades=grades.filter(g=>{
+      if(g.discipline_code!=='lingua_estrangeira'||!e.foreign_language)return true;
+      if(g.discipline_variant&&g.discipline_variant!==e.foreign_language)return false;
+      if(!g.discipline_variant&&grades.some(other=>other.discipline_code===g.discipline_code&&other.grade_type===g.grade_type&&other.discipline_variant===e.foreign_language))return false;
+      return true;
+    });
+    const hasManualGrade=visibleGrades.some(g=>g.grade_source==='manual');
     const sourceLabel=e.record_source==='manual'?'Registo manual':(e.source_file_name||'Importação');
     const manualLabel=hasManualGrade?' · Contém classificações corrigidas manualmente':'';
     const by={};
