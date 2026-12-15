@@ -121,9 +121,9 @@
 - Testes de integração cobrem a separação MFD/FINAL, precedência de FINAL nos Certificados, fallback de MFD, aprovação obrigatória para emissão, Termo individual com histórico central, ciclos regular e EJA, consulta de anos arquivados, Mini-Pauta, Pautas, Boletim e ligação do Certificado DOCX ao cálculo central.
 - A consulta de anos anteriores passou a listar os anos a partir de `academic_history_enrollments`, carregar alunos/notas do Histórico Escolar central e emitir Termos a partir da identidade histórica permanente. Deixou de depender de `getAllAlunosAno()`, que filtra pelo ano activo.
 - A vista de anos arquivados é de consulta: não altera matrículas nem classificações imutáveis; correcções seguem a importação de substituição auditada.
-- A Pauta Geral, a Pauta Trimestral e a exportação Excel do Termo continuam limitadas aos registos operacionais de `S.ano`; não recebem notas de anos arquivados. A auditoria das mini-pautas e dos restantes modelos DOCX continua pendente.
+- A Pauta Geral, a Pauta Trimestral, a Mini-Pauta, o Boletim e a exportação Excel do Termo continuam limitados aos registos operacionais de `S.ano`; não recebem notas de anos arquivados. A verificação visual dos modelos DOCX originais continua pendente.
 - GitHub Actions: execução #755 concluída com sucesso — 45 testes aprovados, 0 falhas — incluindo consulta anual central, Termos, Certificados (apenas aprovados), Mini-Pauta, Pautas, Boletim, DOCX e ZIP.
-- Limite actual: os 42 testes automatizados não substituem a emissão real no navegador com uma cópia isolada da base de dados nem a verificação visual dos modelos DOCX originais. Essas duas validações manuais continuam pendentes antes de activar o novo ano.
+- Limite actual: os 45 testes automatizados não substituem a emissão real no navegador com uma cópia isolada da base de dados nem a verificação visual dos modelos DOCX originais. Essas duas validações manuais continuam pendentes antes de activar o novo ano.
 
 ## Fase 7 — abertura explícita do novo Ano Lectivo
 
@@ -162,7 +162,7 @@
 ## Estado global da implementação
 
 - Branch de trabalho: `feat/conclusao-transicao-ano-lectivo`.
-- Validação GitHub Actions: regressão completa #755 aprovada (45/45 testes, incluindo verificações de sintaxe dos módulos) e validação da transição anual #202 aprovada. Commit validado: `0ecf060426f331b685795f9df3e5caa971ffd5f5`; alterações de emissão de Certificados e testes de elegibilidade validadas na execução #755.
+- Validação GitHub Actions: regressão completa #755 aprovada (45/45 testes e verificações de sintaxe) no commit `c4d520f0b9c51e056c0c1643f5c60d71e399f98a`; validação da transição anual #202 aprovada no commit `0ecf060426f331b685795f9df3e5caa971ffd5f5`.
 - A validação não executa as migrações nem simula uma operação completa com dados reais no navegador. A verificação end-to-end fica para a integração controlada.
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
