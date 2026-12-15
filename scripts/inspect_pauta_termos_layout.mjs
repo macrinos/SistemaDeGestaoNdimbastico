@@ -31,7 +31,7 @@ for(const file of files){
   const rows=new Map();
   for(const cell of doc.getElementsByTagNameNS(NS,'c')){
     const ref=cell.getAttribute('r')||'',m=ref.match(/^(\$?[A-Z]+)(\$?)(\d+)$/);
-    if(!m)continue;
+    if(!m||Number(m[3])>100)continue;
     const inline=cell.getElementsByTagNameNS(NS,'t')[0];
     let value=cell.getAttribute('t')==='inlineStr'?(inline?.textContent||''):(cell.getElementsByTagNameNS(NS,'v')[0]?.textContent||'');
     if(cell.getAttribute('t')==='s')value=shared[Number(value)]??value;
