@@ -10,6 +10,7 @@ assert.ok(migration.includes('security invoker'), 'A RPC de transição deve res
 assert.ok(/select\s+status\s+into\s+v_previous_closure_status[\s\S]+?where id=v_closure\.previous_version_id/i.test(migration), 'A transição deve recuperar o estado da versão anterior ao reabrir.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'Apenas o administrador pode executar a transição.');
 assert.ok(migration.includes("v_closure.status<>'reviewing'"), 'A revisão administrativa tem de anteceder a materialização.');
+assert.ok(migration.includes('v_new_enrollment_was_existing := false;'), 'O estado de existência da matrícula seguinte deve ser reiniciado em cada aluno para não contaminar a auditoria da matrícula corrente.');
 assert.ok(migration.includes("v_closure.status in ('transition_ready','archived','opened')"), 'A repetição da transição deve ser idempotente depois da materialização e do arquivo.');
 assert.ok(!migration.includes("a.archive_status='verified'"), 'A materialização deve anteceder o arquivo final.');
 assert.ok(migration.includes("identity_status not in ('linked','created_new')"), 'Identidades pendentes bloqueiam a transição.');
