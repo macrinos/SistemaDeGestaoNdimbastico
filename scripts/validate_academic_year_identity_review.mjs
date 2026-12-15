@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 
 const migrationBase = readFileSync(new URL('../supabase/migrations/20261214230000_academic_year_identity_review.sql', import.meta.url), 'utf8');
 const guardMigration = readFileSync(new URL('../supabase/migrations/20261215120000_academic_year_final_audit_guards.sql', import.meta.url), 'utf8');
-const migration = migrationBase + '\n' + guardMigration;
+const repeatOutcomeMigration = readFileSync(new URL('../supabase/migrations/20261215130000_academic_year_repeat_decision_outcomes.sql', import.meta.url), 'utf8');
+const migration = migrationBase + '\n' + guardMigration + '\n' + repeatOutcomeMigration;
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 
 for (const fn of [
@@ -11,11 +12,13 @@ for (const fn of [
   'get_academic_year_identity_reviews',
   'resolve_academic_year_identity',
   'get_academic_year_transition_reviews',
-  'approve_academic_year_repeat'
+  'approve_academic_year_repeat',
+  'reject_academic_year_repeat'
 ]) assert.ok(migration.includes('function public.' + fn), 'RPC ausente: ' + fn);
 
 assert.equal(migrationBase.split(String.fromCharCode(36).repeat(2)).length - 1, 10, 'As cinco RPCs originais devem manter delimitadores SQL completos.');
 assert.equal(guardMigration.split(String.fromCharCode(36).repeat(2)).length - 1, 4, 'As duas RPCs adicionais de auditoria devem ter delimitadores SQL completos.');
+assert.equal(repeatOutcomeMigration.split(String.fromCharCode(36).repeat(2)).length - 1, 4, 'A decisão negativa e a RPC de transição actualizada devem ter delimitadores SQL completos.');
 assert.ok(migration.includes('security invoker'), 'As RPCs devem respeitar RLS.');
 assert.ok(migration.includes('auth.uid() is null or not private.is_admin()'), 'As operações devem exigir administrador autenticado.');
 assert.ok(migration.includes('from public.academic_history_student_links l'), 'Ligações históricas já confirmadas devem ter prioridade.');
@@ -41,6 +44,11 @@ assert.ok(js.includes('search_academic_history_candidates'), 'A Secretaria deve 
 assert.ok(js.includes('resolve_academic_year_identity'), 'A interface deve permitir associar/criar identidade.');
 assert.ok(js.includes('get_academic_year_transition_reviews'), 'A interface deve consultar as reprovações pendentes.');
 assert.ok(js.includes('approve_academic_year_repeat'), 'A interface deve permitir aprovar repetência.');
+assert.ok(migration.includes('repeat_not_authorized'), 'A decisão de não autorizar repetência deve gerar auditoria própria.');
+assert.ok(migration.includes("transition_type='no_continuation'"), 'A decisão negativa deve criar um destino sem matrícula.');
+assert.ok(js.includes('reject_academic_year_repeat'), 'A interface deve permitir não autorizar a continuidade.');
+assert.ok(js.includes('Não autorizar continuidade'), 'A interface deve apresentar a decisão negativa.');
+
 assert.ok(js.includes('normalizeIdentityBirthDate'), 'A data de nascimento deve ser normalizada antes de criar uma identidade.');
 assert.ok(js.includes('process_number_normalized:normalizeIdentityProcess'), 'Os resultados devem preservar o número de processo normalizado.');
 assert.ok(js.includes('full_name_normalized:normalizeIdentityName'), 'Os resultados devem preservar o nome normalizado.');
