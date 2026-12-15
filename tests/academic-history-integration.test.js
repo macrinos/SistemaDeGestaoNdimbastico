@@ -291,3 +291,25 @@ test('consulta de anos anteriores usa exclusivamente o Histórico Escolar centra
   const termSource=appSource.slice(termStart,termEnd);
   assert.match(termSource,/getStudentHistoryByAcademicId/);
 });
+
+
+test('cálculo do Certificado recebe o estado final consolidado do próprio ano',async()=>{
+  const records=[
+    {enrollment:enrollment('7',{id:'E7',school_year:'2023/2024'}),grades:[
+      grade('lingua_portuguesa','Língua Portuguesa','MFD',12),
+      grade('lingua_portuguesa','Língua Portuguesa','FINAL',12)
+    ]},
+    {enrollment:enrollment('9',{id:'E9',school_year:'2026/2027',final_status:'reprovado'}),grades:[]}
+  ];
+  const original=async()=>({
+    ciclo:['7','8','9'],idxAtual:2,
+    npClasse:{'7':{},'8':{},'9':{}},
+    disciplinasPorClasse:{'7':[],'8':[],'9':[]},
+    dd:[],mFinais:{},mGeral:null
+  });
+  const {window,handlers}=makeHistoryContext(records,{calcNotasCiclo:original});
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Aluno Teste',classe:'9',anoLectivo:'2026/2027'});
+  assert.equal(result._academicHistoryCurrentStatusPresent,true);
+  assert.equal(result._academicHistoryCurrentStatus,'reprovado');
+});
