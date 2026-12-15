@@ -15,6 +15,7 @@ on:
       - 'tests/academic-history-xlsm.test.js'
       - 'js/academic-year-lifecycle.js'
       - 'index.html'
+      - 'supabase/migrations/20261215*.sql'
       - 'supabase/migrations/20261214*_academic_year*.sql'
       - 'supabase/migrations/20261214*_consolidate_academic_year_results.sql'
       - 'supabase/migrations/20261214*_begin_academic_year_closure.sql'
