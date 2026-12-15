@@ -1,1 +1,1 @@
-Retry with aggregated report extended for blocked and indeterminate transfers.
+Retry ordered reconciliation with adjusted report row-offset tests.
