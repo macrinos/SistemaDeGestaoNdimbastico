@@ -144,13 +144,14 @@ async function persistResults(){
   if(begin.error)throw begin.error;
   const closureId=begin.data;
   if(!closureId)throw new Error('O Supabase não devolveu o identificador do encerramento.');
-  const testSnapshot=await client.from('academic_year_test_snapshots').select('is_test').eq('closure_id',closureId).maybeSingle();
-  if(testSnapshot.error)throw testSnapshot.error;
-  lastClosureIsTest=!!testSnapshot.data?.is_test;
   lastClosureId=closureId;
   lastClosureSchoolYear=lastAnalysis.year;
   lastClosureNextYear=lastAnalysis.nextYear;
   lastClosureStatus='draft';
+  lastClosureIsTest=requestedTestMode;
+  const testSnapshot=await client.from('academic_year_test_snapshots').select('is_test').eq('closure_id',closureId).maybeSingle();
+  if(testSnapshot.error)throw testSnapshot.error;
+  lastClosureIsTest=!!testSnapshot.data?.is_test;
   renderArchiveButton();
   const results=lastAnalysis.rows.map(({student,result})=>{
    const status=result.status||'';
