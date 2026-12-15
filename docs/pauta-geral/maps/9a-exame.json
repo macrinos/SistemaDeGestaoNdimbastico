@@ -447,8 +447,11 @@
   "studentData": {
     "firstRow": 5,
     "lastRow": 64,
-    "layout": "full-date",
+    "layout": "date-parts-with-formula",
     "columns": {
+      "birthDay": "C",
+      "birthMonth": "D",
+      "birthYear": "E",
       "birthDate": "F",
       "naturalidade": "G",
       "municipio": "H",
@@ -461,6 +464,6 @@
       "biLoc": "O",
       "sexo": "P"
     },
-    "birthDateFormula": ""
+    "birthDateFormula": "F"
   }
 }
