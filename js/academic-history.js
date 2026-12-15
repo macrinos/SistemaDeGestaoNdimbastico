@@ -1063,9 +1063,10 @@ function historicalLanguageFor(enrollment,gradeVariant){
  if(variant==='ingles')return 'Língua Inglesa';
  return '';
 }
-function mapGrades(enrollment){
+function mapGrades(item){
  const by={};
- const allGrades=enrollment.grades||[];
+ const enrollment=item.enrollment||item;
+ const allGrades=item.grades||enrollment.grades||[];
  for(const g of allGrades){
   let variant=g.discipline_variant||'';
   if(g.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language){
