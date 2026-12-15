@@ -248,3 +248,45 @@ test('consulta anual usa matrículas centrais, preserva MFD e FINAL e não depen
   assert.equal(all.students.length,2,'o Termo de um ano anterior consegue recuperar o percurso completo da identidade');
   assert.equal(all.notes.length,2);
 });
+
+
+test('Certificado usa FINAL arquivada sem consultar novamente o Conselho do ano histórico',async()=>{
+  const records=[{enrollment:enrollment('7',{school_year:'2024/2025'}),grades:[
+    grade('lingua_portuguesa','Língua Portuguesa','MFD',16),
+    grade('lingua_portuguesa','Língua Portuguesa','FINAL',10)
+  ]}];
+  const calls=[];
+  const original=async()=>({
+    ciclo:['7','8','9'],idxAtual:2,
+    npClasse:{'7':{},'8':{},'9':{}},
+    disciplinasPorClasse:{'7':[],'8':[],'9':[]},
+    dd:[],mFinais:{},mGeral:null
+  });
+  const {window,handlers}=makeHistoryContext(records,{
+    calcNotasCiclo:original,
+    _sgeExigirDecisoesConselhoActualizadas:async year=>calls.push(year)
+  });
+  handlers['sge-login-ok']();
+  const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',classe:'9'});
+  assert.equal(result.npClasse['7']['Língua Portuguesa'],10);
+  assert.deepEqual(calls,[],'a FINAL arquivada já contém a decisão oficial do Conselho');
+});
+
+test('consulta de anos anteriores usa exclusivamente o Histórico Escolar central',()=>{
+  const start=appSource.indexOf('async function abrirConsultaAnos(');
+  const end=appSource.indexOf('\nasync function abrirAnoDetalhe(',start);
+  assert.notEqual(start,-1);
+  assert.notEqual(end,-1);
+  const listSource=appSource.slice(start,end);
+  assert.match(listSource,/AcademicHistory\.listSchoolYears/);
+  assert.doesNotMatch(listSource,/getAllAlunosAno|dbAll\(['"]alunos/);
+  const detailStart=appSource.indexOf('async function abrirAnoDetalhe(');
+  const detailEnd=appSource.indexOf('\nasync function imprimirTermoUnicoAnoAnt(',detailStart);
+  const detailSource=appSource.slice(detailStart,detailEnd);
+  assert.match(detailSource,/AcademicHistory\.getYearData/);
+  assert.doesNotMatch(detailSource,/getAllAlunosAno|getAllNotasAno/);
+  const termStart=appSource.indexOf('async function imprimirTermoUnicoAnoAnt(');
+  const termEnd=appSource.indexOf('\nasync function imprimirTermoAnoAnt(',termStart);
+  const termSource=appSource.slice(termStart,termEnd);
+  assert.match(termSource,/getStudentHistoryByAcademicId/);
+});
