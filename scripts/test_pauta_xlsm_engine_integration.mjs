@@ -22,6 +22,10 @@ function cellValue(doc, ref) {
   if(cell.getAttribute('t')==='inlineStr'&&inline)return inline.textContent;
   return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
 }
+function hasFormula(doc, ref) {
+  const cell=[...doc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')].find(c=>c.getAttribute('r')===ref);
+  return !!cell?.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f').length;
+}
 async function sheetDoc(zip, sheetName) {
   const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
   const rel=readXml(await zip.file('xl/_rels/workbook.xml.rels').async('text'));
@@ -71,7 +75,28 @@ async function generate(classCode,mapFile,template) {
   w.console=console;
   w.alert=message=>{throw new Error('alert inesperado: '+message);};
   w.toast=()=>{};
-  w.S={ano:'2025/2026',directores:[]};
+  w.S={ano:'2025/2026',directores:[
+    {classe:'7',turma:'G',nome:'Director Histórico 7'},
+    {classe:'8',turma:'G',nome:'Director Histórico 8'},
+    {classe:'EJA1',turma:'G',nome:'Director Histórico EJA1'}
+  ]};
+  w.currentUser={role:'admin'};
+  w.AcademicHistory={
+    getTermData:async student=>{
+      const classes=classCode==='8'?['7']:classCode==='9'?['7','8']:classCode==='EJA2'?['EJA1']:[];
+      const historicStudents=classes.map((cl,index)=>({
+        id:'historic-'+student.id+'-'+cl,nome:student.nome,processo:student.processo,
+        classe:cl,anoLectivo:'2024/2025',turma:'G',periodo:'Manhã',
+        ordem:String(10+index),_historicoCentral:true,_historicoStatus:'aprovado'
+      }));
+      const historicNotes=historicStudents.flatMap(historic=>disciplines.map(d=>({
+        id:'note-'+historic.id+'-'+norm(d),alunoId:historic.id,disciplina:d,
+        anoLectivo:historic.anoLectivo,mt1:10,mt2:11,mt3:12,
+        _historicMFD:11,_academicHistory:true
+      })));
+      return {students:historicStudents,notes:historicNotes};
+    }
+  };
   w.cls=code=>code==='EJA1'?'1º Ano EJA':code==='EJA2'?'2º Ano EJA':code+'ª Classe';
   w.discs=student=>{const list=disciplines.slice();list[1]=student.lingua==='Francês'?'Língua Francesa':'Língua Inglesa';return list;};
   w.ensureDB=async()=>{};
@@ -105,6 +130,7 @@ async function generate(classCode,mapFile,template) {
   const inicio=await sheetDoc(zip,map.sheets.metadata);
   const lista=await sheetDoc(zip,map.sheets.students);
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
+  const termos=await sheetDoc(zip,'Termos de Frequência');
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
@@ -129,7 +155,41 @@ async function generate(classCode,mapFile,template) {
   if(classCode!=='EJA1') assert.equal(teacherCount,12,classCode+': professores não foram escritos');
   assert.equal(audit.professores,12,classCode+': contagem de professores na auditoria');
   assert.equal(audit.alunosOutraLingua,1,classCode+': contagem de alunos de outra língua');
-  console.log('PASS '+classCode+': 58 alunos; língua minoritária com notas; metadados; lista; professores; VBA byte a byte.');
+  const expectedHistory=classCode==='9'?116:['8','EJA2'].includes(classCode)?58:0;
+  assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
+  if(classCode==='8'){
+    assert.equal(cellValue(termos,'F18'),'7ª Classe','8ª: classe histórica no primeiro bloco');
+    assert.equal(cellValue(termos,'I18'),'Turma: G','8ª: turma histórica');
+    assert.equal(cellValue(termos,'K18'),'Nº 10','8ª: número de ordem histórico');
+    assert.equal(cellValue(termos,'F19'),'Período: Manhã','8ª: período histórico');
+    assert.equal(cellValue(termos,'I19'),'Ano Lectivo 2024/2025','8ª: ano histórico');
+    assert.equal(cellValue(termos,'F21'),'10','8ª: MT1 histórica');
+    assert.equal(cellValue(termos,'G21'),'11','8ª: MT2 histórica');
+    assert.equal(cellValue(termos,'H21'),'12','8ª: MT3 histórica');
+    assert.equal(cellValue(termos,'I21'),'11','8ª: MFD histórica');
+    assert.equal(cellValue(termos,'F34'),'APROVADO/A','8ª: situação histórica');
+    assert.equal(cellValue(termos,'F35'),'Director Histórico 7','8ª: director histórico');
+    assert.ok(hasFormula(termos,'N21'),'8ª: fórmula da classe actual foi preservada');
+  }
+  if(classCode==='9'){
+    assert.equal(cellValue(termos,'F18'),'7ª Classe','9ª: 7ª classe histórica');
+    assert.equal(cellValue(termos,'N18'),'8ª Classe','9ª: 8ª classe histórica');
+    assert.equal(cellValue(termos,'F21'),'10','9ª: nota da 7ª classe');
+    assert.equal(cellValue(termos,'N21'),'10','9ª: nota da 8ª classe');
+    assert.equal(cellValue(termos,'F34'),'APROVADO/A','9ª: situação da 7ª classe');
+    assert.equal(cellValue(termos,'N34'),'APROVADO/A','9ª: situação da 8ª classe');
+    assert.ok(hasFormula(termos,'V21'),'9ª: fórmula da classe actual foi preservada');
+  }
+  if(classCode==='EJA2'){
+    assert.equal(cellValue(termos,'F18'),'1º Ano','EJA2: identificação do 1º Ano histórico');
+    assert.equal(cellValue(termos,'I18'),'Turma: G','EJA2: turma histórica');
+    assert.equal(cellValue(termos,'K18'),'Nº 10','EJA2: ordem histórica');
+    assert.equal(cellValue(termos,'F21'),'10','EJA2: MT1 histórica');
+    assert.equal(cellValue(termos,'I21'),'11','EJA2: MFD histórica');
+    assert.equal(cellValue(termos,'F34'),'APROVADO/A','EJA2: situação histórica');
+    assert.ok(hasFormula(termos,'N21'),'EJA2: fórmula da classe actual foi preservada');
+  }
+  console.log('PASS '+classCode+': 58 alunos; língua minoritária; histórico dos anos anteriores; metadados; lista; professores; VBA byte a byte.');
   dom.window.close();
   mark('MODELO APROVADO');
 }
