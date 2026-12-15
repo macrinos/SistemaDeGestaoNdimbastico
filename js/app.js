@@ -3869,7 +3869,7 @@ function discs(aluno) {
   // usa-se a opção registada no aluno. Normalizar rótulos evita tratar
   // "Língua Francesa" como Inglês por não ser exactamente "Francês".
   const dtTurma = (S.directores||[]).find(d => d.classe === (aluno&&aluno.classe) && d.turma === (aluno&&aluno.turma));
-  const linguaRaw = (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
+  const linguaRaw = (aluno && aluno._historicalLanguageOverride) || (dtTurma && dtTurma.lingua) || (aluno && aluno.lingua) || '';
   const lng = /fran[cç]/i.test(String(linguaRaw)) ? 'Língua Francesa' : 'Língua Inglesa';
 
   let lista;
@@ -8243,7 +8243,7 @@ async function previewTermo(aid, modoEdicao){
       ((aHist.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||'').toLowerCase().includes('ingl')?'ingles':''))||
       (historicLanguageNote?.disciplina==='Língua Francesa'?'frances':(historicLanguageNote?.disciplina==='Língua Inglesa'?'ingles':''))
     ):'';
-    ddCol=discs({...a,classe:cl,turma:aHist?.turma||a.turma,lingua:historicLanguageVariant==='frances'?'Francês':(historicLanguageVariant==='ingles'?'Inglês':(aHist?.lingua||a.lingua)),periodo:isNoite?'Noite':a.periodo});
+    ddCol=discs({...a,classe:cl,turma:aHist?.turma||a.turma,lingua:historicLanguageVariant==='frances'?'Francês':(historicLanguageVariant==='ingles'?'Inglês':(aHist?.lingua||a.lingua)),_historicalLanguageOverride:ci<idxClsAtual&&historicLanguageVariant?(historicLanguageVariant==='frances'?'Francês':'Inglês'):undefined,periodo:isNoite?'Noite':a.periodo});
     const titulo=isNoite?(ci===0?'1º Ano EJA':'2º Ano EJA'):(cl+'ª Classe');
     let nOrdem='--', anoH='---', trm='--';
     if(aHist){
