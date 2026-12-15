@@ -26,9 +26,9 @@ for (const [mapFile, template] of specs) {
   const sheetRelPath=path.posix.join(path.posix.dirname(target),'_rels',path.posix.basename(target)+'.rels');
   const sheetRelFile=zip.file(sheetRelPath);
   const sheetRel=sheetRelFile?await sheetRelFile.async('string'):'';
-  const drawingTargets=[...sheetRel.matchAll(/<Relationship\\b([^>]*)\\/>/g)].map(m=>Object.fromEntries([...m[1].matchAll(/([\\w:]+)=\"([^\"]*)\"/g)].map(x=>[x[1],decode(x[2])]))).filter(a=>a.Type&&a.Type.endsWith('/drawing')).map(a=>path.posix.normalize(path.posix.join(path.posix.dirname(target),a.Target)));
+  const drawingTargets=[...sheetRel.matchAll(/<Relationship\b([^>]*)\/>/g)].map(m=>Object.fromEntries([...m[1].matchAll(/([\w:]+)=\"([^\"]*)\"/g)].map(x=>[x[1],decode(x[2])]))).filter(a=>a.Type&&a.Type.endsWith('/drawing')).map(a=>path.posix.normalize(path.posix.join(path.posix.dirname(target),a.Target)));
   const drawingTexts=[];
-  for(const drawingPath of drawingTargets){const drawingXml=await zip.file(drawingPath).async('string');for(const m of drawingXml.matchAll(/<a:t>([\\s\\S]*?)<\\/a:t>/g))drawingTexts.push(decode(m[1]));}
+  for(const drawingPath of drawingTargets){const drawingXml=await zip.file(drawingPath).async('string');for(const m of drawingXml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g))drawingTexts.push(decode(m[1]));}
   const ssFile=zip.file('xl/sharedStrings.xml');
   const ss=ssFile? [...(await ssFile.async('string')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>textOf(m[1])):[];
   const cells=[];
