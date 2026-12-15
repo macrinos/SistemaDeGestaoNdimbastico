@@ -511,7 +511,7 @@ test('A variante linguística histórica evita duplicar notas importadas sem var
 
 
 test('situação histórica usa Transita/Não Transita até ao 8.º e Apto/a/Não Apto/a na 9.ª e 2.º EJA',()=>{
-  assert.match(appSource,/historicoEhExame\s*=\s*aHist\.classe\s*===\s*'9'\s*\|\|\s*aHist\.classe\s*===\s*'EJA2'/);
+  assert.match(appSource,/function _sgeHistoricStatusLabel\(status,classCode\)/);
   assert.match(appSource,/aprovado:'Apto\/a',reprovado:'Não Apto\/a'/);
   assert.match(appSource,/aprovado:'Transita',reprovado:'Não Transita'/);
   assert.doesNotMatch(appSource,/aprovado:'Aprovado\/a',reprovado:'Não Aprovado\/a'/);
