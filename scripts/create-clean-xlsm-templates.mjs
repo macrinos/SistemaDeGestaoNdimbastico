@@ -110,11 +110,23 @@ for(const [source,dest] of specs) {
   const originalCells=xmlCells(xml,shared);
   const clear=targets[sheet]||new Set();
   for(const c of originalCells) if(clear.has(c.ref) && attr(c.attrs,'t')==='s') sharedIndexes.add(Number(c.value));
-  for(const ref of clear) xml=clearCell(xml,ref);
-  const cacheStats=(xml.match(/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/g)||[]).length;
-  xml=clearFormulaCaches(xml);
+  let clearedCount=0,cacheStats=0;
+  xml=xml.replace(cellRe,(whole,attrs,body)=>{
+   if(body==null)return whole;
+   const ref=attr(attrs,'r'),isFormula=/<(?:[A-Za-z_][\\w.-]*:)?f(?:\\s|>)/.test(body);
+   if(isFormula){
+    cacheStats++;
+    const nextBody=body.replace(/<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*>[\\s\\S]*?<\\/(?:[A-Za-z_][\\w.-]*:)?v\\s*>|<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*\\/>/g,'');
+    return whole.replace(body,nextBody).replace(/\\s+t="(?:str|e|b|n)"/,'');
+   }
+   if(clear.has(ref)){
+    clearedCount++;
+    return whole.replace(body,'').replace(/\\s+t="[^"]*"/,'');
+   }
+   return whole;
+  });
   zip.file(p,xml);
-  report.push({sheet,clearedLiteralCells:clear.size,formulaCells:cacheStats});
+  report.push({sheet,clearedLiteralCells:clearedCount,formulaCells:cacheStats});
  }
  // Remover nomes/contactos dos sharedStrings, sem alterar os índices.
  if(ssXml && sharedIndexes.size) {
