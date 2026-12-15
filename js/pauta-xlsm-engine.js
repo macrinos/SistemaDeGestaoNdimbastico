@@ -1547,10 +1547,20 @@
     pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
     // Serializar para Uint8Array: formato binário comum ao browser e ao
     // Node/JSZip, permitindo validar o pacote antes de o encapsular num Blob.
+    let lastCompressionProgress = -10;
     const output = await pkg.zip.generateAsync({
       type: 'uint8array',
       compression: 'DEFLATE',
-      compressionOptions: { level: 6 }
+      // Os XLSM já contêm imagens e outros binários comprimidos. O nível 1
+      // reduz drasticamente o custo de CPU sem abandonar o formato ZIP/DEFLATE.
+      compressionOptions: { level: 1 },
+      streamFiles: true
+    }, metadata => {
+      const progress = Math.floor(Number(metadata && metadata.percent || 0) / 10) * 10;
+      if (progress >= lastCompressionProgress + 10) {
+        lastCompressionProgress = progress;
+        reportProgress('compressão XLSM', progress + '%');
+      }
     });
     // Reabrir o pacote gerado e comparar o binário VBA byte a byte.
     const checkZip = await JSZip.loadAsync(output, { checkCRC32: true });
