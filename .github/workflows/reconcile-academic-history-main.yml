@@ -33,4 +33,5 @@ jobs:
         run: |
           git fetch origin feat/historico-escolar-validacao-transicao
           git merge -X ours --no-edit origin/feat/historico-escolar-validacao-transicao
+          git checkout HEAD -- .github/workflows/validar-historico-escolar.yml
           git push origin HEAD:feat/relatorio-historicos-incompletos
