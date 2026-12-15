@@ -195,8 +195,15 @@ async function generate(classCode,mapFile,template) {
     assert.equal(cellValue(studentData,'N6'),'Lobito',classCode+': local de emissão');
     assert.equal(cellValue(studentData,'O6'),'F',classCode+': género');
   } else {
+    assert.equal(cellValue(studentData,'C5'),'','Dados dos Alunos: dia estimado deve ficar em branco');
+    assert.equal(cellValue(studentData,'D5'),'','Dados dos Alunos: mês estimado deve ficar em branco');
+    assert.equal(cellValue(studentData,'E5'),'','Dados dos Alunos: ano estimado deve ficar em branco');
     assert.equal(cellValue(studentData,'F5'),'','Dados dos Alunos: data estimada deve ficar em branco');
-    assert.equal(cellValue(studentData,'F6'),'15/06/2008',classCode+': data de nascimento completa');
+    assert.equal(cellValue(studentData,'C6'),'15',classCode+': dia de nascimento auxiliar');
+    assert.equal(cellValue(studentData,'D6'),'Junho',classCode+': mês de nascimento auxiliar');
+    assert.equal(cellValue(studentData,'E6'),'2008',classCode+': ano de nascimento auxiliar');
+    assert.ok(hasFormula(studentData,'F6'),classCode+': fórmula de data completa');
+    assert.ok(cellIndex(studentData).get('F6').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent.includes('DATE(E6,MATCH(D6,'),classCode+': fórmula DATE/MATCH esperada');
     assert.equal(cellValue(studentData,'G6'),'Lobito',classCode+': naturalidade');
     assert.equal(cellValue(studentData,'H6'),'Lobito',classCode+': município');
     assert.equal(cellValue(studentData,'I6'),'Benguela',classCode+': província');
@@ -207,11 +214,8 @@ async function generate(classCode,mapFile,template) {
     assert.equal(cellValue(studentData,'N6'),'01/02/2020',classCode+': data de emissão do BI');
     assert.equal(cellValue(studentData,'O6'),'Lobito',classCode+': local de emissão');
     assert.equal(cellValue(studentData,'P6'),'F',classCode+': género');
-  }
-  if(classCode==='EJA1'){
-    assert.ok(hasFormula(studentData,'F5'),'EJA1: fórmula de data de nascimento em F5');
-    assert.ok(hasFormula(studentData,'F64'),'EJA1: fórmula de data de nascimento em F64');
-    assert.ok(cellIndex(studentData).get('F5').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent.includes('DATE(E5,MATCH(D5,'),'EJA1: fórmula DATE/MATCH esperada');
+    assert.ok(hasFormula(studentData,'F5'),classCode+': fórmula de data de nascimento em F5');
+    assert.ok(hasFormula(studentData,'F64'),classCode+': fórmula de data de nascimento em F64');
   }
   const langStart=map.miniGrades.subjectBlockRows[1];
   const langCol=map.miniGrades.quarter1.mac;
