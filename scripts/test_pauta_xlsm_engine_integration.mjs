@@ -57,6 +57,11 @@ function cellValueXml(xml, ref) {
   if(type==='inlineStr')return (body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)||[])[1]||'';
   return (body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)||[])[1]||'';
 }
+function cellTextXml(xml, ref) {
+  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
+  if(!match)return '';
+  return Array.from(match[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g),m=>m[1]).join('');
+}
 function hasFormulaXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
   return !!match && /<f(?:\s|>)/.test(match[1]);
@@ -239,13 +244,16 @@ async function generate(classCode,mapFile,template,options={}) {
   const mini=await sheetDoc(zip,map.sheets.miniGrades);
   const studentData=await sheetDoc(zip,map.sheets.studentData);
   const termosXml=await sheetXml(zip,'Termos de Frequência');
-  assert.equal(cellValueXml(termosXml,'F13'),'Nome do Aluno: Aluno Teste 01',classCode+': nome do aluno no primeiro termo');
-  assert.equal(cellValueXml(termosXml,'E16'),'Encarregado de Educação: —',classCode+': campo de encarregado vazio identificado');
-  assert.equal(cellValueXml(termosXml,'E17'),'Contacto: —',classCode+': campo de contacto vazio identificado');
+  assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
+  assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
+  assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
+  assert.ok(cellTextXml(termosXml,'E16').includes('Local de trabalho'),classCode+': rótulo fixo do local de trabalho preservado');
+  assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
   const secondTermOffset=48;
-  assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Nome do Aluno: Aluno Teste 02',classCode+': nome do segundo aluno no termo correcto');
-  assert.equal(cellValueXml(termosXml,'E'+(16+secondTermOffset)),'Encarregado de Educação: Encarregado Teste 1',classCode+': encarregado do segundo aluno');
-  assert.equal(cellValueXml(termosXml,'E'+(17+secondTermOffset)),'Contacto: 923000001',classCode+': contacto do segundo aluno');
+  assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
+  assert.ok(cellTextXml(termosXml,'E'+(16+secondTermOffset)).includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
+  assert.ok(cellTextXml(termosXml,'E'+(17+secondTermOffset)).includes('923000001'),classCode+': contacto do segundo aluno');
+  assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito, Município de Lobito',classCode+': naturalidade e município');
     assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Benguela',classCode+': província');
@@ -268,6 +276,14 @@ async function generate(classCode,mapFile,template,options={}) {
   const original=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)));
   const originalVba=await original.file('xl/vbaProject.bin').async('uint8array');
   assert.deepEqual([...vba],[...originalVba],classCode+': VBA alterado');
+  const originalMedia=Object.keys(original.files).filter(name=>name.startsWith('xl/media/') && !original.files[name].dir).sort();
+  const generatedMedia=Object.keys(zip.files).filter(name=>name.startsWith('xl/media/') && !zip.files[name].dir).sort();
+  assert.deepEqual(generatedMedia,originalMedia,classCode+': ficheiros de imagem do modelo foram removidos ou renomeados');
+  for(const mediaName of originalMedia){
+    const before=await original.file(mediaName).async('uint8array');
+    const after=await zip.file(mediaName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': imagem/insígnia alterada em '+mediaName);
+  }
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
   assert.equal(cellValue(inicio,'J7'),options.changeMetadata?'Sala Confirmada':'',classCode+': sala não corresponde à confirmação');
