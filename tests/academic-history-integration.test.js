@@ -372,6 +372,24 @@ test('relatório de importações combina arquivo permanente e situações de tr
   assert.ok(archive.includes('academic_history_import_row_archive'));
 });
 
+test('relatório de importações combina arquivo permanente e situações de transição sem propagar estados antigos',()=>{
+  const migration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql'),'utf8');
+  assert.match(migration,/with versions as/i);
+  assert.match(migration,/all_rows as/i);
+  assert.match(migration,/row_stats as/i);
+  assert.match(migration,/status_stats as/i);
+  assert.match(migration,/enrollment_stats as/i);
+  assert.match(migration,/'blocked'/);
+  assert.match(migration,/'indeterminate'/);
+  assert.match(migration,/v\.is_current/);
+  assert.match(migration,/security invoker/i);
+  assert.match(migration,/set search_path = public, private, pg_temp/i);
+  assert.match(migration,/revoke all on function public\.get_academic_history_import_report\(\)/i);
+  assert.match(migration,/grant execute on function public\.get_academic_history_import_report\(\) to authenticated/i);
+  const archive=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
+  assert.ok(archive.includes('academic_history_import_row_archive'));
+});
+
 test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
   assert.match(historyUiSource,/statusCounts/);
   assert.match(historyUiSource,/exceptions/);
