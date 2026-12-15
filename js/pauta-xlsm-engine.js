@@ -169,11 +169,14 @@
     cell.removeAttribute('t');
   }
   function setCellFormula(doc, ref, formula) {
-    const existing = getCell(doc, ref);
-    if (existing && cellFormula(existing)) return false;
-    setCellValue(doc, ref, '', 'text');
-    const cell = getCell(doc, ref);
+    let cell = getCell(doc, ref);
+    if (!cell) {
+      setCellValue(doc, ref, '', 'text');
+      cell = getCell(doc, ref);
+    }
     if (!cell) throw new Error('Não foi possível preparar a fórmula em ' + ref + '.');
+    const current = firstByName(cell, 'f');
+    if (current && current.textContent === formula) return false;
     for (const child of Array.from(cell.children)) {
       if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
     }
