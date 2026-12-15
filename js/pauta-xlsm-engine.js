@@ -325,9 +325,20 @@
     if (!data) throw new Error('Folha sem sheetData; não é seguro expandi-la.');
     const ops = [...insertions].sort((a,b) => b.at - a.at);
     const cloneOwners = new Map();
+    const reportTiming = (stage, detail, elapsed) => {
+      if (typeof window.__SGE_PautaProgress === 'function') {
+        window.__SGE_PautaProgress('diagnóstico expansão: ' + stage,
+          sheetName + ' | ' + detail + ' | ' + elapsed + 'ms');
+      }
+    };
+    let phaseStart = Date.now();
     for (const op of ops) {
+      const opStart = Date.now();
       const sourceRow = op.copyFrom || (op.at - 1);
+      let t = Date.now();
       const sharedMasters = indexSharedFormulaMasters(doc);
+      reportTiming('índice fórmulas partilhadas', 'linha ' + op.at, Date.now() - t);
+      t = Date.now();
       const clones = [];
       for (let i = 0; i < op.count; i++) {
         const clone = cloneRowForInsertion(
@@ -336,6 +347,8 @@
         clones.push(clone);
         cloneOwners.set(clone, op.at);
       }
+      reportTiming('clonagem de linhas', 'linha ' + op.at + ' (' + op.count + ' cópias)', Date.now() - t);
+      t = Date.now();
       const rows = getRows(data).sort((a,b) => Number(a.getAttribute('r')) - Number(b.getAttribute('r')));
       for (const row of rows) {
         const oldRow = Number(row.getAttribute('r'));
@@ -350,21 +363,30 @@
           }
         }
       }
+      reportTiming('deslocamento de linhas existentes', 'linha ' + op.at + ' (' + rows.length + ' linhas)', Date.now() - t);
+      t = Date.now();
       for (const clone of clones) {
         const next = getRows(data).find(r => Number(r.getAttribute('r')) > Number(clone.getAttribute('r')));
         data.insertBefore(clone, next || null);
       }
+      reportTiming('inserção das cópias no XML', 'linha ' + op.at, Date.now() - t);
+      reportTiming('operação completa', 'linha ' + op.at, Date.now() - opStart);
     }
+    reportTiming('preparação de todas as inserções', ops.length + ' blocos', Date.now() - phaseStart);
     // Ajustar referências estruturais da própria folha.
+    phaseStart = Date.now();
     const opsAsc = [...ops].sort((a,b) => b.at - a.at);
+    let attributeCount = 0;
+    let formulaCount = 0;
     for (const el of Array.from(doc.getElementsByTagName('*'))) {
       for (const attr of Array.from(el.attributes || [])) {
         if (attr.name === 'r' && el.localName === 'row') continue;
         if (attr.name === 'r' && el.localName === 'c') continue;
-        if (/[A-Z]\$?\d/.test(attr.value)) {
+        if (/[A-Z]\\$?\\d/.test(attr.value)) {
           let value = attr.value;
           for (const op of opsAsc) value = replaceRefRows(value, op.at, op.count);
           el.setAttribute(attr.name, value);
+          attributeCount++;
         }
       }
       if (el.localName === 'f' && el.textContent) {
@@ -380,8 +402,10 @@
           formula = shiftFormulaForSheet(formula, sheetName, sheetName, op.at, op.count);
         }
         el.textContent = formula;
+        formulaCount++;
       }
     }
+    reportTiming('reescrita de referências e fórmulas', attributeCount + ' atributos; ' + formulaCount + ' fórmulas', Date.now() - phaseStart);
   }
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
     for (const f of childrenByName(doc, 'f')) {
