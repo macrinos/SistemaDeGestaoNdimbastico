@@ -116,7 +116,7 @@ begin
       group by version_id,coalesce(match_status,'<NULL>')
     ) grouped
     group by grouped.version_id
-  )
+  ),
   enrollment_stats as (
     select e.import_id,
       coalesce(jsonb_agg(jsonb_build_object(
