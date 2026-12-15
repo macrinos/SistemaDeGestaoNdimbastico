@@ -514,5 +514,5 @@ test('situação histórica usa Transita/Não Transita até ao 8.º e Apto/a/Nã
   assert.match(appSource,/function _sgeHistoricStatusLabel\(status,classCode\)/);
   assert.match(appSource,/aprovado:'Apto\/a',reprovado:'Não Apto\/a'/);
   assert.match(appSource,/aprovado:'Transita',reprovado:'Não Transita'/);
-  assert.doesNotMatch(appSource,/aprovado:'Aprovado\/a',reprovado:'Não Aprovado\/a'/);
+  assert.doesNotMatch(appSource,/Aprovado\/a|Não Aprovado\/a/);
 });
