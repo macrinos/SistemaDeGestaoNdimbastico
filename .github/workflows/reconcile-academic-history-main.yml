@@ -1,4 +1,4 @@
-name: Reconcile academic history branch with main
+name: Reconcile academic history sequence with main
 
 on:
   push:
@@ -18,7 +18,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: reconcile-academic-history-main
+  group: reconcile-academic-history-sequence
   cancel-in-progress: false
 
 jobs:
@@ -37,25 +37,41 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Merge current main
+      - name: Reconcile PR 75 with current main
         run: |
-          git fetch origin main
+          git fetch origin main feat/historico-escolar-validacao-transicao
+          git checkout -B feat/historico-escolar-validacao-transicao origin/feat/historico-escolar-validacao-transicao
           git merge --no-edit origin/main || {
-            echo "::error::Merge conflict. No branch update was pushed."
+            echo "::error::Conflict while reconciling PR 75 with main. No merge was pushed."
             git status --short
             git diff --name-only --diff-filter=U
+            git diff --cc -- .github/workflows/validar-historico-escolar.yml js/academic-history.js js/app.js scripts tests
+            exit 1
+          }
+          node --check js/academic-history.js
+          node --check js/app.js
+          node --test tests/academic-history-integration.test.js tests/academic-history-xlsm.test.js
+          git push origin HEAD:feat/historico-escolar-validacao-transicao
+      - name: Reconcile PR 76 on top of updated PR 75
+        run: |
+          git checkout -B feat/relatorio-historicos-incompletos origin/feat/relatorio-historicos-incompletos
+          git merge --no-edit origin/feat/historico-escolar-validacao-transicao || {
+            echo "::error::Conflict while reconciling PR 76 with the updated PR 75. No PR 76 merge was pushed."
+            git status --short
+            git diff --name-only --diff-filter=U
+            git diff --cc -- .github/workflows/academic-history-tests.yml .github/workflows/validar-historico-escolar.yml index.html js/academic-history.js js/app.js scripts tests
             exit 1
           }
       - name: Install XLSX test dependency
         run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
-      - name: JavaScript syntax
+      - name: Validate reconciled JavaScript
         run: |
           node --check js/academic-history.js
           node --check js/app.js
           node --check js/academic-history-xlsm.js
-      - name: Academic history tests
+      - name: Run academic history tests
         run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js
-      - name: Academic year transition validations
+      - name: Validate academic year transitions
         run: |
           node scripts/validate_year_transition_data_access.mjs
           node scripts/validate_academic_year_lifecycle_schema.mjs
@@ -67,7 +83,7 @@ jobs:
           node scripts/validate_academic_year_transition.mjs
           node scripts/validate_academic_year_open.mjs
           node scripts/validate_academic_year_reopen.mjs
-      - name: Publish reconciled merge
+      - name: Publish reconciled PR 76
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             echo "::error::Unexpected working tree changes after validation."
