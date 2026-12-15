@@ -8,7 +8,7 @@ on:
       - '.github/workflows/criar-modelos-xlsm-limpos.yml'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   clean-templates:
     runs-on: ubuntu-latest
@@ -24,6 +24,13 @@ jobs:
         run: npm install --no-save jszip@3.10.1 xlsx@0.18.5 @xmldom/xmldom@0.8.10
       - name: Criar e validar cópias limpas
         run: node scripts/create-clean-xlsm-templates.mjs
+      - name: Integrar cinco modelos limpos na branch de trabalho
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add modelos/pauta-7.xlsm modelos/pauta-8.xlsm modelos/pauta-9.xlsm modelos/pauta-eja1.xlsm modelos/pauta-eja2.xlsm
+          git commit -m "build(xlsm): adicionar cinco modelos limpos"
+          git push origin HEAD:fix/pauta-xlsm-correccoes
       - name: Publicar cópias e relatórios para revisão
         uses: actions/upload-artifact@v4
         with:
