@@ -809,36 +809,56 @@ async function generateImportReport(){
  const incompleteHistory=await buildIncompleteHistoryReportRows(client);
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
+ const totals={total:0,copied:0,missing:0,duplicates:0,rejectedOther:0,confirmed:0,pending:0,otherStatus:0,blocked:0,indeterminate:0};
  const wb=XLSX.utils.book_new();
+ const headers=['Classe','Turma','Turno','Ano lectivo','Ficheiros/importações','Total de linhas','Copiados','Aluno não encontrado','Duplicados','Rejeitados (outros motivos)','Identidade confirmada','Por rever / criar identidade','Outros estados','Bloqueados por Não Transita','Situação indeterminada'];
  const summary=[['RELATÓRIO DE IMPORTAÇÃO — HISTÓRICO ESCOLAR'],['Gerado em',new Date().toLocaleString('pt-PT')],[],
-  ['Classe','Turma','Turno','Ano lectivo','Total de alunos no Excel','Dados copiados','Não encontrados no sistema actual','Bloqueados por Não Transita','Situação indeterminada']];
- for(const g of sorted)summary.push([g.classCode,g.group||'—',g.shift||'—',g.year,g.total,g.copied,g.missing.length,g.blocked.length,g.indeterminate.length]);
- summary.push(['TOTAL GERAL','','','',sorted.reduce((n,g)=>n+g.total,0),sorted.reduce((n,g)=>n+g.copied,0),sorted.reduce((n,g)=>n+g.missing.length,0),sorted.reduce((n,g)=>n+g.blocked.length,0),sorted.reduce((n,g)=>n+g.indeterminate.length,0)]);
+  headers];
+ for(const g of sorted){
+  const row=[g.classCode,g.group||'—',g.shift||'—',g.year,g.importIds.size,g.total,g.copied,g.missing.length,
+   reportStatusCount(g,'duplicate'),reportOtherRejected(g),reportStatusCount(g,'confirmed_existing'),reportPending(g),reportOtherStatus(g),g.blocked.length,g.indeterminate.length];
+  summary.push(row);
+  totals.total+=g.total;totals.copied+=g.copied;totals.missing+=g.missing.length;
+  totals.duplicates+=reportStatusCount(g,'duplicate');totals.rejectedOther+=reportOtherRejected(g);
+  totals.confirmed+=reportStatusCount(g,'confirmed_existing');totals.pending+=reportPending(g);totals.otherStatus+=reportOtherStatus(g);
+  totals.blocked+=g.blocked.length;totals.indeterminate+=g.indeterminate.length;
+ }
+ summary.push(['TOTAL GERAL','','','',sorted.reduce((n,g)=>n+g.importIds.size,0),
+  totals.total,totals.copied,totals.missing,totals.duplicates,totals.rejectedOther,totals.confirmed,totals.pending,totals.otherStatus,totals.blocked,totals.indeterminate]);
  const wsSummary=XLSX.utils.aoa_to_sheet(summary);
- wsSummary['!cols']=[{wch:18},{wch:14},{wch:16},{wch:18},{wch:25},{wch:18},{wch:29},{wch:25},{wch:22}];
- wsSummary['!autofilter']={ref:'A4:I'+(summary.length-1)};
- if(wsSummary['!merges']===undefined)wsSummary['!merges']=[];
- wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:8}});
+ wsSummary['!cols']=[{wch:15},{wch:12},{wch:14},{wch:14},{wch:20},{wch:16},{wch:13},{wch:21},{wch:13},{wch:25},{wch:20},{wch:24},{wch:15},{wch:25},{wch:22}];
+ wsSummary['!autofilter']={ref:'A4:O'+(summary.length-1)};
+ wsSummary['!merges']=[{s:{r:0,c:0},e:{r:0,c:14}}];
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
  const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
  XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
  const used=new Set(['resumo','históricos incompletos']);
  for(const g of sorted){
   g.missing.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT',{sensitivity:'base'}));
+  g.exceptions.sort((a,b)=>String(a.fileName).localeCompare(String(b.fileName),'pt-PT')||
+   Number(a.sourceRow||0)-Number(b.sourceRow||0));
   const title=[g.classCode,g.group].filter(Boolean).join(' — ')||g.classCode;
-  const rows=[[ 'RELATÓRIO DE HISTÓRICO ESCOLAR — '+title ],
-   ['Ano lectivo',g.year],['Turno',g.shift||'—'],['Total de alunos no Excel',g.total],
-   ['Dados copiados',g.copied],['Não encontrados no sistema actual',g.missing.length],
+  const rows=[['RELATÓRIO DE HISTÓRICO ESCOLAR — '+title],
+   ['Ano lectivo',g.year],['Turno',g.shift||'—'],['Número de importações',g.importIds.size],
+   ['Total de linhas Excel',g.total],['Dados copiados',g.copied],
+   ['Aluno não encontrado',g.missing.length],['Duplicados',reportStatusCount(g,'duplicate')],
+   ['Rejeitados por outros motivos',reportOtherRejected(g)],
+   ['Identidade confirmada',reportStatusCount(g,'confirmed_existing')],
+   ['Por rever / criar identidade',reportPending(g)],['Outros estados',reportOtherStatus(g)],
    ['Bloqueados por Não Transita',g.blocked.length],['Situação indeterminada',g.indeterminate.length],[],
-   ['Nome do aluno','Classe de origem','Turma','Ano lectivo','Situação / motivo']];
-  if(g.missing.length)g.missing.forEach(x=>rows.push([x.name,x.classCode,x.group||'—',x.year,'Não encontrado na lista actual']));
-  if(g.blocked.length)g.blocked.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).forEach(x=>rows.push([x.name,x.classCode,x.group,x.year,'Não Transita — transferência automática bloqueada']));
-  if(g.indeterminate.length)g.indeterminate.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).forEach(x=>rows.push([x.name,x.classCode,x.group,x.year,'Situação indeterminada: '+x.status]));
-  if(!g.missing.length&&!g.blocked.length&&!g.indeterminate.length)rows.push(['Nenhuma ocorrência.','','','','']);
+   ['Ficheiro','ID da importação','Folha','Linha Excel','N.º de processo','Nome do aluno','Estado real','Motivo registado']];
+  const hasDetails=g.exceptions.length||g.blocked.length||g.indeterminate.length;
+  if(g.exceptions.length)g.exceptions.forEach(x=>rows.push([
+   x.fileName||'—',x.importId||'—',x.sourceSheet||'—',x.sourceRow??'—',
+   x.processNumber||'—',x.name||'Nome não registado',x.status||'Estado não registado',x.reason||'Sem motivo registado'
+  ]));
+  g.blocked.forEach(x=>rows.push(['—','—','Histórico Escolar','—','—',x.name||'Nome não registado','Não Transita','Transferência automática bloqueada']));
+  g.indeterminate.forEach(x=>rows.push(['—','—','Histórico Escolar','—','—',x.name||'Nome não registado','Situação indeterminada',x.status||'Situação não registada']));
+  if(!hasDetails)rows.push(['—','—','—','—','—','Nenhuma linha fora do estado copiado.','','']);
   const ws=XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols']=[{wch:42},{wch:18},{wch:14},{wch:18},{wch:52}];
-  ws['!autofilter']={ref:'A10:E'+rows.length};
-  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:4}}];
+  ws['!cols']=[{wch:38},{wch:38},{wch:18},{wch:13},{wch:20},{wch:40},{wch:22},{wch:65}];
+  ws['!autofilter']={ref:'A16:H'+rows.length};
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
   const sheetName=safeSheetName([g.classCode,g.group,g.year].filter(Boolean).join(' '),used);
   XLSX.utils.book_append_sheet(wb,ws,sheetName);
  }

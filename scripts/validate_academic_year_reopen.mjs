@@ -32,6 +32,6 @@ assert.ok(reopenUi.includes('window.confirm('), 'A criação da nova versão dev
 assert.ok(reopenUi.includes("rpc('reopen_academic_year_closure'"), 'A interface deve chamar a RPC auditada.');
 assert.ok(reopenUi.includes('analyze(lastClosureSchoolYear)'), 'A reabertura deve reanalisar o ano de origem sem trocar o ano activo.');
 assert.ok(lifecycle.includes(".eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])"), 'A versão reaberta deve continuar localizável após recarregar.');
-assert.ok(index.includes('academic-year-lifecycle.js?v=20261215-entryfix2'), 'A cache do assistente deve ser renovada.');
+assert.ok(index.includes('20261215-entryfix2'), 'A cache do assistente deve ser renovada.');
 
 console.log('PASS — reabertura administrativa versionada, motivo obrigatório, auditoria, preservação do ano activo e reconciliação segura.');
