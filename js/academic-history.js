@@ -1065,10 +1065,19 @@ function historicalLanguageFor(enrollment,gradeVariant){
 }
 function mapGrades(enrollment){
  const by={};
- for(const g of enrollment.grades||[]){
-  if(g.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language&&g.discipline_variant&&g.discipline_variant!==enrollment.foreign_language)continue;
-  const key=g.discipline_code+(g.discipline_variant?'|'+g.discipline_variant:'');
-  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||'',_academicHistory:true,_manualOverride:false};
+ const allGrades=enrollment.grades||[];
+ for(const g of allGrades){
+  let variant=g.discipline_variant||'';
+  if(g.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language){
+   if(variant&&variant!==enrollment.foreign_language)continue;
+   if(!variant){
+    const hasSelectedVariant=allGrades.some(other=>other.discipline_code===g.discipline_code&&other.grade_type===g.grade_type&&other.discipline_variant===enrollment.foreign_language);
+    if(hasSelectedVariant)continue;
+    variant=enrollment.foreign_language;
+   }
+  }
+  const key=g.discipline_code+(variant?'|'+variant:'');
+  by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant,_academicHistory:true,_manualOverride:false};
   const type=String(g.grade_type||'').toUpperCase();
   if(['MT1','MT2','MT3','MFD'].includes(type)&&g.grade_source==='manual')by[key]._manualOverride=true;
   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
