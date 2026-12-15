@@ -352,3 +352,20 @@ test('relatório Excel identifica alunos com classes históricas em falta',()=>{
   assert.match(historyUiSource,/Sem associação a identidade histórica/);
   assert.match(historyUiSource,/Matrícula existente sem classificações registadas/);
 });
+
+
+test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
+  assert.match(historyUiSource,/statusCounts/);
+  assert.match(historyUiSource,/exceptions/);
+  assert.match(historyUiSource,/blocked/);
+  assert.match(historyUiSource,/indeterminate/)
+  assert.match(historyUiSource,/sourceRow/);
+  assert.match(historyUiSource,/reportOtherStatus/);
+  assert.match(historyUiSource,/Outros estados/);
+  assert.match(historyUiSource,/A16:H/,'a tabela de ocorrências deve começar na linha correcta');
+  const reportMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
+  assert.match(reportMigration,/'statusCounts'/);
+  assert.match(reportMigration,/'exceptions'/);
+  assert.match(reportMigration,/source_row/);
+  assert.match(reportMigration,/match_status is distinct from 'committed'/);
+});
