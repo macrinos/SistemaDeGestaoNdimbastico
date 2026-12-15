@@ -209,8 +209,8 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.deepEqual([...vba],[...originalVba],classCode+': VBA alterado');
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
-  assert.equal(cellValue(inicio,'J7'),'',classCode+': sala antiga não foi limpa');
-  assert.equal(cellValue(inicio,'L7'),'MANHÃ',classCode+': turno');
+  assert.equal(cellValue(inicio,'J7'),options.changeMetadata?'Sala Confirmada':'',classCode+': sala não corresponde à confirmação');
+  assert.equal(cellValue(inicio,'L7'),options.changeMetadata?'TARDE':'MANHÃ',classCode+': turno');
   assert.equal(cellValue(inicio,'E23'),options.changeMetadata?'Director Confirmado':'',classCode+': director confirmado/antigo não foi tratado correctamente');
   if(options.changeMetadata){
     assert.equal(cellValue(inicio,'J7'),'Sala Confirmada',classCode+': sala editada na confirmação');
