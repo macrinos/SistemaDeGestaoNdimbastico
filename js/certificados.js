@@ -9,6 +9,7 @@
 
 // ── helpers lazy (acesso após login, quando window.S já existe) ─
 function S()       { return window.S || {}; }
+function isAdminUser() { const u=window.currentUser; return !!u && [u.role,u.profileRole].some(role=>String(role||'').toLowerCase()==='admin'); }
 function dbAll(s)  { return window.dbAll ? window.dbAll(s) : Promise.resolve([]); }
 function dbGet(s,k){ return window.dbGet ? window.dbGet(s,k) : Promise.resolve(null); }
 function toast(m,t){ if(window.toast) window.toast(m,t); }
@@ -310,6 +311,7 @@ function renderResultadosMediasCertificados(resultados) {
 let _certMediasResultadosMemoria = [];
 let _certMediasAnoCalculado = '';
 async function calcularMediasTodosCertificados() {
+  if(!isAdminUser())return;
   if(_certMediasBusy)return;
   const btn=document.getElementById('btn-calcular-medias-cert'),saveBtn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress'),host=document.getElementById('cert-medias-resultados');
   _certMediasBusy=true;
@@ -359,6 +361,7 @@ async function calcularMediasTodosCertificados() {
   }
 }
 async function salvarMediasCertificadosSupabase(){
+  if(!isAdminUser())return;
   const btn=document.getElementById('btn-salvar-medias-cert'),progress=document.getElementById('cert-medias-progress');
   if(!_certMediasResultadosMemoria.length){if(progress)progress.textContent='Calcule primeiro as médias.';return;}
   const falhas=_certMediasResultadosMemoria.filter(x=>!x.calculo);
@@ -414,9 +417,8 @@ async function loadCertificados() {
   const pv    = document.getElementById('cert-preview');
   if (!lista) return;
 
-  const cu = window.currentUser;
-  if (cu && cu.role === 'teacher') {
-    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso restrito a administradores</h3></div>';
+  if (!isAdminUser()) {
+    lista.innerHTML = '<div class="empty"><div class="empty-ico">🔒</div><h3>Acesso restrito ao administrador</h3></div>';
     if (pv) pv.innerHTML = '';
     return;
   }
@@ -562,6 +564,11 @@ async function _sgeVerificarElegibilidadeCertificado(aluno,dadosCiclo,notas){
 window._sgeVerificarElegibilidadeCertificado=_sgeVerificarElegibilidadeCertificado;
 
 async function previewCertificado(aid) {
+  if (!isAdminUser()) {
+    const target=document.getElementById('cert-preview');
+    if(target)target.innerHTML='<div class="empty"><h3>Acesso restrito ao administrador.</h3></div>';
+    return;
+  }
   const pv = document.getElementById('cert-preview');
   if (pv) pv.innerHTML = '<div style="text-align:center;padding:30px;color:var(--tx3)">⏳ A gerar certificado...</div>';
 
@@ -697,6 +704,7 @@ async function previewCertificado(aid) {
 }
 
 async function exportarCertExcel() {
+  if (!isAdminUser()) { (window.toast||function(){})('Apenas o administrador pode gerar certificados.','warning'); return; }
   if (typeof XLSX === 'undefined') { (window.toast||function(){})('Biblioteca XLSX não disponível.','error'); return; }
 
   const Sv = S();
