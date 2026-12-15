@@ -481,6 +481,12 @@ test('Notas MT editadas manualmente passam a prevalecer sobre FINAL antigo no ce
   assert.equal(result.npClasse.EJA1['Língua Portuguesa'],15,'a MFD recalculada a partir das MT manuais prevalece sobre a FINAL anterior');
 });
 
+test('A consulta do histórico mostra apenas a variante linguística seleccionada',()=>{
+  assert.match(historyUiSource,/const visibleGrades=grades\.filter/);
+  assert.match(historyUiSource,/visibleGrades\.forEach\(g=>/);
+  assert.doesNotMatch(historyUiSource,/const by=\{\};\s*grades\.forEach\(g=>/);
+});
+
 test('A variante linguística histórica evita duplicar notas importadas sem variante',async()=>{
   const records=[{
     enrollment:enrollment('7',{foreign_language:'frances'}),
