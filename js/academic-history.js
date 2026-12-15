@@ -576,7 +576,7 @@ function chooseLatestIncompleteEnrollment(items){
  )[0]||null;
 }
 function shiftSchoolYearBack(year,years){
- const parts=String(year||'').match(/(\\d{4})\\s*\\/\\s*(\\d{4})/);
+ const parts=String(year||'').match(/(\d{4})\s*\/\s*(\d{4})/);
  if(!parts)return String(year||'');
  const offset=Number(years||0);
  return (Number(parts[1])-offset)+'/'+(Number(parts[2])-offset);
