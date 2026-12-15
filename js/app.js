@@ -8186,12 +8186,7 @@ async function loadTermos(){
 async function previewTermo(aid, modoEdicao){
   _terAidAtivo = aid; // Guardar para o botão "Editar Termo"
   const a = await dbGet('alunos',aid); if(!a) return;
-  let conselhoRefreshWarning='';
-  try{await _sgeExigirDecisoesConselhoActualizadas(S.ano);}
-  catch(error){
-    console.warn('[Termos] Decisões do Conselho não foram actualizadas; será usada a informação disponível em cache.',error);
-    conselhoRefreshWarning='<div class="no-print" style="padding:7px 10px;margin-bottom:8px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:6px;font-size:11px">Não foi possível actualizar as decisões do Conselho. A informação da classe actual pode estar em cache; a consulta e edição do histórico escolar continuam disponíveis.</div>';
-  }
+  await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   const isNoite = a.periodo==='Noite';
   const clsOrdem = isNoite?['EJA1','EJA2']:['7','8','9'];
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
@@ -8431,8 +8426,7 @@ async function previewTermo(aid, modoEdicao){
       + '</div>'
     : '';
   $('ter-preview').innerHTML =
-    conselhoRefreshWarning
-    +barraEdicao
+    barraEdicao
     +'<div id="ter-print-area" class="print-zone" style="background:white;color:#111;padding:14px;border-radius:8px;border:1px solid var(--br)">'
     +cab
     +'<h3 style="text-align:center;font-family:Arial;margin:6px 0 8px;font-size:13px;font-weight:bold;letter-spacing:1px;color:#111">TERMO DE FREQUÊNCIA</h3>'
