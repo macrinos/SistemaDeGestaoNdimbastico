@@ -234,7 +234,41 @@
     }
     return result;
   }
-  async function loadWorkbookPackage(templateUrl) {
+  function trackSheetDocument(pkg, name, doc) {
+    pkg.docs[name] = doc;
+    if (pkg.sheetObservers) {
+      const observer = new window.MutationObserver(() => pkg.dirtySheets.add(name));
+      observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+      pkg.sheetObservers.push({ name, observer });
+    }
+    return doc;
+  }
+  function ensureAllSheetsParsed(pkg) {
+    for (const [name, text] of Object.entries(pkg.sheetXmlTexts)) {
+      if (!pkg.docs[name]) trackSheetDocument(pkg, name, xmlDoc(text));
+    }
+  }
+  function clearFormulaCachedValuesInXml(xmlText) {
+    const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0 };
+    const cellPattern = /<(?:[A-Za-z_][\\w.-]*:)?c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?c\\s*>)/g;
+    const output = String(xmlText).replace(cellPattern, (whole, attributes, body) => {
+      if (body == null || !/<(?:[A-Za-z_][\\w.-]*:)?f(?:\\s|>)/.test(body)) return whole;
+      stats.formulaCells++;
+      let nextBody = body.replace(/<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*>[\\s\\S]*?<\\/(?:[A-Za-z_][\\w.-]*:)?v\\s*>|<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*\\/>/g, () => {
+        stats.cachedValuesRemoved++;
+        return '';
+      });
+      let nextAttributes = attributes;
+      const typePattern = /\\s+t=(["'])(?:str|e|b|n)\\1/;
+      if (typePattern.test(nextAttributes)) {
+        nextAttributes = nextAttributes.replace(typePattern, '');
+        stats.typeAttributesRemoved++;
+      }
+      return whole.replace(attributes, nextAttributes).replace(body, nextBody);
+    });
+    return { xmlText: output, stats };
+  }
+  async function loadWorkbookPackage(templateUrl, map) {
     if (!window.JSZip) throw new Error('A biblioteca JSZip não está carregada. Actualize a página e tente novamente.');
     const response = await fetch(templateUrl, { cache: 'no-store', credentials: 'same-origin' });
     if (!response.ok) throw new Error('Não foi possível obter o modelo XLSM (' + response.status + '). Confirme se o ficheiro está publicado na raiz do site.');
@@ -258,20 +292,22 @@
     for (const [name, path] of Object.entries(paths)) {
       const f = zip.file(path);
       if (!f) throw new Error('A folha "' + name + '" não existe fisicamente no pacote.');
-      const xmlText = await f.async('text');
-      sheetXmlTexts[name] = xmlText;
-      docs[name] = xmlDoc(xmlText);
+      sheetXmlTexts[name] = await f.async('text');
     }
     const sharedStrings = await loadSharedStrings(zip);
     const dirtySheets = new Set();
-    const sheetObservers = typeof window.MutationObserver === 'function'
-      ? Object.entries(docs).map(([name, doc]) => {
-          const observer = new window.MutationObserver(() => dirtySheets.add(name));
-          observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
-          return { name, observer };
-        })
-      : null;
-    return { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc, dirtySheets, sheetObservers };
+    const sheetObservers = typeof window.MutationObserver === 'function' ? [] : null;
+    const pkg = { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc, dirtySheets, sheetObservers, rawDirtySheets: new Set() };
+    const required = new Set(Object.values(map && map.sheets || {}).filter(Boolean));
+    for (const name of (map && map.quarterSummarySheets && map.quarterSummarySheets.names) || []) required.add(name);
+    for (const name of Object.keys(paths)) if (/termos?\\s*de\\s*frequ[eê]ncia/i.test(name)) required.add(name);
+    for (const name of required) {
+      if (!Object.prototype.hasOwnProperty.call(sheetXmlTexts, name)) throw new Error('A folha obrigatória "' + name + '" não existe no modelo.');
+      trackSheetDocument(pkg, name, xmlDoc(sheetXmlTexts[name]));
+    }
+    pkg.parsedSheetCount = Object.keys(pkg.docs).length;
+    pkg.totalSheetCount = Object.keys(pkg.paths).length;
+    return pkg;
   }
   function getCellRaw(doc, ref) {
     const c = getCell(doc, ref);
@@ -521,6 +557,7 @@
   function expandSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const extra = rosterCount - capacity;
     if (extra <= 0) return 0;
+    ensureAllSheetsParsed(pkg);
     const targetDoc = pkg.docs[sheetName];
     if (!targetDoc) throw new Error('A folha necessária "' + sheetName + '" não existe no modelo.');
     const at = firstRow + capacity;
@@ -554,6 +591,7 @@
     if (!doc) throw new Error('A folha Mini-Pautas não existe.');
     const extra = rosterCount - capacity;
     if (extra <= 0) return 0;
+    ensureAllSheetsParsed(pkg);
     const starts = [...map.miniGrades.subjectBlockRows].sort((a,b) => b-a);
     const ops = starts.map(at => ({ at: at + capacity, count: extra, copyFrom: at + capacity - 1 }));
     insertRowsInSheet(doc, ops, sheetName);
@@ -1394,7 +1432,20 @@
   }
   function clearFormulaCachedValues(pkg) {
     const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0, sheetsChanged: 0 };
-    for (const doc of Object.values(pkg.docs)) {
+    for (const [name, xmlText] of Object.entries(pkg.sheetXmlTexts)) {
+      const doc = pkg.docs[name];
+      if (!doc) {
+        const cleaned = clearFormulaCachedValuesInXml(xmlText);
+        stats.formulaCells += cleaned.stats.formulaCells;
+        stats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
+        stats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
+        if (cleaned.xmlText !== xmlText) {
+          pkg.sheetXmlTexts[name] = cleaned.xmlText;
+          pkg.rawDirtySheets.add(name);
+          if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) stats.sheetsChanged++;
+        }
+        continue;
+      }
       let changed = false;
       for (const cell of Array.from(doc.getElementsByTagNameNS(MAIN_NS, 'c'))) {
         if (!firstByName(cell, 'f')) continue;
@@ -1486,7 +1537,11 @@
       const path = pkg.paths[name];
       if (path && pkg.docs[name]) pkg.zip.file(path, serialize(pkg.docs[name]));
     }
-    reportProgress('folhas XLSM serializadas', changedSheets.size + '/' + Object.keys(pkg.docs).length);
+    for (const name of pkg.rawDirtySheets) {
+      const path = pkg.paths[name];
+      if (path && !pkg.docs[name]) pkg.zip.file(path, pkg.sheetXmlTexts[name]);
+    }
+    reportProgress('folhas XLSM serializadas', (changedSheets.size + pkg.rawDirtySheets.size) + '/' + pkg.totalSheetCount + ' | DOM ' + pkg.parsedSheetCount + '/' + pkg.totalSheetCount);
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
     pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
     pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
@@ -1552,8 +1607,8 @@
       }
       const templateUrl = ROOT + encodeURIComponent(cfg.template);
       reportProgress('a carregar modelo', cfg.template);
-      const pkg = await loadWorkbookPackage(templateUrl);
-      reportProgress('modelo carregado', Object.keys(pkg.docs).length + ' folhas');
+      const pkg = await loadWorkbookPackage(templateUrl, map);
+      reportProgress('modelo carregado', pkg.parsedSheetCount + '/' + pkg.totalSheetCount + ' folhas analisadas em DOM');
       for (const sheetName of Object.values(map.sheets)) {
         if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
       }
