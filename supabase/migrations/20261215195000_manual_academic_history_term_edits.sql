@@ -8,11 +8,11 @@ alter table public.academic_history_grades
   add column if not exists grade_source text not null default 'import'
   check (grade_source in ('import','manual'));
 
-create or replace function public.save_manual_academic_history_term(
+create or replace function private.save_manual_academic_history_term_internal(
   p_current_student_id text,
   p_enrollment jsonb,
   p_grades jsonb,
-  p_reason text default null
+  p_reason text
 )
 returns jsonb
 language plpgsql
@@ -292,6 +292,26 @@ begin
   );
 end;
 $$;
+
+revoke all on function private.save_manual_academic_history_term_internal(text,jsonb,jsonb,text) from public,anon;
+grant execute on function private.save_manual_academic_history_term_internal(text,jsonb,jsonb,text) to authenticated;
+
+-- RPC público apenas como invoker; a operação privilegiada fica no schema privado.
+create or replace function public.save_manual_academic_history_term(
+  p_current_student_id text,
+  p_enrollment jsonb,
+  p_grades jsonb,
+  p_reason text default null
+)
+returns jsonb
+language sql
+security invoker
+set search_path = ''
+as $
+  select private.save_manual_academic_history_term_internal(
+    p_current_student_id,p_enrollment,p_grades,p_reason
+  );
+$;
 
 revoke all on function public.save_manual_academic_history_term(text,jsonb,jsonb,text) from public,anon;
 grant execute on function public.save_manual_academic_history_term(text,jsonb,jsonb,text) to authenticated;
