@@ -8501,6 +8501,7 @@ async function salvarEdicaoTermo(aid) {
   if(historySlots.size){
     if(!window.AcademicHistory||typeof window.AcademicHistory.saveManualTermData!=='function')throw new Error('O módulo do Histórico Escolar ainda não está disponível. Actualize a página.');
     const classCodes=new Set();
+    const payloads=[];
     for(const [slot,state] of historySlots){
       const enrollment={
         enrollment_id:state.enrollmentId||null,
@@ -8511,18 +8512,23 @@ async function salvarEdicaoTermo(aid) {
         shift:(state.meta.shift||'').trim(),
         foreign_language:state.meta.foreign_language||''
       };
+      if(!enrollment.school_year)throw new Error('Indique o ano lectivo da matrícula histórica da classe '+enrollment.class_code+'.');
       if(classCodes.has(enrollment.class_code))throw new Error('A mesma classe foi seleccionada em mais de uma coluna do Termo.');
       classCodes.add(enrollment.class_code);
       const grades=[...(state.grades||new Map()).values()].map(grade=>grade.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language?{...grade,discipline_variant:enrollment.foreign_language}:grade);
       if(!grades.length)throw new Error('Não existem disciplinas para guardar na matrícula histórica '+enrollment.class_code+'.');
-      const result=await window.AcademicHistory.saveManualTermData({
+      if(grades.some(grade=>grade.discipline_code==='lingua_estrangeira'&&!grade.discipline_variant))throw new Error('Seleccione Francês ou Inglês na matrícula histórica da classe '+enrollment.class_code+'.');
+      payloads.push({
         currentStudentId:state.currentStudentId||aid,
         enrollment,grades,
         reason:'Edição manual no Termo de Frequência; MFD recalculado a partir de MT1, MT2 e MT3.'
       });
-      historicalSaved+=Number(result?.grades_updated||grades.length);
     }
-    toast('Histórico escolar guardado: '+historySlots.size+' matrícula(s), '+historicalSaved+' conjuntos de classificações.','success');
+    for(const payload of payloads){
+      const result=await window.AcademicHistory.saveManualTermData(payload);
+      historicalSaved+=Number(result?.grades_updated||payload.grades.length);
+    }
+    toast('Histórico escolar guardado: '+payloads.length+' matrícula(s), '+historicalSaved+' conjuntos de classificações.','success');
   }
   if (!inputs.length) {
     await previewTermo(aid,false);
