@@ -586,7 +586,7 @@ function buildImportReportGroups(imports){
    group.statusCounts[status]=(group.statusCounts[status]||0)+Number(count||0);
   });
   if(Array.isArray(item.exceptions)){
-   item.exceptions.forEach(row=>group.exceptions.push({...row,fileName:row.fileName||item.fileName||'',importId:item.id||''}));
+   item.exceptions.forEach(row=>group.exceptions.push({...row,fileName:row.fileName||item.fileName||'',importId:row.importId||item.sourceImportId||item.id||''}));
   }
  }
  return groups;

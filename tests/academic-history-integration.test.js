@@ -351,3 +351,21 @@ test('auditoria aceita a acção explícita de substituição integral',()=>{
   assert.match(auditMigration,/'replaced'/i);
   assert.match(auditMigration,/add constraint academic_history_audit_log_action_check/i);
 });
+
+
+test('rejeitados e duplicados saem das tabelas operacionais, ficam arquivados e continuam no relatório',()=>{
+  const archiveMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
+  assert.match(archiveMigration,/create table if not exists public\.academic_history_import_row_archive/i);
+  assert.match(archiveMigration,/enable row level security/i);
+  assert.match(archiveMigration,/private\.archive_academic_history_import_exceptions/i);
+  assert.match(archiveMigration,/on conflict \(source_import_row_id\) do nothing/i);
+  assert.match(archiveMigration,/delete from public\.academic_history_import_rows/i);
+  assert.match(archiveMigration,/match_status in \('rejected','duplicate'\)/i);
+  assert.match(archiveMigration,/perform private\.archive_academic_history_import_exceptions\(p_import_id\)/i);
+  assert.match(archiveMigration,/create trigger academic_history_rotate_archive_batch/i);
+  assert.match(archiveMigration,/create or replace function public\.get_academic_history_import_report/i);
+  assert.match(archiveMigration,/from public\.academic_history_import_row_archive/i);
+  assert.match(archiveMigration,/'fileName',r\.file_name/i);
+  assert.match(archiveMigration,/'importId',r\.source_import_id/i);
+  assert.match(historyUiSource,/importId:row\.importId\|\|item\.sourceImportId\|\|item\.id/);
+});
