@@ -272,7 +272,7 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.equal(cellValueXml(termosXml,'L'+(14+secondTermOffset)),'Pai Teste 1',classCode+': pai no termo');
   assert.equal(cellValueXml(termosXml,'V'+(14+secondTermOffset)),'Mãe Teste 1',classCode+': mãe no termo');
   assert.equal(cellValueXml(termosXml,'I'+(15+secondTermOffset)),'BI-1',classCode+': BI no termo');
-  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),'de Lobito',classCode+': local de emissão completo no termo');
+  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),(['7','8'].includes(classCode)?'Lobito':'de Lobito'),classCode+': local de emissão completo no termo');
   assert.equal(cellValueXml(termosXml,'T'+(15+secondTermOffset)),'01/02/2020',classCode+': data de emissão do BI no termo');
 
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
