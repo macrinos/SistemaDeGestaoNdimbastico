@@ -263,7 +263,15 @@
       docs[name] = xmlDoc(xmlText);
     }
     const sharedStrings = await loadSharedStrings(zip);
-    return { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc };
+    const dirtySheets = new Set();
+    const sheetObservers = typeof window.MutationObserver === 'function'
+      ? Object.entries(docs).map(([name, doc]) => {
+          const observer = new window.MutationObserver(() => dirtySheets.add(name));
+          observer.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+          return { name, observer };
+        })
+      : null;
+    return { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc, dirtySheets, sheetObservers };
   }
   function getCellRaw(doc, ref) {
     const c = getCell(doc, ref);
@@ -1463,9 +1471,22 @@
     const formulaCacheStats = clearFormulaCachedValues(pkg);
     reportProgress('caches de fórmulas removidas', JSON.stringify(formulaCacheStats));
     applyCalculationSettings(pkg);
-    for (const [name, path] of Object.entries(pkg.paths)) {
-      pkg.zip.file(path, serialize(pkg.docs[name]));
+    let changedSheets;
+    if (Array.isArray(pkg.sheetObservers)) {
+      for (const entry of pkg.sheetObservers) {
+        if (entry.observer.takeRecords().length) pkg.dirtySheets.add(entry.name);
+        entry.observer.disconnect();
+      }
+      changedSheets = pkg.dirtySheets;
+    } else {
+      // Compatibilidade com ambientes sem MutationObserver: manter a serialização integral.
+      changedSheets = new Set(Object.keys(pkg.docs));
     }
+    for (const name of changedSheets) {
+      const path = pkg.paths[name];
+      if (path && pkg.docs[name]) pkg.zip.file(path, serialize(pkg.docs[name]));
+    }
+    reportProgress('folhas XLSM serializadas', changedSheets.size + '/' + Object.keys(pkg.docs).length);
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
     pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
     pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
