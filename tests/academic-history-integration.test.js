@@ -56,6 +56,7 @@ test('Termos recebe MFD histórica original, número de ordem da Pauta Final e p
       grade('lingua_portuguesa','Língua Portuguesa','MT2',5),
       grade('lingua_portuguesa','Língua Portuguesa','MT3',5),
       grade('lingua_portuguesa','Língua Portuguesa','MFD',16),
+      grade('lingua_portuguesa','Língua Portuguesa','FINAL',10),
       grade('matematica','Matemática','MT1',15),
       grade('matematica','Matemática','MT2',16),
       grade('matematica','Matemática','MT3',17)
@@ -72,6 +73,7 @@ test('Termos recebe MFD histórica original, número de ordem da Pauta Final e p
   assert.equal(lp.mt2,5);
   assert.equal(lp.mt3,5);
   assert.equal(lp._historicMFD,16,'MFD importada tem prioridade e não é recalculada a partir de MT1–MT3');
+  assert.equal(lp._historicFinal,10,'FINAL oficial permanece separado da MFD original');
   const math=result.notes.find(n=>n.disciplina==='Matemática');
   assert.equal(math._historicMFD,null,'MFD em falta permanece vazia; não se calcula nem se converte em zero');
 });
@@ -84,7 +86,7 @@ test('Termos só consulta classes anteriores e não mistura notas da matrícula 
   assert.deepEqual(Array.from(result.notes),[]);
 });
 
-test('Certificados usa MFD histórica, língua da matrícula e exclui Educação Física no EJA',async()=>{
+test('Certificados prefere FINAL oficial, usa MFD como fallback e respeita língua e currículo EJA',async()=>{
   const disciplines=[
     ['lingua_portuguesa','Língua Portuguesa',16],
     ['lingua_estrangeira','Língua Estrangeira',15,'frances'],
@@ -103,7 +105,9 @@ test('Certificados usa MFD histórica, língua da matrícula e exclui Educação
   for(const [code,name,mfd,variant=''] of disciplines){
     grades.push(grade(code,name,'MT1',5,variant),grade(code,name,'MT2',6,variant),grade(code,name,'MT3',7,variant),grade(code,name,'MFD',mfd,variant));
   }
-  // Uma disciplina sem MFD não pode receber média calculada a partir das três MT.
+  // A nota oficial do Conselho substitui a MFD no certificado, sem a apagar do histórico.
+  grades.push(grade('lingua_portuguesa','Língua Portuguesa','FINAL',11));
+  // Uma disciplina sem MFD nem FINAL não pode receber nota fabricada a partir das MT.
   grades.push(grade('disciplina_sem_mfd','Disciplina sem MFD','MT1',5),grade('disciplina_sem_mfd','Disciplina sem MFD','MT2',5),grade('disciplina_sem_mfd','Disciplina sem MFD','MT3',5));
   const records=[{enrollment:enrollment('EJA1',{foreign_language:'frances'}),grades}];
   const original=async()=>({
@@ -113,7 +117,8 @@ test('Certificados usa MFD histórica, língua da matrícula e exclui Educação
   const {window,handlers}=makeHistoryContext(records,{calcNotasCiclo:original});
   handlers['sge-login-ok']();
   const result=await window.calcNotasCiclo({id:'aluno-actual',nome:'Ana Paula Silva',processo:'009/2025',classe:'EJA2'});
-  assert.equal(result.npClasse.EJA1['Língua Portuguesa'],16,'deve usar MFD importada, não a média 6 das MT');
+  assert.equal(result.npClasse.EJA1['Língua Portuguesa'],11,'deve usar FINAL oficial arquivada, sem a recalcular a partir da MFD');
+  assert.equal(result.npClasse.EJA1['Matemática'],14,'quando FINAL não existe, usa a MFD histórica original');
   assert.equal(result.npClasse.EJA1['Língua Francesa'],15,'a língua é determinada pela matrícula histórica');
   assert.equal(result.npClasse.EJA1['Língua Inglesa'],undefined);
   assert.equal(result.npClasse.EJA1['Disciplina sem MFD'],undefined,'sem MFD não se calcula uma nota histórica');
