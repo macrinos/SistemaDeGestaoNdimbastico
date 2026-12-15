@@ -440,9 +440,9 @@
       }
     }
     const escapeRegex = value => value.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-    const quotedPattern = new RegExp(escapeRegex(quotedName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g');
+    const quotedPattern = new RegExp(escapeRegex(quotedName) + '!(\\$?[A-Z]{1,3})(\\$?)(\d+)', 'g');
     const plainPattern = plainName
-      ? new RegExp('\\b' + escapeRegex(plainName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g')
+      ? new RegExp('\\b' + escapeRegex(plainName) + '!(\\$?[A-Z]{1,3})(\\$?)(\d+)', 'g')
       : null;
     let inspected = 0;
     let changed = 0;
@@ -809,9 +809,9 @@
     const raw = String(value || '').trim();
     if (!raw) return null;
     let year, month, day, match;
-    if ((match = /^(\\d{4})-(\\d{1,2})-(\\d{1,2})/.exec(raw))) {
+    if ((match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(raw))) {
       year=Number(match[1]); month=Number(match[2]); day=Number(match[3]);
-    } else if ((match = /^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/.exec(raw))) {
+    } else if ((match = /^(\d{1,2})[\\/. -](\d{1,2})[\\/. -](\d{4})$/.exec(raw))) {
       day=Number(match[1]); month=Number(match[2]); year=Number(match[3]);
     } else return null;
     const date = new Date(Date.UTC(year, month-1, day));
