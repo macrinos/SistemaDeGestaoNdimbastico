@@ -679,24 +679,21 @@
       return [];
     }
   }
-  function writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users) {
+  function writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users, selectedTeachers) {
     const planName = map.sheets.teacherPlan;
     const doc = planName && pkg.docs[planName];
     const cfg = map.teacherResolution || {};
     const cols = cfg.columns;
-    // O modelo EJA1 usa fórmulas matriciais em Início!E11:E22 que consultam
-    // esta tabela. Actualizamos apenas as colunas de dados B:E; G:H são fórmulas.
     if (!doc || !cols || !cols.groups || !cfg.preserveArrayFormulasInMetadataTeacherCells) return;
     const first = cfg.teacherPlanFirstDataRow || 2;
     const last = cfg.teacherPlanLastDataRow || 200;
     for (let row = first; row <= last; row++) {
-      for (const col of [cols.teacher, cols.discipline, cols.class, cols.groups]) {
-        clearCellValue(doc, col + row);
-      }
+      for (const col of [cols.teacher, cols.discipline, cols.class, cols.groups]) clearCellValue(doc, col + row);
     }
     disciplines.forEach((discipline, index) => {
       const row = first + index;
-      const teacher = configuredTeacherFor(users, classCode, group, discipline);
+      const teacher = String(selectedTeachers && selectedTeachers[index] !== undefined
+        ? selectedTeachers[index] : configuredTeacherFor(users, classCode, group, discipline));
       setCellValue(doc, cols.teacher + row, teacher, 'text');
       setCellValue(doc, cols.discipline + row, discipline, 'text');
       const classLabel = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
@@ -711,28 +708,20 @@
       if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
     }
   }
-  async function resolveTeachers(pkg, map, classCode, group, disciplines) {
+  async function resolveTeachers(pkg, map, classCode, group, disciplines, users, selectedTeachers) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
+    const col = /^([A-Z]+)(\\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
-    const users = await loadConfiguredTeachers();
-    writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users);
+    writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users, selectedTeachers);
     const resolved = [];
     for (let i = 0; i < disciplines.length; i++) {
       const ref = teacherCol + (startRow + i);
-      const teacher = configuredTeacherFor(users, classCode, group, disciplines[i]);
+      const teacher = String(selectedTeachers && selectedTeachers[i] || '');
       const raw = getCellRaw(inicio, ref);
-      if (raw.formula) {
-        // Preservar integralmente as fórmulas originais. Sem cache, o Excel
-        // recalcula a associação ao abrir; sem correspondência, fica em branco.
-        clearFormulaCachedValue(inicio, ref);
-      } else {
-        // Não solicitar preenchimento manual: sem correspondência inequívoca,
-        // a célula é limpa e permanece vazia.
-        setCellValue(inicio, ref, teacher, 'text');
-      }
+      if (raw.formula) clearFormulaCachedValue(inicio, ref);
+      else setCellValue(inicio, ref, teacher, 'text');
       resolved.push({ discipline: disciplines[i], teacher, sourceCell: ref });
     }
     return resolved;
@@ -850,6 +839,126 @@
       doc.addEventListener('keydown', onKeyDown);
       doc.body.appendChild(overlay);
       (choice.kind === 'fr' ? french : english).focus();
+    });
+  }
+  function approvedTeacherUsers(users) {
+    return (Array.isArray(users) ? users : []).filter(user =>
+      user && user.role === 'teacher' && user.status === 'approved' &&
+      String(user.nome || user.name || '').trim()
+    );
+  }
+  function teacherCandidates(users, classCode, group, discipline) {
+    return approvedTeacherUsers(users).filter(user =>
+      teacherMatchesAssignment(user, classCode, group, discipline)
+    );
+  }
+  async function confirmPautaConfiguration(choice, context) {
+    const counts = {
+      en: Number(choice.counts && choice.counts.get('en') || 0),
+      fr: Number(choice.counts && choice.counts.get('fr') || 0)
+    };
+    const defaultKind = choice.kind || 'en';
+    const details = { counts, defaultKind, tie: !!choice.tie,
+      tied: Array.isArray(choice.tied) ? choice.tied.slice() : [] };
+    const users = approvedTeacherUsers(context.users);
+    const getDefaultTeacher = discipline => {
+      const matches=teacherCandidates(users,context.classCode,context.group,discipline);
+      return matches.length===1 ? String(matches[0].nome||matches[0].name||'') : '';
+    };
+    if (typeof window.__SGE_PautaLanguageDecision === 'function') {
+      const selected = await window.__SGE_PautaLanguageDecision(details);
+      if (selected !== 'en' && selected !== 'fr') return null;
+      return {
+        languageKind:selected,
+        metadata:{...context.metadata},
+        teachers:context.getDisciplines(selected).map(getDefaultTeacher)
+      };
+    }
+    return new Promise(resolve => {
+      const doc=window.document;
+      const overlay=doc.createElement('div');
+      overlay.setAttribute('role','presentation');
+      overlay.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.62);overflow:auto;';
+      const dialog=doc.createElement('section');
+      dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-labelledby','sge-pauta-config-title');
+      dialog.style.cssText='width:min(900px,100%);max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;padding:22px;border-radius:14px;background:var(--card-bg,#fff);color:var(--text-color,#20242b);box-shadow:0 18px 60px rgba(0,0,0,.3);font:inherit;';
+      const title=doc.createElement('h2');title.id='sge-pauta-config-title';title.textContent='Confirmar língua da turma e dados da pauta';title.style.cssText='margin:0 0 8px;font-size:1.2rem;';
+      const intro=doc.createElement('p');intro.textContent='Confirme os dados gerais e os professores antes de gerar o ficheiro XLSM.';intro.style.cssText='margin:0 0 14px;line-height:1.45;';
+      const summary=doc.createElement('div');summary.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;';
+      const info=(label,value)=>{const item=doc.createElement('span');item.style.cssText='padding:7px 10px;border-radius:7px;background:rgba(127,127,127,.12);font-size:.9rem;';item.textContent=label+': '+value;summary.appendChild(item);};
+      info('Classe',context.classLabel);info('Turma',context.group);info('Ano lectivo',context.year);info('Alunos',context.students.length);
+      dialog.append(title,intro,summary);
+      const section=label=>{const h=doc.createElement('h3');h.textContent=label;h.style.cssText='font-size:1rem;margin:16px 0 8px;';dialog.appendChild(h);};
+      section('Dados gerais');
+      const fields=doc.createElement('div');fields.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;';
+      const controls={};
+      const addField=(key,label,value)=>{const wrap=doc.createElement('label');wrap.style.cssText='display:flex;flex-direction:column;gap:5px;font-size:.9rem;font-weight:600;';const span=doc.createElement('span');span.textContent=label;const input=doc.createElement('input');input.type='text';input.value=value||'';input.dataset.field=key;input.style.cssText='width:100%;box-sizing:border-box;padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:transparent;color:inherit;font:inherit;font-weight:400;';wrap.append(span,input);fields.appendChild(wrap);controls[key]=input;};
+      addField('shift','Turno',context.metadata.shift);addField('room','Sala',context.metadata.room);addField('director','Director de Turma',context.metadata.director);
+      dialog.appendChild(fields);
+      section('Língua estrangeira');
+      const langSummary=doc.createElement('p');langSummary.style.cssText='margin:0 0 8px;padding:10px;border-radius:7px;background:rgba(127,127,127,.10);';
+      const updateLangSummary=kind=>{langSummary.textContent='Inglês: '+counts.en+' aluno(s) · Francês: '+counts.fr+' aluno(s)'+(choice.tie?' · Empate':' · Predominante: '+languageLabel(choice.kind));};
+      updateLangSummary(defaultKind);dialog.appendChild(langSummary);
+      const langSelect=doc.createElement('select');langSelect.setAttribute('aria-label','Língua estrangeira da turma');langSelect.style.cssText='padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:transparent;color:inherit;font:inherit;';
+      [['en','Inglês'],['fr','Francês']].forEach(([value,label])=>{const o=doc.createElement('option');o.value=value;o.textContent=label;langSelect.appendChild(o);});
+      langSelect.value=defaultKind;dialog.appendChild(langSelect);
+      const warnings=doc.createElement('ul');warnings.style.cssText='margin:10px 0;padding-left:20px;font-size:.9rem;';
+      const missingProcess=context.students.filter(a=>!String(a.processo||'').trim()).length;
+      const estimated=context.students.filter(isEstimatedBirthDate).length;
+      const other=context.students.filter(a=>languageKind(a)&&languageKind(a)!==defaultKind).length;
+      const warn=(condition,message)=>{if(condition){const li=doc.createElement('li');li.textContent=message;warnings.appendChild(li);}};
+      warn(missingProcess,'Alunos sem número de processo: '+missingProcess+'.');
+      warn(estimated,'Datas de nascimento estimadas: '+estimated+'.');
+      warn(other,'Alunos com língua diferente da turma: '+other+'. As notas serão procuradas primeiro na língua do próprio aluno.');
+      warn(context.students.length>60,'A turma excede os 60 registos previstos na folha Dados dos Alunos; a geração avisará se algum registo não couber.');
+      if(warnings.childNodes.length)dialog.appendChild(warnings);
+      section('Disciplinas, professores e notas');
+      const table=doc.createElement('table');table.style.cssText='width:100%;border-collapse:collapse;font-size:.88rem;';
+      const thead=doc.createElement('thead');const hr=doc.createElement('tr');
+      ['Disciplina','Professor','Alunos com notas'].forEach(label=>{const th=doc.createElement('th');th.textContent=label;th.style.cssText='text-align:left;padding:8px;border-bottom:1px solid #9aa4b2;';hr.appendChild(th);});
+      thead.appendChild(hr);table.appendChild(thead);const tbody=doc.createElement('tbody');table.appendChild(tbody);
+      const selects=[];
+      const noteCount=(index,discipline,kind)=>context.students.filter(student=>{
+        let n=window.getN_map(context.notesMap,student.id,discipline,context.year);
+        if(index===1){const own=window.getN_map(context.notesMap,student.id,languageDisc(languageKind(student)||kind),context.year);n=noteHasValues(own)?own:window.getN_map(context.notesMap,student.id,languageDisc(kind),context.year);}
+        return noteHasValues(n);
+      }).length;
+      const fillTeacherOptions=(select,discipline)=>{
+        const candidates=teacherCandidates(users,context.classCode,context.group,discipline);
+        select.replaceChildren();
+        const none=doc.createElement('option');none.value='';none.textContent='— Sem professor —';select.appendChild(none);
+        candidates.forEach(user=>{const o=doc.createElement('option');o.value=String(user.id);o.textContent=String(user.nome||user.name)+' · atribuído';select.appendChild(o);});
+        const candidateIds=new Set(candidates.map(u=>String(u.id)));
+        const others=users.filter(u=>!candidateIds.has(String(u.id)));
+        if(others.length){const groupOpt=doc.createElement('optgroup');groupOpt.label='Outros professores aprovados';others.forEach(user=>{const o=doc.createElement('option');o.value=String(user.id);o.textContent=String(user.nome||user.name);groupOpt.appendChild(o);});select.appendChild(groupOpt);}
+        if(candidates.length===1)select.value=String(candidates[0].id);
+      };
+      const buildRows=kind=>{
+        tbody.replaceChildren();selects.length=0;
+        context.getDisciplines(kind).forEach((discipline,index)=>{
+          const tr=doc.createElement('tr');const td1=doc.createElement('td');td1.textContent=discipline;td1.style.cssText='padding:7px;border-bottom:1px solid rgba(127,127,127,.25);';
+          const td2=doc.createElement('td');const select=doc.createElement('select');select.setAttribute('aria-label','Professor de '+discipline);select.style.cssText='width:100%;min-width:180px;padding:7px;border:1px solid #9aa4b2;border-radius:6px;background:transparent;color:inherit;font:inherit;';fillTeacherOptions(select,discipline);td2.appendChild(select);
+          const td3=doc.createElement('td');td3.textContent=noteCount(index,discipline,kind)+'/'+context.students.length;td3.style.cssText='padding:7px;white-space:nowrap;border-bottom:1px solid rgba(127,127,127,.25);';
+          tr.append(td1,td2,td3);tbody.appendChild(tr);selects.push(select);
+        });
+      };
+      buildRows(defaultKind);
+      langSelect.addEventListener('change',()=>buildRows(langSelect.value));
+      const actions=doc.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-end;margin-top:18px;';
+      let settled=false;
+      const onKeyDown=event=>{if(event.key==='Escape')finish(null);};
+      const finish=value=>{
+        if(settled)return;settled=true;doc.removeEventListener('keydown',onKeyDown);overlay.remove();
+        if(value===null){resolve(null);return;}
+        const kind=langSelect.value;
+        const selected=selects.map(select=>{const user=users.find(u=>String(u.id)===select.value);return user?String(user.nome||user.name||''):'';});
+        resolve({languageKind:kind,metadata:{shift:controls.shift.value.trim(),room:controls.room.value.trim(),director:controls.director.value.trim()},teachers:selected});
+      };
+      const makeButton=(label,kind)=>{const b=doc.createElement('button');b.type='button';b.textContent=label;b.style.cssText='border:1px solid #2459a6;border-radius:7px;padding:10px 14px;background:#2459a6;color:#fff;font:inherit;font-weight:600;cursor:pointer;';b.addEventListener('click',()=>{langSelect.value=kind;finish(kind);});return b;};
+      actions.append(makeButton(choice.tie?'Escolher Inglês':(defaultKind==='en'?'Confirmar Inglês':'Usar Inglês'),'en'),makeButton(choice.tie?'Escolher Francês':(defaultKind==='fr'?'Confirmar Francês':'Usar Francês'),'fr'));
+      const cancel=doc.createElement('button');cancel.type='button';cancel.textContent='Cancelar';cancel.style.cssText='border:0;border-radius:7px;padding:10px 14px;background:transparent;color:inherit;font:inherit;cursor:pointer;';cancel.addEventListener('click',()=>finish(null));actions.appendChild(cancel);
+      dialog.appendChild(actions);overlay.appendChild(dialog);overlay.addEventListener('click',event=>{if(event.target===overlay)finish(null);});
+      doc.addEventListener('keydown',onKeyDown);doc.body.appendChild(overlay);
     });
   }
   function classDisciplines(students, classCode, languageKindValue) {
@@ -1220,26 +1329,35 @@
     return counts;
   }
 
-  function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind) {
-    const doc = pkg.docs[map.sheets.metadata];
-    const meta = map.metadata;
-    const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
-    const addr = value => String(value || '').split('!').pop();
+  function getMetadataDefaults(students, classCode, group) {
     const directors = window.S && window.S.directores;
     const dt = Array.isArray(directors)
       ? directors.find(x => x.classe === classCode && x.turma === group) || {}
       : (directors && (directors[classCode + group] || directors[classCode + ':' + group])) || {};
     const shiftCounts = new Map();
-    students.forEach(a => { const value=String(a.periodo||'').trim(); if(value)shiftCounts.set(value,(shiftCounts.get(value)||0)+1); });
+    students.forEach(a => {
+      const value=String(a.periodo||'').trim();
+      if(value)shiftCounts.set(value,(shiftCounts.get(value)||0)+1);
+    });
     const frequentShift = [...shiftCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] || '';
-    const shift = dt.periodo || frequentShift;
-    const room = dt.sala || dt.salaNumero || dt.numeroSala || '';
+    return {
+      director: String(dt.nome || ''),
+      room: String(dt.sala || dt.salaNumero || dt.numeroSala || ''),
+      shift: String(dt.periodo || frequentShift || '')
+    };
+  }
+  function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, overrides) {
+    const doc = pkg.docs[map.sheets.metadata];
+    const meta = map.metadata;
+    const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    const addr = value => String(value || '').split('!').pop();
+    const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
     setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
     setCellValue(doc, addr(meta.class), classText, 'text');
     setCellValue(doc, addr(meta.group), group, 'text');
-    setCellValue(doc, addr(meta.room), room, 'text');
-    setCellValue(doc, addr(meta.shift), shift ? String(shift).toUpperCase() : '', 'text');
-    if (meta.director) setCellValue(doc, addr(meta.director), dt.nome || '', 'text');
+    setCellValue(doc, addr(meta.room), values.room || '', 'text');
+    setCellValue(doc, addr(meta.shift), values.shift ? String(values.shift).toUpperCase() : '', 'text');
+    if (meta.director) setCellValue(doc, addr(meta.director), values.director || '', 'text');
     disciplines.forEach((d, i) => {
       const subjectCell = 'C' + (11 + i);
       const label = i === 1 && ['7','8','9'].includes(classCode)
@@ -1358,14 +1476,8 @@
         .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
-      const classLanguageKind = await confirmClassLanguage(languageChoice);
-      if (!classLanguageKind) {
-        toast('Geração da Pauta XLSM cancelada. A língua da turma não foi confirmada.', 'info');
-        return;
-      }
-      const classLanguage = languageLabel(classLanguageKind);
-      const otherLanguageCount = students.filter(a => languageKind(a) && languageKind(a) !== classLanguageKind).length;
-      const disciplines = classDisciplines(students, classCode, classLanguageKind);
+      let classLanguageKind = languageChoice.kind;
+      let disciplines = classDisciplines(students, classCode, classLanguageKind);
       if (!Array.isArray(disciplines) || disciplines.length !== 12) {
         throw new Error('A turma tem ' + (disciplines ? disciplines.length : 0) + ' disciplinas; o modelo XLSM exige exactamente 12 posições. Corrija a configuração de disciplinas antes de gerar.');
       }
@@ -1382,10 +1494,27 @@
       for (const sheetName of Object.values(map.sheets)) {
         if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
       }
+      reportProgress('a preparar confirmação dos dados');
+      const users = await loadConfiguredTeachers();
+      const notesMap = window._buildNotasMap(allNotes);
+      const configuration = await confirmPautaConfiguration(languageChoice, {
+        classCode, group, year: window.S.ano,
+        classLabel: typeof window.cls === 'function' ? window.cls(classCode) : classCode,
+        students, users, notesMap, metadata: getMetadataDefaults(students, classCode, group),
+        disciplines, getDisciplines: kind => classDisciplines(students, classCode, kind)
+      });
+      if (!configuration) {
+        toast('Geração da Pauta XLSM cancelada. Nenhum ficheiro foi produzido.', 'info');
+        return;
+      }
+      classLanguageKind = configuration.languageKind;
+      disciplines = classDisciplines(students, classCode, classLanguageKind);
+      const classLanguage = languageLabel(classLanguageKind);
+      const otherLanguageCount = students.filter(a => languageKind(a) && languageKind(a) !== classLanguageKind).length;
       reportProgress('a resolver professores');
-      const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines);
+      const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines, users, configuration.teachers);
       reportProgress('professores resolvidos');
-      setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind);
+      setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
       reportProgress('metadados escritos');
       const growth = expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
@@ -1393,7 +1522,6 @@
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
-      const notesMap = window._buildNotasMap(allNotes);
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
