@@ -1,1 +1,1 @@
-Retry ordered reconciliation with adjusted report row-offset tests.
+Retry with corrected Python newline escaping in test reconciliation.
