@@ -182,7 +182,7 @@
 - A implementação continua isolada na branch de trabalho; a `main` permanece intacta.
 - A migração adicional `20261215120000_academic_year_final_audit_guards.sql` é append-only: preserva as migrações anteriores e acrescenta validação transaccional da fotografia de alunos, notas e decisões do Conselho, além do bloqueio de decisões retroactivas em versões inactivas.
 - A migração `20261215130000_academic_year_repeat_decision_outcomes.sql` é append-only: acrescenta o destino `no_continuation`, a decisão negativa de repetência com motivo/auditoria e a validação correspondente na transição transaccional.
-- Nenhuma das migrações do ciclo anual foi aplicada ao Supabase de produção.
+- As dez migrações anteriores do ciclo anual foram aplicadas ao Supabase de produção e verificadas. A migração própria de reversão experimental permanece nesta branch e ainda não foi aplicada.
 - Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
 
 
@@ -208,5 +208,18 @@
 ## Limites da validação actual
 
 - Os testes GitHub Actions verificam regras, integrações estáticas, sintaxe JavaScript e regressões do Histórico Escolar. Não substituem uma execução end-to-end das RPCs com uma cópia isolada da base de dados nem um teste real de upload/download no navegador.
-- As migrações anuais continuam fora da base de produção; nenhuma matrícula ou classificação foi alterada em produção por esta implementação.
+- As dez migrações anteriores do ciclo anual estão aplicadas no Supabase de produção. A migração de reversão experimental ainda não foi aplicada; durante este trabalho não foi iniciado qualquer encerramento nem alteradas matrículas ou classificações reais.
 - A integração na `main` permanece bloqueada até à revisão integral do fluxo e dos testes end-to-end.
+
+
+## Reversão de execução experimental — Fase de segurança
+
+- A migração append-only `20261215140000_academic_year_test_rollback.sql` cria `academic_year_test_snapshots`, com fotografia anterior e fotografia posterior, e acrescenta o estado `rolled_back` ao encerramento.
+- O modo experimental é explícito. A interface apresenta a opção **Iniciar em modo de teste reversível**; o RPC `begin_academic_year_test_closure` só o activa antes da consolidação dos resultados. Encerramentos normais não ficam sujeitos ao bloqueio experimental. A tabela de snapshots permanece interna, sem dependência de exposição directa na Data API; a interface consulta o estado através do RPC administrativo `get_academic_year_test_state`.
+- A fotografia inicial só é criada quando o administrador activa explicitamente o modo de teste; os encerramentos normais não geram snapshots pesados nem bloqueios. A fotografia posterior é actualizada nas alterações do processo e nas resoluções de identidade, permitindo cancelar também durante a revisão administrativa, antes da materialização.
+- Durante um teste activo, triggers de base de dados bloqueiam alterações paralelas a alunos dos dois anos, ligações históricas, matrículas históricas, classificações históricas, identidades abrangidas, `cfg/main` e referências de importação a identidades criadas pelo teste. As RPCs oficiais do próprio encerramento recebem um contexto transaccional que lhes permite executar as alterações autorizadas.
+- A reversão compara a fotografia actual com a fotografia final antes de modificar qualquer dado. Se houver divergência, ou se uma identidade criada pelo teste já for usada por uma importação histórica, a operação é bloqueada e auditada, sem restauração parcial.
+- Quando autorizada, a reversão repõe os registos operacionais anteriores, as matrículas e classificações históricas, as ligações e a configuração central. Remove apenas os alunos e identidades criados pela execução experimental, depois de remover as referências internas correspondentes.
+- O ZIP no Storage, os metadados do arquivo, os resultados do processo e todos os registos de auditoria são preservados. O registo do arquivo recebe `is_test_archive=true`, distinguindo a cópia experimental de um arquivo final válido do ano. A versão fica marcada como `rolled_back`; a reabertura administrativa dessa versão fica impedida até à reversão.
+- A opção de reversão fica disponível durante a revisão, depois da materialização, após o arquivo e depois da abertura do ano. Assim, o teste pode percorrer o fluxo completo e regressar ao ano original.
+- A validação foi executada na base de produção dentro de uma única transacção `BEGIN … ROLLBACK`, incluindo a migração e o teste de integração `supabase/tests/academic_year_rollback_integrity.sql`. Foram comprovadas a restauração de aluno, ligação histórica, matrícula e classificação; a recusa de escritas paralelas; o bloqueio por divergência da fotografia; e a preservação da auditoria. A transacção terminou com `ROLLBACK`: não ficaram encerramentos, alunos de teste, classificações de teste nem alterações de esquema persistidas. A migração continua por aplicar até à integração final.

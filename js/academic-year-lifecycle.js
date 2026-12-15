@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.6.3';
-let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null, lastPendingIdentityCount=null, lastPendingTransitionCount=null;
+let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, lastClosureIsTest=false, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null, lastPendingIdentityCount=null, lastPendingTransitionCount=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -136,13 +136,23 @@ async function persistResults(){
    await analyze(analyzed.year);
    throw new Error('As notas, os alunos ou as decisões do Conselho foram alterados depois da análise. A análise foi actualizada; reveja os novos resultados e volte a guardar a consolidação.');
   }
-  const begin=await client.rpc('begin_academic_year_closure',{
+  const requestedTestMode=!!$('ayl-test-mode')?.checked;
+  const begin=await client.rpc(requestedTestMode?'begin_academic_year_test_closure':'begin_academic_year_closure',{
    p_school_year:lastAnalysis.year,
    p_next_school_year:lastAnalysis.nextYear
   });
   if(begin.error)throw begin.error;
   const closureId=begin.data;
   if(!closureId)throw new Error('O Supabase não devolveu o identificador do encerramento.');
+  lastClosureId=closureId;
+  lastClosureSchoolYear=lastAnalysis.year;
+  lastClosureNextYear=lastAnalysis.nextYear;
+  lastClosureStatus='draft';
+  lastClosureIsTest=requestedTestMode;
+  const testSnapshot=await client.rpc('get_academic_year_test_state',{p_closure_id:closureId});
+  if(testSnapshot.error)throw testSnapshot.error;
+  lastClosureIsTest=!!testSnapshot.data?.is_test;
+  renderArchiveButton();
   const results=lastAnalysis.rows.map(({student,result})=>{
    const status=result.status||'';
    const finalStatus=result.key==='approved'||result.key==='finalist'?'aprovado':
@@ -298,7 +308,7 @@ async function resumeCurrentClosure(){
  let result=await rawClient().from('academic_year_closures')
   .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
   .eq('school_year',year)
-  .in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])
+  .in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
   .order('closure_version',{ascending:false})
   .limit(1)
   .maybeSingle();
@@ -306,7 +316,7 @@ async function resumeCurrentClosure(){
  if(!result.data){
   result=await rawClient().from('academic_year_closures')
    .select('id,status,school_year,next_school_year,closure_version,previous_version_id,reopen_reason')
-   .eq('next_school_year',year).in('status',['blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened'])
+   .eq('next_school_year',year).in('status',['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened','reopened','rolled_back'])
    .order('closure_version',{ascending:false}).limit(1).maybeSingle();
   if(result.error)throw result.error;
  }
@@ -327,12 +337,15 @@ async function resumeCurrentClosure(){
  }
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
+ const testSnapshot=await rawClient().rpc('get_academic_year_test_state',{p_closure_id:lastClosureId});
+ if(testSnapshot.error)throw testSnapshot.error;
+ lastClosureIsTest=!!testSnapshot.data?.is_test;
  lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;
- if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'){
+ if(result.data.status==='archived'||result.data.status==='transition_ready'||result.data.status==='opened'||result.data.status==='rolled_back'){
   const archive=await rawClient().from('academic_year_archives').select('*').eq('closure_id',lastClosureId).eq('archive_status','verified').maybeSingle();
   if(archive.error)throw archive.error;
-  if(!archive.data)throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
-  lastArchiveMeta=archive.data;lastArchiveBlob=null;
+  if(!archive.data&&result.data.status!=='rolled_back')throw new Error('O processo está arquivado, mas os metadados do arquivo não foram encontrados.');
+  lastArchiveMeta=archive.data||null;lastArchiveBlob=null;
   if(result.data.status==='transition_ready'||result.data.status==='opened'){
    const materialized=await rawClient().rpc('execute_academic_year_transition',{p_closure_id:lastClosureId});
    if(materialized.error)throw materialized.error;
@@ -344,11 +357,13 @@ async function resumeCurrentClosure(){
   await loadIdentityReviews();
   await loadTransitionReviews();
   renderArchiveButton();
+ }else if(lastClosureIsTest&&['draft','validating','blocked'].includes(result.data.status)){
+  renderArchiveButton();
  }else if(result.data.status==='blocked'||result.data.status==='results_consolidated'){
   await prepareIdentityReviews();
   await loadTransitionReviews();
   renderArchiveButton();
- }else if(result.data.status==='reopened'){
+ }else if(['draft','validating','reopened','rolled_back'].includes(result.data.status)){
   renderArchiveButton();
  }
  if(window.toast)window.toast('Processo '+result.data.closure_version+' de '+result.data.school_year+' retomado. Estado: '+result.data.status+'.','success',5000);
@@ -389,6 +404,14 @@ async function sha256Hex(value){
 }
 function renderArchiveButton(){
  const host=$('ayl-archive-action');if(!host)return;
+ if(lastClosureIsTest&&['draft','validating','blocked'].includes(lastClosureStatus)){
+  host.innerHTML='<div class="alert a-w">Teste reversível activo, ainda sem conclusão. Pode cancelar e restaurar o estado anterior.</div><button class="btn btn-s" id="ayl-rollback-test">Cancelar e reverter teste</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px"></div>';
+  $('ayl-rollback-test')?.addEventListener('click',()=>rollbackYearTest().catch(error=>{
+   const status=$('ayl-rollback-status');if(status)status.textContent='Reversão não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  return;
+ }
  if(lastClosureStatus==='reopened'&&lastClosureId){
   host.innerHTML='<div class="alert a-in">Encerramento reaberto · versão '+Number(lastClosureVersion||0)+' · Ano '+esc(lastClosureSchoolYear||'')+'. Motivo: '+esc(lastClosureReopenReason||'—')+'. A reanálise será feita sobre o ano de origem, sem alterar o ano activo do sistema.</div><button class="btn btn-p" id="ayl-reanalyze-reopened">Reanalisar '+esc(lastClosureSchoolYear||'Ano Lectivo')+'</button><div id="ayl-reopen-analysis-status" class="muted" style="font-size:12px;margin-top:7px"></div>';
   $('ayl-reanalyze-reopened')?.addEventListener('click',()=>analyze(lastClosureSchoolYear).catch(error=>{
@@ -397,11 +420,16 @@ function renderArchiveButton(){
   }));
   return;
  }
+ if(lastClosureStatus==='rolled_back'){
+  host.innerHTML='<div class="alert a-in">A execução experimental foi revertida. Os dados operacionais e a configuração anterior foram restaurados; o ZIP do teste e a auditoria foram preservados.'+(lastArchiveMeta?' O arquivo está identificado como cópia experimental, não como arquivo final do ano.':'')+'</div>'+(lastArchiveMeta?'<button class="btn btn-s" id="ayl-download-archive">Descarregar ZIP experimental preservado</button>':'');
+  $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
+  return;
+ }
  if(lastClosureStatus==='reviewing'&&reviewStarted){
   const pendingIdentities=lastPendingIdentityCount===null?'—':lastPendingIdentityCount;
   const pendingTransitions=lastPendingTransitionCount===null?'—':lastPendingTransitionCount;
   const ready=lastPendingIdentityCount===0&&lastPendingTransitionCount===0;
-  host.innerHTML='<div class="alert a-in">Revisão persistida · Identidades pendentes: <strong>'+pendingIdentities+'</strong> · Decisões administrativas pendentes: <strong>'+pendingTransitions+'</strong>.</div><button class="btn btn-p" id="ayl-execute-transition" '+(ready?'':'disabled')+'>Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">'+(ready?'Todas as revisões estão resolvidas. A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.':'A materialização só fica disponível quando as duas contagens forem zero.')+'</div>';
+  host.innerHTML=(lastClosureIsTest?'<div class="alert a-w">Modo de teste reversível activo. Os registos de alunos, ligações, matrículas históricas, classificações históricas e cfg/main dos dois anos estão protegidos contra alterações paralelas. Conclua o teste e reverta-o antes de voltar a editar esses dados.</div>':'')+'<div class="alert a-in">Revisão persistida · Identidades pendentes: <strong>'+pendingIdentities+'</strong> · Decisões administrativas pendentes: <strong>'+pendingTransitions+'</strong>.</div><button class="btn btn-p" id="ayl-execute-transition" '+(ready?'':'disabled')+'>Materializar Histórico Escolar e matrículas de '+esc(nextYearFromArchive())+'</button><div id="ayl-transition-status" class="muted" style="font-size:12px;margin-top:7px">'+(ready?'Todas as revisões estão resolvidas. A operação grava as classificações oficiais e cria os registos operacionais autorizados; ainda não abre o novo ano.':'A materialização só fica disponível quando as duas contagens forem zero.')+'</div>'+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Cancelar e reverter teste</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Pode cancelar antes da materialização; as identidades e ligações criadas pelo teste serão removidas.</div>':'');
   $('ayl-execute-transition')?.addEventListener('click',()=>executeYearTransition().catch(error=>{
    const status=$('ayl-transition-status');if(status)status.textContent='Materialização não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
@@ -410,13 +438,17 @@ function renderArchiveButton(){
  }
  if(lastClosureStatus==='transition_ready'&&lastTransitionSummary){
   const summary=lastTransitionSummary;
-  host.innerHTML='<div class="alert a-ok">Histórico Escolar e matrículas materializados · Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral final</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px">O arquivo incluirá também as matrículas históricas e os novos registos operacionais já materializados.</div><button class="btn btn-s" id="ayl-reopen-transition" style="margin-top:8px">Reabrir para corrigir</button><div id="ayl-reopen-transition-status" class="muted" style="font-size:12px;margin-top:7px">Cria uma nova versão auditada sem alterar a versão materializada.</div></div>'
+  host.innerHTML='<div class="alert a-ok">Histórico Escolar e matrículas materializados · Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-create-archive">📦 Criar e verificar arquivo integral final</button><div id="ayl-archive-status" class="muted" style="font-size:12px;margin-top:7px">O arquivo incluirá também as matrículas históricas e os novos registos operacionais já materializados.</div>'+(lastClosureIsTest?'':'<button class="btn btn-s" id="ayl-reopen-transition" style="margin-top:8px">Reabrir para corrigir</button><div id="ayl-reopen-transition-status" class="muted" style="font-size:12px;margin-top:7px">Cria uma nova versão auditada sem alterar a versão materializada.</div>')+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Reverter execução experimental</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Restaura os dados anteriores apenas se não existirem alterações posteriores.</div>':'')+'</div>'
   $('ayl-create-archive')?.addEventListener('click',()=>archiveCurrentClosure().catch(error=>{
    const status=$('ayl-archive-status');if(status)status.textContent='Arquivo não concluído: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
   $('ayl-reopen-transition')?.addEventListener('click',()=>reopenCurrentClosure().catch(error=>{
    const status=$('ayl-reopen-transition-status');if(status)status.textContent='Reabertura não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
+  $('ayl-rollback-test')?.addEventListener('click',()=>rollbackYearTest().catch(error=>{
+   const status=$('ayl-rollback-status');if(status)status.textContent='Reversão não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
   return;
@@ -429,7 +461,7 @@ function renderArchiveButton(){
    (lastClosureStatus==='archived'
     ? '<div class="alert a-ok" style="margin-top:12px">Transição e arquivo concluídos · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
     : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
-   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div></div>';
+   '<div style="margin-top:12px">'+(lastClosureIsTest?'':'<button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div>')+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Reverter execução experimental</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Restaura os dados anteriores apenas se não existirem alterações posteriores.</div>':'')+'</div>';
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   $('ayl-open-next-year')?.addEventListener('click',()=>openNextAcademicYear().catch(error=>{
    const status=$('ayl-open-year-status');if(status)status.textContent='Abertura não concluída: '+(error.message||String(error));
@@ -439,6 +471,10 @@ function renderArchiveButton(){
    const status=$('ayl-reopen-status');if(status)status.textContent='Reabertura não concluída: '+(error.message||String(error));
    window.toast?.(error.message||String(error),'error',8000);
   }));
+  $('ayl-rollback-test')?.addEventListener('click',()=>rollbackYearTest().catch(error=>{
+   const status=$('ayl-rollback-status');if(status)status.textContent='Reversão não concluída: '+(error.message||String(error));
+   window.toast?.(error.message||String(error),'error',8000);
+  }));
   return;
  }
  host.innerHTML='';
@@ -446,9 +482,58 @@ function renderArchiveButton(){
 function nextYearFromArchive(){
  return lastClosureNextYear||lastAnalysis?.nextYear||nextYear(window.S&&window.S.ano||'')||'o próximo Ano Lectivo';
 }
+async function rollbackYearTest(){
+ assertAdmin();
+ if(!lastClosureId||!lastClosureIsTest||!['draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened'].includes(lastClosureStatus)){
+  throw new Error('A reversão só está disponível depois da materialização do Histórico Escolar.');
+ }
+ const reason=window.prompt('Justifique a reversão desta execução experimental (mínimo 10 caracteres).');
+ if(reason===null)return null;
+ if(String(reason).trim().length<10)throw new Error('A justificação deve ter pelo menos 10 caracteres.');
+ const confirmText='ATENÇÃO: restaurar o estado anterior ao encerramento de '+lastClosureSchoolYear+'? A operação só avança se os dados actuais coincidirem com a fotografia final. O arquivo ZIP e a auditoria serão preservados.';
+ if(!window.confirm(confirmText))return null;
+ const button=$('ayl-rollback-test');
+ const label=button?.textContent||'Reverter execução experimental';
+ if(button){button.disabled=true;button.textContent='A validar e restaurar…';}
+ try{
+  const result=await rawClient().rpc('rollback_academic_year_test',{
+   p_closure_id:lastClosureId,p_reason:String(reason).trim()
+  });
+  if(result.error)throw result.error;
+  if(result.data?.status==='blocked'){
+   throw new Error(result.data.message||'A reversão foi bloqueada por alterações posteriores. Nenhum dado foi eliminado.');
+  }
+  if(result.data?.status!=='rolled_back')throw new Error('O Supabase não confirmou a restauração integral.');
+  lastClosureStatus='rolled_back';
+  lastClosureIsTest=true;
+  reviewStarted=false;
+  lastArchiveBlob=null;
+  // Recarrega a configuração central já restaurada e actualiza a cache deste dispositivo.
+  const cfg=await rawClient().from('cfg').select('data').eq('id','main').maybeSingle();
+  if(cfg.error)throw cfg.error;
+  const cfgData=cfg.data?.data;
+  if(cfgData?.v&&typeof cfgData.v==='object'&&window.S)Object.assign(window.S,cfgData.v);
+  if(typeof window.dbPut==='function'&&window.S){
+   const oldSuppress=window.__SGE_SUPPRESS_AUTO_SYNC;
+   window.__SGE_SUPPRESS_AUTO_SYNC=true;
+   try{await window.dbPut('cfg',{k:'main',v:window.S,_updatedAt:cfgData?._updatedAt||Date.now(),_syncPending:false});}
+   finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
+  }
+  window._invalidarCache?.('alunos');
+  window._invalidarCache?.('notas');
+  window.applySettings?.();
+  window._iniciarListenerNotasTempoReal?.();
+  if(window.loadDash)await window.loadDash();
+  renderArchiveButton();
+  window.toast?.('Execução experimental revertida. Estado anterior restaurado; arquivo e auditoria preservados.','success',8000);
+  return result.data;
+ }finally{
+  if(button){button.disabled=false;button.textContent=label;}
+ }
+}
 async function reopenCurrentClosure(){
  assertAdmin();
- if(!lastClosureId||!['transition_ready','archived','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
+ if(!lastClosureId||lastClosureIsTest||!['transition_ready','archived','opened'].includes(lastClosureStatus))throw new Error(lastClosureIsTest?'Reverta primeiro a execução experimental; não é permitido substituí-la por uma nova versão.':'Só é possível reabrir um encerramento arquivado ou aberto.');
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
@@ -465,6 +550,7 @@ async function reopenCurrentClosure(){
   lastClosureVersion=result.data.closure_version;
   lastClosureReopenReason=String(reason).trim();
   lastClosurePreviousStatus=result.data.previous_status;
+  lastClosureIsTest=false;
   lastClosureStatus='reopened';
   reviewStarted=false;lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;lastAnalysis=null;
   renderArchiveButton();
@@ -833,7 +919,7 @@ function renderAnalysis(data){
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
   '</div>'+
   '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
-  '<div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+
+  '<div class="card" style="padding:10px;margin-top:12px"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="ayl-test-mode" style="margin-top:3px"><span><strong>Iniciar em modo de teste reversível</strong><span class="muted" style="display:block;font-size:12px">Cria uma fotografia anterior e bloqueia alterações aos dados dos dois anos até executar a reversão. Use esta opção para testar o fluxo sem consolidar definitivamente o Ano Lectivo.</span></span></label></div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+
   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
  const save=$('ayl-consolidate');
  if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
@@ -891,7 +977,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,rollbackYearTest,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 })();
