@@ -408,12 +408,27 @@
     reportTiming('reescrita de referências e fórmulas', attributeCount + ' atributos; ' + formulaCount + ' fórmulas', Date.now() - phaseStart);
   }
   function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
+    const targetLower = String(targetSheet).toLowerCase();
+    const escapedTargetLower = targetLower.replace(/'/g, "''");
+    const sameSheet = currentSheet === targetSheet;
     for (const f of childrenByName(doc, 'f')) {
-      if (f.textContent) f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
+      if (f.textContent) {
+        // Numa folha diferente, só fórmulas que mencionem explicitamente a
+        // folha-alvo podem precisar de ajuste. Evita analisar com regex milhares
+        // de fórmulas sem qualquer referência a essa folha.
+        if (sameSheet) {
+          f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
+        } else {
+          const formulaLower = f.textContent.toLowerCase();
+          if (formulaLower.includes(targetLower) || formulaLower.includes(escapedTargetLower)) {
+            f.textContent = shiftFormulaForSheet(f.textContent, targetSheet, currentSheet, at, count);
+          }
+        }
+      }
       const ref = f.getAttribute('ref');
-      if (ref) {
+      if (ref && sameSheet) {
         // Shared formula/array formula ranges belong to the current sheet.
-        if (currentSheet === targetSheet) f.setAttribute('ref', replaceRefRows(ref, at, count));
+        f.setAttribute('ref', replaceRefRows(ref, at, count));
       }
     }
   }
