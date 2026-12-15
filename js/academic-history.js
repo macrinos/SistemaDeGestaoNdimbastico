@@ -649,7 +649,7 @@ async function generateImportReport(){
   else rows.push(['—','—','—','—','—','Nenhuma linha fora do estado copiado.','','']);
   const ws=XLSX.utils.aoa_to_sheet(rows);
   ws['!cols']=[{wch:38},{wch:38},{wch:18},{wch:13},{wch:20},{wch:40},{wch:22},{wch:65}];
-  ws['!autofilter']={ref:'A12:H'+rows.length};
+  ws['!autofilter']={ref:'A13:H'+rows.length};
   ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
   const sheetName=safeSheetName([g.classCode,g.group,g.year].filter(Boolean).join(' '),used);
   XLSX.utils.book_append_sheet(wb,ws,sheetName);
@@ -662,7 +662,7 @@ async function onGenerateImportReport(){
  const btn=$('ah-generate-report');if(btn){btn.disabled=true;btn.textContent='A preparar relatório…';}
  try{
   const result=await generateImportReport();
-  toast('Relatório gerado: '+result.groups+' turma(s), '+result.copied+'/'+result.total+' dados copiados e '+result.missing+' aluno(s) não encontrados.','success',9000);
+  toast('Relatório gerado: '+result.groups+' turma(s), '+result.imports+' importação(ões), '+result.copied+'/'+result.total+' linhas copiadas, '+result.missing+' não encontradas, '+result.duplicates+' duplicadas e '+result.rejectedOther+' rejeitadas por outros motivos.','success',12000);
  }catch(error){console.error('[Histórico Escolar] Relatório:',error);toast(error.message||'Não foi possível gerar o relatório.','error',9000);}
  finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
 }
