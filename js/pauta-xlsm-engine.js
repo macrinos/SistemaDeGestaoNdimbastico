@@ -1322,7 +1322,9 @@
     const statusLabelFor = (classCode, status) => {
       const key = String(status || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();
       const labels = statusLabelsByClass[String(classCode || '')] || {};
-      return labels[key] || sharedStatusLabels[key] || '';
+      if (['aprovado','apto','apto/a','transita'].includes(key)) return labels.aprovado || '';
+      if (['reprovado','nao aprovado','nao apto','nao apto/a','nao transita'].includes(key)) return labels.reprovado || '';
+      return sharedStatusLabels[key] || '';
     };
     const normDisciplineKey = value => String(value || '').normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
