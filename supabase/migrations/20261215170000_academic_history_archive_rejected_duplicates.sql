@@ -1,6 +1,6 @@
 -- Retira rejeitados e duplicados das tabelas operacionais sem perder a prova no relatório.
 -- O arquivo conserva a linha original em JSONB e os campos usados pelo relatório.
-create table public.academic_history_import_exceptions_archive (
+create table private.academic_history_import_exceptions_archive (
   source_row_id uuid primary key,
   import_id uuid not null references public.academic_history_imports(id) on delete cascade,
   source_sheet text not null,
@@ -15,10 +15,15 @@ create table public.academic_history_import_exceptions_archive (
 );
 
 create index academic_history_import_exceptions_archive_import_idx
-  on public.academic_history_import_exceptions_archive(import_id, match_status, source_sheet, source_row);
+  on private.academic_history_import_exceptions_archive(import_id, match_status, source_sheet, source_row);
 
-alter table public.academic_history_import_exceptions_archive enable row level security;
-revoke all on table public.academic_history_import_exceptions_archive from public, anon, authenticated;
+alter table private.academic_history_import_exceptions_archive enable row level security;
+revoke all on table private.academic_history_import_exceptions_archive from public, anon, authenticated;
+grant select on table private.academic_history_import_exceptions_archive to authenticated;
+create policy academic_history_exception_archive_admin_read
+  on private.academic_history_import_exceptions_archive
+  for select to authenticated
+  using (private.can_manage_academic_history());
 
 -- Ao reutilizar um cabeçalho numa reimportação, os registos arquivados da versão anterior
 -- deixam de pertencer à nova versão. Cabeçalhos removidos limpam o arquivo via FK.
@@ -33,7 +38,7 @@ begin
     raise exception 'Apenas a Administração ou a Secretaria podem substituir históricos escolares.';
   end if;
   if new.import_status = 'parsing' and old.import_status is distinct from 'parsing' then
-    delete from public.academic_history_import_exceptions_archive
+    delete from private.academic_history_import_exceptions_archive
     where import_id = new.id;
   end if;
   return new;
@@ -82,7 +87,7 @@ begin
    where import_id = p_import_id
      and match_status in ('rejected','duplicate');
 
-  insert into public.academic_history_import_exceptions_archive (
+  insert into private.academic_history_import_exceptions_archive (
     source_row_id, import_id, source_sheet, source_row,
     source_process_number, source_full_name, match_status,
     review_note, row_data, archived_at, archived_by
@@ -254,7 +259,7 @@ create or replace function public.get_academic_history_import_report()
 returns jsonb
 language plpgsql
 stable
-security definer
+security invoker
 set search_path = public, private, pg_temp
 as $function$
 declare
@@ -271,7 +276,7 @@ begin
     union all
     select a.import_id, a.source_sheet, a.source_row, a.source_process_number,
            a.source_full_name, a.match_status, a.review_note
-      from public.academic_history_import_exceptions_archive a
+      from private.academic_history_import_exceptions_archive a
   ),
   row_stats as (
     select r.import_id,
@@ -337,7 +342,7 @@ grant execute on function public.get_academic_history_import_report() to authent
 
 -- Migra também os 428 registos históricos já identificados (266 rejeitados + 162 duplicados).
 -- A migração corre como proprietária da base de dados; não depende de auth.uid().
-insert into public.academic_history_import_exceptions_archive (
+insert into private.academic_history_import_exceptions_archive (
   source_row_id, import_id, source_sheet, source_row,
   source_process_number, source_full_name, match_status,
   review_note, row_data, archived_at, archived_by
