@@ -140,6 +140,16 @@ jobs:
                       raise SystemExit('Âncora JS não encontrada: ' + item)
                   s = s.replace(item, "e:{r:0,c:14}", 1)
           p.write_text(s)
+          test = Path('tests/academic-history-integration.test.js')
+          test_text = test.read_text()
+          if "A14:H" in test_text:
+              test_text = test_text.replace("A14:H", "A16:H")
+          if "assert.match(historyUiSource,/blocked/);" not in test_text:
+              marker = "  assert.match(historyUiSource,/exceptions/);"
+              if marker not in test_text:
+                  raise SystemExit('Não foi possível localizar os testes do relatório agregado.')
+              test_text = test_text.replace(marker, marker + "\\n  assert.match(historyUiSource,/blocked/);\\n  assert.match(historyUiSource,/indeterminate/);")
+          test.write_text(test_text)
           PY
           node --check js/academic-history.js
           node --check js/app.js
