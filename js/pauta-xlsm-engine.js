@@ -223,13 +223,16 @@
     const packageRelsDoc = xmlDoc(relFile.__sgeText);
     const paths = getSheetPaths(zip);
     const docs = {};
+    const sheetXmlTexts = {};
     for (const [name, path] of Object.entries(paths)) {
       const f = zip.file(path);
       if (!f) throw new Error('A folha "' + name + '" não existe fisicamente no pacote.');
-      docs[name] = xmlDoc(await f.async('text'));
+      const xmlText = await f.async('text');
+      sheetXmlTexts[name] = xmlText;
+      docs[name] = xmlDoc(xmlText);
     }
     const sharedStrings = await loadSharedStrings(zip);
-    return { zip, docs, paths, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc };
+    return { zip, docs, paths, sheetXmlTexts, sharedStrings, vbaBefore, workbookDoc: xmlDoc(workbookFile.__sgeText), packageRelsDoc, contentTypesDoc };
   }
   function getCellRaw(doc, ref) {
     const c = getCell(doc, ref);
@@ -407,17 +410,16 @@
     }
     reportTiming('reescrita de referências e fórmulas', attributeCount + ' atributos; ' + formulaCount + ' fórmulas', Date.now() - phaseStart);
   }
-  function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count) {
+  function shiftFormulaInWorkbook(doc, targetSheet, currentSheet, at, count, sourceXml) {
     const sameSheet = currentSheet === targetSheet;
     const quotedName = "'" + String(targetSheet).replace(/'/g, "''") + "'";
     const plainName = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(String(targetSheet)) ? String(targetSheet) : '';
     const quotedMarker = (quotedName + '!').toLowerCase();
     const plainMarker = (plainName ? plainName + '!' : '').toLowerCase();
-    if (!sameSheet) {
-      // Evitar enumerar milhares de nós <f> quando o XML inteiro não contém
-      // qualquer referência à folha expandida. A serialização é uma passagem
-      // linear e muito mais barata do que materializar/ler cada nó de fórmula.
-      const xmlText = new XMLSerializer().serializeToString(doc).toLowerCase();
+    if (!sameSheet && typeof sourceXml === 'string') {
+      // O XML original é preservado no carregamento: pesquisá-lo evita serializar
+      // ou percorrer milhares de nós DOM quando a folha não referencia o alvo.
+      const xmlText = sourceXml.toLowerCase();
       if (!xmlText.includes(quotedMarker) && !(plainMarker && xmlText.includes(plainMarker))) {
         return { inspected: 0, changed: 0, skippedDocument: true };
       }
@@ -489,12 +491,12 @@
     for (const [name, doc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) {
         const started = Date.now();
-        const formulaCount = childrenByName(doc, 'f').length;
-        const stats = shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
+        const stats = shiftFormulaInWorkbook(doc, sheetName, name, at, extra, pkg.sheetXmlTexts && pkg.sheetXmlTexts[name]);
         if (typeof window.__SGE_PautaProgress === 'function') {
           window.__SGE_PautaProgress('diagnóstico expansão: referências entre folhas',
-            sheetName + ' -> ' + name + ' | ' + formulaCount + ' fórmulas; ' +
-            stats.inspected + ' analisadas; ' + stats.changed + ' alteradas | ' + (Date.now() - started) + 'ms');
+            sheetName + ' -> ' + name + ' | ' +
+            (stats.skippedDocument ? 'XML sem referências; ' : stats.inspected + ' analisadas; ') +
+            stats.changed + ' fórmulas alteradas | ' + (Date.now() - started) + 'ms');
         }
       }
     }
@@ -519,7 +521,7 @@
     // Referências à Mini-Pautas noutras folhas e nomes definidos.
     for (const [name, otherDoc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) {
-        for (const op of ops) shiftFormulaInWorkbook(otherDoc, sheetName, name, op.at, op.count);
+        for (const op of ops) shiftFormulaInWorkbook(otherDoc, sheetName, name, op.at, op.count, pkg.sheetXmlTexts && pkg.sheetXmlTexts[name]);
       }
     }
     for (const op of ops) shiftDefinedNames(pkg.workbookDoc, sheetName, op.at, op.count);
