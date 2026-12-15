@@ -821,7 +821,7 @@ async function getTermData(student){
    const norm=(window.AcademicHistoryMatching?.normalizeStudentName||((x)=>x))(disc);
    notes.push({
     id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:disc,anoLectivo:e.school_year,
-    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.final??g.mfd,_academicHistory:true
+    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec,final:g.final,_historicMFD:g.mfd,_historicFinal:g.final??null,_academicHistory:true
    });
   });
  }
@@ -903,11 +903,17 @@ function patchCertificateCalc(){
     }
     if(cl==='9'&&/empreendedorismo/i.test(disc))return;
     const mfd=g.mfd==null||g.mfd===''?null:Number(g.mfd);
-    if(mfd===null||!Number.isFinite(mfd))return;
     const nota={mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,ne:g.ne,rec:g.rec};
-    const oficial=typeof window._sgeNotaFinalOficial==='function'
-      ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
-      : mfd;
+    // A classificação FINAL foi consolidada na transição anual e já incorpora
+    // a decisão oficial do Conselho. Nunca a recalcular com o ID operacional actual.
+    const finalArquivada=g.final==null||g.final===''?null:Number(g.final);
+    const oficial=Number.isFinite(finalArquivada)
+      ? finalArquivada
+      : (mfd!==null&&Number.isFinite(mfd)
+        ? (typeof window._sgeNotaFinalOficial==='function'
+          ? window._sgeNotaFinalOficial(alunoHistorico,disc,nota,e.school_year,mfd,false)
+          : mfd)
+        : null);
     if(oficial===null||oficial===undefined||!Number.isFinite(Number(oficial)))return;
     result.npClasse[cl][disc]=Math.round(Number(oficial));
     disciplines.push(disc);
