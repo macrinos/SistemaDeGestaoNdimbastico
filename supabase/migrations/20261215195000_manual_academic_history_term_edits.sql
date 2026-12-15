@@ -224,7 +224,7 @@ begin
       else round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3,0)
     end;
 
-    insert into public.academic_history_grades (
+    insert into public.academic_history_grades as current_grade (
       enrollment_id,discipline_code,discipline_name,grade_type,discipline_variant,
       grade_value,raw_value,raw_formula,is_applicable,grade_source,created_by
     ) values
@@ -238,7 +238,7 @@ begin
       grade_value=excluded.grade_value,
       raw_value=excluded.raw_value,
       raw_formula=excluded.raw_formula,
-      grade_source=case when academic_history_grades.grade_value is distinct from excluded.grade_value then 'manual' else academic_history_grades.grade_source end;
+      grade_source=case when current_grade.grade_value is distinct from excluded.grade_value then 'manual' else current_grade.grade_source end;
     v_grade_count := v_grade_count+1;
   end loop;
 
