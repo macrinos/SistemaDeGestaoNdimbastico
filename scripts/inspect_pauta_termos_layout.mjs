@@ -36,7 +36,13 @@ for(const file of files){
   const xml=await zip.file(path).async('text');
   const shared=readShared(zip.file('xl/sharedStrings.xml')?await zip.file('xl/sharedStrings.xml').async('text'):'');
   const rowCount=(xml.match(/<row\b/g)||[]).length,cellCount=(xml.match(/<c\b/g)||[]).length;
-  console.log('TERM SHEET: '+term.name+' ('+path+') | xml='+xml.length+' | rows='+rowCount+' | cells='+cellCount+' | sharedStrings='+shared.length);
+  const termDoc=readXml(xml);
+  const allRows=[...termDoc.getElementsByTagNameNS(NS,'row')];
+  const dimension=termDoc.getElementsByTagNameNS(NS,'dimension')[0]?.getAttribute('ref')||'';
+  const maxRow=Math.max(0,...allRows.map(r=>Number(r.getAttribute('r')||0)));
+  const merged=termDoc.getElementsByTagNameNS(NS,'mergeCell').length;
+  const breaks=termDoc.getElementsByTagNameNS(NS,'brk').length;
+  console.log('ESTRUTURA: '+term.name+' ('+path+') | dimension='+dimension+' | rows='+allRows.length+' | maxRow='+maxRow+' | cells='+cellCount+' | merges='+merged+' | pageBreaks='+breaks+' | sharedStrings='+shared.length);
   const rowRe=/<row(?:\s[^>]*)?\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g;
   let rowMatch;
   while((rowMatch=rowRe.exec(xml))!==null){
@@ -57,5 +63,8 @@ for(const file of files){
       if(value!==''||formulaMatch)cells.push(ref+':'+value+(formulaMatch?' [F:'+formula.slice(0,70)+']':''));
     }
     if(cells.length)console.log(String(rowNumber).padStart(3,'0')+' | '+cells.join(' | '));
+    if(cells.some(x=>/^E\\d+:Disciplina$/i.test(x))) {
+      console.log('PAGE HEADER ROW '+rowNumber+' | '+cells.filter(x=>/^(?:F|I|K|N|Q|S|V|Y|AA)\\d+:/i.test(x)).join(' | '));
+    }
   }
 }
