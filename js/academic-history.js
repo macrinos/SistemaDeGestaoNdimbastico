@@ -588,7 +588,7 @@ async function generateImportReport(){
   const meta=data.import,rows=Array.isArray(data.rows)?data.rows:[];
   const key=[meta.source_school_year,meta.source_class_code,meta.source_group||'',meta.source_shift||''].join('|');
   if(!groups.has(key))groups.set(key,{year:meta.source_school_year||'',classCode:meta.source_class_code||'',
-   group:meta.source_group||'',shift:meta.source_shift||'',total:0,copied:0,missing:[],files:[]});
+   group:meta.source_group||'',shift:meta.source_shift||'',total:0,copied:0,missing:[],blocked:[],indeterminate:[],files:[]});
   const group=groups.get(key);
   group.total+=rows.length;group.files.push(meta.file_name||'');
   for(const row of rows){
@@ -601,19 +601,50 @@ async function generateImportReport(){
   }
  }
  if(!groups.size)throw new Error('Não foi possível recuperar os dados das importações para o relatório.');
+ // A situação final fica guardada na matrícula histórica, não apenas na linha
+ // temporária da importação. Consultá-la aqui permite auditar as exclusões.
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para incluir as situações de transição no relatório.');
+ const enrollmentRows=[];
+ for(let i=0;i<ids.length;i+=100){
+  const batch=ids.slice(i,i+100);
+  const {data,error}=await client.from('academic_history_enrollments')
+   .select('id,import_id,academic_student_id,school_year,class_code,group_name,final_status,final_observation')
+   .in('import_id',batch);
+  if(error)throw new Error('Não foi possível consultar as situações finais do Histórico Escolar: '+error.message);
+  enrollmentRows.push(...(Array.isArray(data)?data:[]));
+ }
+ const historyStudentIds=[...new Set(enrollmentRows.map(row=>row.academic_student_id).filter(Boolean).map(String))];
+ const historyStudents=historyStudentIds.length
+  ? await fetchHistoryRowsByIds(client,'academic_history_students','id,full_name','id',historyStudentIds)
+  : [];
+ const namesById=new Map(historyStudents.map(row=>[String(row.id),row.full_name||'']));
+ const groupByImport=new Map();
+ for(const g of groups.values())for(const id of ids){
+  const meta=imports.find(item=>String(item?.import?.id||item?.import?.import_id||'')===String(id))?.import;
+  if(meta&&String(meta.source_school_year||'')===g.year&&String(meta.source_class_code||'')===g.classCode&&String(meta.source_group||'')===g.group&&String(meta.source_shift||'')===g.shift)groupByImport.set(String(id),g);
+ }
+ for(const enrollment of enrollmentRows){
+  const g=groupByImport.get(String(enrollment.import_id));
+  if(!g)continue;
+  const status=String(enrollment.final_status||'').toLowerCase();
+  const item={name:namesById.get(String(enrollment.academic_student_id))||'Identidade histórica sem nome',classCode:enrollment.class_code,
+   group:enrollment.group_name||'—',year:enrollment.school_year,status:enrollment.final_observation||enrollment.final_status||'Situação não registada'};
+  if(status==='reprovado')g.blocked.push({...item,status:'Não Transita'});
+  else if(!status||status==='por_apurar'||status==='recurso')g.indeterminate.push(item);
+ }
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
  const wb=XLSX.utils.book_new();
  const summary=[['RELATÓRIO DE IMPORTAÇÃO — HISTÓRICO ESCOLAR'],['Gerado em',new Date().toLocaleString('pt-PT')],[],
-  ['Classe','Turma','Turno','Ano lectivo','Total de alunos no Excel','Dados copiados','Não encontrados no sistema actual']];
- for(const g of sorted)summary.push([g.classCode,g.group||'—',g.shift||'—',g.year,g.total,g.copied,g.missing.length]);
- const totalRow=summary.length+1;
- summary.push(['TOTAL GERAL','','','',sorted.reduce((n,g)=>n+g.total,0),sorted.reduce((n,g)=>n+g.copied,0),sorted.reduce((n,g)=>n+g.missing.length,0)]);
+  ['Classe','Turma','Turno','Ano lectivo','Total de alunos no Excel','Dados copiados','Não encontrados no sistema actual','Bloqueados por Não Transita','Situação indeterminada']];
+ for(const g of sorted)summary.push([g.classCode,g.group||'—',g.shift||'—',g.year,g.total,g.copied,g.missing.length,g.blocked.length,g.indeterminate.length]);
+ summary.push(['TOTAL GERAL','','','',sorted.reduce((n,g)=>n+g.total,0),sorted.reduce((n,g)=>n+g.copied,0),sorted.reduce((n,g)=>n+g.missing.length,0),sorted.reduce((n,g)=>n+g.blocked.length,0),sorted.reduce((n,g)=>n+g.indeterminate.length,0)]);
  const wsSummary=XLSX.utils.aoa_to_sheet(summary);
- wsSummary['!cols']=[{wch:18},{wch:14},{wch:16},{wch:18},{wch:25},{wch:18},{wch:29}];
- wsSummary['!autofilter']={ref:'A4:G'+(summary.length-1)};
+ wsSummary['!cols']=[{wch:18},{wch:14},{wch:16},{wch:18},{wch:25},{wch:18},{wch:29},{wch:25},{wch:22}];
+ wsSummary['!autofilter']={ref:'A4:I'+(summary.length-1)};
  if(wsSummary['!merges']===undefined)wsSummary['!merges']=[];
- wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:6}});
+ wsSummary['!merges'].push({s:{r:0,c:0},e:{r:0,c:8}});
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
  const used=new Set(['resumo']);
  for(const g of sorted){
@@ -621,26 +652,29 @@ async function generateImportReport(){
   const title=[g.classCode,g.group].filter(Boolean).join(' — ')||g.classCode;
   const rows=[[ 'RELATÓRIO DE HISTÓRICO ESCOLAR — '+title ],
    ['Ano lectivo',g.year],['Turno',g.shift||'—'],['Total de alunos no Excel',g.total],
-   ['Dados copiados',g.copied],['Não encontrados no sistema actual',g.missing.length],[],
-   ['Nome do aluno','Classe','Turma','Ano lectivo']];
-  if(g.missing.length)g.missing.forEach(x=>rows.push([x.name,x.classCode,x.group||'—',x.year]));
-  else rows.push(['Nenhum aluno nesta situação.','','','']);
+   ['Dados copiados',g.copied],['Não encontrados no sistema actual',g.missing.length],
+   ['Bloqueados por Não Transita',g.blocked.length],['Situação indeterminada',g.indeterminate.length],[],
+   ['Nome do aluno','Classe de origem','Turma','Ano lectivo','Situação / motivo']];
+  if(g.missing.length)g.missing.forEach(x=>rows.push([x.name,x.classCode,x.group||'—',x.year,'Não encontrado na lista actual']));
+  if(g.blocked.length)g.blocked.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).forEach(x=>rows.push([x.name,x.classCode,x.group,x.year,'Não Transita — transferência automática bloqueada']));
+  if(g.indeterminate.length)g.indeterminate.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT')).forEach(x=>rows.push([x.name,x.classCode,x.group,x.year,'Situação indeterminada: '+x.status]));
+  if(!g.missing.length&&!g.blocked.length&&!g.indeterminate.length)rows.push(['Nenhuma ocorrência.','','','','']);
   const ws=XLSX.utils.aoa_to_sheet(rows);
-  ws['!cols']=[{wch:42},{wch:16},{wch:14},{wch:18}];
-  ws['!autofilter']={ref:'A8:D'+rows.length};
-  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:3}}];
+  ws['!cols']=[{wch:42},{wch:18},{wch:14},{wch:18},{wch:52}];
+  ws['!autofilter']={ref:'A10:E'+rows.length};
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:4}}];
   const sheetName=safeSheetName([g.classCode,g.group,g.year].filter(Boolean).join(' '),used);
   XLSX.utils.book_append_sheet(wb,ws,sheetName);
  }
  const now=new Date(),stamp=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'_'+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
  XLSX.writeFile(wb,'Relatorio_Historico_Escolar_'+stamp+'.xlsx',{compression:true});
- return {groups:sorted.length,total:sorted.reduce((n,g)=>n+g.total,0),copied:sorted.reduce((n,g)=>n+g.copied,0),missing:sorted.reduce((n,g)=>n+g.missing.length,0)};
+ return {groups:sorted.length,total:sorted.reduce((n,g)=>n+g.total,0),copied:sorted.reduce((n,g)=>n+g.copied,0),missing:sorted.reduce((n,g)=>n+g.missing.length,0),blocked:sorted.reduce((n,g)=>n+g.blocked.length,0),indeterminate:sorted.reduce((n,g)=>n+g.indeterminate.length,0)};
 }
 async function onGenerateImportReport(){
  const btn=$('ah-generate-report');if(btn){btn.disabled=true;btn.textContent='A preparar relatório…';}
  try{
   const result=await generateImportReport();
-  toast('Relatório gerado: '+result.groups+' turma(s), '+result.copied+'/'+result.total+' dados copiados e '+result.missing+' aluno(s) não encontrados.','success',9000);
+  toast('Relatório gerado: '+result.groups+' turma(s), '+result.copied+'/'+result.total+' dados copiados, '+result.blocked+' bloqueado(s) por Não Transita, '+result.indeterminate+' com situação indeterminada e '+result.missing+' não encontrado(s).','success',11000);
  }catch(error){console.error('[Histórico Escolar] Relatório:',error);toast(error.message||'Não foi possível gerar o relatório.','error',9000);}
  finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
 }
@@ -766,13 +800,29 @@ async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
  return Array.isArray(data)?data:[];
 }
+function compareSchoolYearsDesc(a,b){
+ const parts=value=>String(value||'').match(/\\d+/g)?.map(Number)||[];
+ const aa=parts(a),bb=parts(b);
+ for(let i=0;i<Math.max(aa.length,bb.length);i++){
+  const diff=(bb[i]||0)-(aa[i]||0);
+  if(diff)return diff;
+ }
+ return String(b||'').localeCompare(String(a||''),'pt-PT');
+}
 function chooseEnrollment(items,classCode){
+ // A matrícula cronologicamente mais recente é a que determina a situação
+ // final da classe. Não promover uma tentativa antiga aprovada acima de uma
+ // tentativa posterior reprovada.
  return items.filter(x=>x.enrollment.class_code===classCode)
-  .sort((a,b)=>{
-   const approved=x=>x.enrollment.final_status==='aprovado'?1:0;
-   return approved(b)-approved(a)||String(b.enrollment.school_year).localeCompare(String(a.enrollment.school_year))||
-    Number(b.enrollment.attempt_number||0)-Number(a.enrollment.attempt_number||0);
-  })[0]||null;
+  .sort((a,b)=>compareSchoolYearsDesc(a.enrollment.school_year,b.enrollment.school_year)||
+   Number(b.enrollment.attempt_number||0)-Number(a.enrollment.attempt_number||0)||
+   String(b.enrollment.updated_at||b.enrollment.created_at||'').localeCompare(String(a.enrollment.updated_at||a.enrollment.created_at||'')))[0]||null;
+}
+function isNonTransitaEnrollment(enrollment){
+ const normalize=value=>String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+ const status=normalize(enrollment?.final_status);
+ const observation=normalize(enrollment?.final_observation);
+ return status==='reprovado'||status==='nao transita'||observation==='nao transita'||observation==='reprovado';
 }
 function historicalLanguageFor(enrollment,gradeVariant){
  const variant=String(enrollment?.foreign_language||gradeVariant||'').toLowerCase();
@@ -799,9 +849,19 @@ async function getTermData(student){
  try{history=await getStudentHistory(student.id);}catch(error){console.warn('[Histórico Escolar] Migração ainda indisponível; manter dados actuais.',error);return {students:[],notes:[]};}
  const classes=student.classe==='EJA2'?['EJA1']:student.classe==='9'?['7','8']:student.classe==='8'?['7']:[];
  const selected=classes.map(cl=>chooseEnrollment(history,cl)).filter(Boolean);
- const students=[],notes=[];
+ const students=[],notes=[],blockedTransfers=[];
  for(const item of selected){
-  const e=item.enrollment, synthetic='academic-history:'+e.id;
+  const e=item.enrollment;
+  if(isNonTransitaEnrollment(e)){
+   blockedTransfers.push({
+    studentId:String(student.id),studentName:String(student.nome||student.full_name||''),
+    sourceClass:e.class_code,sourceClassName:classNames[e.class_code]||e.class_code,
+    schoolYear:e.school_year,status:e.final_observation||'Não Transita',
+    reason:'Transferência automática bloqueada: situação histórica Não Transita.'
+   });
+   continue;
+  }
+  const synthetic='academic-history:'+e.id;
   const record={
    id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',ordemOrigem:e.order_number_source||'',classe:e.class_code,
    anoLectivo:e.school_year,turma:e.group_name||'',periodo:e.shift||student.periodo,
