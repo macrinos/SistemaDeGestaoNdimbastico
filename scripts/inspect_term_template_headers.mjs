@@ -23,6 +23,12 @@ for (const [mapFile, template] of specs) {
   if(!term){console.log('MODEL',map.id,'TERM_SHEET_MISSING',sheets.map(s=>s.name).join('|'));continue;}
   const target=term.target.startsWith('/')?term.target.slice(1):path.posix.normalize(path.posix.join('xl',term.target));
   const xml=await zip.file(target).async('string');
+  const sheetRelPath=path.posix.join(path.posix.dirname(target),'_rels',path.posix.basename(target)+'.rels');
+  const sheetRelFile=zip.file(sheetRelPath);
+  const sheetRel=sheetRelFile?await sheetRelFile.async('string'):'';
+  const drawingTargets=[...sheetRel.matchAll(/<Relationship\\b([^>]*)\\/>/g)].map(m=>Object.fromEntries([...m[1].matchAll(/([\\w:]+)=\"([^\"]*)\"/g)].map(x=>[x[1],decode(x[2])]))).filter(a=>a.Type&&a.Type.endsWith('/drawing')).map(a=>path.posix.normalize(path.posix.join(path.posix.dirname(target),a.Target)));
+  const drawingTexts=[];
+  for(const drawingPath of drawingTargets){const drawingXml=await zip.file(drawingPath).async('string');for(const m of drawingXml.matchAll(/<a:t>([\\s\\S]*?)<\\/a:t>/g))drawingTexts.push(decode(m[1]));}
   const ssFile=zip.file('xl/sharedStrings.xml');
   const ss=ssFile? [...(await ssFile.async('string')).matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m=>textOf(m[1])):[];
   const cells=[];
@@ -44,7 +50,7 @@ for (const [mapFile, template] of specs) {
   console.log('MATCHES',JSON.stringify(matched));
   console.log('NEARBY_CELLS',JSON.stringify(selected));
   const mergesNear=merges.filter(ref=>{const nums=[...ref.matchAll(/\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));});
-  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear});
+  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear,drawingTargets,drawingTexts});
   console.log('MERGES_NEAR',JSON.stringify(mergesNear));
 }
 
