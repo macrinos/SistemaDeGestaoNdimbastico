@@ -8,6 +8,7 @@ on:
       - 'scripts/audit-xlsm-privacy.mjs'
       - '.github/workflows/auditar-privacidade-modelos.yml'
       - '*.xlsm'
+      - 'modelos/*.xlsm'
       - 'modelos-historico-escolar/*.xlsm'
       - 'docs/modelos-exame/*.xlsm'
   pull_request:
