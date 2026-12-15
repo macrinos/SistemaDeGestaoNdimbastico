@@ -273,6 +273,11 @@ begin
     perform set_config('app.academic_year_test_mode','true',true);
     v_closure_id := public.begin_academic_year_closure(p_school_year,p_next_school_year);
     perform set_config('app.academic_year_test_mode','',true);
+    select status,next_school_year into v_status,v_existing_next_year
+    from public.academic_year_closures where id=v_closure_id;
+    if v_status<>'draft' or v_existing_next_year is distinct from p_next_school_year then
+      raise exception 'O modo de teste só pode ser activado num novo processo em rascunho e com o ano de destino indicado.';
+    end if;
 
     update public.academic_year_test_snapshots
        set is_test=true,
