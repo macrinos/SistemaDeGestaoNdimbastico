@@ -111,7 +111,17 @@
 - Não integrar na `main` nem aplicar migrações em produção antes de concluir as fases seguintes.
 - A materialização do Histórico Escolar e as matrículas do novo ano antecedem o arquivo final; o ZIP contém também os novos registos operacionais criados para os alunos autorizados.
 
-## Fase 6 — abertura explícita do novo Ano Lectivo
+## Fase 6 — validação dos documentos oficiais
+
+- O Termo de Frequência recebe as matrículas e classificações históricas através de `AcademicHistory.getTermData`. A propriedade `_historicMFD` representa exclusivamente o registo `MFD`; a classificação `FINAL` fica separada em `_historicFinal`.
+- A emissão de Certificados, incluindo a exportação DOCX que reutiliza `window.calcNotasCiclo`, prefere a classificação `FINAL` arquivada quando existe. Esta nota já incorpora a decisão oficial do Conselho e não deve ser recalculada com o identificador operacional actual.
+- Para importações históricas anteriores à materialização anual que ainda não tenham `FINAL`, o Certificado mantém a MFD histórica como fallback. Se não existir MFD nem FINAL, não fabrica uma classificação a partir das MT.
+- A consulta remota das decisões do Conselho continua obrigatória para cada ano histórico usado nos documentos. Uma falha de validação remota bloqueia a emissão.
+- Testes de integração cobrem a separação MFD/FINAL, precedência de FINAL nos Certificados, fallback de MFD, Termo individual com histórico central, ciclos regular e EJA e bloqueio quando a validação remota está indisponível.
+- GitHub Actions: execução #727 concluída com sucesso no commit `5e953f177f258a3bf8e31d31b4404bf3d0e38221`, incluindo `tests/conselho-document-generators.integration.test.js`.
+- Limite actual: esta validação automatizada não substitui a emissão real no navegador com uma cópia isolada da base de dados. A auditoria dos restantes documentos operacionais (pautas, mini-pautas e boletins) e a verificação visual dos modelos DOCX continuam pendentes antes de activar o novo ano.
+
+## Fase 7 — abertura explícita do novo Ano Lectivo
 
 - A abertura só é permitida depois da materialização do Histórico Escolar e das matrículas do novo ano, com arquivo final integral verificado.
 - A RPC valida que o ano activo em `cfg/main` ainda é o ano de origem; se a configuração tiver sido alterada por outra via, a abertura é bloqueada em vez de sobrescrever a alteração.
@@ -122,13 +132,13 @@
 - A operação é idempotente. Se o processo já estiver aberto e a configuração continuar no ano de destino, a RPC devolve o resumo sem reescrever a configuração.
 - O processo aberto continua localizável através do ano seguinte, mesmo depois de a aplicação passar a usar esse ano como activo.
 
-## Validação da Fase 6
+## Validação da Fase 7
 
 - Incluídos testes estáticos para a RPC, validação da configuração, matrículas, finalistas, auditoria, idempotência e interface.
 - A abertura real não foi executada na base de produção: as migrações anuais continuam por aplicar até à conclusão integral do fluxo.
-- A reabertura administrativa auditada está implementada na Fase 7; o trabalho pendente é a validação end-to-end com dados reais e a revisão final antes da integração na `main`.
+- A reabertura administrativa auditada está implementada na Fase 8; o trabalho pendente é a validação end-to-end com dados reais e a revisão final antes da integração na `main`.
 
-## Fase 7 — reabertura administrativa auditada
+## Fase 8 — reabertura administrativa auditada
 
 - A reabertura é exclusiva do administrador e exige motivo com pelo menos 10 caracteres.
 - A versão anterior nunca é alterada para apagar ou substituir o arquivo. É criada uma nova versão com `previous_version_id`, número sequencial, motivo e data de reabertura.
@@ -140,7 +150,7 @@
 - Se o ano seguinte ainda não tiver sido aberto, a nova versão pode voltar a executar a transição normal, desde que não existam classificações incompatíveis no destino.
 - A conclusão da nova versão mantém o ano activo quando este já tinha sido aberto; a RPC regista `academic_year_reconciled` em vez de alterar novamente `cfg/main`.
 
-## Validação da Fase 7
+## Validação da Fase 8
 
 - Incluídos testes estáticos para autorização, motivo obrigatório, linhagem de versões, auditoria, bloqueio de novas versões sem reabertura, preservação das classificações do ano activo e reanálise do ano de origem.
 - A reabertura real não foi executada em produção; nenhuma migração do ciclo anual foi aplicada.
@@ -155,7 +165,7 @@
 - Não integrar na `main` até terminar a revisão final das migrações, validar os fluxos completos e resolver eventuais conflitos com a versão actual.
 
 
-## Fase 5 — materialização do Histórico Escolar e transição
+## Auditoria complementar à Fase 4 — materialização do Histórico Escolar e transição
 
 - A materialização é executada por `execute_academic_year_transition`, numa única transacção, apenas depois da revisão administrativa e da resolução de todas as identidades.
 - Para cada resultado, a função confirma o registo operacional do ano de origem, a identidade histórica associada, a classe, o currículo e a ligação entre o aluno e o Histórico Escolar.
@@ -166,7 +176,7 @@
 - A abertura do ano é uma operação separada: só depois do arquivo verificado, da conferência de matrículas e das ligações é que `open_academic_year` actualiza `cfg/main` e muda o estado para `opened`.
 - A reabertura cria uma nova versão com ligação à anterior. Ao retomar uma versão reaberta, a transição recupera o estado da versão anterior para distinguir uma reabertura antes da abertura do ano de uma reabertura depois de o ano seguinte já ter sido activado. Quando o ano seguinte já foi aberto, as classificações já lançadas nessa matrícula são preservadas.
 
-## Correcções de auditoria da Fase 5
+## Correcções de auditoria da Fase 4
 
 - Declaradas as variáveis de reconciliação que faltavam na RPC de abertura do Ano Lectivo (`v_previous_status` e `v_reconciled_after_open`).
 - A RPC de transição recupera agora o estado da versão anterior através de `previous_version_id`; sem isso, uma reabertura depois da abertura do novo ano não conseguia activar o ramo que preserva as classificações já lançadas.
