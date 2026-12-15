@@ -171,3 +171,28 @@ test('selecciona a versão curricular válida no ano histórico esperado, não a
   });
   assert.match(result[0].missingDisciplines,/Matemática/);
 });
+
+
+test('agrega os resultados do relatório por ano, classe, turma e turno sem perder totais',()=>{
+  const groups=window.AcademicHistory.buildImportReportGroups([
+    {id:'i1',year:'2024/2025',classCode:'7',group:'A',shift:'Manhã',total:20,copied:18,
+     missing:[{name:'Aluno X'}],blocked:[{name:'Aluno Y'}],indeterminate:[]},
+    {id:'i2',year:'2024/2025',classCode:'7',group:'A',shift:'Manhã',total:10,copied:9,
+     missing:[{name:'Aluno Z'}],blocked:[],indeterminate:[{name:'Aluno W'}]},
+    {id:'i3',year:'2024/2025',classCode:'7',group:'B',shift:'Manhã',total:12,copied:12,
+     missing:[],blocked:[],indeterminate:[]}
+  ]);
+  assert.equal(groups.size,2);
+  const group=groups.get('2024/2025|7|A|Manhã');
+  assert.equal(group.total,30);
+  assert.equal(group.copied,27);
+  assert.deepEqual(group.missing.map(item=>item.name),['Aluno X','Aluno Z']);
+  assert.equal(group.blocked.length,1);
+  assert.equal(group.indeterminate.length,1);
+});
+
+test('relatório de importação usa uma única RPC agregada e não descarrega linhas em paralelo',()=>{
+  assert.match(source,/rpc\('get_academic_history_import_report'\)/);
+  assert.doesNotMatch(source,/Promise\.all\(\[\.\.\.new Set\(ids\)\]\.map\(id=>getImport\(id\)\)\)/);
+  assert.match(source,/function buildImportReportGroups\(imports\)/);
+});
