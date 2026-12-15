@@ -211,7 +211,7 @@ async function generate(classCode,mapFile,template) {
   if(classCode==='EJA1'){
     assert.ok(hasFormula(studentData,'F5'),'EJA1: fórmula de data de nascimento em F5');
     assert.ok(hasFormula(studentData,'F64'),'EJA1: fórmula de data de nascimento em F64');
-    assert.match(cellIndex(studentData).get('F5').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent,/DATE\\(E5,MATCH\\(D5,/);
+    assert.ok(cellIndex(studentData).get('F5').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent.includes('DATE(E5,MATCH(D5,'),'EJA1: fórmula DATE/MATCH esperada');
   }
   const langStart=map.miniGrades.subjectBlockRows[1];
   const langCol=map.miniGrades.quarter1.mac;
