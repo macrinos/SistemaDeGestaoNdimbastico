@@ -945,6 +945,8 @@
     // Indexar as células uma única vez: o termo contém milhares de linhas e
     // a escrita de cada nota histórica não deve voltar a percorrer toda a folha.
     const writer = createSheetCellWriter(doc);
+    const historyStarted = Date.now();
+    reportProgress('histórico XLSM: índice da folha criado', '');
     const blockByClass = {
       '7':  { title:'7ª Classe', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
       '8':  { title:'8ª Classe', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' },
@@ -993,13 +995,15 @@
         const status = statusLabels[String(historic._historicoStatus || '').toLowerCase()];
         if (status) put(block.resultCol + (34 + offset), status, 'text');
 
-        const studentNotes = data.notes.filter(note =>
-          note && note.alunoId === historic.id && String(note.anoLectivo || '') === year);
+        const notesByDiscipline = new Map();
+        for (const note of data.notes) {
+          if (!note || note.alunoId !== historic.id || String(note.anoLectivo || '') !== year) continue;
+          const key = isLanguageSlot(note.disciplina) ? '__language__' : normDisciplineKey(note.disciplina);
+          notesByDiscipline.set(key, note);
+        }
         for (let d = 0; d < disciplines.length; d++) {
           const discipline = disciplines[d];
-          const note = studentNotes.find(item =>
-            isLanguageSlot(discipline) ? isLanguageSlot(item.disciplina) :
-              normDisciplineKey(item.disciplina) === normDisciplineKey(discipline));
+          const note = notesByDiscipline.get(isLanguageSlot(discipline) ? '__language__' : normDisciplineKey(discipline));
           if (!note) continue;
           const cols = block.dataCols;
           const values = [note.mt1, note.mt2, note.mt3];
@@ -1022,6 +1026,11 @@
         }
         counts.students++;
         counts.enrollments++;
+      }
+      if ((i + 1) % 10 === 0 || i === students.length - 1) {
+        reportProgress('histórico XLSM: alunos processados',
+          (i + 1) + '/' + students.length + ' | ' + counts.enrollments + ' matrículas | ' +
+          counts.grades + ' notas | ' + (Date.now() - historyStarted) + 'ms');
       }
     }
     return counts;
