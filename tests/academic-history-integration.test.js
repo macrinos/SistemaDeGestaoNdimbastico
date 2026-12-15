@@ -207,7 +207,8 @@ test('consulta anual usa matrículas centrais, preserva MFD e FINAL e não depen
     academic_history_curricula:[{id:'C1',curriculum_key:'regular-7-v1',curriculum_name:'Ensino Geral',learning_path:'regular',class_code:'7'}],
     academic_history_grades:[
       {id:'G1',enrollment_id:'E1',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',grade_type:'MFD',grade_value:16,discipline_variant:''},
-      {id:'G2',enrollment_id:'E1',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',grade_type:'FINAL',grade_value:10,discipline_variant:''}
+      {id:'G2',enrollment_id:'E1',discipline_code:'lingua_portuguesa',discipline_name:'Língua Portuguesa',grade_type:'FINAL',grade_value:10,discipline_variant:''},
+      {id:'G3',enrollment_id:'E2',discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MFD',grade_value:15,discipline_variant:''}
     ]
   };
   const client={from(table){
