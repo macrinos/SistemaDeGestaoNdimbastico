@@ -418,6 +418,8 @@
     const plainPattern = plainName
       ? new RegExp('\\b' + escapeRegex(plainName) + '!(\\$?[A-Z]{1,3})(\\$?)(\\d+)', 'g')
       : null;
+    let inspected = 0;
+    let changed = 0;
     const shiftReferences = segment => {
       let shifted = segment.replace(quotedPattern, (all, col, absRow, rowText) => {
         const row = Number(rowText);
@@ -434,23 +436,31 @@
     for (const f of childrenByName(doc, 'f')) {
       const formula = f.textContent;
       if (formula) {
+        let shifted = formula;
         if (sameSheet) {
-          f.textContent = shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count);
+          shifted = shiftFormulaForSheet(formula, targetSheet, currentSheet, at, count);
         } else {
           const formulaLower = formula.toLowerCase();
           if (formulaLower.includes(quotedMarker) || (plainMarker && formulaLower.includes(plainMarker))) {
-            f.textContent = formula.includes('"')
+            inspected++;
+            shifted = formula.includes('"')
               ? protectFormulaStrings(formula, shiftReferences)
               : shiftReferences(formula);
           }
         }
+        // DOM textContent setters são dispendiosos; só alterar nós cujo texto mudou.
+        if (shifted !== formula) {
+          f.textContent = shifted;
+          changed++;
+        }
       }
       const ref = f.getAttribute('ref');
       if (ref && sameSheet) {
-        // Shared formula/array formula ranges belong to the current sheet.
-        f.setAttribute('ref', replaceRefRows(ref, at, count));
+        const shiftedRef = replaceRefRows(ref, at, count);
+        if (shiftedRef !== ref) f.setAttribute('ref', shiftedRef);
       }
     }
+    return { inspected, changed };
   }
   function shiftDefinedNames(workbookDoc, targetSheet, at, count) {
     const names = childrenByName(workbookDoc, 'definedName');
@@ -471,10 +481,11 @@
       if (name !== sheetName) {
         const started = Date.now();
         const formulaCount = childrenByName(doc, 'f').length;
-        shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
+        const stats = shiftFormulaInWorkbook(doc, sheetName, name, at, extra);
         if (typeof window.__SGE_PautaProgress === 'function') {
           window.__SGE_PautaProgress('diagnóstico expansão: referências entre folhas',
-            sheetName + ' -> ' + name + ' | ' + formulaCount + ' fórmulas | ' + (Date.now() - started) + 'ms');
+            sheetName + ' -> ' + name + ' | ' + formulaCount + ' fórmulas; ' +
+            stats.inspected + ' analisadas; ' + stats.changed + ' alteradas | ' + (Date.now() - started) + 'ms');
         }
       }
     }
