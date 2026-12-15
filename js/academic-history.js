@@ -1261,7 +1261,11 @@ async function renderStudentHistory(studentId,target){
     const sourceLabel=e.record_source==='manual'?'Registo manual':(e.source_file_name||'Importação');
     const manualLabel=hasManualGrade?' · Contém classificações corrigidas manualmente':'';
     const by={};
-    grades.forEach(g=>{(by[g.discipline_name] ||= {})[g.grade_type]=g.grade_value;});
+    visibleGrades.forEach(g=>{
+      const name=g.discipline_code==='lingua_estrangeira'?historicalLanguageFor(e,g.discipline_variant||e.foreign_language):g.discipline_name;
+      if(!name)return;
+      (by[name] ||= {})[g.grade_type]=g.grade_value;
+    });
     const rows=Object.entries(by).map(([name,g])=>'<tr><td>'+esc(name)+'</td><td class="tc">'+esc(g.MT1??'—')+'</td><td class="tc">'+esc(g.MT2??'—')+'</td><td class="tc">'+esc(g.MT3??'—')+'</td><td class="tc">'+esc(g.MFD??g.MFED??'—')+'</td><td class="tc">'+esc(g.FINAL??'—')+'</td><td class="tc">'+esc(g.NE??'—')+'</td><td class="tc">'+esc(g.REC??'—')+'</td></tr>').join('');
     return '<details open style="border:1px solid var(--br);border-radius:8px;padding:10px;margin:8px 0"><summary><strong>'+esc(classNames[e.class_code]||e.class_code)+'</strong> · '+esc(e.school_year)+' · Nº ordem '+esc(e.order_number||'—')+(e.order_number_source==='column_header'?'':'')+' · Turma '+esc(e.group_name||'—')+' · Tentativa '+esc(e.attempt_number)+' · '+esc(e.final_status||'Por apurar')+'</summary>'+
      '<div class="muted" style="margin:8px 0">Currículo: '+esc(c.name||'')+' · Turno: '+esc(e.shift||'—')+' · Origem: '+esc(sourceLabel)+esc(manualLabel)+' · Folha: '+esc(e.source_sheet||'—')+' · Linha: '+esc(e.source_row||'—')+'</div>'+
