@@ -827,6 +827,119 @@ async function getTermData(student){
  }
  return {students,notes};
 }
+async function fetchHistoryRows(client,table,columns,filter){
+ const rows=[],pageSize=500;
+ for(let from=0;;from+=pageSize){
+  let query=client.from(table).select(columns).order('id',{ascending:true});
+  if(filter)query=filter(query);
+  const {data,error}=await query.range(from,from+pageSize-1);
+  if(error)throw new Error('Não foi possível consultar '+table+': '+(error.message||error));
+  const page=Array.isArray(data)?data:[];
+  rows.push(...page);
+  if(page.length<pageSize)break;
+ }
+ return rows;
+}
+async function fetchHistoryRowsByIds(client,table,columns,column,ids){
+ const rows=[];
+ for(let i=0;i<ids.length;i+=100){
+  const batch=ids.slice(i,i+100);
+  const part=await fetchHistoryRows(client,table,columns,q=>q.in(column,batch));
+  rows.push(...part);
+ }
+ return rows;
+}
+async function materializeHistoryEnrollments(enrollments){
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para consultar o Histórico Escolar.');
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem consultar históricos escolares.');
+ if(!enrollments.length)return {students:[],notes:[],source:'academic_history'};
+ const studentIds=[...new Set(enrollments.map(e=>e.academic_student_id).filter(Boolean))];
+ const curriculumIds=[...new Set(enrollments.map(e=>e.curriculum_id).filter(Boolean))];
+ const enrollmentIds=enrollments.map(e=>e.id);
+ const [studentRows,curriculumRows,gradeRows]=await Promise.all([
+  fetchHistoryRowsByIds(client,'academic_history_students','id,process_number,full_name,birth_date,sex','id',studentIds),
+  fetchHistoryRowsByIds(client,'academic_history_curricula','id,curriculum_key,curriculum_name,learning_path,class_code','id',curriculumIds),
+  fetchHistoryRowsByIds(client,'academic_history_grades','id,enrollment_id,discipline_code,discipline_name,grade_type,grade_value,discipline_variant,assessment_period,raw_formula,raw_value','enrollment_id',enrollmentIds)
+ ]);
+ const studentsById=new Map(studentRows.map(x=>[String(x.id),x]));
+ const curriculaById=new Map(curriculumRows.map(x=>[String(x.id),x]));
+ const gradesByEnrollment=new Map();
+ gradeRows.forEach(g=>{const key=String(g.enrollment_id);if(!gradesByEnrollment.has(key))gradesByEnrollment.set(key,[]);gradesByEnrollment.get(key).push(g);});
+ const students=[],notes=[];
+ for(const e of enrollments){
+  const source=studentsById.get(String(e.academic_student_id))||{};
+  const curriculum=curriculaById.get(String(e.curriculum_id))||{};
+  const synthetic='academic-history:'+e.id;
+  const record={
+   id:synthetic,nome:source.full_name||'',processo:source.process_number||'',
+   dnasc:source.birth_date||null,sexo:source.sex||null,ordem:e.order_number||'',
+   ordemOrigem:e.order_number_source||'',classe:e.class_code,anoLectivo:e.school_year,
+   turma:e.group_name||'',periodo:e.shift||'',lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
+   _academicStudentId:e.academic_student_id,_historyEnrollmentId:e.id,
+   _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
+   _historicoCurriculum:curriculum,_historicoSourceRow:e.source_row||null
+  };
+  students.push(record);
+  const by={};
+  (gradesByEnrollment.get(String(e.id))||[]).forEach(g=>{
+   const key=String(g.discipline_code)+(g.discipline_variant?'|'+g.discipline_variant:'');
+   by[key] ||= {mt1:null,mt2:null,mt3:null,mfd:null,final:null,ne:null,rec:null,discipline:g.discipline_name,variant:g.discipline_variant||''};
+   const type=String(g.grade_type||'').toUpperCase();
+   if(['MT1','MT2','MT3'].includes(type))by[key][type.toLowerCase()]=g.grade_value;
+   else if(type==='MFD'||type==='MFED')by[key].mfd=g.grade_value;
+   else if(type==='FINAL')by[key].final=g.grade_value;
+   else if(type==='NE'||type==='REC')by[key][type.toLowerCase()]=g.grade_value;
+  });
+  Object.entries(by).forEach(([key,g])=>{
+   const [code,variant]=key.split('|');
+   let discipline=disciplineNames[code]||g.discipline;
+   if(code==='lingua_estrangeira'){
+    discipline=historicalLanguageFor(e,variant);
+    if(!discipline)return;
+   }
+   notes.push({
+    id:'ah:'+e.id+':'+key,alunoId:synthetic,disciplina:discipline,
+    disciplina_code:code,disciplina_variant:variant||'',anoLectivo:e.school_year,
+    mt1:g.mt1,mt2:g.mt2,mt3:g.mt3,mfd:g.mfd,ne:g.ne,rec:g.rec,final:g.final,
+    _historicMFD:g.mfd,_historicFinal:g.final??null,_academicHistory:true
+   });
+  });
+ }
+ return {students,notes,source:'academic_history'};
+}
+async function listSchoolYears(){
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem consultar anos históricos.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ const rows=await fetchHistoryRows(client,'academic_history_enrollments','id,school_year');
+ const counts=new Map();
+ rows.forEach(row=>{const year=String(row.school_year||'').trim();if(year)counts.set(year,(counts.get(year)||0)+1);});
+ return [...counts.entries()].map(([year,count])=>({year,count}))
+  .sort((a,b)=>b.year.localeCompare(a.year,'pt-PT'));
+}
+async function getYearData(year){
+ const key=String(year||'').trim();
+ if(!key)throw new Error('Indique o ano lectivo que pretende consultar.');
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem consultar anos históricos.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  q=>q.eq('school_year',key));
+ return materializeHistoryEnrollments(enrollments);
+}
+async function getStudentHistoryByAcademicId(academicStudentId){
+ const key=String(academicStudentId||'').trim();
+ if(!key)throw new Error('Identidade histórica não indicada.');
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem consultar históricos.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  q=>q.eq('academic_student_id',key));
+ return materializeHistoryEnrollments(enrollments);
+}
 async function renderStudentHistory(studentId,target){
  const host=target||$('academic-history-student-panel');
  if(!host)return;
@@ -989,6 +1102,9 @@ window.AcademicHistory={
  version:VERSION,
  getStudentHistory,
  getTermData,
+ listSchoolYears,
+ getYearData,
+ getStudentHistoryByAcademicId,
  renderStudentHistory,
  openImport
 };
