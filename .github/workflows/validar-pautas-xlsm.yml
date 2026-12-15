@@ -15,6 +15,7 @@ on:
       - '.github/workflows/validar-pautas-xlsm.yml'
   pull_request:
     paths:
+      - '.github/workflows/validar-pautas-xlsm.yml'
       - 'js/pauta-xlsm-engine.js'
       - 'docs/pauta-geral/maps/**'
       - 'scripts/validate_pauta_xlsm_engine.mjs'
