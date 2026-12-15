@@ -1,1 +1,1 @@
-Retry ordered branch reconciliation without workflow permission changes from runner.
+Run the minimal ordered PR75-to-PR76 merge workflow.
