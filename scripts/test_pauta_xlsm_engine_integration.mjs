@@ -297,5 +297,6 @@ for(const [code,map,template] of specs) {
 }
 console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
 await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr'});
+await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{cancelLanguage:true});
 console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
