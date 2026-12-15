@@ -13,7 +13,6 @@ const TURMAS = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P',
 const CLASSES_MAP = {'7':'7ª Classe','8':'8ª Classe','9':'9ª Classe','EJA1':'1º Ano EJA','EJA2':'2º Ano EJA'};
 const CLASSES_LIST = Object.keys(CLASSES_MAP);
 const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
-const DISC_EJA_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
 const TOTAL_DISC = 12;
 
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
@@ -3862,6 +3861,7 @@ function cls(c) {
 }
 
 function discs(aluno) {
+  const DISC_EJA_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Química','Geografia','História','E.M.C','E.V.P','Ed. Laboral'];
   // Ordem oficial das disciplinas
   const DISC_ORDER = ['Língua Portuguesa','Língua Inglesa','Língua Francesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 
