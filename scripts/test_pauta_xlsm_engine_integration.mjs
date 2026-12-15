@@ -110,10 +110,24 @@ async function generate(classCode,mapFile,template,options={}) {
   ]};
   w.currentUser={role:'admin'};
   const languageDecisions=[];
-  w.__SGE_PautaLanguageDecision=async decision=>{
-    languageDecisions.push(decision);
-    return options.cancelLanguage ? null : (options.languageOverride || decision.defaultKind);
-  };
+  let modalSnapshot='';
+  if(options.realDialog){
+    const observer=new w.MutationObserver(()=>{
+      const dialog=w.document.querySelector('[role="dialog"]');
+      if(!dialog)return;
+      modalSnapshot=dialog.textContent||'';
+      const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===options.dialogChoice);
+      observer.disconnect();
+      if(button)button.click();
+      else dialog.querySelector('button:last-child')?.click();
+    });
+    observer.observe(w.document.body,{childList:true,subtree:true});
+  }else{
+    w.__SGE_PautaLanguageDecision=async decision=>{
+      languageDecisions.push(decision);
+      return options.cancelLanguage ? null : (options.languageOverride || decision.defaultKind);
+    };
+  }
   w.AcademicHistory={
     getTermData:async student=>{
       const classes=classCode==='8'?['7']:classCode==='9'?['7','8']:classCode==='EJA2'?['EJA1']:[];
@@ -165,7 +179,8 @@ async function generate(classCode,mapFile,template,options={}) {
   mark('geração concluída; inspeccionar ZIP');
   if(options.cancelLanguage){
     assert.equal(outputBlob,null,classCode+': cancelar a confirmação não deve gerar ficheiro');
-    assert.equal(languageDecisions.length,1,classCode+': a janela deve pedir decisão antes de gerar');
+    if(options.realDialog) assert.ok(modalSnapshot.includes('Confirmar língua da turma'),classCode+': a janela de confirmação deve ser apresentada');
+    else assert.equal(languageDecisions.length,1,classCode+': a janela deve pedir decisão antes de gerar');
     dom.window.close();
     return;
   }
@@ -192,10 +207,17 @@ async function generate(classCode,mapFile,template,options={}) {
   if(['7','8','9'].includes(classCode)) assert.equal(cellValue(inicio,'C12'),selectedLanguageUpper,classCode+': rótulo da língua');
   assert.equal(cellValue(lista,'F16'),selectedLanguage,classCode+': língua confirmada da turma na Lista');
   assert.equal(cellValue(lista,'F73'),selectedLanguage,classCode+': língua uniforme na Lista');
-  assert.equal(languageDecisions.length,1,classCode+': a língua deve ser confirmada antes da geração');
-  assert.equal(languageDecisions[0].tie,!!options.tie,classCode+': detecção de empate entre línguas');
-  assert.equal(languageDecisions[0].counts.en,options.tie?29:57,classCode+': contagem de Inglês na confirmação');
-  assert.equal(languageDecisions[0].counts.fr,options.tie?29:1,classCode+': contagem de Francês na confirmação');
+  if(options.realDialog){
+    assert.ok(modalSnapshot.includes('Confirmar língua da turma'),classCode+': janela de confirmação apresentada');
+    assert.ok(modalSnapshot.includes('Inglês: '+(options.tie?29:57)),classCode+': contagem de Inglês apresentada');
+    assert.ok(modalSnapshot.includes('Francês: '+(options.tie?29:1)),classCode+': contagem de Francês apresentada');
+    assert.equal(modalSnapshot.includes('Empate'),!!options.tie,classCode+': estado de empate apresentado');
+  }else{
+    assert.equal(languageDecisions.length,1,classCode+': a língua deve ser confirmada antes da geração');
+    assert.equal(languageDecisions[0].tie,!!options.tie,classCode+': detecção de empate entre línguas');
+    assert.equal(languageDecisions[0].counts.en,options.tie?29:57,classCode+': contagem de Inglês na confirmação');
+    assert.equal(languageDecisions[0].counts.fr,options.tie?29:1,classCode+': contagem de Francês na confirmação');
+  }
   assert.equal(cellValue(lista,'G17'),'3ª',classCode+': vez');
   assert.equal(cellValue(lista,'G18'),'2ª',classCode+': repetente');
   assert.equal(cellValue(lista,'G16'),'1ª',classCode+': vez predefinida');
@@ -293,10 +315,10 @@ async function generate(classCode,mapFile,template,options={}) {
 }
 for(const [code,map,template] of specs) {
   console.log(`\\n========== MODELO ${code} / ${template} ==========`);
-  await generate(code,map,template);
+  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Confirmar Inglês'}:{});
 }
 console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
-await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr'});
-await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{cancelLanguage:true});
+await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Escolher Francês'});
+await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
 console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
