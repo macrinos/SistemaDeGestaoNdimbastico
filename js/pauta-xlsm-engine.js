@@ -1142,6 +1142,71 @@
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
+  function writeTermStudentIdentity(pkg, map, students) {
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
+    const doc = pkg.docs[termName];
+    const writer = createSheetCellWriter(doc);
+    const layout = map.studentData && map.studentData.layout;
+    const isSplitDate = layout === 'split-date-parts';
+    const isLegacyTransition = ['7a-transicao', '8a-transicao'].includes(map.id);
+    const write = (ref, value, kind = 'text') => {
+      if (writer.set(ref, value, kind, true) === false) {
+        throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
+      }
+    };
+    const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
+    for (let i = 0; i < students.length; i++) {
+      const student = students[i] || {};
+      const offset = i * 48;
+      const name = String(student.nome || '').trim();
+      const naturalidade = String(student.nat || '').trim();
+      const municipio = String(student.mun || '').trim();
+      const provincia = String(student.prov || '').trim();
+      const father = String(student.pai || '').trim();
+      const mother = String(student.mae || '').trim();
+      const guardian = String(student.enc || '').trim();
+      const guardianContact = String(student.tel || '').trim();
+
+      // Identificação principal: mantém as células mescladas e os estilos originais.
+      write('F' + (13 + offset), name ? 'Nome do Aluno: ' + name : 'Nome do Aluno:');
+      if (isLegacyTransition) {
+        const origin = [naturalidade, municipio ? 'Município de ' + municipio : ''].filter(Boolean).join(', ');
+        write('Q' + (13 + offset), origin);
+        write('V' + (13 + offset), provincia);
+      } else {
+        write('Q' + (13 + offset), naturalidade);
+        write('V' + (13 + offset), municipio);
+        write('AA' + (13 + offset), provincia);
+      }
+
+      const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
+      if (isSplitDate) {
+        write('F' + (14 + offset), birth ? birth.day : '', birth ? 'number' : 'text');
+        write('G' + (14 + offset), birth ? PORTUGUESE_MONTHS[birth.month - 1] : '');
+        write('H' + (14 + offset), birth ? birth.year : '', birth ? 'number' : 'text');
+      } else {
+        write('F' + (14 + offset), birth ? formatPortugueseDate(student.dnasc) : '');
+      }
+      if (birth) stats.birthDates++;
+
+      write('L' + (14 + offset), father);
+      write('V' + (14 + offset), mother);
+      write('I' + (15 + offset), student.bi || '');
+      write('P' + (15 + offset), student.biLoc || '');
+      write('T' + (15 + offset), formatPortugueseDate(student.biDat));
+
+      // Estas duas linhas já estão reservadas no modelo e mescladas em toda a largura.
+      write('E' + (16 + offset), 'Encarregado de Educação: ' + (guardian || '—'));
+      write('E' + (17 + offset), 'Contacto: ' + (guardianContact || '—'));
+      if (guardian) stats.guardians++;
+      if (guardianContact) stats.contacts++;
+      stats.students++;
+    }
+    return stats;
+  }
+
   function createSheetCellWriter(doc) {
     const data = firstByName(doc, 'sheetData');
     if (!data) throw new Error('Folha sem sheetData.');
@@ -1188,9 +1253,9 @@
       }
       cell.removeAttribute('t');
     }
-    function set(ref, value, kind) {
+    function set(ref, value, kind, replaceFormula = false) {
       const cell = getOrCreateCell(ref);
-      if (firstByName(cell, 'f')) return false;
+      if (firstByName(cell, 'f') && !replaceFormula) return false;
       for (const child of Array.from(cell.children)) {
         if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
       }
@@ -1653,6 +1718,8 @@
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
+      const termIdentityStats = writeTermStudentIdentity(pkg, map, students);
+      reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
@@ -1667,10 +1734,10 @@
       if (typeof window.logAction === 'function') {
         window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
           classe: classCode, turma: group, anoLectivo: window.S.ano,
-          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
+          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
         });
       }
-      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
+      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
     } catch (err) {
       console.error('[Pauta XLSM] Falha na geração:', err);
       toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
