@@ -30,6 +30,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add modelos/pauta-7.xlsm modelos/pauta-8.xlsm modelos/pauta-9.xlsm modelos/pauta-eja1.xlsm modelos/pauta-eja2.xlsm
           git commit -m "build(xlsm): adicionar cinco modelos limpos"
+          git fetch origin fix/pauta-xlsm-correccoes
+          git rebase origin/fix/pauta-xlsm-correccoes
           git push origin HEAD:fix/pauta-xlsm-correccoes
       - name: Publicar cópias e relatórios para revisão
         uses: actions/upload-artifact@v4
