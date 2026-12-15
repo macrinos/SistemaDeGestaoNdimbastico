@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.6.0-fixed-2025-headers';
+const VERSION='academic-history-ui/1.8.1-curriculum-xlsx-test';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -568,6 +568,222 @@ function safeSheetName(value,used){
  used.add(name.toLocaleLowerCase('pt-PT'));
  return name;
 }
+function chooseLatestIncompleteEnrollment(items){
+ return [...items].sort((a,b)=>
+  compareSchoolYearsDesc(a.school_year,b.school_year)||
+  Number(b.attempt_number||0)-Number(a.attempt_number||0)||
+  String(b.updated_at||b.created_at||'').localeCompare(String(a.updated_at||a.created_at||''))
+ )[0]||null;
+}
+function shiftSchoolYearBack(year,years){
+ const parts=String(year||'').match(/(\d{4})\s*\/\s*(\d{4})/);
+ if(!parts)return String(year||'');
+ const offset=Number(years||0);
+ return (Number(parts[1])-offset)+'/'+(Number(parts[2])-offset);
+}
+function expectedHistoricalSchoolYear(currentClass,expectedClass,year){
+ const offset=currentClass==='9'&&expectedClass==='7'?2:1;
+ return shiftSchoolYearBack(year,offset);
+}
+function chooseCurriculumForMissingEnrollment(curricula,classCode,learningPath,schoolYear){
+ const candidates=curricula.filter(item=>{
+  if(String(item.class_code)!==String(classCode)||String(item.learning_path)!==String(learningPath))return false;
+  const hasValidity=!!(item.valid_from_school_year||item.valid_to_school_year);
+  // Currículos inactivos continuam válidos para o ano histórico indicado no seu intervalo.
+  // Sem intervalo histórico explícito, só se considera o currículo actualmente activo.
+  if(!hasValidity&&item.is_active===false)return false;
+  return (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)<=0)&&
+   (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)<=0);
+ });
+ candidates.sort((a,b)=>compareSchoolYearsDesc(a.valid_from_school_year,b.valid_from_school_year));
+ if(!candidates.length)throw new Error('Não existe currículo activo para a '+(classNames[classCode]||classCode)+' ('+learningPath+'). O relatório foi interrompido para evitar uma avaliação incompleta.');
+ if(candidates.length>1&&String(candidates[0].valid_from_school_year||'')===String(candidates[1].valid_from_school_year||'')){
+  throw new Error('Existem currículos activos ambíguos para a '+(classNames[classCode]||classCode)+'. É necessária uma definição curricular inequívoca.');
+ }
+ return candidates[0];
+}
+function buildIncompleteHistoryRows(data){
+ const students=data.students||[],links=data.links||[],enrollments=data.enrollments||[];
+ const curricula=data.curricula||[],subjects=data.curriculumDisciplines||[],grades=data.grades||[];
+ const expectedByClass={'8':['7'],'9':['7','8'],'EJA2':['EJA1']};
+ const linksByCurrent=new Map();
+ for(const link of links){
+  const key=String(link.current_student_id);
+  if(!linksByCurrent.has(key))linksByCurrent.set(key,[]);
+  linksByCurrent.get(key).push(String(link.academic_student_id));
+ }
+ const enrollmentsByStudent=new Map();
+ for(const enrollment of enrollments){
+  const key=String(enrollment.academic_student_id);
+  if(!enrollmentsByStudent.has(key))enrollmentsByStudent.set(key,[]);
+  enrollmentsByStudent.get(key).push(enrollment);
+ }
+ const subjectsByCurriculum=new Map();
+ for(const subject of subjects){
+  if(subject.required_for_enrollment===false)continue;
+  const key=String(subject.curriculum_id);
+  if(!subjectsByCurriculum.has(key))subjectsByCurriculum.set(key,[]);
+  subjectsByCurriculum.get(key).push(subject);
+ }
+ const curriculaById=new Map(curricula.map(item=>[String(item.id),item]));
+ const gradesByEnrollment=new Map();
+ for(const grade of grades){
+  const key=String(grade.enrollment_id);
+  if(!gradesByEnrollment.has(key))gradesByEnrollment.set(key,[]);
+  gradesByEnrollment.get(key).push(grade);
+ }
+ const result=[];
+ for(const source of students){
+  const student={
+   id:String(source.id||'').trim(),name:String(source.nome||source.full_name||'').trim(),
+   process:String(source.processo||source.process_number||'').trim(),
+   classCode:String(source.classe||source.class_code||'').trim(),
+   group:String(source.turma||source.group_name||'').trim(),
+   learningPath:String(source.learning_path||source.learningPath||(['EJA1','EJA2'].includes(String(source.classe||source.class_code||''))?'eja':'regular')),
+   foreignLanguage:String(source.foreign_language||source.lingua||source.idioma||'').toLowerCase()
+  };
+  const expected=expectedByClass[student.classCode]||[];
+  if(!student.id||!expected.length)continue;
+  const identityIds=linksByCurrent.get(student.id)||[];
+  const studentEnrollments=identityIds.flatMap(id=>enrollmentsByStudent.get(id)||[]);
+  const gaps=[];
+  for(const classCode of expected){
+   const candidates=studentEnrollments.filter(item=>String(item.class_code)===classCode);
+   const enrollment=chooseLatestIncompleteEnrollment(candidates);
+   const path=classCode.startsWith('EJA')?'eja':'regular';
+   const curriculum=enrollment
+    ? curriculaById.get(String(enrollment.curriculum_id))
+    : chooseCurriculumForMissingEnrollment(curricula,classCode,path,expectedHistoricalSchoolYear(student.classCode,classCode,currentYear()));
+   if(!curriculum)throw new Error('A matrícula histórica da '+(classNames[classCode]||classCode)+' não referencia um currículo válido. Aluno: '+(student.process||student.name||student.id)+'.');
+   const required=subjectsByCurriculum.get(String(curriculum.id))||[];
+   if(!required.length)throw new Error('O currículo «'+(curriculum.curriculum_name||curriculum.curriculum_key||curriculum.id)+'» não tem disciplinas obrigatórias configuradas.');
+   let reason='';
+   let missingSubjects=[];
+   if(!identityIds.length)reason='Sem associação a identidade histórica';
+   else if(!enrollment)reason='Sem matrícula histórica registada';
+   else{
+    const enrollmentGrades=gradesByEnrollment.get(String(enrollment.id))||[];
+    for(const subject of required){
+     let variant='';
+     if(subject.is_foreign_language_slot){
+      const observed=[...new Set(enrollmentGrades.filter(g=>String(g.discipline_code)===String(subject.discipline_code)&&g.discipline_variant).map(g=>String(g.discipline_variant)))];
+      variant=enrollment.foreign_language||student.foreignLanguage||(observed.length===1?observed[0]:'');
+     }
+     const found=enrollmentGrades.some(grade=>
+      String(grade.discipline_code)===String(subject.discipline_code)&&
+      String(grade.discipline_variant||'')===String(variant||'')&&
+      grade.is_applicable!==false&&
+      String(grade.grade_type||'').toUpperCase()!=='OTHER'&&
+      grade.grade_value!==null&&grade.grade_value!==undefined&&grade.grade_value!==''&&
+      Number.isFinite(Number(grade.grade_value))
+     );
+     if(!found)missingSubjects.push({
+      code:subject.discipline_code,name:subject.discipline_name,
+      variant:variant,variantUnknown:!!subject.is_foreign_language_slot&&!variant
+     });
+    }
+    if(missingSubjects.length===required.length)reason='Matrícula existente sem classificações registadas';
+    else if(missingSubjects.length)reason='Classificações parciais: em falta em '+missingSubjects.length+' de '+required.length+' disciplinas obrigatórias';
+   }
+   if(reason){
+    if(!enrollment)missingSubjects=required.map(subject=>({
+     code:subject.discipline_code,name:subject.discipline_name,
+     variant:subject.is_foreign_language_slot?(student.foreignLanguage||''):'',
+     variantUnknown:!!subject.is_foreign_language_slot&&!student.foreignLanguage
+    }));
+    gaps.push({
+     classCode,reason,enrollmentId:enrollment?.id||null,
+     schoolYear:enrollment?.school_year||null,attemptNumber:enrollment?.attempt_number||null,
+     missingSubjects
+    });
+   }
+  }
+  if(gaps.length){
+   const missingSubjectLabels=gaps.flatMap(g=>g.missingSubjects.map(subject=>
+    (classNames[g.classCode]||g.classCode)+' — '+subject.name+
+    (subject.variant?(' ('+(subject.variant==='frances'?'Francês':'Inglês')+')'):(subject.variantUnknown?' (variante não identificada)':''))
+   ));
+   result.push({
+    process:student.process,name:student.name,
+    currentClass:classNames[student.classCode]||student.classCode,
+    group:student.group||'—',
+    expected:expected.map(code=>classNames[code]||code).join('; '),
+    missing:gaps.map(item=>classNames[item.classCode]||item.classCode).join('; '),
+    missingDisciplines:missingSubjectLabels.join('; '),
+    details:gaps.map(item=>(classNames[item.classCode]||item.classCode)+': '+item.reason+
+     (item.missingSubjects.length?' — '+item.missingSubjects.map(subject=>subject.name+(subject.variant?' ('+(subject.variant==='frances'?'Francês':'Inglês')+')':(subject.variantUnknown?' (variante não identificada)':''))).join(', '):'')
+    ).join(' | ')
+   });
+  }
+ }
+ result.sort((a,b)=>a.currentClass.localeCompare(b.currentClass,'pt-PT')||
+  a.group.localeCompare(b.group,'pt-PT')||a.name.localeCompare(b.name,'pt-PT',{sensitivity:'base'}));
+ return result;
+}
+async function buildIncompleteHistoryReportRows(client){
+ const year=String(currentYear()||'').trim();
+ if(!year)throw new Error('O ano lectivo actual não está definido; não é possível avaliar a cobertura do Histórico Escolar.');
+ const loaded=await loadCurrentRosterForMatching();
+ if(loaded.complete!==true||loaded.source!=='supabase'){
+  throw new Error('Não foi possível confirmar a lista completa de alunos no Supabase. O relatório não será gerado com uma lista parcial ou cache local.');
+ }
+ const expectedByClass={'8':['7'],'9':['7','8'],'EJA2':['EJA1']};
+ const students=(loaded.roster||[]).map(student=>({
+  id:String(student.id||'').trim(),nome:student.nome||student.full_name||'',
+  processo:student.processo||student.process_number||'',
+  classe:String(student.classe||student.class_code||'').trim(),
+  turma:student.turma||student.group_name||'',
+  learning_path:student.learning_path||(['EJA1','EJA2'].includes(String(student.classe||student.class_code||''))?'eja':'regular'),
+  foreign_language:student.foreign_language||student.lingua||student.idioma||''
+ })).filter(student=>student.id&&expectedByClass[student.classe]);
+ if(!students.length)return [];
+ const ids=students.map(student=>student.id);
+ const links=await fetchHistoryRowsByIds(client,'academic_history_student_links',
+  'id,academic_student_id,current_student_id,current_school_year','current_student_id',ids);
+ const academicIds=[...new Set(links.map(link=>String(link.academic_student_id||'')).filter(Boolean))];
+ const enrollments=academicIds.length?await fetchHistoryRowsByIds(client,'academic_history_enrollments',
+  'id,academic_student_id,curriculum_id,school_year,class_code,attempt_number,group_name,foreign_language,updated_at,created_at',
+  'academic_student_id',academicIds):[];
+ const targetClasses=[...new Set(Object.values(expectedByClass).flat())];
+ const curricula=await fetchHistoryRows(client,'academic_history_curricula',
+  'id,curriculum_key,curriculum_name,learning_path,class_code,is_active,valid_from_school_year,valid_to_school_year',
+  q=>q.in('class_code',targetClasses));
+ const linkedCurriculumIds=[...new Set(enrollments.map(x=>String(x.curriculum_id||'')).filter(Boolean))];
+ const missingCurriculumIds=linkedCurriculumIds.filter(id=>!curricula.some(item=>String(item.id)===id));
+ const linkedCurricula=missingCurriculumIds.length?await fetchHistoryRowsByIds(client,'academic_history_curricula',
+  'id,curriculum_key,curriculum_name,learning_path,class_code,is_active,valid_from_school_year,valid_to_school_year','id',missingCurriculumIds):[];
+ curricula.push(...linkedCurricula);
+ const curriculumIds=[...new Set(curricula.map(x=>String(x.id)))];
+ const curriculumDisciplines=curriculumIds.length?await fetchHistoryRowsByIds(client,
+  'academic_history_curriculum_disciplines','id,curriculum_id,discipline_code,discipline_name,required_for_enrollment,is_foreign_language_slot',
+  'curriculum_id',curriculumIds):[];
+ const enrollmentIds=enrollments.map(item=>String(item.id));
+ const grades=enrollmentIds.length?await fetchHistoryRowsByIds(client,'academic_history_grades',
+  'id,enrollment_id,discipline_code,discipline_variant,grade_type,grade_value,is_applicable',
+  'enrollment_id',enrollmentIds):[];
+ return buildIncompleteHistoryRows({students,links,enrollments,curricula,curriculumDisciplines,grades});
+}
+function buildIncompleteHistoryWorksheet(incompleteHistory,year,xlsx){
+ const XLSXLib=xlsx||window.XLSX;
+ if(!XLSXLib||!XLSXLib.utils)throw new Error('A biblioteca Excel ainda não carregou.');
+ const rows=[
+  ['ALUNOS COM HISTÓRICO INCOMPLETO'],
+  ['Ano lectivo actual',year||currentYear()],
+  ['Total de alunos com lacunas',(incompleteHistory||[]).length],
+  ['N.º de processo','Nome do aluno','Classe actual','Turma actual','Classes históricas esperadas','Classes com lacunas','Disciplinas em falta','Detalhe das lacunas']
+ ];
+ if(incompleteHistory?.length){
+  incompleteHistory.forEach(item=>rows.push([
+   item.process||'—',item.name||'Nome não registado',item.currentClass,item.group,
+   item.expected,item.missing,item.missingDisciplines,item.details
+  ]));
+ }else rows.push(['','Nenhum aluno com lacunas históricas detectadas.','','','','','','']);
+ const worksheet=XLSXLib.utils.aoa_to_sheet(rows);
+ worksheet['!cols']=[{wch:18},{wch:42},{wch:18},{wch:18},{wch:30},{wch:30},{wch:58},{wch:68}];
+ worksheet['!autofilter']={ref:'A4:H'+rows.length};
+ worksheet['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}}];
+ return worksheet;
+}
 function buildImportReportGroups(imports){
  const groups=new Map();
  for(const item of Array.isArray(imports)?imports:[]){
@@ -605,13 +821,19 @@ function reportPending(group){
 function reportOtherStatus(group){
  return Math.max(0,group.total-group.copied-group.missing.length-reportStatusCount(group,'duplicate')-reportOtherRejected(group)-reportStatusCount(group,'confirmed_existing')-reportPending(group));
 }
-async function generateImportReport(){
+async function generateImportReport(options={}){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
  const reportImports=await rpc('get_academic_history_import_report');
  if(!Array.isArray(reportImports))throw new Error('O Supabase devolveu um formato inválido para o relatório agregado.');
  const groups=buildImportReportGroups(reportImports);
  if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
-
+ let incompleteHistory;
+ if(Array.isArray(options.incompleteHistoryRows))incompleteHistory=options.incompleteHistoryRows;
+ else{
+  const client=sb();
+  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível para verificar históricos incompletos.');
+  incompleteHistory=await buildIncompleteHistoryReportRows(client);
+ }
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
  const totals={total:0,copied:0,missing:0,duplicates:0,rejectedOther:0,confirmed:0,pending:0,otherStatus:0,blocked:0,indeterminate:0};
@@ -635,7 +857,9 @@ async function generateImportReport(){
  wsSummary['!autofilter']={ref:'A4:O'+(summary.length-1)};
  wsSummary['!merges']=[{s:{r:0,c:0},e:{r:0,c:14}}];
  XLSX.utils.book_append_sheet(wb,wsSummary,'Resumo');
- const used=new Set(['resumo']);
+ const wsIncomplete=buildIncompleteHistoryWorksheet(incompleteHistory,currentYear(),XLSX);
+ XLSX.utils.book_append_sheet(wb,wsIncomplete,'Históricos Incompletos');
+ const used=new Set(['resumo','históricos incompletos']);
  for(const g of sorted){
   g.missing.sort((a,b)=>a.name.localeCompare(b.name,'pt-PT',{sensitivity:'base'}));
   g.exceptions.sort((a,b)=>String(a.fileName).localeCompare(String(b.fileName),'pt-PT')||
@@ -667,13 +891,13 @@ async function generateImportReport(){
  }
  const now=new Date(),stamp=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0')+'_'+String(now.getHours()).padStart(2,'0')+String(now.getMinutes()).padStart(2,'0');
  XLSX.writeFile(wb,'Relatorio_Historico_Escolar_'+stamp+'.xlsx',{compression:true});
- return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0)};
+ return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0),incompleteHistory:incompleteHistory.length};
 }
 async function onGenerateImportReport(){
  const btn=$('ah-generate-report');if(btn){btn.disabled=true;btn.textContent='A preparar relatório…';}
  try{
   const result=await generateImportReport();
-  toast('Relatório gerado: '+result.groups+' turma(s), '+result.imports+' importação(ões), '+result.copied+'/'+result.total+' linhas copiadas, '+result.missing+' não encontradas, '+result.duplicates+' duplicadas, '+result.rejectedOther+' rejeitadas por outros motivos, '+result.blocked+' bloqueadas por Não Transita, '+result.indeterminate+' com situação indeterminada e '+result.otherStatus+' noutros estados.','success',12000);
+  toast('Relatório gerado: '+result.groups+' turma(s), '+result.imports+' importação(ões), '+result.copied+'/'+result.total+' linhas copiadas, '+result.missing+' não encontradas, '+result.duplicates+' duplicadas, '+result.rejectedOther+' rejeitadas por outros motivos, '+result.blocked+' bloqueadas por Não Transita, '+result.indeterminate+' com situação indeterminada, '+result.otherStatus+' noutros estados e '+result.incompleteHistory+' aluno(s) com histórico incompleto.','success',12000);
  }catch(error){console.error('[Histórico Escolar] Relatório:',error);toast(error.message||'Não foi possível gerar o relatório.','error',9000);}
  finally{if(btn){btn.disabled=false;btn.textContent='📊 Gerar relatório Excel';}}
 }
@@ -1184,7 +1408,11 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  getYearData,
  getStudentHistoryByAcademicId,
  renderStudentHistory,
- openImport
+ openImport,
+ buildIncompleteHistoryRows,
+ buildIncompleteHistoryWorksheet,
+ chooseLatestIncompleteEnrollment,
+ expectedHistoricalSchoolYear
 };
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);

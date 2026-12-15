@@ -51,7 +51,7 @@ const context = {
 vm.runInNewContext(source,context,{filename:'academic-history.js'});
 
 test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
-  const result=await window.AcademicHistory.generateImportReport();
+  const result=await window.AcademicHistory.generateImportReport({incompleteHistoryRows:[]});
   assert.equal(rpcCalls.length,1);
   assert.equal(rpcCalls[0].name,'get_academic_history_import_report');
   assert.equal(result.groups,56);
@@ -60,7 +60,8 @@ test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
   assert.equal(result.missing,10);
   assert.ok(writtenWorkbook);
   assert.match(writtenWorkbook.filename,/^Relatorio_Historico_Escolar_.*\.xlsx$/);
-  assert.equal(writtenWorkbook.book.SheetNames.length,57);
+  assert.equal(writtenWorkbook.book.SheetNames.length,58);
+  assert.ok(writtenWorkbook.book.SheetNames.includes('Históricos Incompletos'));
   const summary=writtenWorkbook.book.Sheets.Resumo.rows;
   assert.equal(summary.at(-1)[0],'TOTAL GERAL');
   assert.equal(summary.at(-1)[4],56,'a coluna de importações deve contar ficheiros/importações');

@@ -340,40 +340,19 @@ test('cálculo do Certificado recebe o estado final consolidado do próprio ano'
   assert.equal(result._academicHistoryCurrentStatus,'reprovado');
 });
 
-
-test('relatório de importações combina arquivo permanente e situações de transição sem propagar estados antigos',()=>{
-  const migration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql'),'utf8');
-  assert.match(migration,/with versions as/i);
-  assert.match(migration,/all_rows as/i);
-  assert.match(migration,/row_stats as/i);
-  assert.match(migration,/status_stats as/i);
-  assert.match(migration,/enrollment_stats as/i);
-  assert.match(migration,/'blocked'/);
-  assert.match(migration,/'indeterminate'/);
-  assert.match(migration,/v\.is_current/);
-  assert.match(migration,/security invoker/i);
-  assert.match(migration,/set search_path = public, private, pg_temp/i);
-  assert.match(migration,/revoke all on function public\.get_academic_history_import_report\(\)/i);
-  assert.match(migration,/grant execute on function public\.get_academic_history_import_report\(\) to authenticated/i);
-  const archive=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
-  assert.ok(archive.includes('academic_history_import_row_archive'));
+test('relatório Excel identifica alunos com classes históricas em falta',()=>{
+  assert.match(historyUiSource,/buildIncompleteHistoryReportRows/);
+  assert.match(historyUiSource,/loaded\.complete!==true/,'não deve classificar lacunas com base numa lista local ou parcial');
+  assert.match(historyUiSource,/academic_history_student_links/,'deve usar as associações oficiais entre aluno actual e identidade histórica');
+  assert.match(historyUiSource,/academic_history_enrollments/,'deve verificar a existência da matrícula de cada classe esperada');
+  assert.match(historyUiSource,/academic_history_grades/,'deve distinguir matrícula sem classificações');
+  assert.match(historyUiSource,/expectedByClass=\{\s*'8':\['7'\],'9':\['7','8'\],'EJA2':\['EJA1'\]\}/);
+  assert.match(historyUiSource,/Históricos Incompletos/,'o XLSX deve conter uma aba exclusiva para os alunos com lacunas');
+  assert.match(historyUiSource,/Classes com lacunas/);
+  assert.match(historyUiSource,/Sem associação a identidade histórica/);
+  assert.match(historyUiSource,/Matrícula existente sem classificações registadas/);
 });
 
-test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
-  assert.match(historyUiSource,/statusCounts/);
-  assert.match(historyUiSource,/exceptions/);
-  assert.match(historyUiSource,/blocked/);
-  assert.match(historyUiSource,/indeterminate/)
-  assert.match(historyUiSource,/sourceRow/);
-  assert.match(historyUiSource,/reportOtherStatus/);
-  assert.match(historyUiSource,/Outros estados/);
-  assert.match(historyUiSource,/A16:H/,'a tabela de ocorrências deve começar na linha correcta');
-  const reportMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
-  assert.match(reportMigration,/'statusCounts'/);
-  assert.match(reportMigration,/'exceptions'/);
-  assert.match(reportMigration,/source_row/);
-  assert.match(reportMigration,/match_status is distinct from 'committed'/);
-});
 
 test('reimportação substitui todas as importações da chave exacta e preserva identidades centrais',()=>{
   const replaceAllMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
@@ -414,4 +393,38 @@ test('rejeitados e duplicados saem das tabelas operacionais, ficam arquivados e 
   assert.match(archiveMigration,/'fileName',r\.file_name/i);
   assert.match(archiveMigration,/'importId',r\.source_import_id/i);
   assert.match(historyUiSource,/importId:row\.importId\|\|item\.sourceImportId\|\|item\.id/);
+});
+
+test('relatório de importações combina arquivo permanente e situações de transição sem propagar estados antigos',()=>{
+  const migration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql'),'utf8');
+  assert.match(migration,/with versions as/i);
+  assert.match(migration,/all_rows as/i);
+  assert.match(migration,/row_stats as/i);
+  assert.match(migration,/status_stats as/i);
+  assert.match(migration,/enrollment_stats as/i);
+  assert.match(migration,/'blocked'/);
+  assert.match(migration,/'indeterminate'/);
+  assert.match(migration,/v\.is_current/);
+  assert.match(migration,/security invoker/i);
+  assert.match(migration,/set search_path = public, private, pg_temp/i);
+  assert.match(migration,/revoke all on function public\.get_academic_history_import_report\(\)/i);
+  assert.match(migration,/grant execute on function public\.get_academic_history_import_report\(\) to authenticated/i);
+  const archive=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql'),'utf8');
+  assert.ok(archive.includes('academic_history_import_row_archive'));
+});
+
+test('relatório Excel reconcilia todos os estados e identifica cada linha não copiada',()=>{
+  assert.match(historyUiSource,/statusCounts/);
+  assert.match(historyUiSource,/exceptions/);
+  assert.match(historyUiSource,/blocked/);
+  assert.match(historyUiSource,/indeterminate/)
+  assert.match(historyUiSource,/sourceRow/);
+  assert.match(historyUiSource,/reportOtherStatus/);
+  assert.match(historyUiSource,/Outros estados/);
+  assert.match(historyUiSource,/A16:H/,'a tabela de ocorrências deve começar na linha correcta');
+  const reportMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql'),'utf8');
+  assert.match(reportMigration,/'statusCounts'/);
+  assert.match(reportMigration,/'exceptions'/);
+  assert.match(reportMigration,/source_row/);
+  assert.match(reportMigration,/match_status is distinct from 'committed'/);
 });
