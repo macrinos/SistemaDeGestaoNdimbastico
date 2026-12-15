@@ -711,7 +711,7 @@
   async function resolveTeachers(pkg, map, classCode, group, disciplines, users, selectedTeachers) {
     const inicio = pkg.docs[map.sheets.metadata];
     const cols = map.metadata.teacherNames.split(':');
-    const col = /^([A-Z]+)(\\d+)$/.exec(cols[0].split('!').pop());
+    const col = /^([A-Z]+)(\d+)$/.exec(cols[0].split('!').pop());
     const startRow = Number(col[2]);
     const teacherCol = col[1];
     writeTeacherPlanFromSettings(pkg, map, classCode, group, disciplines, users, selectedTeachers);
