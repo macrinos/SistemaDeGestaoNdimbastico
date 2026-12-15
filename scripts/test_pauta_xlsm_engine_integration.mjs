@@ -6,11 +6,11 @@ import JSZip from 'jszip';
 
 const root = process.cwd();
 const specs = [
-  ['7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm'],
-  ['8','8a-transicao.json','Pautas_da_8ª Classe - A - Cópia.xlsm'],
-  ['9','9a-exame.json','9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm'],
-  ['EJA1','eja1-transicao.json','Pauta_do_1º_Ano_-_EJA (4).xlsm'],
-  ['EJA2','eja2-exame.json','2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm']
+  ['7','7a-transicao.json','modelos/pauta-7.xlsm'],
+  ['8','8a-transicao.json','modelos/pauta-8.xlsm'],
+  ['9','9a-exame.json','modelos/pauta-9.xlsm'],
+  ['EJA1','eja1-transicao.json','modelos/pauta-eja1.xlsm'],
+  ['EJA2','eja2-exame.json','modelos/pauta-eja2.xlsm']
 ];
 const disciplines = ['Língua Portuguesa','Língua Inglesa','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E.M.C','E.V.P','Ed. Laboral'];
 const norm = value => String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -350,7 +350,7 @@ for(const [code,map,template] of specs) {
   await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
 }
 console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
-await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
-await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
+await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
+await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
 console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
 console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
