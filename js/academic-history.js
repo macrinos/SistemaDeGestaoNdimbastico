@@ -568,39 +568,28 @@ function safeSheetName(value,used){
  used.add(name.toLocaleLowerCase('pt-PT'));
  return name;
 }
+function buildImportReportGroups(imports){
+ const groups=new Map();
+ for(const item of Array.isArray(imports)?imports:[]){
+  const key=[item.year,item.classCode,item.group||'',item.shift||''].join('|');
+  if(!groups.has(key))groups.set(key,{
+   year:item.year||'',classCode:item.classCode||'',group:item.group||'',shift:item.shift||'',
+   total:0,copied:0,missing:[],files:[]
+  });
+  const group=groups.get(key);
+  group.total+=Number(item.total||0);
+  group.copied+=Number(item.copied||0);
+  if(Array.isArray(item.missing))group.missing.push(...item.missing);
+ }
+ return groups;
+}
 async function generateImportReport(){
  if(!window.XLSX)throw new Error('A biblioteca Excel ainda não carregou. Actualize a página.');
- let ids=lastReportImportIds.length?lastReportImportIds:(()=>{
-  try{return JSON.parse(localStorage.getItem('sge:academic-history:report-import-ids')||'[]');}catch(_){return [];}
- })();
- // Se o navegador não conservar a lista local (ou for outro dispositivo),
- // recuperar as importações directamente do servidor.
- if(!ids.length){
-  const listed=await rpc('list_academic_history_imports');
-  ids=(Array.isArray(listed)?listed:[]).map(item=>item.id).filter(Boolean);
-  setReportImportIds(ids);
- }
- if(!ids.length)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
- const imports=await Promise.all([...new Set(ids)].map(id=>getImport(id)));
- const groups=new Map();
- for(const data of imports){
-  if(!data?.import)continue;
-  const meta=data.import,rows=Array.isArray(data.rows)?data.rows:[];
-  const key=[meta.source_school_year,meta.source_class_code,meta.source_group||'',meta.source_shift||''].join('|');
-  if(!groups.has(key))groups.set(key,{year:meta.source_school_year||'',classCode:meta.source_class_code||'',
-   group:meta.source_group||'',shift:meta.source_shift||'',total:0,copied:0,missing:[],files:[]});
-  const group=groups.get(key);
-  group.total+=rows.length;group.files.push(meta.file_name||'');
-  for(const row of rows){
-   if(row.match_status==='committed')group.copied++;
-   const note=String(row.review_note||'');
-   if(row.match_status==='rejected'&&/Ignorado automaticamente: aluno não encontrado na lista actual do sistema/i.test(note)){
-    group.missing.push({name:String(row.source_full_name||'').trim(),classCode:meta.source_class_code||'',
-     group:meta.source_group||'',year:meta.source_school_year||''});
-   }
-  }
- }
- if(!groups.size)throw new Error('Não foi possível recuperar os dados das importações para o relatório.');
+ const reportImports=await rpc('get_academic_history_import_report');
+ if(!Array.isArray(reportImports))throw new Error('O Supabase devolveu um formato inválido para o relatório agregado.');
+ const groups=buildImportReportGroups(reportImports);
+ if(!groups.size)throw new Error('Ainda não existem importações no Histórico Escolar para incluir no relatório.');
+
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
   a.classCode.localeCompare(b.classCode,'pt-PT')||a.group.localeCompare(b.group,'pt-PT')||a.shift.localeCompare(b.shift,'pt-PT'));
  const wb=XLSX.utils.book_new();
@@ -1117,7 +1106,7 @@ if(!window._academicHistoryTabClickBound){
   },0);
  });
 }
-window.AcademicHistory={
+window.AcademicHistory={buildImportReportGroups,generateImportReport,
  version:VERSION,
  getStudentHistory,
  getTermData,
