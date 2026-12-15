@@ -137,7 +137,7 @@
 - A consulta de anos anteriores passou a listar os anos a partir de `academic_history_enrollments`, carregar alunos/notas do Histórico Escolar central e emitir Termos a partir da identidade histórica permanente. Deixou de depender de `getAllAlunosAno()`, que filtra pelo ano activo.
 - A vista de anos arquivados é de consulta: não altera matrículas nem classificações imutáveis; correcções seguem a importação de substituição auditada.
 - A Pauta Geral, a Pauta Trimestral, a Mini-Pauta, o Boletim e a exportação Excel do Termo continuam limitados aos registos operacionais de `S.ano`; não recebem notas de anos arquivados. A verificação visual dos modelos DOCX originais continua pendente.
-- GitHub Actions: execução #755 concluída com sucesso — 45 testes aprovados, 0 falhas — incluindo consulta anual central, Termos, Certificados (apenas aprovados), Mini-Pauta, Pautas, Boletim, DOCX e ZIP.
+- GitHub Actions: regressão completa #804 concluída com sucesso — 45 testes aprovados, 0 falhas — incluindo consulta anual central, Termos, Certificados (apenas aprovados), Mini-Pauta, Pautas, Boletim, DOCX, ZIP e validadores das oito fases.
 - Limite actual: os 45 testes automatizados não substituem a emissão real no navegador com uma cópia isolada da base de dados nem a verificação visual dos modelos DOCX originais. Essas duas validações manuais continuam pendentes antes de activar o novo ano.
 
 ## Fase 7 — abertura explícita do novo Ano Lectivo
@@ -191,7 +191,7 @@
 - A materialização é executada por `execute_academic_year_transition`, numa única transacção, apenas depois da revisão administrativa e da resolução de todas as identidades.
 - Para cada resultado, a função confirma o registo operacional do ano de origem, a identidade histórica associada, a classe, o currículo e a ligação entre o aluno e o Histórico Escolar.
 - As matrículas do ano de origem são criadas ou actualizadas com o resultado final oficial. As classificações são mapeadas pelo currículo central e gravadas em lote, com MT1, MT2, MT3, MFD, NE, REC e FINAL. A nota FINAL mantém a nota oficial do Conselho separada da nota original calculada, com a decisão preservada em `raw_formula`.
-- Os aprovados transitam para 8.ª, 9.ª ou EJA2 conforme o percurso; os reprovados só repetem depois de aprovação administrativa; os finalistas aprovados não recebem matrícula no ano seguinte. Recursos, resultados por apurar, transferências, desistências e anulações não geram matrícula de promoção/repetência.
+- Os aprovados transitam para 8.ª, 9.ª ou EJA2 conforme o percurso; os reprovados só repetem depois de aprovação administrativa ou recebem decisão fundamentada de não continuidade, sem matrícula; os finalistas aprovados não recebem matrícula no ano seguinte. Recursos, resultados por apurar, transferências, desistências e anulações não geram matrícula de promoção/repetência.
 - Os novos registos operacionais preservam os dados pessoais do aluno, mantêm o mesmo `masterId`, recebem novo identificador e são ligados à mesma identidade histórica permanente. A matrícula histórica do novo ano usa o currículo e a língua correspondentes.
 - A execução é transaccional e idempotente. Matrículas, ligações e classificações duplicadas são impedidas pelas restrições existentes e pelos bloqueios da RPC. A repetição depois de concluída devolve o resumo anterior, sem criar novos registos.
 - A abertura do ano é uma operação separada: só depois do arquivo verificado, da conferência de matrículas e das ligações é que `open_academic_year` actualiza `cfg/main` e muda o estado para `opened`.
