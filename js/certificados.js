@@ -559,7 +559,7 @@ async function previewCertificado(aid) {
   if (!a) { if(pv) pv.innerHTML='<div class="empty"><h3>Aluno não encontrado</h3></div>'; return; }
 
   const dadosCiclo = await (window.calcNotasCiclo||calcNotasCiclo)(a);
-  const elegibilidade = await _sgeVerificarElegibilidadeCertificado(a,dadosCiclo);
+  const elegibilidade = await window._sgeVerificarElegibilidadeCertificado(a,dadosCiclo);
   if(!elegibilidade.eligible){
     if(pv)pv.innerHTML='<div class="alert a-w"><strong>Certificado não emitido.</strong><p>O aluno não está aprovado no ano lectivo '+escHTML(elegibilidade.ano)+'. Situação oficial: '+escHTML(elegibilidade.status)+'. Apenas alunos aprovados podem receber certificado de conclusão.</p></div>';
     return;
@@ -710,7 +710,7 @@ async function exportarCertExcel() {
   const elegiveis=[],bloqueados=[],dadosPorAluno=new Map();
   for(const aluno of alunos){
     const dados=await (window.calcNotasCiclo||calcNotasCiclo)(aluno,{todos:todosAlunosCertificados,notas:notasElegibilidade});
-    const estado=await _sgeVerificarElegibilidadeCertificado(aluno,dados,notasElegibilidade);
+    const estado=await window._sgeVerificarElegibilidadeCertificado(aluno,dados,notasElegibilidade);
     if(estado.eligible){elegiveis.push(aluno);dadosPorAluno.set(String(aluno.id),dados);}
     else bloqueados.push({nome:aluno.nome||'Aluno',status:estado.status});
   }
