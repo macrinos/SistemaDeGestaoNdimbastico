@@ -1023,6 +1023,16 @@ async function getStudentHistory(currentStudentId){
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
  return Array.isArray(data)?data:[];
 }
+async function saveManualTermData(payload){
+ if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem editar o Histórico Escolar.');
+ if(!payload||!payload.currentStudentId||!payload.enrollment||!Array.isArray(payload.grades))throw new Error('Dados incompletos para guardar o Termo de Frequência.');
+ return rpc('save_manual_academic_history_term',{
+  p_current_student_id:String(payload.currentStudentId),
+  p_enrollment:payload.enrollment,
+  p_grades:payload.grades,
+  p_reason:payload.reason||'Edição manual no Termo de Frequência'
+ });
+}
 function compareSchoolYearsDesc(a,b){
  const parts=value=>String(value||'').match(/\d+/g)?.map(Number)||[];
  const aa=parts(a),bb=parts(b);
@@ -1079,17 +1089,16 @@ async function getTermData(student){
    blockedTransfers.push({
     studentId:String(student.id),studentName:String(student.nome||student.full_name||''),
     sourceClass:e.class_code,sourceClassName:classNames[e.class_code]||e.class_code,
-    schoolYear:e.school_year,status:e.final_observation||'Não Transita',
+    schoolYear:e.school_year,status:e.final_observation||e.final_status||'Não Transita',
     reason:'Transferência automática bloqueada: situação histórica Não Transita.'
    });
-   continue;
   }
   const synthetic='academic-history:'+e.id;
   const record={
    id:synthetic,nome:student.nome,processo:student.processo,ordem:e.order_number||'',ordemOrigem:e.order_number_source||'',classe:e.class_code,
    anoLectivo:e.school_year,turma:e.group_name||'',periodo:e.shift||student.periodo,
    lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
-   _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
+   _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,_historicoBloqueadoTransicao:isNonTransitaEnrollment(e),
    _historicoSourceRow:e.source_row||null
   };
   students.push(record);
@@ -1213,7 +1222,7 @@ async function getYearData(year){
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
  const enrollments=await fetchHistoryRows(client,'academic_history_enrollments',
-  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row',
+  'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('school_year',key));
  return materializeHistoryEnrollments(enrollments);
 }
@@ -1403,6 +1412,7 @@ if(!window._academicHistoryTabClickBound){
 window.AcademicHistory={buildImportReportGroups,generateImportReport,
  version:VERSION,
  getStudentHistory,
+ saveManualTermData,
  getTermData,
  listSchoolYears,
  getYearData,
