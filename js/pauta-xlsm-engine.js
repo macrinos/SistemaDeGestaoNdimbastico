@@ -382,7 +382,7 @@
       for (const attr of Array.from(el.attributes || [])) {
         if (attr.name === 'r' && el.localName === 'row') continue;
         if (attr.name === 'r' && el.localName === 'c') continue;
-        if (/[A-Z]\\$?\\d/.test(attr.value)) {
+        if (/[A-Z]\$?\d/.test(attr.value)) {
           let value = attr.value;
           for (const op of opsAsc) value = replaceRefRows(value, op.at, op.count);
           el.setAttribute(attr.name, value);
