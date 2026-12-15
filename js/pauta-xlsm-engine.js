@@ -1320,7 +1320,7 @@
       anulado:'ANULADO', por_apurar:'POR APURAR'
     };
     const statusLabelFor = (classCode, status) => {
-      const key = String(status || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();
+      const key = String(status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       const labels = statusLabelsByClass[String(classCode || '')] || {};
       if (['aprovado','apto','apto/a','transita'].includes(key)) return labels.aprovado || '';
       if (['reprovado','nao aprovado','nao apto','nao apto/a','nao transita'].includes(key)) return labels.reprovado || '';
