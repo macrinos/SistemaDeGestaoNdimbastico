@@ -1169,8 +1169,13 @@
       const guardian = String(student.enc || '').trim();
       const guardianContact = String(student.tel || '').trim();
 
-      // Identificação principal: mantém as células mescladas e os estilos originais.
-      write('F' + (13 + offset), name ? 'Nome do Aluno: ' + name : 'Nome do Aluno:');
+      // O modelo contém os rótulos fixos. Escrever apenas nos campos variáveis.
+      // O número do processo ocupa a célula reservada à direita do cabeçalho.
+      write('Y' + (12 + offset), student.processo || '');
+
+      // E13, O13, T13 e Y13 são rótulos fixos; os valores ficam nas células
+      // de dados, preservando as células mescladas e a formatação do modelo.
+      write('F' + (13 + offset), name);
       if (isLegacyTransition) {
         const origin = [naturalidade, municipio ? 'Município de ' + municipio : ''].filter(Boolean).join(', ');
         write('Q' + (13 + offset), origin);
@@ -1197,9 +1202,24 @@
       write('P' + (15 + offset), student.biLoc || '');
       write('T' + (15 + offset), formatPortugueseDate(student.biDat));
 
-      // Estas duas linhas já estão reservadas no modelo e mescladas em toda a largura.
-      write('E' + (16 + offset), 'Encarregado de Educação: ' + (guardian || '—'));
-      write('E' + (17 + offset), 'Contacto: ' + (guardianContact || '—'));
+      // E16 e E17 são células mescladas que contêm rótulos institucionais
+      // fixos. Preservá-los e inserir os dados como segmentos a negrito.
+      const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
+      const setRich = (ref, runs) => {
+        if (writer.setRichText(ref, runs, true) === false) {
+          throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
+        }
+      };
+      setRich('E' + (16 + offset), [
+        { text: 'Encarregado de educação ', bold: false },
+        { text: guardian, bold: true },
+        { text: '     Local de trabalho ', bold: false },
+        { text: workplace, bold: true }
+      ]);
+      setRich('E' + (17 + offset), [
+        { text: 'Contactos ', bold: false },
+        { text: guardianContact, bold: true }
+      ]);
       if (guardian) stats.guardians++;
       if (guardianContact) stats.contacts++;
       stats.students++;
@@ -1276,7 +1296,33 @@
       }
       return true;
     }
-    return { clear, set };
+    function setRichText(ref, runs, replaceFormula = false) {
+      const cell = getOrCreateCell(ref);
+      if (firstByName(cell, 'f') && !replaceFormula) return false;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+      cell.setAttribute('t', 'inlineStr');
+      const is = doc.createElementNS(MAIN_NS, 'is');
+      for (const run of runs || []) {
+        if (run.text === null || run.text === undefined || run.text === '') continue;
+        const r = doc.createElementNS(MAIN_NS, 'r');
+        if (run.bold) {
+          const rPr = doc.createElementNS(MAIN_NS, 'rPr');
+          rPr.appendChild(doc.createElementNS(MAIN_NS, 'b'));
+          r.appendChild(rPr);
+        }
+        const t = doc.createElementNS(MAIN_NS, 't');
+        t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
+        t.textContent = String(run.text);
+        r.appendChild(t);
+        is.appendChild(r);
+      }
+      cell.appendChild(is);
+      return true;
+    }
+    return { clear, set, setRichText };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
