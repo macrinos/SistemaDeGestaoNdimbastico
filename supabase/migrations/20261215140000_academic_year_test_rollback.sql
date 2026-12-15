@@ -137,16 +137,15 @@ begin
   if tg_op='INSERT' then
     v_before := private.capture_academic_year_test_snapshot(v_closure_id);
     insert into public.academic_year_test_snapshots(
-      closure_id,before_snapshot,snapshot_status,created_by
+      closure_id,before_snapshot,after_snapshot,snapshot_status,sealed_at,created_by
     ) values (
-      v_closure_id,v_before,'prepared',auth.uid()
+      v_closure_id,v_before,v_before,'sealed',now(),auth.uid()
     ) on conflict (closure_id) do nothing;
     return new;
   end if;
 
   if tg_op='UPDATE' then
-    if new.status in ('transition_ready','opened')
-       and old.status is distinct from new.status then
+    if new.status<>'rolled_back' then
       update public.academic_year_test_snapshots
          set after_snapshot=private.capture_academic_year_test_snapshot(v_closure_id),
              snapshot_status='sealed',
@@ -154,10 +153,8 @@ begin
              updated_at=now(),
              blocked_reason=null
        where closure_id=v_closure_id
+         and is_test=true
          and snapshot_status<>'rolled_back';
-      if not found then
-        raise exception 'A fotografia inicial de reversão não existe para este encerramento.';
-      end if;
     end if;
     return new;
   end if;
@@ -180,10 +177,19 @@ begin
     where s.closure_id=old.id
   ) then
     insert into public.academic_year_test_snapshots(
-      closure_id,before_snapshot,snapshot_status,created_by
+      closure_id,before_snapshot,after_snapshot,snapshot_status,sealed_at,created_by
     ) values (
-      old.id,private.capture_academic_year_test_snapshot(old.id),'prepared',auth.uid()
+      old.id,
+      private.capture_academic_year_test_snapshot(old.id),
+      private.capture_academic_year_test_snapshot(old.id),
+      'sealed',now(),auth.uid()
     ) on conflict (closure_id) do nothing;
+  end if;
+  if new.status='superseded' and exists (
+    select 1 from public.academic_year_test_snapshots s
+    where s.closure_id=old.id and s.is_test=true and s.snapshot_status<>'rolled_back'
+  ) then
+    raise exception 'Um teste reversível tem de ser revertido antes de reabrir ou substituir a versão.';
   end if;
   return new;
 end;
@@ -231,8 +237,12 @@ begin
   end if;
 
   update public.academic_year_test_snapshots
-     set is_test=true,updated_at=now()
-   where closure_id=v_closure_id and snapshot_status='prepared';
+     set is_test=true,
+         after_snapshot=private.capture_academic_year_test_snapshot(v_closure_id),
+         snapshot_status='sealed',
+         sealed_at=now(),
+         updated_at=now()
+   where closure_id=v_closure_id and snapshot_status<>'rolled_back';
   if not found then
     raise exception 'Não foi possível armar a fotografia inicial do teste reversível.';
   end if;
@@ -1317,6 +1327,35 @@ begin
 end;
 $$;
 
+create or replace function private.refresh_academic_year_test_snapshot_after_identity_review()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $
+begin
+  if exists (
+    select 1 from public.academic_year_test_snapshots s
+    where s.closure_id=new.closure_id
+      and s.is_test=true
+      and s.snapshot_status in ('prepared','sealed','blocked')
+  ) then
+    update public.academic_year_closures
+       set updated_at=now()
+     where id=new.closure_id
+       and status<>'rolled_back';
+  end if;
+  return new;
+end;
+$;
+
+revoke all on function private.refresh_academic_year_test_snapshot_after_identity_review() from public,anon;
+
+drop trigger if exists academic_year_test_snapshot_after_identity_review on public.academic_year_identity_reviews;
+create trigger academic_year_test_snapshot_after_identity_review
+  after update on public.academic_year_identity_reviews
+  for each row execute function private.refresh_academic_year_test_snapshot_after_identity_review();
+
 create or replace function public.rollback_academic_year_test(
   p_closure_id uuid,
   p_reason text
@@ -1354,8 +1393,8 @@ begin
       'closure_id',p_closure_id,'status','rolled_back','idempotent',true
     );
   end if;
-  if v_closure.status not in ('transition_ready','archived','opened') then
-    raise exception 'A reversão só é permitida depois da materialização do Histórico Escolar. Estado actual: %.',v_closure.status;
+  if v_closure.status not in ('draft','validating','blocked','results_consolidated','reviewing','transition_ready','archived','opened') then
+    raise exception 'A reversão não é permitida neste estado do encerramento: %.',v_closure.status;
   end if;
 
   select * into v_snapshot
