@@ -16,6 +16,18 @@ const requiredSql = [
   'academic_year_test_snapshot_after_insert',
   'academic_year_test_snapshot_before_update',
   "new.status in ('transition_ready','opened')",
+  'public.begin_academic_year_test_closure',
+  'is_test=true',
+  'private.guard_academic_year_test_scope_mutation',
+  'academic_year_test_guard_alunos',
+  'academic_year_test_guard_history_links',
+  'academic_year_test_guard_history_enrollments',
+  'academic_year_test_guard_history_grades',
+  'academic_year_test_guard_history_students',
+  'academic_year_test_guard_import_rows',
+  'academic_year_test_guard_cfg',
+  "set_config('app.academic_year_test_closure_id'",
+  'private.refresh_academic_year_test_snapshot_after_identity_review',
   'public.rollback_academic_year_test',
   'v_current is distinct from v_snapshot.after_snapshot',
   "snapshot_status='blocked'",
@@ -41,6 +53,9 @@ assert.ok(!/delete\s+from\s+public\.academic_year_audit_log/i.test(migration),
 assert.ok(!/delete\s+from\s+public\.academic_year_archives/i.test(migration),
   'A reversão nunca pode apagar o registo do arquivo.');
 
+assert.ok(ui.includes("rpc(requestedTestMode?'begin_academic_year_test_closure'"), 
+  'A interface não activa o modo experimental explícito.');
+assert.ok(ui.includes('id="ayl-test-mode"'), 'A interface não oferece a opção de teste reversível.');
 assert.ok(ui.includes("rpc('rollback_academic_year_test'"),
   'A interface não chama a RPC de reversão.');
 assert.ok(ui.includes('id="ayl-rollback-test"'),
