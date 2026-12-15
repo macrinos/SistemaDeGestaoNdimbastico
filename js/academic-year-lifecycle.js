@@ -149,7 +149,7 @@ async function persistResults(){
   lastClosureNextYear=lastAnalysis.nextYear;
   lastClosureStatus='draft';
   lastClosureIsTest=requestedTestMode;
-  const testSnapshot=await client.from('academic_year_test_snapshots').select('is_test').eq('closure_id',closureId).maybeSingle();
+  const testSnapshot=await client.rpc('get_academic_year_test_state',{p_closure_id:closureId});
   if(testSnapshot.error)throw testSnapshot.error;
   lastClosureIsTest=!!testSnapshot.data?.is_test;
   renderArchiveButton();
@@ -337,7 +337,7 @@ async function resumeCurrentClosure(){
  }
  reviewStarted=result.data.status==='reviewing'||result.data.status==='transition_ready';
  lastClosureStatus=result.data.status;
- const testSnapshot=await rawClient().from('academic_year_test_snapshots').select('is_test,snapshot_status').eq('closure_id',lastClosureId).maybeSingle();
+ const testSnapshot=await rawClient().rpc('get_academic_year_test_state',{p_closure_id:lastClosureId});
  if(testSnapshot.error)throw testSnapshot.error;
  lastClosureIsTest=!!testSnapshot.data?.is_test;
  lastArchiveMeta=null;lastArchiveBlob=null;lastTransitionSummary=null;lastPendingIdentityCount=null;lastPendingTransitionCount=null;
