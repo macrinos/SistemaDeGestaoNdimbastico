@@ -113,11 +113,11 @@ for(const [source,dest] of specs) {
   let clearedCount=0,cacheStats=0;
   xml=xml.replace(cellRe,(whole,attrs,body)=>{
    if(body==null)return whole;
-   const ref=attr(attrs,'r'),isFormula=/<(?:[A-Za-z_][\\w.-]*:)?f(?:\\s|>)/.test(body);
+   const ref=attr(attrs,'r'),isFormula=/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/.test(body);
    if(isFormula){
     cacheStats++;
-    const nextBody=body.replace(/<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*>[\\s\\S]*?<\\/(?:[A-Za-z_][\\w.-]*:)?v\\s*>|<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*\\/>/g,'');
-    return whole.replace(body,nextBody).replace(/\\s+t="(?:str|e|b|n)"/,'');
+    const nextBody=body.replace(/<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?v\s*>|<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*\/>/g,'');
+    return whole.replace(body,nextBody).replace(/\s+t="(?:str|e|b|n)"/,'');
    }
    if(clear.has(ref)){
     clearedCount++;
