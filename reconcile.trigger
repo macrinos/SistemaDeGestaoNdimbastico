@@ -1,1 +1,1 @@
-Retry ordered merge with main-side conflict resolution and contract preservation.
+Retry with aggregated report extended for blocked and indeterminate transfers.
