@@ -215,7 +215,7 @@ returns uuid
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_closure_id uuid;
   v_status text;
@@ -259,7 +259,7 @@ returns trigger
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_test record;
   v_old jsonb;
@@ -386,7 +386,7 @@ returns jsonb
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_review public.academic_year_identity_reviews%rowtype;
   v_result public.academic_year_results%rowtype;
@@ -528,7 +528,7 @@ returns jsonb
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_closure public.academic_year_closures%rowtype;
   v_previous_closure_status text;
@@ -1132,7 +1132,7 @@ returns jsonb
 language plpgsql
 security invoker
 set search_path = public, pg_temp
-as $
+as $$
 declare
   v_closure public.academic_year_closures%rowtype;
   v_cfg_data jsonb;
