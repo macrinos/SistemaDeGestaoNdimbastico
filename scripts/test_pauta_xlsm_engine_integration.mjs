@@ -150,7 +150,7 @@ async function generate(classCode,mapFile,template,options={}) {
       const historicStudents=classes.map((cl,index)=>({
         id:'historic-'+student.id+'-'+cl,nome:student.nome,processo:student.processo,
         classe:cl,anoLectivo:'2024/2025',turma:'G',periodo:'Manhã',
-        ordem:String(10+index),_historicoCentral:true,_historicoStatus:options.historicalStatus||'aprovado'
+        ordem:String(10+index),_historicoCentral:true,_historicoStatus:(classCode==='EJA2'||cl==='8')?'reprovado':'aprovado'
       }));
       const historicNotes=historicStudents.flatMap(historic=>disciplines.map(d=>({
         id:'note-'+historic.id+'-'+norm(d),alunoId:historic.id,disciplina:d,
@@ -346,7 +346,7 @@ async function generate(classCode,mapFile,template,options={}) {
       assert.equal(cellValueXml(termosXml,block.orderCol+headerRow),'Nº '+expectedOrder,classCode+': ordem histórica '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.periodCol+(19+offset)),'Período: Manhã',classCode+': período histórico '+historicalClass+' do aluno '+(studentIndex+1));
       assert.equal(cellValueXml(termosXml,block.yearCol+(19+offset)),'Ano Lectivo 2024/2025',classCode+': ano histórico '+historicalClass+' do aluno '+(studentIndex+1));
-      const expectedStatus = ['7','8','EJA1'].includes(historicalClass) ? 'TRANSITA' : 'APTO/A';
+      const expectedStatus = historicalClass==='8' || classCode==='EJA2' ? 'NÃO TRANSITA' : 'TRANSITA';
       assert.equal(cellValueXml(termosXml,block.resultCol+(34+offset)),expectedStatus,classCode+': situação histórica '+historicalClass+' do aluno '+(studentIndex+1));
       const expectedDirector = historicalClass==='EJA1' ? 'Director Histórico EJA1' : 'Director Histórico '+historicalClass;
       assert.equal(cellValueXml(termosXml,block.directorCol+(35+offset)),expectedDirector,classCode+': director histórico '+historicalClass+' do aluno '+(studentIndex+1));
