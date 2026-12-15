@@ -1169,21 +1169,37 @@
       const guardian = String(student.enc || '').trim();
       const guardianContact = String(student.tel || '').trim();
 
-      // O modelo contém os rótulos fixos. Escrever apenas nos campos variáveis.
-      // O número do processo ocupa a célula reservada à direita do cabeçalho.
-      write('Y' + (12 + offset), student.processo || '');
+      const setRich = (ref, runs) => {
+        if (writer.setRichText(ref, runs, true) === false) {
+          throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
+        }
+      };
+      const underlineField = (value, width) => {
+        const text = String(value || '').trim();
+        return [
+          { text, bold: true },
+          { text: '_'.repeat(Math.max(0, width - text.length)), bold: false }
+        ];
+      };
 
-      // E13, O13, T13 e Y13 são rótulos fixos; os valores ficam nas células
-      // de dados, preservando as células mescladas e a formatação do modelo.
+      // Os rótulos e preposições pertencem ao modelo; apenas os dados são
+      // variáveis. O número do processo ocupa a célula mesclada Y:AB.
+      write('Y' + (12 + offset), student.processo || '');
       write('F' + (13 + offset), name);
       if (isLegacyTransition) {
         const origin = [naturalidade, municipio ? 'Município de ' + municipio : ''].filter(Boolean).join(', ');
         write('Q' + (13 + offset), origin);
         write('V' + (13 + offset), provincia);
       } else {
-        write('Q' + (13 + offset), naturalidade);
-        write('V' + (13 + offset), municipio);
-        write('AA' + (13 + offset), provincia);
+        setRich('Q' + (13 + offset), [
+          { text: 'da ', bold: false }, { text: naturalidade, bold: true }
+        ]);
+        setRich('V' + (13 + offset), [
+          { text: 'da ', bold: false }, { text: municipio, bold: true }
+        ]);
+        setRich('AA' + (13 + offset), [
+          { text: 'de ', bold: false }, { text: provincia, bold: true }
+        ]);
       }
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
@@ -1199,26 +1215,28 @@
       write('L' + (14 + offset), father);
       write('V' + (14 + offset), mother);
       write('I' + (15 + offset), student.bi || '');
-      write('P' + (15 + offset), student.biLoc || '');
+      setRich('P' + (15 + offset), [
+        { text: 'de ', bold: false }, { text: String(student.biLoc || '').trim(), bold: true }
+      ]);
       write('T' + (15 + offset), formatPortugueseDate(student.biDat));
 
-      // E16 e E17 são células mescladas que contêm rótulos institucionais
-      // fixos. Preservá-los e inserir os dados como segmentos a negrito.
+      // Preservar literalmente os rótulos, os sublinhados e as barras do
+      // exemplar. Os dados substituem apenas os espaços reservados, a negrito.
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
-      const setRich = (ref, runs) => {
-        if (writer.setRichText(ref, runs, true) === false) {
-          throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
-        }
-      };
       setRich('E' + (16 + offset), [
-        { text: 'Encarregado de educação ', bold: false },
-        { text: guardian, bold: true },
-        { text: '     Local de trabalho ', bold: false },
-        { text: workplace, bold: true }
+        { text: 'Encarregado de educação', bold: false },
+        ...underlineField(guardian, 52),
+        { text: 'Local de trabalho', bold: false },
+        ...underlineField(workplace, 44)
       ]);
+      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
       setRich('E' + (17 + offset), [
-        { text: 'Contactos ', bold: false },
-        { text: guardianContact, bold: true }
+        { text: 'Contactos', bold: false },
+        ...underlineField(contactParts[0] || '', 27),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[1] || '', 44),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[2] || '', 38)
       ]);
       if (guardian) stats.guardians++;
       if (guardianContact) stats.contacts++;
@@ -1308,11 +1326,11 @@
       for (const run of runs || []) {
         if (run.text === null || run.text === undefined || run.text === '') continue;
         const r = doc.createElementNS(MAIN_NS, 'r');
-        if (run.bold) {
-          const rPr = doc.createElementNS(MAIN_NS, 'rPr');
-          rPr.appendChild(doc.createElementNS(MAIN_NS, 'b'));
-          r.appendChild(rPr);
-        }
+        const rPr = doc.createElementNS(MAIN_NS, 'rPr');
+        const bold = doc.createElementNS(MAIN_NS, 'b');
+        if (!run.bold) bold.setAttribute('val', '0');
+        rPr.appendChild(bold);
+        r.appendChild(rPr);
         const t = doc.createElementNS(MAIN_NS, 't');
         t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
         t.textContent = String(run.text);
