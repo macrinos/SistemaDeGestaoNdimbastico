@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.7.0-incomplete-report';
+const VERSION='academic-history-ui/1.8.0-curriculum-completeness';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
@@ -579,7 +579,7 @@ function chooseCurriculumForMissingEnrollment(curricula,classCode,learningPath,s
  const candidates=curricula.filter(item=>String(item.class_code)===String(classCode)&&
   String(item.learning_path)===String(learningPath)&&item.is_active!==false&&
   (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)<=0)&&
-  (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)>=0));
+  (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)<=0));
  candidates.sort((a,b)=>compareSchoolYearsDesc(a.valid_from_school_year,b.valid_from_school_year));
  if(!candidates.length)throw new Error('Não existe currículo activo para a '+(classNames[classCode]||classCode)+' ('+learningPath+'). O relatório foi interrompido para evitar uma avaliação incompleta.');
  if(candidates.length>1&&String(candidates[0].valid_from_school_year||'')===String(candidates[1].valid_from_school_year||'')){
