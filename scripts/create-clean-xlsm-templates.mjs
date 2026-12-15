@@ -103,32 +103,32 @@ for(const [source,dest] of specs) {
  const ssXml=zip.file('xl/sharedStrings.xml') ? await zip.file('xl/sharedStrings.xml').async('text') : '';
  const shared=sharedValues(ssXml);
  const book=XLSX.read(input,{type:'buffer',cellFormula:true,cellText:true,cellDates:false});
- const targets=personalCellTargets(book);
- const sharedIndexes=new Set(), report=[];
- for(const [sheet,p] of Object.entries(paths)) {
-  let xml=await zip.file(p).async('text');
-  const originalCells=xmlCells(xml,shared);
-  const clear=targets[sheet]||new Set();
-  for(const c of originalCells) if(clear.has(c.ref) && attr(c.attrs,'t')==='s') sharedIndexes.add(Number(c.value));
-  let clearedCount=0,cacheStats=0;
-  xml=xml.replace(cellRe,(whole,attrs,body)=>{
-   if(body==null)return whole;
-   const ref=attr(attrs,'r'),isFormula=/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/.test(body);
-   if(isFormula){
-    cacheStats++;
-    const nextBody=body.replace(/<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?v\s*>|<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*\/>/g,'');
-    return whole.replace(body,nextBody).replace(/\s+t="(?:str|e|b|n)"/,'');
-   }
-   if(clear.has(ref)){
-    clearedCount++;
-    return whole.replace(body,'').replace(/\\s+t="[^"]*"/,'');
-   }
-   return whole;
-  });
-  zip.file(p,xml);
-  report.push({sheet,clearedLiteralCells:clearedCount,formulaCells:cacheStats});
- }
- // Remover nomes/contactos dos sharedStrings, sem alterar os índices.
+  const targets=personalCellTargets(book);
+  const sharedIndexes=new Set(), report=[];
+  for(const [sheet,p] of Object.entries(paths)) {
+   let xml=await zip.file(p).async('text');
+   const originalCells=xmlCells(xml,shared);
+   const clear=targets[sheet]||new Set();
+   if(normalize(sheet)==='inicio') for(let r=11;r<=23;r++) clear.add('E'+r);
+   for(const c of originalCells) if(clear.has(c.ref) && attr(c.attrs,'t')==='s') sharedIndexes.add(Number(c.value));
+   let clearedCount=0,cacheStats=0;
+   xml=xml.replace(cellRe,(whole,attrs,body)=>{
+    if(body==null)return whole;
+    const ref=attr(attrs,'r'),isFormula=/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/.test(body);
+    if(isFormula){
+     cacheStats++;
+     const nextBody=body.replace(/<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?v\s*>|<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*\/>/g,'');
+     return whole.replace(body,nextBody).replace(/\s+t="(?:str|e|b|n)"/,'');
+    }
+    if(clear.has(ref)){
+     clearedCount++;
+     return whole.replace(body,'').replace(/\s+t="[^"]*"/,'');
+    }
+    return whole;
+   });
+   zip.file(p,xml);
+   report.push({sheet,clearedLiteralCells:clearedCount,formulaCells:cacheStats});
+  }
  if(ssXml && sharedIndexes.size) {
   let i=0;
   const cleaned=ssXml.replace(/<si\b[^>]*>[\s\S]*?<\/si>/g,si=>{
@@ -138,12 +138,6 @@ for(const [source,dest] of specs) {
   zip.file('xl/sharedStrings.xml',cleaned);
  }
  // Identificações explícitas de professores e director na folha de rosto.
- const inicio=Object.entries(paths).find(([n])=>normalize(n)==='inicio');
- if(inicio) {
-  let xml=await zip.file(inicio[1]).async('text');
-  for(let r=11;r<=23;r++) xml=clearCell(xml,'E'+r);
-  zip.file(inicio[1],clearFormulaCaches(xml));
- }
  const vba=await zip.file('xl/vbaProject.bin')?.async('uint8array');
  if(!vba) throw new Error(source+': xl/vbaProject.bin ausente.');
  const output=await zip.generateAsync({type:'nodebuffer',compression:'STORE',streamFiles:false});
