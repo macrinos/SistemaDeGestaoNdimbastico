@@ -299,7 +299,6 @@ as $$
 declare
   v_transition public.academic_year_transitions%rowtype;
   v_result public.academic_year_results%rowtype;
-  v_closure public.academic_year_closures%rowtype;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode aprovar a repetência.';
@@ -315,14 +314,6 @@ begin
   if not found or v_transition.review_status <> 'pending'
      or v_transition.transition_type <> 'manual_review' then
     raise exception 'A transição não está pendente de revisão administrativa.';
-  end if;
-
-  select * into v_closure
-  from public.academic_year_closures
-  where id = v_transition.closure_id
-  for update;
-  if not found or v_closure.status <> 'reviewing' then
-    raise exception 'A revisão administrativa deste encerramento já não está activa.';
   end if;
 
   select * into v_result
