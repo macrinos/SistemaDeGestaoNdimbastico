@@ -897,7 +897,7 @@
       dialog.appendChild(fields);
       section('Língua estrangeira');
       const langSummary=doc.createElement('p');langSummary.style.cssText='margin:0 0 8px;padding:10px;border-radius:7px;background:rgba(127,127,127,.10);';
-      const updateLangSummary=kind=>{langSummary.textContent='Inglês: '+counts.en+' aluno(s) · Francês: '+counts.fr+' aluno(s)'+(choice.tie?' · Empate':' · Predominante: '+languageLabel(choice.kind));};
+      const updateLangSummary=kind=>{langSummary.textContent='Inglês: '+counts.en+' aluno(s) · Francês: '+counts.fr+' aluno(s)'+(choice.tie?' · Empate detectado':' · Predominante: '+languageLabel(choice.kind))+' · Seleccionada: '+languageLabel(kind);};
       updateLangSummary(defaultKind);dialog.appendChild(langSummary);
       const langSelect=doc.createElement('select');langSelect.setAttribute('aria-label','Língua estrangeira da turma');langSelect.style.cssText='padding:9px;border:1px solid #9aa4b2;border-radius:7px;background:transparent;color:inherit;font:inherit;';
       [['en','Inglês'],['fr','Francês']].forEach(([value,label])=>{const o=doc.createElement('option');o.value=value;o.textContent=label;langSelect.appendChild(o);});
@@ -909,7 +909,14 @@
       const warn=(condition,message)=>{if(condition){const li=doc.createElement('li');li.textContent=message;warnings.appendChild(li);}};
       warn(missingProcess,'Alunos sem número de processo: '+missingProcess+'.');
       warn(estimated,'Datas de nascimento estimadas: '+estimated+'.');
-      warn(other,'Alunos com língua diferente da turma: '+other+'. As notas serão procuradas primeiro na língua do próprio aluno.');
+      const otherWarning=doc.createElement('li');
+      const updateOtherWarning=kind=>{
+        const count=context.students.filter(a=>languageKind(a)&&languageKind(a)!==kind).length;
+        otherWarning.textContent='Alunos com língua diferente da turma: '+count+'. As notas serão procuradas primeiro na língua do próprio aluno.';
+        otherWarning.hidden=count===0;
+      };
+      updateOtherWarning(defaultKind);
+      if(other>0)warnings.appendChild(otherWarning);
       warn(context.students.length>60,'A turma excede os 60 registos previstos na folha Dados dos Alunos; a geração avisará se algum registo não couber.');
       if(warnings.childNodes.length)dialog.appendChild(warnings);
       section('Disciplinas, professores e notas');
@@ -943,7 +950,7 @@
         });
       };
       buildRows(defaultKind);
-      langSelect.addEventListener('change',()=>buildRows(langSelect.value));
+      langSelect.addEventListener('change',()=>{updateLangSummary(langSelect.value);updateOtherWarning(langSelect.value);buildRows(langSelect.value);});
       const actions=doc.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-end;margin-top:18px;';
       let settled=false;
       const onKeyDown=event=>{if(event.key==='Escape')finish(null);};
