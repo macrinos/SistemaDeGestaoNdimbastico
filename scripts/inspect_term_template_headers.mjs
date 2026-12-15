@@ -43,7 +43,9 @@ for (const [mapFile, template] of specs) {
   console.log('MODEL',map.id,'SHEET',term.name,'PATH',target);
   console.log('MATCHES',JSON.stringify(matched));
   console.log('NEARBY_CELLS',JSON.stringify(selected));
-  console.log('MERGES_NEAR',JSON.stringify(merges.filter(ref=>{const nums=[...ref.matchAll(/\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));})));
+  const mergesNear=merges.filter(ref=>{const nums=[...ref.matchAll(/\d+/g)].map(x=>Number(x[0]));return nums.some(n=>rows.has(n));});
+  report.push({model:map.id,sheet:term.name,path:target,matches:matched,nearbyCells:selected,mergesNear});
+  console.log('MERGES_NEAR',JSON.stringify(mergesNear));
 }
 
 fs.writeFileSync('term-template-inspection-report.json', JSON.stringify(report, null, 2));
