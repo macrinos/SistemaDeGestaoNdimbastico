@@ -207,9 +207,9 @@
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
       const raw=cell.v==null?(formula?'='+formula:''):String(cell.v);
-      // Uma célula sob cabeçalho curricular válido só é classificação se contiver
-      // um valor numérico entre 0 e 20 ou uma fórmula. Texto de rodapé, cargos,
-      // assinaturas e traços não podem entrar como classificações extra.
+      // Uma célula sob cabeçalho curricular válido só é classificação se
+      // contiver um valor numérico entre 0 e 20 (incluindo fórmulas com resultado
+      // numérico em cache). Texto de rodapé, cargos, assinaturas e traços são ignorados.
       if(value===null)continue;
       const discipline=header.discipline;
       grades.push({
