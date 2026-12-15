@@ -343,3 +343,11 @@ test('reimportação substitui todas as importações da chave exacta e preserva
   assert.doesNotMatch(replaceAllMigration,/delete from public\.academic_history_student_links/i);
   assert.match(replaceAllMigration,/grant execute on function public\.replace_academic_history_import_with_rows/);
 });
+
+
+test('auditoria aceita a acção explícita de substituição integral',()=>{
+  const auditMigration=fs.readFileSync(path.join(__dirname,'../supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql'),'utf8');
+  assert.match(auditMigration,/drop constraint if exists academic_history_audit_log_action_check/i);
+  assert.match(auditMigration,/'replaced'/i);
+  assert.match(auditMigration,/add constraint academic_history_audit_log_action_check/i);
+});
