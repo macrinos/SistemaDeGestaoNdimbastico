@@ -17,7 +17,7 @@ create or replace function public.save_manual_academic_history_term(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, private, pg_temp
+set search_path = ''
 as $$
 declare
   v_current_data jsonb;
@@ -41,14 +41,15 @@ declare
   v_after jsonb;
   v_created boolean := false;
   v_grade_count integer := 0;
-  v_reason text;
+  v_attempt integer;
 begin
   if auth.uid() is null or not private.can_manage_academic_history() then
     raise exception 'Apenas a Administração ou a Secretaria podem editar Termos de Frequência.';
   end if;
   if nullif(trim(p_current_student_id),'') is null
      or jsonb_typeof(p_enrollment) is distinct from 'object'
-     or jsonb_typeof(p_grades) is distinct from 'array' then
+     or jsonb_typeof(p_grades) is distinct from 'array'
+     or jsonb_array_length(coalesce(p_grades,'[]'::jsonb))=0 then
     raise exception 'Dados incompletos para guardar o Termo de Frequência.';
   end if;
 
@@ -63,7 +64,7 @@ begin
 
   v_class_code := nullif(trim(p_enrollment->>'class_code'),'');
   v_school_year := nullif(trim(p_enrollment->>'school_year'),'');
-  if v_class_code not in ('7','8','EJA1') then
+  if v_class_code is null or v_class_code not in ('7','8','EJA1') then
     raise exception 'Só é possível editar o histórico da 7.ª Classe, 8.ª Classe ou 1.º Ano EJA.';
   end if;
   if v_school_year is null then
@@ -166,7 +167,7 @@ begin
            updated_at=now()
      where id=v_enrollment_id;
   else
-    select coalesce(max(e.attempt_number),0)+1 into v_existing.attempt_number
+    select coalesce(max(e.attempt_number),0)+1 into v_attempt
     from public.academic_history_enrollments e
     where e.academic_student_id=v_academic_student_id and e.class_code=v_class_code;
     insert into public.academic_history_enrollments (
@@ -180,7 +181,7 @@ begin
       case when nullif(trim(p_enrollment->>'order_number'),'') is null then null else 'manual' end,
       nullif(trim(p_enrollment->>'shift'),''),
       v_learning_path,v_foreign_language,
-      v_existing.attempt_number,'por_apurar','manual',auth.uid()
+      v_attempt,'por_apurar','manual',auth.uid()
     ) returning id into v_enrollment_id;
     v_created := true;
     v_before := null;
