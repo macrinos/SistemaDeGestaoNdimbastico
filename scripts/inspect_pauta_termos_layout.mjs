@@ -13,6 +13,14 @@ const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const REL='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const readXml=s=>new JSDOM(s,{contentType:'text/xml'}).window.document;
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const decode=s=>String(s||'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'");
+function attr(source,name){return (source.match(new RegExp('(?:^|\\\\s)'+name+'="([^"]*)"'))||[])[1]||'';}
+function readShared(xml){
+  if(!xml)return [];
+  return [...xml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/g)].map(m=>
+    [...m[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(t=>decode(t[1])).join('')
+  );
+}
 for(const file of files){
   const zip=await JSZip.loadAsync(fs.readFileSync(file));
   const wb=readXml(await zip.file('xl/workbook.xml').async('text'));
@@ -25,22 +33,26 @@ for(const file of files){
   if(!term){console.log('TERM_SHEET_NOT_FOUND');continue;}
   const target=term.target.startsWith('/')?term.target.slice(1):'xl/'+term.target.replace(/^\/+/, '');
   const path=target.replace(/^xl\/\.\//,'xl/');
-  const doc=readXml(await zip.file(path).async('text'));
-  const sharedFile=zip.file('xl/sharedStrings.xml');
-  const shared=sharedFile?[...readXml(await sharedFile.async('text')).getElementsByTagNameNS(NS,'si')].map(si=>[...si.getElementsByTagNameNS(NS,'t')].map(t=>t.textContent).join('')):[];
-  const rows=new Map();
-  for(const cell of doc.getElementsByTagNameNS(NS,'c')){
-    const ref=cell.getAttribute('r')||'',m=ref.match(/^(\$?[A-Z]+)(\$?)(\d+)$/);
-    if(!m||Number(m[3])>100)continue;
-    const inline=cell.getElementsByTagNameNS(NS,'t')[0];
-    let value=cell.getAttribute('t')==='inlineStr'?(inline?.textContent||''):(cell.getElementsByTagNameNS(NS,'v')[0]?.textContent||'');
-    if(cell.getAttribute('t')==='s')value=shared[Number(value)]??value;
-    if(value!==''){
-      const row=Number(m[3]),list=rows.get(row)||[];
-      list.push(m[1]+':'+String(value).replace(/\s+/g,' ').slice(0,90));
-      rows.set(row,list);
-    }
-  }
+  const xml=await zip.file(path).async('text');
+  const shared=readShared(zip.file('xl/sharedStrings.xml')?await zip.file('xl/sharedStrings.xml').async('text'):'');
   console.log('TERM SHEET: '+term.name+' ('+path+')');
-  for(const [row,cells] of rows){if(row<=100)console.log(String(row).padStart(3,'0')+' | '+cells.join(' | '));}
+  const rowRe=/<row(?:\s[^>]*)?\br="(\d+)"[^>]*>([\s\S]*?)<\/row>/g;
+  let rowMatch;
+  while((rowMatch=rowRe.exec(xml))!==null){
+    const rowNumber=Number(rowMatch[1]);
+    if(rowNumber>100)break;
+    const cells=[];
+    const cellRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+    let cellMatch;
+    while((cellMatch=cellRe.exec(rowMatch[2]))!==null){
+      const attrs=cellMatch[1],body=cellMatch[2]||'',ref=attr(attrs,'r'),type=attr(attrs,'t');
+      if(!ref)continue;
+      const valueMatch=body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/);
+      const inlineMatch=body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/);
+      let value=type==='inlineStr'?decode(inlineMatch?.[1]||''):decode(valueMatch?.[1]||'');
+      if(type==='s')value=shared[Number(value)]??value;
+      if(value!=='')cells.push(ref+':'+value.replace(/\s+/g,' ').slice(0,90));
+    }
+    if(cells.length)console.log(String(rowNumber).padStart(3,'0')+' | '+cells.join(' | '));
+  }
 }
