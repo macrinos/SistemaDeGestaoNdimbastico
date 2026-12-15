@@ -162,6 +162,17 @@ begin
   if v_curriculum_id is null then
     raise exception 'Não existe currículo activo para a classe % no ano lectivo %.',v_class_code,v_school_year;
   end if;
+  if exists (
+    select 1 from public.academic_history_curriculum_disciplines d
+    where d.curriculum_id=v_curriculum_id
+      and d.required_for_enrollment=true
+      and not exists (
+        select 1 from jsonb_array_elements(p_grades) supplied
+        where supplied->>'discipline_code'=d.discipline_code
+      )
+  ) then
+    raise exception 'O Termo não contém todas as disciplinas obrigatórias do currículo da classe %.',v_class_code;
+  end if;
 
   if found then
     v_enrollment_id := v_existing.id;
