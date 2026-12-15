@@ -281,6 +281,17 @@ async function approveRepeat(transitionId,noteId){
  if(window.toast)window.toast('Repetência aprovada e auditada. Ainda não foi criada matrícula.','success',5000);
 }
 
+async function rejectRepeat(transitionId,noteId){
+ assertAdmin();
+ const result=await rawClient().rpc('reject_academic_year_repeat',{
+  p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
+ });
+ if(result.error)throw result.error;
+ await loadTransitionReviews();
+ if(lastClosureStatus==='reviewing')renderArchiveButton();
+ if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);
+}
+
 async function resumeCurrentClosure(){
  assertAdmin();
  const year=String(window.S&&window.S.ano||'').trim();
@@ -783,16 +794,20 @@ function renderTransitionReviews(rows){
  const host=$('ayl-transition-reviews');if(!host)return;
  const pending=rows.filter(row=>row.review_status==='pending');
  host.innerHTML='<h4 style="margin:14px 0 8px">Revisão administrativa das reprovações</h4>'+
-  '<div class="muted" style="font-size:12px;margin-bottom:8px">A aprovação abaixo autoriza a repetência na mesma classe. Não altera notas nem cria matrícula. Recursos e resultados por apurar permanecem bloqueados.</div>'+
+  '<div class="muted" style="font-size:12px;margin-bottom:8px">O administrador deve decidir expressamente entre autorizar a repetência na mesma classe ou não autorizar a continuidade. Ambas as decisões exigem fundamentação. Recursos e resultados por apurar permanecem bloqueados.</div>'+
   (rows.length?rows.map((row,index)=>{
    const nid='ayl-repeat-note-'+index;
    return '<div class="card" style="padding:10px;margin:8px 0"><strong>'+esc(row.student_name)+'</strong> · '+esc(row.class_code)+' · '+esc(row.final_status)+
-    (row.review_status==='pending'&&row.final_status==='reprovado'?'<div style="display:grid;gap:7px;margin-top:8px"><input id="'+nid+'" class="form-control" placeholder="Fundamentação da decisão (mínimo 5 caracteres)"><button class="btn btn-p btn-sm" data-ayl-repeat="'+esc(row.transition_id)+'" data-note="'+nid+'">Autorizar repetência</button></div>':'<div class="muted" style="font-size:11px">Estado da revisão: '+esc(row.review_status)+'</div>')+
+    (row.review_status==='pending'&&row.final_status==='reprovado'?'<div style="display:grid;gap:7px;margin-top:8px"><input id="'+nid+'" class="form-control" placeholder="Fundamentação da decisão (mínimo 5 caracteres)"><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn btn-p btn-sm" data-ayl-repeat="'+esc(row.transition_id)+'" data-note="'+nid+'">Autorizar repetência</button><button class="btn btn-s btn-sm" data-ayl-no-repeat="'+esc(row.transition_id)+'" data-note="'+nid+'">Não autorizar continuidade</button></div></div>':'<div class="muted" style="font-size:11px">Estado da revisão: '+esc(row.review_status)+'</div>')+
     '</div>';
   }).join(''):'<div class="alert a-in">Não existem transições pendentes.</div>')+
   '<div class="muted" style="font-size:11px">Pendentes: '+pending.length+' · Total: '+rows.length+'</div>';
  host.querySelectorAll('[data-ayl-repeat]').forEach(button=>button.addEventListener('click',()=>{
   approveRepeat(button.dataset.aylRepeat,button.dataset.note)
+   .catch(error=>window.toast?.(error.message||String(error),'error',7000));
+ }));
+ host.querySelectorAll('[data-ayl-no-repeat]').forEach(button=>button.addEventListener('click',()=>{
+  rejectRepeat(button.dataset.aylNoRepeat,button.dataset.note)
    .catch(error=>window.toast?.(error.message||String(error),'error',7000));
  }));
 }
