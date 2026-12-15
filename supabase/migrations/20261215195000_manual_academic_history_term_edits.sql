@@ -330,6 +330,7 @@ end;
 $$;
 
 revoke all on function private.save_manual_academic_history_term_internal(text,jsonb,jsonb,text) from public,anon;
+grant usage on schema private to authenticated;
 grant execute on function private.save_manual_academic_history_term_internal(text,jsonb,jsonb,text) to authenticated;
 
 -- RPC público apenas como invoker; a operação privilegiada fica no schema privado.
