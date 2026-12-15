@@ -161,8 +161,8 @@ test('selecciona a versão curricular válida no ano histórico esperado, não a
     students:[{id:'s-no-link',nome:'Sem Associação',classe:'8'}],
     links:[],enrollments:[],
     curricula:[
-      {id:'c7-old',class_code:'7',learning_path:'regular',is_active:true,valid_from_school_year:'2023/2024',valid_to_school_year:'2024/2025'},
-      {id:'c7-target',class_code:'7',learning_path:'regular',is_active:true,valid_from_school_year:'2025/2026',valid_to_school_year:'2025/2026'}
+      {id:'c7-old',class_code:'7',learning_path:'regular',is_active:false,valid_from_school_year:'2023/2024',valid_to_school_year:'2024/2025'},
+      {id:'c7-target',class_code:'7',learning_path:'regular',is_active:false,valid_from_school_year:'2025/2026',valid_to_school_year:'2025/2026'}
     ],
     curriculumDisciplines:[
       {curriculum_id:'c7-target',discipline_code:'matematica',discipline_name:'Matemática',required_for_enrollment:true,is_foreign_language_slot:false}
