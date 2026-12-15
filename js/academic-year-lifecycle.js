@@ -149,7 +149,7 @@ async function persistResults(){
     status==='Recurso'?'recurso':
     status==='Desistido/a'?'desistente':
     result.key==='review'?'reprovado':'por_apurar';
-   const gradeRows=lastAnalysis.notes.filter(n=>String(n.alunoId)===String(student.id));
+   const gradeRows=lastAnalysis.notes.filter(n=>String(n.alunoId)===String(student.id)).sort((a,b)=>String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0);
    return {
     current_student_id:String(student.id),
     academic_student_id:null,
