@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Instalar dependências XLSM
-        run: npm install --no-save jszip@3.10.1 xlsx@0.18.5
+        run: npm install --no-save jszip@3.10.1 xlsx@0.18.5 @xmldom/xmldom@0.8.10
       - name: Criar e validar cópias limpas
         run: node scripts/create-clean-xlsm-templates.mjs
       - name: Publicar cópias e relatórios para revisão
