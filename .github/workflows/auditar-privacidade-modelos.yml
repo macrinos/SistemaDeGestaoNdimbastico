@@ -10,6 +10,13 @@ on:
       - '*.xlsm'
       - 'modelos-historico-escolar/*.xlsm'
       - 'docs/modelos-exame/*.xlsm'
+  pull_request:
+    paths:
+      - 'scripts/audit-xlsm-privacy.mjs'
+      - '.github/workflows/auditar-privacidade-modelos.yml'
+      - '*.xlsm'
+      - 'modelos-historico-escolar/*.xlsm'
+      - 'docs/modelos-exame/*.xlsm'
   workflow_dispatch:
 
 permissions:
@@ -20,10 +27,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Obter branch de correcções
+      - name: Obter código da branch validada
         uses: actions/checkout@v4
         with:
-          ref: fix/pauta-xlsm-correccoes
+          ref: ${{ github.head_ref || github.ref }}
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
