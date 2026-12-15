@@ -1,7 +1,4 @@
 name: Academic history parser tests
-
-permissions:
-  contents: write
 on:
   pull_request:
     paths:
@@ -43,24 +40,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Configure Git for stacked PR reconciliation
-        if: github.event_name == 'push' && github.ref_name == 'feat/relatorio-historicos-incompletos'
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Sync latest PR 75 into stacked PR 76
-        if: github.event_name == 'push' && github.ref_name == 'feat/relatorio-historicos-incompletos'
-        run: |
-          git fetch origin feat/historico-escolar-validacao-transicao
-          git merge --no-commit --no-ff -X ours origin/feat/historico-escolar-validacao-transicao
-          git checkout HEAD -- .github/workflows/validar-historico-escolar.yml
-          git commit -m "merge: sync latest reconciled PR 75 into PR 76"
-          git push origin HEAD:feat/relatorio-historicos-incompletos
       - run: node --check js/academic-history.js
       - run: node --check js/app.js
       - run: node --check js/certificados.js
