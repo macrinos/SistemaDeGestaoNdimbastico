@@ -10,7 +10,7 @@ assert.match(js, /result\.key==='finalist'/, 'Finalistas devem ser explicitament
 assert.match(js, /academic_student_id:null[\s\S]*identity_status:'pending'/, 'A identidade histórica não pode ser presumida nem confundida com masterId.');
 assert.match(js, /Nenhuma matrícula foi criada/, 'A consolidação não pode criar matrículas.');
 
-assert.match(js, /function buildSourceSnapshot\\(students,notes,councilDecisions\\)/,
+assert.match(js, /function buildSourceSnapshot\(students,notes,councilDecisions\)/,
   'A análise deve guardar uma fotografia determinística dos dados e decisões.');
 const analyzeBlock = js.slice(js.indexOf('async function analyze('), js.indexOf('async function persistResults('));
 assert.ok(analyzeBlock.includes('sourceSnapshot'), 'A análise deve guardar a fotografia da fonte usada.');
