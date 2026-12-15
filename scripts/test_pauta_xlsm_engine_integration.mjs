@@ -60,7 +60,7 @@ function cellValueXml(xml, ref) {
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
   if(!match)return '';
-  return Array.from(match[1].matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t>/g),m=>m[1]).join('');
+  return Array.from(match[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g),m=>m[1]).join('');
 }
 function hasFormulaXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
