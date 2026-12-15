@@ -142,28 +142,19 @@ begin
   end if;
 
   if tg_op='UPDATE' then
-    if not exists (
-      select 1 from public.academic_year_test_snapshots s
-      where s.closure_id=v_closure_id
-    ) then
-      v_before := private.capture_academic_year_test_snapshot(v_closure_id);
-      insert into public.academic_year_test_snapshots(
-        closure_id,before_snapshot,snapshot_status,created_by
-      ) values (
-        v_closure_id,v_before,'prepared',auth.uid()
-      ) on conflict (closure_id) do nothing;
-    end if;
-
-    if new.status<>'rolled_back' then
+    if new.status in ('transition_ready','opened')
+       and old.status is distinct from new.status then
       update public.academic_year_test_snapshots
          set after_snapshot=private.capture_academic_year_test_snapshot(v_closure_id),
              snapshot_status='sealed',
              sealed_at=now(),
-             snapshot_sha256=null,
              updated_at=now(),
              blocked_reason=null
        where closure_id=v_closure_id
          and snapshot_status<>'rolled_back';
+      if not found then
+        raise exception 'A fotografia inicial de reversão não existe para este encerramento.';
+      end if;
     end if;
     return new;
   end if;
@@ -173,6 +164,34 @@ end;
 $$;
 
 revoke all on function private.capture_academic_year_test_snapshot_trigger() from public,anon;
+
+create or replace function private.ensure_academic_year_test_snapshot_before_update()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $
+begin
+  if not exists (
+    select 1 from public.academic_year_test_snapshots s
+    where s.closure_id=old.id
+  ) then
+    insert into public.academic_year_test_snapshots(
+      closure_id,before_snapshot,snapshot_status,created_by
+    ) values (
+      old.id,private.capture_academic_year_test_snapshot(old.id),'prepared',auth.uid()
+    ) on conflict (closure_id) do nothing;
+  end if;
+  return new;
+end;
+$;
+
+revoke all on function private.ensure_academic_year_test_snapshot_before_update() from public,anon;
+
+drop trigger if exists academic_year_test_snapshot_before_update on public.academic_year_closures;
+create trigger academic_year_test_snapshot_before_update
+  before update on public.academic_year_closures
+  for each row execute function private.ensure_academic_year_test_snapshot_before_update();
 
 drop trigger if exists academic_year_test_snapshot_after_insert on public.academic_year_closures;
 create trigger academic_year_test_snapshot_after_insert
