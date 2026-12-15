@@ -215,18 +215,18 @@ async function generate(classCode,mapFile,template,options={}) {
   mark('ZIP reaberto; a validar caches XML');
   let formulaCellsChecked=0;
   for(const [entryName,entry] of Object.entries(zip.files)){
-    if(entry.dir || !/^xl\\/worksheets\\/sheet\\d+\\.xml$/.test(entryName)) continue;
+    if(entry.dir || !/^xl\/worksheets\/sheet\d+\.xml$/.test(entryName)) continue;
     const xml=await entry.async('text');
-    const cellPattern=/<c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/c>)/g;
+    const cellPattern=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let match;
     while((match=cellPattern.exec(xml))){
       const attrs=match[1]||'';
       const body=match[2]||'';
-      if(!/<f(?:\\s|>)/.test(body)) continue;
+      if(!/<f(?:\s|>)/.test(body)) continue;
       formulaCellsChecked++;
-      const ref=(attrs.match(/\\br="([^"]+)"/)||[])[1]||'?';
-      assert.ok(!/<v(?:\\s[^>]*)?\\s*(?:\\/>|>)/.test(body),classCode+': cache <v> permaneceu numa célula com fórmula em '+entryName+'/'+ref);
-      const type=(attrs.match(/\\bt="([^"]+)"/)||[])[1]||'';
+      const ref=(attrs.match(/\br="([^"]+)"/)||[])[1]||'?';
+      assert.ok(!/<v(?:\s[^>]*)?\s*(?:\/>|>)/.test(body),classCode+': cache <v> permaneceu numa célula com fórmula em '+entryName+'/'+ref);
+      const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||'';
       assert.ok(!['str','e','b','n'].includes(type),classCode+': atributo t de cache permaneceu numa fórmula em '+entryName+'/'+ref);
     }
     mark('caches XML verificados',entryName);
