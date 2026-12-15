@@ -578,7 +578,7 @@ function chooseLatestIncompleteEnrollment(items){
 function chooseCurriculumForMissingEnrollment(curricula,classCode,learningPath,schoolYear){
  const candidates=curricula.filter(item=>String(item.class_code)===String(classCode)&&
   String(item.learning_path)===String(learningPath)&&item.is_active!==false&&
-  (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)>=0)&&
+  (!item.valid_from_school_year||compareSchoolYearsDesc(schoolYear,item.valid_from_school_year)<=0)&&
   (!item.valid_to_school_year||compareSchoolYearsDesc(item.valid_to_school_year,schoolYear)>=0));
  candidates.sort((a,b)=>compareSchoolYearsDesc(a.valid_from_school_year,b.valid_from_school_year));
  if(!candidates.length)throw new Error('Não existe currículo activo para a '+(classNames[classCode]||classCode)+' ('+learningPath+'). O relatório foi interrompido para evitar uma avaliação incompleta.');
@@ -638,7 +638,7 @@ function buildIncompleteHistoryRows(data){
    const path=classCode.startsWith('EJA')?'eja':'regular';
    const curriculum=enrollment
     ? curriculaById.get(String(enrollment.curriculum_id))
-    : chooseCurriculumForMissingEnrollment(curricula,classCode,path,'');
+    : chooseCurriculumForMissingEnrollment(curricula,classCode,path,currentYear());
    if(!curriculum)throw new Error('A matrícula histórica da '+(classNames[classCode]||classCode)+' não referencia um currículo válido. Aluno: '+(student.process||student.name||student.id)+'.');
    const required=subjectsByCurriculum.get(String(curriculum.id))||[];
    if(!required.length)throw new Error('O currículo «'+(curriculum.curriculum_name||curriculum.curriculum_key||curriculum.id)+'» não tem disciplinas obrigatórias configuradas.');
@@ -732,7 +732,12 @@ async function buildIncompleteHistoryReportRows(client){
  const curricula=await fetchHistoryRows(client,'academic_history_curricula',
   'id,curriculum_key,curriculum_name,learning_path,class_code,is_active,valid_from_school_year,valid_to_school_year',
   q=>q.in('class_code',targetClasses).eq('is_active',true));
- const curriculumIds=[...new Set([...curricula.map(x=>String(x.id)),...enrollments.map(x=>String(x.curriculum_id||''))].filter(Boolean))];
+ const linkedCurriculumIds=[...new Set(enrollments.map(x=>String(x.curriculum_id||'')).filter(Boolean))];
+ const missingCurriculumIds=linkedCurriculumIds.filter(id=>!curricula.some(item=>String(item.id)===id));
+ const linkedCurricula=missingCurriculumIds.length?await fetchHistoryRowsByIds(client,'academic_history_curricula',
+  'id,curriculum_key,curriculum_name,learning_path,class_code,is_active,valid_from_school_year,valid_to_school_year','id',missingCurriculumIds):[];
+ curricula.push(...linkedCurricula);
+ const curriculumIds=[...new Set(curricula.map(x=>String(x.id)))];
  const curriculumDisciplines=curriculumIds.length?await fetchHistoryRowsByIds(client,
   'academic_history_curriculum_disciplines','id,curriculum_id,discipline_code,discipline_name,required_for_enrollment,is_foreign_language_slot',
   'curriculum_id',curriculumIds):[];
