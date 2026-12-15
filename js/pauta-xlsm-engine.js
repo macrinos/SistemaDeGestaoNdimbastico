@@ -168,6 +168,19 @@
     }
     cell.removeAttribute('t');
   }
+  function clearCellInput(doc, ref) {
+    const p = splitCellRef(ref);
+    const data = firstByName(doc, 'sheetData');
+    const row = findRow(data, p.row);
+    const cell = findCell(row, ref);
+    if (!cell) return;
+    // Colunas declaradas como entrada no mapa não devem conservar fórmulas
+    // antigas do modelo, que podem devolver #N/A para dados estimados/vazios.
+    for (const child of Array.from(cell.children)) {
+      if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+    }
+    cell.removeAttribute('t');
+  }
   function setCellFormula(doc, ref, formula) {
     let cell = getCell(doc, ref);
     if (!cell) {
@@ -836,7 +849,7 @@
     const formulaColumn = config.birthDateFormula || '';
     const inputColumns = [...new Set(Object.values(columns).filter(Boolean))].filter(col=>col!==formulaColumn);
     for (let row=first; row<=last; row++) {
-      for (const col of inputColumns) clearCellValue(doc,col+row);
+      for (const col of inputColumns) clearCellInput(doc,col+row);
     }
     const fieldValues = (student) => ({
       naturalidade: student.nat || '',
