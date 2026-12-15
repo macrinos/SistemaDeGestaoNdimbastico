@@ -13,7 +13,13 @@ function extractAsync(source,name){
  const start=source.indexOf('async function '+name+'(');
  assert.notEqual(start,-1,'Gerador '+name+' encontrado');
  const end=source.indexOf('\nasync function ',start+20);
- return source.slice(start,end<0?undefined:end);
+ const extracted=source.slice(start,end<0?undefined:end);
+ if(source===appSource){
+  const helperStart=appSource.indexOf('function _sgeHistoricStatusLabel(');
+  const helperEnd=appSource.indexOf('\nfunction sitBadge',helperStart);
+  if(helperStart>=0&&helperEnd>helperStart)return appSource.slice(helperStart,helperEnd)+'\n'+extracted;
+ }
+ return extracted;
 }
 function extractFunction(source,name){
  const start=source.indexOf('function '+name+'(');
