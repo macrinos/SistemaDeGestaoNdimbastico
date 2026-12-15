@@ -49,9 +49,11 @@ for(const file of files){
       if(!ref)continue;
       const valueMatch=body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/);
       const inlineMatch=body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/);
+      const formulaMatch=body.match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>|<f([^>]*)\/>/);
       let value=type==='inlineStr'?decode(inlineMatch?.[1]||''):decode(valueMatch?.[1]||'');
       if(type==='s')value=shared[Number(value)]??value;
-      if(value!=='')cells.push(ref+':'+value.replace(/\s+/g,' ').slice(0,90));
+      const formula=formulaMatch?(formulaMatch[1]||('[atributos '+(formulaMatch[2]||'')+']')):'';
+      if(value!==''||formulaMatch)cells.push(ref+':'+value+(formulaMatch?' [F:'+formula.slice(0,70)+']':''));
     }
     if(cells.length)console.log(String(rowNumber).padStart(3,'0')+' | '+cells.join(' | '));
   }
