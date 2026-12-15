@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import XLSX from 'xlsx';
+import { DOMParser } from '@xmldom/xmldom';
 
 const specs = [
  ['Pautas_da_7ª Classe - A.xlsm','pauta-7.xlsm'],
