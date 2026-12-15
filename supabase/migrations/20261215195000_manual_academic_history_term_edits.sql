@@ -127,12 +127,23 @@ begin
     raise exception 'Não existe currículo activo para a classe % no ano lectivo %.',v_class_code,v_school_year;
   end if;
 
-  select * into v_existing
-  from public.academic_history_enrollments e
-  where e.academic_student_id=v_academic_student_id
-    and e.class_code=v_class_code
-    and e.school_year=v_school_year
-  for update;
+  if nullif(p_enrollment->>'enrollment_id','') is not null then
+    select * into v_existing
+    from public.academic_history_enrollments e
+    where e.id=(p_enrollment->>'enrollment_id')::uuid
+      and e.academic_student_id=v_academic_student_id
+    for update;
+    if not found then
+      raise exception 'A matrícula histórica indicada não pertence a este aluno ou já não existe.';
+    end if;
+  else
+    select * into v_existing
+    from public.academic_history_enrollments e
+    where e.academic_student_id=v_academic_student_id
+      and e.class_code=v_class_code
+      and e.school_year=v_school_year
+    for update;
+  end if;
 
   if found then
     v_enrollment_id := v_existing.id;
@@ -142,7 +153,10 @@ begin
                          from public.academic_history_grades g where g.enrollment_id=v_existing.id),'[]'::jsonb)
     ) into v_before;
     update public.academic_history_enrollments
-       set group_name=nullif(trim(p_enrollment->>'group_name'),''),
+       set class_code=v_class_code,
+           school_year=v_school_year,
+           learning_path=v_learning_path,
+           group_name=nullif(trim(p_enrollment->>'group_name'),''),
            order_number=nullif(trim(p_enrollment->>'order_number'),''),
            shift=nullif(trim(p_enrollment->>'shift'),''),
            foreign_language=v_foreign_language,
