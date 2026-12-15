@@ -93,6 +93,54 @@ jobs:
               text = text[:line_end+1] + "assert.ok(index.includes('20261214-official-final1'), 'A cache da nota final oficial deve continuar renovada.');\\n" + text[line_end+1:]
               transition.write_text(text)
           PY
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('js/academic-history.js')
+          s = p.read_text()
+          replacements = [
+              ("total:0,copied:0,missing:[],exceptions:[],files:new Set(),importIds:new Set(),statusCounts:{}",
+               "total:0,copied:0,missing:[],exceptions:[],blocked:[],indeterminate:[],files:new Set(),importIds:new Set(),statusCounts:{}"),
+              ("  if(Array.isArray(item.exceptions)){\n   item.exceptions.forEach(row=>group.exceptions.push({...row,fileName:row.fileName||item.fileName||'',importId:row.importId||item.sourceImportId||item.id||''}));\n  }",
+               "  if(Array.isArray(item.exceptions)){\n   item.exceptions.forEach(row=>group.exceptions.push({...row,fileName:row.fileName||item.fileName||'',importId:row.importId||item.sourceImportId||item.id||''}));\n  }\n  if(Array.isArray(item.blocked))group.blocked.push(...item.blocked);\n  if(Array.isArray(item.indeterminate))group.indeterminate.push(...item.indeterminate);"),
+              ("const totals={total:0,copied:0,missing:0,duplicates:0,rejectedOther:0,confirmed:0,pending:0,otherStatus:0};",
+               "const totals={total:0,copied:0,missing:0,duplicates:0,rejectedOther:0,confirmed:0,pending:0,otherStatus:0,blocked:0,indeterminate:0};"),
+              ("'Por rever / criar identidade','Outros estados'];",
+               "'Por rever / criar identidade','Outros estados','Bloqueados por Não Transita','Situação indeterminada'];"),
+              ("reportStatusCount(g,'confirmed_existing'),reportPending(g),reportOtherStatus(g)];",
+               "reportStatusCount(g,'confirmed_existing'),reportPending(g),reportOtherStatus(g),g.blocked.length,g.indeterminate.length];"),
+              ("totals.confirmed+=reportStatusCount(g,'confirmed_existing');totals.pending+=reportPending(g);totals.otherStatus+=reportOtherStatus(g);",
+               "totals.confirmed+=reportStatusCount(g,'confirmed_existing');totals.pending+=reportPending(g);totals.otherStatus+=reportOtherStatus(g);\n  totals.blocked+=g.blocked.length;totals.indeterminate+=g.indeterminate.length;"),
+              ("totals.total,totals.copied,totals.missing,totals.duplicates,totals.rejectedOther,totals.confirmed,totals.pending,totals.otherStatus]);",
+               "totals.total,totals.copied,totals.missing,totals.duplicates,totals.rejectedOther,totals.confirmed,totals.pending,totals.otherStatus,totals.blocked,totals.indeterminate]);"),
+              ("{wch:20},{wch:24},{wch:15}];",
+               "{wch:20},{wch:24},{wch:15},{wch:25},{wch:22}];"),
+              ("ref:'A4:M'+(summary.length-1)",
+               "ref:'A4:O'+(summary.length-1)"),
+              "e:{r:0,c:12}",
+              "e:{r:0,c:14}",
+              ("['Por rever / criar identidade',reportPending(g)],['Outros estados',reportOtherStatus(g)],[],",
+               "['Por rever / criar identidade',reportPending(g)],['Outros estados',reportOtherStatus(g)],\n   ['Bloqueados por Não Transita',g.blocked.length],['Situação indeterminada',g.indeterminate.length],[],"),
+              ("  if(g.exceptions.length)g.exceptions.forEach(x=>rows.push([\n   x.fileName||'—',x.importId||'—',x.sourceSheet||'—',x.sourceRow??'—',\n   x.processNumber||'—',x.name||'Nome não registado',x.status||'Estado não registado',x.reason||'Sem motivo registado'\n  ]));\n  else rows.push(['—','—','—','—','—','Nenhuma linha fora do estado copiado.','','']);",
+               "  const hasDetails=g.exceptions.length||g.blocked.length||g.indeterminate.length;\n  if(g.exceptions.length)g.exceptions.forEach(x=>rows.push([\n   x.fileName||'—',x.importId||'—',x.sourceSheet||'—',x.sourceRow??'—',\n   x.processNumber||'—',x.name||'Nome não registado',x.status||'Estado não registado',x.reason||'Sem motivo registado'\n  ]));\n  g.blocked.forEach(x=>rows.push(['—','—','Histórico Escolar','—','—',x.name||'Nome não registado','Não Transita','Transferência automática bloqueada']));\n  g.indeterminate.forEach(x=>rows.push(['—','—','Histórico Escolar','—','—',x.name||'Nome não registado','Situação indeterminada',x.status||'Situação não registada']));\n  if(!hasDetails)rows.push(['—','—','—','—','—','Nenhuma linha fora do estado copiado.','','']);"),
+              ("ref:'A14:H'+rows.length",
+               "ref:'A16:H'+rows.length"),
+              ("return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0)};",
+               "return {groups:sorted.length,...totals,imports:sorted.reduce((n,g)=>n+g.importIds.size,0)};"),
+              ("+result.rejectedOther+' rejeitadas por outros motivos e '+result.otherStatus+' noutros estados.",
+               "+result.rejectedOther+' rejeitadas por outros motivos, '+result.blocked+' bloqueadas por Não Transita, '+result.indeterminate+' com situação indeterminada e '+result.otherStatus+' noutros estados.")
+          ]
+          for item in replacements:
+              if isinstance(item, tuple):
+                  old, new = item
+                  if old not in s:
+                      raise SystemExit('Trecho JS não encontrado para reconciliação: ' + old[:100])
+                  s = s.replace(old, new, 1)
+              else:
+                  if item not in s:
+                      raise SystemExit('Âncora JS não encontrada: ' + item)
+                  s = s.replace(item, "e:{r:0,c:14}", 1)
+          p.write_text(s)
+          PY
           node --check js/academic-history.js
           node --check js/app.js
           node --test tests/academic-history-integration.test.js tests/academic-history-xlsm.test.js
