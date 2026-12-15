@@ -47,7 +47,6 @@ for(const file of files){
   let rowMatch;
   while((rowMatch=rowRe.exec(xml))!==null){
     const rowNumber=Number(rowMatch[1]);
-    if(rowNumber>100)break;
     const cells=[];
     const cellRe=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
     let cellMatch;
@@ -62,7 +61,7 @@ for(const file of files){
       const formula=formulaMatch?(formulaMatch[1]||('[atributos '+(formulaMatch[2]||'')+']')):'';
       if(value!==''||formulaMatch)cells.push(ref+':'+value+(formulaMatch?' [F:'+formula.slice(0,70)+']':''));
     }
-    if(cells.length)console.log(String(rowNumber).padStart(3,'0')+' | '+cells.join(' | '));
+    if(cells.length && rowNumber<=100)console.log(String(rowNumber).padStart(3,'0')+' | '+cells.join(' | '));
     if(cells.includes('E'+rowNumber+':Disciplina')) {
       console.log('PAGE HEADER ROW '+rowNumber+' | '+cells.filter(x=>/^(F|I|K|N|Q|S|V|Y|AA)/i.test(x)).join(' | '));
     }
