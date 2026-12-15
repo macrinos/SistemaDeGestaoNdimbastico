@@ -21,6 +21,10 @@ set search_path = ''
 as $$
 declare
   v_current_data jsonb;
+  v_full_name text;
+  v_process_number text;
+  v_process_normalized text;
+  v_name_normalized text;
   v_academic_student_id uuid;
   v_curriculum_id uuid;
   v_enrollment_id uuid;
@@ -61,6 +65,15 @@ begin
   if not found then
     raise exception 'O aluno actual seleccionado já não existe.';
   end if;
+  v_full_name := coalesce(nullif(trim(v_current_data->>'nome'),''),'Aluno sem nome');
+  v_process_number := nullif(trim(v_current_data->>'processo'),'');
+  v_process_normalized := case when v_process_number is null then null else upper(regexp_replace(v_process_number,'[[:space:]]+','','g')) end;
+  v_name_normalized := trim(upper(regexp_replace(
+    translate(v_full_name,
+      'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇáàâãäéèêëíìîïóòôõöúùûüç',
+      'AAAAAEEEEIIIIOOOOOUUUCAAAAAEEEEIIIIOOOOOUUUC'),
+    '[^A-Z0-9]+',' ','g'
+  )));
 
   v_class_code := nullif(trim(p_enrollment->>'class_code'),'');
   v_school_year := nullif(trim(p_enrollment->>'school_year'),'');
@@ -89,10 +102,10 @@ begin
       process_number,process_number_normalized,full_name,full_name_normalized,
       birth_date,sex,created_by
     ) values (
-      nullif(v_current_data->>'processo',''),
-      nullif(v_current_data->>'processo',''),
-      coalesce(nullif(trim(v_current_data->>'nome'),''),'Aluno sem nome'),
-      lower(trim(coalesce(nullif(v_current_data->>'nome'),''),'Aluno sem nome')),
+      v_process_number,
+      v_process_normalized,
+      v_full_name,
+      v_name_normalized,
       case when coalesce(v_current_data->>'dnasc','') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then (v_current_data->>'dnasc')::date else null end,
       nullif(v_current_data->>'sexo',''),
       auth.uid()
