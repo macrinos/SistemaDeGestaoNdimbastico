@@ -451,7 +451,7 @@ function renderArchiveButton(){
    (lastClosureStatus==='archived'
     ? '<div class="alert a-ok" style="margin-top:12px">Transição e arquivo concluídos · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
     : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
-   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div>'+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Reverter execução experimental</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Restaura os dados anteriores apenas se não existirem alterações posteriores.</div>':'')+'</div>';
+   '<div style="margin-top:12px">'+(lastClosureIsTest?'':'<button class="btn btn-s" id="ayl-reopen-closure">Reabrir encerramento com motivo</button><div id="ayl-reopen-status" class="muted" style="font-size:12px;margin-top:7px">Será criada uma nova versão; a versão arquivada não será alterada.</div>')+(lastClosureIsTest?'<button class="btn btn-s" id="ayl-rollback-test" style="margin-top:8px">Reverter execução experimental</button><div id="ayl-rollback-status" class="muted" style="font-size:12px;margin-top:7px">Restaura os dados anteriores apenas se não existirem alterações posteriores.</div>':'')+'</div>';
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   $('ayl-open-next-year')?.addEventListener('click',()=>openNextAcademicYear().catch(error=>{
    const status=$('ayl-open-year-status');if(status)status.textContent='Abertura não concluída: '+(error.message||String(error));
@@ -523,7 +523,7 @@ async function rollbackYearTest(){
 }
 async function reopenCurrentClosure(){
  assertAdmin();
- if(!lastClosureId||!['transition_ready','archived','opened'].includes(lastClosureStatus))throw new Error('Só é possível reabrir um encerramento arquivado ou aberto.');
+ if(!lastClosureId||lastClosureIsTest||!['transition_ready','archived','opened'].includes(lastClosureStatus))throw new Error(lastClosureIsTest?'Reverta primeiro a execução experimental; não é permitido substituí-la por uma nova versão.':'Só é possível reabrir um encerramento arquivado ou aberto.');
  const reason=window.prompt('Indique o motivo da reabertura administrativa (mínimo 10 caracteres).');
  if(reason===null)return null;
  if(String(reason).trim().length<10)throw new Error('O motivo da reabertura deve ter pelo menos 10 caracteres.');
