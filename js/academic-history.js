@@ -912,10 +912,15 @@ async function listSchoolYears(){
  if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem consultar anos históricos.');
  const client=sb();
  if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
- const rows=await fetchHistoryRows(client,'academic_history_enrollments','id,school_year');
- const counts=new Map();
- rows.forEach(row=>{const year=String(row.school_year||'').trim();if(year)counts.set(year,(counts.get(year)||0)+1);});
- return [...counts.entries()].map(([year,count])=>({year,count}))
+ const rows=await fetchHistoryRows(client,'academic_history_enrollments','id,school_year,academic_student_id');
+ const studentsByYear=new Map();
+ rows.forEach(row=>{
+  const year=String(row.school_year||'').trim(),studentId=String(row.academic_student_id||'');
+  if(!year)return;
+  if(!studentsByYear.has(year))studentsByYear.set(year,new Set());
+  if(studentId)studentsByYear.get(year).add(studentId);
+ });
+ return [...studentsByYear.entries()].map(([year,students])=>({year,count:students.size}))
   .sort((a,b)=>b.year.localeCompare(a.year,'pt-PT'));
 }
 async function getYearData(year){
@@ -999,10 +1004,15 @@ function patchCertificateCalc(){
    if(!item)continue;
    const e=item.enrollment,grades=mapGrades(item),disciplines=[];
    if(!e.school_year)throw new Error('Certificado cancelado: o histórico central da '+cl+' não identifica o ano lectivo.');
-   if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function'){
-    throw new Error('Certificado cancelado: o resolvedor remoto das decisões do Conselho não está disponível.');
+   const requiresDecisionFallback=Object.values(grades).some(g=>
+    (g.final===null||g.final===undefined||g.final==='')&&g.mfd!==null&&g.mfd!==undefined&&g.mfd!==''
+   );
+   if(requiresDecisionFallback){
+    if(typeof window._sgeExigirDecisoesConselhoActualizadas!=='function'){
+     throw new Error('Certificado cancelado: o resolvedor remoto das decisões do Conselho não está disponível.');
+    }
+    await window._sgeExigirDecisoesConselhoActualizadas(e.school_year);
    }
-   await window._sgeExigirDecisoesConselhoActualizadas(e.school_year);
    // Uma matrícula central confirmada substitui a coluna legada inteira.
    result.npClasse[cl]={};
    const alunoHistorico={...student,id:student.id,classe:cl};
