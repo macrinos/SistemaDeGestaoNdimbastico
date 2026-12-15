@@ -118,6 +118,14 @@ async function generate(classCode,mapFile,template,options={}) {
       modalSnapshot=dialog.textContent||'';
       const language=dialog.querySelector('[aria-label="Língua estrangeira da turma"]');
       if(language && options.languageOverride) language.value=options.languageOverride;
+      if(options.changeMetadata){
+        for(const [field,value] of Object.entries({room:'Sala Confirmada',shift:'Tarde',director:'Director Confirmado'})){
+          const input=dialog.querySelector('[data-field="'+field+'"]');
+          if(input)input.value=value;
+        }
+        const firstTeacher=dialog.querySelector('select[aria-label^="Professor de "]');
+        if(firstTeacher && firstTeacher.options.length>2)firstTeacher.selectedIndex=2;
+      }
       const button=[...dialog.querySelectorAll('button')].find(item=>item.textContent.trim()===options.dialogChoice);
       observer.disconnect();
       if(button)button.click();
@@ -203,7 +211,12 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
   assert.equal(cellValue(inicio,'J7'),'',classCode+': sala antiga não foi limpa');
   assert.equal(cellValue(inicio,'L7'),'MANHÃ',classCode+': turno');
-  assert.equal(cellValue(inicio,'E23'),'',classCode+': director antigo não foi limpo');
+  assert.equal(cellValue(inicio,'E23'),options.changeMetadata?'Director Confirmado':'',classCode+': director confirmado/antigo não foi tratado correctamente');
+  if(options.changeMetadata){
+    assert.equal(cellValue(inicio,'J7'),'Sala Confirmada',classCode+': sala editada na confirmação');
+    assert.equal(cellValue(inicio,'L7'),'TARDE',classCode+': turno editado na confirmação');
+    assert.equal(cellValue(inicio,'E11'),'Professor 2',classCode+': professor escolhido manualmente');
+  }
   const selectedLanguage=options.languageOverride==='fr'?'Francês':'Inglês';
   const selectedLanguageUpper=options.languageOverride==='fr'?'LÍNGUA FRANCESA':'LÍNGUA INGLESA';
   if(['7','8','9'].includes(classCode)) assert.equal(cellValue(inicio,'C12'),selectedLanguageUpper,classCode+': rótulo da língua');
@@ -317,7 +330,7 @@ async function generate(classCode,mapFile,template,options={}) {
 }
 for(const [code,map,template] of specs) {
   console.log(`\\n========== MODELO ${code} / ${template} ==========`);
-  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar'}:{});
+  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
 }
 console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
 await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
