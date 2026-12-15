@@ -30,6 +30,7 @@ const requiredSql = [
   "set_config('app.academic_year_test_closure_id'",
   'private.refresh_academic_year_test_snapshot_after_identity_review',
   'public.rollback_academic_year_test',
+  'is_test_archive=true',
   'v_current is distinct from v_snapshot.after_snapshot',
   "snapshot_status='blocked'",
   "status='rolled_back'",
