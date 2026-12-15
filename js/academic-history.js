@@ -630,7 +630,7 @@ async function generateImportReport(){
   const status=String(enrollment.final_status||'').toLowerCase();
   const item={name:namesById.get(String(enrollment.academic_student_id))||'Identidade histórica sem nome',classCode:enrollment.class_code,
    group:enrollment.group_name||'—',year:enrollment.school_year,status:enrollment.final_observation||enrollment.final_status||'Situação não registada'};
-  if(status==='reprovado')g.blocked.push({...item,status:'Não Transita'});
+  if(isNonTransitaEnrollment(enrollment))g.blocked.push({...item,status:'Não Transita'});
   else if(!status||status==='por_apurar'||status==='recurso')g.indeterminate.push(item);
  }
  const sorted=[...groups.values()].sort((a,b)=>a.year.localeCompare(b.year,'pt-PT')||
