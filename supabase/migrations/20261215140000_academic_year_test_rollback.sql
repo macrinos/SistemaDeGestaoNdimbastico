@@ -247,7 +247,7 @@ begin
 
   return v_closure_id;
 end;
-$;
+$$;
 
 revoke all on function public.begin_academic_year_test_closure(text,text) from public,anon;
 grant execute on function public.begin_academic_year_test_closure(text,text) to authenticated;
@@ -337,7 +337,7 @@ begin
   if tg_op='DELETE' then return old; end if;
   return new;
 end;
-$;
+$$;
 
 revoke all on function private.guard_academic_year_test_scope_mutation() from public,anon;
 
@@ -521,7 +521,7 @@ begin
     'review_status','resolved'
   );
 end;
-$;
+$$;
 
 create or replace function public.execute_academic_year_transition(p_closure_id uuid)
 returns jsonb
@@ -1125,7 +1125,7 @@ begin
     'other_outcomes_without_next_enrollment',v_skipped_count
   );
 end;
-$;
+$$;
 
 create or replace function public.open_academic_year(p_closure_id uuid)
 returns jsonb
@@ -1315,7 +1315,7 @@ begin
     'finalists_without_next_enrollment',v_finalists_count
   );
 end;
-$;
+$$;
 
 create or replace function public.rollback_academic_year_test(
   p_closure_id uuid,
