@@ -1432,39 +1432,26 @@
   }
   function clearFormulaCachedValues(pkg) {
     const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0, sheetsChanged: 0 };
-    for (const [name, xmlText] of Object.entries(pkg.sheetXmlTexts)) {
+    pkg.cacheCleanedSheets = pkg.cacheCleanedSheets || new Set();
+    const entries = Object.entries(pkg.sheetXmlTexts);
+    for (let index = 0; index < entries.length; index++) {
+      const [name, originalXml] = entries[index];
+      // Para folhas já editadas, serializar o DOM uma única vez e aplicar a
+      // limpeza ao XML completo. Evita percorrer milhares de nós DOM e chamar
+      // getElementsByTagNameNS repetidamente por célula.
       const doc = pkg.docs[name];
-      if (!doc) {
-        const cleaned = clearFormulaCachedValuesInXml(xmlText);
-        stats.formulaCells += cleaned.stats.formulaCells;
-        stats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
-        stats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
-        if (cleaned.xmlText !== xmlText) {
-          pkg.sheetXmlTexts[name] = cleaned.xmlText;
-          pkg.rawDirtySheets.add(name);
-          if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) stats.sheetsChanged++;
-        }
-        continue;
+      const xmlText = doc ? serialize(doc) : originalXml;
+      const cleaned = clearFormulaCachedValuesInXml(xmlText);
+      stats.formulaCells += cleaned.stats.formulaCells;
+      stats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
+      stats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
+      if (cleaned.xmlText !== xmlText) {
+        pkg.sheetXmlTexts[name] = cleaned.xmlText;
+        pkg.rawDirtySheets.add(name);
+        if (doc) pkg.cacheCleanedSheets.add(name);
+        if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) stats.sheetsChanged++;
       }
-      let changed = false;
-      for (const cell of Array.from(doc.getElementsByTagNameNS(MAIN_NS, 'c'))) {
-        if (!firstByName(cell, 'f')) continue;
-        stats.formulaCells++;
-        for (const child of Array.from(cell.children)) {
-          if (child.localName === 'v') {
-            cell.removeChild(child);
-            stats.cachedValuesRemoved++;
-            changed = true;
-          }
-        }
-        const type = cell.getAttribute('t');
-        if (['str', 'e', 'b', 'n'].includes(type)) {
-          cell.removeAttribute('t');
-          stats.typeAttributesRemoved++;
-          changed = true;
-        }
-      }
-      if (changed) stats.sheetsChanged++;
+      reportProgress('limpeza de caches por folha', (index + 1) + '/' + entries.length + ' · ' + name);
     }
     return stats;
   }
@@ -1535,11 +1522,15 @@
     }
     for (const name of changedSheets) {
       const path = pkg.paths[name];
-      if (path && pkg.docs[name]) pkg.zip.file(path, serialize(pkg.docs[name]));
+      if (path && pkg.docs[name] && !pkg.cacheCleanedSheets?.has(name)) {
+        pkg.zip.file(path, serialize(pkg.docs[name]));
+      }
     }
     for (const name of pkg.rawDirtySheets) {
       const path = pkg.paths[name];
-      if (path && !pkg.docs[name]) pkg.zip.file(path, pkg.sheetXmlTexts[name]);
+      if (path && (!pkg.docs[name] || pkg.cacheCleanedSheets?.has(name))) {
+        pkg.zip.file(path, pkg.sheetXmlTexts[name]);
+      }
     }
     reportProgress('folhas XLSM serializadas', (changedSheets.size + pkg.rawDirtySheets.size) + '/' + pkg.totalSheetCount + ' | DOM ' + pkg.parsedSheetCount + '/' + pkg.totalSheetCount);
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
