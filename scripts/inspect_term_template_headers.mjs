@@ -40,6 +40,7 @@ for (const [mapFile, template] of specs) {
     else if(a.t==='inlineStr')value=textOf(body);
     else if(v)value=decode(v[1]);
     if(value!=='')cells.push({ref:a.r,value:String(value).replace(/\s+/g,' ').trim()});
+    if(Number(String(a.r||'').replace(/[A-Z]/g,''))<=20)rawFirstCells.push({ref:a.r,attrs:a,raw:body,decoded:value,sharedStringIndex:a.t==='s'&&v?Number(v[1]):null});
   }
   const keys=/nome do aluno|filho de|filha de|encarregado|natural de|municipio|município|provincia|província|nascido|portador|passaporte|c[eé]dula|contacto|telefone|local de trabalho|data de nascimento|termos de frequ[eê]ncia/i;
   const matched=cells.filter(c=>keys.test(c.value));
