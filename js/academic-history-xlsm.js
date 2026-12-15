@@ -207,7 +207,11 @@
       const value=parseGradeValue(cell);
       const formula=cell.f?String(cell.f):null;
       const raw=cell.v==null?(formula?'='+formula:''):String(cell.v);
-      if(value===null&&!formula&&raw==='')continue;
+      // Uma célula sob cabeçalho curricular válido só é classificação se contiver
+      // um valor numérico entre 0 e 20 ou uma fórmula. Texto de rodapé, cargos,
+      // assinaturas e traços não podem entrar como classificações extra.
+      if(value===null&&!formula)continue;
+      if(value===null&&formula&&raw==='')continue;
       const discipline=header.discipline;
       grades.push({
         discipline_code:discipline.code,discipline_name:discipline.name,
