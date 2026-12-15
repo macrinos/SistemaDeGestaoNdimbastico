@@ -202,6 +202,18 @@ async function generate(classCode,mapFile,template,options={}) {
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
   // Converter o Blob capturado para ArrayBuffer antes de o entregar ao JSZip.
   const zip=await JSZip.loadAsync(await outputBlob.arrayBuffer(),{checkCRC32:true});
+  let formulaCellsChecked=0;
+  for(const [entryName,entry] of Object.entries(zip.files)){
+    if(entry.dir || !/^xl\\/worksheets\\/sheet\\d+\\.xml$/.test(entryName)) continue;
+    const sheet=readXml(await entry.async('text'));
+    for(const cell of [...sheet.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','c')]){
+      if(!cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f').length) continue;
+      formulaCellsChecked++;
+      assert.equal(cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v').length,0,classCode+': cache <v> permaneceu numa célula com fórmula em '+entryName+'/'+cell.getAttribute('r'));
+      assert.ok(!['str','e','b','n'].includes(cell.getAttribute('t')),classCode+': atributo t de cache permaneceu numa fórmula em '+entryName+'/'+cell.getAttribute('r'));
+    }
+  }
+  assert.ok(formulaCellsChecked>0,classCode+': não foram encontradas fórmulas para validar limpeza de cache');
   const map=JSON.parse(fs.readFileSync(path.join(root,'docs/pauta-geral/maps',mapFile),'utf8'));
   const inicio=await sheetDoc(zip,map.sheets.metadata);
   const lista=await sheetDoc(zip,map.sheets.students);
