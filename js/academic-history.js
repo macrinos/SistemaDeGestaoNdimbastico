@@ -3,7 +3,7 @@
  */
 (function(){
 'use strict';
-const VERSION='academic-history-ui/1.6.0-fixed-2025-headers';
+const VERSION='academic-history-ui/1.7.0-incomplete-report';
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sb=()=>window._SB&&window._SB._client;
