@@ -61,9 +61,9 @@ function hasFormulaXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
   return !!match && /<f(?:\s|>)/.test(match[1]);
 }
-function fixture(classCode, group) {
+function fixture(classCode, group, tie=false) {
   return Array.from({length:58},(_,i)=>{
-    const minority=i===57;
+    const minority=tie ? i>=29 : i===57;
     return {
       id:classCode+'-'+i, nome:'Aluno Teste '+String(i+1).padStart(2,'0'), processo:'PROC-'+classCode+'-'+(i+1),
       classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2000-01-01':'2008-06-15',
@@ -86,12 +86,12 @@ function notesFor(students) {
   }
   return byId;
 }
-async function generate(classCode,mapFile,template) {
+async function generate(classCode,mapFile,template,options={}) {
   const started = Date.now();
   const mark = (stage, extra='') => console.log(`[XLSM ${classCode}] ${stage} +${Date.now()-started}ms ${extra}`);
   mark('INÍCIO');
   const group='H';
-  const students=fixture(classCode,group);
+  const students=fixture(classCode,group,!!options.tie);
   const notes=notesFor(students);
   const html='<!doctype html><html><body><select id="pg-cls"><option value="'+classCode+'" selected>'+classCode+'</option></select><select id="pg-trm"><option value="H" selected>H</option></select><button id="btn-gerar-pauta-xlsm">Gerar</button></body></html>';
   const dom=new JSDOM(html,{url:'https://sge.test/',runScripts:'outside-only',pretendToBeVisual:true});
@@ -109,6 +109,11 @@ async function generate(classCode,mapFile,template) {
     {classe:'EJA1',turma:'G',nome:'Director Histórico EJA1'}
   ]};
   w.currentUser={role:'admin'};
+  const languageDecisions=[];
+  w.__SGE_PautaLanguageDecision=async decision=>{
+    languageDecisions.push(decision);
+    return options.cancelLanguage ? null : (options.languageOverride || decision.defaultKind);
+  };
   w.AcademicHistory={
     getTermData:async student=>{
       const classes=classCode==='8'?['7']:classCode==='9'?['7','8']:classCode==='EJA2'?['EJA1']:[];
@@ -130,7 +135,9 @@ async function generate(classCode,mapFile,template) {
   w.ensureDB=async()=>{};
   w.getAllAlunosAno=async()=>students;
   w.getAllNotasAno=async()=>[];
-  w.dbAll=async table=>table==='users'?disciplines.map((d,i)=>({id:'t'+i,role:'teacher',status:'approved',nome:'Professor '+(i+1),classes:[classCode],turmas:[group],disciplinas:[d]})):[];
+  const teacherDisciplines=disciplines.slice();
+  teacherDisciplines[1]=options.languageOverride==='fr'?'Língua Francesa':'Língua Inglesa';
+  w.dbAll=async table=>table==='users'?teacherDisciplines.map((d,i)=>({id:'t'+i,role:'teacher',status:'approved',nome:'Professor '+(i+1),classes:[classCode],turmas:[group],disciplinas:[d]})):[];
   w._buildNotasMap=()=>notes;
   w.getN_map=(map,id,disc)=>map[id]?.[disc]||{mac1:null,npt1:null,mac2:null,npt2:null,mac3:null,npt3:null,ne:null,rec:null};
   w.logAction=(...args)=>{audit=args[3];};
@@ -156,6 +163,12 @@ async function generate(classCode,mapFile,template) {
   mark('motor carregado; iniciar geração');
   await w.SGEPautaXLSM.gerar();
   mark('geração concluída; inspeccionar ZIP');
+  if(options.cancelLanguage){
+    assert.equal(outputBlob,null,classCode+': cancelar a confirmação não deve gerar ficheiro');
+    assert.equal(languageDecisions.length,1,classCode+': a janela deve pedir decisão antes de gerar');
+    dom.window.close();
+    return;
+  }
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
   // Converter o Blob capturado para ArrayBuffer antes de o entregar ao JSZip.
   const zip=await JSZip.loadAsync(await outputBlob.arrayBuffer(),{checkCRC32:true});
@@ -174,9 +187,15 @@ async function generate(classCode,mapFile,template) {
   assert.equal(cellValue(inicio,'J7'),'',classCode+': sala antiga não foi limpa');
   assert.equal(cellValue(inicio,'L7'),'MANHÃ',classCode+': turno');
   assert.equal(cellValue(inicio,'E23'),'',classCode+': director antigo não foi limpo');
-  if(['7','8','9'].includes(classCode)) assert.equal(cellValue(inicio,'C12'),'LÍNGUA INGLESA',classCode+': rótulo da língua');
-  assert.equal(cellValue(lista,'F16'),'Inglês',classCode+': língua da turma na Lista');
-  assert.equal(cellValue(lista,'F73'),'Inglês',classCode+': língua uniforme para aluno minoritário');
+  const selectedLanguage=options.languageOverride==='fr'?'Francês':'Inglês';
+  const selectedLanguageUpper=options.languageOverride==='fr'?'LÍNGUA FRANCESA':'LÍNGUA INGLESA';
+  if(['7','8','9'].includes(classCode)) assert.equal(cellValue(inicio,'C12'),selectedLanguageUpper,classCode+': rótulo da língua');
+  assert.equal(cellValue(lista,'F16'),selectedLanguage,classCode+': língua confirmada da turma na Lista');
+  assert.equal(cellValue(lista,'F73'),selectedLanguage,classCode+': língua uniforme na Lista');
+  assert.equal(languageDecisions.length,1,classCode+': a língua deve ser confirmada antes da geração');
+  assert.equal(languageDecisions[0].tie,!!options.tie,classCode+': detecção de empate entre línguas');
+  assert.equal(languageDecisions[0].counts.en,options.tie?29:57,classCode+': contagem de Inglês na confirmação');
+  assert.equal(languageDecisions[0].counts.fr,options.tie?29:1,classCode+': contagem de Francês na confirmação');
   assert.equal(cellValue(lista,'G17'),'3ª',classCode+': vez');
   assert.equal(cellValue(lista,'G18'),'2ª',classCode+': repetente');
   assert.equal(cellValue(lista,'G16'),'1ª',classCode+': vez predefinida');
@@ -233,7 +252,7 @@ async function generate(classCode,mapFile,template) {
     const planTeachers=Array.from({length:12},(_,i)=>cellValue(plan,'B'+(2+i))).filter(Boolean).length;
     assert.equal(planTeachers,12,'EJA1: professores atribuídos na Planificação Docente');
   }
-  assert.equal(audit.alunosOutraLingua,1,classCode+': contagem de alunos de outra língua');
+  assert.equal(audit.alunosOutraLingua,options.tie?29:1,classCode+': contagem de alunos de outra língua');
   const expectedHistory=classCode==='9'?116:['8','EJA2'].includes(classCode)?58:0;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
   if(classCode==='8'){
@@ -276,4 +295,7 @@ for(const [code,map,template] of specs) {
   console.log(`\\n========== MODELO ${code} / ${template} ==========`);
   await generate(code,map,template);
 }
-console.log('PASS Integração XLSM: 5 modelos executados e inspeccionados; 290 registos de alunos; VBA preservado.');
+console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
+await generate('7','7a-transicao.json','Pautas_da_7ª Classe - A.xlsm',{tie:true,languageOverride:'fr'});
+console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
+console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
