@@ -60,7 +60,8 @@ test('gera o Excel das 56 importações com uma única RPC agregada',async()=>{
   assert.equal(result.missing,10);
   assert.ok(writtenWorkbook);
   assert.match(writtenWorkbook.filename,/^Relatorio_Historico_Escolar_.*\.xlsx$/);
-  assert.equal(writtenWorkbook.book.SheetNames.length,58);\n  assert.ok(writtenWorkbook.book.SheetNames.includes('Históricos Incompletos'));
+  assert.equal(writtenWorkbook.book.SheetNames.length,58);
+  assert.ok(writtenWorkbook.book.SheetNames.includes('Históricos Incompletos'));
   const summary=writtenWorkbook.book.Sheets.Resumo.rows;
   assert.equal(summary.at(-1)[0],'TOTAL GERAL');
   assert.equal(summary.at(-1)[4],56,'a coluna de importações deve contar ficheiros/importações');
