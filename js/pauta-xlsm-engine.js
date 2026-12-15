@@ -250,16 +250,16 @@
   }
   function clearFormulaCachedValuesInXml(xmlText) {
     const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0 };
-    const cellPattern = /<(?:[A-Za-z_][\\w.-]*:)?c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?c\\s*>)/g;
+    const cellPattern = /<(?:[A-Za-z_][\w.-]*:)?c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?c\s*>)/g;
     const output = String(xmlText).replace(cellPattern, (whole, attributes, body) => {
-      if (body == null || !/<(?:[A-Za-z_][\\w.-]*:)?f(?:\\s|>)/.test(body)) return whole;
+      if (body == null || !/<(?:[A-Za-z_][\w.-]*:)?f(?:\s|>)/.test(body)) return whole;
       stats.formulaCells++;
-      let nextBody = body.replace(/<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*>[\\s\\S]*?<\\/(?:[A-Za-z_][\\w.-]*:)?v\\s*>|<(?:[A-Za-z_][\\w.-]*:)?v\\b[^>]*\\/>/g, () => {
+      let nextBody = body.replace(/<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?v\s*>|<(?:[A-Za-z_][\w.-]*:)?v\b[^>]*\/>/g, () => {
         stats.cachedValuesRemoved++;
         return '';
       });
       let nextAttributes = attributes;
-      const typePattern = /\\s+t=(["'])(?:str|e|b|n)\\1/;
+      const typePattern = /\s+t=(["'])(?:str|e|b|n)\1/;
       if (typePattern.test(nextAttributes)) {
         nextAttributes = nextAttributes.replace(typePattern, '');
         stats.typeAttributesRemoved++;
