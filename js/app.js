@@ -8192,7 +8192,7 @@ async function previewTermo(aid, modoEdicao){
   // Índice da classe ACTUAL do aluno — só esta coluna tem observação activa
   const idxClsAtual = clsOrdem.indexOf(a.classe);
   const dd = discs(a);
-  const escTerm = value=>String(value??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));
+  const escTerm = value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
   const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
   const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
@@ -8265,15 +8265,15 @@ async function previewTermo(aid, modoEdicao){
       if (modoEdicao && ci <= idxClsAtual && aHist && (aHist._historicoCentral || aHist._manualHistoryMissing || !aHist._historicoCentral)) {
         const centralEdit=!!aHist._historicoCentral;
         const editClass=centralEdit?'ter-history-edit-inp':'ter-edit-inp';
-        const disciplineCode=({
+        const disciplineCode=(cl==='EJA1'&&['Ed. Laboral','Educação Laboral'].includes(d)?'educacao_laboral_empreendedorismo':({
           'Língua Portuguesa':'lingua_portuguesa','Língua Inglesa':'lingua_estrangeira','Língua Francesa':'lingua_estrangeira',
           'Matemática':'matematica','Biologia':'biologia','Física':'fisica','Química':'quimica','Geografia':'geografia',
           'História':'historia','Ed. Física':'educacao_fisica','Educação Física':'educacao_fisica',
           'E.M.C':'educacao_moral_civica','Educação Moral e Cívica':'educacao_moral_civica',
           'E.V.P':'educacao_visual_plastica','Educação Visual e Plástica':'educacao_visual_plastica',
-          'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral'
-        })[d]||'';
-        const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':d;
+          'Ed. Laboral':'educacao_laboral','Educação Laboral':'educacao_laboral','Educação Laboral e Empreendedorismo':'educacao_laboral_empreendedorismo'
+        })[d]||'');
+        const disciplineName=disciplineCode==='lingua_estrangeira'?'Língua Estrangeira':(disciplineCode==='educacao_laboral_empreendedorismo'?'Educação Laboral e Empreendedorismo':d);
         const disciplineVariant=disciplineCode==='lingua_estrangeira'?(aHist._historicoEnrollment?.foreign_language||((aHist.lingua||a.lingua||'').toLowerCase().includes('fran')?'frances':((aHist.lingua||a.lingua||'').toLowerCase().includes('ingl')?'ingles':''))):'';
         const inputAttrs=' data-disc="'+escTerm(d)+'" data-aid="'+escTerm(aHist.id||'')+'" data-ano="'+escTerm(anoH)+'" data-class-slot="'+escTerm(cl)+'"';
         const centralAttrs=centralEdit?' data-current-student-id="'+escTerm(aid)+'" data-discipline-code="'+escTerm(disciplineCode)+'" data-discipline-name="'+escTerm(disciplineName)+'" data-discipline-variant="'+escTerm(disciplineVariant)+'"':'';
@@ -8350,7 +8350,7 @@ async function previewTermo(aid, modoEdicao){
         +'<label>Ano <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="school_year" value="'+escTerm(aHist.anoLectivo||'')+'" placeholder="2024/2025" style="width:72px;font-size:8px"></label>'
         +'<label>Turno <input class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="shift" value="'+escTerm(aHist.periodo||a.periodo||'')+'" style="width:44px;font-size:8px"></label>'
         +'<label>Língua <select class="ter-history-meta" data-current-student-id="'+escTerm(aid)+'" data-enrollment-id="'+escTerm(aHist._historicoEnrollment?.id||'')+'" data-class-slot="'+escTerm(cl)+'" data-field="foreign_language" style="font-size:8px">'
-        +'<option value="">—</option><option value="frances" '+((aHist._historicoEnrollment?.foreign_language||'')==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((aHist._historicoEnrollment?.foreign_language||'')==='ingles'?'selected':'')+'>Inglês</option>'
+        +'<option value="">—</option><option value="frances" '+((aHist._historicoEnrollment?.foreign_language||((aHist.lingua||'').toLowerCase().includes('fran')?'frances':''))==='frances'?'selected':'')+'>Francês</option><option value="ingles" '+((aHist._historicoEnrollment?.foreign_language||((aHist.lingua||'').toLowerCase().includes('ingl')?'ingles':''))==='ingles'?'selected':'')+'>Inglês</option>'
         +'</select></label></div>'
       : '<div style="text-align:center;font-weight:bold;font-size:9px;border-bottom:2px solid #555;padding-bottom:3px;margin-bottom:3px;color:#111">'
         +'<span style="background:#eee;padding:2px 6px;border-radius:10px">Nº '+(aHist?nOrdem:'--')+'</span> &nbsp;|&nbsp; '
@@ -8459,7 +8459,7 @@ async function previewTermo(aid, modoEdicao){
     });
 
     document.getElementById('btn-ter-salvar').addEventListener('click', async () => {
-      await salvarEdicaoTermo(aid);
+      try{await salvarEdicaoTermo(aid);}catch(error){console.error('[Termos] Falha ao guardar edição:',error);toast(error.message||'Não foi possível guardar o Termo.','error');}
     });
   }
 }
