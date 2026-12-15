@@ -66,6 +66,8 @@ async function generate(classCode,mapFile,template) {
   const w=dom.window;
   let outputBlob=null, audit=null;
   w.JSZip=JSZip;
+  // Usar o Blob nativo do Node no harness para testar a API binária standard.
+  w.Blob=globalThis.Blob;
   w.console=console;
   w.alert=message=>{throw new Error('alert inesperado: '+message);};
   w.toast=()=>{};
@@ -97,7 +99,8 @@ async function generate(classCode,mapFile,template) {
   await w.SGEPautaXLSM.gerar();
   mark('geração concluída; inspeccionar ZIP');
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
-  const zip=await JSZip.loadAsync(outputBlob,{checkCRC32:true});
+  // Converter o Blob capturado para ArrayBuffer antes de o entregar ao JSZip.
+  const zip=await JSZip.loadAsync(await outputBlob.arrayBuffer(),{checkCRC32:true});
   const map=JSON.parse(fs.readFileSync(path.join(root,'docs/pauta-geral/maps',mapFile),'utf8'));
   const inicio=await sheetDoc(zip,map.sheets.metadata);
   const lista=await sheetDoc(zip,map.sheets.students);

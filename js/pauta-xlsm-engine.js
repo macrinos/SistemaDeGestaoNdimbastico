@@ -856,9 +856,10 @@
     pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
     pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
     pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
+    // Serializar para Uint8Array: formato binário comum ao browser e ao
+    // Node/JSZip, permitindo validar o pacote antes de o encapsular num Blob.
     const output = await pkg.zip.generateAsync({
-      type: 'blob',
-      mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+      type: 'uint8array',
       compression: 'DEFLATE',
       compressionOptions: { level: 6 }
     });
@@ -871,7 +872,9 @@
     for (let i = 0; i < vbaAfter.length; i++) {
       if (vbaAfter[i] !== pkg.vbaBefore[i]) throw new Error('Validação falhou: o conteúdo do projecto VBA foi alterado.');
     }
-    const blob = output;
+    const blob = new Blob([output], {
+      type: 'application/vnd.ms-excel.sheet.macroEnabled.12'
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
