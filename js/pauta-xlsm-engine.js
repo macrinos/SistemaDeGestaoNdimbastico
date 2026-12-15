@@ -769,6 +769,89 @@
     if (!ordered.length) return { kind:'en', counts, tie:false };
     return { kind:ordered[0][0], counts, tie:ordered.length>1 && ordered[0][1]===ordered[1][1], tied:ordered.filter(x=>x[1]===ordered[0][1]).map(x=>x[0]) };
   }
+  async function confirmClassLanguage(choice) {
+    const counts = {
+      en: Number(choice.counts && choice.counts.get('en') || 0),
+      fr: Number(choice.counts && choice.counts.get('fr') || 0)
+    };
+    const details = {
+      counts,
+      defaultKind: choice.kind,
+      tie: !!choice.tie,
+      tied: Array.isArray(choice.tied) ? choice.tied.slice() : []
+    };
+    // Ponto de injecção exclusivo dos testes de integração; em produção a
+    // decisão é sempre apresentada ao utilizador numa janela acessível.
+    if (typeof window.__SGE_PautaLanguageDecision === 'function') {
+      const selected = await window.__SGE_PautaLanguageDecision(details);
+      return selected === 'en' || selected === 'fr' ? selected : null;
+    }
+    return new Promise(resolve => {
+      const doc = window.document;
+      const overlay = doc.createElement('div');
+      overlay.setAttribute('role', 'presentation');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.58);';
+      const dialog = doc.createElement('section');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-labelledby', 'sge-pauta-language-title');
+      dialog.style.cssText = 'width:min(520px,100%);box-sizing:border-box;padding:24px;border-radius:14px;background:var(--card-bg,#fff);color:var(--text-color,#20242b);box-shadow:0 18px 60px rgba(0,0,0,.28);font:inherit;';
+      const title = doc.createElement('h2');
+      title.id = 'sge-pauta-language-title';
+      title.textContent = 'Confirmar língua da turma';
+      title.style.cssText = 'margin:0 0 10px;font-size:1.2rem;';
+      const message = doc.createElement('p');
+      message.style.cssText = 'margin:0 0 14px;line-height:1.5;';
+      if (choice.tie) {
+        message.textContent = 'Foi detectado um empate entre as línguas. Escolha explicitamente a língua que será usada na Lista, nas disciplinas e na pauta XLSM.';
+      } else if (!counts.en && !counts.fr) {
+        message.textContent = 'Não foi possível identificar a língua dos alunos. Escolha a língua que será usada na Lista, nas disciplinas e na pauta XLSM.';
+      } else {
+        message.textContent = 'Confirme a língua predominante ou escolha a outra opção. A decisão será aplicada de forma uniforme à turma.';
+      }
+      const summary = doc.createElement('p');
+      summary.style.cssText = 'margin:0 0 20px;padding:12px;border-radius:8px;background:rgba(127,127,127,.10);line-height:1.6;';
+      summary.textContent = 'Inglês: ' + counts.en + ' aluno(s) · Francês: ' + counts.fr + ' aluno(s)' +
+        (choice.tie ? ' · Empate' : (counts.en || counts.fr ? ' · Predominante: ' + languageLabel(choice.kind) : ''));
+      const actions = doc.createElement('div');
+      actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;';
+      const makeButton = (label, kind, primary) => {
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.style.cssText = 'border:1px solid ' + (primary ? '#2459a6' : 'rgba(127,127,127,.45)') +
+          ';border-radius:8px;padding:10px 14px;font:inherit;font-weight:600;cursor:pointer;background:' +
+          (primary ? '#2459a6;color:#fff;' : 'transparent;color:inherit;');
+        button.addEventListener('click', () => finish(kind));
+        return button;
+      };
+      let settled = false;
+      const onKeyDown = event => {
+        if (event.key === 'Escape') finish(null);
+      };
+      const finish = value => {
+        if (settled) return;
+        settled = true;
+        doc.removeEventListener('keydown', onKeyDown);
+        overlay.remove();
+        resolve(value);
+      };
+      const english = makeButton(choice.tie ? 'Escolher Inglês' : (choice.kind === 'en' ? 'Confirmar Inglês' : 'Usar Inglês'), 'en', choice.kind === 'en');
+      const french = makeButton(choice.tie ? 'Escolher Francês' : (choice.kind === 'fr' ? 'Confirmar Francês' : 'Usar Francês'), 'fr', choice.kind === 'fr');
+      const cancel = doc.createElement('button');
+      cancel.type = 'button';
+      cancel.textContent = 'Cancelar';
+      cancel.style.cssText = 'border:0;border-radius:8px;padding:10px 14px;font:inherit;cursor:pointer;background:transparent;color:inherit;';
+      cancel.addEventListener('click', () => finish(null));
+      actions.append(english, french, cancel);
+      dialog.append(title, message, summary, actions);
+      overlay.appendChild(dialog);
+      overlay.addEventListener('click', event => { if (event.target === overlay) finish(null); });
+      doc.addEventListener('keydown', onKeyDown);
+      doc.body.appendChild(overlay);
+      (choice.kind === 'fr' ? french : english).focus();
+    });
+  }
   function classDisciplines(students, classCode, languageKindValue) {
     const reference = students[0] ? { ...students[0], lingua: languageDisc(languageKindValue) } : { classe: classCode, lingua: languageDisc(languageKindValue) };
     const source = window.discs(reference);
@@ -1275,8 +1358,11 @@
         .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
-      if (languageChoice.tie) throw new Error('A turma tem empate entre línguas. Seleccione a língua da turma na janela de confirmação.');
-      const classLanguageKind = languageChoice.kind;
+      const classLanguageKind = await confirmClassLanguage(languageChoice);
+      if (!classLanguageKind) {
+        toast('Geração da Pauta XLSM cancelada. A língua da turma não foi confirmada.', 'info');
+        return;
+      }
       const classLanguage = languageLabel(classLanguageKind);
       const otherLanguageCount = students.filter(a => languageKind(a) && languageKind(a) !== classLanguageKind).length;
       const disciplines = classDisciplines(students, classCode, classLanguageKind);
