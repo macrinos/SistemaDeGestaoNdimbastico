@@ -8522,7 +8522,7 @@ async function salvarEdicaoTermo(aid) {
       classCodes.add(enrollment.class_code);
       const grades=[...(state.grades||new Map()).values()].map(grade=>grade.discipline_code==='lingua_estrangeira'&&enrollment.foreign_language?{...grade,discipline_variant:enrollment.foreign_language}:grade);
       if(!grades.length)throw new Error('Não existem disciplinas para guardar na matrícula histórica '+enrollment.class_code+'.');
-      if(grades.some(grade=>grade.discipline_code==='lingua_estrangeira'&&!grade.discipline_variant))throw new Error('Seleccione Francês ou Inglês na matrícula histórica da classe '+enrollment.class_code+'.');
+      if(grades.some(grade=>grade.discipline_code==='lingua_estrangeira')&&!enrollment.foreign_language)throw new Error('Seleccione Francês ou Inglês na matrícula histórica da classe '+enrollment.class_code+'.');
       payloads.push({
         currentStudentId:state.currentStudentId||aid,
         enrollment,grades,
