@@ -978,18 +978,25 @@ function open(){
   const status=$('mo-novo-ano-export-status');if(status)status.style.display='none';
  }catch(error){if(window.toast)window.toast(error.message||String(error),'error');}
 }
-function replaceOpenButton(id){
- const old=$(id);if(!old||old.dataset.aylBound)return;
- const clone=old.cloneNode(true);clone.dataset.aylBound='1';
- old.parentNode.replaceChild(clone,old);
- clone.addEventListener('click',event=>{event.preventDefault();open();});
-}
 function install(){
- if(installed)return;
- if(!$('mo-novo-ano')||!$('mo-novo-ano-body'))return;
- replaceOpenButton('btn-concluir-ano');
- replaceOpenButton('btn-concluir-ano-def');
+ // A instalação pode ocorrer antes ou depois do DOMContentLoaded e do login.
+ // Não substituímos os botões: preservamos os listeners legítimos da aplicação.
+ if(!$('mo-novo-ano')||!$('mo-novo-ano-body'))return false;
+ if(window.currentUser?.role==='admin'){
+  ['btn-concluir-ano','btn-concluir-ano-def'].forEach(id=>{
+   const button=$(id);
+   if(button){button.style.display='';button.disabled=false;button.style.pointerEvents='';}
+  });
+ }
  installed=true;
+ return true;
+}
+function handleEntryClick(event){
+ const button=event.target?.closest?.('#btn-concluir-ano, #btn-concluir-ano-def');
+ if(!button)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ open();
 }
 // Desactivar também as entradas globais do fluxo antigo, que alterava S.ano
 // sem arquivo nem revisão administrativa.
@@ -998,6 +1005,10 @@ window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
 window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,rollbackYearTest,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
-document.addEventListener('DOMContentLoaded',install);
-window.addEventListener('sge-login-ok',install);
+// Listener delegado e em captura: continua funcional mesmo que outro módulo
+// reconstrua os botões ou registe listeners antigos nos elementos originais.
+document.addEventListener('click',handleEntryClick,true);
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});
+else install();
+window.addEventListener('sge-login-ok',()=>{installed=false;install();});
 })();
