@@ -89,6 +89,12 @@ begin
     when 'frances' then 'frances' when 'francês' then 'frances'
     when 'ingles' then 'ingles' when 'inglês' then 'ingles'
     else null end;
+  if exists (
+    select 1 from jsonb_array_elements(p_grades) supplied
+    where supplied->>'discipline_code'='lingua_estrangeira'
+  ) and v_foreign_language is null then
+    raise exception 'Indique se o aluno frequentou Francês ou Inglês no ano histórico.';
+  end if;
 
   select l.academic_student_id into v_academic_student_id
   from public.academic_history_student_links l
