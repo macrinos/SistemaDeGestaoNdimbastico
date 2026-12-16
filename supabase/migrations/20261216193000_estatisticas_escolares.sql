@@ -93,9 +93,14 @@ RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public
 AS $function$
+DECLARE
+  v_deleted bigint := 0;
 BEGIN
   IF NEW.generation > OLD.generation THEN
     DELETE FROM public.estatisticas_escolares;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+    NEW.report := coalesce(NEW.report, '{}'::jsonb)
+      || jsonb_build_object('estatisticas_escolares', v_deleted);
   END IF;
   RETURN NEW;
 END;
@@ -105,6 +110,6 @@ DROP TRIGGER IF EXISTS sge_clear_school_statistics_after_reset
   ON public.sge_system_reset_state;
 
 CREATE TRIGGER sge_clear_school_statistics_after_reset
-  AFTER UPDATE OF generation ON public.sge_system_reset_state
+  BEFORE UPDATE OF generation ON public.sge_system_reset_state
   FOR EACH ROW
   EXECUTE FUNCTION public.sge_clear_school_statistics_on_reset();
