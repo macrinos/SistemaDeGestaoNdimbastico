@@ -427,6 +427,13 @@ async function generate(classCode,mapFile,template,options={}) {
         classCode+': designação curricular divergente ou em falta em '+ref);
     }
   }
+  const firstNameCell = termosXml.match(/<c\\b[^>]*\\br="F13"[^>]*>[\\s\\S]*?<\\/c>/);
+  assert.ok(firstNameCell, classCode+': célula do nome do aluno em falta');
+  assert.match(firstNameCell[0], /<b\\s*\\/>|<b\\s+val="1"\\s*\\/>/,
+    classCode+': o nome do aluno deve estar a negrito');
+  assert.match(firstNameCell[0], /<color\\s+rgb="FF000000"\\s*\\/>/,
+    classCode+': o nome do aluno deve ser preto como no exemplar');
+  mark('campos curriculares e formatação do nome verificados');
   mark('12 posições curriculares verificadas em todos os termos',students.length+' blocos · 11/12 disciplinas conforme o modelo');
   mark('cabeçalho fixo e títulos curriculares validados');
   const exemplarMerges=[
