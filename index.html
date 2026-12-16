@@ -385,6 +385,7 @@
         <div class="dash-hero-actions">
           <div id="prazo-countdown-banner" style="display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;cursor:default;transition:.3s"></div>
           <button class="btn btn-yl" id="btn-concluir-ano">🏁 Concluir Ano Lectivo</button>
+          <a class="btn btn-p admin-only" id="btn-gerir-professores" href="Sistema_Gestao_Professores%20(11).html" target="_blank" rel="noopener">👨‍🏫 Gerir Professores</a>
           <button class="btn btn-p" id="btn-anos-ant">🕓 Anos Anteriores</button>
         </div>
       </section>
@@ -1953,6 +1954,9 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div class="alert a-wa mb">Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). Não elimina os registos guardados no Supabase; estes serão novamente carregados quando iniciar sessão.</div>
               <button class="btn btn-d" id="btn-limpar-navegacao">🧹 Limpar Cache Local</button>
               <div id="limpar-nav-status" style="display:none;margin-top:8px;font-size:11px;color:var(--tx2)"></div>
+              <div class="alert a-wa mt" style="margin-top:14px">O reset elimina os dados escolares e as contas dos restantes utilizadores no servidor. A conta de administrador, as definições institucionais, as permissões administrativas e a insígnia são preservadas. Esta operação é irreversível.</div>
+              <button class="btn btn-d admin-only" id="btn-resetar-sistema" style="margin-top:8px">☢️ Resetar Sistema</button>
+              <div id="reset-sistema-status" style="display:none;margin-top:8px;font-size:12px;color:var(--tx2)"></div>
             </div>
           </div>
         </section>
