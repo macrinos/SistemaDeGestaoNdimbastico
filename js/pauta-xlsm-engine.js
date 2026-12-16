@@ -1829,10 +1829,17 @@
             if (noteHasValues(ownNotes)) note = ownNotes;
             else note = window.getN_map(notesMap, current.id, disciplines[1], currentYear);
           }
-          const mfd = typeof window.calcMFD === 'function'
-            ? window.calcMFD(note.mt1, note.mt2, note.mt3)
+          const mt1 = note.mt1 !== null && note.mt1 !== undefined && note.mt1 !== ''
+            ? note.mt1 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac1, note.npt1) : null);
+          const mt2 = note.mt2 !== null && note.mt2 !== undefined && note.mt2 !== ''
+            ? note.mt2 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac2, note.npt2) : null);
+          const mt3 = note.mt3 !== null && note.mt3 !== undefined && note.mt3 !== ''
+            ? note.mt3 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac3, note.npt3) : null);
+          const skipEjaPhysicalEducation = String(currentClass).startsWith('EJA') && d === 8;
+          const mfd = typeof window.calcMFD === 'function' && !skipEjaPhysicalEducation
+            ? window.calcMFD(mt1, mt2, mt3)
             : null;
-          const values = [note.mt1, note.mt2, note.mt3, mfd];
+          const values = skipEjaPhysicalEducation ? [null, null, null, null] : [mt1, mt2, mt3, mfd];
           for (let colIndex = 0; colIndex < currentBlock.dataCols.length; colIndex++) {
             const value = validMark(values[colIndex], current.nome + ' · ' + discipline + ' · Termo actual');
             setCurrent(currentBlock.dataCols[colIndex] + (currentDataRow + d), value, 'number');
