@@ -59,6 +59,31 @@ jobs:
           path: artifacts/modelos-originais/*.xlsm
           if-no-files-found: error
           retention-days: 7
+      - name: Instalar LibreOffice para validação visual
+        if: success()
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc
+      - name: Converter os cinco XLSM para PDF
+        if: success()
+        run: |
+          mkdir -p artifacts/pautas-pdf
+          shopt -s nullglob
+          files=(artifacts/pautas-xlsm/*.xlsm)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "Nenhum XLSM foi gerado para conversão."
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            libreoffice --headless --convert-to pdf --outdir artifacts/pautas-pdf "$file"
+          done
+          test "$(find artifacts/pautas-pdf -maxdepth 1 -name '*.pdf' | wc -l)" -eq 5
+      - name: Publicar PDFs para inspecção visual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pautas-xlsm-pdf-${{ github.run_number }}
+          path: artifacts/pautas-pdf/*.pdf
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Publicar XLSM de teste para inspecção manual
         if: always()
         uses: actions/upload-artifact@v4
