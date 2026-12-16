@@ -10,7 +10,7 @@ const dec=v=>v==null||v===''||!Number.isFinite(Number(v))?'':Number(v).toFixed(2
 const cls=c=>window.cls?window.cls(c):(c==='7'?'7.ª Classe':'8.ª Classe');
 const disc=a=>(window.discs?window.discs(a):(window.DISC_BASE||[])).slice(0,12);
 const note=(ns,a,d,y)=>window.getN?window.getN(ns,a.id,d,y||S().ano):{};
-const mfd=n=>{const v=[n.mt1,n.mt2,n.mt3];return v.some(x=>x!=null&&x!=='')?v.reduce((a,b)=>a+(b==null||b===''?0:Number(b)),0)/3:null;};
+const mfd=n=>{const v=[n.mt1,n.mt2,n.mt3];return v.some(x=>x!=null&&x!=='')?Math.round(v.reduce((a,b)=>a+(b==null||b===''?0:Number(b)),0)/3):null;};
 const avg=a=>{const x=a.filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);return x.length?x.reduce((p,q)=>p+q,0)/x.length:null;};
 const gender=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
 const obs=a=>a.observacao||a['observação']||a.obs||a.situacao||a['situação']||'';
@@ -183,7 +183,7 @@ async function printTerm(win){
  });
  const panels=order.map(cl=>{
   const h=hist[cl],hy=h?(h.anoLectivo||h.ano||S().ano):'',dd=h?disc(h):disc(a);
-  const rows=dd.map(d=>{const n=h?note(allN,h,d,hy):{};const f=mfd(n);return '<tr><td>'+esc(termDisciplineLabel(d))+'</td><td>'+dec(n.mt1)+'</td><td>'+dec(n.mt2)+'</td><td>'+dec(n.mt3)+'</td><td class="mfd">'+dec(f)+'</td><td>'+dec(n.ne)+'</td><td>'+dec(n.mfed)+'</td><td>'+dec(n.rec)+'</td></tr>';}).join('');
+  const rows=dd.map(d=>{const n=h?note(allN,h,d,hy):{};const f=mfd(n);return '<tr><td>'+esc(termDisciplineLabel(d))+'</td><td>'+dec(n.mt1)+'</td><td>'+dec(n.mt2)+'</td><td>'+dec(n.mt3)+'</td><td class="mfd">'+num(f)+'</td><td>'+dec(n.ne)+'</td><td>'+dec(n.mfed)+'</td><td>'+dec(n.rec)+'</td></tr>';}).join('');
   const dt=dtInfo(cl,h?h.turma:'');
   const label=cl===''?'':cl==='EJA1'?'1.º Ano EJA':cl==='EJA2'?'2.º Ano EJA':cl+'ª Classe';
   const period=h?.periodo||h?.turno||dt.periodo||'--';
