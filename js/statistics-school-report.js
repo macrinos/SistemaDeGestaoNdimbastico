@@ -54,20 +54,27 @@ function explicitExit(a){
  if(/desist|abandono/.test(text))return 'dropout';
  return '';
 }
-function dropoutAt(a,tri){
- const raw=a._desistidoTri;
- if(!raw)return false;
- const n=Number(raw);
- return Number.isFinite(n)&&n>0?tri>=n:true;
-}
-function statusFor(a,tri,marks,exit){
- if(exit)return exit;
- if(dropoutAt(a,tri))return 'dropout';
+function dropoutStatus(a,notesMap,year,dd){
+ if(a._desistidoTri)return true;
  const exam=String(a.classe)==='9'||String(a.classe)==='EJA2';
- const missing=marks.filter(v=>v===null).length;
- // Para 7.ª/8.ª/EJA1, ausência de pelo menos cinco disciplinas no trimestre
- // mantém a mesma regra de desistência usada no quadro estatístico actual.
- if(!exam&&missing>=5)return 'dropout';
+ if(exam)return false;
+ // Replica a regra da aba Estatística existente: cinco ou mais disciplinas
+ // sem MT e sem MAC em qualquer trimestre classificam o aluno como desistido.
+ for(let tri=1;tri<=3;tri++){
+  let missing=0;
+  dd.forEach(d=>{
+   const note=getNote(notesMap,a,d,year);
+   if(note['mt'+tri]===null||note['mt'+tri]===undefined){
+    if(note['mac'+tri]===null||note['mac'+tri]===undefined)missing++;
+   }
+  });
+  if(missing>=5)return true;
+ }
+ return false;
+}
+function statusFor(a,tri,marks,exit,isDropout){
+ if(exit)return exit;
+ if(isDropout)return 'dropout';
  return marks.length&&marks.every(v=>v!==null&&v>=10)?'approved':'failed';
 }
 function blankCounts(){return {approved:{M:0,F:0},failed:{M:0,F:0},dropout:{M:0,F:0},deceased:{M:0,F:0},transferred:{M:0,F:0}};}
@@ -75,11 +82,14 @@ function buildGroupStats(students,notesMap,year){
  const stats=[1,2,3].map(tri=>({tri,counts:blankCounts(),evaluated:{M:0,F:0},enrolled:{M:0,F:0},rates:{approved:{M:0,F:0},failed:{M:0,F:0},yield:{M:0,F:0},abandonment:{M:0,F:0}}}));
  students.forEach(a=>{
   const sexCode=gender(a),exit=explicitExit(a),dd=disciplines(a);
+  const isDropout=dropoutStatus(a,notesMap,year,dd);
   stats.forEach(row=>{
    const marks=dd.map(d=>trimesterMark(getNote(notesMap,a,d,year),row.tri));
-   const status=statusFor(a,row.tri,marks,exit);
+   const status=statusFor(a,row.tri,marks,exit,isDropout);
    row.counts[status][sexCode]++;
-   row.enrolled[sexCode]++;
+   // Transferidos à saída não permanecem no total de matriculados;
+   // desistidos e falecidos mantêm-se no universo de matrícula do período.
+   if(status!=='transferred')row.enrolled[sexCode]++;
   });
  });
  stats.forEach(row=>{
