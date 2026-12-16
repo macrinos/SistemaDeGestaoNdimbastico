@@ -235,12 +235,19 @@ async function render(){
  }
  finally{renderBusy=false;}
 }
-function cellStyle(fill,bold,align,fontSize){
- const fillArgb=String(fill||'FFFFFF').length===6?'FF'+fill:fill;
- const black='FF000000';
- return {fill:{patternType:'solid',fgColor:{rgb:fillArgb}},font:{name:'Times New Roman',sz:fontSize||10,bold:!!bold,color:{rgb:black}},alignment:{horizontal:align||'center',vertical:'center',wrapText:true},border:{top:{style:'thin',color:{rgb:black}},bottom:{style:'thin',color:{rgb:black}},left:{style:'thin',color:{rgb:black}},right:{style:'thin',color:{rgb:black}}}};
+function borderSide(style){return {style,color:{argb:'FF000000'}};}
+function styleExcelCell(cell,fill,bold,fontSize,border){
+ const argb='FF'+String(fill||'FFFFFF').replace(/^FF/i,'');
+ cell.fill={type:'pattern',pattern:'solid',fgColor:{argb}};
+ cell.font={name:'Times New Roman',size:fontSize||10,bold:!!bold,color:{argb:'FF000000'}};
+ cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};
+ cell.border=border||{top:borderSide('thin'),bottom:borderSide('thin'),left:borderSide('thin'),right:borderSide('thin')};
 }
-function addStyledSheet(X,group){
+function addExcelJsSheet(workbook,group){
+ const base=group.classCode==='EJA1'?'1º EJA':group.classCode==='EJA2'?'2º EJA':group.classCode+'ª';
+ let name=(base+' '+group.turma).replace(/[\\/?*\[\]:]/g,' ').trim().slice(0,31);
+ if(!name)name='Turma';
+ const ws=workbook.addWorksheet(name,{views:[{showGridLines:false}]});
  const rows=[
   ['MATRÍCULA E APROVEITAMENTO',...Array(22).fill('')],
   ['TRIMESTRE',...GROUPS_TOP.flatMap(g=>[g,''])],
@@ -252,89 +259,65 @@ function addStyledSheet(X,group){
   ['',...GROUPS_BOTTOM.flatMap(()=>['MF','F'])],
   ['III TRIMESTRE',...excelValuesForRow(group.statistics[2],true)]
  ];
- const ws=X.utils.aoa_to_sheet(rows);
- const merges=[{s:{r:0,c:0},e:{r:0,c:22}},{s:{r:1,c:0},e:{r:2,c:0}},{s:{r:6,c:0},e:{r:7,c:0}}];
- for(let i=0;i<11;i++){
-  merges.push({s:{r:1,c:1+i*2},e:{r:1,c:2+i*2}});
-  merges.push({s:{r:6,c:1+i*2},e:{r:6,c:2+i*2}});
- }
- ws['!merges']=merges;
- ws['!cols']=[{wch:18},...Array(22).fill({wch:8.4})];
- ws['!rows']=[{hpt:25},{hpt:34},{hpt:20},{hpt:22},{hpt:22},{hpt:9},{hpt:36},{hpt:20},{hpt:22}];
- ws['!pageSetup']={orientation:'landscape',paperSize:8,fitToWidth:1,fitToHeight:1};
- ws['!margins']={left:0.18,right:0.18,top:0.25,bottom:0.25,header:0.1,footer:0.1};
- ws['!sheetViews']=[{showGridLines:false}];
- for(let r=0;r<rows.length;r++){
+ ws.columns=[{width:18},...Array(22).fill({width:8.4})];
+ const heights=[25,34,20,22,22,9,36,20,22];
+ rows.forEach((row,r)=>{
+  ws.getRow(r+1).height=heights[r];
   for(let c=0;c<23;c++){
-   const addr=X.utils.encode_cell({r,c});
-   if(!ws[addr])ws[addr]={t:'s',v:''};
-   let style;
-   if(r===0)style=cellStyle('8CCB4E',true,'center',14);
-   else if(r===1||r===2||r===6||r===7)style=cellStyle('E5E1EF',true,'center',10);
-   else if(r===5)style=cellStyle('FFFFFF',false,'center',9);
-   else style=cellStyle(c===0?'E5E1EF':'FFFFFF',c===0,'center',10);
-   if(r===5)style.border={};
-   else{
-    const thin={style:'thin',color:{rgb:'FF000000'}},medium={style:'medium',color:{rgb:'FF000000'}};
-    style.border={top:(r===0||r===1||r===6)?medium:thin,bottom:(r===0||r===2||r===4||r===7||r===8)?medium:thin,left:c===0?medium:thin,right:(c===22||(c>=2&&c%2===0))?medium:thin};
-   }
-   ws[addr].s=style;
-   if((r===3||r===4||r===8)&&c>=15)ws[addr].z='0%';
+   const cell=ws.getCell(r+1,c+1);cell.value=row[c]??'';
+   if(r===5){cell.border={};continue;}
+   const fill=r===0?'8CCB4E':(r===1||r===2||r===6||r===7||c===0?'E5E1EF':'FFFFFF');
+   const bold=r===0||r===1||r===2||r===6||r===7||c===0;
+   const top=(r===0||r===1||r===6)?'medium':'thin';
+   const bottom=(r===0||r===2||r===4||r===7||r===8)?'medium':'thin';
+   const left=c===0?'medium':'thin';
+   const right=(c===22||(c>=2&&c%2===0))?'medium':'thin';
+   styleExcelCell(cell,fill,bold,r===0?14:10,{
+    top:borderSide(top),bottom:borderSide(bottom),left:borderSide(left),right:borderSide(right)
+   });
+   if((r===3||r===4||r===8)&&c>=15)cell.numFmt='0%';
   }
+ });
+ ws.mergeCells('A1:W1');
+ ws.mergeCells('A2:A3');
+ ws.mergeCells('A7:A8');
+ for(let i=0;i<11;i++){
+  const start=2+i*2,end=start+1;
+  ws.mergeCells(2,start,2,end);
+  ws.mergeCells(7,start,7,end);
+  const top=ws.getCell(2,start),bottom=ws.getCell(7,start);
+  top.border={top:borderSide('medium'),bottom:borderSide('thin'),left:borderSide(start===2?'medium':'thin'),right:borderSide('medium')};
+  bottom.border={top:borderSide('medium'),bottom:borderSide('thin'),left:borderSide(start===2?'medium':'thin'),right:borderSide('medium')};
  }
- const base=group.classCode==='EJA1'?'1º EJA':group.classCode==='EJA2'?'2º EJA':group.classCode+'ª';
- let name=(base+' '+group.turma).replace(/[\\/?*[\]:]/g,' ').trim().slice(0,31);
- if(!name)name='Turma';
- return {name,ws};
-}
-async function downloadWorkbook(X,wb,file){
- const Zip=window.JSZip;
- if(Zip&&typeof X.write==='function'){
-  const bytes=X.write(wb,{bookType:'xlsx',type:'array',cellStyles:true});
-  const zip=await Zip.loadAsync(bytes);
-  const setup='<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="1"/>';
-  const margins='<pageMargins left="0.18" right="0.18" top="0.25" bottom="0.25" header="0.1" footer="0.1"/>';
-  for(let i=0;i<wb.SheetNames.length;i++){
-   const path='xl/worksheets/sheet'+(i+1)+'.xml',entry=zip.file(path);
-   if(!entry)continue;
-   let xml=await entry.async('string');
-   if(!xml.includes('<sheetPr'))xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
-   else if(!xml.includes('<pageSetUpPr'))xml=xml.replace('</sheetPr>','<pageSetUpPr fitToPage="1"/></sheetPr>');
-   if(!xml.includes('<pageSetup')){
-    const marginStart=xml.indexOf('<pageMargins');
-    if(marginStart>=0){
-     const marginEnd=xml.indexOf('/>',marginStart)+2;
-     xml=xml.slice(0,marginEnd)+setup+xml.slice(marginEnd);
-    }else{
-     const pos=xml.indexOf('<ignoredErrors');
-     if(pos>=0)xml=xml.slice(0,pos)+margins+setup+xml.slice(pos);
-     else xml=xml.replace('</worksheet>',margins+setup+'</worksheet>');
-    }
-   }
-   zip.file(path,xml);
-  }
-  const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-  const url=window.URL.createObjectURL(blob),anchor=document.createElement('a');
-  anchor.href=url;anchor.download=file;anchor.style.display='none';
-  document.body.appendChild(anchor);anchor.click();anchor.remove();
-  setTimeout(()=>window.URL.revokeObjectURL(url),1000);
- }else{
-  if(typeof X.writeFile!=='function')throw new Error('Biblioteca de exportação Excel não está disponível.');
-  X.writeFile(wb,file,{bookType:'xlsx',cellStyles:true});
- }
+ ws.getCell('A1').alignment={horizontal:'center',vertical:'middle',wrapText:true};
+ ws.getCell('A2').border.bottom=borderSide('medium');
+ ws.getCell('A7').border.bottom=borderSide('medium');
+ ws.pageSetup={
+  paperSize:8,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:1,
+  margins:{left:0.18,right:0.18,top:0.25,bottom:0.25,header:0.1,footer:0.1}
+ };
+ ws.pageSetup.printArea='A1:W9';
+ return ws;
 }
 async function exportExcel(data){
- const X=window.XLSX;if(!X||!X.utils||!X.writeFile)throw new Error('Biblioteca Excel não está disponível.');
+ const ExcelJS=window.ExcelJS;
+ if(!ExcelJS||typeof ExcelJS.Workbook!=='function')throw new Error('Biblioteca de geração Excel não está disponível.');
  if(!data.groups.length)throw new Error('Não existem turmas para exportar no ano lectivo activo.');
- const wb=X.utils.book_new(),seen=new Set();
+ const wb=new ExcelJS.Workbook();
+ wb.creator='SGE Escolar';wb.subject='Estatística escolar por turma';wb.title='Matrícula e Aproveitamento — '+data.year;wb.created=new Date();
+ const seen=new Set();
  data.groups.forEach(g=>{
-  const item=addStyledSheet(X,g);let name=item.name,n=2;
-  while(seen.has(name)){const suffix=' ('+n+')';n++;name=item.name.slice(0,31-suffix.length)+suffix;}
-  seen.add(name);X.utils.book_append_sheet(wb,item.ws,name);
+  let ws=addExcelJsSheet(wb,g),base=ws.name,n=2;
+  while(seen.has(ws.name)){const suffix=' ('+n+')';n++;ws.name=base.slice(0,31-suffix.length)+suffix;}
+  seen.add(ws.name);
  });
- wb.Props={Title:'Matrícula e Aproveitamento — '+data.year,Subject:'Estatística escolar por turma',Author:'SGE Escolar',CreatedDate:new Date()};
+ const buffer=await wb.xlsx.writeBuffer();
+ const blob=new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
  const file='estatistica_matricula_aproveitamento_'+String(data.year).split('/').join('_').split(' ').join('_')+'.xlsx';
- await downloadWorkbook(X,wb,file);
+ const url=window.URL.createObjectURL(blob),anchor=document.createElement('a');
+ anchor.href=url;anchor.download=file;anchor.style.display='none';
+ document.body.appendChild(anchor);anchor.click();anchor.remove();
+ setTimeout(()=>window.URL.revokeObjectURL(url),1000);
  if(typeof window.toast==='function')window.toast('Excel criado com '+data.groups.length+' turma(s), uma folha por turma.','success');
 }
 async function handleExport(e){
