@@ -52,7 +52,7 @@ assert.match(engine, /bold\.setAttribute\('val', '0'\)/);
 assert.match(engine, /text: '_'.repeat\(Math.max\(0, width - text.length\)\)/);
 assert.match(engine, /function splitMerge\(ref, ranges\)/);
 assert.match(engine, /return \{ clear, set, setRichText, splitMerge \}/);
-assert.match(engine, /writeTermStudentIdentity\(pkg, map, students\)/);
+assert.match(engine, /writeTermStudentIdentity\(pkg, map, students, disciplines\)/);
 assert.match(engine, /starts\[d\] \+ d \* extraPerBlock/);
 const expandBlock = engine.slice(engine.indexOf('function expandForRoster'), engine.indexOf('async function verifyAndGenerate'));
 assert.ok(expandBlock.indexOf('map.quarterSummarySheets') < expandBlock.indexOf('const finalCap'), 'As folhas trimestrais devem expandir antes da Pauta Final.');
