@@ -495,6 +495,10 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   if(classCode==='9') assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar de referência');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
+  assert.equal(cellDisplayText(termosXml,'AA18',sharedStrings),'Nº 1',classCode+': primeiro termo deve ter numeração 1');
+  assert.equal(cellDisplayText(termosXml,'AA66',sharedStrings),'Nº 2',classCode+': segundo termo deve ter numeração 2');
+  assert.equal(cellDisplayText(termosXml,'AA'+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
+    classCode+': último termo deve ter a numeração sequencial correcta');
   const guardianLine = cellTextXml(termosXml,'E16');
   const workplaceLabel = cellTextXml(termosXml,'P16');
   const workplaceValue = cellTextXml(termosXml,'S16');
