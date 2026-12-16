@@ -96,7 +96,7 @@ function cellDisplayText(sheetXml, ref, sharedStrings) {
     return indexed.type==='inlineStr'?indexed.inline:indexed.value;
   }
   // Fallback pontual para serializações não canónicas; evita criar DOM global.
-  const match=sheetXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+  const match=sheetXml.match(new RegExp('<c\b(?=[^>]*\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
   if(!match)return indexed?.type==='s'?(sharedStrings[Number(indexed.value)]||''):(indexed?.inline||indexed?.value||'');
   const attrs=(match[0].match(/^<c\b([^>]*)>/)||[])[1]||'';
   const body=match[1]||'';
@@ -385,11 +385,11 @@ async function generate(classCode,mapFile,template,options={}) {
     'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
   mark('a indexar mesclagens');
-const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),match=>match[1]));
+const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
   const exemplarPath=path.join(root,'docs/modelos-exame/9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm');
   const exemplarZip=await JSZip.loadAsync(fs.readFileSync(exemplarPath),{checkCRC32:true});
   const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
-  const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),match=>match[1]);
+  const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
   const exemplarMergeSet=new Set(exemplarMergeList);
   mark('comparação integral de mesclagens com o exemplar',JSON.stringify({
     exemplarCount:exemplarMergeList.length,generatedCount:actualMerges.size,
