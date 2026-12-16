@@ -708,11 +708,11 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   }
   const currentTermFormulaCell = ({'7':'F21','8':'N21','9':'V21',EJA1:'F21',EJA2:'N21'})[classCode];
   assert.ok(hasFormulaXml(termosXml,currentTermFormulaCell),classCode+': fórmula do termo da classe actual foi preservada');
-  const allTermFormulas=[...termosXml.matchAll(/<f(?:\\s[^>]*)?>([\\s\\S]*?)<\\/f>/g)].map(match=>match[1]);
+  const allTermFormulas=[...termosXml.matchAll(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/g)].map(match=>match[1]);
   assert.equal(allTermFormulas.filter(formula=>formula.includes('#REF!')).length,0,classCode+': ainda existem referências #REF! nos Termos');
   const formulaAt=ref=>{
-    const cell=termosXml.match(new RegExp('<c\\\\b(?=[^>]*\\\\br="'+ref+'"[^>]*)[^>]*>([\\\\s\\\\S]*?)</c>'));
-    return cell ? ((cell[1].match(/<f(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/f>/)||[])[1]||'') : '';
+    const cell=termosXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+    return cell ? ((cell[1].match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/)||[])[1]||'') : '';
   };
   if(classCode==='9'){
     assert.equal(formulaAt('Z2037'),"'Pauta Final'!E58",'9.ª: fórmula do 43.º aluno deve apontar para a linha 58 da Pauta Final');
