@@ -467,8 +467,13 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': cabeçalho fixo em falta no segundo termo na célula '+ref);
   }
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
-  assert.ok(cellTextXml(termosXml,'E'+(16+secondTermOffset)).includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
-  assert.ok(cellTextXml(termosXml,'E'+(17+secondTermOffset)).includes('923000001'),classCode+': contacto do segundo aluno');
+  const secondGuardianLine = cellTextXml(termosXml,'E'+(16+secondTermOffset));
+  const secondContactsLine = cellTextXml(termosXml,'E'+(17+secondTermOffset));
+  assert.ok(secondGuardianLine.startsWith('Encarregado de educação '),classCode+': espaço entre rótulo e encarregado no segundo termo');
+  assert.ok(secondGuardianLine.includes(' Local de trabalho '),classCode+': espaçamento do local de trabalho no segundo termo');
+  assert.ok(secondGuardianLine.includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
+  assert.ok(secondContactsLine.startsWith('Contactos '),classCode+': espaço entre rótulo e contacto no segundo termo');
+  assert.ok(secondContactsLine.includes('923000001'),classCode+': contacto do segundo aluno');
   assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito, Município de Lobito',classCode+': naturalidade e município');
