@@ -63,6 +63,7 @@
   utilizador pede exportação PDF (lazy loading). Poupa ~200 KB no boot inicial.
 -->
 <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 
@@ -91,7 +92,7 @@
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
 <script defer src="js/documents-models.js"></script>
 <script defer src="js/print-templates-78.js"></script>
-<script defer src="js/statistics-model-78.js"></script>
+<script defer src="js/statistics-school-report.js"></script>
 
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
 <script defer src="js/sge-migration-patch.js"></script>
@@ -815,7 +816,7 @@
       <div class="sh">
         <div class="sh-title">📉 Estatística</div>
         <div class="sh-actions">
-          <button class="btn btn-s btn-sm" id="btn-exp-excel-est">📊 Exportar Excel</button>
+          <button class="btn btn-s btn-sm" id="btn-exp-excel-est">📊 Exportar Excel — Todas as Turmas</button>
           <button class="btn btn-p btn-sm" id="btn-print-est">🖨️ Imprimir Relatório</button>
         </div>
       </div>
@@ -825,6 +826,14 @@
         <div class="fg"><label class="fl">Trimestre</label>
           <select class="fc" id="est-tri"><option value="">Geral</option><option value="1">1º Trimestre</option><option value="2">2º Trimestre</option><option value="3">3º Trimestre</option></select>
         </div>
+      </div>
+
+      <div class="card mb" id="est-matricula-aproveitamento">
+        <div class="flex aic jb wrap gap mb">
+          <div class="card-title" style="margin:0">📊 Matrícula e Aproveitamento por Turma</div>
+          <div id="est-stats-persist-status" class="sge-stat-persist" aria-live="polite">A aguardar cálculo estatístico...</div>
+        </div>
+        <div id="est-matricula-aproveitamento-list"></div>
       </div>
 
       <!-- KPI Cards -->
@@ -854,16 +863,10 @@
         </div>
       </div>
 
-      <!-- Evolução trimestral + médias por disciplina -->
-      <div class="g2 mb">
-        <div class="cw">
-          <div class="card-title" style="margin-bottom:8px">📈 Evolução da Taxa de Aprovação (T1→T2→T3)</div>
-          <canvas id="est-ch-evolucao" style="max-height:200px"></canvas>
-        </div>
-        <div class="cw">
-          <div class="card-title" style="margin-bottom:8px">🎯 Médias por Disciplina</div>
-          <canvas id="est-ch-dis" style="max-height:200px"></canvas>
-        </div>
+      <!-- Evolução trimestral -->
+      <div class="cw mb">
+        <div class="card-title" style="margin-bottom:8px">📈 Evolução da Taxa de Aprovação (T1→T2→T3)</div>
+        <canvas id="est-ch-evolucao" style="max-height:200px"></canvas>
       </div>
 
       <!-- Tabela detalhada por disciplina -->
@@ -883,18 +886,6 @@
             <tbody id="est-dis-tbody"></tbody>
           </table>
         </div>
-      </div>
-
-      <!-- Ranking de turmas -->
-      <div class="card mb">
-        <div class="card-title mb" style="margin-bottom:10px">🏫 Ranking de Turmas</div>
-        <div id="est-ranking-turmas"></div>
-      </div>
-
-      <!-- Histograma de médias -->
-      <div class="cw mb">
-        <div class="card-title" style="margin-bottom:8px">📊 Distribuição de Médias Finais</div>
-        <canvas id="est-ch-hist" style="max-height:180px"></canvas>
       </div>
 
       <!-- Quadro de honra -->
@@ -1019,7 +1010,7 @@
           <div class="fg"><label class="fl">Linha 4</label><input type="text" class="fc" id="d-cab4"></div>
           <div class="fg"><label class="fl">Linha 5 (Nome Escola)</label><input type="text" class="fc" id="d-cab5"></div>
         </div>
-        <div class="card">
+        <div class="card" style="display:none" aria-hidden="true">
           <div class="card-title mb" style="margin-bottom:12px">✍️ Assinaturas</div>
           <div class="fg"><label class="fl">Director(a)</label><input type="text" class="fc" id="d-dir"></div>
           <div class="fg"><label class="fl">Subdir. Pedagógico(a)</label><input type="text" class="fc" id="d-sped"></div>
@@ -1091,7 +1082,7 @@
         </div>
       </div>
 
-      <div class="card mt">
+      <div class="card mt" style="display:none" aria-hidden="true">
         <div class="card-title mb" style="margin-bottom:12px">📐 Margens dos Documentos Impressos</div>
         <div class="alert a-in" style="margin-bottom:12px">ℹ️ Defina as margens para todos os documentos imprimíveis.</div>
         <div class="margin-grid">
