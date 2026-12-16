@@ -1563,7 +1563,20 @@
       cell.appendChild(is);
       return true;
     }
-    return { clear, set, setRichText };
+    function addMerge(ref) {
+      const merges = firstByName(doc, 'mergeCells');
+      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
+      if (Array.from(merges.children).some(node =>
+        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
+      )) return true;
+      const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
+      merge.setAttribute('ref', ref);
+      merges.appendChild(merge);
+      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
+      merges.setAttribute('count', String(count));
+      return true;
+    }
+    return { clear, set, setRichText, addMerge };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
