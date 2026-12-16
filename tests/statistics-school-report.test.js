@@ -28,6 +28,8 @@ function createHarness(){
  ['Português','Matemática'].forEach(d=>{add('eja1f',d,1,11);add('eja1f',d,2,12);add('eja1f',d,3,13);});
  // Nota baixa de Educação Física não pode reprovar o EJA1, disciplina não incluída no currículo oficial EJA.
  add('eja1f','Ed. Física',1,0);
+ const fallbackNote=notes.find(n=>n.alunoId==='s7m'&&n.disciplina==='Biologia');
+ fallbackNote.mt1=null;fallbackNote.mac1=10;fallbackNote.npt1=14;
  const persisted={rows:[],upsertOptions:null};
  const workbook={value:null,filename:null};
  const XLSX={
