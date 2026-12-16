@@ -554,6 +554,27 @@
       if (n.textContent) n.textContent = shiftFormulaForSheet(n.textContent, targetSheet, '', at, count);
     }
   }
+
+  function setTermPrintArea(pkg, studentCount) {
+    const sheetName = 'Termos de Frequência';
+    const sheets = childrenByName(pkg.workbookDoc, 'sheet');
+    const sheetIndex = sheets.findIndex(sheet => sheet.getAttribute('name') === sheetName);
+    if (sheetIndex < 0) throw new Error('Não foi possível localizar a folha dos Termos no livro XLSM.');
+    const definedNames = firstByName(pkg.workbookDoc, 'definedNames');
+    if (!definedNames) throw new Error('O modelo XLSM não contém nomes definidos para configurar a área de impressão dos Termos.');
+    const printArea = Array.from(definedNames.children).find(node =>
+      node.localName === 'definedName' &&
+      node.getAttribute('name') === '_xlnm.Print_Area' &&
+      Number(node.getAttribute('localSheetId')) === sheetIndex
+    );
+    if (!printArea) throw new Error('O modelo XLSM não contém uma área de impressão definida para os Termos de Frequência.');
+    // Cada aluno ocupa um bloco de 48 linhas; o bloco imprimível começa na
+    // linha 3 e termina na linha 48*N. Alguns modelos-base trazem a área
+    // apontada para um único aluno antigo, ocultando os restantes no PDF.
+    const lastRow = 48 * Math.max(1, Number(studentCount) || 1);
+    printArea.textContent = "'Termos de Frequência'!$E$3:$AC$" + lastRow;
+    return { sheetIndex, lastRow };
+  }
   function expandSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const extra = rosterCount - capacity;
     if (extra <= 0) return 0;
@@ -1887,7 +1908,9 @@
       const studentDataStats = writeStudentData(pkg, map, students);
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
       const termIdentityStats = writeTermStudentIdentity(pkg, map, students);
+      const termPrintArea = setTermPrintArea(pkg, students.length);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
+      reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
