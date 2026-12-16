@@ -65,7 +65,21 @@ function cellValueXml(xml, ref) {
   }
   return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
 }
-function cellDisplayText(doc, ref, sharedStrings) {
+function decodeXmlText(value) {
+  return String(value||'').replace(/&(#x[0-9a-f]+|#\\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
+    if(entity[0]==='#'){
+      const hex=entity[1]?.toLowerCase()==='x';
+      const code=Number.parseInt(entity.slice(hex?2:1),hex?16:10);
+      return Number.isFinite(code)?String.fromCodePoint(code):_;
+    }
+    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[entity.toLowerCase()]??_;
+  });
+}
+
+// Lê apenas a célula pedida no XML original. Não cria um índice DOM com
+// centenas de milhares de células para validar somente os 80 campos fixos.
+function cellDisplayText(sheetXml, ref, sharedStrings) {
+  const escapedRef=ref.replace(/[.*+?^\\${}()|[\\]\\\\]/g,'\\function cellDisplayText(doc, ref, sharedStrings) {
   const cell=cellIndex(doc).get(ref);
   if(!cell)return '';
   const type=cell.getAttribute('t');
@@ -75,6 +89,23 @@ function cellDisplayText(doc, ref, sharedStrings) {
   }
   if(type==='inlineStr') return [...cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(node=>node.textContent||'').join('');
   return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
+}');
+  const cellMatch=sheetXml.match(new RegExp(
+    '<c\\b(?=[^>]*\\br="'+escapedRef+'"(?:\\s|>))([^>]*)>([\\s\\S]*?)<\\/c\\s*>'
+  ));
+  if(!cellMatch)return '';
+  const attributes=cellMatch[1]||'';
+  const body=cellMatch[2]||'';
+  const type=(attributes.match(/\\bt="([^"]+)"/)||[])[1]||'';
+  if(type==='s'){
+    const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+    return sharedStrings[Number(value)]||'';
+  }
+  if(type==='inlineStr'){
+    return Array.from(body.matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t\\s*>/g),m=>decodeXmlText(m[1])).join('');
+  }
+  const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+  return decodeXmlText(value);
 }
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
@@ -335,7 +366,7 @@ async function generate(classCode,mapFile,template,options={}) {
   };
   mark('a validar cabeçalho fixo',Object.keys(exemplarHeader).length+' células');
   for(const [ref,expected] of Object.entries(exemplarHeader)){
-    assert.equal(cellDisplayText(termosDoc,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
   }
   mark('cabeçalho fixo validado');
   const exemplarMerges=[
