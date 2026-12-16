@@ -309,7 +309,7 @@ function ensureExcelJS(){
  excelJsLoadPromise=new Promise((resolve,reject)=>{
   const script=document.createElement('script');
   script.src=EXCELJS_URL;
-  script.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(new Error('ExcelJS não ficou disponível após o carregamento.'));
+  script.onload=()=>{if(window.ExcelJS)resolve(window.ExcelJS);else{excelJsLoadPromise=null;reject(new Error('ExcelJS não ficou disponível após o carregamento.'));}};
   script.onerror=()=>{excelJsLoadPromise=null;reject(new Error('Não foi possível carregar a biblioteca ExcelJS. Verifique a ligação e tente novamente.'));};
   document.head.appendChild(script);
  });
