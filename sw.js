@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento1';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -29,7 +29,7 @@ const PRECACHE_ASSETS = [
   '/docs/modelos-exame/MODELOS%20DE%20CERTIFICADOS%20-%20EJA%20-%20C%C3%B3pia.docx',
   '/js/documents-models.js',
   '/js/print-templates-78.js',
-  '/js/statistics-model-78.js',
+  '/js/statistics-school-report.js',
   '/js/sge-migration-patch.js',
   '/js/melhorias.js',
   '/js/sge-topbar.js',
@@ -41,7 +41,8 @@ const PRECACHE_ASSETS = [
   '/js/sge-perf2.js',
   '/js/sge-auth.js',
   // Bibliotecas externas essenciais: ficam disponíveis no cache para arranque offline.
-  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+  'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
