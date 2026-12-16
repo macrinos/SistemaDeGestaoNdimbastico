@@ -15,7 +15,9 @@ function createHarness(){
  ];
  const notes=[];
  function add(id,disc,tri,mark){
-  notes.push({id:id+'__'+disc+'__'+year.replace('/','_'),alunoId:id,disciplina:disc,anoLectivo:year,['mt'+tri]:mark});
+  let note=notes.find(n=>n.alunoId===id&&n.disciplina===disc);
+  if(!note){note={id:id+'__'+disc+'__'+year.replace('/','_'),alunoId:id,disciplina:disc,anoLectivo:year};notes.push(note);}
+  note['mt'+tri]=mark;
  }
  ['Português','Matemática','Biologia'].forEach(d=>{
   add('s7m',d,1,12);add('s7m',d,2,13);add('s7m',d,3,14);
