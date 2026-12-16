@@ -993,20 +993,39 @@
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
   const _RESET_GENERATION_KEY = 'sge_reset_generation';
+  const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
+  let _resetGenerationCheckedAt = 0;
   let _resetGenerationBlocked = false;
 
-  // Antes de qualquer envio, comparar a geração do servidor com a deste
-  // dispositivo. Se houve reset, eliminar todo o cache operacional e as
-  // filas antigas; as definições e a insígnia serão novamente descarregadas.
+  // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
+  // continua a rejeitar escritas mesmo no intervalo entre verificações.
   async function _ensureResetGeneration() {
     if (_resetGenerationBlocked) return false;
     if (_resetGenerationPromise) return _resetGenerationPromise;
+    if (Date.now() - _resetGenerationCheckedAt < _RESET_GENERATION_RECHECK_MS) return true;
+
     _resetGenerationPromise = (async () => {
-      const generation = Number(window._SGE_RESET_GENERATION);
-      if (!Number.isSafeInteger(generation) || generation < 0) {
-        throw new Error('Geração de segurança do servidor indisponível.');
+      const fb = _SB();
+      const client = fb && fb.db && fb.db._supabaseClient;
+      if (!client || typeof client.rpc !== 'function') {
+        throw new Error('Cliente Supabase indisponível para validar a geração.');
       }
+      const { data: serverGeneration, error: generationError } =
+        await client.rpc('sge_get_reset_generation');
+      const generation = Number(serverGeneration);
+      if (generationError || !Number.isSafeInteger(generation) || generation < 0) {
+        throw new Error(generationError?.message || 'Geração de segurança do servidor inválida.');
+      }
+      if (!client.rest || !client.rest.headers) {
+        throw new Error('Não foi possível actualizar o cabeçalho de segurança do Supabase.');
+      }
+      client.rest.headers = {
+        ...client.rest.headers,
+        'x-sge-generation': String(generation)
+      };
+      window._SGE_RESET_GENERATION = generation;
+
       let stored = null;
       try {
         const raw = localStorage.getItem(_RESET_GENERATION_KEY);
@@ -1020,8 +1039,8 @@
         if (error && error.message) throw error;
       }
 
-      // A primeira instalação só pode adoptar geração zero. Se já houve
-      // reset, a ausência do marcador significa cache antigo não confiável.
+      // A primeira instalação só adopta geração zero. Se já houve reset,
+      // a ausência do marcador significa que o cache antigo não é confiável.
       const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
       if (mustInvalidate) {
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
@@ -1057,8 +1076,6 @@
           window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false;
         }
 
-        // Remover apenas filas pendentes de sincronização; manter a sessão
-        // autenticada e os dados de identidade necessários ao arranque.
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const key = localStorage.key(i);
@@ -1073,6 +1090,7 @@
       }
 
       localStorage.setItem(_RESET_GENERATION_KEY, String(generation));
+      _resetGenerationCheckedAt = Date.now();
       _syncLog('🛡️', 'Geração de segurança validada (' + generation + ').', 'success');
       return true;
     })().catch(error => {
@@ -1081,6 +1099,8 @@
       _syncLog('⛔', 'Sincronização bloqueada por falha na validação de segurança.', 'error');
       _toast('Sincronização bloqueada: ' + (error.message || error), 'error', 9000);
       return false;
+    }).finally(() => {
+      _resetGenerationPromise = null;
     });
     return _resetGenerationPromise;
   }
