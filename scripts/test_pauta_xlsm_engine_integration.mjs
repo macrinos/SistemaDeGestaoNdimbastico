@@ -268,6 +268,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
     .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
+  mark('sharedStrings convertidas',sharedStrings.length+' entradas');
   const exemplarHeader={
     E5:'REPÚBLICA DE ANGOLA',
     E6:'GOVERNO PROVINCIAL DE BENGUELA',
@@ -332,17 +333,21 @@ async function generate(classCode,mapFile,template,options={}) {
     L48:'_________/_________________/__________',
     W48:'_________/_________________/__________'
   };
+  mark('a validar cabeçalho fixo',Object.keys(exemplarHeader).length+' células');
   for(const [ref,expected] of Object.entries(exemplarHeader)){
     assert.equal(cellDisplayText(termosDoc,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
   }
+  mark('cabeçalho fixo validado');
   const exemplarMerges=[
     'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
     'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
     'F14:H14','J14:K14','T14:U14','I15:L15','T15:U15','AA15:AB15',
     'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
+  mark('a indexar mesclagens');
   const actualMerges=new Set([...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','mergeCell')].map(node=>node.getAttribute('ref')));
   for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
+  mark('mesclagens validadas',actualMerges.size+' intervalos');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
   let exemplarTermDrawing=false;
   for(const drawingName of drawingNames){
@@ -351,9 +356,12 @@ async function generate(classCode,mapFile,template,options={}) {
     const anchors=drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','twoCellAnchor').length+
       drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','oneCellAnchor').length;
     if(pics===89&&anchors===89) exemplarTermDrawing=true;
+    mark('desenho inspeccionado',drawingName+' · '+pics+' imagens');
   }
   assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
+  mark('desenhos validados');
   const termRows=[...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','row')].map(row=>Number(row.getAttribute('r')));
+  mark('linhas dos Termos indexadas',termRows.length+' linhas');
   assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
