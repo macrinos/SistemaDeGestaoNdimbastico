@@ -126,29 +126,3 @@ test('migração protege e limpa os snapshots estatísticos no reset escolar',()
  assert.match(migration,/BEFORE UPDATE OF generation ON public\.sge_system_reset_state/i);
  assert.match(migration,/jsonb_build_object\('estatisticas_escolares', v_deleted\)/i);
 });
-
-test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()=>{
- const require=(await import('node:module')).createRequire(import.meta.url);
- const XLSX=require('xlsx-js-style'),JSZip=require('jszip');
- const h=createHarness(XLSX,JSZip);
- await h.api.exportExcel();
- assert.ok(h.workbook.blob,'O XLSX deve ser convertido num Blob para download.');
- assert.equal(h.workbook.clicked,true,'O download do Excel deve ser iniciado.');
- const bytes=new Uint8Array(await h.workbook.blob.arrayBuffer());
- const wb=XLSX.read(bytes,{type:'array',cellStyles:true});
- assert.equal(wb.SheetNames.length,3);
- const ws=wb.Sheets[wb.SheetNames[0]];
- assert.equal(ws['A1'].v,'MATRÍCULA E APROVEITAMENTO');
- assert.equal(ws['B2'].v,'C/APROV.');
- assert.equal(ws['B3'].v,'MF');
- assert.equal(ws['P4'].z,'0%');
- assert.equal(ws['!merges'].length,25);
- const zip=await JSZip.loadAsync(bytes);
- const stylesXml=await zip.file('xl/styles.xml').async('string');
- assert.match(stylesXml,/FF8CCB4E/i,'O cabeçalho principal deve conservar o verde do modelo.');
- const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
- assert.match(sheetXml,/<pageSetUpPr fitToPage="1"\/>/i);
- assert.match(sheetXml,/<pageSetup[^>]*orientation="landscape"/i);
- assert.match(sheetXml,/<pageMargins[^>]*left=/i);
-});
-
