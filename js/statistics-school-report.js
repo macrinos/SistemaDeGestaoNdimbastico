@@ -161,19 +161,32 @@ function tableHtml(rows,bottom){
 }
 function renderGroups(data){
  const host=$('est-matricula-aproveitamento-list');if(!host)return;
- const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
- if(!selectedClass||!selectedTurma){
-  host.innerHTML='<div class="empty"><div class="empty-ico">🔎</div><h3>Seleccione uma classe e uma turma para consultar a estatística.</h3><p>É apresentada uma turma de cada vez. Para exportar todas, utilize o botão Excel.</p></div>';
-  return;
- }
- const groups=data.groups.filter(g=>g.classCode===selectedClass&&g.turma===selectedTurma);
- if(!groups.length){host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Não existem dados para a classe e turma seleccionadas.</h3></div>';return;}
- host.innerHTML=groups.map(g=>{
-  const first=g.statistics.filter(x=>x.tri===1||x.tri===2),third=g.statistics.filter(x=>x.tri===3);
-  return '<section class="sge-stat-turma"><div class="sge-stat-turma-title">'+esc(g.classLabel)+' · Turma '+esc(g.turma)+(g.periodo?' · '+esc(g.periodo):'')+'</div>'+
-   '<div class="sge-stat-block"><div class="sge-stat-subtitle">I e II Trimestres</div>'+tableHtml(first,false)+'</div>'+
-   '<div class="sge-stat-block"><div class="sge-stat-subtitle">III Trimestre</div>'+tableHtml(third,true)+'</div></section>';
- }).join('');
+ if(!data.groups.length){host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Não existem dados estatísticos no ano lectivo activo.</h3></div>';return;}
+ // Este quadro é geral: agrega todas as classes/turmas. O filtro não o deve ocultar.
+ const allStudents=data.groups.flatMap(g=>g.students);
+ const statistics=[1,2,3].map(tri=>{
+  const parts=data.groups.map(g=>g.statistics.find(x=>x.tri===tri)).filter(Boolean);
+  const counts=blankCounts(),evaluated={M:0,F:0},enrolled={M:0,F:0};
+  parts.forEach(p=>{
+   Object.keys(counts).forEach(k=>['M','F'].forEach(sex=>counts[k][sex]+=p.counts[k][sex]));
+   ['M','F'].forEach(sex=>{evaluated[sex]+=p.evaluated[sex];enrolled[sex]+=p.enrolled[sex];});
+  });
+  const rates={approved:{},failed:{},yield:{},abandonment:{}};
+  ['M','F'].forEach(sex=>{
+   const ev=evaluated[sex],en=enrolled[sex];
+   rates.approved[sex]=ev?counts.approved[sex]/ev:0;
+   rates.failed[sex]=ev?counts.failed[sex]/ev:0;
+   rates.yield[sex]=en?counts.approved[sex]/en:0;
+   rates.abandonment[sex]=en?counts.dropout[sex]/en:0;
+  });
+  return {tri,counts,evaluated,enrolled,rates};
+ });
+ const group={statistics};
+ const first=statistics.filter(x=>x.tri===1||x.tri===2),third=statistics.filter(x=>x.tri===3);
+ const classes=new Set(data.groups.map(g=>g.classCode));
+ host.innerHTML='<section class="sge-stat-turma"><div class="sge-stat-turma-title">ESTATÍSTICA GERAL DA ESCOLA · '+classes.size+' classes · '+data.groups.length+' turmas · '+allStudents.length+' alunos</div>'+
+  '<div class="sge-stat-block"><div class="sge-stat-subtitle">I e II Trimestres</div>'+tableHtml(first,false)+'</div>'+
+  '<div class="sge-stat-block"><div class="sge-stat-subtitle">III Trimestre</div>'+tableHtml(third,true)+'</div></section>';
 }
 function snapshotPayload(data){
  return data.groups.map(g=>({
@@ -221,7 +234,7 @@ function ensureStyles(){
   '#est-matricula-aproveitamento .sge-stat-table .sge-stat-main-title{background:#8ccb4e;font-size:13px;font-weight:800;border:2px solid #111;padding:6px}'+
   '#est-matricula-aproveitamento .sge-stat-table .first-col{background:#e5e1ef;font-weight:800;width:112px}'+
   '#est-matricula-aproveitamento .sge-stat-table tbody th{font-size:10px}'+
-  '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:800;color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important}'+
+  '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:800!important;color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important;text-shadow:none!important}'+
   '#est-matricula-aproveitamento .sge-stat-table th{color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important}'+
   '#est-matricula-aproveitamento .sge-stat-table td{background:#fff!important}'+
   '@media(max-width:760px){#est-matricula-aproveitamento{padding:10px}#est-matricula-aproveitamento .sge-stat-turma{padding:8px}#est-matricula-aproveitamento .sge-stat-table{font-size:9px;min-width:1060px}}';
