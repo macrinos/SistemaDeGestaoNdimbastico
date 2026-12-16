@@ -29,7 +29,7 @@ test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
  assert.match(termSource,/.term-panel table{height:78mm;min-height:78mm;max-height:78mm;flex:0 0 78mm/);
  assert.match(termSource,/.term-panel tbody tr{height:5.5mm;max-height:5.5mm}/);
  assert.match(termSource,/overflow:hidden;line-height:1/);
- assert.match(termSource,/\.term-panel th:first-child,\.term-panel td:first-child\{text-align:left;width:28mm;white-space:nowrap\}/);
+ assert.match(termSource,/\.term-panel th:first-child,\.term-panel td:first-child\{text-align:left;width:36mm;white-space:nowrap\}/);
  assert.match(termSource,/\.term-panel \.director-sign\{height:8mm;min-height:8mm;max-height:8mm;flex:0 0 8mm\}/);
  assert.match(termSource,/\.term-panel \.term-date\{height:6mm;min-height:6mm;max-height:6mm;flex:0 0 6mm;margin-top:1mm\}/);
 });
