@@ -60,7 +60,7 @@ test('Cada coluna identifica a classe, turma, número de ordem, período e ano l
  assert.match(termSource,/Turma: '\+esc\(h\?h\.turma:'--'\)/);
  assert.match(termSource,/Período: '\+esc\(period\)/);
  assert.match(termSource,/Ano Lectivo '\+esc\(hy\|\|'---'\)/);
- assert.match(termSource,/label\+'<\\/b><span>Turma:/);
+ assert.ok(termSource.includes("label+'</b><span>Turma:"));
 });
 
 test('Termos usam 8pt nas tabelas, títulos, dados pessoais e assinaturas',()=>{
