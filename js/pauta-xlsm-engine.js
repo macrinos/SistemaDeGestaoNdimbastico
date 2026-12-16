@@ -1488,9 +1488,9 @@
       // Repor exactamente os comprimentos de sublinhado do exemplar:
       // 52 caracteres para o Encarregado e 44 para o Local de trabalho.
       setRich('E' + guardianRow, [
-        { text: 'Encarregado de educação ', bold: false },
+        { text: 'Encarregado de educação', bold: false },
         ...underlineField(guardian, 52),
-        { text: ' Local de trabalho', bold: false },
+        { text: 'Local de trabalho', bold: false },
         ...underlineField(workplace, 44)
       ]);
 
@@ -1498,7 +1498,7 @@
       // introduzir espaços que não existem no texto original da célula.
       const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
       setRich('E' + contactsRow, [
-        { text: 'Contactos ', bold: false },
+        { text: 'Contactos', bold: false },
         ...underlineField(contactParts[0] || '', 27),
         { text: '/', bold: false },
         ...underlineField(contactParts[1] || '', 44),
