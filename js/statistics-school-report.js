@@ -301,8 +301,22 @@ function addExcelJsSheet(workbook,group){
  ws.pageSetup.printArea='A1:W9';
  return ws;
 }
+const EXCELJS_URL='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+let excelJsLoadPromise=null;
+function ensureExcelJS(){
+ if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
+ if(excelJsLoadPromise)return excelJsLoadPromise;
+ excelJsLoadPromise=new Promise((resolve,reject)=>{
+  const script=document.createElement('script');
+  script.src=EXCELJS_URL;
+  script.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(new Error('ExcelJS não ficou disponível após o carregamento.'));
+  script.onerror=()=>{excelJsLoadPromise=null;reject(new Error('Não foi possível carregar a biblioteca ExcelJS. Verifique a ligação e tente novamente.'));};
+  document.head.appendChild(script);
+ });
+ return excelJsLoadPromise;
+}
 async function exportExcel(data){
- const ExcelJS=window.ExcelJS;
+ const ExcelJS=await ensureExcelJS();
  if(!ExcelJS||typeof ExcelJS.Workbook!=='function')throw new Error('Biblioteca de geração Excel não está disponível.');
  if(!data.groups.length)throw new Error('Não existem turmas para exportar no ano lectivo activo.');
  const wb=new ExcelJS.Workbook();
