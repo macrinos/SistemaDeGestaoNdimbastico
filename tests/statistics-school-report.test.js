@@ -139,6 +139,11 @@ test('MF representa o total dos sexos e F mantém apenas o feminino no modelo co
  assert.match(model,/if\(sex\(a\)==='F'\)totals\[st\]\.F\+\+/);
  assert.match(model,/Array\(11\)\.fill\('<th>MF<\/th><th>F<\/th>'\)/);
 });
+test('resumos comparativos não voltam a somar o feminino ao MF',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.doesNotMatch(model,/rows\[i\]\.pos\.M\+rows\[i\]\.pos\.F/);
+ assert.doesNotMatch(model,/arr\[i\]\.pos\.M\+arr\[i\]\.pos\.F/);
+});
 test('modelo complementar abrange 7.ª, 8.ª, 9.ª e os dois anos EJA',()=>{
  const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
  assert.match(model,/CL=new Set\(\['7','8','9','EJA1','EJA2'\]\)/);
