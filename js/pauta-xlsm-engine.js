@@ -1384,6 +1384,7 @@
       F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
       N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
       V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+      E33: isEja ? '' : 'Empreendedorismo',
       E34:'Resultado Final',
       E35:'O DIRECTOR DE TURMA',
       E36:'Data',
