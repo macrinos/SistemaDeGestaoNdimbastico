@@ -392,6 +392,9 @@ const dbDel = async (store, key) => {
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
 window.dbAll = dbAll;
+// Leitura estrita para operações de segurança: ao contrário de dbAll, não oculta falhas IndexedDB.
+window.dbAllStrict = store => tx(store, 'readonly', objectStore => objectStore.getAll())
+  .then(result => Array.isArray(result) ? result : []);
 
 async function dbByIdx(store, index, value) {
   await ensureDB();
