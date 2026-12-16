@@ -43,6 +43,7 @@ const ALL_BTNS = [
   {id:'btn-matricular',     label:'Matricular Aluno'},
   {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
   {id:'btn-concluir-ano',   label:'Concluir Ano Lectivo'},
+  {id:'btn-gerir-professores', label:'Gerir Professores'},
   {id:'btn-anos-ant',       label:'Consultar Anos Anteriores'},
   {id:'btn-backup',         label:'Fazer Backup'},
   {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
@@ -105,7 +106,7 @@ let isVip = false;
 // Cache do roster declarado no topo para evitar Temporal Dead Zone durante o arranque.
 let _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
 // Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
-window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; };
+window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin') ? '' : 'none'; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
 // Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
@@ -391,6 +392,9 @@ const dbDel = async (store, key) => {
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
 window.dbAll = dbAll;
+// Leitura estrita para operações de segurança: ao contrário de dbAll, não oculta falhas IndexedDB.
+window.dbAllStrict = store => tx(store, 'readonly', objectStore => objectStore.getAll())
+  .then(result => Array.isArray(result) ? result : []);
 
 async function dbByIdx(store, index, value) {
   await ensureDB();
@@ -3210,6 +3214,8 @@ function applyPermissions() {
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
+    const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+    if (btnGerirProfessores) btnGerirProfessores.style.display = 'none';
     // Bloquear botão "Concluir Ano Lectivo"
     const btnConcluirAno = document.getElementById('btn-concluir-ano');
     if (btnConcluirAno) {
@@ -9561,86 +9567,6 @@ async function exportarConfDocx() {
 }
 
 // ========== LIMPAR DADOS DE NAVEGAÇÃO (cache local SGE) ==========
-async function resetarSistemaCompleto() {
-  const status = document.getElementById('reset-sistema-status');
-  const btn = document.getElementById('btn-resetar-sistema');
-  const report = msg => { if (status) { status.style.display='block'; status.textContent=msg; } };
-  if (!currentUser || currentUser.role !== 'admin') {
-    toast('Acesso negado. Apenas o Administrador pode resetar o sistema.', 'error');
-    return;
-  }
-  if (!window._SB || !window._SB._client) {
-    toast('Não foi possível confirmar a ligação segura ao Supabase.', 'error');
-    return;
-  }
-  const primeira = confirm('⚠️ RESET TOTAL DO SISTEMA\n\nSerão eliminados do servidor: alunos, notas, históricos, importações, arquivos de anos lectivos, professores, contas dos restantes utilizadores, mensagens e dados operacionais.\n\nSerão preservados: a sua conta de Administrador, definições, permissões administrativas, dados institucionais, currículos-base e insígnia.\n\nEsta operação é IRREVERSÍVEL. Pretende continuar?');
-  if (!primeira) return;
-  const segunda = prompt('SEGUNDA CONFIRMAÇÃO\n\nPara autorizar a eliminação definitiva, escreva exactamente: RESETAR');
-  if (segunda !== 'RESETAR') {
-    toast('Reset cancelado. A confirmação não corresponde.', 'info');
-    return;
-  }
-  if (btn) { btn.disabled=true; btn.textContent='⏳ A executar reset…'; }
-  report('A validar a sessão e a executar a reposição no servidor. Não feche esta página…');
-  try {
-    const { data, error } = await window._SB._client.functions.invoke('reset-system', {
-      body: { confirmation:'RESETAR' }
-    });
-    if (error) {
-      const details = data && data.error ? data.error : error.message;
-      throw new Error(details || 'O servidor não confirmou o reset.');
-    }
-    if (!data || !data.success) {
-      report('⚠️ Reset parcialmente concluído. Consulte o relatório: ' + JSON.stringify(data || {}));
-      if (btn) { btn.disabled=false; btn.textContent='☢️ Repetir / concluir Reset'; }
-      toast('O servidor reportou operações pendentes. Não considere o reset concluído.', 'error', 8000);
-      return;
-    }
-
-    // Apagar a cache local operacional. Mantêm-se as credenciais Supabase,
-    // a sessão do Administrador e a configuração de ligação à escola.
-    try { if (typeof DB !== 'undefined' && DB) DB.close(); } catch(e) {}
-    await new Promise((resolve) => {
-      const req = indexedDB.deleteDatabase('SGEv4');
-      req.onsuccess = req.onerror = req.onblocked = () => resolve();
-      setTimeout(resolve, 5000);
-    });
-    const keep = new Set([
-      'sge_supabase_config','sge_active_fb_config','sge_lic_state',
-      'sge_supabase_active_label','sge_cfg_k','sge_cfg_p','sge_cfg_a',
-      'sge_cfg_l','sge_c_param','sge_lic_param','sge_adm_session_id'
-    ]);
-    Object.keys(localStorage).filter(k => /^sge/i.test(k) && !keep.has(k))
-      .forEach(k => { try { localStorage.removeItem(k); } catch(e) {} });
-    try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.filter(k => /sge|workbox/i.test(k)).map(k => caches.delete(k)));
-      }
-    } catch(e) {}
-
-    const counts = data.database && data.database.counts ? data.database.counts : {};
-    const totalDb = Object.values(counts).reduce((n,v)=>n+(Number(v)||0),0);
-    const details = [
-      'RESET CONCLUÍDO',
-      'Registos operacionais removidos da base de dados: ' + totalDb,
-      'Contas Auth eliminadas: ' + Number(data.auth_accounts_deleted||0),
-      'Objectos de arquivo removidos: ' + Number(data.storage_objects_deleted||0),
-      'Geração de reset: ' + String(data.generation||'—'),
-      'Preservado: conta de Administrador, definições, permissões administrativas, dados institucionais, currículos-base e insígnia.',
-      'Detalhe: ' + JSON.stringify(counts)
-    ].join('\n');
-    report(details);
-    if (btn) btn.textContent='✅ Sistema resetado';
-    toast('Reset concluído. A recarregar o sistema vazio…', 'success', 7000);
-    setTimeout(() => window.location.reload(), 3500);
-  } catch(err) {
-    report('❌ O reset não foi confirmado: ' + (err.message || err));
-    if (btn) { btn.disabled=false; btn.textContent='☢️ Resetar Sistema'; }
-    toast('Falha no reset: ' + (err.message || err), 'error', 10000);
-  }
-}
-
 async function limparDadosNavegacao() {
   const status = document.getElementById('limpar-nav-status');
   const btn    = document.getElementById('btn-limpar-navegacao');
@@ -9704,6 +9630,112 @@ async function limparDadosNavegacao() {
   } catch(err) {
     log('❌ Erro: ' + err.message);
     if (btn) { btn.disabled = false; btn.textContent = '🧹 Limpar Cache Local (SGE)'; }
+  }
+}
+
+// ========== RESET GLOBAL DO SISTEMA (APENAS ADMINISTRADOR) ==========
+async function resetarSistemaEscolar() {
+  const btn = document.getElementById('btn-resetar-sistema');
+  const status = document.getElementById('reset-system-status');
+  const user = window.currentUser || currentUser;
+  const show = message => {
+    if (status) { status.style.display = 'block'; status.textContent = message; }
+    console.log('[SGE-RESET]', message);
+  };
+
+  if (!user || user.role !== 'admin') {
+    toast('Acesso negado. Apenas o Administrador pode executar o reset.', 'error');
+    return;
+  }
+
+  const primeiraConfirmacao = confirm(
+    '☢️ RESETAR TODO O SISTEMA ESCOLAR?\n\n' +
+    'Serão apagados do servidor: alunos, notas, históricos, importações, arquivos de arquivo, professores, comunicações e contas dos restantes utilizadores.\n\n' +
+    'Serão preservados: a conta do Administrador, as suas permissões, as definições institucionais, os currículos e a insígnia.\n\n' +
+    'Esta operação é IRREVERSÍVEL. Não é um simples apagamento de cache.'
+  );
+  if (!primeiraConfirmacao) return;
+
+  const segundaConfirmacao = prompt('Confirmação de segurança: escreva exactamente RESETAR para autorizar a eliminação.');
+  if (segundaConfirmacao !== 'RESETAR') {
+    show('Operação cancelada. A confirmação exacta RESETAR não foi introduzida.');
+    return;
+  }
+
+  const client = window._SB && window._SB.db && window._SB.db._supabaseClient;
+  if (!client || !client.functions || typeof client.functions.invoke !== 'function') {
+    show('ERRO: ligação autenticada ao Supabase indisponível. Nenhum reset foi solicitado.');
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A validar e executar reset...'; }
+  show('A validar a sessão de Administrador e a geração actual no servidor...');
+
+  let generationBefore = null;
+  try {
+    const before = await client.rpc('sge_get_reset_generation');
+    if (before.error) throw before.error;
+    generationBefore = Number(before.data);
+    if (!Number.isSafeInteger(generationBefore) || generationBefore < 0) {
+      throw new Error('Geração de segurança inválida.');
+    }
+
+    show('Confirmações aceites. A executar a limpeza transaccional no servidor...');
+    const result = await client.functions.invoke('reset-system', { body: { confirmation: 'RESETAR' } });
+    if (result.error) throw result.error;
+    const data = result.data || {};
+    if (!Number.isSafeInteger(Number(data.generation)) || Number(data.generation) <= generationBefore) {
+      throw new Error(data.error || 'O servidor não confirmou o incremento da geração. Não é possível confirmar o reset.');
+    }
+
+    const counts = data.database && data.database.counts ? data.database.counts : {};
+    const lines = [
+      data.success === true ? 'RESET CONCLUÍDO.' : 'RESET PARCIAL — existem operações que falharam.',
+      'Geração de segurança: ' + data.generation,
+      '',
+      'Registos eliminados na base de dados:'
+    ];
+    Object.entries(counts).forEach(([table, count]) => lines.push('• ' + table + ': ' + count));
+    lines.push(
+      '',
+      'Contas de autenticação eliminadas: ' + (data.auth_accounts_deleted ?? 'não confirmado'),
+      'Ficheiros de arquivo eliminados: ' + (data.storage_objects_deleted ?? 'não confirmado'),
+      '',
+      'Preservado: ' + (Array.isArray(data.preserved) ? data.preserved.join('; ') : 'conta do Administrador, definições institucionais, currículos e insígnia')
+    );
+    if (Array.isArray(data.errors) && data.errors.length) {
+      lines.push('', 'Falhas reportadas pelo servidor:');
+      data.errors.forEach(error => lines.push('• ' + String(error)));
+    }
+    show(lines.join('\n') + '\n\nA invalidar agora o cache local e a recarregar a aplicação...');
+
+    // Ao remover o marcador, o arranque seguinte força a limpeza de todos os
+    // stores operacionais antes de qualquer sincronização, sem apagar a sessão.
+    try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+      }
+    } catch (e) {}
+    if (btn) btn.textContent = data.success === true ? '✅ Reset concluído' : '⚠️ Reset parcial';
+    setTimeout(() => window.location.reload(), 2500);
+  } catch (error) {
+    // A resposta HTTP pode perder-se depois de a transacção já ter sido
+    // confirmada. Consultar novamente a geração antes de permitir nova tentativa.
+    let generationAfter = null;
+    try {
+      const check = await client.rpc('sge_get_reset_generation');
+      if (!check.error) generationAfter = Number(check.data);
+    } catch (e) {}
+    if (Number.isSafeInteger(generationBefore) && Number.isSafeInteger(generationAfter) && generationAfter > generationBefore) {
+      show('O servidor avançou a geração para ' + generationAfter + ', pelo que a limpeza da base de dados foi executada. A resposta final perdeu-se; os passos de contas/ficheiros podem necessitar de auditoria. A aplicação será recarregada para invalidar caches antigos.');
+      try { localStorage.removeItem('sge_reset_generation'); } catch (e) {}
+      setTimeout(() => window.location.reload(), 3000);
+      return;
+    }
+    show('ERRO: ' + (error && error.message ? error.message : String(error)) + '\nNão foi possível confirmar que o reset tenha sido executado. Não repita sem verificar o estado do servidor.');
+    if (btn) { btn.disabled = false; btn.textContent = '☢️ Resetar Sistema'; }
   }
 }
 
@@ -11977,6 +12009,12 @@ function bindEvents(){
   
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
   if (btnConcluirAno) btnConcluirAno.addEventListener('click', mostrarConcluirAno);
+
+  const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+  if (btnGerirProfessores) btnGerirProfessores.addEventListener('click', () => {
+    if (!currentUser || currentUser.role !== 'admin') { toast('Apenas o Administrador pode gerir professores.', 'error'); return; }
+    window.open(encodeURI('Sistema_Gestao_Professores (11).html'), '_blank', 'noopener');
+  });
   
   const btnConcluirAnoDef = document.getElementById('btn-concluir-ano-def');
   if (btnConcluirAnoDef) btnConcluirAnoDef.addEventListener('click', mostrarConcluirAno);
@@ -12325,7 +12363,14 @@ ${riscoHTML}
   const btnLimparNav = document.getElementById('btn-limpar-navegacao');
   if (btnLimparNav) btnLimparNav.addEventListener('click', limparDadosNavegacao);
   const btnResetSistema = document.getElementById('btn-resetar-sistema');
-  if (btnResetSistema) btnResetSistema.addEventListener('click', resetarSistemaCompleto);
+  if (btnResetSistema) {
+    btnResetSistema.style.display = (window.currentUser && window.currentUser.role === 'admin') ? '' : 'none';
+    btnResetSistema.addEventListener('click', resetarSistemaEscolar);
+  }
+  window.addEventListener('sge-login-ok', event => {
+    const user = (event.detail && event.detail.user) || window.currentUser;
+    if (btnResetSistema) btnResetSistema.style.display = (user && user.role === 'admin') ? '' : 'none';
+  });
 
   // Sub-abas de alunos + sem turma
   initAlSubtabs();
@@ -12862,7 +12907,7 @@ function getPermBtns() {
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   // Acções administrativas críticas ficam ocultas por padrão para professores.
-  return ALL_BTNS.map(b=>b.id).filter(id => !['btn-concluir-ano','btn-anos-ant'].includes(id));
+  return ALL_BTNS.map(b=>b.id).filter(id => !['btn-concluir-ano','btn-anos-ant','btn-gerir-professores'].includes(id));
 }
 
 function setPermTabsAcesso(arr) {

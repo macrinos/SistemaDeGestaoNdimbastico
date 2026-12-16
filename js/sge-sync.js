@@ -173,46 +173,8 @@
   const _SYNC_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutos entre syncs completos
   let _ultimaSyncCompleta = 0;
 
-  // A geração de reset é verificada ANTES de qualquer envio da fila offline.
-  // Se outro dispositivo executou um reset, os dados locais anteriores são obsoletos.
-  async function _verificarGeracaoReset() {
-    const fb = _SB();
-    if (!fb || !fb._client) throw new Error('Não foi possível validar o estado de reset no servidor; sincronização bloqueada por segurança.');
-    const { data, error } = await fb._client.from('sge_system_reset_state')
-      .select('generation').eq('id', true).maybeSingle();
-    if (error || !data) throw new Error('Falha ao validar a geração de reset; os dados locais não serão enviados.');
-    const remoto = Number(data.generation || 0);
-    const chave = 'sge_system_reset_generation';
-    const localRaw = localStorage.getItem(chave);
-    const local = localRaw === null ? 0 : Number(localRaw);
-    if (remoto !== local) {
-      console.warn('[SGE-SYNC] Geração de reset alterada (' + local + ' → ' + remoto + '). A descartar cache operacional antigo.');
-      const stores = ['alunos','notas','historico','comunicados_store','conversas_store','conv_msgs_store','chat_store'];
-      for (const store of stores) {
-        const rows = await _dbAll(store).catch(() => []);
-        for (const row of rows || []) {
-          const id = row && row.id;
-          if (id !== undefined && id !== null) await _dbDel(store, id).catch(() => {});
-        }
-      }
-      const adminId = _currentUser() && _currentUser().id;
-      const users = await _dbAll('users').catch(() => []);
-      for (const user of users || []) {
-        if (user && String(user.id) !== String(adminId)) await _dbDel('users', user.id).catch(() => {});
-      }
-      _localWriteQueue.clear();
-      Object.keys(localStorage).filter(k => /pending|queue|offline/i.test(k) && !/^sge_(supabase|active_fb|lic|cfg|c_param)/i.test(k))
-        .forEach(k => { try { localStorage.removeItem(k); } catch(e) {} });
-      localStorage.setItem(chave, String(remoto));
-      _invalidarCache();
-      _syncLog('🧹', 'Cache antigo removido após reset administrativo.', 'warning');
-    } else if (localRaw === null) {
-      localStorage.setItem(chave, String(remoto));
-    }
-    return remoto;
-  }
-
   async function sincronizacaoInicial() {
+    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
     if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
@@ -225,7 +187,6 @@
     _syncEmCurso = true;
 
     try {
-      await _verificarGeracaoReset();
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
       // ────────────────────────────────────────────────────────────
@@ -995,6 +956,7 @@
     if (_inicializado) return;
     if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
+    if (!(await _ensureResetGeneration())) return;
     _inicializado = true;
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
     await sincronizacaoInicial();
@@ -1030,6 +992,130 @@
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
+  const _RESET_GENERATION_KEY = 'sge_reset_generation';
+  const _RESET_GENERATION_RECHECK_MS = 15000;
+  let _resetGenerationPromise = null;
+  let _resetGenerationCheckedAt = 0;
+  let _resetGenerationBlocked = false;
+
+  // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
+  // continua a rejeitar escritas mesmo no intervalo entre verificações.
+  async function _ensureResetGeneration() {
+    if (_resetGenerationBlocked) return false;
+    if (_resetGenerationPromise) return _resetGenerationPromise;
+    if (Date.now() - _resetGenerationCheckedAt < _RESET_GENERATION_RECHECK_MS) return true;
+
+    _resetGenerationPromise = (async () => {
+      const fb = _SB();
+      const client = fb && fb.db && fb.db._supabaseClient;
+      if (!client || typeof client.rpc !== 'function') {
+        throw new Error('Cliente Supabase indisponível para validar a geração.');
+      }
+      const { data: serverGeneration, error: generationError } =
+        await client.rpc('sge_get_reset_generation');
+      const generation = Number(serverGeneration);
+      if (generationError || !Number.isSafeInteger(generation) || generation < 0) {
+        throw new Error(generationError?.message || 'Geração de segurança do servidor inválida.');
+      }
+      if (!client.rest || !client.rest.headers) {
+        throw new Error('Não foi possível actualizar o cabeçalho de segurança do Supabase.');
+      }
+      const generationHeaders = { ...client.rest.headers };
+      const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+      delete generationHeaders['x-sge-generation'];
+      delete generationHeaders['X-SGE-GENERATION'];
+      client.rest.headers = generationHeaders;
+      window._SGE_RESET_GENERATION = generation;
+
+      let stored = null;
+      try {
+        const raw = localStorage.getItem(_RESET_GENERATION_KEY);
+        if (raw !== null) {
+          stored = Number(raw);
+          if (!Number.isSafeInteger(stored) || stored < 0) {
+            throw new Error('Marcador local de geração inválido.');
+          }
+        }
+      } catch (error) {
+        if (error && error.message) throw error;
+      }
+
+      // Na geração zero ainda não ocorreu nenhum reset: preservar dados offline
+      // pendentes. Se o marcador faltar após um reset (geração > 0), invalidar.
+      // Qualquer divergência entre marcador e servidor também invalida o cache.
+      const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
+      if (mustInvalidate) {
+        _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
+        clearTimeout(_localWriteTimer);
+        clearTimeout(_deleteFlushTimer);
+        _localWriteQueue.clear();
+
+        const stores = [
+          'alunos','notas','users','cfg','historico','comunicados_store',
+          'conversas_store','conv_msgs_store','chat_store','sync_deletions',
+          'teachers','teacher_permissions','academic_history_students',
+          'academic_history_grades','academic_history_enrollments',
+          'academic_history_imports','academic_history_import_rows',
+          'academic_history_import_row_archive','academic_history_student_links',
+          'academic_year_archives','academic_year_results','academic_year_transitions',
+          'academic_year_closures','academic_year_test_snapshots',
+          'academic_year_identity_reviews','certificado_medias_ciclo'
+        ];
+        if (typeof window.dbAllStrict !== 'function' || typeof window.dbDel !== 'function') {
+          throw new Error('Operações IndexedDB estritas indisponíveis; não é seguro adoptar a geração.');
+        }
+        const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
+        window.__SGE_SUPPRESS_REMOTE_APPLY = true;
+        try {
+          for (const store of stores) {
+            const rows = await window.dbAllStrict(store);
+            for (const row of rows || []) {
+              const id = store === 'cfg' ? (row && (row.k || row.id)) : (row && row.id);
+              if (id === undefined || id === null || id === '') {
+                throw new Error('Não foi possível identificar uma chave local em ' + store + '.');
+              }
+              await _dbDel(store, id);
+            }
+            const remaining = await window.dbAllStrict(store);
+            if (remaining.length) {
+              throw new Error('A invalidação do cache não ficou completa em ' + store + '.');
+            }
+          }
+        } finally {
+          window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false;
+        }
+
+        try {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+          }
+        } catch (error) {
+          throw new Error('Não foi possível limpar as filas locais pendentes: ' + (error.message || error));
+        }
+        _ultimaSyncCompleta = 0;
+        _prevCountPendentes = -1;
+        _setLastSyncAt(0);
+      }
+
+      localStorage.setItem(_RESET_GENERATION_KEY, String(generation));
+      _resetGenerationCheckedAt = Date.now();
+      _syncLog('🛡️', 'Geração de segurança validada (' + generation + ').', 'success');
+      return true;
+    })().catch(error => {
+      _resetGenerationBlocked = true;
+      console.error('[SGE-SYNC] Segurança da geração não validada; sincronização bloqueada:', error);
+      _syncLog('⛔', 'Sincronização bloqueada por falha na validação de segurança.', 'error');
+      _toast('Sincronização bloqueada: ' + (error.message || error), 'error', 9000);
+      return false;
+    }).finally(() => {
+      _resetGenerationPromise = null;
+    });
+    return _resetGenerationPromise;
+  }
+
 
   function _storeRecordId(store, obj) {
     if (!obj || typeof obj !== 'object') return null;
@@ -1101,6 +1187,7 @@
   }
 
   async function _sendLocalRecords(items) {
+    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     const fb = _SB();
     if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
     const grouped = new Map();
@@ -1183,6 +1270,7 @@
   }
 
   async function _flushLocalWriteQueue(silent) {
+    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise) {
       clearTimeout(_localWriteTimer);
@@ -1191,7 +1279,6 @@
     }
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
-      await _verificarGeracaoReset();
       const items = [..._localWriteQueue.values()];
       const result = await _sendLocalRecords(items);
       if (result.falhas.length) {
@@ -1224,8 +1311,7 @@
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
   async function _flushPendingDeletes() {
-    try { await _verificarGeracaoReset(); }
-    catch(error) { console.warn('[SGE-SYNC] Eliminações offline bloqueadas: geração de reset não validada.', error); return { enviados:0, falhas:1 }; }
+    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
       return { enviados: 0, falhas: 0 };
@@ -1285,6 +1371,7 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
     const fb = _SB();
@@ -1294,7 +1381,6 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
-      await _verificarGeracaoReset();
       await _flushPendingDeletes();
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');

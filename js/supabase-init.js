@@ -786,6 +786,36 @@ window.cleanSupabaseData = cleanSupabaseData;
     return;
   }
 
+  // 2.1. Negociar a geração do reset ANTES de publicar o cliente.
+  // Sem este cabeçalho, o PostgreSQL rejeitará qualquer escrita após a activação
+  // da barreira de geração, incluindo sessões antigas ainda abertas.
+  try {
+    const { data: resetGeneration, error: resetGenerationError } =
+      await _supabaseClient.rpc('sge_get_reset_generation');
+    const generation = Number(resetGeneration);
+    if (resetGenerationError || !Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error(resetGenerationError?.message || 'Geração de reset inválida.');
+    }
+    if (!_supabaseClient.rest || !_supabaseClient.rest.headers) {
+      throw new Error('O cliente Supabase não permite configurar o cabeçalho de segurança.');
+    }
+    const generationHeaders = { ..._supabaseClient.rest.headers };
+      const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+      delete generationHeaders['x-sge-generation'];
+      delete generationHeaders['X-SGE-GENERATION'];
+      _supabaseClient.rest.headers = generationHeaders;
+    window._SGE_RESET_GENERATION = generation;
+    console.log('[SGE-v6] Geração de segurança carregada:', generation);
+  } catch (eGeneration) {
+    console.error('[SGE-v6] Sincronização bloqueada: não foi possível validar a geração do reset.', eGeneration);
+    window._SB_CONFIG_MISSING = true;
+    window._SB_INIT_ERROR = 'Não foi possível validar a segurança da sincronização: ' + (eGeneration.message || eGeneration);
+    window.dispatchEvent(new Event('supabase-ready'));
+    return;
+  }
+
   // 3. Escritas usam o mesmo cliente autenticado; nunca existe service_role no browser.
   _supabaseWrite = _supabaseClient;
 
