@@ -442,8 +442,11 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   if(classCode==='9') assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar de referência');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
-  assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
-  assert.ok(cellTextXml(termosXml,'E16').includes('Local de trabalho'),classCode+': rótulo fixo do local de trabalho preservado');
+  const guardianLine = cellTextXml(termosXml,'E16');
+  const contactsLine = cellTextXml(termosXml,'E17');
+  assert.ok(guardianLine.startsWith('Encarregado de educação '),classCode+': rótulo do encarregado tem de terminar com espaço antes do valor');
+  assert.ok(guardianLine.includes(' Local de trabalho '),classCode+': rótulo do local de trabalho tem de manter espaços antes e depois');
+  assert.ok(contactsLine.startsWith('Contactos '),classCode+': rótulo dos contactos tem de terminar com espaço antes do valor');
   assert.ok(cellTextXml(termosXml,'E16').includes('_____'),classCode+': sublinhados do modelo original preservados após o preenchimento');
   assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
   assert.equal((cellTextXml(termosXml,'E17').split('/').length-1),2,classCode+': separadores dos três contactos preservados');
