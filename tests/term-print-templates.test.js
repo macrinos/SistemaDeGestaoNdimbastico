@@ -85,6 +85,8 @@ test('MFD é arredondada à unidade em todos os modelos e exportações',()=>{
  assert.ok(app.includes('return Math.round(((v1||0)+(v2||0)+(v3||0))/3);'));
  assert.ok(app.includes('String(Math.round(Number(mfd)))'));
  assert.ok(app.includes('_sgeHtmlCelulaNotaOficial(notaOficial,0,'));
+ assert.ok(app.includes('_sgeHtmlCelulaNotaOficial(oficial,0,'));
+ assert.ok(!app.includes('_sgeHtmlCelulaNotaOficial(oficial,2,'));
  assert.ok(!app.includes('mfd !== null ? parseFloat(mfd).toFixed(2)'));
  assert.ok(!app.includes('mfd != null ? parseFloat(mfd).toFixed(2)'));
  assert.ok(source.includes("?Math.round(v.reduce("));
