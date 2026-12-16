@@ -8710,7 +8710,7 @@ async function loadEst(){
   if(c) alunos = alunos.filter(a=>a.classe===c);
   if(t) alunos = alunos.filter(a=>a.turma===t);
   if(!alunos.length){
-    ['est-tbody','est-dis-tbody','est-ranking-turmas','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
+    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
     });
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{ const el=$(id); if(el) el.textContent='—'; });
@@ -8933,27 +8933,6 @@ async function loadEst(){
     _sv('kpi-disc-crit-sub', 'Média: '+crit.medFinNum.toFixed(1)+' valores');
   }
 
-  // Gráfico médias por disciplina
-  destroyChart('est-ch-dis');
-  const meds=discStats.map(x=>parseFloat(x.medFin)||0);
-  const ct2=$('est-ch-dis');
-  if(ct2) charts['est-ch-dis']=new Chart(ct2,{
-    type:'bar',
-    data:{
-      labels:dd.map(d=>d.length>10?d.slice(0,10)+'…':d),
-      datasets:[{
-        data:meds,
-        backgroundColor:meds.map(v=>v>=15?'rgba(34,197,94,.8)':v>=10?'rgba(59,130,246,.75)':'rgba(239,68,68,.75)'),
-        borderRadius:4
-      }]
-    },
-    options:{
-      responsive:true,maintainAspectRatio:true,indexAxis:'y',
-      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.x.toFixed(1)+' valores'}}},
-      scales:{x:{min:0,max:20,ticks:{stepSize:5}},y:{ticks:{font:{size:9}}}}
-    }
-  });
-
   // Tabela detalhada por disciplina
   const dtb=$('est-dis-tbody');
   if(dtb) dtb.innerHTML=discStats.map(x=>{
@@ -8972,51 +8951,6 @@ async function loadEst(){
       <td class="tc ${x.neg>0?'er-c fw7':''}">${x.neg>0?x.neg:'—'}</td>
     </tr>`;
   }).join('');
-
-  // ── 7. Ranking de Turmas ─────────────────────────────────────────────────
-  const rankEl=$('est-ranking-turmas');
-  if(rankEl){
-    const turmasSet=new Map();
-    alunos.forEach(a=>{
-      const k=a.classe+'_'+a.turma;
-      if(!turmasSet.has(k)) turmasSet.set(k,{classe:a.classe,turma:a.turma,alunos:[]});
-      turmasSet.get(k).alunos.push(a);
-    });
-    const turmasRank=[];
-    for(const [,info] of turmasSet){
-      let apT=0; let somaM=0; let nM=0;
-      for(const a of info.alunos){
-        const sit=situacoes[a.id];
-        if(sit==='Transita'||sit==='Apto/a') apT++;
-        const mg=calcMediaGeral(a,notasMap,S.ano);
-        if(mg>0&&sit!=='Desistido/a'){somaM+=mg;nM++;}
-      }
-      turmasRank.push({
-        ...info,
-        taxaAp:info.alunos.length?Math.round(apT/info.alunos.length*100):0,
-        mediaGeral:nM?(somaM/nM).toFixed(1):'--',
-        nAp:apT
-      });
-    }
-    turmasRank.sort((a,b)=>b.taxaAp-a.taxaAp||(parseFloat(b.mediaGeral)||0)-(parseFloat(a.mediaGeral)||0));
-    if(!turmasRank.length){ rankEl.innerHTML='<div class="empty"><div class="empty-ico">🏫</div><h3>Sem turmas</h3></div>'; }
-    else{
-      rankEl.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Pos.</th><th>Classe</th><th>Turma</th><th>Alunos</th><th>Aprovados</th><th>Taxa Aprov.</th><th>Média Geral</th></tr></thead><tbody>'
-        +turmasRank.map((tr,i)=>{
-          const medal=i===0?'🥇':i===1?'🥈':i===2?'🥉':'';
-          const corTaxa=tr.taxaAp>=80?'#16a34a':tr.taxaAp>=50?'#d97706':'#dc2626';
-          return `<tr>
-            <td class="tc fw7">${medal||('#'+(i+1))}</td>
-            <td>${cls(tr.classe)}</td>
-            <td class="tc fw7">Turma ${tr.turma}</td>
-            <td class="tc">${tr.alunos.length}</td>
-            <td class="tc ok-c fw7">${tr.nAp}</td>
-            <td class="tc"><span class="badge" style="background:${corTaxa}22;color:${corTaxa};font-weight:700">${tr.taxaAp}%</span></td>
-            <td class="tc fw7 ac-c">${tr.mediaGeral}</td>
-          </tr>`;
-        }).join('')+'</tbody></table></div>';
-    }
-  }
 
   // ── 8. Alunos em risco ────────────────────────────────────────────────────
   const riscoEl=$('est-risco-lista');
@@ -9050,43 +8984,8 @@ async function loadEst(){
     }
   }
 
-  // ── 9. Histograma de médias ────────────────────────────────────────────────
-  destroyChart('est-ch-hist');
-  const FAIXAS=[
-    {label:'0–4',   min:0,  max:4.99,  cor:'rgba(220,38,38,.75)'},
-    {label:'5–9',   min:5,  max:9.99,  cor:'rgba(249,115,22,.75)'},
-    {label:'10–12', min:10, max:12.99, cor:'rgba(245,158,11,.75)'},
-    {label:'13–14', min:13, max:14.99, cor:'rgba(59,130,246,.75)'},
-    {label:'15–17', min:15, max:17.99, cor:'rgba(34,197,94,.75)'},
-    {label:'18–20', min:18, max:20,    cor:'rgba(16,185,129,.8)'},
-  ];
-  const histCounts=FAIXAS.map(()=>0);
-  alunos.forEach(a=>{
-    if(situacoes[a.id]==='Desistido/a') return;
-    const mg=calcMediaGeral(a,notasMap,S.ano);
-    FAIXAS.forEach((f,i)=>{ if(mg>=f.min&&mg<=f.max) histCounts[i]++; });
-  });
-  const ctH=$('est-ch-hist');
-  if(ctH) charts['est-ch-hist']=new Chart(ctH,{
-    type:'bar',
-    data:{
-      labels:FAIXAS.map(f=>f.label),
-      datasets:[{
-        label:'Alunos',
-        data:histCounts,
-        backgroundColor:FAIXAS.map(f=>f.cor),
-        borderRadius:5
-      }]
-    },
-    options:{
-      responsive:true,maintainAspectRatio:true,
-      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.y+' aluno(s)'}}},
-      scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}
-    }
-  });
-
   // Guardar dados para export/print
-  window._estDataAtual={alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos,turmasRank:turmasRank||[]};
+  window._estDataAtual={alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
 
   loadHonra(alunos,notas);
 }
