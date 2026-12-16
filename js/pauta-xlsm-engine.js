@@ -1335,23 +1335,22 @@
       const underlineField = (value, width) => {
         const text = String(value || '').trim();
         return [
-          { text, bold: true },
-          { text: '_'.repeat(Math.max(0, width - text.length)), bold: false }
+          { text, bold: true, color: 'FF000000' },
+          { text: '_'.repeat(Math.max(0, width - text.length)), bold: false, color: 'FF000000' }
         ];
       };
 
       // Os rótulos e preposições pertencem ao modelo; apenas os dados são
       // variáveis. O número do processo ocupa a célula mesclada Y:AB.
-      write('Y' + (12 + offset), student.processo || '');
-      write('F' + (13 + offset), name);
+      const blackBold = value => [{ text: String(value || ''), bold: true, color: 'FF000000' }];
+      setRich('Y' + (12 + offset), blackBold(student.processo || ''));
+      setRich('F' + (13 + offset), blackBold(name));
       // Os três valores têm posições próprias no cabeçalho do termo.
-      // Não concatenar naturalidade e município: o texto combinado ultrapassa
-      // a área entre os rótulos fixos «natural» e «município» e invade a célula
-      // seguinte, tornando o cabeçalho visualmente incorrecto nas classes 7/8.
-      // Preservar literalmente os valores do cadastro, sem acrescentar prefixos.
-      write('Q' + (13 + offset), naturalidade);
-      write('V' + (13 + offset), municipio);
-      write('AA' + (13 + offset), provincia);
+      // Os campos variáveis seguem o exemplar: negrito preto; os rótulos e
+      // preposições fixas permanecem com o estilo original do modelo.
+      setRich('Q' + (13 + offset), blackBold(naturalidade));
+      setRich('V' + (13 + offset), blackBold(municipio));
+      setRich('AA' + (13 + offset), blackBold(provincia));
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
       if (isSplitDate) {
@@ -1363,11 +1362,11 @@
       }
       if (birth) stats.birthDates++;
 
-      write('L' + (14 + offset), father);
-      write('V' + (14 + offset), mother);
-      write('I' + (15 + offset), student.bi || '');
-      write('P' + (15 + offset), student.biLoc || '');
-      write('T' + (15 + offset), formatPortugueseDate(student.biDat));
+      setRich('L' + (14 + offset), blackBold(father));
+      setRich('V' + (14 + offset), blackBold(mother));
+      setRich('I' + (15 + offset), blackBold(student.bi || ''));
+      setRich('P' + (15 + offset), blackBold(student.biLoc || ''));
+      setRich('T' + (15 + offset), blackBold(formatPortugueseDate(student.biDat)));
 
       // Separar estruturalmente o encarregado e o local de trabalho.
       // O modelo original concentra os dois campos numa única mesclagem
@@ -1496,6 +1495,11 @@
         const bold = doc.createElementNS(MAIN_NS, 'b');
         if (!run.bold) bold.setAttribute('val', '0');
         rPr.appendChild(bold);
+        if (run.color) {
+          const color = doc.createElementNS(MAIN_NS, 'color');
+          color.setAttribute('rgb', String(run.color));
+          rPr.appendChild(color);
+        }
         r.appendChild(rPr);
         const t = doc.createElementNS(MAIN_NS, 't');
         t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
