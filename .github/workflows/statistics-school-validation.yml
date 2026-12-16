@@ -49,4 +49,4 @@ jobs:
           grep -q 'js/statistics-school-report.js' index.html
           grep -q 'exceljs@4.4.0' index.html
           grep -q 'statistics-school-report.js' sw.js
-          grep -q 'estatisticas_escolares' supabase/migrations/20261216193000_estatisticas_escolares.sql
+          grep -q 'estatisticas_escolares' supabase/migrations/20261216200538_estatisticas_escolares.sql
