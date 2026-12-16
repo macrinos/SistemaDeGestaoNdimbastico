@@ -395,7 +395,7 @@ async function generate(classCode,mapFile,template,options={}) {
     'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
     'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
     'F14:H14','J14:K14','T14:U14','I15:L15','T15:U15','AA15:AB15',
-    'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
+    'E16:O16','P16:R16','S16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
   mark('a indexar mesclagens');
 const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
@@ -404,16 +404,24 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
   const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
   const exemplarMergeSet=new Set(exemplarMergeList);
-  const missingFromTemplate=[...templateMerges].filter(ref=>!actualMerges.has(ref));
-  const extraAgainstTemplate=[...actualMerges].filter(ref=>!templateMerges.has(ref));
+  const expectedMerges=new Set(templateMerges);
+  for(let i=0;i<students.length;i++){
+    const row=16+i*48;
+    expectedMerges.delete('E'+row+':AC'+row);
+    expectedMerges.add('E'+row+':O'+row);
+    expectedMerges.add('P'+row+':R'+row);
+    expectedMerges.add('S'+row+':AC'+row);
+  }
+  const missingFromExpected=[...expectedMerges].filter(ref=>!actualMerges.has(ref));
+  const extraAgainstExpected=[...actualMerges].filter(ref=>!expectedMerges.has(ref));
   mark('comparação integral de mesclagens com o modelo de origem',JSON.stringify({
-    templateCount:templateMerges.size,generatedCount:actualMerges.size,
-    missing:missingFromTemplate.slice(0,80),extra:extraAgainstTemplate.slice(0,80),
+    templateCount:templateMerges.size,expectedCount:expectedMerges.size,generatedCount:actualMerges.size,
+    missing:missingFromExpected.slice(0,80),extra:extraAgainstExpected.slice(0,80),
     exemplarCount:exemplarMergeList.length,
     exemplarMissing:[...exemplarMergeSet].filter(ref=>!actualMerges.has(ref)).slice(0,80),
     exemplarExtra:[...actualMerges].filter(ref=>!exemplarMergeSet.has(ref)).slice(0,80)
   }));
-  assert.deepEqual([...actualMerges].sort(),[...templateMerges].sort(),classCode+': a geração alterou a estrutura de mesclagens do modelo original');
+  assert.deepEqual([...actualMerges].sort(),[...expectedMerges].sort(),classCode+': as mesclagens geradas não correspondem ao modelo com os campos de identificação separados');
   if(classCode==='9'){
     for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
   }
@@ -443,14 +451,19 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
   const guardianLine = cellTextXml(termosXml,'E16');
+  const workplaceLabel = cellTextXml(termosXml,'P16');
+  const workplaceValue = cellTextXml(termosXml,'S16');
   const contactsLine = cellTextXml(termosXml,'E17');
-  assert.ok(guardianLine.startsWith('Encarregado de educação '),classCode+': rótulo do encarregado tem de terminar com espaço antes do valor');
-  assert.ok(guardianLine.includes(' Local de trabalho '),classCode+': rótulo do local de trabalho tem de manter espaços antes e depois');
-  assert.ok(contactsLine.startsWith('Contactos '),classCode+': rótulo dos contactos tem de terminar com espaço antes do valor');
-  assert.ok(cellTextXml(termosXml,'E16').includes('_____'),classCode+': sublinhados do modelo original preservados após o preenchimento');
-  assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
-  assert.equal((cellTextXml(termosXml,'E17').split('/').length-1),2,classCode+': separadores dos três contactos preservados');
-  assert.ok(cellTextXml(termosXml,'E17').includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
+  assert.ok(guardianLine.startsWith('Encarregado de educação\u00A0'),classCode+': espaço não separável entre rótulo e encarregado');
+  assert.ok(guardianLine.includes('_____'),classCode+': sublinhados do campo do encarregado preservados');
+  assert.equal(workplaceLabel,'Local de trabalho',classCode+': rótulo do local de trabalho numa área independente');
+  assert.ok(workplaceValue.includes('_____'),classCode+': linha independente do local de trabalho');
+  assert.ok(contactsLine.startsWith('Contactos\u00A0'),classCode+': espaço não separável entre rótulo e contactos');
+  assert.equal((contactsLine.split('/').length-1),1,classCode+': o exemplar prevê um único separador entre grupos de contactos');
+  assert.ok(contactsLine.includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
+  for(const ref of ['E16:O16','P16:R16','S16:AC16','E17:AC17']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação em falta '+ref);
+  }
   const secondTermOffset=48;
   // O cabeçalho fixo tem de ser repetido em todos os blocos de 48 linhas,
   // não apenas no primeiro termo da folha.
@@ -468,12 +481,19 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   }
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
   const secondGuardianLine = cellTextXml(termosXml,'E'+(16+secondTermOffset));
+  const secondWorkplaceLabel = cellTextXml(termosXml,'P'+(16+secondTermOffset));
+  const secondWorkplaceValue = cellTextXml(termosXml,'S'+(16+secondTermOffset));
   const secondContactsLine = cellTextXml(termosXml,'E'+(17+secondTermOffset));
-  assert.ok(secondGuardianLine.startsWith('Encarregado de educação '),classCode+': espaço entre rótulo e encarregado no segundo termo');
-  assert.ok(secondGuardianLine.includes(' Local de trabalho '),classCode+': espaçamento do local de trabalho no segundo termo');
+  assert.ok(secondGuardianLine.startsWith('Encarregado de educação\u00A0'),classCode+': espaço entre rótulo e encarregado no segundo termo');
   assert.ok(secondGuardianLine.includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
-  assert.ok(secondContactsLine.startsWith('Contactos '),classCode+': espaço entre rótulo e contacto no segundo termo');
+  assert.equal(secondWorkplaceLabel,'Local de trabalho',classCode+': rótulo do local de trabalho independente no segundo termo');
+  assert.ok(secondWorkplaceValue.includes('_____'),classCode+': linha do local de trabalho no segundo termo');
+  assert.ok(secondContactsLine.startsWith('Contactos\u00A0'),classCode+': espaço entre rótulo e contacto no segundo termo');
   assert.ok(secondContactsLine.includes('923000001'),classCode+': contacto do segundo aluno');
+  assert.equal((secondContactsLine.split('/').length-1),1,classCode+': um único separador no segundo termo');
+  for(const ref of ['E64:O64','P64:R64','S64:AC64','E65:AC65']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
+  }
   assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
