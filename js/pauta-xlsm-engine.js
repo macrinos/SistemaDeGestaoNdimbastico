@@ -1270,7 +1270,7 @@
       Q18:'Turma ___',
       S18:'Nº ___',
       U18:'Rúbrica do(a) Director(a)',
-      AA18:'Nº 1',
+
       AC18:'Rúbrica do(a) Director(a)',
       F19:'Período: _________',
       I19:'Ano Lectivo ______________',
@@ -1310,6 +1310,7 @@
     for (let i = 0; i < students.length; i++) {
       const student = students[i] || {};
       const offset = i * 48;
+      write('AA' + (18 + offset), 'Nº ' + (i + 1));
       for (let subjectIndex = 0; subjectIndex < termSubjectLabels.length; subjectIndex++) {
         write('E' + (21 + subjectIndex + offset), termSubjectLabels[subjectIndex]);
       }
