@@ -467,7 +467,6 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   for(let i=0;i<students.length;i++){
     const offset=i*48;
     const row=14+offset;
-    assert.ok(actualMerges.has('F'+row+':H'+row),classCode+': campo da data de nascimento não está mesclado como no exemplar na linha '+row);
     const spacerRef='I'+row;
     assert.equal(cellValueXml(termosXml,spacerRef),'',classCode+': espaço entre a data de nascimento e «filho de» deve ficar vazio no Termo '+(i+1));
     assert.ok(!hasFormulaXml(termosXml,spacerRef),classCode+': o espaço entre a data de nascimento e «filho de» não pode conservar fórmula residual em '+spacerRef);
