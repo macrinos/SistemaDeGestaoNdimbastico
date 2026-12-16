@@ -1,8 +1,8 @@
 from pathlib import Path
 import json, zipfile, hashlib
-from openpyxl import load_workbook
+from openpyxl import load_workbook\nimport zipfile, shutil
 p=Path("docs/modelos-exame/2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm")
-wb=load_workbook(p,keep_vba=True,data_only=False)
+media_dir=Path('eja-media'); media_dir.mkdir(exist_ok=True)\nwith zipfile.ZipFile(p) as z:\n for name in z.namelist():\n  if name.startswith('xl/media/') and not name.endswith('/'):\n   (media_dir/Path(name).name).write_bytes(z.read(name))\nwb=load_workbook(p,keep_vba=True,data_only=False)
 ws=wb["Termos de Frequência"]
 out={"file":p.name,"sha256":hashlib.sha256(p.read_bytes()).hexdigest(),"sheet":ws.title,
 "dimension":ws.calculate_dimension(),"max_row":ws.max_row,"max_column":ws.max_column,
