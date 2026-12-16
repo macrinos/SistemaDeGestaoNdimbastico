@@ -66,7 +66,7 @@ function cellValueXml(xml, ref) {
   return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
 }
 function decodeXmlText(value) {
-  return String(value||'').replace(/&(#x[0-9a-f]+|#\\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
+  return String(value||'').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
     if(entity[0]==='#'){
       const hex=entity[1]?.toLowerCase()==='x';
       const code=Number.parseInt(entity.slice(hex?2:1),hex?16:10);
@@ -79,19 +79,9 @@ function decodeXmlText(value) {
 // Lê apenas a célula pedida no XML original. Não cria um índice DOM com
 // centenas de milhares de células para validar somente os 80 campos fixos.
 function cellDisplayText(sheetXml, ref, sharedStrings) {
-  const escapedRef=ref.replace(/[.*+?^\\${}()|[\\]\\\\]/g,'\\function cellDisplayText(doc, ref, sharedStrings) {
-  const cell=cellIndex(doc).get(ref);
-  if(!cell)return '';
-  const type=cell.getAttribute('t');
-  if(type==='s'){
-    const value=cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
-    return sharedStrings[Number(value)]||'';
-  }
-  if(type==='inlineStr') return [...cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(node=>node.textContent||'').join('');
-  return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
-}');
+  assert.match(ref,/^[A-Z]{1,3}\d+$/,'Referência de célula inválida');
   const cellMatch=sheetXml.match(new RegExp(
-    '<c\\b(?=[^>]*\\br="'+escapedRef+'"(?:\\s|>))([^>]*)>([\\s\\S]*?)<\\/c\\s*>'
+    '<c\\b(?=[^>]*\\br="'+ref+'"(?:\\s|>))([^>]*)>([\\s\\S]*?)<\\/c\\s*>'
   ));
   if(!cellMatch)return '';
   const attributes=cellMatch[1]||'';
