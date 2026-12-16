@@ -143,10 +143,11 @@ function excelValuesForRow(row,bottom){
 }
 function tableHtml(rows,bottom){
  const groups=bottom?GROUPS_BOTTOM:GROUPS_TOP;
+ const title=bottom?'':'<tr><th colspan="23" class="sge-stat-main-title">MATRÍCULA E APROVEITAMENTO</th></tr>';
  const top='<tr><th rowspan="2" class="first-col">TRIMESTRE</th>'+groups.map(g=>'<th colspan="2">'+esc(g)+'</th>').join('')+'</tr>';
  const sub='<tr>'+groups.map(()=>'<th>MF</th><th>F</th>').join('')+'</tr>';
  const body=rows.map(row=>'<tr><th class="first-col">'+['','I','II','III'][row.tri]+' TRIMESTRE</th>'+valuesForRow(row,bottom).map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('');
- return '<div class="sge-stat-table-wrap"><table class="sge-stat-table"><thead>'+top+sub+'</thead><tbody>'+body+'</tbody></table></div>';
+ return '<div class="sge-stat-table-wrap"><table class="sge-stat-table"><thead>'+title+top+sub+'</thead><tbody>'+body+'</tbody></table></div>';
 }
 function renderGroups(data){
  const host=$('est-matricula-aproveitamento-list');if(!host)return;
@@ -202,6 +203,7 @@ function ensureStyles(){
   '#est-matricula-aproveitamento .sge-stat-table{width:100%;min-width:1120px;border-collapse:collapse;table-layout:fixed;background:#fff;color:#111;font-family:Georgia,"Times New Roman",serif;font-size:10px}'+
   '#est-matricula-aproveitamento .sge-stat-table th,#est-matricula-aproveitamento .sge-stat-table td{border:1px solid #111;padding:5px 3px;text-align:center;vertical-align:middle;white-space:normal}'+
   '#est-matricula-aproveitamento .sge-stat-table thead th{background:#e5e1ef;font-weight:800}'+
+  '#est-matricula-aproveitamento .sge-stat-table .sge-stat-main-title{background:#8ccb4e;font-size:13px;font-weight:800;border:2px solid #111;padding:6px}'+
   '#est-matricula-aproveitamento .sge-stat-table .first-col{background:#e5e1ef;font-weight:800;width:112px}'+
   '#est-matricula-aproveitamento .sge-stat-table tbody th{font-size:10px}'+
   '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:600}'+
