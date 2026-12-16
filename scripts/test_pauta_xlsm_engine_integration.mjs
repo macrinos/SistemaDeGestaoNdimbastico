@@ -50,7 +50,7 @@ async function sheetDoc(zip, sheetName) {
   return readXml(await sheetXml(zip, sheetName));
 }
 function decodeXmlText(value) {
-  return String(value||'').replace(/&(#x[0-9a-f]+|#\\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
+  return String(value||'').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
     if(entity[0]==='#'){
       const hex=entity[1]?.toLowerCase()==='x';
       const code=Number.parseInt(entity.slice(hex?2:1),hex?16:10);
@@ -67,18 +67,18 @@ function cellRecords(xml) {
   let records=parsedSheetXmlCache.get(xml);
   if(records)return records;
   records=new Map();
-  const pattern=/<c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/c>)/g;
+  const pattern=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
   let match;
   while((match=pattern.exec(xml))){
     const attrs=match[1]||'', body=match[2]||'';
-    const ref=(attrs.match(/\\br="([^"]+)"/)||[])[1];
+    const ref=(attrs.match(/\br="([^"]+)"/)||[])[1];
     if(!ref)continue;
-    const type=(attrs.match(/\\bt="([^"]+)"/)||[])[1]||'';
-    const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+    const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||'';
+    const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
     const inline=type==='inlineStr'
-      ? Array.from(body.matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t\\s*>/g),m=>decodeXmlText(m[1])).join('')
+      ? Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('')
       : '';
-    records.set(ref,{type,value:decodeXmlText(value),inline,formula:/<f(?:\\s|>)/.test(body)});
+    records.set(ref,{type,value:decodeXmlText(value),inline,formula:/<f(?:\s|>)/.test(body)});
   }
   parsedSheetXmlCache.set(xml,records);
   return records;
@@ -89,7 +89,7 @@ function cellValueXml(xml, ref) {
   return cell.type==='inlineStr'?cell.inline:cell.value;
 }
 function cellDisplayText(sheetXml, ref, sharedStrings) {
-  assert.match(ref,/^[A-Z]{1,3}\\d+$/,'Referência de célula inválida');
+  assert.match(ref,/^[A-Z]{1,3}\d+$/,'Referência de célula inválida');
   const cell=cellRecords(sheetXml).get(ref);
   if(!cell)return '';
   if(cell.type==='s')return sharedStrings[Number(cell.value)]||'';
