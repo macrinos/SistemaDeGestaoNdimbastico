@@ -459,7 +459,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal(workplaceLabel,'Local de trabalho',classCode+': rótulo do local de trabalho numa área independente');
   assert.ok(workplaceValue.includes('_____'),classCode+': linha independente do local de trabalho');
   assert.ok(contactsLine.startsWith('Contactos\u00A0'),classCode+': espaço não separável entre rótulo e contactos');
-  assert.equal((contactsLine.split('/').length-1),1,classCode+': o exemplar prevê um único separador entre grupos de contactos');
+  assert.equal((contactsLine.split('/').length-1),2,classCode+': os três campos de contactos do exemplar exigem dois separadores');
   assert.ok(contactsLine.includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
   for(const ref of ['E16:O16','P16:R16','S16:AC16','E17:AC17']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação em falta '+ref);
@@ -490,7 +490,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.ok(secondWorkplaceValue.includes('_____'),classCode+': linha do local de trabalho no segundo termo');
   assert.ok(secondContactsLine.startsWith('Contactos\u00A0'),classCode+': espaço entre rótulo e contacto no segundo termo');
   assert.ok(secondContactsLine.includes('923000001'),classCode+': contacto do segundo aluno');
-  assert.equal((secondContactsLine.split('/').length-1),1,classCode+': um único separador no segundo termo');
+  assert.equal((secondContactsLine.split('/').length-1),2,classCode+': dois separadores no segundo termo');
   for(const ref of ['E64:O64','P64:R64','S64:AC64','E65:AC65']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
   }
