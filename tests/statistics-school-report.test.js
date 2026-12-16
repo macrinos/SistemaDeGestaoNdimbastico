@@ -72,7 +72,7 @@ test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>
  assert.equal(result.groups.length,4);
  const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
  assert.ok(g7);
- assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
+ assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:1});
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.failed)),{M:0,F:0});
  assert.equal(g7.statistics[0].counts.dropout.F,1);
  assert.equal(g7.statistics[1].counts.dropout.F,1);
@@ -111,18 +111,19 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  await wb.xlsx.load(buffer);
  assert.equal(wb.worksheets.length,3);
  const ws=wb.worksheets[0];
- assert.equal(ws.getCell('A1').value,'MATRÍCULA E APROVEITAMENTO');
- assert.equal(ws.getCell('B2').value,'C/APROV.');
- assert.equal(ws.getCell('B3').value,'MF');
- assert.equal(ws.getCell('B4').value,2,'MF deve somar Masculino e Feminino.');
- assert.equal(ws.getCell('C4').value,1,'F deve contar apenas Feminino.');
- assert.equal(ws.getCell('P4').value,1);
- assert.equal(ws.getCell('P4').numFmt,'0%');
- assert.equal(ws.getCell('A1').fill.fgColor.argb,'FF8CCB4E');
+ assert.equal(ws.getCell('A1').value,'TURMA A');
+ assert.equal(ws.getCell('A2').value,'MATRÍCULA E APROVEITAMENTO');
+ assert.equal(ws.getCell('B3').value,'C/APROV.');
+ assert.equal(ws.getCell('B4').value,'MF');
+ assert.equal(ws.getCell('B5').value,2,'MF deve somar Masculino e Feminino.');
+ assert.equal(ws.getCell('C5').value,1,'F deve contar apenas Feminino.');
+ assert.equal(ws.getCell('P5').value,1);
+ assert.equal(ws.getCell('P5').numFmt,'0%');
+ assert.equal(ws.getCell('A2').fill.fgColor.argb,'FF8CCB4E');
  assert.equal(ws.pageSetup.orientation,'landscape');
  assert.equal(ws.pageSetup.paperSize,8);
  assert.equal(ws.pageSetup.fitToWidth,1);
- assert.equal(ws.pageSetup.fitToHeight,1);
+ assert.equal(ws.pageSetup.fitToHeight,0);
  assert.equal(ws.pageSetup.printArea,'A1:W21');
  assert.equal(ws.getCell('A1').value,'TURMA A');
  assert.equal(ws.getCell('A12').value,'TURMA B');
@@ -161,6 +162,20 @@ test('indicadores gerais da escola não dependem do filtro classe/turma',()=>{
  const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
  assert.match(report,/ESTATÍSTICA GERAL DA ESCOLA/);
  assert.doesNotMatch(report,/Seleccione uma classe e uma turma para consultar a estatística/);
+});
+test('mudar classe ou turma não volta a carregar toda a estatística geral',()=>{
+ const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+ const start=app.indexOf('// Estatística: classe/turma filtram apenas o modelo complementar.');
+ const end=app.indexOf('document.querySelectorAll(\'[data-honra]\')',start);
+ const listeners=app.slice(start,end);
+ assert.match(listeners,/popTurmas\('est-trm',true\)/);
+ assert.doesNotMatch(listeners,/estCls[^;]*loadEst|estTrm[^;]*loadEst/);
+});
+test('cálculo geral reutiliza as matrizes de alunos e notas já carregadas',()=>{
+ const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+ assert.match(report,/current\.alunos/);
+ assert.match(report,/current\.notas/);
+ assert.match(report,/computedCache/);
 });
 test('modelo complementar bloqueia renderização concorrente e aplica texto preto forçado',()=>{
  const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
