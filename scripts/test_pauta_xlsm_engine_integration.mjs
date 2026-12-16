@@ -502,6 +502,8 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal(cellDisplayText(termosXml,'AA66',sharedStrings),'Nº 2',classCode+': segundo termo deve ter numeração 2');
   assert.equal(cellDisplayText(termosXml,'AA'+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
     classCode+': último termo deve ter a numeração sequencial correcta');
+  const entrepreneurshipLabel = cellDisplayText(termosXml,'E33',sharedStrings);
+  assert.equal(entrepreneurshipLabel,classCode.startsWith('EJA')?'':'Empreendedorismo',classCode+': rótulo Empreendedorismo deve seguir o exemplar nas classes gerais e ficar ausente no EJA');
   const guardianLine = cellTextXml(termosXml,'E16');
   const contactsLine = cellTextXml(termosXml,'E17');
   assert.equal(guardianLine,'Encarregado de educação'+'_'.repeat(52)+'Local de trabalho'+'_'.repeat(44),
