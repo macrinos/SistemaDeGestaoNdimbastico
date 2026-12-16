@@ -388,6 +388,18 @@ show();
   const {data:profile,error:pe}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
   if(pe)throw pe;
   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
+  // Após reset, descartar o roster local antigo antes de qualquer tentativa de o reenviar.
+  const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+  if(resetError||!resetState)throw new Error('Não foi possível validar a versão de reset do sistema. A lista local não será sincronizada.');
+  const remoteGeneration=Number(resetState.generation||0);
+  const localGeneration=Number(localStorage.getItem('sge_system_reset_generation')||0);
+  if(remoteGeneration!==localGeneration){
+    try{localStorage.removeItem(KEY);localStorage.removeItem('rh_prof_v2_pending');}catch(_){}
+    DB={ano:DB.ano||'2026/2027',cfg:DB.cfg||{},profs:[],hs:[],extra:[],dtm:{},hr:DB.hr||[]};
+    try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(_){}
+    status('Reset detectado. A lista antiga de professores foi descartada.');
+  }
+  localStorage.setItem('sge_system_reset_generation',String(remoteGeneration));
   booted=true;
   await refreshRemote();
  }
