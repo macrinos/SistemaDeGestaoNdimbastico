@@ -61,7 +61,7 @@ jobs:
           retention-days: 7
       - name: Instalar LibreOffice para validação visual
         if: success()
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc poppler-utils
       - name: Converter os cinco XLSM para PDF
         if: success()
         run: |
@@ -76,6 +76,33 @@ jobs:
             libreoffice --headless --convert-to pdf --outdir artifacts/pautas-pdf "$file"
           done
           test "$(find artifacts/pautas-pdf -maxdepth 1 -name '*.pdf' | wc -l)" -eq 5
+      - name: Auditar os 58 termos em cada PDF
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          declare -A model_codes=( [pauta-7]=7 [pauta-8]=8 [pauta-9]=9 [pauta-EJA1]=EJA1 [pauta-EJA2]=EJA2 )
+          for model in "${!model_codes[@]}"; do
+            pdf="artifacts/pautas-pdf/${model}.pdf"
+            code="${model_codes[$model]}"
+            test -s "$pdf"
+            text_file="$(mktemp)"
+            pdftotext -layout "$pdf" "$text_file"
+            mapfile -t processes < <(grep -oE "PROC-${code}-[0-9]+" "$text_file" | sort -Vu || true)
+            if [ "${#processes[@]}" -ne 58 ]; then
+              echo "ERRO: $model contém ${#processes[@]} processos distintos; esperados 58."
+              printf '%s\\n' "${processes[@]}"
+              exit 1
+            fi
+            for student in $(seq 1 58); do
+              if ! grep -Fxq "PROC-${code}-${student}" <(printf '%s\\n' "${processes[@]}"); then
+                echo "ERRO: $model não contém PROC-${code}-${student}."
+                exit 1
+              fi
+            done
+            echo "PASS: $model contém os 58 processos distintos (PROC-${code}-1 a PROC-${code}-58)."
+            rm -f "$text_file"
+          done
       - name: Publicar PDFs para inspecção visual
         if: always()
         uses: actions/upload-artifact@v4
