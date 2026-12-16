@@ -568,12 +568,51 @@
       Number(node.getAttribute('localSheetId')) === sheetIndex
     );
     if (!printArea) throw new Error('O modelo XLSM não contém uma área de impressão definida para os Termos de Frequência.');
-    // Cada aluno ocupa um bloco de 48 linhas; o bloco imprimível começa na
-    // linha 3 e termina na linha 48*N. Alguns modelos-base trazem a área
-    // apontada para um único aluno antigo, ocultando os restantes no PDF.
-    const lastRow = 48 * Math.max(1, Number(studentCount) || 1);
+    // Cada aluno ocupa exactamente 48 linhas, começando na linha 3.
+    // Logo, N blocos terminam na linha 2 + 48*N (não em 48*N).
+    // A quebra manual após cada bloco impede que o cabeçalho do termo
+    // seguinte seja impresso no fundo da página anterior. Os modelos EJA
+    // não traziam rowBreaks, ao contrário dos modelos 7.ª/8.ª/9.ª.
+    const count = Math.max(1, Number(studentCount) || 1);
+    const lastRow = 2 + 48 * count;
     printArea.textContent = "'Termos de Frequência'!$E$3:$AC$" + lastRow;
-    return { sheetIndex, lastRow };
+
+    const termsDoc = pkg.docs[sheetName];
+    if (!termsDoc || !termsDoc.documentElement) {
+      throw new Error('Não foi possível configurar as quebras de página dos Termos de Frequência.');
+    }
+    let rowBreaks = firstByName(termsDoc, 'rowBreaks');
+    if (!rowBreaks) {
+      rowBreaks = termsDoc.createElementNS(MAIN_NS, 'rowBreaks');
+      const pageSetup = firstByName(termsDoc, 'pageSetup');
+      const headerFooter = firstByName(termsDoc, 'headerFooter');
+      const anchor = pageSetup || headerFooter;
+      if (anchor && anchor.parentNode === termsDoc.documentElement) {
+        termsDoc.documentElement.insertBefore(rowBreaks, anchor.nextSibling);
+      } else {
+        const drawing = firstByName(termsDoc, 'drawing');
+        termsDoc.documentElement.insertBefore(rowBreaks, drawing || null);
+      }
+    }
+
+    const existingBreak = firstByName(rowBreaks, 'brk');
+    const min = existingBreak ? existingBreak.getAttribute('min') || '4' : '4';
+    const max = existingBreak ? existingBreak.getAttribute('max') || '28' : '28';
+    const man = existingBreak ? existingBreak.getAttribute('man') || '1' : '1';
+    for (const child of Array.from(rowBreaks.children)) {
+      if (child.localName === 'brk') rowBreaks.removeChild(child);
+    }
+    for (let student = 1; student < count; student++) {
+      const brk = termsDoc.createElementNS(MAIN_NS, 'brk');
+      brk.setAttribute('id', String(2 + 48 * student));
+      brk.setAttribute('min', min);
+      brk.setAttribute('max', max);
+      brk.setAttribute('man', man);
+      rowBreaks.appendChild(brk);
+    }
+    rowBreaks.setAttribute('count', String(count - 1));
+    rowBreaks.setAttribute('manualBreakCount', String(count - 1));
+    return { sheetIndex, lastRow, rowBreakCount: count - 1 };
   }
   function expandSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const extra = rosterCount - capacity;
