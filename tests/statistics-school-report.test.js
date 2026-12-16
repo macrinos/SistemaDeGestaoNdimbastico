@@ -71,12 +71,15 @@ test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>
  assert.ok(g7);
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.failed)),{M:0,F:1});
+ assert.equal(g7.statistics[0].counts.dropout.F,1);
  assert.equal(g7.statistics[1].counts.dropout.F,1);
+ assert.equal(g7.statistics[2].counts.dropout.F,1);
  const eja=result.groups.find(g=>g.classCode==='EJA1');
  assert.equal(eja.statistics[0].counts.approved.F,1);
  assert.equal(eja.statistics[0].counts.failed.F,0);
  const g9=result.groups.find(g=>g.classCode==='9');
  assert.equal(g9.statistics[0].counts.transferred.M,1);
+ assert.equal(g9.statistics[0].enrolled.M,0,'Transferido à saída não deve continuar no total de matriculados.');
 });
 
 test('guarda somente agregados por ano lectivo no Supabase',async()=>{
