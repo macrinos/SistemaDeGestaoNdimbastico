@@ -49,7 +49,7 @@ test('Termos apresentam os nomes completos das disciplinas e alargam a primeira 
  assert.match(source,/const termDisciplineLabel=d=>/);
  assert.match(termSource,/esc\(termDisciplineLabel\(d\)\)/);
  assert.match(termSource,/width:36mm;white-space:nowrap/);
- assert.doesNotMatch(termSource,/esc\(abbr\(d\)\)\+'<\\/td><td>'\+dec\(n\.mt1\)/);
+ assert.ok(!termSource.includes("esc(abbr(d))+'</td><td>'+dec(n.mt1)"));
 });
 
 test('Cada coluna identifica a classe, turma, número de ordem, período e ano lectivo',()=>{
