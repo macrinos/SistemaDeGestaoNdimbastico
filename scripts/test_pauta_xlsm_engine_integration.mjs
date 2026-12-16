@@ -234,6 +234,7 @@ async function generate(classCode,mapFile,template,options={}) {
   w.dbAll=async table=>table==='users'?teacherDisciplines.map((d,i)=>({id:'t'+i,role:'teacher',status:'approved',nome:'Professor '+(i+1),classes:[classCode],turmas:[group],disciplinas:[d]})):[];
   w._buildNotasMap=rows=>new Map(rows.map(note=>[note.id,note]));
   w.getN_map=(map,id,disc,year)=>map.get(id+'__'+disc+'__'+String(year||'').replace(/\//g,'_'))||{mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  w.calcMT=(mac,npt)=>[mac,npt].every(v=>v===null||v===undefined||v==='')?null:Math.round(([mac,npt].reduce((sum,v)=>sum+(Number(v)||0),0))/2);
   w.calcMFD=(a,b,c)=>[a,b,c].every(v=>v===null||v===undefined||v==='')?null:Math.round(([a,b,c].reduce((sum,v)=>sum+(Number(v)||0),0))/3);
   w.logAction=(...args)=>{audit=args[3];};
   w.URL.createObjectURL=blob=>{outputBlob=blob;return 'blob:sge-test';};
@@ -363,7 +364,6 @@ async function generate(classCode,mapFile,template,options={}) {
     E18:'Disciplina',
     M18:'Rúbrica do(a) Director(a)',
     U18:'Rúbrica do(a) Director(a)',
-    AA18:'Nº 1',
     AC18:'Rúbrica do(a) Director(a)',
     F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
     N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
@@ -744,8 +744,34 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
       }
     }
   }
-  const currentTermFormulaCell = ({'7':'F21','8':'N21','9':'V21',EJA1:'F21',EJA2:'N21'})[classCode];
-  assert.ok(hasFormulaXml(termosXml,currentTermFormulaCell),classCode+': fórmula do termo da classe actual foi preservada');
+  const currentBlocks = {
+    '7':{title:'7ª Classe',startCol:'F',groupCol:'I',orderCol:'K',periodCol:'F',yearCol:'I',dataCols:['F','G','H','I']},
+    '8':{title:'8ª Classe',startCol:'N',groupCol:'Q',orderCol:'S',periodCol:'N',yearCol:'Q',dataCols:['N','O','P','Q']},
+    '9':{title:'9ª Classe',startCol:'V',groupCol:'Y',orderCol:'AA',periodCol:'V',yearCol:'Y',dataCols:['V','W','X','Y']},
+    EJA1:{title:'1º Ano',startCol:'F',groupCol:'I',orderCol:'K',periodCol:'F',yearCol:'I',dataCols:['F','G','H','I']},
+    EJA2:{title:'2º Ano',startCol:'N',groupCol:'Q',orderCol:'S',periodCol:'N',yearCol:'Q',dataCols:['N','O','P','Q']}
+  };
+  const currentBlock=currentBlocks[classCode];
+  for(let studentIndex=0;studentIndex<students.length;studentIndex++){
+    const offset=studentIndex*48;
+    const headerRow=18+offset;
+    assert.equal(cellValueXml(termosXml,currentBlock.startCol+headerRow),currentBlock.title,classCode+': classe actual do aluno '+(studentIndex+1));
+    assert.equal(cellValueXml(termosXml,currentBlock.groupCol+headerRow),'Turma: H',classCode+': turma actual do aluno '+(studentIndex+1));
+    assert.equal(cellValueXml(termosXml,currentBlock.orderCol+headerRow),'Nº '+(studentIndex+1),classCode+': número actual do aluno '+(studentIndex+1));
+    assert.equal(cellValueXml(termosXml,currentBlock.periodCol+(19+offset)),'Período: Manhã',classCode+': período actual do aluno '+(studentIndex+1));
+    assert.equal(cellValueXml(termosXml,currentBlock.yearCol+(19+offset)),'Ano Lectivo 2025/2026',classCode+': ano actual do aluno '+(studentIndex+1));
+    for(let disciplineIndex=0;disciplineIndex<disciplines.length;disciplineIndex++){
+      const row=21+offset+disciplineIndex;
+      const grades=currentBlock.dataCols.map(col=>cellValueXml(termosXml,col+row));
+      if(String(classCode).startsWith('EJA') && disciplineIndex===8){
+        assert.deepEqual(grades,['','','',''],classCode+': Educação Física deve ficar excluída do Termo EJA');
+        continue;
+      }
+      const isMinorityLanguage=disciplineIndex===1 && studentIndex===57;
+      assert.deepEqual(grades,isMinorityLanguage?['16','15','17','16']:['13','15','17','15'],
+        classCode+': notas actuais MT1/MT2/MT3/MFD '+disciplines[disciplineIndex]+' do aluno '+(studentIndex+1));
+    }
+  }
   const allTermFormulas=[...termosXml.matchAll(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/g)].map(match=>match[1]);
   assert.equal(allTermFormulas.filter(formula=>formula.includes('#REF!')).length,0,classCode+': ainda existem referências #REF! nos Termos');
   const formulaAt=ref=>{
