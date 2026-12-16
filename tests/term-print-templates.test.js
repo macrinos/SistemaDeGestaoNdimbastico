@@ -24,6 +24,14 @@ test('Termos são impressos numa única página A4 paisagem sem margens',()=>{
  assert.match(source,/\.page\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden\}/);
  assert.match(source,/\.eja-personal\{height:30mm;min-height:30mm/);
 });
+test('a regra de página única não altera a impressão da Pauta Final',()=>{
+ const finalStart=source.indexOf("openPrint('Pauta Final");
+ const finalEnd=source.indexOf("return true;",finalStart);
+ assert.doesNotMatch(source.slice(finalStart,finalEnd),/\.page\{width:297mm/);
+ const termStart=source.indexOf("openPrint('Termo de Frequência ·");
+ const termEnd=source.indexOf("return true;",termStart);
+ assert.match(source.slice(termStart,termEnd),/\.page\{width:297mm/);
+});
 test('MFED é calculada pela ponderação MFD/NE e NER/NEO mantém recurso separado',()=>{
  const i=source.indexOf('function ejaTermValue');
  const e=source.indexOf('function ejaTermPanel',i);
