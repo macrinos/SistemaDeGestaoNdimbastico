@@ -46,3 +46,11 @@ jobs:
       - name: Executar geração real dos cinco modelos XLSM
         timeout-minutes: 15
         run: node scripts/test_pauta_xlsm_engine_integration.mjs
+      - name: Publicar XLSM de teste para inspecção manual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pautas-xlsm-geradas-${{ github.run_number }}
+          path: artifacts/pautas-xlsm/*.xlsm
+          if-no-files-found: error
+          retention-days: 7
