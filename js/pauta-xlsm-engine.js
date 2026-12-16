@@ -1212,6 +1212,54 @@
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
+  function repairBrokenTermReferences(pkg) {
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('Não foi possível reparar referências: folha dos Termos ausente.');
+    const doc = pkg.docs[termName];
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Não foi possível reparar referências: folha dos Termos sem sheetData.');
+    let found = 0;
+    let repaired = 0;
+    for (const row of getRows(data)) {
+      const rowNum = Number(row.getAttribute('r'));
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        const formulaNode = firstByName(cell, 'f');
+        const formula = formulaNode && formulaNode.textContent || '';
+        if (!formula.includes('#REF!') || !/Pauta Final/i.test(formula)) continue;
+        found++;
+        const parsed = splitCellRef(cell.getAttribute('r'));
+        if (!parsed) throw new Error('Referência de célula inválida durante a reparação: ' + cell.getAttribute('r'));
+        let anchorRow = rowNum - 48;
+        let replacement = '';
+        while (anchorRow >= 1) {
+          const anchorCell = getCell(doc, parsed.col + anchorRow);
+          const anchorFormulaNode = anchorCell && firstByName(anchorCell, 'f');
+          const anchorFormula = anchorFormulaNode && anchorFormulaNode.textContent || '';
+          if (anchorFormula && !anchorFormula.includes('#REF!') && /Pauta Final/i.test(anchorFormula)) {
+            const blockDelta = (rowNum - anchorRow) / 48;
+            if (!Number.isInteger(blockDelta) || blockDelta < 1) {
+              throw new Error('Deslocamento inválido ao reparar ' + cell.getAttribute('r') + '.');
+            }
+            replacement = anchorFormula.replace(/(('Pauta Final'|Pauta Final)!\$?[A-Z]{1,3}\$?)(\d+)/gi,
+              (match, prefix, sheet, sourceRow) => prefix + String(Number(sourceRow) + blockDelta));
+            break;
+          }
+          anchorRow -= 48;
+        }
+        if (!replacement || replacement.includes('#REF!') || replacement === formula) {
+          throw new Error('Não foi possível reconstruir com segurança a fórmula de ' + cell.getAttribute('r') + '.');
+        }
+        formulaNode.textContent = replacement;
+        repaired++;
+      }
+    }
+    if (repaired !== found) {
+      throw new Error('Reparação incompleta das referências dos Termos: ' + repaired + '/' + found + '.');
+    }
+    return { found, repaired };
+  }
+
   function writeTermStudentIdentity(pkg, map, students, disciplines) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
@@ -1386,30 +1434,17 @@
       setRich('P' + (15 + offset), blackBold(student.biLoc || ''));
       setRich('T' + (15 + offset), blackBold(formatPortugueseDate(student.biDat)));
 
-      // Separar estruturalmente o encarregado e o local de trabalho.
-      // O modelo original concentra os dois campos numa única mesclagem
-      // E:AC; isso faz depender a posição do segundo rótulo do comprimento
-      // do nome do encarregado e da interpretação de espaços em rich text.
-      // No XLSM gerado, reservar três áreas independentes, sem tocar no
-      // ficheiro-modelo original nem nas restantes mesclagens.
+      // Preservar a mesclagem original E:AC do exemplar. Os rótulos fixos
+      // e os dados variáveis ficam na mesma célula, com os valores a negrito.
       const guardianRow = 16 + offset;
       const contactsRow = 17 + offset;
-      if (writer.splitMerge('E' + guardianRow + ':AC' + guardianRow, [
-        'E' + guardianRow + ':O' + guardianRow,
-        'P' + guardianRow + ':R' + guardianRow,
-        'S' + guardianRow + ':AC' + guardianRow
-      ]) === false) {
-        throw new Error('Não foi possível separar os campos do encarregado e do local de trabalho em ' + termName + '!E' + guardianRow + ':AC' + guardianRow + '.');
-      }
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
       setRich('E' + guardianRow, [
-        { text: 'Encarregado de educação ', bold: false },
-        ...underlineField(guardian, 65)
+        { text: 'Encarregado de educação ', bold: false },
+        { text: guardian, bold: true, color: 'FF000000' },
+        { text: '     Local de trabalho ', bold: false },
+        { text: workplace, bold: true, color: 'FF000000' }
       ]);
-      setRich('P' + guardianRow, [
-        { text: 'Local de trabalho', bold: false }
-      ]);
-      setRich('S' + guardianRow, underlineField(workplace, 45));
 
       // Reproduzir os três campos e os dois separadores do exemplar.
       const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
@@ -1528,37 +1563,7 @@
       cell.appendChild(is);
       return true;
     }
-    function addMerge(ref) {
-      const merges = firstByName(doc, 'mergeCells');
-      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
-      if (Array.from(merges.children).some(node =>
-        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
-      )) return true;
-      const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
-      merge.setAttribute('ref', ref);
-      merges.appendChild(merge);
-      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
-      merges.setAttribute('count', String(count));
-      return true;
-    }
-    function splitMerge(ref, ranges) {
-      const merges = firstByName(doc, 'mergeCells');
-      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
-      const target = Array.from(merges.children).find(node =>
-        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
-      );
-      if (!target) throw new Error('Mesclagem original não encontrada: ' + ref);
-      merges.removeChild(target);
-      for (const range of ranges || []) {
-        const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
-        merge.setAttribute('ref', range);
-        merges.appendChild(merge);
-      }
-      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
-      merges.setAttribute('count', String(count));
-      return true;
-    }
-    return { clear, set, setRichText, addMerge, splitMerge };
+    return { clear, set, setRichText };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
@@ -2002,6 +2007,8 @@
       reportProgress('metadados escritos');
       const growth = expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
+      const termReferenceStats = repairBrokenTermReferences(pkg);
+      reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
       writeList(pkg, map, students, classLanguage);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
