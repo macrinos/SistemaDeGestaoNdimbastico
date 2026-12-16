@@ -549,14 +549,14 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
   }
   const secondGuardianCellXml = (termosXml.match(new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>.*?</c>')) || [])[0] || '';
-  assert.ok(/<rPr><b\s*\/><\/rPr><t[^>]*>Encarregado Teste 1/.test(secondGuardianCellXml),classCode+': valor do encarregado deve estar a negrito');
+  assert.ok(/<rPr><b\s*\/><color rgb="FF000000"\/><\/rPr><t[^>]*>Encarregado Teste 1/.test(secondGuardianCellXml),classCode+': valor do encarregado deve estar a negrito preto');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
     assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município na posição própria');
     assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província na posição própria');
-    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15',classCode+': dia de nascimento no termo');
-    assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
-    assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data completa de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'',classCode+': célula auxiliar do mês deve ficar vazia após a mesclagem');
+    assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'',classCode+': célula auxiliar do ano deve ficar vazia após a mesclagem');
   } else {
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'da Lobito',classCode+': naturalidade completa no termo');
     assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'do Lobito',classCode+': município completo no termo');
