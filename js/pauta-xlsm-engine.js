@@ -1416,7 +1416,8 @@
     for (let i = 0; i < students.length; i++) {
       const student = students[i] || {};
       const offset = i * 48;
-      write('AA' + (18 + offset), 'Nº ' + (i + 1));
+      // O número de ordem é escrito no bloco da matrícula actual ou do histórico;
+      // nunca deve ficar fixo na coluna AA (bloco da 9.ª Classe).
       for (let subjectIndex = 0; subjectIndex < termSubjectLabels.length; subjectIndex++) {
         write('E' + (21 + subjectIndex + offset), termSubjectLabels[subjectIndex]);
       }
@@ -1740,11 +1741,11 @@
     const counts = { students:0, enrollments:0, grades:0 };
     for (let i = 0; i < students.length; i++) {
       const current = students[i];
+      const offset = i * 48;
       const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
       for (const historic of data.students) {
         const block = blockByClass[String(historic.classe || '')];
         if (!block) continue;
-        const offset = i * 48;
         const headerRow = 18 + offset;
         const dataRow = 21 + offset;
         const year = String(historic.anoLectivo || '').trim();
@@ -1795,12 +1796,60 @@
         counts.students++;
         counts.enrollments++;
       }
-      // O bloco da matrícula actual é alimentado pelas fórmulas originais do
-      // modelo, que ligam Termos de Frequência à Pauta Final e à folha de
-      // identificação. Não escrever sobre V18/Y18/V19/Y19 nem sobre as células
-      // de notas: várias são fórmulas protegidas que devem ser preservadas.
-      // setMeta() fornece classe, turma, período e ano lectivo; writeMiniGrades()
-      // alimenta as notas actuais e o recálculo do Excel actualiza este bloco.
+      // Preencher explicitamente o bloco da matrícula actual. MT1/MT2/MT3 são
+      // calculadas de MAC/NPT quando não existem pré-calculadas; a MFD usa essas MT.
+      // As fórmulas herdadas
+      // dos modelos não são fiáveis em todos os cinco XLSM; o Termo exportado é
+      // um retrato do ano lectivo activo, por isso estes campos são valores directos.
+      const currentBlock = blockByClass[String(currentClass || '')];
+      if (currentBlock) {
+        const group = String(currentGroup || current.turma || '--');
+        const directorsForCurrent = window.S && window.S.directores;
+        const directorForCurrent = Array.isArray(directorsForCurrent)
+          ? directorsForCurrent.find(item => String(item.classe) === String(currentClass) && String(item.turma) === group)
+          : (directorsForCurrent && (directorsForCurrent[String(currentClass) + group] || directorsForCurrent[String(currentClass) + ':' + group])) || {};
+        const period = String(current.periodo || directorForCurrent.periodo || '--');
+        const currentHeaderRow = 18 + offset;
+        const currentDataRow = 21 + offset;
+        const setCurrent = (ref, value, kind) => {
+          if (writer.set(ref, value, kind, true) === false) {
+            throw new Error('Não foi possível preencher a matrícula actual em ' + termName + '!' + ref + '.');
+          }
+        };
+        setCurrent(currentBlock.startCol + currentHeaderRow, currentBlock.title, 'text');
+        setCurrent(currentBlock.groupCol + currentHeaderRow, 'Turma: ' + group, 'text');
+        setCurrent(currentBlock.orderCol + currentHeaderRow, 'Nº ' + (i + 1), 'text');
+        setCurrent(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
+        setCurrent(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + String(currentYear || ''), 'text');
+
+        for (let d = 0; d < disciplines.length; d++) {
+          const discipline = disciplines[d];
+          let note = window.getN_map(notesMap, current.id, discipline, currentYear);
+          if (d === 1) {
+            const ownLanguage = languageDisc(languageKind(current) || (languageKind({ lingua: disciplines[1] }) || ''));
+            const ownNotes = window.getN_map(notesMap, current.id, ownLanguage, currentYear);
+            if (noteHasValues(ownNotes)) note = ownNotes;
+            else note = window.getN_map(notesMap, current.id, disciplines[1], currentYear);
+          }
+          const mt1 = note.mt1 !== null && note.mt1 !== undefined && note.mt1 !== ''
+            ? note.mt1 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac1, note.npt1) : null);
+          const mt2 = note.mt2 !== null && note.mt2 !== undefined && note.mt2 !== ''
+            ? note.mt2 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac2, note.npt2) : null);
+          const mt3 = note.mt3 !== null && note.mt3 !== undefined && note.mt3 !== ''
+            ? note.mt3 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac3, note.npt3) : null);
+          const skipEjaPhysicalEducation = String(currentClass).startsWith('EJA') && d === 8;
+          const mfd = typeof window.calcMFD === 'function' && !skipEjaPhysicalEducation
+            ? window.calcMFD(mt1, mt2, mt3)
+            : null;
+          const values = skipEjaPhysicalEducation ? [null, null, null, null] : [mt1, mt2, mt3, mfd];
+          for (let colIndex = 0; colIndex < currentBlock.dataCols.length; colIndex++) {
+            const value = validMark(values[colIndex], current.nome + ' · ' + discipline + ' · Termo actual');
+            setCurrent(currentBlock.dataCols[colIndex] + (currentDataRow + d), value, 'number');
+            if (value !== null) counts.currentGrades = (counts.currentGrades || 0) + 1;
+          }
+        }
+        counts.currentEnrollments = (counts.currentEnrollments || 0) + 1;
+      }
       if ((i + 1) % 10 === 0 || i === students.length - 1) {
         reportProgress('histórico XLSM: alunos processados',
           (i + 1) + '/' + students.length + ' | ' + counts.enrollments + ' matrículas | ' +
