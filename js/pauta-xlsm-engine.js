@@ -1741,11 +1741,11 @@
     const counts = { students:0, enrollments:0, grades:0 };
     for (let i = 0; i < students.length; i++) {
       const current = students[i];
+      const offset = i * 48;
       const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
       for (const historic of data.students) {
         const block = blockByClass[String(historic.classe || '')];
         if (!block) continue;
-        const offset = i * 48;
         const headerRow = 18 + offset;
         const dataRow = 21 + offset;
         const year = String(historic.anoLectivo || '').trim();
