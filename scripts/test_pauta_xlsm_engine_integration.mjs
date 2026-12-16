@@ -768,7 +768,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
         assert.deepEqual(grades,['','','',''],classCode+': Educação Física deve ficar excluída do Termo EJA');
         continue;
       }
-      const isMinorityLanguage=disciplineIndex===1 && studentIndex===57;
+      const isMinorityLanguage=disciplineIndex===1 && (options.tie ? studentIndex>=29 : studentIndex===57);
       assert.deepEqual(grades,isMinorityLanguage?['16','15','17','16']:['13','15','17','15'],
         classCode+': notas actuais MT1/MT2/MT3/MFD '+disciplines[disciplineIndex]+' do aluno '+(studentIndex+1));
     }
