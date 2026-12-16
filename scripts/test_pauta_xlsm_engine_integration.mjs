@@ -147,9 +147,6 @@ async function generate(classCode,mapFile,template,options={}) {
   const templateBytes=fs.readFileSync(path.join(root,template));
   const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
   const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
-  const templateSharedStringsDoc=readXml(await templateZip.file('xl/sharedStrings.xml').async('text'));
-  const templateSharedStrings=[...templateSharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
-    .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
   const templateTermRows=Array.from(templateTermsXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
   const templateMaxTermRow=Math.max(0,...templateTermRows);
   assert.ok(templateMaxTermRow>0,classCode+': modelo original sem linhas na folha Termos de Frequência');
@@ -378,11 +375,12 @@ async function generate(classCode,mapFile,template,options={}) {
   for(const [ref,expected] of Object.entries(exemplarHeader)){
     assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
   }
-  // Os títulos dos blocos curriculares variam entre os modelos (7.ª/8.ª,
-  // 1.º/2.º Ano EJA). A referência correcta é o próprio modelo de origem.
-  for(const ref of ['F18','N18']){
-    const expected=cellDisplayText(templateTermsXml,ref,templateSharedStrings);
-    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': título curricular divergente do modelo original na célula '+ref);
+  // Os títulos curriculares dependem do percurso: ensino regular ou EJA.
+  const expectedTitles=String(classCode).startsWith('EJA')
+    ? {F18:'1º Ano',N18:'2º Ano'}
+    : {F18:'7ª Classe',N18:'8ª Classe'};
+  for(const [ref,expected] of Object.entries(expectedTitles)){
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': título curricular incorrecto na célula '+ref);
   }
   mark('cabeçalho fixo e títulos curriculares validados');
   const exemplarMerges=[
