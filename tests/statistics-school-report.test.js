@@ -102,6 +102,6 @@ test('exporta todas as turmas no mesmo XLSX, uma folha por turma, com o modelo d
  assert.equal(sheet.rows[4][0],'II TRIMESTRE');
  assert.equal(sheet.rows[6][1],'APROVADOS');
  assert.equal(sheet.rows[8][0],'III TRIMESTRE');
- assert.equal(sheet['!merges'].length,24);
+ assert.equal(sheet['!merges'].length,25);
  assert.equal(sheet['!pageSetup'].orientation,'landscape');
 });
