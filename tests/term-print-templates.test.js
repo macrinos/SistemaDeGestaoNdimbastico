@@ -7,7 +7,7 @@ const termEnd=source.indexOf('\nfunction handles(',termStart);
 const termSource=source.slice(termStart,termEnd);
 
 test('Termos usam o mesmo motor e estrutura para 7.ª, 8.ª, 9.ª e EJA',()=>{
- assert.match(source,/const termClassAllowed=c=>special\(c\)\|\|String\(c\)==='9'\|\|isEjaClass\(c\)/);
+ assert.match(source,/const termClassAllowed=c=>\['7','8','9'\]\.includes\(String\(c==null\?'':c\)\.trim\(\)\)\|\|isEjaClass\(c\)/);
  assert.match(termSource,/const termIsEja=isEjaClass\(a\.classe\)/);
  assert.match(termSource,/termIsEja\?\['EJA1','EJA2',''\]:\['7','8','9'\]/);
  assert.match(termSource,/term-panel-title/);
@@ -34,7 +34,7 @@ test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
 test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Final',()=>{
  const termPrint=source.slice(source.indexOf("openPrint('Termo de Frequência ·"),termEnd);
  assert.match(termPrint,/openPrint\('Termo de Frequência · '\+a\.nome,'A4','landscape'/);
- assert.match(termPrint,/\\.page\\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden;font-family:/);
+ assert.match(termPrint,/\.page\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden;font-family:/);
  const finalStart=source.indexOf("openPrint('Pauta Final");
  const finalEnd=source.indexOf('return true;',finalStart);
  assert.doesNotMatch(source.slice(finalStart,finalEnd),/\.page\{width:297mm/);
