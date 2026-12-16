@@ -259,7 +259,7 @@ function addExcelJsSheet(workbook,group){
   ['',...GROUPS_BOTTOM.flatMap(()=>['MF','F'])],
   ['III TRIMESTRE',...excelValuesForRow(group.statistics[2],true)]
  ];
- ws.columns=[{width:18},...Array(22).fill({width:8.4})];
+ ws.columns=[{width:18},...Array.from({length:22},()=>({width:8.4}))];
  const heights=[25,34,20,22,22,9,36,20,22];
  rows.forEach((row,r)=>{
   ws.getRow(r+1).height=heights[r];
