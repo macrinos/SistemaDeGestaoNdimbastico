@@ -132,6 +132,9 @@ test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()
   await h.api.exportExcel();
   assert.ok(fs.existsSync(filename),'O ficheiro XLSX deve ser criado.');
   const wb=XLSX.readFile(filename,{cellStyles:true});
+  const JSZip=require('jszip');
+  const zip=await JSZip.loadAsync(fs.readFileSync(filename));
+  const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
   assert.equal(wb.SheetNames.length,3);
   const ws=wb.Sheets[wb.SheetNames[0]];
   assert.equal(ws['A1'].v,'MATRÍCULA E APROVEITAMENTO');
@@ -139,7 +142,8 @@ test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()
   assert.equal(ws['B3'].v,'MF');
   assert.equal(ws['P4'].z,'0%');
   assert.equal(ws['!merges'].length,25);
-  assert.equal(ws['!pageSetup'].orientation,'landscape');
+  assert.match(sheetXml,/<pageSetup[^>]*orientation="landscape"/i);
+  assert.match(sheetXml,/<pageMargins[^>]*left=/i);
   const fill=ws['A1'].s?.fill?.fgColor?.rgb||'';
   assert.ok(String(fill).includes('8CCB4E'),'O cabeçalho principal deve conservar o verde do modelo.');
  }finally{
