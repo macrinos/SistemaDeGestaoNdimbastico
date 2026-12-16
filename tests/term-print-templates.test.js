@@ -83,6 +83,10 @@ test('MFD é arredondada à unidade em todos os modelos e exportações',()=>{
  const cert=fs.readFileSync(new URL('../js/certificados.js',import.meta.url),'utf8');
  const docx=fs.readFileSync(new URL('../js/certificados-docx.js',import.meta.url),'utf8');
  assert.ok(app.includes('return Math.round(((v1||0)+(v2||0)+(v3||0))/3);'));
+ assert.ok(app.includes('String(Math.round(Number(mfd)))'));
+ assert.ok(app.includes('_sgeHtmlCelulaNotaOficial(notaOficial,0,'));
+ assert.ok(!app.includes('mfd !== null ? parseFloat(mfd).toFixed(2)'));
+ assert.ok(!app.includes('mfd != null ? parseFloat(mfd).toFixed(2)'));
  assert.ok(source.includes("?Math.round(v.reduce("));
  assert.ok(termSource.includes('class="mfd">\'+num(f)'));
  assert.ok(xlsm.includes("Math.round(Number(mfd))"));
