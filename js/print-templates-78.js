@@ -138,8 +138,6 @@ async function printFinal(win){
 }
 
 const isEjaClass=c=>['EJA1','EJA2'].includes(String(c).toUpperCase());
-const EJA_LOGO_DATA='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABIMDRANCxIQDhAUExIVGywdGxgYGzYnKSAsQDlEQz85Pj1HUGZXR0thTT0+WXlaYWltcnNyRVV9hnxvhWZwcm7/2wBDARMUFBsXGzQdHTRuST5Jbm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm7/wAARCABOAGMDASIAAhEBAxEB/8QAGgABAAMBAQEAAAAAAAAAAAAAAAMEBQYCAf/EAC0QAAICAgEDAwMDBAMAAAAAAAECAAMEESEFEhMxQVEUImEGgZEVQnGxI3LR/8QAGAEBAQEBAQAAAAAAAAAAAAAAAAECBAP/xAAcEQEBAQEBAQADAAAAAAAAAAAAAQIRIRIEMkH/2gAMAwEAAhEDEQA/AO4iIgIiICIiAiIgIiICIiAiIgIiICNytnuUxbCrWKdcNWvcw/aZlzOMXFzXZ7LEOmbu8XcPyp4MMXXGnblPVlVV+B2rs4Ni8hT+ZFdmZFV1q/SlkVe5HDD7j8H4kHTlrORkmmuylSR2uX2r752AeJX6qt2NYmRf/wAtK8Fq+GA/I9DMatk8SXztrTpzAPFXlFKsiwb8fd/r5n27NSrJqo7Xayz07V2APkmYuHc2ZjWrQ1Y+ntBrttGyiHn3+JPkZmPZmVWeWyvWtN3EBh/1HtNd86mdXf6tzcAg+kyEVsa7LszC6VOOLzbsAfAHtPfTN4tSo1tH0zc1HZDNv53K1N+tSI9ohsiIgIiIFHMx6q7Dl+K225RpQhJP7D0lYFcbGDZleVkC078diq/ZNeV8nCpy2rN693jPco3xv/EMXP8AYq5QWypRQhZFGiiIDr8TOuy1rDVKztU6lXqsB2vHqJt4uJTieTwjXkcu2z7mU+vUI2H5dDvUjR/E8N4s7uVN9uXNdPdlBQguljDuRfVtegnQthX2J9TkIO9R9tVIAOvjuMzv0vWr5LMw2UUkf53OpnR58yOb8bFsurWJkd7107DU0WbVxc33hv7db/MV49uZiVOqBrqX0fq6xvXxsf7mtfjVZIQXIHCMGG/YiSzPHT8eg9BERK9CIiAmT+qbrcboGTfj2vVbWAVZDr3AmtI8jHqyqWpvRbK3GmVhsGBzfRXzLLse3Jt6iE7O9jbbWa2436DmSfqTrFbfp5srpmdqwOAjVNyedEal/wDpHTcG2u/H6dWLFO1ZF5XiRfQdOGT9SOlJ5t77vHzv516fvCdZv6i6tYtuHg42XZjXdosvuQFuwa4BAHuZb6R1Add6GUyGK5FJC3ADnY/u1+Zo4y1VW3314hSy3l3A5fXpzPta013vlJhlb7ftcgfcwHzJfTssUsOnE6TRflV3m2tE5PGifgfn/wBlurrWM+PVYRZ3WMyeNV7mDLyRxDmvxqhwSUV+4L28b366npaqBYLRiBX137C++tfzqVnEmZyH9awiAVdmU9n3KhIBbXaCfbexPF/XMaulrEDvoFl+0qLACASpPB1uVzg4lt9TfR2r4+0Kvoo16fxLFOJjO5DYKp5Ad7HHyR+Ia7E9XUsa7LbFVz5lBOteuuDo/vLcr1YGNTd5qqUWzn7gPk7P8mWIUiIgIiICNREABGoiA1GoiA1ERAREQERED//Z';
-const termClassAllowed=c=>special(c)||String(c)==='9'||isEjaClass(c);
 const normTerm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const ejaRows=[
  ['L. Portuguesa',['Língua Portuguesa']],['L. Estrangeira',['Língua Francesa','Língua Inglesa','Língua Estrangeira']],
@@ -156,73 +154,6 @@ function findTermHistory(allA,a,cl){
  if(a.processo){const exact=candidates.filter(x=>!x._historicoCentral&&String(x.processo)===String(a.processo)&&normTerm(x.nome)===normTerm(a.nome));if(exact.length===1)return exact[0];}
  return null;
 }
-function termStudentNumber(allA,h){
- if(!h)return '';
- const roster=allA.filter(x=>String(x.classe)===String(h.classe)&&String(x.turma)===String(h.turma)&&String(x.anoLectivo||x.ano||'')===String(h.anoLectivo||h.ano||''));
- roster.sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
- const i=roster.findIndex(x=>String(x.id)===String(h.id));
- return i>=0?String(i+1):'';
-}
-function ejaTermDisc(a,aliases){
- const ds=disc(a);
- for(const n of aliases){const found=ds.find(x=>normTerm(x)===normTerm(n));if(found)return found;}
- return aliases[0];
-}
-function ejaTermValue(n,key){
- if(!n)return '';
- if(key==='mfd'){const v=mfd(n);return v==null?'':num(v);}
- if(key==='mfed'){
-  const m=mfd(n),ne=n.ne;if((m==null)&&(ne==null||ne===''))return '';
-  return num(Math.round(.6*(m==null?0:Number(m))+.4*(ne==null||ne===''?0:Number(ne))));
- }
- if(key==='rec')return n.rec==null||n.rec===''?'':num(n.rec);
- return n[key]==null||n[key]===''?'':num(n[key]);
-}
-function ejaTermPanel(label,h,notes,year,dt,resultText,showDirector,number){
- const turma=h?String(h.turma||''):'',period=h?(dt.periodo||h.periodo||''):'',hy=h?(h.anoLectivo||h.ano||year):'';
- const rows=ejaRows.map(([name,aliases])=>{
-  const n=h?note(notes,h,ejaTermDisc(h,aliases),hy):null;
-  return '<tr><td class="eja-subject">'+esc(name)+'</td>'+['mt1','mt2','mt3','mfd','ne','mfed','rec'].map(k=>'<td>'+ejaTermValue(n,k)+'</td>').join('')+'</tr>';
- }).join('');
- const resultMarkup=resultText?'<b>Resultado Final:</b> '+esc(resultText):'';
- const directorMarkup=showDirector?'O DIRECTOR DE TURMA':'';
- return '<section class="eja-panel"><div class="eja-head"><b>'+esc(label)+'</b><span>Turma: '+esc(turma||'___')+'　 Nº '+esc(number||'___')+'</span><span>Período: '+esc(period||'________')+'　 Ano Lectivo '+esc(hy||'____________')+'</span></div><div class="eja-rubric">Rúbrica do(a) Director(a)</div><table><thead><tr>'+['MT1','MT2','MT3','MFD','NE','MFED','NER/NEO'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="eja-result">'+resultMarkup+'</div><div class="eja-dt">'+directorMarkup+'</div><div class="eja-date">________ de ________ de ________</div></section>';
-}
-async function printTermEja(win,a,allA,allN){
- const code=String(a.classe).toUpperCase(),h1=code==='EJA1'?a:findTermHistory(allA,a,'EJA1'),h2=code==='EJA2'?a:findTermHistory(allA,a,'EJA2');
- const year=S().ano||a.anoLectivo||a.ano||'',dt1=h1?dtInfo('EJA1',h1.turma):{},dt2=h2?dtInfo('EJA2',h2.turma):{};
- let finalStatus=a.resultadoFinal||a.situacao||'';
- if(window.calcSit){try{finalStatus=await window.calcSit(a,allN,year);}catch(e){console.error('[Termo EJA] Falha ao calcular situação',a.id,e);}}
- const panels=ejaTermPanel('1º Ano',h1,allN,year,dt1,finalStatus,true,termStudentNumber(allA,h1))+ejaTermPanel('2º Ano - EJA',h2,allN,year,dt2,'',false,termStudentNumber(allA,h2))+ejaTermPanel('_____ Ano',null,allN,year,{},'',false,'');
- const title='TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO DE ADULTOS';
- const personal='<div class="eja-personal"><div class="eja-process">Processo Nº　<u>'+esc(a.processo||'_______________________')+'</u></div><div><b>Nome do aluno:</b><u class="name">'+esc(a.nome||'')+'</u><span>natural</span><u>'+esc(a.naturalidade||a.nat||'')+'</u><span>município</span><u>'+esc(a.municipio||a.mun||'')+'</u><span>província</span><u>'+esc(a.provincia||a.prov||'')+'</u></div><div><b>Nascido aos</b><u>'+esc(a.dnasc||'')+'</u><b>filho de</b><u>'+esc(a.pai||'')+'</u><b>e de</b><u>'+esc(a.mae||'')+'</u></div><div><b>Portador do BI/Passaporte/Cédula Nº</b><u>'+esc(a.bi||'')+'</u><b>Emitido em</b><u>'+esc(a.biDat||'')+'</u><b>aos</b><u>'+esc(a.biLoc||'')+'</u></div><div><b>Encarregado de educação</b><u>'+esc(a.enc||'')+'</u><b>Local de trabalho</b><u>'+esc(a.localTrabalho||'')+'</u></div><div><b>Contactos</b><u>'+esc(a.tel||'')+'</u></div></div>';
- const info='<div class="eja-info"><b>INFORMAÇÕES IMPORTANTES</b><div>Disciplina com maior aproveitamento <u></u></div><div>Tendências reveladas <u></u></div><div>Aproveitamento final do I Ciclo <u></u></div><div>Data de conclusão do I Ciclo <u></u></div></div>';
- const sigs='<div class="eja-sigs"><div><b>O CONSELHO DE NOTAS</b><i></i><i></i><i></i></div><div><b>O SUBDIRECTOR PEDAGÓGICO</b><i></i><i></i></div><div><b>O DIRECTOR</b><i></i><i></i></div></div>';
- const head='<header class="eja-official"><img class="eja-logo" src="'+EJA_LOGO_DATA+'" alt=""><div class="eja-coat">'+(S().insignia?'<img src="'+esc(S().insignia)+'" alt="">':'')+'</div><div class="eja-lines">'+[S().cab1||'REPÚBLICA DE ANGOLA',S().cab2||'GOVERNO PROVINCIAL DE BENGUELA',S().cab3||'GABINETE PROVINCIAL DA EDUCAÇÃO',S().cab4||'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',S().cab5||S().escola||''].map(x=>'<div>'+esc(x)+'</div>').join('')+'</div><h2>'+esc(title)+'</h2></header>';
- const body='<section class="page eja-page">'+head+personal+'<div class="eja-panels">'+panels+'</div>'+info+sigs+'</section>';
- const css=[
- '@page{size:A4 landscape;margin:0}',
- '.page.eja-page{width:297mm!important;height:210mm!important;max-width:none!important;margin:0!important;padding:0!important;overflow:hidden;display:flex;flex-direction:column;gap:0}',
- '.eja-official{height:38mm;min-height:38mm;position:relative;text-align:center;border:0;margin:0;padding:0 2mm}',
- '.eja-logo{position:absolute;left:4mm;top:9mm;width:24mm;height:17mm;object-fit:contain}',
- '.eja-coat{position:absolute;left:50%;top:0;transform:translateX(-50%);height:9mm;width:12mm}.eja-coat img{width:100%;height:100%;object-fit:contain}',
- '.eja-lines{padding-top:9mm;font:600 8pt/1.2 "Times New Roman",serif}.eja-lines div:first-child{font-weight:800;text-decoration:underline}.eja-lines div:last-child{font-weight:800}',
- '.eja-official h2{font:800 9pt "Times New Roman",serif;text-decoration:underline;margin:4mm 0 0}',
- '.eja-personal{height:30mm;min-height:30mm;font:8pt/1.5 "Times New Roman",serif;display:flex;flex-direction:column}.eja-process{text-align:right;height:5mm;padding-right:18mm}',
- '.eja-personal>div:not(.eja-process){display:flex;align-items:baseline;gap:1.5mm;height:5mm;white-space:nowrap}.eja-personal b{font-weight:400}.eja-personal u{display:inline-block;min-width:16mm;text-decoration:none;border-bottom:.3px solid #333;height:4mm;flex:1}.eja-personal u.name{flex:3}',
- '.eja-panels{height:91mm;min-height:91mm;display:grid;grid-template-columns:1fr 1fr 1fr;border-top:1px solid #111;border-bottom:1px solid #111}',
- '.eja-panel{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 8mm;grid-template-rows:10mm 1fr 5mm 5mm 5mm;border-right:1px solid #111;min-width:0;font:7pt "Times New Roman",serif}.eja-panel:last-child{border-right:0}',
- '.eja-head{grid-column:1;grid-row:1;display:flex;flex-direction:column;justify-content:space-around;border-bottom:1px solid #111;padding:0 1mm;text-align:center}.eja-head b{font-weight:700}.eja-head span{font-size:6.4pt;white-space:nowrap}',
- '.eja-rubric{grid-column:2;grid-row:1 / span 2;writing-mode:vertical-rl;transform:rotate(180deg);text-align:center;border-left:1px solid #111;border-right:1px solid #111;font-weight:700;font-size:6pt}',
- '.eja-panel table{grid-column:1;grid-row:2;width:100%;height:100%;table-layout:fixed;border-collapse:collapse}.eja-panel th,.eja-panel td{border:.5px solid #111;padding:0 .3mm;text-align:center;font:6.3pt "Times New Roman",serif;height:4.7mm}.eja-panel th{font-weight:700;height:5mm}.eja-panel td.eja-subject{text-align:left;width:29mm;font-size:6.5pt}',
- '.eja-result,.eja-dt,.eja-date{grid-column:1;border-top:1px solid #111;text-align:center;display:flex;align-items:center;justify-content:center;font-size:6.5pt}.eja-result{grid-row:3;font-weight:700}.eja-dt{grid-row:4;font-weight:700}.eja-date{grid-row:5}',
- '.eja-info{height:20mm;min-height:20mm;font:6.7pt/1.6 "Times New Roman",serif;padding-top:1mm}.eja-info>b{display:block;text-align:center;border-bottom:.5px solid #111;font-size:7pt}.eja-info div{display:flex;gap:2mm;white-space:nowrap}.eja-info u{display:block;flex:1;text-decoration:none;border-bottom:.4px solid #555}',
- '.eja-sigs{height:24mm;min-height:24mm;display:grid;grid-template-columns:1fr 1fr 1fr;align-items:start;font:6.5pt "Times New Roman",serif;text-align:center}.eja-sigs>div{display:flex;flex-direction:column;align-items:center;gap:2mm}.eja-sigs b{font-weight:700}.eja-sigs i{display:block;width:75%;height:3mm;border-bottom:.5px solid #222}',
- '@media print{html,body{margin:0!important;padding:0!important;width:297mm;height:210mm}.page.eja-page{page-break-after:avoid!important;break-after:avoid!important}}'
- ].join('');
- openPrint('Termo de Frequência EJA · '+a.nome,'A4','landscape',body,css,win);
-}
-
 async function printTerm(win){
  const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'),aid=active&&active.dataset.id;if(!aid){abortPrint(win,'Seleccione um aluno para imprimir o termo.');return true;}
  const [baseA,baseN]=await Promise.all([window.dbAll('alunos'),window.dbAll('notas')]);
