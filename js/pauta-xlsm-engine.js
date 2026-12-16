@@ -1259,17 +1259,14 @@
       // variáveis. O número do processo ocupa a célula mesclada Y:AB.
       write('Y' + (12 + offset), student.processo || '');
       write('F' + (13 + offset), name);
-      if (isLegacyTransition) {
-        const origin = [naturalidade, municipio ? 'Município de ' + municipio : ''].filter(Boolean).join(', ');
-        write('Q' + (13 + offset), origin);
-        write('V' + (13 + offset), provincia);
-      } else {
-        // Estes campos recebem o texto completo vindo do cadastro (incluindo
-        // preposições como «da», «do» ou «de», quando fazem parte do valor).
-        write('Q' + (13 + offset), naturalidade);
-        write('V' + (13 + offset), municipio);
-        write('AA' + (13 + offset), provincia);
-      }
+      // Os três valores têm posições próprias no cabeçalho do termo.
+      // Não concatenar naturalidade e município: o texto combinado ultrapassa
+      // a área entre os rótulos fixos «natural» e «município» e invade a célula
+      // seguinte, tornando o cabeçalho visualmente incorrecto nas classes 7/8.
+      // Preservar literalmente os valores do cadastro, sem acrescentar prefixos.
+      write('Q' + (13 + offset), naturalidade);
+      write('V' + (13 + offset), municipio);
+      write('AA' + (13 + offset), provincia);
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
       if (isSplitDate) {
