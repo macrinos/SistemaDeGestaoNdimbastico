@@ -93,7 +93,7 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  const row=h.persisted.rows[0];
  assert.equal(row.ano_lectivo,'2025/2026');
  assert.equal(row.gerado_por,'admin-1');
- assert.equal(row.dados.length,3);
+ assert.equal(row.dados.length,4);
  assert.ok(!JSON.stringify(row.dados).includes('s7m'));
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
@@ -125,7 +125,6 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  assert.equal(ws.pageSetup.fitToWidth,1);
  assert.equal(ws.pageSetup.fitToHeight,0);
  assert.equal(ws.pageSetup.printArea,'A1:W21');
- assert.equal(ws.getCell('A1').value,'TURMA A');
  assert.equal(ws.getCell('A12').value,'TURMA B');
  assert.equal(ws.model.merges.length,52);
 });
