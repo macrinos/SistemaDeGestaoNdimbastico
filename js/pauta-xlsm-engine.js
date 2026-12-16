@@ -1845,7 +1845,7 @@
           for (let colIndex = 0; colIndex < currentBlock.dataCols.length; colIndex++) {
             const value = validMark(values[colIndex], current.nome + ' · ' + discipline + ' · Termo actual');
             setCurrent(currentBlock.dataCols[colIndex] + (currentDataRow + d), value, 'number');
-            if (value !== null) counts.grades++;
+            if (value !== null) counts.currentGrades = (counts.currentGrades || 0) + 1;
           }
         }
         counts.currentEnrollments = (counts.currentEnrollments || 0) + 1;
