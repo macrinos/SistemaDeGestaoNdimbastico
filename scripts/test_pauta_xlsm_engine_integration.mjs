@@ -499,7 +499,8 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   for(const ref of ['E64:O64','P64:R64','S64:AC64','E65:AC65']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
   }
-  assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\s\S]*?<rPr>[\s\S]*?<b\s*\/>'),classCode+': valor do encarregado deve estar a negrito');
+  const secondGuardianCellXml = (termosXml.match(new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>.*?</c>')) || [])[0] || '';
+  assert.ok(/<rPr><b\s*\/><\/rPr><t[^>]*>Encarregado Teste 1/.test(secondGuardianCellXml),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
     assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município na posição própria');
