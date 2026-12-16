@@ -1278,7 +1278,7 @@
             const peerCell = getCell(doc, peerRef);
             const peerFormula = peerCell && firstByName(peerCell, 'f');
             const expectedPeerMerge = startCol + peerRow + ':' + endCol + peerRow;
-            if (!peerCell || peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
+            if (peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
           }
         }
         if (isConfirmedOrphan) {
