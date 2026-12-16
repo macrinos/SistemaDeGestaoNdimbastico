@@ -608,7 +608,7 @@ for(const [code,,template] of specs){
   const missing=[...exemplarMergeSet].filter(ref=>!sourceMerges.has(ref));
   const extra=[...sourceMerges].filter(ref=>!exemplarMergeSet.has(ref));
   console.log('[XLSM '+code+'] auditoria modelo-base '+JSON.stringify({
-    template,mergeCount:sourceMerges.size,missingCount:missing.length,extraCount:extra.length,missing
+    template,mergeCount:sourceMerges.size,missingCount:missing.length,extraCount:extra.length,missing,extra
   }));
 }
 
