@@ -1309,14 +1309,15 @@
       ]);
       setRich('S' + guardianRow, underlineField(workplace, 45));
 
-      // O exemplar prevê um único separador entre dois grupos de contactos.
-      // Se houver mais de dois números, conservar os restantes no segundo grupo.
-      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean);
+      // Reproduzir os três campos e os dois separadores do exemplar.
+      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
       setRich('E' + contactsRow, [
         { text: 'Contactos ', bold: false },
-        ...underlineField(contactParts[0] || '', 55),
+        ...underlineField(contactParts[0] || '', 27),
         { text: '/', bold: false },
-        ...underlineField(contactParts.slice(1).join(' / '), 105)
+        ...underlineField(contactParts[1] || '', 44),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[2] || '', 38)
       ]);
       if (guardian) stats.guardians++;
       if (guardianContact) stats.contacts++;
