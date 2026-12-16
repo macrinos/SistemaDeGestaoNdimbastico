@@ -506,9 +506,9 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal(entrepreneurshipLabel,classCode.startsWith('EJA')?'':'Empreendedorismo',classCode+': rótulo Empreendedorismo deve seguir o exemplar nas classes gerais e ficar ausente no EJA');
   const guardianLine = cellTextXml(termosXml,'E16');
   const contactsLine = cellTextXml(termosXml,'E17');
-  assert.equal(guardianLine,'Encarregado de educação '+'_'.repeat(52)+' Local de trabalho'+'_'.repeat(44),
+  assert.equal(guardianLine,'Encarregado de educação'+'_'.repeat(52)+'Local de trabalho'+'_'.repeat(44),
     classCode+': os sublinhados e rótulos da linha Encarregado/Local de trabalho devem ser idênticos ao exemplar');
-  assert.equal(contactsLine,'Contactos '+'_'.repeat(27)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
+  assert.equal(contactsLine,'Contactos'+'_'.repeat(27)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
     classCode+': os três campos e os dois separadores devem preservar exactamente o exemplar');
   for(const ref of ['E16:AC16','E17:AC17']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação em falta '+ref);
@@ -532,10 +532,10 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const secondGuardianLine = cellTextXml(termosXml,'E'+(16+secondTermOffset));
   const secondContactsLine = cellTextXml(termosXml,'E'+(17+secondTermOffset));
   const secondGuardian='Encarregado Teste 1';
-  assert.equal(secondGuardianLine,'Encarregado de educação '+secondGuardian+'_'.repeat(52-secondGuardian.length)+' Local de trabalho'+'_'.repeat(44),
+  assert.equal(secondGuardianLine,'Encarregado de educação'+secondGuardian+'_'.repeat(52-secondGuardian.length)+'Local de trabalho'+'_'.repeat(44),
     classCode+': valor do encarregado deve preencher a linha sem perder os sublinhados do exemplar');
   const secondContact='923000001';
-  assert.equal(secondContactsLine,'Contactos '+secondContact+'_'.repeat(27-secondContact.length)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
+  assert.equal(secondContactsLine,'Contactos'+secondContact+'_'.repeat(27-secondContact.length)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
     classCode+': contacto do segundo aluno deve ocupar o primeiro campo sem alterar os restantes sublinhados');
   for(const ref of ['E64:AC64','E65:AC65']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação no segundo termo em falta '+ref);
