@@ -799,10 +799,13 @@ window.cleanSupabaseData = cleanSupabaseData;
     if (!_supabaseClient.rest || !_supabaseClient.rest.headers) {
       throw new Error('O cliente Supabase não permite configurar o cabeçalho de segurança.');
     }
-    _supabaseClient.rest.headers = {
-      ..._supabaseClient.rest.headers,
-      'x-sge-generation': String(generation)
-    };
+    const generationHeaders = { ..._supabaseClient.rest.headers };
+      const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+      delete generationHeaders['x-sge-generation'];
+      delete generationHeaders['X-SGE-GENERATION'];
+      _supabaseClient.rest.headers = generationHeaders;
     window._SGE_RESET_GENERATION = generation;
     console.log('[SGE-v6] Geração de segurança carregada:', generation);
   } catch (eGeneration) {
