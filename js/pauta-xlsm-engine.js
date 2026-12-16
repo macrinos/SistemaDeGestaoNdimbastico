@@ -1202,7 +1202,7 @@
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
-  function writeTermStudentIdentity(pkg, map, students) {
+  function writeTermStudentIdentity(pkg, map, students, disciplines) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1217,6 +1217,28 @@
       }
     };
     const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
+    // O exemplar contém as designações curriculares na coluna «Disciplina».
+    // Os cinco modelos-base do Git têm essas células vazias; repô-las em cada
+    // bloco de 48 linhas sem alterar as posições nem as fórmulas das notas.
+    // EJA mantém 11 disciplinas: a posição de Educação Física fica vazia.
+    const isEja = String(map.id || '').startsWith('eja');
+    const termSubjectLabels = [
+      'L. Portuguesa',
+      'L. Estrangeira',
+      'Matemática',
+      'Biologia',
+      'Física',
+      'Química',
+      'Geografia',
+      'História',
+      isEja ? '' : 'Ed. Física',
+      'E. M. Cívica',
+      'Ed. Visual e Plástica',
+      'Ed. Laboral'
+    ];
+    if (!Array.isArray(disciplines) || disciplines.length !== 12) {
+      throw new Error('Não foi possível identificar as 12 posições curriculares para os Termos de Frequência.');
+    }
     // Os modelos XLSM têm as células e a formatação do termo, mas alguns
     // guardam os dizeres institucionais como strings vazias. Repor aqui o
     // texto fixo do exemplar em cada bloco de 48 linhas, sem alterar estilos,
@@ -1288,6 +1310,9 @@
     for (let i = 0; i < students.length; i++) {
       const student = students[i] || {};
       const offset = i * 48;
+      for (let subjectIndex = 0; subjectIndex < termSubjectLabels.length; subjectIndex++) {
+        write('E' + (21 + subjectIndex + offset), termSubjectLabels[subjectIndex]);
+      }
       for (const [ref, value] of Object.entries(fixedHeader)) {
         if (writer.set(ref.replace(/(\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
           throw new Error('Não foi possível repor o cabeçalho fixo do Termo de Frequência em ' + termName + '!' + ref + '.');
@@ -1946,7 +1971,7 @@
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
-      const termIdentityStats = writeTermStudentIdentity(pkg, map, students);
+      const termIdentityStats = writeTermStudentIdentity(pkg, map, students, disciplines);
       const termPrintArea = setTermPrintArea(pkg, students.length);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
       reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
