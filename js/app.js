@@ -3211,6 +3211,8 @@ function applyPermissions() {
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
+    const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+    if (btnGerirProfessores) btnGerirProfessores.style.display = 'none';
     // Bloquear botão "Concluir Ano Lectivo"
     const btnConcluirAno = document.getElementById('btn-concluir-ano');
     if (btnConcluirAno) {
@@ -12787,7 +12789,7 @@ function getPermBtns() {
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   // Acções administrativas críticas ficam ocultas por padrão para professores.
-  return ALL_BTNS.map(b=>b.id).filter(id => !['btn-concluir-ano','btn-anos-ant'].includes(id));
+  return ALL_BTNS.map(b=>b.id).filter(id => !['btn-concluir-ano','btn-anos-ant','btn-gerir-professores'].includes(id));
 }
 
 function setPermTabsAcesso(arr) {
