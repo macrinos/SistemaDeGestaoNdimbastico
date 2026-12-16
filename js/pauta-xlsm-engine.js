@@ -1356,6 +1356,10 @@
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
       const birthCell = 'F' + (14 + offset);
       const birthMerge = birthCell + ':H' + (14 + offset);
+      if (isSplitDate) {
+        write('G' + (14 + offset), '');
+        write('H' + (14 + offset), '');
+      }
       if (writer.addMerge(birthMerge) === false) {
         throw new Error('Não foi possível alinhar a data de nascimento com o exemplar em ' + termName + '!' + birthMerge + '.');
       }
