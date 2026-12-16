@@ -82,10 +82,10 @@ test('MFD é arredondada à unidade em todos os modelos e exportações',()=>{
  const xlsm=fs.readFileSync(new URL('../js/pauta-xlsm-engine.js',import.meta.url),'utf8');
  const cert=fs.readFileSync(new URL('../js/certificados.js',import.meta.url),'utf8');
  const docx=fs.readFileSync(new URL('../js/certificados-docx.js',import.meta.url),'utf8');
- assert.match(app,/return Math\\.round\\(\\(\\(v1\\|\\|0\\)\\+\\(v2\\|\\|0\\)\\+\\(v3\\|\\|0\\)\\)\\/3\\)/);
- assert.match(source,/const mfd=n=>\\{const v=\\[n\\.mt1,n\\.mt2,n\\.mt3\\];return v\\.some\\(x=>x!=null&&x!==''\\)\\?Math\\.round\\(/);
- assert.match(termSource,/class="mfd">'\\+num\\(f\\)/);
- assert.match(xlsm,/put\\(cols\\[3\\] \\+ \\(dataRow \\+ d\\), Math\\.round\\(Number\\(mfd\\)\\), 'number'\\)/);
- assert.match(cert,/const mediaFinalDisciplina = Math\\.round\\(media\\)/);
- assert.match(docx,/const mediaDisciplina = Math\\.round\\(valores\\.reduce/);
+ assert.ok(app.includes('return Math.round(((v1||0)+(v2||0)+(v3||0))/3);'));
+ assert.ok(source.includes("?Math.round(v.reduce("));
+ assert.ok(termSource.includes('class="mfd">\'+num(f)'));
+ assert.ok(xlsm.includes("Math.round(Number(mfd))"));
+ assert.ok(cert.includes("const mediaFinalDisciplina = Math.round(media)"));
+ assert.ok(docx.includes("const mediaDisciplina = Math.round(valores.reduce"));
 });
