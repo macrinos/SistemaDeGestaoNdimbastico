@@ -11,6 +11,8 @@ function createHarness(ExcelJSOverride){
  const students=[
   {id:'s7m',classe:'7',turma:'A',sexo:'M'},
   {id:'s7f',classe:'7',turma:'A',sexo:'F',_desistidoTri:2},
+  {id:'s7f2',classe:'7',turma:'A',sexo:'F'},
+  {id:'s7b',classe:'7',turma:'B',sexo:'M'},
   {id:'s9m',classe:'9',turma:'B',sexo:'M',obs:'TRANSFERIDA'},
   {id:'eja1f',classe:'EJA1',turma:'C',sexo:'F'}
  ];
@@ -23,6 +25,7 @@ function createHarness(ExcelJSOverride){
  ['Português','Matemática','Biologia'].forEach(d=>{
   add('s7m',d,1,12);add('s7m',d,2,13);add('s7m',d,3,14);
   add('s7f',d,1,d==='Matemática'?8:12);
+  add('s7f2',d,1,12);
  });
  ['Português','Matemática','Biologia'].forEach(d=>{add('s9m',d,1,null);});
  ['Português','Matemática'].forEach(d=>{add('eja1f',d,1,11);add('eja1f',d,2,12);add('eja1f',d,3,13);});
@@ -66,7 +69,7 @@ function createHarness(ExcelJSOverride){
 test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>{
  const h=createHarness();
  const result=await h.api.computeAll();
- assert.equal(result.groups.length,3);
+ assert.equal(result.groups.length,4);
  const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
  assert.ok(g7);
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
@@ -111,6 +114,8 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  assert.equal(ws.getCell('A1').value,'MATRÍCULA E APROVEITAMENTO');
  assert.equal(ws.getCell('B2').value,'C/APROV.');
  assert.equal(ws.getCell('B3').value,'MF');
+ assert.equal(ws.getCell('B4').value,2,'MF deve somar Masculino e Feminino.');
+ assert.equal(ws.getCell('C4').value,1,'F deve contar apenas Feminino.');
  assert.equal(ws.getCell('P4').value,1);
  assert.equal(ws.getCell('P4').numFmt,'0%');
  assert.equal(ws.getCell('A1').fill.fgColor.argb,'FF8CCB4E');
@@ -118,10 +123,35 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  assert.equal(ws.pageSetup.paperSize,8);
  assert.equal(ws.pageSetup.fitToWidth,1);
  assert.equal(ws.pageSetup.fitToHeight,1);
- assert.equal(ws.pageSetup.printArea,'A1:W9');
- assert.equal(ws.model.merges.length,25);
+ assert.equal(ws.pageSetup.printArea,'A1:W21');
+ assert.equal(ws.getCell('A1').value,'TURMA A');
+ assert.equal(ws.getCell('A12').value,'TURMA B');
+ assert.equal(ws.model.merges.length,52);
 });
 
+test('MF representa o total dos sexos e F mantém apenas o feminino no modelo complementar',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.match(model,/const sexTotals=\{M:alunos\.length,F:alunos\.filter\(a=>sex\(a\)==='F'\)\.length\}/);
+ assert.match(model,/totals\[st\]\.M\+\+/);
+ assert.match(model,/if\(sex\(a\)==='F'\)totals\[st\]\.F\+\+/);
+ assert.match(model,/Array\(11\)\.fill\('<th>MF<\/th><th>F<\/th>'\)/);
+});
+test('modelo complementar abrange 7.ª, 8.ª, 9.ª e os dois anos EJA',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.match(model,/CL=new Set\(\['7','8','9','EJA1','EJA2'\]\)/);
+ assert.match(model,/MODELO ESTATÍSTICO COMPLEMENTAR — TODAS AS CLASSES/);
+});
+test('exportação agrupa várias turmas da mesma classe numa única folha Excel',()=>{
+ const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+ assert.match(report,/const byClass=new Map\(\)/);
+ assert.match(report,/addExcelJsClassSheet\(wb,classCode,groups\)/);
+ assert.match(report,/uma folha por classe/);
+});
+test('reset reporta explicitamente a eliminação dos snapshots estatísticos',()=>{
+ const edge=fs.readFileSync(new URL('../supabase/functions/reset-system/index.ts',import.meta.url),'utf8');
+ assert.match(edge,/estatisticas_escolares:statisticsDeleted/);
+ assert.match(migration,/DELETE FROM public\.estatisticas_escolares/i);
+});
 test('indicadores gerais da escola não dependem do filtro classe/turma',()=>{
  const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
  const start=app.indexOf('async function loadEst(){'),end=app.indexOf('function toggleEstChart',start);
