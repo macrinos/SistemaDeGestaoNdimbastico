@@ -17,6 +17,8 @@ on:
     branches: [main]
     paths:
       - 'js/statistics-school-report.js'
+      - 'js/statistics-model-78.js'
+      - 'supabase/functions/reset-system/index.ts'
       - 'js/app.js'
       - 'index.html'
       - 'sw.js'
