@@ -122,6 +122,11 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  assert.equal(ws.model.merges.length,25);
 });
 
+test('estatística exige classe e turma e mantém os valores legíveis em fundo branco',()=>{
+ assert.match(source,/Seleccione uma classe e uma turma para consultar a estatística/);
+ assert.match(source,/color:#000!important/);
+ assert.match(source,/-webkit-text-fill-color:#000!important/);
+});
 test('migração protege e limpa os snapshots estatísticos no reset escolar',()=>{
  assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.estatisticas_escolares/i);
  assert.match(migration,/ENABLE ROW LEVEL SECURITY/i);
