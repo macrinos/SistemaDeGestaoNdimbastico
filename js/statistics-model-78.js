@@ -1,8 +1,8 @@
-/* SGE Escolar — Estatística segundo o modelo oficial da pauta Excel.
-   Aplica-se apenas a 7.ª/8.ª Classes. Usa os dados actuais do IndexedDB/Supabase. */
+/* SGE Escolar — Modelo estatístico complementar para todas as classes.
+   MF = Masculino + Feminino; F = apenas Feminino. */
 (function(){
 'use strict';
-const $=id=>document.getElementById(id),S=()=>window.S||{},CL=new Set(['7','8']);
+const $=id=>document.getElementById(id),S=()=>window.S||{},CL=new Set(['7','8','9','EJA1','EJA2']);
 let renderBusy=false,renderAgain=false,renderTimer=0;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sex=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
@@ -27,17 +27,17 @@ function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
  const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
  if(!selectedClass||!selectedTurma||!CL.has(String(selectedClass)))return null;
- let alunos=d.alunos.filter(a=>CL.has(String(a.classe))&&String(a.classe)===String(selectedClass)&&String(a.turma)===String(selectedTurma));
+ let alunos=d.alunos.filter(a=>String(a.classe)===String(selectedClass)&&String(a.turma)===String(selectedTurma));
  if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
  const classes=new Set(alunos.map(a=>String(a.classe)+'_'+String(a.turma)));
- const sexTotals={M:alunos.filter(a=>sex(a)==='M').length,F:alunos.filter(a=>sex(a)==='F').length};
+ const sexTotals={M:alunos.length,F:alunos.filter(a=>sex(a)==='F').length};
  const ages=Array.from({length:19},(_,i)=>i+5),ageStats={};
  ages.forEach(n=>ageStats[n]={M:0,F:0});ageStats['24+']={M:0,F:0};
- alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k)ageStats[k][sex(a)]++;});
+ alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k){ageStats[k].M++;if(sex(a)==='F')ageStats[k].F++;}});
  const triStats=[1,2,3].map(tri=>{
   const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
-  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st])totals[st][sex(a)]++;});
+  alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st]){totals[st].M++;if(sex(a)==='F')totals[st].F++;}});
   const evM=totals.TRANSITA.M+totals['NÃO TRANSITA'].M,evF=totals.TRANSITA.F+totals['NÃO TRANSITA'].F;
   const enrolledM=evM+totals.DESISTIDO.M+totals.FALECIDO.M,enrolledF=evF+totals.DESISTIDO.F+totals.FALECIDO.F;
   return {tri,totals,evaluated:{M:evM,F:evF},enrolled:{M:enrolledM,F:enrolledF},
@@ -48,7 +48,7 @@ function makeData(){
  });
  const byTri=[1,2,3].map(tri=>dd.map(disc=>{
   const vals=[],pos={M:0,F:0},neg={M:0,F:0},evals={M:0,F:0};
-  alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;vals.push(v);evals[sex(a)]++;if(v>=10)pos[sex(a)]++;else neg[sex(a)]++;});
+  alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;const g=sex(a);vals.push(v);evals.M++;if(g==='F')evals.F++;if(v>=10){pos.M++;if(g==='F')pos.F++;}else{neg.M++;if(g==='F')neg.F++;}});
   return {disc,pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
  }));
  return {alunos,notas,dd,classes,ages,ageStats,sexTotals,triStats,byTri};
@@ -67,12 +67,13 @@ async function getTeacherMap(d){
 }
 function disciplineTotal(d,tri){
  const vals=[],pos={M:0,F:0},neg={M:0,F:0},evals={M:0,F:0};
- d.alunos.forEach(a=>d.dd.forEach(disc=>{const n=note(d.notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;vals.push(v);evals[sex(a)]++;if(v>=10)pos[sex(a)]++;else neg[sex(a)]++;}));
+ d.alunos.forEach(a=>d.dd.forEach(disc=>{const n=note(d.notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;const g=sex(a);vals.push(v);evals.M++;if(g==='F')evals.F++;if(v>=10){pos.M++;if(g==='F')pos.F++;}else{neg.M++;if(g==='F')neg.F++;}}));
  return {pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
 }
 const pct=n=>Math.round(n*100)+'%';
 function buildHtml(d,teachers){
  const st=S(),cl=$('est-cls')?.value||'',tr=$('est-trm')?.value||'',turnos=[...new Set(d.alunos.map(a=>a.periodo).filter(Boolean))].join(', ')||'—';
+  const classNames={'7':'7.ª CLASSE','8':'8.ª CLASSE','9':'9.ª CLASSE',EJA1:'1.º ANO EJA',EJA2:'2.º ANO EJA'};
  const ageHeads=d.ages.concat(['24+']).map(n=>'<th colspan="2">'+n+(n==='24+'?' anos ou mais':' anos')+'</th>').join('');
  const ageSub=d.ages.concat(['24+']).map(()=>'<th>M</th><th>F</th>').join('');
  const ageRow=d.ages.concat(['24+']).map(n=>'<td>'+d.ageStats[n].M+'</td><td>'+d.ageStats[n].F+'</td>').join('');
@@ -89,8 +90,8 @@ function buildHtml(d,teachers){
  const disciplineTables=d.byTri.map((rows,i)=>{const z=disciplineTotal(d,i+1);return '<div class="subhead">'+['I','II','III'][i]+' TRIMESTRE</div><table><thead><tr><th>DISCIPLINA</th><th>PROFESSOR(A)</th><th colspan="2">POSITIVAS</th><th colspan="2">NEGATIVAS</th><th colspan="2">AVALIADOS</th><th>MÉDIA</th><th>MEDIANA</th><th colspan="2">APROVEITAMENTO</th></tr><tr><th></th><th></th><th>MF</th><th>F</th><th>MF</th><th>F</th><th>MF</th><th>F</th><th></th><th></th><th>MF</th><th>F</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.disc)+'</td><td>'+esc((teachers&&teachers[x.disc])||'—')+'</td><td>'+x.pos.M+'</td><td>'+x.pos.F+'</td><td>'+x.neg.M+'</td><td>'+x.neg.F+'</td><td>'+x.evals.M+'</td><td>'+x.evals.F+'</td><td>'+(x.average==null?'':x.average.toFixed(2))+'</td><td>'+(x.median==null?'':x.median.toFixed(2))+'</td><td>'+pct(x.achievement.M)+'</td><td>'+pct(x.achievement.F)+'</td></tr>').join('')+'<tr><th>TOTAL GERAL</th><th></th><th>'+z.pos.M+'</th><th>'+z.pos.F+'</th><th>'+z.neg.M+'</th><th>'+z.neg.F+'</th><th>'+z.evals.M+'</th><th>'+z.evals.F+'</th><th>'+(z.average==null?'':z.average.toFixed(2))+'</th><th>'+(z.median==null?'':z.median.toFixed(2))+'</th><th>'+pct(z.achievement.M)+'</th><th>'+pct(z.achievement.F)+'</th></tr></tbody></table>';}).join('');
  const summary='<table><thead><tr><th rowspan="2">DISCIPLINA</th><th colspan="2">I TRIMESTRE</th><th colspan="2">II TRIMESTRE</th><th colspan="2">III TRIMESTRE</th></tr><tr><th>POSITIVAS</th><th>NEGATIVAS</th><th>POSITIVAS</th><th>NEGATIVAS</th><th>POSITIVAS</th><th>NEGATIVAS</th></tr></thead><tbody>'+d.dd.map((disc,i)=>'<tr><td>'+esc(disc)+'</td>'+d.byTri.map(rows=>'<td>'+(rows[i].pos.M+rows[i].pos.F)+'</td><td>'+(rows[i].neg.M+rows[i].neg.F)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
  const logo=st.insignia?'<img src="'+esc(st.insignia)+'" style="height:17mm;position:absolute;left:2mm;top:1mm">':'';
- const header='<div class="report-head">'+logo+'<div>'+[st.cab1,st.cab2,st.cab3,st.cab4,st.cab5].filter(Boolean).map(x=>'<div>'+esc(x)+'</div>').join('')+'</div><h2>ESTATÍSTICA ESCOLAR</h2><p>ANO LECTIVO: '+esc(st.ano||'')+' · '+(cl?esc(cl)+'ª CLASSE':'7.ª E 8.ª CLASSES')+' · '+(tr?'TURMA '+esc(tr):'TODAS AS TURMAS')+' · TURNO: '+esc(turnos)+'</p></div>';
- return '<div id="est-modelo-78"><div class="report-title">MODELO ESTATÍSTICO COMPLEMENTAR — 7.ª E 8.ª CLASSES</div><div class="report-block">'+header+'<h3>MATRÍCULA INICIAL</h3>'+ageTable+'</div><div class="report-block">'+header+'<h3>ESTATÍSTICAS POR DISCIPLINA</h3>'+disciplineTables+'<h3>RESUMO COMPARATIVO POR DISCIPLINA</h3>'+summary+'</div></div>';
+ const header='<div class="report-head">'+logo+'<div>'+[st.cab1,st.cab2,st.cab3,st.cab4,st.cab5].filter(Boolean).map(x=>'<div>'+esc(x)+'</div>').join('')+'</div><h2>ESTATÍSTICA ESCOLAR</h2><p>ANO LECTIVO: '+esc(st.ano||'')+' · '+(cl?esc(classNames[cl]||cl):'TODAS AS CLASSES')+' · '+(tr?'TURMA '+esc(tr):'TODAS AS TURMAS')+' · TURNO: '+esc(turnos)+'</p></div>';
+ return '<div id="est-modelo-78"><div class="report-title">MODELO ESTATÍSTICO COMPLEMENTAR — TODAS AS CLASSES</div><div class="report-block">'+header+'<h3>MATRÍCULA INICIAL</h3>'+ageTable+'</div><div class="report-block">'+header+'<h3>ESTATÍSTICAS POR DISCIPLINA</h3>'+disciplineTables+'<h3>RESUMO COMPARATIVO POR DISCIPLINA</h3>'+summary+'</div></div>';
 }
 async function render(){
  if(renderBusy){renderAgain=true;return;}
@@ -99,13 +100,15 @@ async function render(){
   const host=$('tab-estatistica');if(!host)return;
   const d=makeData(),old=$('est-modelo-78');
   if(!d){if(old)old.remove();return;}
-  const teachers=await getTeacherMap(d),html=buildHtml(d,teachers);
+  const selectedKey=String($('est-cls')?.value||'')+'|'+String($('est-trm')?.value||'');
+  const html=buildHtml(d,{});
   const current=$('est-modelo-78');
   if(current)current.outerHTML=html;
   else{
    const bar=host.querySelector('.fbar');
    if(bar&&!$('est-modelo-78'))bar.insertAdjacentHTML('afterend',html);
   }
+  getTeacherMap(d).then(teachers=>{const stillSelected=String($('est-cls')?.value||'')+'|'+String($('est-trm')?.value||'');const target=$('est-modelo-78');if(target&&stillSelected===selectedKey)target.outerHTML=buildHtml(d,teachers);}).catch(e=>console.warn('[SGE-STATS] Professores não carregados:',e));
   if(!$('est-modelo-78-css')){
    const style=document.createElement('style');style.id='est-modelo-78-css';
    style.textContent='#est-modelo-78{margin:12px 0;color:#000!important;background:#fff;padding:12px;border:1px solid #cbd5e1;border-radius:8px}#est-modelo-78 .report-title{text-align:center;font-weight:800;margin:0 0 10px;color:#000!important}#est-modelo-78 .report-head{text-align:center;position:relative;border-bottom:1px solid #333;padding:0 20mm 3mm;margin-bottom:4mm;font-size:9px;color:#000!important}#est-modelo-78 .report-head h2{font-size:14px;margin:4px 0;color:#000!important}#est-modelo-78 .report-head p{font-weight:700;color:#000!important}#est-modelo-78 h3{font-size:11px;text-align:center;margin:12px 0 5px;border-bottom:1px solid #333;padding-bottom:3px;color:#000!important}#est-modelo-78 .subhead{font-size:10px;font-weight:800;margin:8px 0 3px;color:#000!important}#est-modelo-78 table{width:100%;border-collapse:collapse;font-size:9px;margin-bottom:8px;color:#000!important;background:#fff!important}#est-modelo-78 table th,#est-modelo-78 table td{border:1px solid #555;padding:3px;text-align:center;color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important;font-weight:800!important;background-color:#fff!important}#est-modelo-78 table th{background:#e5e7eb!important}#est-modelo-78 td:first-child{text-align:left}#est-modelo-78 .note{font-size:10px;color:#000!important;margin:4px 0}@media print{#est-modelo-78{border:0;padding:0;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}#est-modelo-78 .report-block{page-break-after:always;break-after:page}#est-modelo-78 .report-block:last-child{page-break-after:auto}#est-modelo-78 table{font-size:6px}#est-modelo-78 th,#est-modelo-78 td{padding:1px}}';
@@ -139,7 +142,7 @@ async function exportExcel(){
  const rows6=[['DADOS PARA GRÁFICOS'],['Indicador','T1','T2','T3'],['C/Aprov.',...d.triStats.map(x=>x.totals.TRANSITA.M+x.totals.TRANSITA.F)],['S/Aprov.',...d.triStats.map(x=>x.totals['NÃO TRANSITA'].M+x.totals['NÃO TRANSITA'].F)],['Desistidos',...d.triStats.map(x=>x.totals.DESISTIDO.M+x.totals.DESISTIDO.F)],['Falecidos',...d.triStats.map(x=>x.totals.FALECIDO.M+x.totals.FALECIDO.F)],['Transferidos',...d.triStats.map(x=>x.totals.TRANSFERIDO.M+x.totals.TRANSFERIDO.F)],[],['MÉDIAS POR DISCIPLINA'],['Disciplina','T1','T2','T3']];
  d.dd.forEach((disc,i)=>rows6.push([disc,...d.byTri.map(arr=>arr[i].average)]));
  X.utils.book_append_sheet(wb,aoaSheet(X,rows6,[28,14,14,14]),'Dados Gráficos');
- X.writeFile(wb,'estatistica_7a_8a_'+String(st.ano||'sge').replace('/','_')+'.xlsx');
+ X.writeFile(wb,'estatistica_complementar_'+String(st.ano||'sge').replace('/','_')+'.xlsx');
  toast('Estatística exportada com '+wb.SheetNames.length+' folhas.','success');return true;
 }
 async function printReport(){
