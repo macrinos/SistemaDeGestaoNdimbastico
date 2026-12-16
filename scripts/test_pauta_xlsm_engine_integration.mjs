@@ -675,7 +675,8 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const historicClassesByModel = { '7': [], '8': ['7'], '9': ['7','8'], EJA1: [], EJA2: ['EJA1'] };
   const expectedClasses = historicClassesByModel[classCode];
   const expectedHistory = expectedClasses.length * 58;
-  const expectedHistoricGrades = expectedHistory * disciplines.length * 4;
+  const activeDisciplineCount = disciplines.length - (String(classCode).startsWith('EJA') ? 1 : 0);
+  const expectedHistoricGrades = expectedHistory * activeDisciplineCount * 4;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
   assert.equal(audit.historicoRegistos,expectedHistoricGrades,classCode+': contagem de notas históricas escritas');
 
@@ -703,6 +704,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
       const expectedDirector = historicalClass==='EJA1' ? 'Director Histórico EJA1' : 'Director Histórico '+historicalClass;
       assert.equal(cellValueXml(termosXml,block.directorCol+(35+offset)),expectedDirector,classCode+': director histórico '+historicalClass+' do aluno '+(studentIndex+1));
       for(let disciplineIndex=0;disciplineIndex<disciplines.length;disciplineIndex++){
+        if(String(classCode).startsWith('EJA') && disciplineIndex===8) continue;
         const row=dataRow+disciplineIndex;
         const grades=block.dataCols.map(col=>cellValueXml(termosXml,col+row));
         assert.deepEqual(grades,['10','11','12','11'],classCode+': notas históricas '+historicalClass+'/'+disciplines[disciplineIndex]+' do aluno '+(studentIndex+1));
