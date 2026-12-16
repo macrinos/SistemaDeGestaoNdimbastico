@@ -396,14 +396,20 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
   const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
   const exemplarMergeSet=new Set(exemplarMergeList);
-  mark('comparação integral de mesclagens com o exemplar',JSON.stringify({
-    exemplarCount:exemplarMergeList.length,generatedCount:actualMerges.size,
-    missing:[...exemplarMergeSet].filter(ref=>!actualMerges.has(ref)).slice(0,80),
-    extra:[...actualMerges].filter(ref=>!exemplarMergeSet.has(ref)).slice(0,80)
+  const missingFromTemplate=[...templateMerges].filter(ref=>!actualMerges.has(ref));
+  const extraAgainstTemplate=[...actualMerges].filter(ref=>!templateMerges.has(ref));
+  mark('comparação integral de mesclagens com o modelo de origem',JSON.stringify({
+    templateCount:templateMerges.size,generatedCount:actualMerges.size,
+    missing:missingFromTemplate.slice(0,80),extra:extraAgainstTemplate.slice(0,80),
+    exemplarCount:exemplarMergeList.length,
+    exemplarMissing:[...exemplarMergeSet].filter(ref=>!actualMerges.has(ref)).slice(0,80),
+    exemplarExtra:[...actualMerges].filter(ref=>!exemplarMergeSet.has(ref)).slice(0,80)
   }));
-
-  for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
-  mark('mesclagens validadas',actualMerges.size+' intervalos');
+  assert.deepEqual([...actualMerges].sort(),[...templateMerges].sort(),classCode+': a geração alterou a estrutura de mesclagens do modelo original');
+  if(classCode==='9'){
+    for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
+  }
+  mark('mesclagens validadas',actualMerges.size+' intervalos preservados');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
   let exemplarTermDrawing=false;
   for(const drawingName of drawingNames){
