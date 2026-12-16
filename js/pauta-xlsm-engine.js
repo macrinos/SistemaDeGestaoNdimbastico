@@ -1221,6 +1221,10 @@
     if (!data) throw new Error('Não foi possível reparar referências: folha dos Termos sem sheetData.');
     let found = 0;
     let repaired = 0;
+    let clearedOrphaned = 0;
+    const mergeRefs = Array.from(firstByName(doc, 'mergeCells')?.children || [])
+      .filter(node => node.localName === 'mergeCell')
+      .map(node => node.getAttribute('ref'));
     for (const row of getRows(data)) {
       const rowNum = Number(row.getAttribute('r'));
       for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
@@ -1228,8 +1232,9 @@
         const formula = formulaNode && formulaNode.textContent || '';
         if (!formula.includes('#REF!') || !/Pauta Final/i.test(formula)) continue;
         found++;
-        const parsed = splitCellRef(cell.getAttribute('r'));
-        if (!parsed) throw new Error('Referência de célula inválida durante a reparação: ' + cell.getAttribute('r'));
+        const ref = cell.getAttribute('r');
+        const parsed = splitCellRef(ref);
+        if (!parsed) throw new Error('Referência de célula inválida durante a reparação: ' + ref);
         let anchorRow = rowNum - 48;
         let replacement = '';
         while (anchorRow >= 1) {
@@ -1239,7 +1244,7 @@
           if (anchorFormula && !anchorFormula.includes('#REF!') && /Pauta Final/i.test(anchorFormula)) {
             const blockDelta = (rowNum - anchorRow) / 48;
             if (!Number.isInteger(blockDelta) || blockDelta < 1) {
-              throw new Error('Deslocamento inválido ao reparar ' + cell.getAttribute('r') + '.');
+              throw new Error('Deslocamento inválido ao reparar ' + ref + '.');
             }
             replacement = anchorFormula.replace(/(('Pauta Final'|Pauta Final)!\$?[A-Z]{1,3}\$?)(\d+)/gi,
               (match, prefix, sheet, sourceRow) => prefix + String(Number(sourceRow) + blockDelta));
@@ -1247,17 +1252,48 @@
           }
           anchorRow -= 48;
         }
-        if (!replacement || replacement.includes('#REF!') || replacement === formula) {
-          throw new Error('Não foi possível reconstruir com segurança a fórmula de ' + cell.getAttribute('r') + '.');
+        if (replacement && !replacement.includes('#REF!') && replacement !== formula) {
+          formulaNode.textContent = replacement;
+          repaired++;
+          continue;
         }
-        formulaNode.textContent = replacement;
-        repaired++;
+
+        // Alguns modelos antigos contêm fórmulas #REF! órfãs no início de
+        // uma área mesclada (ex.: V2722:AB2722). Só as removemos quando:
+        // a referência é exacta, a célula é a âncora da mesclagem e os oito
+        // blocos anteriores têm a mesma mesclagem sem fórmula nessa posição.
+        // Assim não se inventa uma referência: repõe-se o padrão vazio provado.
+        const exactBrokenReference = /^\s*'?Pauta Final'?!#REF!\s*$/i.test(formula);
+        const mergeRef = mergeRefs.find(value => value && value.startsWith(ref + ':'));
+        const mergeMatch = mergeRef && /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/.exec(mergeRef);
+        let isConfirmedOrphan = exactBrokenReference && !!mergeMatch;
+        if (isConfirmedOrphan) {
+          const [, startCol, startRowText, endCol, endRowText] = mergeMatch;
+          isConfirmedOrphan = startCol === parsed.col && Number(startRowText) === rowNum &&
+            Number(endRowText) === rowNum && colNumber(endCol) >= colNumber(startCol);
+          for (let offset = 1; isConfirmedOrphan && offset <= 8; offset++) {
+            const peerRow = rowNum - (48 * offset);
+            const peerRef = parsed.col + peerRow;
+            const peerMerge = mergeRefs.find(value => value && value.startsWith(peerRef + ':'));
+            const peerCell = getCell(doc, peerRef);
+            const peerFormula = peerCell && firstByName(peerCell, 'f');
+            const expectedPeerMerge = startCol + peerRow + ':' + endCol + peerRow;
+            if (!peerCell || peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
+          }
+        }
+        if (isConfirmedOrphan) {
+          cell.removeChild(formulaNode);
+          clearedOrphaned++;
+          continue;
+        }
+        throw new Error('Não foi possível reconstruir com segurança a fórmula de ' + ref + '.');
       }
     }
-    if (repaired !== found) {
-      throw new Error('Reparação incompleta das referências dos Termos: ' + repaired + '/' + found + '.');
+    if (repaired + clearedOrphaned !== found) {
+      throw new Error('Reparação incompleta das referências dos Termos: ' +
+        (repaired + clearedOrphaned) + '/' + found + '.');
     }
-    return { found, repaired };
+    return { found, repaired, clearedOrphaned };
   }
 
   function writeTermStudentIdentity(pkg, map, students, disciplines) {
