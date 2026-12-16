@@ -502,10 +502,11 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   if(classCode==='9') assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar de referência');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
-  assert.equal(cellDisplayText(termosXml,'AA18',sharedStrings),'Nº 1',classCode+': primeiro termo deve ter numeração 1');
-  assert.equal(cellDisplayText(termosXml,'AA66',sharedStrings),'Nº 2',classCode+': segundo termo deve ter numeração 2');
-  assert.equal(cellDisplayText(termosXml,'AA'+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
-    classCode+': último termo deve ter a numeração sequencial correcta');
+  const currentOrderColumn=({'7':'K','8':'S','9':'AA',EJA1:'K',EJA2:'S'})[classCode];
+  assert.equal(cellDisplayText(termosXml,currentOrderColumn+'18',sharedStrings),'Nº 1',classCode+': primeiro termo deve ter numeração 1 no bloco actual');
+  assert.equal(cellDisplayText(termosXml,currentOrderColumn+'66',sharedStrings),'Nº 2',classCode+': segundo termo deve ter numeração 2 no bloco actual');
+  assert.equal(cellDisplayText(termosXml,currentOrderColumn+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
+    classCode+': último termo deve ter a numeração sequencial correcta no bloco actual');
   const entrepreneurshipLabel = cellDisplayText(termosXml,'E33',sharedStrings);
   assert.equal(entrepreneurshipLabel,classCode.startsWith('EJA')?'':'Empreendedorismo',classCode+': rótulo Empreendedorismo deve seguir o exemplar nas classes gerais e ficar ausente no EJA');
   const guardianLine = cellTextXml(termosXml,'E16');
