@@ -1413,14 +1413,12 @@
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
       const birthCell = 'F' + (14 + offset);
-      const birthMerge = birthCell + ':H' + (14 + offset);
       if (isSplitDate) {
         write('G' + (14 + offset), '');
         write('H' + (14 + offset), '');
       }
-      if (writer.addMerge(birthMerge) === false) {
-        throw new Error('Não foi possível alinhar a data de nascimento com o exemplar em ' + termName + '!' + birthMerge + '.');
-      }
+      // Não criar nem alterar mesclagens: cada modelo mantém exactamente
+      // a estrutura que já traz na origem, inclusive nos blocos adicionais.
       setRich(birthCell, blackBold(birth ? formatPortugueseDate(student.dnasc) : ''));
       // A coluna I é o espaçador entre a data de nascimento e «filho de».
       // Alguns modelos antigos contêm um zero residual nesta posição; limpá-lo
@@ -1563,20 +1561,7 @@
       cell.appendChild(is);
       return true;
     }
-    function addMerge(ref) {
-      const merges = firstByName(doc, 'mergeCells');
-      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
-      if (Array.from(merges.children).some(node =>
-        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
-      )) return true;
-      const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
-      merge.setAttribute('ref', ref);
-      merges.appendChild(merge);
-      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
-      merges.setAttribute('count', String(count));
-      return true;
-    }
-    return { clear, set, setRichText, addMerge };
+    return { clear, set, setRichText };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
