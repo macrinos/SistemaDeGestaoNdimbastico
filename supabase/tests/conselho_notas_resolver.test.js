@@ -225,8 +225,8 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
   const original=7;
   const oficial=api._sgeNotaFinalOficial(aluno,'Matemática',nota,'2026/2027',original,false);
 
-  const pgCell=context._sgeHtmlCelulaNotaOficial(oficial,2,'text-align:center');
-  const termoCell=context._sgeHtmlCelulaNotaOficial(oficial,2,'font-weight:700');
+  const pgCell=context._sgeHtmlCelulaNotaOficial(oficial,0,'text-align:center');
+  const termoCell=context._sgeHtmlCelulaNotaOficial(oficial,0,'font-weight:700');
   const certHtml=context.renderCertificado(['8'],0,['Matemática'],{'8':{'Matemática':oficial}},{'Matemática':oficial},oficial);
   const readValue=html=>{
     const match=String(html).match(/data-nota-oficial="([^"]*)"/);
@@ -236,11 +236,11 @@ test('as células efectivamente renderizadas em Pauta Geral, Termo e Certificado
   assert.equal(readValue(pgCell),'10','Pauta Geral deve renderizar a nota oficial 10.');
   assert.equal(readValue(termoCell),'10','Termo deve renderizar a nota oficial 10.');
   assert.match(certHtml,/data-nota-oficial="10"/,'Certificado deve renderizar a nota oficial 10.');
-  assert.match(pgCell,/>10\.00<\/td>/);
-  assert.match(termoCell,/>10\.00<\/td>/);
+  assert.match(pgCell,/>10<\/td>/);
+  assert.match(termoCell,/>10<\/td>/);
 
-  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(oficial,2,'), 'A Pauta Geral PDF deve usar a célula renderizada.');
-  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(notaOficial,2,'), 'O Termo PDF deve usar a célula renderizada.');
+  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(oficial,0,'), 'A Pauta Geral PDF deve usar a célula renderizada.');
+  assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(notaOficial,0,'), 'O Termo PDF deve usar a célula renderizada.');
   assert.ok(source.includes('_sgeHtmlCelulaNotaOficial(mt_calc,0,'), 'O Termo individual deve usar a célula renderizada.');
   assert.ok(certificatesSource.includes('window._sgeHtmlCelulaNotaOficial(v, 0, estiloCelula)'), 'A tabela real do Certificado deve usar a célula renderizada.');
 

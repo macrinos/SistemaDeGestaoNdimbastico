@@ -9957,7 +9957,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
             : mfd;
           if(oficial===null||oficial===undefined){sem++;return'<td style="text-align:center">--</td>';}
           if(Number(oficial)<10)neg++;
-          return _sgeHtmlCelulaNotaOficial(oficial,2,'text-align:center;color:'+(Number(oficial)<10?'#dc2626':'#111'));
+          return _sgeHtmlCelulaNotaOficial(oficial,0,'text-align:center;color:'+(Number(oficial)<10?'#dc2626':'#111'));
         }).join('');
         const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
@@ -9978,7 +9978,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         const sit=await (window.calcSit||async function(){return "?"})(a,todasNotas,anoSel);
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
         let dRows='';
-        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const notaOficial=(typeof window._sgeNotaFinalOficial==='function')?window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe==='9'||a.classe==='EJA2'):mfd; const fmt=v=>v!==null&&v!==undefined?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td>${_sgeHtmlCelulaNotaOficial(notaOficial,2,'font-weight:700;color:'+(notaOficial!==null&&notaOficial!==undefined&&notaOficial<10?'#dc2626':'#15803d'))}</tr>`; });
+        dd.forEach(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mfd=(window.calcMFD||function(){return null})(n.mt1,n.mt2,n.mt3); const notaOficial=(typeof window._sgeNotaFinalOficial==='function')?window._sgeNotaFinalOficial(a,d,n,anoSel,mfd,a.classe==='9'||a.classe==='EJA2'):mfd; const fmt=v=>v!==null&&v!==undefined?parseFloat(v).toFixed(2):'--'; dRows+=`<tr><td style="text-align:left">${d}</td><td>${fmt(n.mac1)}</td><td>${fmt(n.npt1)}</td><td style="font-weight:700">${fmt(n.mt1)}</td><td>${fmt(n.mac2)}</td><td>${fmt(n.npt2)}</td><td style="font-weight:700">${fmt(n.mt2)}</td><td>${fmt(n.mac3)}</td><td>${fmt(n.npt3)}</td><td style="font-weight:700">${fmt(n.mt3)}</td>${_sgeHtmlCelulaNotaOficial(notaOficial,0,'font-weight:700;color:'+(notaOficial!==null&&notaOficial!==undefined&&notaOficial<10?'#dc2626':'#15803d'))}</tr>`; });
         let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
         htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
           ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
@@ -13779,7 +13779,7 @@ async function imprimirTermoAnoAnt(ano) {
         <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mac3)}</td>
         <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.npt3)}</td>
         <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS}">${fmt(n.mt3)}</td>
-        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS};font-weight:700;color:${neg?'#dc2626':'#15803d'}">${mfd !== null ? parseFloat(mfd).toFixed(2) : '--'}</td>
+        <td style="border:1px solid #999;padding:2px 4px;text-align:center;font-size:${docFS};font-weight:700;color:${neg?'#dc2626':'#15803d'}">${mfd !== null && mfd !== undefined && Number.isFinite(Number(mfd)) ? String(Math.round(Number(mfd))) : '--'}</td>
       </tr>`;
     });
 
@@ -13881,7 +13881,7 @@ async function editarAlunoAnoAnt(alunoId) {
       <td style="padding:4px 2px;text-align:center">${f('mac3', n.mac3)}</td>
       <td style="padding:4px 2px;text-align:center">${f('npt3', n.npt3)}</td>
       <td style="padding:4px 6px;text-align:center;font-weight:700;font-size:12px;color:${neg?'#ef4444':'#22c55e'}" class="mfd-cel" data-disc="${disc}">
-        ${mfd != null ? parseFloat(mfd).toFixed(2) : '--'}
+        ${mfd != null && Number.isFinite(Number(mfd)) ? String(Math.round(Number(mfd))) : '--'}
       </td>
     </tr>`;
   });
@@ -13967,7 +13967,7 @@ async function editarAlunoAnoAnt(alunoId) {
       const mt2 = calcMT(get('mac2'), get('npt2'));
       const mt3 = calcMT(get('mac3'), get('npt3'));
       const mfd = calcMFD(mt1, mt2, mt3);
-      row.textContent = mfd != null ? parseFloat(mfd).toFixed(2) : '--';
+      row.textContent = mfd != null && Number.isFinite(Number(mfd)) ? String(Math.round(Number(mfd))) : '--';
       row.style.color = (mfd !== null && mfd < 10) ? '#ef4444' : '#22c55e';
     });
   });
