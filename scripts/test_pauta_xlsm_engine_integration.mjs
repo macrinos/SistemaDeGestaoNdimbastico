@@ -225,12 +225,16 @@ async function generate(classCode,mapFile,template,options={}) {
   w.discs=student=>{const list=disciplines.slice();list[1]=student.lingua==='Francês'?'Língua Francesa':'Língua Inglesa';return list;};
   w.ensureDB=async()=>{};
   w.getAllAlunosAno=async()=>students;
-  w.getAllNotasAno=async()=>[];
+  const currentNotes=students.flatMap(student=>Object.entries(notes[student.id]||{}).map(([disc,note])=>({
+    ...note,id:student.id+'__'+disc+'__2025_2026',alunoId:student.id,disciplina:disc,anoLectivo:'2025/2026'
+  })));
+  w.getAllNotasAno=async()=>currentNotes;
   const teacherDisciplines=disciplines.slice();
   teacherDisciplines[1]=options.languageOverride==='fr'?'Língua Francesa':'Língua Inglesa';
   w.dbAll=async table=>table==='users'?teacherDisciplines.map((d,i)=>({id:'t'+i,role:'teacher',status:'approved',nome:'Professor '+(i+1),classes:[classCode],turmas:[group],disciplinas:[d]})):[];
-  w._buildNotasMap=()=>notes;
-  w.getN_map=(map,id,disc)=>map[id]?.[disc]||{mac1:null,npt1:null,mac2:null,npt2:null,mac3:null,npt3:null,ne:null,rec:null};
+  w._buildNotasMap=rows=>new Map(rows.map(note=>[note.id,note]));
+  w.getN_map=(map,id,disc,year)=>map.get(id+'__'+disc+'__'+String(year||'').replace(/\//g,'_'))||{mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  w.calcMFD=(a,b,c)=>[a,b,c].every(v=>v===null||v===undefined||v==='')?null:Math.round(([a,b,c].reduce((sum,v)=>sum+(Number(v)||0),0))/3);
   w.logAction=(...args)=>{audit=args[3];};
   w.URL.createObjectURL=blob=>{outputBlob=blob;return 'blob:sge-test';};
   w.URL.revokeObjectURL=()=>{};

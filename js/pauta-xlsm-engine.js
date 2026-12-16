@@ -1692,7 +1692,7 @@
     return result;
   }
 
-  function writeTermHistory(pkg, students, disciplines, historyByStudent) {
+  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1795,6 +1795,12 @@
         counts.students++;
         counts.enrollments++;
       }
+      // O bloco da matrícula actual é alimentado pelas fórmulas originais do
+      // modelo, que ligam Termos de Frequência à Pauta Final e à folha de
+      // identificação. Não escrever sobre V18/Y18/V19/Y19 nem sobre as células
+      // de notas: várias são fórmulas protegidas que devem ser preservadas.
+      // setMeta() fornece classe, turma, período e ano lectivo; writeMiniGrades()
+      // alimenta as notas actuais e o recálculo do Excel actualiza este bloco.
       if ((i + 1) % 10 === 0 || i === students.length - 1) {
         reportProgress('histórico XLSM: alunos processados',
           (i + 1) + '/' + students.length + ' | ' + counts.enrollments + ' matrículas | ' +
@@ -2070,7 +2076,7 @@
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
       reportProgress('histórico anterior carregado');
-      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory);
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group);
       reportProgress('histórico preenchido', JSON.stringify(historyStats));
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
