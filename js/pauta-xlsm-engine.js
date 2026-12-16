@@ -1086,11 +1086,21 @@
     const reference = students[0] ? { ...students[0], lingua: languageDisc(languageKindValue) } : { classe: classCode, lingua: languageDisc(languageKindValue) };
     const source = window.discs(reference);
     if (!Array.isArray(source)) return source;
-    const result = source.slice();
+    let result = source.slice();
     // Todos os modelos com opção de língua estrangeira (incluindo EJA)
     // usam a disciplina efectiva da turma: Inglês ou Francês. O rótulo
     // genérico "Língua Estrangeira" pertence apenas à estrutura do modelo.
     result[1] = languageDisc(languageKindValue);
+    // Os dois modelos EJA têm 11 disciplinas efectivas. O XLSM reserva 12
+    // posições; manter o slot 9 (Educação Física) vazio, sem deslocar EMC,
+    // EVP e Educação Laboral para linhas/colunas de outra disciplina.
+    if (String(classCode || '').startsWith('EJA')) {
+      const withoutPhysicalEducation = result.filter(d => !['edfisica','educacaofisica'].includes(norm(d)));
+      if (withoutPhysicalEducation.length === 11) {
+        result = withoutPhysicalEducation.slice();
+        result.splice(8, 0, '');
+      }
+    }
     return result;
   }
   function noteHasValues(note) {
