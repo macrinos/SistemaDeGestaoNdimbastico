@@ -1344,7 +1344,7 @@
       // Os rótulos e preposições pertencem ao modelo; apenas os dados são
       // variáveis. O número do processo ocupa a célula mesclada Y:AB.
       const blackBold = value => [{ text: String(value || ''), bold: true, color: 'FF000000' }];
-      setRich('Y' + (12 + offset), blackBold(student.processo || ''));
+      write('Y' + (12 + offset), student.processo || '');
       setRich('F' + (13 + offset), blackBold(name));
       // Os três valores têm posições próprias no cabeçalho do termo.
       // Os campos variáveis seguem o exemplar: negrito preto; os rótulos e
