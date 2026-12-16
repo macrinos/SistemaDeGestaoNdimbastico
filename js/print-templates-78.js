@@ -168,7 +168,7 @@ function ejaTermValue(n,key){
  if(key==='rec')return n.rec==null||n.rec===''?'':num(n.rec);
  return n[key]==null||n[key]===''?'':num(n[key]);
 }
-function ejaTermPanel(label,h,notes,year,dt,active){
+function ejaTermPanel(label,h,notes,year,dt,resultText){
  const turma=h?String(h.turma||''):'',period=h?(dt.periodo||h.periodo||''):'',hy=h?(h.anoLectivo||h.ano||year):'';
  const rows=ejaRows.map(([name,aliases])=>{
   const n=h?note(notes,h,ejaTermDisc(h,aliases),hy):null;
@@ -179,7 +179,7 @@ function ejaTermPanel(label,h,notes,year,dt,active){
 async function printTermEja(win,a,allA,allN){
  const code=String(a.classe).toUpperCase(),h1=code==='EJA1'?a:findTermHistory(allA,a,'EJA1'),h2=code==='EJA2'?a:findTermHistory(allA,a,'EJA2');
  const year=S().ano||a.anoLectivo||a.ano||'',dt1=h1?dtInfo('EJA1',h1.turma):{},dt2=h2?dtInfo('EJA2',h2.turma):{};
- const panels=ejaTermPanel('1º Ano',h1,allN,year,dt1,code==='EJA1')+ejaTermPanel('2º Ano - EJA',h2,allN,year,dt2,code==='EJA2')+ejaTermPanel('_____ Ano',null,allN,year,{},false);
+ let finalStatus=a.resultadoFinal||a.situacao||'';\n if(window.calcSit){try{finalStatus=await window.calcSit(a,allN,year);}catch(e){console.error('[Termo EJA] Falha ao calcular situação',a.id,e);}}\n const panels=ejaTermPanel('1º Ano',h1,allN,year,dt1,finalStatus)+ejaTermPanel('2º Ano - EJA',h2,allN,year,dt2,'')+ejaTermPanel('_____ Ano',null,allN,year,{},'');
  const title='TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO DE ADULTOS';
  const personal='<div class="eja-personal"><div class="eja-process">Processo Nº　<u>'+esc(a.processo||'_______________________')+'</u></div><div><b>Nome do aluno:</b><u class="name">'+esc(a.nome||'')+'</u><span>natural</span><u>'+esc(a.naturalidade||a.nat||'')+'</u><span>município</span><u>'+esc(a.municipio||a.mun||'')+'</u><span>província</span><u>'+esc(a.provincia||a.prov||'')+'</u></div><div><b>Nascido aos</b><u>'+esc(a.dnasc||'')+'</u><b>filho de</b><u>'+esc(a.pai||'')+'</u><b>e de</b><u>'+esc(a.mae||'')+'</u></div><div><b>Portador do BI/Passaporte/Cédula Nº</b><u>'+esc(a.bi||'')+'</u><b>Emitido em</b><u>'+esc(a.biDat||'')+'</u><b>aos</b><u>'+esc(a.biLoc||'')+'</u></div><div><b>Encarregado de educação</b><u>'+esc(a.enc||'')+'</u><b>Local de trabalho</b><u>'+esc(a.localTrabalho||'')+'</u></div><div><b>Contactos</b><u>'+esc(a.tel||'')+'</u></div></div>';
  const info='<div class="eja-info"><b>INFORMAÇÕES IMPORTANTES</b><div>Disciplina com maior aproveitamento <u></u></div><div>Tendências reveladas <u></u></div><div>Aproveitamento final do I Ciclo <u></u></div><div>Data de conclusão do I Ciclo <u></u></div></div>';
