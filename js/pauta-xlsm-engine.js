@@ -1291,14 +1291,16 @@
       // exemplar. Os dados substituem apenas os espaços reservados, a negrito.
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
       setRich('E' + (16 + offset), [
-        { text: 'Encarregado de educação', bold: false },
+        // O espaço após cada rótulo é intencional: sem ele, o texto rico
+        // cola visualmente o rótulo ao valor preenchido.
+        { text: 'Encarregado de educação ', bold: false },
         ...underlineField(guardian, 52),
-        { text: 'Local de trabalho', bold: false },
+        { text: ' Local de trabalho ', bold: false },
         ...underlineField(workplace, 44)
       ]);
       const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
       setRich('E' + (17 + offset), [
-        { text: 'Contactos', bold: false },
+        { text: 'Contactos ', bold: false },
         ...underlineField(contactParts[0] || '', 27),
         { text: '/', bold: false },
         ...underlineField(contactParts[1] || '', 44),
