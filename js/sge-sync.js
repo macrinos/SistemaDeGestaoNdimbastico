@@ -173,6 +173,45 @@
   const _SYNC_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutos entre syncs completos
   let _ultimaSyncCompleta = 0;
 
+  // A geração de reset é verificada ANTES de qualquer envio da fila offline.
+  // Se outro dispositivo executou um reset, os dados locais anteriores são obsoletos.
+  async function _verificarGeracaoReset() {
+    const fb = _SB();
+    if (!fb || !fb._client) throw new Error('Não foi possível validar o estado de reset no servidor; sincronização bloqueada por segurança.');
+    const { data, error } = await fb._client.from('sge_system_reset_state')
+      .select('generation').eq('id', true).maybeSingle();
+    if (error || !data) throw new Error('Falha ao validar a geração de reset; os dados locais não serão enviados.');
+    const remoto = Number(data.generation || 0);
+    const chave = 'sge_system_reset_generation';
+    const localRaw = localStorage.getItem(chave);
+    const local = localRaw === null ? 0 : Number(localRaw);
+    if (remoto !== local) {
+      console.warn('[SGE-SYNC] Geração de reset alterada (' + local + ' → ' + remoto + '). A descartar cache operacional antigo.');
+      const stores = ['alunos','notas','historico','comunicados_store','conversas_store','conv_msgs_store','chat_store'];
+      for (const store of stores) {
+        const rows = await _dbAll(store).catch(() => []);
+        for (const row of rows || []) {
+          const id = row && row.id;
+          if (id !== undefined && id !== null) await _dbDel(store, id).catch(() => {});
+        }
+      }
+      const adminId = _currentUser() && _currentUser().id;
+      const users = await _dbAll('users').catch(() => []);
+      for (const user of users || []) {
+        if (user && String(user.id) !== String(adminId)) await _dbDel('users', user.id).catch(() => {});
+      }
+      _localWriteQueue.clear();
+      Object.keys(localStorage).filter(k => /pending|queue|offline/i.test(k) && !/^sge_(supabase|active_fb|lic|cfg|c_param)/i.test(k))
+        .forEach(k => { try { localStorage.removeItem(k); } catch(e) {} });
+      localStorage.setItem(chave, String(remoto));
+      _invalidarCache();
+      _syncLog('🧹', 'Cache antigo removido após reset administrativo.', 'warning');
+    } else if (localRaw === null) {
+      localStorage.setItem(chave, String(remoto));
+    }
+    return remoto;
+  }
+
   async function sincronizacaoInicial() {
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -186,6 +225,7 @@
     _syncEmCurso = true;
 
     try {
+      await _verificarGeracaoReset();
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
       // ────────────────────────────────────────────────────────────
@@ -1251,6 +1291,7 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
+      await _verificarGeracaoReset();
       await _flushPendingDeletes();
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
