@@ -12674,12 +12674,14 @@ ${riscoHTML}
   const btnPrintCart = document.getElementById('btn-print-cart');
   if (btnPrintCart) btnPrintCart.addEventListener('click', printCart);
 
-  // Estatística
+  // Estatística: classe/turma filtram apenas o modelo complementar.
+  // Os restantes indicadores são gerais e não devem recalcular toda a escola
+  // sempre que o utilizador muda a turma seleccionada.
   const estCls = document.getElementById('est-cls');
-  if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); loadEst(); });
+  if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); });
   
   const estTrm = document.getElementById('est-trm');
-  if (estTrm) estTrm.addEventListener('change', loadEst);
+  if (estTrm) estTrm.addEventListener('change',()=>{});
   
   const estTri = document.getElementById('est-tri');
   if (estTri) estTri.addEventListener('change', loadEst);
