@@ -314,6 +314,16 @@ async function generate(classCode,mapFile,template,options={}) {
   const mini=await sheetDoc(zip,map.sheets.miniGrades); mark('folha Mini-Pautas inspeccionada');
   const studentData=await sheetDoc(zip,map.sheets.studentData); mark('folha Dados dos Alunos inspeccionada');
   const termosXml=await sheetXml(zip,'Termos de Frequência'); mark('XML dos Termos carregado',termosXml.length+' caracteres');
+  const expectedBreakIds=Array.from({length:students.length-1},(_,index)=>50+48*index);
+  const actualBreakIds=Array.from(termosXml.matchAll(/<brk\\b[^>]*\\bid="(\\d+)"/g),match=>Number(match[1]));
+  assert.deepEqual(actualBreakIds,expectedBreakIds,classCode+': cada termo deve começar numa página independente');
+  const rowBreaksAttrs=(termosXml.match(/<rowBreaks\\b([^>]*)>/)||[])[1]||'';
+  assert.match(rowBreaksAttrs,new RegExp('count="'+expectedBreakIds.length+'"'),classCode+': contagem de quebras manuais');
+  const workbookXml=await zip.file('xl/workbook.xml').async('text');
+  const termPrintArea=workbookXml.match(/<definedName[^>]*name="_xlnm\\.Print_Area"[^>]*>'Termos de Frequência'!\\$E\\$3:\\$AC\\$(\\d+)<\\/definedName>/);
+  assert.ok(termPrintArea,classCode+': área de impressão dos Termos não encontrada');
+  assert.equal(Number(termPrintArea[1]),2+48*students.length,classCode+': área de impressão deve incluir as 48 linhas do último termo');
+  mark('quebras e área de impressão verificadas',expectedBreakIds.length+' quebras; última linha '+termPrintArea[1]);
   mark('XML dos Termos pronto para auditoria selectiva');
   const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
