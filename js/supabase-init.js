@@ -806,6 +806,9 @@ window.cleanSupabaseData = cleanSupabaseData;
       delete generationHeaders['x-sge-generation'];
       delete generationHeaders['X-SGE-GENERATION'];
       _supabaseClient.rest.headers = generationHeaders;
+      if (_supabaseClient.functions && _supabaseClient.functions.headers) {
+        _supabaseClient.functions.headers = { ...generationHeaders };
+      }
     window._SGE_RESET_GENERATION = generation;
     console.log('[SGE-v6] Geração de segurança carregada:', generation);
   } catch (eGeneration) {
