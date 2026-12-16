@@ -1484,17 +1484,20 @@
       const guardianRow = 16 + offset;
       const contactsRow = 17 + offset;
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
+      // Repor exactamente os comprimentos de sublinhado do exemplar:
+      // 52 caracteres para o Encarregado e 44 para o Local de trabalho.
       setRich('E' + guardianRow, [
-        { text: 'Encarregado de educação ', bold: false },
-        { text: guardian, bold: true, color: 'FF000000' },
-        { text: '     Local de trabalho ', bold: false },
-        { text: workplace, bold: true, color: 'FF000000' }
+        { text: 'Encarregado de educação', bold: false },
+        ...underlineField(guardian, 52),
+        { text: 'Local de trabalho', bold: false },
+        ...underlineField(workplace, 44)
       ]);
 
-      // Reproduzir os três campos e os dois separadores do exemplar.
+      // Reproduzir os três campos e os dois separadores do exemplar, sem
+      // introduzir espaços que não existem no texto original da célula.
       const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
       setRich('E' + contactsRow, [
-        { text: 'Contactos ', bold: false },
+        { text: 'Contactos', bold: false },
         ...underlineField(contactParts[0] || '', 27),
         { text: '/', bold: false },
         ...underlineField(contactParts[1] || '', 44),
