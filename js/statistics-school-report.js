@@ -110,7 +110,7 @@ async function computeAll(){
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
  if(typeof window.dbByIdx!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('A base de dados local ainda não está pronta.');
  const current=window._estDataAtual;
- const useCurrent=!!(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(s.ano||'')===year);
+ const useCurrent=!!(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(current.ano||year)===year);
  const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
  if(computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
  const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
