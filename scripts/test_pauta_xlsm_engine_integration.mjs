@@ -451,14 +451,6 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
   const exemplarMergeSet=new Set(exemplarMergeList);
   const expectedMerges=new Set(templateMerges);
-  for(let i=0;i<students.length;i++) expectedMerges.add('F'+(14+i*48)+':H'+(14+i*48));
-  for(let i=0;i<students.length;i++){
-    const row=16+i*48;
-    expectedMerges.delete('E'+row+':AC'+row);
-    expectedMerges.add('E'+row+':O'+row);
-    expectedMerges.add('P'+row+':R'+row);
-    expectedMerges.add('S'+row+':AC'+row);
-  }
   const missingFromExpected=[...expectedMerges].filter(ref=>!actualMerges.has(ref));
   const extraAgainstExpected=[...actualMerges].filter(ref=>!expectedMerges.has(ref));
   mark('comparação integral de mesclagens com o modelo de origem',JSON.stringify({
@@ -468,7 +460,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     exemplarMissing:[...exemplarMergeSet].filter(ref=>!actualMerges.has(ref)).slice(0,80),
     exemplarExtra:[...actualMerges].filter(ref=>!exemplarMergeSet.has(ref)).slice(0,80)
   }));
-  assert.deepEqual([...actualMerges].sort(),[...expectedMerges].sort(),classCode+': as mesclagens geradas não correspondem ao modelo com os campos de identificação separados');
+  assert.deepEqual([...actualMerges].sort(),[...expectedMerges].sort(),classCode+': a geração alterou a estrutura original de mesclagens do modelo');
   if(classCode==='9'){
     for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
   }
@@ -515,15 +507,14 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const workplaceLabel = cellTextXml(termosXml,'P16');
   const workplaceValue = cellTextXml(termosXml,'S16');
   const contactsLine = cellTextXml(termosXml,'E17');
-  assert.ok(guardianLine.startsWith('Encarregado de educação\u00A0'),classCode+': espaço não separável entre rótulo e encarregado');
-  assert.ok(guardianLine.includes('_____'),classCode+': sublinhados do campo do encarregado preservados');
-  assert.equal(workplaceLabel,'Local de trabalho',classCode+': rótulo do local de trabalho numa área independente');
-  assert.ok(workplaceValue.includes('_____'),classCode+': linha independente do local de trabalho');
+  assert.ok(guardianLine.startsWith('Encarregado de educação '),classCode+': rótulo fixo do encarregado na mesclagem original');
+  assert.ok(guardianLine.includes('Encarregado Teste 1'),classCode+': encarregado preenchido na mesclagem original');
+  assert.ok(guardianLine.includes('Local de trabalho'),classCode+': rótulo do local de trabalho na mesma mesclagem original');
   assert.ok(contactsLine.startsWith('Contactos\u00A0'),classCode+': espaço não separável entre rótulo e contactos');
   assert.equal((contactsLine.split('/').length-1),2,classCode+': os três campos de contactos do exemplar exigem dois separadores');
   assert.ok(contactsLine.includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
-  for(const ref of ['E16:O16','P16:R16','S16:AC16','E17:AC17']) {
-    assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação em falta '+ref);
+  for(const ref of ['E16:AC16','E17:AC17']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação em falta '+ref);
   }
   const secondTermOffset=48;
   // O cabeçalho fixo tem de ser repetido em todos os blocos de 48 linhas,
@@ -542,18 +533,15 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   }
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
   const secondGuardianLine = cellTextXml(termosXml,'E'+(16+secondTermOffset));
-  const secondWorkplaceLabel = cellTextXml(termosXml,'P'+(16+secondTermOffset));
-  const secondWorkplaceValue = cellTextXml(termosXml,'S'+(16+secondTermOffset));
   const secondContactsLine = cellTextXml(termosXml,'E'+(17+secondTermOffset));
-  assert.ok(secondGuardianLine.startsWith('Encarregado de educação\u00A0'),classCode+': espaço entre rótulo e encarregado no segundo termo');
+  assert.ok(secondGuardianLine.startsWith('Encarregado de educação '),classCode+': rótulo fixo do encarregado na mesclagem original do segundo termo');
   assert.ok(secondGuardianLine.includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
-  assert.equal(secondWorkplaceLabel,'Local de trabalho',classCode+': rótulo do local de trabalho independente no segundo termo');
-  assert.ok(secondWorkplaceValue.includes('_____'),classCode+': linha do local de trabalho no segundo termo');
+  assert.ok(secondGuardianLine.includes('Local de trabalho'),classCode+': rótulo do local de trabalho na mesma mesclagem do segundo termo');
   assert.ok(secondContactsLine.startsWith('Contactos\u00A0'),classCode+': espaço entre rótulo e contacto no segundo termo');
   assert.ok(secondContactsLine.includes('923000001'),classCode+': contacto do segundo aluno');
   assert.equal((secondContactsLine.split('/').length-1),2,classCode+': dois separadores no segundo termo');
-  for(const ref of ['E64:O64','P64:R64','S64:AC64','E65:AC65']) {
-    assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
+  for(const ref of ['E64:AC64','E65:AC65']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação no segundo termo em falta '+ref);
   }
   const secondGuardianCellXml = (termosXml.match(new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>.*?</c>')) || [])[0] || '';
   assert.ok(/<rPr><b\s*\/><color rgb="FF000000"\/><\/rPr><t[^>]*>Encarregado Teste 1/.test(secondGuardianCellXml),classCode+': valor do encarregado deve estar a negrito preto');
@@ -720,6 +708,20 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   }
   const currentTermFormulaCell = ({'7':'F21','8':'N21','9':'V21',EJA1:'F21',EJA2:'N21'})[classCode];
   assert.ok(hasFormulaXml(termosXml,currentTermFormulaCell),classCode+': fórmula do termo da classe actual foi preservada');
+  const allTermFormulas=[...termosXml.matchAll(/<f(?:\\s[^>]*)?>([\\s\\S]*?)<\\/f>/g)].map(match=>match[1]);
+  assert.equal(allTermFormulas.filter(formula=>formula.includes('#REF!')).length,0,classCode+': ainda existem referências #REF! nos Termos');
+  const formulaAt=ref=>{
+    const cell=termosXml.match(new RegExp('<c\\\\b(?=[^>]*\\\\br="'+ref+'"[^>]*)[^>]*>([\\\\s\\\\S]*?)</c>'));
+    return cell ? ((cell[1].match(/<f(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)<\\\\/f>/)||[])[1]||'') : '';
+  };
+  if(classCode==='9'){
+    assert.equal(formulaAt('Z2037'),"'Pauta Final'!E58",'9.ª: fórmula do 43.º aluno deve apontar para a linha 58 da Pauta Final');
+    assert.equal(formulaAt('AA2037'),"'Pauta Final'!F58",'9.ª: fórmula paralela do 43.º aluno deve apontar para a coluna F');
+  }
+  if(classCode==='EJA2'){
+    assert.equal(formulaAt('R2373'),"'Pauta Final'!E65",'EJA2: fórmula do 50.º aluno deve apontar para a linha 65 da Pauta Final');
+    assert.equal(formulaAt('S2373'),"'Pauta Final'!F65",'EJA2: fórmula paralela do 50.º aluno deve apontar para a coluna F');
+  }
   console.log('PASS '+classCode+': 58 alunos; língua minoritária; histórico dos anos anteriores; metadados; lista; VBA byte a byte.');
   dom.window.close();
   mark('MODELO APROVADO');
