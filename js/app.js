@@ -43,6 +43,7 @@ const ALL_BTNS = [
   {id:'btn-matricular',     label:'Matricular Aluno'},
   {id:'btn-limpar-mat',     label:'Limpar Formulário Matrícula'},
   {id:'btn-concluir-ano',   label:'Concluir Ano Lectivo'},
+  {id:'btn-gerir-professores', label:'Gerir Professores'},
   {id:'btn-anos-ant',       label:'Consultar Anos Anteriores'},
   {id:'btn-backup',         label:'Fazer Backup'},
   {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
@@ -11897,6 +11898,12 @@ function bindEvents(){
   
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
   if (btnConcluirAno) btnConcluirAno.addEventListener('click', mostrarConcluirAno);
+
+  const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+  if (btnGerirProfessores) btnGerirProfessores.addEventListener('click', () => {
+    if (!currentUser || currentUser.role !== 'admin') { toast('Apenas o Administrador pode gerir professores.', 'error'); return; }
+    window.open(encodeURI('Sistema_Gestao_Professores (11).html'), '_blank', 'noopener');
+  });
   
   const btnConcluirAnoDef = document.getElementById('btn-concluir-ano-def');
   if (btnConcluirAnoDef) btnConcluirAnoDef.addEventListener('click', mostrarConcluirAno);
