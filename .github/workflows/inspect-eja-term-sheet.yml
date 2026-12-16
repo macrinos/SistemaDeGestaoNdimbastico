@@ -31,5 +31,5 @@ jobs:
           path: |
             term-sheet.json
             term-sheet-inspection.txt
-            rendered/*.pdf
+            rendered/*.pdf\n            eja-media/*
           retention-days: 7
