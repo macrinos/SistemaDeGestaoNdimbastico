@@ -76,3 +76,16 @@ test('Cabeçalho usa 10pt, com nome da escola em maiúsculas/negrito e título d
  assert.match(termSource,/\.page \.s4\{font-weight:700!important;text-transform:uppercase!important\}/);
  assert.match(termSource,/\.page \.doc-title\{font-family:"Times New Roman",serif!important;font-size:10pt!important;font-weight:700!important\}/);
 });
+
+test('MFD é arredondada à unidade em todos os modelos e exportações',()=>{
+ const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+ const xlsm=fs.readFileSync(new URL('../js/pauta-xlsm-engine.js',import.meta.url),'utf8');
+ const cert=fs.readFileSync(new URL('../js/certificados.js',import.meta.url),'utf8');
+ const docx=fs.readFileSync(new URL('../js/certificados-docx.js',import.meta.url),'utf8');
+ assert.match(app,/return Math\\.round\\(\\(\\(v1\\|\\|0\\)\\+\\(v2\\|\\|0\\)\\+\\(v3\\|\\|0\\)\\)\\/3\\)/);
+ assert.match(source,/const mfd=n=>\\{const v=\\[n\\.mt1,n\\.mt2,n\\.mt3\\];return v\\.some\\(x=>x!=null&&x!==''\\)\\?Math\\.round\\(/);
+ assert.match(termSource,/class="mfd">'\\+num\\(f\\)/);
+ assert.match(xlsm,/put\\(cols\\[3\\] \\+ \\(dataRow \\+ d\\), Math\\.round\\(Number\\(mfd\\)\\), 'number'\\)/);
+ assert.match(cert,/const mediaFinalDisciplina = Math\\.round\\(media\\)/);
+ assert.match(docx,/const mediaDisciplina = Math\\.round\\(valores\\.reduce/);
+});
