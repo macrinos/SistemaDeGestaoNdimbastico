@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261216193000_estatisticas_escolares.sql',import.meta.url),'utf8');
 
-function createHarness(){
+function createHarness(XLSXOverride){
  const year='2025/2026';
  const students=[
   {id:'s7m',classe:'7',turma:'A',sexo:'M'},
@@ -32,7 +32,7 @@ function createHarness(){
  fallbackNote.mt1=null;fallbackNote.mac1=10;fallbackNote.npt1=14;
  const persisted={rows:[],upsertOptions:null};
  const workbook={value:null,filename:null};
- const XLSX={
+ const mockXLSX={
   utils:{
    book_new:()=>({SheetNames:[],Sheets:{}}),
    aoa_to_sheet:rows=>({rows}),
@@ -41,6 +41,7 @@ function createHarness(){
   },
   writeFile:(wb,filename)=>{workbook.value=wb;workbook.filename=filename;}
  };
+ const XLSX=XLSXOverride||mockXLSX;
  const context={
   console:{log(){},warn(){},error(){}},
   document:{readyState:'loading',addEventListener(){}},
@@ -120,4 +121,28 @@ test('migração protege e limpa os snapshots estatísticos no reset escolar',()
  assert.match(migration,/CREATE POLICY .*estatísticas escolares/i);
  assert.match(migration,/BEFORE UPDATE OF generation ON public\.sge_system_reset_state/i);
  assert.match(migration,/jsonb_build_object\('estatisticas_escolares', v_deleted\)/i);
+});
+
+test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()=>{
+ const require=(await import('node:module')).createRequire(import.meta.url);
+ const XLSX=require('xlsx-js-style');
+ const h=createHarness(XLSX);
+ const filename='estatistica_matricula_aproveitamento_2025_2026.xlsx';
+ try{
+  await h.api.exportExcel();
+  assert.ok(fs.existsSync(filename),'O ficheiro XLSX deve ser criado.');
+  const wb=XLSX.readFile(filename,{cellStyles:true});
+  assert.equal(wb.SheetNames.length,3);
+  const ws=wb.Sheets[wb.SheetNames[0]];
+  assert.equal(ws['A1'].v,'MATRÍCULA E APROVEITAMENTO');
+  assert.equal(ws['B2'].v,'C/APROV.');
+  assert.equal(ws['B3'].v,'MF');
+  assert.equal(ws['P4'].z,'0%');
+  assert.equal(ws['!merges'].length,25);
+  assert.equal(ws['!pageSetup'].orientation,'landscape');
+  const fill=ws['A1'].s?.fill?.fgColor?.rgb||'';
+  assert.ok(String(fill).includes('8CCB4E'),'O cabeçalho principal deve conservar o verde do modelo.');
+ }finally{
+  if(fs.existsSync(filename))fs.unlinkSync(filename);
+ }
 });
