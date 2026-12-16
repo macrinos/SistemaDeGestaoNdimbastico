@@ -54,7 +54,8 @@ test('Termos apresentam os nomes completos das disciplinas e alargam a primeira 
 
 test('Cada coluna identifica a classe, turma, número de ordem, período e ano lectivo',()=>{
  assert.match(source,/function termOrderNumber\(student,allStudents\)/);
- assert.match(source,/student\.ordem\?\?student\.numeroOrdem\?\?student\.nOrdem\?\?student\._historicoEnrollment\?\.order_number/);
+ assert.match(source,/student\.ordem,student\.numeroOrdem,student\.nOrdem,student\._historicoEnrollment\?\.order_number/);
+ assert.match(source,/if\(student\._historicoCentral\)return ''/);
  assert.match(termSource,/Nº '\+esc\(orderNumber\|\|'--'\)/);
  assert.match(termSource,/Turma: '\+esc\(h\?h\.turma:'--'\)/);
  assert.match(termSource,/Período: '\+esc\(period\)/);
