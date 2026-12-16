@@ -12364,6 +12364,10 @@ ${riscoHTML}
     btnResetSistema.style.display = (window.currentUser && window.currentUser.role === 'admin') ? '' : 'none';
     btnResetSistema.addEventListener('click', resetarSistemaEscolar);
   }
+  window.addEventListener('sge-login-ok', event => {
+    const user = (event.detail && event.detail.user) || window.currentUser;
+    if (btnResetSistema) btnResetSistema.style.display = (user && user.role === 'admin') ? '' : 'none';
+  });
 
   // Sub-abas de alunos + sem turma
   initAlSubtabs();
