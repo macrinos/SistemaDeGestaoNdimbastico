@@ -535,6 +535,9 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     assert.deepEqual([...after],[...before],classCode+': posição/relação de imagem alterada em '+drawingName);
   }
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
+  const expectedClassMetadata = ['7','8','9'].includes(classCode)
+    ? classCode+'ª' : classCode==='EJA1' ? '1º Ano EJA' : '2º Ano EJA';
+  assert.equal(cellValue(inicio,'F7'),expectedClassMetadata,classCode+': metadado da classe deve respeitar o formato exigido pelo modelo sem duplicar «Classe»');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
   assert.equal(cellValue(inicio,'J7'),options.changeMetadata?'Sala Confirmada':'',classCode+': sala não corresponde à confirmação');
   assert.equal(cellValue(inicio,'L7'),options.changeMetadata?'TARDE':'MANHÃ',classCode+': turno');
