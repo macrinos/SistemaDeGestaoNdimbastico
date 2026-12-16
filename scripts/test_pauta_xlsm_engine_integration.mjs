@@ -267,6 +267,14 @@ async function generate(classCode,mapFile,template,options={}) {
     return;
   }
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
+  // Guardar os cinco ficheiros efectivamente gerados para inspecção manual
+  // no artefacto do workflow; os dados são exclusivamente de teste.
+  if (!options.tie) {
+    const artifactDir=path.join(root,'artifacts/pautas-xlsm');
+    fs.mkdirSync(artifactDir,{recursive:true});
+    fs.writeFileSync(path.join(artifactDir,'pauta-'+classCode+'.xlsm'),Buffer.from(await outputBlob.arrayBuffer()));
+    mark('XLSM de teste guardado', 'artifacts/pautas-xlsm/pauta-'+classCode+'.xlsm');
+  }
   // O motor já verificou CRC durante a geração. Reabrimos o Blob com CRC
   // independente e validamos caches por XML directo: criar DOMs JSDOM para
   // todas as folhas de todos os modelos é desnecessariamente caro e provocava
