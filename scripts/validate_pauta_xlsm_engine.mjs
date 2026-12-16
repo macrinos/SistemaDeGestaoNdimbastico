@@ -41,7 +41,7 @@ assert.match(engine, /xl\/vbaProject\.bin/);
 assert.match(engine, /vbaAfter\[i\] !== pkg\.vbaBefore\[i\]/);
 assert.match(engine, /insertRowsInSheet/);
 assert.match(engine, /writeMiniGrades/);
-assert.match(engine, /function writeTermStudentIdentity\(pkg, map, students\)/);
+assert.match(engine, /function writeTermStudentIdentity\(pkg, map, students, disciplines\)/);
 assert.match(engine, /student\.processo/);
 assert.match(engine, /Encarregado de educação/);
 assert.match(engine, /Local de trabalho/);
