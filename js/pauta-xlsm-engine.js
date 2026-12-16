@@ -1650,7 +1650,13 @@
   function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, overrides) {
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
-    const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    const classLabel = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    // Os modelos de 7.ª, 8.ª e 9.ª guardam apenas o ordinal em Início!F7:
+    // as fórmulas do próprio modelo acrescentam « Classe» nos Termos.
+    // Escrever «9ª Classe» aqui duplicava o sufixo no cabeçalho exportado.
+    const classText = ['7','8','9'].includes(String(classCode))
+      ? String(classLabel).replace(/\\s+Classe$/i, '').trim()
+      : classLabel;
     const addr = value => String(value || '').split('!').pop();
     const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
     setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
