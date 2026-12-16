@@ -41,7 +41,7 @@ jobs:
           node --check js/statistics-school-report.js
           node --check sw.js
       - name: Instalar motor XLSX com suporte a estilos
-        run: npm install --no-save --no-package-lock xlsx-js-style@1.2.0 jszip@3.10.1
+        run: npm install --no-save --no-package-lock exceljs@4.4.0
       - name: Testar cálculos, persistência e exportação Excel
         run: node --test tests/statistics-school-report.test.js
       - name: Confirmar integração do módulo e modelo
