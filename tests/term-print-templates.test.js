@@ -43,7 +43,8 @@ test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Fin
 
 test('Termos usam 10pt nas tabelas e títulos das classes e 11pt no restante',()=>{
  assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel th,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
- assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);\n assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:11pt!important\}/);
+ assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
+ assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:11pt!important\}/);
 });
 
 test('Cabeçalho destaca apenas o nome da escola a negrito',()=>{
