@@ -1022,7 +1022,7 @@
       }
       const generationHeaders = { ...client.rest.headers };
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
       generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
       delete generationHeaders['x-sge-generation'];
       delete generationHeaders['X-SGE-GENERATION'];
@@ -1042,8 +1042,8 @@
         if (error && error.message) throw error;
       }
 
-      // A primeira instalação só adopta geração zero. Se já houve reset,
-      // a ausência do marcador significa que o cache antigo não é confiável.
+      // A primeira instalação invalida sempre o cache operacional antigo,
+      // mesmo na geração zero, porque ainda não foi validado pelo novo protocolo.
       const mustInvalidate = stored === null || stored !== generation;
       if (mustInvalidate) {
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
