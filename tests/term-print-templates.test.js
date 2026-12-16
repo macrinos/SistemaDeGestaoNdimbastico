@@ -41,17 +41,16 @@ test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Fin
 });
 
 
-test('Termos usam 9pt nas células das tabelas e 10pt nos títulos das colunas, dados pessoais e assinaturas',()=>{
- assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:9pt!important\}/);
- assert.match(termSource,/\.page \.term-panel th\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
- assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
- assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:10pt!important\}/);
+test('Termos usam 8pt nas tabelas e títulos e 9pt nos dados pessoais e assinaturas',()=>{
+ assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel th,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
+ assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
+ assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:9pt!important\}/);
 });
 
-test('Cabeçalho usa 12pt, com nome da escola em maiúsculas/negrito e título do documento a negrito',()=>{
- assert.match(termSource,/\.page \.sl,\.page \.s4\{font-family:"Times New Roman",serif!important;font-size:12pt!important\}/);
+test('Cabeçalho usa 11pt, com nome da escola em maiúsculas/negrito e título do documento a negrito',()=>{
+ assert.match(termSource,/\.page \.sl,\.page \.s4\{font-family:"Times New Roman",serif!important;font-size:11pt!important\}/);
  assert.match(termSource,/\.page \.sl\{font-weight:400!important\}/);
  assert.match(termSource,/\.page \.s0\{font-weight:400!important\}/);
  assert.match(termSource,/\.page \.s4\{font-weight:700!important;text-transform:uppercase!important\}/);
- assert.match(termSource,/\.page \.doc-title\{font-family:"Times New Roman",serif!important;font-size:12pt!important;font-weight:700!important\}/);
+ assert.match(termSource,/\.page \.doc-title\{font-family:"Times New Roman",serif!important;font-size:11pt!important;font-weight:700!important\}/);
 });
