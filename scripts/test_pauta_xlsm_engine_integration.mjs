@@ -101,8 +101,7 @@ function cellTextXml(xml, ref) {
   return Array.from(match[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g),m=>m[1]).join('');
 }
 function hasFormulaXml(xml, ref) {
-  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
-  return !!match && /<f(?:\s|>)/.test(match[1]);
+  return !!cellRecords(xml).get(ref)?.formula;
 }
 function fixture(classCode, group, tie=false) {
   return Array.from({length:58},(_,i)=>{
@@ -364,7 +363,7 @@ async function generate(classCode,mapFile,template,options={}) {
     'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
   mark('a indexar mesclagens');
-  const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),match=>match[1]));
+  const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
   for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
   mark('mesclagens validadas',actualMerges.size+' intervalos');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
@@ -379,7 +378,7 @@ async function generate(classCode,mapFile,template,options={}) {
   }
   assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
   mark('desenhos validados');
-  const termRows=Array.from(termosXml.matchAll(/<row\\b[^>]*\\br="(\\d+)"/g),match=>Number(match[1]));
+  const termRows=Array.from(termosXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
   mark('linhas dos Termos indexadas',termRows.length+' linhas');
   assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
