@@ -9031,7 +9031,7 @@ async function loadEst(){
   }
 
   // Guardar dados para export/print
-  window._estDataAtual={alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
+  window._estDataAtual={ano:S.ano,alunos,notas,discStats,taxaAp,apTot,repTot,desTot,mediaEscola,riscoAlunos};
 
   loadHonra(alunos,notas);
 }
