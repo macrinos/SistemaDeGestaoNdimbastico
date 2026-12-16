@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261216193000_estatisticas_escolares.sql',import.meta.url),'utf8');
 
-function createHarness(XLSXOverride,JSZipOverride){
+function createHarness(ExcelJSOverride){
  const year='2025/2026';
  const students=[
   {id:'s7m',classe:'7',turma:'A',sexo:'M'},
@@ -31,25 +31,19 @@ function createHarness(XLSXOverride,JSZipOverride){
  const fallbackNote=notes.find(n=>n.alunoId==='s7m'&&n.disciplina==='Biologia');
  fallbackNote.mt1=null;fallbackNote.mac1=10;fallbackNote.npt1=14;
  const persisted={rows:[],upsertOptions:null};
- const workbook={value:null,filename:null,blob:null,clicked:false};
- const mockXLSX={
-  utils:{
-   book_new:()=>({SheetNames:[],Sheets:{}}),
-   aoa_to_sheet:rows=>({rows}),
-   encode_cell:({r,c})=>String.fromCharCode(65+c)+(r+1),
-   book_append_sheet:(wb,ws,name)=>{wb.SheetNames.push(name);wb.Sheets[name]=ws;}
-  },
-  writeFile:(wb,filename)=>{workbook.value=wb;workbook.filename=filename;}
+ const workbook={blob:null,filename:null,clicked:false};
+ const document={
+  readyState:'loading',addEventListener(){},
+  createElement(){return {style:{},click(){workbook.clicked=true;},remove(){},set download(value){workbook.filename=value;}};},
+  body:{appendChild(){}}
  };
- const XLSX=XLSXOverride||mockXLSX;
  const context={
   console:{log(){},warn(){},error(){}},
-  document:{readyState:'loading',addEventListener(){},createElement(){return {style:{},click(){workbook.clicked=true;},remove(){}};},body:{appendChild(){}}},
+  document,
   URL:{createObjectURL(blob){workbook.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},
   setTimeout:fn=>fn(),
-  Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,
-  XLSX,
-  JSZip:JSZipOverride,
+  Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,Blob,
+  ExcelJS:ExcelJSOverride,
   S:{ano:year},
   currentUser:{id:'admin-1'},
   dbByIdx:async()=>students,
@@ -98,24 +92,31 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
 
-test('exporta todas as turmas no mesmo XLSX, uma folha por turma, com o modelo de duas tabelas',async()=>{
- const h=createHarness();
+test('exporta todas as turmas num único XLSX real, com modelo e impressão por folha',async()=>{
+ const require=(await import('node:module')).createRequire(import.meta.url);
+ const ExcelJS=require('exceljs');
+ const h=createHarness(ExcelJS);
  await h.api.exportExcel();
- assert.equal(h.workbook.value.SheetNames.length,3);
+ assert.ok(h.workbook.blob,'O XLSX deve ser convertido num Blob para download.');
+ assert.equal(h.workbook.clicked,true,'O download do Excel deve ser iniciado.');
  assert.equal(h.workbook.filename,'estatistica_matricula_aproveitamento_2025_2026.xlsx');
- const sheet=h.workbook.value.Sheets[h.workbook.value.SheetNames[0]];
- assert.equal(sheet.rows.length,9);
- assert.equal(sheet.rows[0][0],'MATRÍCULA E APROVEITAMENTO');
- assert.equal(sheet.rows[1][0],'TRIMESTRE');
- assert.equal(sheet.rows[2][1],'MF');
- assert.equal(sheet.rows[3][0],'I TRIMESTRE');
- assert.equal(sheet.rows[3][15],1);
- assert.equal(sheet['P4'].z,'0%');
- assert.equal(sheet.rows[4][0],'II TRIMESTRE');
- assert.equal(sheet.rows[6][1],'APROVADOS');
- assert.equal(sheet.rows[8][0],'III TRIMESTRE');
- assert.equal(sheet['!merges'].length,25);
- assert.equal(sheet['!pageSetup'].orientation,'landscape');
+ const buffer=Buffer.from(await h.workbook.blob.arrayBuffer());
+ const wb=new ExcelJS.Workbook();
+ await wb.xlsx.load(buffer);
+ assert.equal(wb.worksheets.length,3);
+ const ws=wb.worksheets[0];
+ assert.equal(ws.getCell('A1').value,'MATRÍCULA E APROVEITAMENTO');
+ assert.equal(ws.getCell('B2').value,'C/APROV.');
+ assert.equal(ws.getCell('B3').value,'MF');
+ assert.equal(ws.getCell('P4').value,1);
+ assert.equal(ws.getCell('P4').numFmt,'0%');
+ assert.equal(ws.getCell('A1').fill.fgColor.argb,'FF8CCB4E');
+ assert.equal(ws.pageSetup.orientation,'landscape');
+ assert.equal(ws.pageSetup.paperSize,8);
+ assert.equal(ws.pageSetup.fitToWidth,1);
+ assert.equal(ws.pageSetup.fitToHeight,1);
+ assert.equal(ws.pageSetup.printArea,'A1:W9');
+ assert.equal(ws.model.merges.length,25);
 });
 
 test('migração protege e limpa os snapshots estatísticos no reset escolar',()=>{
