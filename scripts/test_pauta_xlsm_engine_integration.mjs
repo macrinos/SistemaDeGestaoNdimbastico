@@ -284,7 +284,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const workbookXml = await zip.file('xl/workbook.xml').async('text');
   const termPrintAreas = Array.from(workbookXml.matchAll(/<definedName\b[^>]*name="_xlnm\.Print_Area"[^>]*>([\s\S]*?)<\/definedName>/g),m=>decodeXmlText(m[1]));
   const termPrintArea = termPrintAreas.find(value=>value.includes('Termos de Frequência')) || '';
-  const expectedTermPrintAreaEnd = '$E$3:$AC
+  const expectedTermPrintAreaEnd = '$E$3:$AC$' + (2 + 48 * students.length);
   assert.ok(termPrintArea.endsWith(expectedTermPrintAreaEnd),classCode+': a área de impressão dos Termos deve abranger todos os '+students.length+' alunos');
   mark('ZIP reaberto; a validar área de impressão e caches XML');
   let formulaCellsChecked=0;
