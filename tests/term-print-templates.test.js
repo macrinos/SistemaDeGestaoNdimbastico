@@ -39,3 +39,15 @@ test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Fin
  const finalEnd=source.indexOf('return true;',finalStart);
  assert.doesNotMatch(source.slice(finalStart,finalEnd),/\.page\{width:297mm/);
 });
+
+
+test('Termos mantêm 12pt nas colunas das classes e usam 11pt no restante',()=>{
+ assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel th,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:12pt!important\}/);
+ assert.match(termSource,/\.page \.term-panel-title,\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:11pt!important\}/);
+});
+
+test('Cabeçalho destaca apenas o nome da escola a negrito',()=>{
+ assert.match(termSource,/\.page \.sl\{font-weight:400!important\}/);
+ assert.match(termSource,/\.page \.s0\{font-weight:400!important\}/);
+ assert.match(termSource,/\.page \.s4\{font-weight:700!important\}/);
+});
