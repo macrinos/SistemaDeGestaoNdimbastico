@@ -1808,8 +1808,7 @@
         if (!year) throw new Error('O ano lectivo actual não está definido; os Termos de Frequência foram cancelados.');
         put(currentBlock.startCol + headerRow, currentBlock.title, 'text');
         put(currentBlock.groupCol + headerRow, 'Turma: ' + group, 'text');
-        // O número sequencial do aluno já é escrito por writeTermStudentIdentity
-        // na posição AA; não o substituir para evitar duplicar o cabeçalho.
+        put(currentBlock.orderCol + headerRow, 'Nº ' + (i + 1), 'text');
         put(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
         put(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + year, 'text');
 
