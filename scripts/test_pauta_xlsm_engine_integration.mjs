@@ -86,15 +86,15 @@ function cellDisplayText(sheetXml, ref, sharedStrings) {
   if(!cellMatch)return '';
   const attributes=cellMatch[1]||'';
   const body=cellMatch[2]||'';
-  const type=(attributes.match(/\\bt="([^"]+)"/)||[])[1]||'';
+  const type=(attributes.match(/\bt="([^"]+)"/)||[])[1]||'';
   if(type==='s'){
-    const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+    const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
     return sharedStrings[Number(value)]||'';
   }
   if(type==='inlineStr'){
-    return Array.from(body.matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t\\s*>/g),m=>decodeXmlText(m[1])).join('');
+    return Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('');
   }
-  const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+  const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
   return decodeXmlText(value);
 }
 function cellTextXml(xml, ref) {
