@@ -56,9 +56,11 @@ Deno.serve(async(req:Request)=>{
   }
   let archiveObjects=0;
   try{archiveObjects=await removeBucketObjects("academic-year-archives");}catch(e){errors.push(e instanceof Error?e.message:String(e));}
-  const {data:state}=await adminDb.from("sge_system_reset_state").select("generation,reset_at").eq("id",true).single();
+  const {data:state}=await adminDb.from("sge_system_reset_state").select("generation,reset_at,report").eq("id",true).single();
+  const statisticsDeleted=Number(state?.report?.estatisticas_escolares||0);
+  const databaseResult={...(database||{}),counts:{...((database as Record<string,unknown>|null)?.counts as Record<string,unknown>||{}),estatisticas_escolares:statisticsDeleted}};
   return response(200,{
-   success:errors.length===0,partial:errors.length>0,database,
+   success:errors.length===0,partial:errors.length>0,database:databaseResult,
    auth_accounts_deleted:authDeleted,storage_objects_deleted:archiveObjects,
    errors,generation:state?.generation??database?.generation??null,
    preserved:["conta e sessão do Administrador","definições e permissões administrativas","dados institucionais","insígnia e bucket school-assets","currículos e disciplinas-base"]
