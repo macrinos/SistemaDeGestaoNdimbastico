@@ -9957,7 +9957,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
             : mfd;
           if(oficial===null||oficial===undefined){sem++;return'<td style="text-align:center">--</td>';}
           if(Number(oficial)<10)neg++;
-          return _sgeHtmlCelulaNotaOficial(oficial,2,'text-align:center;color:'+(Number(oficial)<10?'#dc2626':'#111'));
+          return _sgeHtmlCelulaNotaOficial(oficial,0,'text-align:center;color:'+(Number(oficial)<10?'#dc2626':'#111'));
         }).join('');
         const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
