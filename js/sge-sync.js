@@ -1020,10 +1020,13 @@
       if (!client.rest || !client.rest.headers) {
         throw new Error('Não foi possível actualizar o cabeçalho de segurança do Supabase.');
       }
-      client.rest.headers = {
-        ...client.rest.headers,
-        'x-sge-generation': String(generation)
-      };
+      const generationHeaders = { ...client.rest.headers };
+      const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+      delete generationHeaders['x-sge-generation'];
+      delete generationHeaders['X-SGE-GENERATION'];
+      client.rest.headers = generationHeaders;
       window._SGE_RESET_GENERATION = generation;
 
       let stored = null;
