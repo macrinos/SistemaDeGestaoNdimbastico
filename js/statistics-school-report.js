@@ -23,7 +23,7 @@ function gender(a){return String(a.sexo||a.genero||'').trim().toUpperCase().star
 function getNotesMap(notes){
  if(typeof window._buildNotasMap==='function')return window._buildNotasMap(notes);
  const map=new Map();
- (notes||[]).forEach(n=>{map.set(String(n.alunoId||'')+'|'+String(n.disciplina||'')+'|'+String(n.anoLectivo||''),n);});
+ (notes||[]).forEach(n=>{map.set(n.id||String(n.alunoId||'')+'__'+String(n.disciplina||'')+'__'+String(n.anoLectivo||'').replace(/\\//g,'_'),n);});
  return map;
 }
 function disciplines(a){
@@ -33,7 +33,7 @@ function disciplines(a){
 }
 function getNote(map,a,disc,year){
  if(typeof window.getN_map==='function')return window.getN_map(map,a.id,disc,year)||{};
- return map.get(String(a.id)+'|'+String(disc)+'|'+String(year))||{};
+ return map.get(String(a.id)+'__'+String(disc)+'__'+String(year||'').replace(/\\//g,'_'))||{};
 }
 function trimesterMark(note,tri){
  let value=note['mt'+tri];
