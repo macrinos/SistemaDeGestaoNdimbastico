@@ -233,7 +233,7 @@ async function generate(classCode,mapFile,template,options={}) {
   teacherDisciplines[1]=options.languageOverride==='fr'?'Língua Francesa':'Língua Inglesa';
   w.dbAll=async table=>table==='users'?teacherDisciplines.map((d,i)=>({id:'t'+i,role:'teacher',status:'approved',nome:'Professor '+(i+1),classes:[classCode],turmas:[group],disciplinas:[d]})):[];
   w._buildNotasMap=rows=>new Map(rows.map(note=>[note.id,note]));
-  w.getN_map=(map,id,disc,year)=>map.get(id+'__'+disc+'__'+String(year||'').replace(/\\//g,'_'))||{mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
+  w.getN_map=(map,id,disc,year)=>map.get(id+'__'+disc+'__'+String(year||'').replace(/\//g,'_')||{mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null,ne:null,rec:null};
   w.calcMFD=(a,b,c)=>[a,b,c].every(v=>v===null||v===undefined||v==='')?null:Math.round(([a,b,c].reduce((sum,v)=>sum+(Number(v)||0),0))/3);
   w.logAction=(...args)=>{audit=args[3];};
   w.URL.createObjectURL=blob=>{outputBlob=blob;return 'blob:sge-test';};
