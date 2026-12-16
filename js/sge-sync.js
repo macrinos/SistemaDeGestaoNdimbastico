@@ -1191,6 +1191,7 @@
     }
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
+      await _verificarGeracaoReset();
       const items = [..._localWriteQueue.values()];
       const result = await _sendLocalRecords(items);
       if (result.falhas.length) {
@@ -1223,6 +1224,8 @@
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
   async function _flushPendingDeletes() {
+    try { await _verificarGeracaoReset(); }
+    catch(error) { console.warn('[SGE-SYNC] Eliminações offline bloqueadas: geração de reset não validada.', error); return { enviados:0, falhas:1 }; }
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
       return { enviados: 0, falhas: 0 };
