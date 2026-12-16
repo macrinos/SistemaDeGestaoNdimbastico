@@ -236,7 +236,9 @@ async function render(){
  finally{renderBusy=false;}
 }
 function cellStyle(fill,bold,align,fontSize){
- return {fill:{patternType:'solid',fgColor:{rgb:fill}},font:{name:'Times New Roman',sz:fontSize||10,bold:!!bold,color:{rgb:'000000'}},alignment:{horizontal:align||'center',vertical:'center',wrapText:true},border:{top:{style:'thin',color:{rgb:'000000'}},bottom:{style:'thin',color:{rgb:'000000'}},left:{style:'thin',color:{rgb:'000000'}},right:{style:'thin',color:{rgb:'000000'}}}};
+ const fillArgb=String(fill||'FFFFFF').length===6?'FF'+fill:fill;
+ const black='FF000000';
+ return {fill:{patternType:'solid',fgColor:{rgb:fillArgb}},font:{name:'Times New Roman',sz:fontSize||10,bold:!!bold,color:{rgb:black}},alignment:{horizontal:align||'center',vertical:'center',wrapText:true},border:{top:{style:'thin',color:{rgb:black}},bottom:{style:'thin',color:{rgb:black}},left:{style:'thin',color:{rgb:black}},right:{style:'thin',color:{rgb:black}}}};
 }
 function addStyledSheet(X,group){
  const rows=[
@@ -273,7 +275,7 @@ function addStyledSheet(X,group){
    else style=cellStyle(c===0?'E5E1EF':'FFFFFF',c===0,'center',10);
    if(r===5)style.border={};
    else{
-    const thin={style:'thin',color:{rgb:'000000'}},medium={style:'medium',color:{rgb:'000000'}};
+    const thin={style:'thin',color:{rgb:'FF000000'}},medium={style:'medium',color:{rgb:'FF000000'}};
     style.border={top:(r===0||r===1||r===6)?medium:thin,bottom:(r===0||r===2||r===4||r===7||r===8)?medium:thin,left:c===0?medium:thin,right:(c===22||(c>=2&&c%2===0))?medium:thin};
    }
    ws[addr].s=style;
