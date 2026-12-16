@@ -1,0 +1,50 @@
+name: Validar estatística escolar por turma
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'js/statistics-school-report.js'
+      - 'js/app.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'supabase/migrations/*estatisticas_escolares.sql'
+      - 'tests/statistics-school-report.test.js'
+      - '.github/workflows/statistics-school-validation.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'js/statistics-school-report.js'
+      - 'js/app.js'
+      - 'index.html'
+      - 'sw.js'
+      - 'supabase/migrations/*estatisticas_escolares.sql'
+      - 'tests/statistics-school-report.test.js'
+      - '.github/workflows/statistics-school-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar sintaxe dos módulos alterados
+        run: |
+          node --check js/app.js
+          node --check js/statistics-school-report.js
+          node --check sw.js
+      - name: Testar cálculos, persistência e exportação Excel
+        run: node --test tests/statistics-school-report.test.js
+      - name: Confirmar integração do módulo e modelo
+        run: |
+          grep -q 'js/statistics-school-report.js' index.html
+          grep -q 'xlsx-js-style' index.html
+          grep -q 'statistics-school-report.js' sw.js
+          grep -q 'estatisticas_escolares' supabase/migrations/20261216193000_estatisticas_escolares.sql
