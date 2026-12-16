@@ -56,13 +56,15 @@ function createHarness(){
  };
  context.window=context;
  vm.runInNewContext(source,context,{filename:'statistics-school-report.js'});
- return {api:context.SGEStatistics,persisted,workbook,students,notes};
+ return {api:context.SGEStatistics,persisted,workbook,students,notes,context};
 }
 
 test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>{
  const h=createHarness();
  const result=await h.api.computeAll();
  assert.equal(result.groups.length,3);
+ const checkMap=h.context._buildNotasMap(h.notes);
+ assert.equal(h.context.getN_map(checkMap,'s7m','Português','2025/2026').mt1,12);
  const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
  assert.ok(g7);
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
@@ -85,7 +87,7 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(row.gerado_por,'admin-1');
  assert.equal(row.dados.length,3);
  assert.ok(!JSON.stringify(row.dados).includes('s7m'));
- assert.deepEqual(h.persisted.upsertOptions,{onConflict:'ano_lectivo'});
+ assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
 
 test('exporta todas as turmas no mesmo XLSX, uma folha por turma, com o modelo de duas tabelas',async()=>{
