@@ -2,41 +2,40 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const source=fs.readFileSync(new URL('../js/print-templates-78.js',import.meta.url),'utf8');
-test('Termos usam o modelo 7.ª/8.ª também na 9.ª Classe, sem alargar os outros documentos',()=>{
+const termStart=source.indexOf('async function printTerm(win)');
+const termEnd=source.indexOf('\nfunction handles(',termStart);
+const termSource=source.slice(termStart,termEnd);
+
+test('Termos usam o mesmo motor e estrutura para 7.ª, 8.ª, 9.ª e EJA',()=>{
  assert.match(source,/const termClassAllowed=c=>special\(c\)\|\|String\(c\)==='9'\|\|isEjaClass\(c\)/);
- assert.match(source,/if\(isEjaClass\(a\.classe\)\)\{await printTermEja/);
- assert.match(source,/const order=\['7','8','9'\]/);
- assert.match(source,/String\(a\.classe\)==='9'\?'9\.ª Classe'/);
+ assert.match(termSource,/const termIsEja=isEjaClass\(a\.classe\)/);
+ assert.match(termSource,/termIsEja\?\['EJA1','EJA2',''\]:\['7','8','9'\]/);
+ assert.match(termSource,/term-panel-title/);
+ assert.doesNotMatch(source,/printTermEja|eja-page|eja-panels|EJA_LOGO_DATA/);
  assert.match(source,/if\(id==='ter-print-area'\).*termClassAllowed/s);
 });
-test('Termos EJA reproduzem os três blocos e as secções do modelo oficial',()=>{
- for(const label of ['1º Ano','2º Ano - EJA','_____ Ano'])assert.ok(source.includes(label));
- for(const label of ['L. Portuguesa','L. Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E. M. Cívica','Ed. Visual e Plástica','Ed. Laboral','Empreendedorismo'])assert.ok(source.includes(label));
- for(const label of ['INFORMAÇÕES IMPORTANTES','Disciplina com maior aproveitamento','Tendências reveladas','Aproveitamento final do I Ciclo','Data de conclusão do I Ciclo','O CONSELHO DE NOTAS','O SUBDIRECTOR PEDAGÓGICO','O DIRECTOR'])assert.ok(source.includes(label));
- assert.match(source,/Rúbrica do\(a\) Director\(a\)/);
- assert.match(source,/const directorMarkup=showDirector\?'O DIRECTOR DE TURMA':''/);
- assert.match(source,/Resultado Final:/);
- assert.match(source,/data:image\/jpeg;base64,/);
+
+test('Termo não apresenta a linha de Ano Lectivo/Classe/Turma/Período nem Resultado Final',()=>{
+ assert.match(termSource,/const meta='';/);
+ assert.doesNotMatch(termSource,/ANO LECTIVO:/);
+ assert.doesNotMatch(termSource,/PERÍODO:/);
+ assert.doesNotMatch(termSource,/Resultado Final:/);
+ assert.doesNotMatch(termSource,/term-result/);
 });
-test('Termos são impressos numa única página A4 paisagem sem margens',()=>{
- assert.match(source,/@page\{size:A4 landscape;margin:0\}/);
- assert.match(source,/\.page\.eja-page\{width:297mm!important;height:210mm!important/);
- assert.match(source,/\.page\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden\}/);
- assert.match(source,/\.eja-personal\{height:30mm;min-height:30mm/);
+
+test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
+ assert.match(termSource,/\.term-panels\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:2mm;align-items:stretch;height:105mm;min-height:105mm\}/);
+ assert.match(termSource,/\.term-panel\{height:105mm;min-height:105mm;max-height:105mm;display:flex;flex-direction:column/);
+ assert.match(termSource,/\.term-panel table\{height:84mm;min-height:84mm;max-height:84mm;flex:0 0 84mm/);
+ assert.match(termSource,/\.term-panel tbody tr\{height:5\.8mm;max-height:5\.8mm\}/);
+ assert.match(termSource,/overflow:hidden;line-height:1\.05/);
 });
-test('a regra de página única não altera a impressão da Pauta Final',()=>{
+
+test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Final',()=>{
+ const termPrint=source.slice(source.indexOf("openPrint('Termo de Frequência ·"),termEnd);
+ assert.match(termPrint,/openPrint\('Termo de Frequência · '\+a\.nome,'A4','landscape'/);
+ assert.match(termPrint,/\.page\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden\}/);
  const finalStart=source.indexOf("openPrint('Pauta Final");
- const finalEnd=source.indexOf("return true;",finalStart);
+ const finalEnd=source.indexOf('return true;',finalStart);
  assert.doesNotMatch(source.slice(finalStart,finalEnd),/\.page\{width:297mm/);
- const termStart=source.indexOf("openPrint('Termo de Frequência ·");
- const termEnd=source.indexOf("return true;",termStart);
- assert.match(source.slice(termStart,termEnd),/\.page\{width:297mm/);
-});
-test('MFED é calculada pela ponderação MFD/NE e NER/NEO mantém recurso separado',()=>{
- const i=source.indexOf('function ejaTermValue');
- const e=source.indexOf('function ejaTermPanel',i);
- const fn=source.slice(i,e);
- assert.match(fn,/\.6\*\(m==null\?0:Number\(m\)\)\+\.4\*\(ne==null\|\|ne===''\?0:Number\(ne\)\)/);
- assert.match(fn,/if\(key==='rec'\)return n\.rec/);
- assert.doesNotMatch(fn,/key==='mfed'[\s\S]{0,100}n\.rec/);
 });
