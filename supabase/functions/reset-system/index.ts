@@ -56,12 +56,36 @@ Deno.serve(async(req:Request)=>{
   }
   let archiveObjects=0;
   try{archiveObjects=await removeBucketObjects("academic-year-archives");}catch(e){errors.push(e instanceof Error?e.message:String(e));}
-  const {data:state}=await adminDb.from("sge_system_reset_state").select("generation,reset_at,report").eq("id",true).single();
+
+  // Confirmar que as estatísticas foram realmente eliminadas, não apenas
+  // assumir que a função SQL as incluiu no relatório.
+  const {count:remainingStatistics,error:statisticsError}=await adminDb
+   .from("estatisticas_escolares").select("*",{count:"exact",head:true});
+  if(statisticsError)errors.push("Verificação das estatísticas: "+statisticsError.message);
+  else if((remainingStatistics??0)>0)errors.push("Reset incompleto: permanecem "+remainingStatistics+" registos em estatisticas_escolares.");
+
+  // Confirmar que a conta e o perfil do administrador continuam activos.
+  const {data:adminAuth,error:adminAuthError}=await adminDb.auth.admin.getUserById(actor.id);
+  if(adminAuthError||!adminAuth.user)errors.push("Verificação da conta do Administrador: "+(adminAuthError?.message||"conta não encontrada."));
+  const {data:adminProfile,error:adminProfileError}=await adminDb.from("profiles")
+   .select("id,role,status").eq("id",actor.id).maybeSingle();
+  if(adminProfileError||!adminProfile||adminProfile.role!=="admin"||adminProfile.status!=="active")
+   errors.push("Verificação do perfil do Administrador: "+(adminProfileError?.message||"perfil ausente ou inactivo."));
+
+  const {data:state,error:stateError}=await adminDb.from("sge_system_reset_state")
+   .select("generation,reset_at,report").eq("id",true).single();
+  if(stateError)errors.push("Verificação da geração do reset: "+stateError.message);
   const statisticsDeleted=Number(state?.report?.estatisticas_escolares||0);
   const databaseResult={...(database||{}),counts:{...((database as Record<string,unknown>|null)?.counts as Record<string,unknown>||{}),estatisticas_escolares:statisticsDeleted}};
   return response(200,{
    success:errors.length===0,partial:errors.length>0,database:databaseResult,
    auth_accounts_deleted:authDeleted,storage_objects_deleted:archiveObjects,
+   verification:{
+    statistics_remaining:remainingStatistics??null,
+    administrator_auth_preserved:!!adminAuth?.user,
+    administrator_profile_active:!!adminProfile&&adminProfile.role==="admin"&&adminProfile.status==="active",
+    reset_state_read:!stateError
+   },
    errors,generation:state?.generation??database?.generation??null,
    preserved:["conta e sessão do Administrador","definições e permissões administrativas","dados institucionais","insígnia e bucket school-assets","currículos e disciplinas-base"]
   });
