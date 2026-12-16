@@ -26,7 +26,7 @@ test('Termo não apresenta a linha de Ano Lectivo/Classe/Turma/Período nem Resu
 test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
  assert.match(termSource,/\.term-panels\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:2mm;align-items:stretch;height:105mm;min-height:105mm\}/);
  assert.match(termSource,/\.term-panel\{height:105mm;min-height:105mm;max-height:105mm;display:flex;flex-direction:column/);
- assert.match(termSource,/\.term-panel table\{height:84mm;min-height:84mm;max-height:84mm;flex:0 0 84mm/);
+ assert.match(termSource,/\.term-panel table\{height:81mm;min-height:81mm;max-height:81mm;flex:0 0 81mm/);
  assert.match(termSource,/\.term-panel tbody tr\{height:5\.8mm;max-height:5\.8mm\}/);
  assert.match(termSource,/overflow:hidden;line-height:1\.05/);
 });
