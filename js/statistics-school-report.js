@@ -209,7 +209,8 @@ function ensureStyles(){
   '#est-matricula-aproveitamento .sge-stat-persist{font-size:11px;color:var(--tx3);font-weight:600}'+
   '#est-matricula-aproveitamento .sge-stat-persist.is-ok{color:#15803d}'+
   '#est-matricula-aproveitamento .sge-stat-persist.is-warn{color:#b45309}'+
-  '#est-matricula-aproveitamento .sge-stat-turma{margin:0 0 18px;padding:12px;border:1px solid var(--br);border-radius:8px;background:var(--bg)}'+
+  '#est-matricula-aproveitamento{background:#fff!important;color:#000!important}'+
+  '#est-matricula-aproveitamento .sge-stat-turma{margin:0 0 18px;padding:12px;border:1px solid #111;border-radius:8px;background:#fff!important;color:#000!important}'+
   '#est-matricula-aproveitamento .sge-stat-turma:last-child{margin-bottom:0}'+
   '#est-matricula-aproveitamento .sge-stat-turma-title{font-size:13px;font-weight:800;margin:0 0 9px;color:var(--tx)}'+
   '#est-matricula-aproveitamento .sge-stat-subtitle{font-size:11px;font-weight:800;text-align:center;margin:8px 0 5px;color:var(--tx2)}'+
@@ -377,7 +378,17 @@ function init(){
  document.addEventListener('click',e=>{
   if(e.target&&e.target.closest&&e.target.closest('[data-tab="estatistica"]'))setTimeout(render,500);
  },true);
- ['est-cls','est-trm','est-tri'].forEach(id=>$(id)?.addEventListener('change',()=>setTimeout(render,250)));
+ const classFilter=$('est-cls'),turmaFilter=$('est-trm');
+ if(classFilter&&classFilter.options.length)classFilter.options[0].textContent='Seleccione a classe';
+ if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
+ classFilter?.addEventListener('change',()=>{
+  setTimeout(()=>{
+   if(turmaFilter&&turmaFilter.options.length)turmaFilter.options[0].textContent='Seleccione a turma';
+   render();
+  },250);
+ });
+ turmaFilter?.addEventListener('change',()=>setTimeout(render,250));
+ $('est-tri')?.addEventListener('change',()=>setTimeout(render,250));
  if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
