@@ -473,8 +473,14 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
   }
   for(let i=0;i<students.length;i++){
-    const row=14+i*48;
+    const offset=i*48;
+    const row=14+offset;
     assert.ok(actualMerges.has('F'+row+':H'+row),classCode+': campo da data de nascimento não está mesclado como no exemplar na linha '+row);
+    const spacerRef='I'+row;
+    assert.equal(cellValueXml(termosXml,spacerRef),'',classCode+': espaço entre a data de nascimento e «filho de» deve ficar vazio no Termo '+(i+1));
+    assert.ok(!hasFormulaXml(termosXml,spacerRef),classCode+': o espaço entre a data de nascimento e «filho de» não pode conservar fórmula residual em '+spacerRef);
+    assert.equal(cellValueXml(termosXml,'F'+(13+offset)),students[i].nome,classCode+': nome incorrecto no Termo '+(i+1));
+    assert.equal(cellValueXml(termosXml,'Y'+(12+offset)),students[i].processo,classCode+': número de processo incorrecto no Termo '+(i+1));
   }
   mark('mesclagens validadas',actualMerges.size+' intervalos preservados');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
