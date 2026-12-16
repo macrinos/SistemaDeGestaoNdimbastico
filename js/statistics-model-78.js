@@ -25,10 +25,8 @@ function status(a,vals,tri,dd,notas){
 function makeData(){
  const d=window._estDataAtual;if(!d||!Array.isArray(d.alunos)||!Array.isArray(d.notas))return null;
  const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
- if(selectedClass&&!CL.has(String(selectedClass)))return null;
- let alunos=d.alunos.filter(a=>CL.has(String(a.classe)));
- if(selectedClass)alunos=alunos.filter(a=>String(a.classe)===String(selectedClass));
- if(selectedTurma)alunos=alunos.filter(a=>String(a.turma)===String(selectedTurma));
+ if(!selectedClass||!selectedTurma||!CL.has(String(selectedClass)))return null;
+ let alunos=d.alunos.filter(a=>CL.has(String(a.classe))&&String(a.classe)===String(selectedClass)&&String(a.turma)===String(selectedTurma));
  if(!alunos.length)return null;
  const notas=d.notas,dd=disciplines(alunos[0]);
  const classes=new Set(alunos.map(a=>String(a.classe)+'_'+String(a.turma)));
@@ -36,11 +34,6 @@ function makeData(){
  const ages=Array.from({length:19},(_,i)=>i+5),ageStats={};
  ages.forEach(n=>ageStats[n]={M:0,F:0});ageStats['24+']={M:0,F:0};
  alunos.forEach(a=>{const n=age(a);if(n==null)return;const k=n>=24?'24+':n>=5?String(n):null;if(k)ageStats[k][sex(a)]++;});
- const disabilityCats=['Auditiva','Visual','Motora','Transtorno de Espetro Autista','Altas Habilidades','Intelectuais'];
- const disStats=disabilityCats.map(label=>{let M=0,F=0;alunos.forEach(a=>{const v=disability(a).toLowerCase();if(v.includes(label.toLowerCase()))sex(a)==='F'?F++:M++;});return {label,M,F};});
- const hasDefField=a=>['deficiencia','deficiência','nee','necessidadeEducativaEspecial','necessidade_educativa_especial','tipoDeficiencia','tipo_deficiencia'].some(k=>a[k]!=null);
- const hasDisabilityField=alunos.some(hasDefField),missingDisabilityData=alunos.some(a=>!hasDefField(a));
- const neeCount=alunos.filter(a=>!!disability(a)).length;
  const triStats=[1,2,3].map(tri=>{
   const totals={TRANSITA:{M:0,F:0},'NÃO TRANSITA':{M:0,F:0},DESISTIDO:{M:0,F:0},FALECIDO:{M:0,F:0},TRANSFERIDO:{M:0,F:0}};
   alunos.forEach(a=>{const vals=dd.map(d=>{const n=note(notas,a,d,tri);return n['mt'+tri]==null?null:Number(n['mt'+tri]);});const ob=obs(a),st=tri===3?(ob.includes('falec')?'FALECIDO':ob.includes('transfer')?'TRANSFERIDO':ob.includes('desist')?'DESISTIDO':normalizeStatus(window.calcSit?window.calcSit(a,notas,S().ano):status(a,vals,tri,dd,notas))):status(a,vals,tri,dd,notas);if(totals[st])totals[st][sex(a)]++;});
@@ -57,7 +50,7 @@ function makeData(){
   alunos.forEach(a=>{const n=note(notas,a,disc,tri),v=n['mt'+tri]==null?null:Number(n['mt'+tri]);if(v==null)return;vals.push(v);evals[sex(a)]++;if(v>=10)pos[sex(a)]++;else neg[sex(a)]++;});
   return {disc,pos,neg,evals,average:avg(vals),median:median(vals),achievement:{M:evals.M?pos.M/evals.M:0,F:evals.F?pos.F/evals.F:0}};
  }));
- return {alunos,notas,dd,classes,ages,ageStats,disStats,hasDisabilityField,missingDisabilityData,neeCount,sexTotals,triStats,byTri};
+ return {alunos,notas,dd,classes,ages,ageStats,sexTotals,triStats,byTri};
 }
 async function getTeacherMap(d){
  const c=$('est-cls')?.value||'',t=$('est-trm')?.value||'';
@@ -82,7 +75,7 @@ function buildHtml(d,teachers){
  const ageHeads=d.ages.concat(['24+']).map(n=>'<th colspan="2">'+n+(n==='24+'?' anos ou mais':' anos')+'</th>').join('');
  const ageSub=d.ages.concat(['24+']).map(()=>'<th>M</th><th>F</th>').join('');
  const ageRow=d.ages.concat(['24+']).map(n=>'<td>'+d.ageStats[n].M+'</td><td>'+d.ageStats[n].F+'</td>').join('');
- const ageTable='<table><thead><tr><th rowspan="2">MATRÍCULA INICIAL</th><th rowspan="2">Nº TURMAS</th><th rowspan="2">ALUNOS COM NEE</th><th colspan="2">MATRÍCULAS</th>'+ageHeads+'</tr><tr><th>MF</th><th>F</th>'+ageSub+'</tr></thead><tbody><tr><td>Alunos matriculados</td><td>'+d.classes.size+'</td><td>'+d.neeCount+'</td><td>'+d.sexTotals.M+'</td><td>'+d.sexTotals.F+'</td>'+ageRow+'</tr></tbody></table>';
+ const ageTable='<table><thead><tr><th rowspan="2">MATRÍCULA INICIAL</th><th rowspan="2">Nº TURMAS</th><th colspan="2">MATRÍCULAS</th>'+ageHeads+'</tr><tr><th>MF</th><th>F</th>'+ageSub+'</tr></thead><tbody><tr><td>Alunos matriculados</td><td>'+d.classes.size+'</td><td>'+d.sexTotals.M+'</td><td>'+d.sexTotals.F+'</td>'+ageRow+'</tr></tbody></table>';
  const disTable='<table><thead><tr><th colspan="4">NÚMERO DE ALUNOS COM DEFICIÊNCIA</th></tr><tr><th>ALUNOS COM DEFICIÊNCIA</th><th>MASCULINO</th><th>FEMININO</th><th>TOTAL</th></tr></thead><tbody>'+d.disStats.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.M+'</td><td>'+x.F+'</td><td>'+(x.M+x.F)+'</td></tr>').join('')+'</tbody></table>'+
   (!d.hasDisabilityField?'<p class="note">O cadastro actual de alunos ainda não disponibiliza registos de deficiência/NEE. Os indicadores foram mantidos no modelo, mas não são inventados nem preenchidos com estimativas.</p>':(d.missingDisabilityData?'<p class="note">Existem alunos sem o campo de deficiência/NEE preenchido. Actualize os respectivos registos para completar estes indicadores.</p>':''));
  const rows=d.triStats.map(x=>{
@@ -97,7 +90,7 @@ function buildHtml(d,teachers){
  const summary='<table><thead><tr><th rowspan="2">DISCIPLINA</th><th colspan="2">I TRIMESTRE</th><th colspan="2">II TRIMESTRE</th><th colspan="2">III TRIMESTRE</th></tr><tr><th>POSITIVAS</th><th>NEGATIVAS</th><th>POSITIVAS</th><th>NEGATIVAS</th><th>POSITIVAS</th><th>NEGATIVAS</th></tr></thead><tbody>'+d.dd.map((disc,i)=>'<tr><td>'+esc(disc)+'</td>'+d.byTri.map(rows=>'<td>'+(rows[i].pos.M+rows[i].pos.F)+'</td><td>'+(rows[i].neg.M+rows[i].neg.F)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
  const logo=st.insignia?'<img src="'+esc(st.insignia)+'" style="height:17mm;position:absolute;left:2mm;top:1mm">':'';
  const header='<div class="report-head">'+logo+'<div>'+[st.cab1,st.cab2,st.cab3,st.cab4,st.cab5].filter(Boolean).map(x=>'<div>'+esc(x)+'</div>').join('')+'</div><h2>ESTATÍSTICA ESCOLAR</h2><p>ANO LECTIVO: '+esc(st.ano||'')+' · '+(cl?esc(cl)+'ª CLASSE':'7.ª E 8.ª CLASSES')+' · '+(tr?'TURMA '+esc(tr):'TODAS AS TURMAS')+' · TURNO: '+esc(turnos)+'</p></div>';
- return '<div id="est-modelo-78"><div class="report-title">MODELO ESTATÍSTICO COMPLEMENTAR — 7.ª E 8.ª CLASSES</div><div class="report-block">'+header+'<h3>MATRÍCULA INICIAL</h3>'+ageTable+'<h3>NÚMERO DE ALUNOS COM DEFICIÊNCIA</h3>'+disTable+'</div><div class="report-block">'+header+'<h3>ESTATÍSTICAS POR DISCIPLINA</h3>'+disciplineTables+'<h3>RESUMO COMPARATIVO POR DISCIPLINA</h3>'+summary+'</div></div>';
+ return '<div id="est-modelo-78"><div class="report-title">MODELO ESTATÍSTICO COMPLEMENTAR — 7.ª E 8.ª CLASSES</div><div class="report-block">'+header+'<h3>MATRÍCULA INICIAL</h3>'+ageTable+'</div><div class="report-block">'+header+'<h3>ESTATÍSTICAS POR DISCIPLINA</h3>'+disciplineTables+'<h3>RESUMO COMPARATIVO POR DISCIPLINA</h3>'+summary+'</div></div>';
 }
 async function render(){
  const host=$('tab-estatistica');if(!host)return;
@@ -117,13 +110,10 @@ async function exportExcel(){
  const d=makeData(),X=window.XLSX;if(!d||!X){if(!X)toast('Biblioteca XLSX não disponível.');return false;}
  const teachers=await getTeacherMap(d);
  const wb=X.utils.book_new(),st=S(),rows1=[];
- rows1.push(['ESTATÍSTICA ESCOLAR — MATRÍCULA INICIAL']);rows1.push([st.cab1||'',st.cab2||'',st.cab3||'',st.cab4||'',st.cab5||'']);rows1.push(['Ano Lectivo',st.ano||'','Nº de Turmas',d.classes.size,'Alunos',d.alunos.length]);rows1.push(['MATRÍCULA INICIAL','Nº TURMAS','ALUNOS COM NEE','MATRÍCULAS','','5 anos','','6 anos','','7 anos','','8 anos','','9 anos','','10 anos','','11 anos','','12 anos','','13 anos','','14 anos','','15 anos','','16 anos','','17 anos','','18 anos','','19 anos','','20 anos','','21 anos','','22 anos','','23 anos','','24+','']);
- rows1.push(['','','','MF','F',...Array.from({length:20},()=>['MF','F']).flat()]);
- rows1.push(['Alunos matriculados',d.classes.size,d.neeCount,d.sexTotals.M,d.sexTotals.F,...d.ages.concat(['24+']).flatMap(n=>[d.ageStats[n].M,d.ageStats[n].F])]);
+ rows1.push(['ESTATÍSTICA ESCOLAR — MATRÍCULA INICIAL']);rows1.push([st.cab1||'',st.cab2||'',st.cab3||'',st.cab4||'',st.cab5||'']);rows1.push(['Ano Lectivo',st.ano||'','Nº de Turmas',d.classes.size,'Alunos',d.alunos.length]);rows1.push(['MATRÍCULA INICIAL','Nº TURMAS','MATRÍCULAS','','5 anos','','6 anos','','7 anos','','8 anos','','9 anos','','10 anos','','11 anos','','12 anos','','13 anos','','14 anos','','15 anos','','16 anos','','17 anos','','18 anos','','19 anos','','20 anos','','21 anos','','22 anos','','23 anos','','24+','']);
+ rows1.push(['','','MF','F',...Array.from({length:20},()=>['MF','F']).flat()]);
+ rows1.push(['Alunos matriculados',d.classes.size,d.sexTotals.M,d.sexTotals.F,...d.ages.concat(['24+']).flatMap(n=>[d.ageStats[n].M,d.ageStats[n].F])]);
  X.utils.book_append_sheet(wb,aoaSheet(X,rows1,[22,12,18,10,10,...Array(40).fill(8)]),'Matrícula Inicial');
- const rows2=[['NÚMERO DE ALUNOS COM DEFICIÊNCIA'],['Categoria','Masculino','Feminino','Total'],...d.disStats.map(x=>[x.label,x.M,x.F,x.M+x.F])];
- rows2.push([]);rows2.push([!d.hasDisabilityField?'Nota: não existem registos de deficiência/NEE no cadastro actual.':(d.missingDisabilityData?'Nota: alguns alunos ainda não têm o campo de deficiência/NEE preenchido.':'Registos de deficiência/NEE preenchidos.')]);
- X.utils.book_append_sheet(wb,aoaSheet(X,rows2,[38,16,16,12]),'Deficiência');
  const rows3=[['MATRÍCULA E APROVEITAMENTO'],['Trimestre','C/Aprov. M','C/Aprov. F','S/Aprov. M','S/Aprov. F','Desistidos M','Desistidos F','Falecidos M','Falecidos F','Transferidos M','Transferidos F','Avaliados M','Avaliados F','Matriculados M','Matriculados F','% c/aprov. M','% c/aprov. F','% s/aprov. M','% s/aprov. F','% rendimento M','% rendimento F','% abandono M','% abandono F']];
  d.triStats.forEach(x=>{const t=x.totals;rows3.push([x.tri+'º Trimestre',t.TRANSITA.M,t.TRANSITA.F,t['NÃO TRANSITA'].M,t['NÃO TRANSITA'].F,t.DESISTIDO.M,t.DESISTIDO.F,t.FALECIDO.M,t.FALECIDO.F,t.TRANSFERIDO.M,t.TRANSFERIDO.F,x.evaluated.M,x.evaluated.F,x.enrolled.M,x.enrolled.F,...[x.success.M,x.success.F,x.failure.M,x.failure.F,x.yield.M,x.yield.F,x.abandonment.M,x.abandonment.F].map(v=>Math.round(v*100)/100)]);});
  const ws3=aoaSheet(X,rows3,[18,...Array(22).fill(14)]);for(let r=2;r<rows3.length;r++)for(let c=15;c<=22;c++){const a=X.utils.encode_cell({r,c});if(ws3[a])ws3[a].z='0%';}X.utils.book_append_sheet(wb,ws3,'Matrícula e Aproveitamento');
