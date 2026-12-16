@@ -149,9 +149,19 @@ const ejaRows=[
  ['Ed. Laboral',['Educação Laboral','Ed. Laboral']],['Empreendedorismo',['Empreendedorismo']]
 ];
 function findTermHistory(allA,a,cl){
- return allA.find(x=>String(x.classe).toUpperCase()===cl&&x.id!==a.id&&a.masterId&&x.masterId===a.masterId)
- ||allA.find(x=>String(x.classe).toUpperCase()===cl&&x.id!==a.id&&a.processo&&String(x.processo)===String(a.processo))
- ||allA.find(x=>String(x.classe).toUpperCase()===cl&&x.id!==a.id&&normTerm(x.nome)===normTerm(a.nome))||null;
+ const candidates=allA.filter(x=>String(x.classe).toUpperCase()===cl&&x.id!==a.id);
+ const central=candidates.filter(x=>x._historicoCentral);
+ if(central.length===1)return central[0];
+ if(a.masterId){const exact=candidates.filter(x=>!x._historicoCentral&&x.masterId===a.masterId);if(exact.length===1)return exact[0];}
+ if(a.processo){const exact=candidates.filter(x=>!x._historicoCentral&&String(x.processo)===String(a.processo)&&normTerm(x.nome)===normTerm(a.nome));if(exact.length===1)return exact[0];}
+ return null;
+}
+function termStudentNumber(allA,h){
+ if(!h)return '';
+ const roster=allA.filter(x=>String(x.classe)===String(h.classe)&&String(x.turma)===String(h.turma)&&String(x.anoLectivo||x.ano||'')===String(h.anoLectivo||h.ano||''));
+ roster.sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
+ const i=roster.findIndex(x=>String(x.id)===String(h.id));
+ return i>=0?String(i+1):'';
 }
 function ejaTermDisc(a,aliases){
  const ds=disc(a);
@@ -168,20 +178,20 @@ function ejaTermValue(n,key){
  if(key==='rec')return n.rec==null||n.rec===''?'':num(n.rec);
  return n[key]==null||n[key]===''?'':num(n[key]);
 }
-function ejaTermPanel(label,h,notes,year,dt,resultText,showDirector){
+function ejaTermPanel(label,h,notes,year,dt,resultText,showDirector,number){
  const turma=h?String(h.turma||''):'',period=h?(dt.periodo||h.periodo||''):'',hy=h?(h.anoLectivo||h.ano||year):'';
  const rows=ejaRows.map(([name,aliases])=>{
   const n=h?note(notes,h,ejaTermDisc(h,aliases),hy):null;
   return '<tr><td class="eja-subject">'+esc(name)+'</td>'+['mt1','mt2','mt3','mfd','ne','mfed','rec'].map(k=>'<td>'+ejaTermValue(n,k)+'</td>').join('')+'</tr>';
  }).join('');
- return '<section class="eja-panel"><div class="eja-head"><b>'+esc(label)+'</b><span>Turma: '+esc(turma||'___')+'　 Nº '+esc(h?(h.numero||h.num||'___'):'___')+'</span><span>Período: '+esc(period||'________')+'　 Ano Lectivo '+esc(hy||'____________')+'</span></div><div class="eja-rubric">Rúbrica do(a) Director(a)</div><table><thead><tr>'+['MT1','MT2','MT3','MFD','NE','MFED','NER/NEO'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="eja-result">'+esc(resultText||'')+'</div><div class="eja-dt">O DIRECTOR DE TURMA</div><div class="eja-date">________ de ________ de ________</div></section>';
+ return '<section class="eja-panel"><div class="eja-head"><b>'+esc(label)+'</b><span>Turma: '+esc(turma||'___')+'　 Nº '+esc(number||'___')+'</span><span>Período: '+esc(period||'________')+'　 Ano Lectivo '+esc(hy||'____________')+'</span></div><div class="eja-rubric">Rúbrica do(a) Director(a)</div><table><thead><tr>'+['MT1','MT2','MT3','MFD','NE','MFED','NER/NEO'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="eja-result">'+esc(resultText||'')+'</div><div class="eja-dt">O DIRECTOR DE TURMA</div><div class="eja-date">________ de ________ de ________</div></section>';
 }
 async function printTermEja(win,a,allA,allN){
  const code=String(a.classe).toUpperCase(),h1=code==='EJA1'?a:findTermHistory(allA,a,'EJA1'),h2=code==='EJA2'?a:findTermHistory(allA,a,'EJA2');
  const year=S().ano||a.anoLectivo||a.ano||'',dt1=h1?dtInfo('EJA1',h1.turma):{},dt2=h2?dtInfo('EJA2',h2.turma):{};
  let finalStatus=a.resultadoFinal||a.situacao||'';
  if(window.calcSit){try{finalStatus=await window.calcSit(a,allN,year);}catch(e){console.error('[Termo EJA] Falha ao calcular situação',a.id,e);}}
- const panels=ejaTermPanel('1º Ano',h1,allN,year,dt1,finalStatus,true)+ejaTermPanel('2º Ano - EJA',h2,allN,year,dt2,'',false)+ejaTermPanel('_____ Ano',null,allN,year,{},'',false);
+ const panels=ejaTermPanel('1º Ano',h1,allN,year,dt1,finalStatus,true,termStudentNumber(allA,h1))+ejaTermPanel('2º Ano - EJA',h2,allN,year,dt2,'',false,termStudentNumber(allA,h2))+ejaTermPanel('_____ Ano',null,allN,year,{},'',false,'');
  const title='TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO DE ADULTOS';
  const personal='<div class="eja-personal"><div class="eja-process">Processo Nº　<u>'+esc(a.processo||'_______________________')+'</u></div><div><b>Nome do aluno:</b><u class="name">'+esc(a.nome||'')+'</u><span>natural</span><u>'+esc(a.naturalidade||a.nat||'')+'</u><span>município</span><u>'+esc(a.municipio||a.mun||'')+'</u><span>província</span><u>'+esc(a.provincia||a.prov||'')+'</u></div><div><b>Nascido aos</b><u>'+esc(a.dnasc||'')+'</u><b>filho de</b><u>'+esc(a.pai||'')+'</u><b>e de</b><u>'+esc(a.mae||'')+'</u></div><div><b>Portador do BI/Passaporte/Cédula Nº</b><u>'+esc(a.bi||'')+'</u><b>Emitido em</b><u>'+esc(a.biDat||'')+'</u><b>aos</b><u>'+esc(a.biLoc||'')+'</u></div><div><b>Encarregado de educação</b><u>'+esc(a.enc||'')+'</u><b>Local de trabalho</b><u>'+esc(a.localTrabalho||'')+'</u></div><div><b>Contactos</b><u>'+esc(a.tel||'')+'</u></div></div>';
  const info='<div class="eja-info"><b>INFORMAÇÕES IMPORTANTES</b><div>Disciplina com maior aproveitamento <u></u></div><div>Tendências reveladas <u></u></div><div>Aproveitamento final do I Ciclo <u></u></div><div>Data de conclusão do I Ciclo <u></u></div></div>';
@@ -213,7 +223,12 @@ async function printTermEja(win,a,allA,allN){
 
 async function printTerm(win){
  const active=$('ter-lista')&&$('ter-lista').querySelector('.btn-ter.active'),aid=active&&active.dataset.id;if(!aid){abortPrint(win,'Seleccione um aluno para imprimir o termo.');return true;}
- const [allA,allN]=await Promise.all([window.dbAll('alunos'),window.dbAll('notas')]);
+ const [baseA,baseN]=await Promise.all([window.dbAll('alunos'),window.dbAll('notas')]);
+ let history={students:[],notes:[]};
+ if(window.AcademicHistory&&typeof window.AcademicHistory.getTermData==='function'){
+  try{history=await window.AcademicHistory.getTermData(baseA.find(x=>String(x.id)===String(aid))||{})||history;}catch(e){console.warn('[Termo] Histórico central indisponível; a imprimir apenas dados locais.',e);}
+ }
+ const allA=[...baseA,...(history.students||[])],allN=[...baseN,...(history.notes||[])];
  const a=allA.find(x=>String(x.id)===String(aid));if(!a||!termClassAllowed(a.classe)){abortPrint(win,'O modelo de termo não está disponível para esta classe.');return true;}
   if(isEjaClass(a.classe)){await printTermEja(win,a,allA,allN);return true;}
  const order=['7','8','9'],current=order.indexOf(String(a.classe)),hist={};
