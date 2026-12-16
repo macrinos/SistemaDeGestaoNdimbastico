@@ -162,8 +162,12 @@ function tableHtml(rows,bottom){
 function renderGroups(data){
  const host=$('est-matricula-aproveitamento-list');if(!host)return;
  const selectedClass=$('est-cls')?.value||'',selectedTurma=$('est-trm')?.value||'';
- const groups=data.groups.filter(g=>(!selectedClass||g.classCode===selectedClass)&&(!selectedTurma||g.turma===selectedTurma));
- if(!groups.length){host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Não existem turmas com os filtros seleccionados.</h3></div>';return;}
+ if(!selectedClass||!selectedTurma){
+  host.innerHTML='<div class="empty"><div class="empty-ico">🔎</div><h3>Seleccione uma classe e uma turma para consultar a estatística.</h3><p>É apresentada uma turma de cada vez. Para exportar todas, utilize o botão Excel.</p></div>';
+  return;
+ }
+ const groups=data.groups.filter(g=>g.classCode===selectedClass&&g.turma===selectedTurma);
+ if(!groups.length){host.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Não existem dados para a classe e turma seleccionadas.</h3></div>';return;}
  host.innerHTML=groups.map(g=>{
   const first=g.statistics.filter(x=>x.tri===1||x.tri===2),third=g.statistics.filter(x=>x.tri===3);
   return '<section class="sge-stat-turma"><div class="sge-stat-turma-title">'+esc(g.classLabel)+' · Turma '+esc(g.turma)+(g.periodo?' · '+esc(g.periodo):'')+'</div>'+
@@ -216,7 +220,9 @@ function ensureStyles(){
   '#est-matricula-aproveitamento .sge-stat-table .sge-stat-main-title{background:#8ccb4e;font-size:13px;font-weight:800;border:2px solid #111;padding:6px}'+
   '#est-matricula-aproveitamento .sge-stat-table .first-col{background:#e5e1ef;font-weight:800;width:112px}'+
   '#est-matricula-aproveitamento .sge-stat-table tbody th{font-size:10px}'+
-  '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:600}'+
+  '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:800;color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important}'+
+  '#est-matricula-aproveitamento .sge-stat-table th{color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important}'+
+  '#est-matricula-aproveitamento .sge-stat-table td{background:#fff!important}'+
   '@media(max-width:760px){#est-matricula-aproveitamento{padding:10px}#est-matricula-aproveitamento .sge-stat-turma{padding:8px}#est-matricula-aproveitamento .sge-stat-table{font-size:9px;min-width:1060px}}';
  document.head.appendChild(style);
 }
