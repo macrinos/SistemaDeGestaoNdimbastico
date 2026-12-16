@@ -76,8 +76,7 @@ function buildHtml(d,teachers){
  const ageSub=d.ages.concat(['24+']).map(()=>'<th>M</th><th>F</th>').join('');
  const ageRow=d.ages.concat(['24+']).map(n=>'<td>'+d.ageStats[n].M+'</td><td>'+d.ageStats[n].F+'</td>').join('');
  const ageTable='<table><thead><tr><th rowspan="2">MATRÍCULA INICIAL</th><th rowspan="2">Nº TURMAS</th><th colspan="2">MATRÍCULAS</th>'+ageHeads+'</tr><tr><th>MF</th><th>F</th>'+ageSub+'</tr></thead><tbody><tr><td>Alunos matriculados</td><td>'+d.classes.size+'</td><td>'+d.sexTotals.M+'</td><td>'+d.sexTotals.F+'</td>'+ageRow+'</tr></tbody></table>';
- const disTable='<table><thead><tr><th colspan="4">NÚMERO DE ALUNOS COM DEFICIÊNCIA</th></tr><tr><th>ALUNOS COM DEFICIÊNCIA</th><th>MASCULINO</th><th>FEMININO</th><th>TOTAL</th></tr></thead><tbody>'+d.disStats.map(x=>'<tr><td>'+esc(x.label)+'</td><td>'+x.M+'</td><td>'+x.F+'</td><td>'+(x.M+x.F)+'</td></tr>').join('')+'</tbody></table>'+
-  (!d.hasDisabilityField?'<p class="note">O cadastro actual de alunos ainda não disponibiliza registos de deficiência/NEE. Os indicadores foram mantidos no modelo, mas não são inventados nem preenchidos com estimativas.</p>':(d.missingDisabilityData?'<p class="note">Existem alunos sem o campo de deficiência/NEE preenchido. Actualize os respectivos registos para completar estes indicadores.</p>':''));
+
  const rows=d.triStats.map(x=>{
   const t=x.totals;
   return '<tr><td>'+['','I','II','III'][x.tri]+' TRIMESTRE</td>'+
