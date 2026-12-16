@@ -1354,13 +1354,12 @@
       setRich('AA' + (13 + offset), blackBold(provincia));
 
       const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
-      if (isSplitDate) {
-        write('F' + (14 + offset), birth ? birth.day : '', birth ? 'number' : 'text');
-        write('G' + (14 + offset), birth ? PORTUGUESE_MONTHS[birth.month - 1] : '');
-        write('H' + (14 + offset), birth ? birth.year : '', birth ? 'number' : 'text');
-      } else {
-        write('F' + (14 + offset), birth ? formatPortugueseDate(student.dnasc) : '');
+      const birthCell = 'F' + (14 + offset);
+      const birthMerge = birthCell + ':H' + (14 + offset);
+      if (writer.addMerge(birthMerge) === false) {
+        throw new Error('Não foi possível alinhar a data de nascimento com o exemplar em ' + termName + '!' + birthMerge + '.');
       }
+      setRich(birthCell, blackBold(birth ? formatPortugueseDate(student.dnasc) : ''));
       if (birth) stats.birthDates++;
 
       setRich('L' + (14 + offset), blackBold(father));
@@ -1511,6 +1510,19 @@
       cell.appendChild(is);
       return true;
     }
+    function addMerge(ref) {
+      const merges = firstByName(doc, 'mergeCells');
+      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
+      if (Array.from(merges.children).some(node =>
+        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
+      )) return true;
+      const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
+      merge.setAttribute('ref', ref);
+      merges.appendChild(merge);
+      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
+      merges.setAttribute('count', String(count));
+      return true;
+    }
     function splitMerge(ref, ranges) {
       const merges = firstByName(doc, 'mergeCells');
       if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
@@ -1528,7 +1540,7 @@
       merges.setAttribute('count', String(count));
       return true;
     }
-    return { clear, set, setRichText, splitMerge };
+    return { clear, set, setRichText, addMerge, splitMerge };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
