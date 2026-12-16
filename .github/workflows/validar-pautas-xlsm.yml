@@ -118,7 +118,7 @@ jobs:
           import pathlib, re, sys
           text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
           model, code = sys.argv[2], sys.argv[3]
-          pages = text.split("\\f")
+          pages = text.split("\f")
           title = "TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO"
           term_pages = [p for p in pages if title in p.upper()]
           if len(term_pages) != 58:
