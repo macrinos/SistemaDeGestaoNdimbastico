@@ -1059,17 +1059,24 @@
           'academic_year_closures','academic_year_test_snapshots',
           'academic_year_identity_reviews','certificado_medias_ciclo'
         ];
+        if (typeof window.dbAllStrict !== 'function' || typeof window.dbDel !== 'function') {
+          throw new Error('Operações IndexedDB estritas indisponíveis; não é seguro adoptar a geração.');
+        }
         const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
         window.__SGE_SUPPRESS_REMOTE_APPLY = true;
         try {
           for (const store of stores) {
-            const rows = await _dbAll(store).catch(() => []);
+            const rows = await window.dbAllStrict(store);
             for (const row of rows || []) {
               const id = store === 'cfg' ? (row && (row.k || row.id)) : (row && row.id);
               if (id === undefined || id === null || id === '') {
                 throw new Error('Não foi possível identificar uma chave local em ' + store + '.');
               }
               await _dbDel(store, id);
+            }
+            const remaining = await window.dbAllStrict(store);
+            if (remaining.length) {
+              throw new Error('A invalidação do cache não ficou completa em ' + store + '.');
             }
           }
         } finally {
