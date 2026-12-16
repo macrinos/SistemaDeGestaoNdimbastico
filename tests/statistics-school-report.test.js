@@ -137,10 +137,12 @@ test('modelo complementar bloqueia renderização concorrente e aplica texto pre
  assert.match(model,/if\(renderBusy\)\{renderAgain=true;return;\}/);
  assert.match(model,/color:#000!important;-webkit-text-fill-color:#000!important/);
 });
-test('estatística exige classe e turma e mantém os valores legíveis em fundo branco',()=>{
- assert.match(source,/Seleccione uma classe e uma turma para consultar a estatística/);
- assert.match(source,/color:#000!important/);
- assert.match(source,/-webkit-text-fill-color:#000!important/);
+test('modelo complementar exige classe/turma e os valores do quadro geral ficam legíveis',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.match(model,/!selectedClass\|\|!selectedTurma/);
+ const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+ assert.match(report,/color:#000!important/);
+ assert.match(report,/-webkit-text-fill-color:#000!important/);
 });
 test('relatório complementar não apresenta tabela de alunos com deficiência e exige turma seleccionada',()=>{
  const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
