@@ -138,6 +138,7 @@ async function printFinal(win){
 }
 
 const isEjaClass=c=>['EJA1','EJA2'].includes(String(c).toUpperCase());
+const termClassAllowed=c=>['7','8','9'].includes(String(c==null?'':c).trim())||isEjaClass(c);
 const normTerm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 
 function findTermHistory(allA,a,cl){
