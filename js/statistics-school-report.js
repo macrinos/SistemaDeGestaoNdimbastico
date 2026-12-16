@@ -207,13 +207,20 @@ function renderGroups(data){
   '<div class="sge-stat-block"><div class="sge-stat-subtitle">III Trimestre</div>'+tableHtml(third,true)+'</div></section>';
 }
 function snapshotPayload(data){
+ const mf=o=>({MF:both(o),F:Number(o&&o.F||0)});
  return data.groups.map(g=>({
   classe:g.classCode,turma:g.turma,periodo:g.periodo,
-  matriculados:{M:g.students.filter(a=>gender(a)==='M').length,F:g.students.filter(a=>gender(a)==='F').length},
+  matriculados:mf({M:g.students.filter(a=>gender(a)==='M').length,F:g.students.filter(a=>gender(a)==='F').length}),
   trimestres:g.statistics.map(r=>({
-   trimestre:r.tri,aprovados:r.counts.approved,reprovados:r.counts.failed,
-   desistidos:r.counts.dropout,falecidos:r.counts.deceased,transferidos:r.counts.transferred,
-   avaliados:r.evaluated,matriculados:r.enrolled,taxas:r.rates
+   trimestre:r.tri,aprovados:mf(r.counts.approved),reprovados:mf(r.counts.failed),
+   desistidos:mf(r.counts.dropout),falecidos:mf(r.counts.deceased),transferidos:mf(r.counts.transferred),
+   avaliados:mf(r.evaluated),matriculados:mf(r.enrolled),
+   taxas:{
+    approved:{MF:rateBoth(r,'approved','evaluated'),F:r.rates.approved.F},
+    failed:{MF:rateBoth(r,'failed','evaluated'),F:r.rates.failed.F},
+    yield:{MF:rateBoth(r,'approved','enrolled'),F:r.rates.yield.F},
+    abandonment:{MF:rateBoth(r,'dropout','enrolled'),F:r.rates.abandonment.F}
+   }
   }))
  }));
 }
