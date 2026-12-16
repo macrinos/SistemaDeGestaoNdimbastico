@@ -298,6 +298,15 @@ async function generate(classCode,mapFile,template,options={}) {
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
     .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
   mark('sharedStrings convertidas',sharedStrings.length+' entradas');
+  const sharedStringNodes=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')];
+  const sharedString226=sharedStringNodes[226];
+  mark('diagnóstico sharedString[226]',JSON.stringify({
+    value:sharedStrings[226]??null,
+    nodeText:sharedString226?.textContent??null,
+    nodeXml:sharedString226?.outerHTML??null,
+    textNodes:sharedString226?[...sharedString226.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>({text:t.textContent,xml:t.outerHTML})):[],
+    entries:sharedStringNodes.length
+  }));
   const exemplarHeader={
     E5:'REPÚBLICA DE ANGOLA',
     E6:'GOVERNO PROVINCIAL DE BENGUELA',
