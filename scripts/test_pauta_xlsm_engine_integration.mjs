@@ -421,6 +421,7 @@ async function generate(classCode,mapFile,template,options={}) {
   ];
   for (let studentIndex = 0; studentIndex < students.length; studentIndex++) {
     const offset = studentIndex * 48;
+    assert.equal(cellValueXml(termosXml,'I'+(14+offset)),'',classCode+': o espaçador entre nascimento e filiação deve ficar vazio no termo '+(studentIndex+1));
     for (let subjectIndex = 0; subjectIndex < expectedTermSubjects.length; subjectIndex++) {
       const ref = 'E' + (21 + subjectIndex + offset);
       assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expectedTermSubjects[subjectIndex],
