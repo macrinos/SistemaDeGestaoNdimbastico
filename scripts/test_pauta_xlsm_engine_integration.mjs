@@ -496,7 +496,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   for(const ref of ['E64:O64','P64:R64','S64:AC64','E65:AC65']) {
     assert.ok(actualMerges.has(ref),classCode+': mesclagem da identificação no segundo termo em falta '+ref);
   }
-  assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
+  assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\s\S]*?<rPr>[\s\S]*?<b\s*\/>'),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
     assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
     assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município na posição própria');
@@ -682,10 +682,10 @@ for(const [code,,template] of specs){
 }
 
 for(const [code,map,template] of specs) {
-  console.log(`\\n========== MODELO ${code} / ${template} ==========`);
+  console.log(`\n========== MODELO ${code} / ${template} ==========`);
   await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
 }
-console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
+console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
 await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
 await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
 console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
