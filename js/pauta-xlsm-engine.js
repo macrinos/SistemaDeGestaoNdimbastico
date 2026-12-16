@@ -1157,9 +1157,82 @@
       }
     };
     const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
+    // Os modelos XLSM têm as células e a formatação do termo, mas alguns
+    // guardam os dizeres institucionais como strings vazias. Repor aqui o
+    // texto fixo do exemplar em cada bloco de 48 linhas, sem alterar estilos,
+    // mesclagens, imagens ou os campos variáveis do aluno.
+    const fixedHeader = {
+      E5:'REPÚBLICA DE ANGOLA',
+      E6:'GOVERNO PROVINCIAL DE BENGUELA',
+      E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+      E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+      E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+      W12:'Processo Nº',
+      E13:'Nome do aluno:',
+      O13:'natural',
+      T13:'município',
+      Y13:'província',
+      E14:'Nascido   aos',
+      J14:'filho de',
+      T14:'e de',
+      E15:'Portador do BI/Passaporte/Cédula Nº',
+      N15:'Emitido em',
+      S15:'aos',
+      E18:'Disciplina',
+      F18:'7ª Classe',
+      I18:'Turma ___',
+      K18:'Nº ___',
+      M18:'Rúbrica do(a) Director(a)',
+      N18:'8ª Classe',
+      Q18:'Turma ___',
+      S18:'Nº ___',
+      U18:'Rúbrica do(a) Director(a)',
+      AA18:'Nº 1',
+      AC18:'Rúbrica do(a) Director(a)',
+      F19:'Período: _________',
+      I19:'Ano Lectivo ______________',
+      N19:'Período: _________',
+      Q19:'Ano Lectivo ______________',
+      F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
+      N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
+      V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+      E34:'Resultado Final',
+      E35:'O DIRECTOR DE TURMA',
+      E36:'Data',
+      F36:' ________ de ________ de_________',
+      N36:' ________ de ________ de_________',
+      V36:' ________ de ________ de_________',
+      E38:'INFORMAÇÕES IMPORTANTES',
+      E39:'Disciplina com maior aproveitamento',
+      H39:'______________________________________________________________________________________________________________________________________________________',
+      E40:'Tendências reveladas',
+      F40:'___________________________________________________________________________________________________________________________________________________________________',
+      E41:'Aproveitamento final do I Ciclo',
+      G41:'_____________________________________________________________________________________________________________________________________________________________',
+      E42:'Data de conclusão do I Ciclo',
+      G42:'________________________________ / ___________________________________________ / _______________________________________',
+      E44:'O CONSELHO DE NOTAS',
+      K44:'O SUBDIRECTOR PEDAGÓGICO',
+      V44:'O DIRECTOR',
+      E45:'__________________________________',
+      E46:'__________________________________',
+      K46:'_______________________________________________',
+      V46:'____________________________________________',
+      E47:'__________________________________',
+      K47:'Lic. Raúl Sapalo José',
+      V47:'Dr. Fernando César',
+      L48:'_________/_________________/__________',
+      W48:'_________/_________________/__________'
+    };
     for (let i = 0; i < students.length; i++) {
       const student = students[i] || {};
       const offset = i * 48;
+      for (const [ref, value] of Object.entries(fixedHeader)) {
+        if (writer.set(ref.replace(/(\\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
+          throw new Error('Não foi possível repor o cabeçalho fixo do Termo de Frequência em ' + termName + '!' + ref + '.');
+        }
+      }
       const name = String(student.nome || '').trim();
       const naturalidade = String(student.nat || '').trim();
       const municipio = String(student.mun || '').trim();
