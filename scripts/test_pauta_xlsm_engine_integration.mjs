@@ -593,6 +593,25 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   dom.window.close();
   mark('MODELO APROVADO');
 }
+// Diagnóstico de origem: comparar as mesclagens dos cinco modelos-base
+// com o exemplar antes de iniciar a geração (não altera os XLSM).
+const exemplarPath=path.join(root,'docs/modelos-exame/9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm');
+const exemplarZip=await JSZip.loadAsync(fs.readFileSync(exemplarPath),{checkCRC32:true});
+const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
+const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),m=>m[1]);
+const exemplarMergeSet=new Set(exemplarMergeList);
+console.log('[XLSM] exemplar de referência: '+exemplarMergeSet.size+' mesclagens');
+for(const [code,,template] of specs){
+  const sourceZip=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)),{checkCRC32:true});
+  const sourceXml=await sheetXml(sourceZip,'Termos de Frequência');
+  const sourceMerges=new Set(Array.from(sourceXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),m=>m[1]));
+  const missing=[...exemplarMergeSet].filter(ref=>!sourceMerges.has(ref));
+  const extra=[...sourceMerges].filter(ref=>!exemplarMergeSet.has(ref));
+  console.log('[XLSM '+code+'] auditoria modelo-base '+JSON.stringify({
+    template,mergeCount:sourceMerges.size,missingCount:missing.length,extraCount:extra.length,missing
+  }));
+}
+
 for(const [code,map,template] of specs) {
   console.log(`\\n========== MODELO ${code} / ${template} ==========`);
   await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
