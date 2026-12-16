@@ -182,6 +182,27 @@ async function persist(data){
  lastPersistKey=key;
  return {ok:true};
 }
+function ensureStyles(){
+ if($('sge-statistics-report-css'))return;
+ const style=document.createElement('style');style.id='sge-statistics-report-css';
+ style.textContent=
+  '#est-matricula-aproveitamento .sge-stat-persist{font-size:11px;color:var(--tx3);font-weight:600}'+
+  '#est-matricula-aproveitamento .sge-stat-persist.is-ok{color:#15803d}'+
+  '#est-matricula-aproveitamento .sge-stat-persist.is-warn{color:#b45309}'+
+  '#est-matricula-aproveitamento .sge-stat-turma{margin:0 0 18px;padding:12px;border:1px solid var(--br);border-radius:8px;background:var(--bg)}'+
+  '#est-matricula-aproveitamento .sge-stat-turma:last-child{margin-bottom:0}'+
+  '#est-matricula-aproveitamento .sge-stat-turma-title{font-size:13px;font-weight:800;margin:0 0 9px;color:var(--tx)}'+
+  '#est-matricula-aproveitamento .sge-stat-subtitle{font-size:11px;font-weight:800;text-align:center;margin:8px 0 5px;color:var(--tx2)}'+
+  '#est-matricula-aproveitamento .sge-stat-table-wrap{width:100%;overflow-x:auto;margin-bottom:8px}'+
+  '#est-matricula-aproveitamento .sge-stat-table{width:100%;min-width:1120px;border-collapse:collapse;table-layout:fixed;background:#fff;color:#111;font-family:Georgia,"Times New Roman",serif;font-size:10px}'+
+  '#est-matricula-aproveitamento .sge-stat-table th,#est-matricula-aproveitamento .sge-stat-table td{border:1px solid #111;padding:5px 3px;text-align:center;vertical-align:middle;white-space:normal}'+
+  '#est-matricula-aproveitamento .sge-stat-table thead th{background:#e5e1ef;font-weight:800}'+
+  '#est-matricula-aproveitamento .sge-stat-table .first-col{background:#e5e1ef;font-weight:800;width:112px}'+
+  '#est-matricula-aproveitamento .sge-stat-table tbody th{font-size:10px}'+
+  '#est-matricula-aproveitamento .sge-stat-table tbody td{font-weight:600}'+
+  '@media(max-width:760px){#est-matricula-aproveitamento{padding:10px}#est-matricula-aproveitamento .sge-stat-turma{padding:8px}#est-matricula-aproveitamento .sge-stat-table{font-size:9px;min-width:1060px}}';
+ document.head.appendChild(style);
+}
 function setPersistStatus(message,ok){
  const el=$('est-stats-persist-status');if(!el)return;
  el.textContent=message;
@@ -191,6 +212,7 @@ async function render(){
  if(renderBusy)return;
  renderBusy=true;
  try{
+  ensureStyles();
   const data=await computeAll();
   const filterKey=String($('est-cls')?.value||'')+'|'+String($('est-trm')?.value||'');
   const renderKey=data.year+'|'+filterKey+'|'+JSON.stringify(snapshotPayload(data));
@@ -258,7 +280,7 @@ function exportExcel(data){
  const wb=X.utils.book_new(),seen=new Set();
  data.groups.forEach(g=>{
   const item=addStyledSheet(X,g);let name=item.name,n=2;
-  while(seen.has(name)){const suffix=' ('+n+++')';name=item.name.slice(0,31-suffix.length)+suffix;}
+  while(seen.has(name)){const suffix=' ('+n+')';n++;name=item.name.slice(0,31-suffix.length)+suffix;}
   seen.add(name);X.utils.book_append_sheet(wb,item.ws,name);
  });
  wb.Props={Title:'Matrícula e Aproveitamento — '+data.year,Subject:'Estatística escolar por turma',Author:'SGE Escolar',CreatedDate:new Date()};
