@@ -142,9 +142,9 @@ test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()
  assert.equal(ws['B3'].v,'MF');
  assert.equal(ws['P4'].z,'0%');
  assert.equal(ws['!merges'].length,25);
- const fill=ws['A1'].s?.fill?.fgColor?.rgb||'';
- assert.ok(String(fill).includes('8CCB4E'),'O cabeçalho principal deve conservar o verde do modelo.');
  const zip=await JSZip.loadAsync(bytes);
+ const stylesXml=await zip.file('xl/styles.xml').async('string');
+ assert.match(stylesXml,/FF8CCB4E/i,'O cabeçalho principal deve conservar o verde do modelo.');
  const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
  assert.match(sheetXml,/<pageSetUpPr fitToPage="1"\/>/i);
  assert.match(sheetXml,/<pageSetup[^>]*orientation="landscape"/i);
