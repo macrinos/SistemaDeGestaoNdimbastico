@@ -1301,7 +1301,7 @@
       }
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
       setRich('E' + guardianRow, [
-        { text: 'Encarregado de educação\\u00A0', bold: false },
+        { text: 'Encarregado de educação ', bold: false },
         ...underlineField(guardian, 65)
       ]);
       setRich('P' + guardianRow, [
@@ -1313,7 +1313,7 @@
       // Se houver mais de dois números, conservar os restantes no segundo grupo.
       const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean);
       setRich('E' + contactsRow, [
-        { text: 'Contactos\\u00A0', bold: false },
+        { text: 'Contactos ', bold: false },
         ...underlineField(contactParts[0] || '', 55),
         { text: '/', bold: false },
         ...underlineField(contactParts.slice(1).join(' / '), 105)
