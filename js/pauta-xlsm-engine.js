@@ -1676,7 +1676,7 @@
     // as fórmulas do próprio modelo acrescentam « Classe» nos Termos.
     // Escrever «9ª Classe» aqui duplicava o sufixo no cabeçalho exportado.
     const classText = ['7','8','9'].includes(String(classCode))
-      ? String(classLabel).replace(/\\s+Classe$/i, '').trim()
+      ? String(classLabel).replace(/\s+Classe$/i, '').trim()
       : classLabel;
     const addr = value => String(value || '').split('!').pop();
     const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
