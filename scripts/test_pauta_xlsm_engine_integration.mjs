@@ -49,24 +49,8 @@ async function sheetXml(zip, sheetName) {
 async function sheetDoc(zip, sheetName) {
   return readXml(await sheetXml(zip, sheetName));
 }
-const parsedSheetXmlCache = new Map();
-function cellValueXml(xml, ref) {
-  let doc=parsedSheetXmlCache.get(xml);
-  if(!doc){
-    doc=readXml(xml);
-    parsedSheetXmlCache.set(xml,doc);
-  }
-  const cell=cellIndex(doc).get(ref);
-  if(!cell)return '';
-  const type=cell.getAttribute('t')||'';
-  if(type==='inlineStr'){
-    return [...cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')]
-      .map(node=>node.textContent||'').join('');
-  }
-  return cell.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','v')[0]?.textContent||'';
-}
 function decodeXmlText(value) {
-  return String(value||'').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
+  return String(value||'').replace(/&(#x[0-9a-f]+|#\\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
     if(entity[0]==='#'){
       const hex=entity[1]?.toLowerCase()==='x';
       const code=Number.parseInt(entity.slice(hex?2:1),hex?16:10);
@@ -76,26 +60,40 @@ function decodeXmlText(value) {
   });
 }
 
-// Lê apenas a célula pedida no XML original. Não cria um índice DOM com
-// centenas de milhares de células para validar somente os 80 campos fixos.
+// Um único percurso pelo XML cria o índice das células, sem construir DOM
+// para a folha «Termos de Frequência» (que contém milhares de células).
+const parsedSheetXmlCache = new Map();
+function cellRecords(xml) {
+  let records=parsedSheetXmlCache.get(xml);
+  if(records)return records;
+  records=new Map();
+  const pattern=/<c\\b([^>]*?)(?:\\/>|>([\\s\\S]*?)<\\/c>)/g;
+  let match;
+  while((match=pattern.exec(xml))){
+    const attrs=match[1]||'', body=match[2]||'';
+    const ref=(attrs.match(/\\br="([^"]+)"/)||[])[1];
+    if(!ref)continue;
+    const type=(attrs.match(/\\bt="([^"]+)"/)||[])[1]||'';
+    const value=(body.match(/<v(?:\\s[^>]*)?>([\\s\\S]*?)<\\/v\\s*>/)||[])[1]||'';
+    const inline=type==='inlineStr'
+      ? Array.from(body.matchAll(/<t(?:\\s[^>]*)?>([\\s\\S]*?)<\\/t\\s*>/g),m=>decodeXmlText(m[1])).join('')
+      : '';
+    records.set(ref,{type,value:decodeXmlText(value),inline,formula:/<f(?:\\s|>)/.test(body)});
+  }
+  parsedSheetXmlCache.set(xml,records);
+  return records;
+}
+function cellValueXml(xml, ref) {
+  const cell=cellRecords(xml).get(ref);
+  if(!cell)return '';
+  return cell.type==='inlineStr'?cell.inline:cell.value;
+}
 function cellDisplayText(sheetXml, ref, sharedStrings) {
-  assert.match(ref,/^[A-Z]{1,3}\d+$/,'Referência de célula inválida');
-  const cellMatch=sheetXml.match(new RegExp(
-    '<c\\b(?=[^>]*\\br="'+ref+'"(?:\\s|>))([^>]*)>([\\s\\S]*?)<\\/c\\s*>'
-  ));
-  if(!cellMatch)return '';
-  const attributes=cellMatch[1]||'';
-  const body=cellMatch[2]||'';
-  const type=(attributes.match(/\bt="([^"]+)"/)||[])[1]||'';
-  if(type==='s'){
-    const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
-    return sharedStrings[Number(value)]||'';
-  }
-  if(type==='inlineStr'){
-    return Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('');
-  }
-  const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
-  return decodeXmlText(value);
+  assert.match(ref,/^[A-Z]{1,3}\\d+$/,'Referência de célula inválida');
+  const cell=cellRecords(sheetXml).get(ref);
+  if(!cell)return '';
+  if(cell.type==='s')return sharedStrings[Number(cell.value)]||'';
+  return cell.type==='inlineStr'?cell.inline:cell.value;
 }
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
@@ -285,7 +283,7 @@ async function generate(classCode,mapFile,template,options={}) {
   const mini=await sheetDoc(zip,map.sheets.miniGrades); mark('folha Mini-Pautas inspeccionada');
   const studentData=await sheetDoc(zip,map.sheets.studentData); mark('folha Dados dos Alunos inspeccionada');
   const termosXml=await sheetXml(zip,'Termos de Frequência'); mark('XML dos Termos carregado',termosXml.length+' caracteres');
-  const termosDoc=readXml(termosXml); mark('DOM dos Termos construído');
+  mark('XML dos Termos pronto para auditoria selectiva');
   const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
   const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
     .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
@@ -366,7 +364,7 @@ async function generate(classCode,mapFile,template,options={}) {
     'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
   mark('a indexar mesclagens');
-  const actualMerges=new Set([...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','mergeCell')].map(node=>node.getAttribute('ref')));
+  const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\\b[^>]*\\bref="([^"]+)"/g),match=>match[1]));
   for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
   mark('mesclagens validadas',actualMerges.size+' intervalos');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
@@ -381,7 +379,7 @@ async function generate(classCode,mapFile,template,options={}) {
   }
   assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
   mark('desenhos validados');
-  const termRows=[...termosDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','row')].map(row=>Number(row.getAttribute('r')));
+  const termRows=Array.from(termosXml.matchAll(/<row\\b[^>]*\\br="(\\d+)"/g),match=>Number(match[1]));
   mark('linhas dos Termos indexadas',termRows.length+' linhas');
   assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
