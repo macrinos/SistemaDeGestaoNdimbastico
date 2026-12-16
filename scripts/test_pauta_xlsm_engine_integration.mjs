@@ -450,6 +450,7 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
   const exemplarMergeSet=new Set(exemplarMergeList);
   const expectedMerges=new Set(templateMerges);
+  for(let i=0;i<students.length;i++) expectedMerges.add('F'+(14+i*48)+':H'+(14+i*48));
   for(let i=0;i<students.length;i++){
     const row=16+i*48;
     expectedMerges.delete('E'+row+':AC'+row);
@@ -469,6 +470,10 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.deepEqual([...actualMerges].sort(),[...expectedMerges].sort(),classCode+': as mesclagens geradas não correspondem ao modelo com os campos de identificação separados');
   if(classCode==='9'){
     for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
+  }
+  for(let i=0;i<students.length;i++){
+    const row=14+i*48;
+    assert.ok(actualMerges.has('F'+row+':H'+row),classCode+': campo da data de nascimento não está mesclado como no exemplar na linha '+row);
   }
   mark('mesclagens validadas',actualMerges.size+' intervalos preservados');
   const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
