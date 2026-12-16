@@ -736,12 +736,20 @@ for(const [code,,template] of specs){
   }));
 }
 
-for(const [code,map,template] of specs) {
-  console.log(`\n========== MODELO ${code} / ${template} ==========`);
-  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
+const languageCasesOnly = process.argv.includes('--language-cases-only');
+const coreModelsOnly = process.argv.includes('--core-models-only');
+
+if (!languageCasesOnly) {
+  for(const [code,map,template] of specs) {
+    console.log(`\n========== MODELO ${code} / ${template} ==========`);
+    await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
+  }
+  console.log('PASS Integração XLSM: cinco modelos executados; 290 registos base; VBA preservado.');
 }
-console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
-await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
-await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
-console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
-console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.')
+
+if (!coreModelsOnly) {
+  console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
+  console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
+}
