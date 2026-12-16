@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
 const migration=fs.readFileSync(new URL('../supabase/migrations/20261216193000_estatisticas_escolares.sql',import.meta.url),'utf8');
 
-function createHarness(XLSXOverride){
+function createHarness(XLSXOverride,JSZipOverride){
  const year='2025/2026';
  const students=[
   {id:'s7m',classe:'7',turma:'A',sexo:'M'},
@@ -31,7 +31,7 @@ function createHarness(XLSXOverride){
  const fallbackNote=notes.find(n=>n.alunoId==='s7m'&&n.disciplina==='Biologia');
  fallbackNote.mt1=null;fallbackNote.mac1=10;fallbackNote.npt1=14;
  const persisted={rows:[],upsertOptions:null};
- const workbook={value:null,filename:null};
+ const workbook={value:null,filename:null,blob:null,clicked:false};
  const mockXLSX={
   utils:{
    book_new:()=>({SheetNames:[],Sheets:{}}),
@@ -44,9 +44,12 @@ function createHarness(XLSXOverride){
  const XLSX=XLSXOverride||mockXLSX;
  const context={
   console:{log(){},warn(){},error(){}},
-  document:{readyState:'loading',addEventListener(){}},
+  document:{readyState:'loading',addEventListener(){},createElement(){return {style:{},click(){workbook.clicked=true;},remove(){}};},body:{appendChild(){}}},
+  URL:{createObjectURL(blob){workbook.blob=blob;return 'blob:statistics';},revokeObjectURL(){}},
+  setTimeout:fn=>fn(),
   Date,Map,Set,Promise,Number,String,Array,Object,Math,JSON,RegExp,
   XLSX,
+  JSZip:JSZipOverride,
   S:{ano:year},
   currentUser:{id:'admin-1'},
   dbByIdx:async()=>students,
@@ -125,28 +128,26 @@ test('migração protege e limpa os snapshots estatísticos no reset escolar',()
 
 test('gera um XLSX real com estilos, mesclagens e impressão horizontal',async()=>{
  const require=(await import('node:module')).createRequire(import.meta.url);
- const XLSX=require('xlsx-js-style');
- const h=createHarness(XLSX);
- const filename='estatistica_matricula_aproveitamento_2025_2026.xlsx';
- try{
-  await h.api.exportExcel();
-  assert.ok(fs.existsSync(filename),'O ficheiro XLSX deve ser criado.');
-  const wb=XLSX.readFile(filename,{cellStyles:true});
-  const JSZip=require('jszip');
-  const zip=await JSZip.loadAsync(fs.readFileSync(filename));
-  const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
-  assert.equal(wb.SheetNames.length,3);
-  const ws=wb.Sheets[wb.SheetNames[0]];
-  assert.equal(ws['A1'].v,'MATRÍCULA E APROVEITAMENTO');
-  assert.equal(ws['B2'].v,'C/APROV.');
-  assert.equal(ws['B3'].v,'MF');
-  assert.equal(ws['P4'].z,'0%');
-  assert.equal(ws['!merges'].length,25);
-  assert.match(sheetXml,/<pageSetup[^>]*orientation="landscape"/i);
-  assert.match(sheetXml,/<pageMargins[^>]*left=/i);
-  const fill=ws['A1'].s?.fill?.fgColor?.rgb||'';
-  assert.ok(String(fill).includes('8CCB4E'),'O cabeçalho principal deve conservar o verde do modelo.');
- }finally{
-  if(fs.existsSync(filename))fs.unlinkSync(filename);
- }
+ const XLSX=require('xlsx-js-style'),JSZip=require('jszip');
+ const h=createHarness(XLSX,JSZip);
+ await h.api.exportExcel();
+ assert.ok(h.workbook.blob,'O XLSX deve ser convertido num Blob para download.');
+ assert.equal(h.workbook.clicked,true,'O download do Excel deve ser iniciado.');
+ const bytes=new Uint8Array(await h.workbook.blob.arrayBuffer());
+ const wb=XLSX.read(bytes,{type:'array',cellStyles:true});
+ assert.equal(wb.SheetNames.length,3);
+ const ws=wb.Sheets[wb.SheetNames[0]];
+ assert.equal(ws['A1'].v,'MATRÍCULA E APROVEITAMENTO');
+ assert.equal(ws['B2'].v,'C/APROV.');
+ assert.equal(ws['B3'].v,'MF');
+ assert.equal(ws['P4'].z,'0%');
+ assert.equal(ws['!merges'].length,25);
+ const fill=ws['A1'].s?.fill?.fgColor?.rgb||'';
+ assert.ok(String(fill).includes('8CCB4E'),'O cabeçalho principal deve conservar o verde do modelo.');
+ const zip=await JSZip.loadAsync(bytes);
+ const sheetXml=await zip.file('xl/worksheets/sheet1.xml').async('string');
+ assert.match(sheetXml,/<pageSetUpPr fitToPage="1"\/>/i);
+ assert.match(sheetXml,/<pageSetup[^>]*orientation="landscape"/i);
+ assert.match(sheetXml,/<pageMargins[^>]*left=/i);
 });
+
