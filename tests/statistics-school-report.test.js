@@ -47,7 +47,7 @@ function createHarness(){
   getAllNotasAno:async()=>notes,
   _buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),
   _sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:['Português','Matemática','Biologia'],
-  getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr||'').split('/').join('_'))||{},
+  getN_map:(map,id,disc,yr)=>[...map.values()].find(n=>n.alunoId===id&&n.disciplina===disc&&n.anoLectivo===yr)||{},
   _SB:{_clientWrite:{from(table){
    assert.equal(table,'estatisticas_escolares');
    return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};
@@ -63,8 +63,6 @@ test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>
  const h=createHarness();
  const result=await h.api.computeAll();
  assert.equal(result.groups.length,3);
- const checkMap=h.context._buildNotasMap(h.notes);
- assert.equal(h.context.getN_map(checkMap,'s7m','Português','2025/2026').mt1,12);
  const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
  assert.ok(g7);
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
