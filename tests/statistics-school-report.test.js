@@ -127,6 +127,11 @@ test('estatística exige classe e turma e mantém os valores legíveis em fundo 
  assert.match(source,/color:#000!important/);
  assert.match(source,/-webkit-text-fill-color:#000!important/);
 });
+test('relatório complementar não apresenta tabela de alunos com deficiência e exige turma seleccionada',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.doesNotMatch(model,/NÚMERO DE ALUNOS COM DEFICIÊNCIA|d\.disStats|ALUNOS COM DEFICIÊNCIA/);
+ assert.match(model,/!selectedClass\|\|!selectedTurma/);
+});
 test('migração protege e limpa os snapshots estatísticos no reset escolar',()=>{
  assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.estatisticas_escolares/i);
  assert.match(migration,/ENABLE ROW LEVEL SECURITY/i);
