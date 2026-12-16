@@ -822,8 +822,8 @@
         </div>
       </div>
       <div class="fbar">
-        <div class="fg"><label class="fl">Classe</label><select class="fc" id="est-cls"><option value="">Todas</option></select></div>
-        <div class="fg"><label class="fl">Turma</label><select class="fc" id="est-trm"><option value="">Todas</option></select></div>
+        <div class="fg"><label class="fl">Classe</label><select class="fc" id="est-cls"><option value="">Seleccione a classe</option></select></div>
+        <div class="fg"><label class="fl">Turma</label><select class="fc" id="est-trm"><option value="">Seleccione a turma</option></select></div>
         <div class="fg"><label class="fl">Trimestre</label>
           <select class="fc" id="est-tri"><option value="">Geral</option><option value="1">1º Trimestre</option><option value="2">2º Trimestre</option><option value="3">3º Trimestre</option></select>
         </div>
@@ -1070,22 +1070,18 @@
         </div>
       </div>
 
-      <div class="card mt" id="section-teacher-assignments">
-        <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Gestão Pedagógica dos Professores</div>
-        <div class="alert a-in mb">Organize as disciplinas atribuídas aos professores e os Directores de Turma. As atribuições continuam a alimentar as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
-        <div class="teacher-assignments-grid" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
-          <section style="min-width:0">
-            <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ac)">📚 Disciplinas dos Professores</div>
-            <div id="def-profs-list" style="margin-bottom:10px"></div>
-            <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
-          </section>
-          <section style="min-width:0">
-            <div style="font-weight:700;font-size:13px;margin-bottom:8px;color:var(--ac)">👩‍🏫 Directores de Turma</div>
-            <div class="alert a-in" style="margin-bottom:10px;font-size:11px">A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
-            <div id="d-dt-list"></div>
-            <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
-          </section>
-        </div>
+      <div class="card mt" id="section-teacher-disciplines">
+        <div class="card-title mb" style="margin-bottom:12px">📚 Disciplinas dos Professores</div>
+        <div class="alert a-in mb">Atribua disciplinas, classes e turmas aos professores. Estas atribuições alimentam as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
+        <div id="def-profs-list" style="margin-bottom:10px"></div>
+        <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
+      </div>
+
+      <div class="card mt" id="section-teacher-directors">
+        <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Directores de Turma</div>
+        <div class="alert a-in mb" style="font-size:11px">A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
+        <div id="d-dt-list"></div>
+        <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
       </div>
 
       <div class="card mt" style="display:none" aria-hidden="true">
