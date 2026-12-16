@@ -108,8 +108,10 @@ $function$;
 
 DROP TRIGGER IF EXISTS sge_clear_school_statistics_after_reset
   ON public.sge_system_reset_state;
+DROP TRIGGER IF EXISTS sge_clear_school_statistics_before_reset
+  ON public.sge_system_reset_state;
 
-CREATE TRIGGER sge_clear_school_statistics_after_reset
+CREATE TRIGGER sge_clear_school_statistics_before_reset
   BEFORE UPDATE OF generation ON public.sge_system_reset_state
   FOR EACH ROW
   EXECUTE FUNCTION public.sge_clear_school_statistics_on_reset();
