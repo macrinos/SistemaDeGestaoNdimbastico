@@ -1229,7 +1229,7 @@
       const student = students[i] || {};
       const offset = i * 48;
       for (const [ref, value] of Object.entries(fixedHeader)) {
-        if (writer.set(ref.replace(/(\\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
+        if (writer.set(ref.replace(/(\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
           throw new Error('Não foi possível repor o cabeçalho fixo do Termo de Frequência em ' + termName + '!' + ref + '.');
         }
       }
