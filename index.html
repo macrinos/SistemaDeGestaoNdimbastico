@@ -1954,6 +1954,12 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div class="alert a-wa mb">Limpa apenas o cache local do SGE (IndexedDB, cookies e localStorage do sistema). Não elimina os registos guardados no Supabase; estes serão novamente carregados quando iniciar sessão.</div>
               <button class="btn btn-d" id="btn-limpar-navegacao">🧹 Limpar Cache Local</button>
               <div id="limpar-nav-status" style="display:none;margin-top:8px;font-size:11px;color:var(--tx2)"></div>
+              <div class="alert a-wa mb" style="margin-top:14px">
+                <strong>☢️ Operação irreversível — apenas Administrador.</strong>
+                Apaga os registos escolares, notas, históricos/importações, professores e contas dos restantes utilizadores no servidor. Preserva a conta e as permissões do Administrador, definições institucionais, currículos e insígnia.
+              </div>
+              <button class="btn btn-d" id="btn-resetar-sistema" style="display:none">☢️ Resetar Sistema</button>
+              <div id="reset-system-status" style="display:none;margin-top:10px;font-size:12px;color:var(--tx2);white-space:pre-wrap"></div>
             </div>
           </div>
         </section>
