@@ -317,6 +317,6 @@ function init(){
  if($('tab-estatistica')?.classList.contains('active'))setTimeout(render,300);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
-window.SGEStatistics={render,computeAll,exportExcel:async()=>exportExcel(await computeAll())};
+window.SGEStatistics={render,computeAll,save:async()=>persist(await computeAll()),exportExcel:async()=>exportExcel(await computeAll())};
 console.log('[SGE-STATS] Matrícula e aproveitamento por turma carregado.');
 })();
