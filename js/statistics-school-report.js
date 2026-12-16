@@ -1,6 +1,7 @@
 /* SGE Escolar — Matrícula e Aproveitamento por turma.
+   MF = Masculino + Feminino; F = apenas Feminino.
    Agrega dados de todas as classes, persiste apenas totais no Supabase
-   e exporta um livro Excel com uma folha por turma. */
+   e exporta um livro Excel com uma folha por classe. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -125,10 +126,15 @@ async function computeAll(){
 }
 function countCell(c,key,g){return c[key][g]||0;}
 function fmtPct(v){return Math.round((Number(v)||0)*100)+'%';}
+function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0);}
+function rateBoth(row,key,denominator){
+ const n=both(row.counts[key]),d=both(row[denominator]);
+ return d?n/d:0;
+}
 function valuesForRow(row,bottom){
  const c=row.counts,groups=bottom?GROUPS_BOTTOM:GROUPS_TOP;
  const out=[];
- groups.forEach((label,index)=>{
+ groups.forEach(label=>{
   let key='';
   if(label==='C/APROV.'||label==='APROVADOS')key='approved';
   else if(label==='S/APROV.'||label==='REPROVADOS')key='failed';
@@ -137,12 +143,12 @@ function valuesForRow(row,bottom){
   else if(label.startsWith('TRANSFERIDOS'))key='transferred';
   else if(label==='AVALIADOS')key='evaluated';
   else if(label==='MATRICULADOS')key='enrolled';
-  if(key==='evaluated'||key==='enrolled'){out.push(row[key].M,row[key].F);return;}
-  if(key){out.push(countCell(c,key,'M'),countCell(c,key,'F'));return;}
-  if(label==='% C/APROV.'||label==='% APROV.')out.push(fmtPct(row.rates.approved.M),fmtPct(row.rates.approved.F));
-  else if(label==='% S/APROV.'||label==='% REPROV.')out.push(fmtPct(row.rates.failed.M),fmtPct(row.rates.failed.F));
-  else if(label==='% REND.')out.push(fmtPct(row.rates.yield.M),fmtPct(row.rates.yield.F));
-  else if(label==='% ABANDONO')out.push(fmtPct(row.rates.abandonment.M),fmtPct(row.rates.abandonment.F));
+  if(key==='evaluated'||key==='enrolled'){out.push(both(row[key]),row[key].F);return;}
+  if(key){out.push(both(c[key]),countCell(c,key,'F'));return;}
+  if(label==='% C/APROV.'||label==='% APROV.')out.push(fmtPct(rateBoth(row,'approved','evaluated')),fmtPct(row.rates.approved.F));
+  else if(label==='% S/APROV.'||label==='% REPROV.')out.push(fmtPct(rateBoth(row,'failed','evaluated')),fmtPct(row.rates.failed.F));
+  else if(label==='% REND.')out.push(fmtPct(rateBoth(row,'approved','enrolled')),fmtPct(row.rates.yield.F));
+  else if(label==='% ABANDONO')out.push(fmtPct(rateBoth(row,'dropout','enrolled')),fmtPct(row.rates.abandonment.F));
  });
  return out;
 }
