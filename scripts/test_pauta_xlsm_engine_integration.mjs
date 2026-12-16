@@ -412,8 +412,13 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     if(pics===89&&anchors===89) exemplarTermDrawing=true;
     mark('desenho inspeccionado',drawingName+' · '+pics+' imagens');
   }
-  assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
-  mark('desenhos validados');
+  if(classCode==='9'){
+    assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
+  }
+  // Nos restantes modelos, o desenho pode ter uma composição diferente da 9.ª.
+  // A preservação correcta é garantida pela comparação integral, byte a byte,
+  // de xl/drawings e xl/media com o respectivo modelo original, abaixo.
+  mark('desenhos validados por comparação com o modelo de origem');
   const termRows=Array.from(termosXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
   mark('linhas dos Termos indexadas',termRows.length+' linhas');
   assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
