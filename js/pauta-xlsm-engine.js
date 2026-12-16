@@ -1692,7 +1692,7 @@
     return result;
   }
 
-  function writeTermHistory(pkg, students, disciplines, historyByStudent) {
+  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1793,6 +1793,53 @@
           }
         }
         counts.students++;
+        counts.enrollments++;
+      }
+      // Preencher também o bloco da matrícula actual. O histórico central
+      // contém apenas anos anteriores; as notas do ano activo vêm de notasMap.
+      const currentBlock = blockByClass[String(currentClass || '')];
+      if (currentBlock) {
+        const offset = i * 48;
+        const headerRow = 18 + offset;
+        const dataRow = 21 + offset;
+        const year = String(currentYear || '').trim();
+        const group = String(currentGroup || current.turma || '--');
+        const period = String(current.periodo || '--');
+        if (!year) throw new Error('O ano lectivo actual não está definido; os Termos de Frequência foram cancelados.');
+        put(currentBlock.startCol + headerRow, currentBlock.title, 'text');
+        put(currentBlock.groupCol + headerRow, 'Turma: ' + group, 'text');
+        // O número sequencial do aluno já é escrito por writeTermStudentIdentity
+        // na posição AA; não o substituir para evitar duplicar o cabeçalho.
+        put(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
+        put(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + year, 'text');
+
+        const director = directors.find(item =>
+          String(item.classe) === String(currentClass) && String(item.turma) === String(group));
+        if (director && director.nome) put(currentBlock.directorCol + (35 + offset), director.nome, 'text');
+
+        for (let d = 0; d < disciplines.length; d++) {
+          const discipline = disciplines[d];
+          const note = typeof window.getN_map === 'function'
+            ? window.getN_map(notesMap, current.id, discipline, year)
+            : null;
+          if (!note) continue;
+          const cols = currentBlock.dataCols;
+          const values = [note.mt1, note.mt2, note.mt3];
+          for (let j = 0; j < 3; j++) {
+            const value = values[j];
+            if (value !== null && value !== undefined && value !== '') {
+              put(cols[j] + (dataRow + d), value, 'number');
+              counts.grades++;
+            }
+          }
+          const mfd = typeof window.calcMFD === 'function'
+            ? window.calcMFD(note.mt1, note.mt2, note.mt3)
+            : null;
+          if (mfd !== null && mfd !== undefined && mfd !== '') {
+            put(cols[3] + (dataRow + d), Math.round(Number(mfd)), 'number');
+            counts.grades++;
+          }
+        }
         counts.enrollments++;
       }
       if ((i + 1) % 10 === 0 || i === students.length - 1) {
@@ -2070,7 +2117,7 @@
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
       reportProgress('histórico anterior carregado');
-      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory);
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group);
       reportProgress('histórico preenchido', JSON.stringify(historyStats));
       const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
         sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
