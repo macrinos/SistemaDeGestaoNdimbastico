@@ -94,6 +94,9 @@ test('guarda somente agregados por ano lectivo no Supabase',async()=>{
  assert.equal(row.ano_lectivo,'2025/2026');
  assert.equal(row.gerado_por,'admin-1');
  assert.equal(row.dados.length,4);
+ const groupA=row.dados.find(x=>x.classe==='7'&&x.turma==='A');
+ assert.deepEqual(JSON.parse(JSON.stringify(groupA.matriculados)),{MF:3,F:2});
+ assert.deepEqual(JSON.parse(JSON.stringify(groupA.trimestres[0].aprovados)),{MF:2,F:1});
  assert.ok(!JSON.stringify(row.dados).includes('s7m'));
  assert.equal(h.persisted.upsertOptions.onConflict,'ano_lectivo');
 });
