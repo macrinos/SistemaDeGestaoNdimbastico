@@ -103,7 +103,12 @@ jobs:
                 exit 1
               fi
             done
-            echo "PASS: $model contém os 58 processos distintos (PROC-${code}-1 a PROC-${code}-58)."
+            if grep -Fq '#MACRO?' "$text_file"; then
+              echo "ERRO: $model contém resultados #MACRO? na conversão PDF; o LibreOffice não executou a função VBA RESULTADOFINAL. O PDF não pode ser aprovado."
+              grep -Fn '#MACRO?' "$text_file" | head -20 || true
+              exit 1
+            fi
+            echo "PASS: $model contém os 58 processos distintos (PROC-${code}-1 a PROC-${code}-58) e não apresenta erros #MACRO?."
             rm -f "$text_file"
           done
       - name: Auditar paginação dos 58 termos por modelo
