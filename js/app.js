@@ -12680,9 +12680,6 @@ ${riscoHTML}
   const estCls = document.getElementById('est-cls');
   if (estCls) estCls.addEventListener('change',()=>{ popTurmas('est-trm',true); });
   
-  const estTrm = document.getElementById('est-trm');
-  if (estTrm) estTrm.addEventListener('change',()=>{});
-  
   const estTri = document.getElementById('est-tri');
   if (estTri) estTri.addEventListener('change', loadEst);
 
