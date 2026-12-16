@@ -5,6 +5,8 @@ on:
     branches: ['**']
     paths:
       - 'js/statistics-school-report.js'
+      - 'js/statistics-model-78.js'
+      - 'supabase/functions/reset-system/index.ts'
       - 'js/app.js'
       - 'index.html'
       - 'sw.js'
@@ -39,6 +41,7 @@ jobs:
         run: |
           node --check js/app.js
           node --check js/statistics-school-report.js
+          node --check js/statistics-model-78.js
           node --check sw.js
       - name: Instalar ExcelJS para gerar e validar o modelo
         run: npm install --no-save --no-package-lock exceljs@4.4.0
