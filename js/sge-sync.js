@@ -1042,9 +1042,10 @@
         if (error && error.message) throw error;
       }
 
-      // A primeira instalação invalida sempre o cache operacional antigo,
-      // mesmo na geração zero, porque ainda não foi validado pelo novo protocolo.
-      const mustInvalidate = stored === null || stored !== generation;
+      // Na geração zero ainda não ocorreu nenhum reset: preservar dados offline
+      // pendentes. Se o marcador faltar após um reset (geração > 0), invalidar.
+      // Qualquer divergência entre marcador e servidor também invalida o cache.
+      const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
       if (mustInvalidate) {
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
         clearTimeout(_localWriteTimer);
