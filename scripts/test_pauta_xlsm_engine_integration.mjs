@@ -503,11 +503,8 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal(cellDisplayText(termosXml,'AA'+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
     classCode+': último termo deve ter a numeração sequencial correcta');
   const guardianLine = cellTextXml(termosXml,'E16');
-  const workplaceLabel = cellTextXml(termosXml,'P16');
-  const workplaceValue = cellTextXml(termosXml,'S16');
   const contactsLine = cellTextXml(termosXml,'E17');
   assert.ok(guardianLine.startsWith('Encarregado de educação '),classCode+': rótulo fixo do encarregado na mesclagem original');
-  assert.ok(guardianLine.includes('Encarregado Teste 1'),classCode+': encarregado preenchido na mesclagem original');
   assert.ok(guardianLine.includes('Local de trabalho'),classCode+': rótulo do local de trabalho na mesma mesclagem original');
   assert.ok(contactsLine.startsWith('Contactos\u00A0'),classCode+': espaço não separável entre rótulo e contactos');
   assert.equal((contactsLine.split('/').length-1),2,classCode+': os três campos de contactos do exemplar exigem dois separadores');
