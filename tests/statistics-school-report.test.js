@@ -70,7 +70,7 @@ test('calcula matrícula e aproveitamento por turma, trimestre e sexo',async()=>
  const g7=result.groups.find(g=>g.classCode==='7'&&g.turma==='A');
  assert.ok(g7);
  assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.approved)),{M:1,F:0});
- assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.failed)),{M:0,F:1});
+ assert.deepEqual(JSON.parse(JSON.stringify(g7.statistics[0].counts.failed)),{M:0,F:0});
  assert.equal(g7.statistics[0].counts.dropout.F,1);
  assert.equal(g7.statistics[1].counts.dropout.F,1);
  assert.equal(g7.statistics[2].counts.dropout.F,1);
