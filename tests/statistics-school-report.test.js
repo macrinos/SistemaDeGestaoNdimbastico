@@ -122,6 +122,21 @@ test('exporta todas as turmas num único XLSX real, com modelo e impressão por 
  assert.equal(ws.model.merges.length,25);
 });
 
+test('indicadores gerais da escola não dependem do filtro classe/turma',()=>{
+ const app=fs.readFileSync(new URL('../js/app.js',import.meta.url),'utf8');
+ const start=app.indexOf('async function loadEst(){'),end=app.indexOf('function toggleEstChart',start);
+ const load=app.slice(start,end);
+ assert.doesNotMatch(load,/alunos\s*=\s*alunos\.filter\(a=>a\.classe===c&&a\.turma===t\)/);
+ assert.doesNotMatch(load,/if\(!c\|\|!t\)\s*\{/);
+ const report=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+ assert.match(report,/ESTATÍSTICA GERAL DA ESCOLA/);
+ assert.doesNotMatch(report,/Seleccione uma classe e uma turma para consultar a estatística/);
+});
+test('modelo complementar bloqueia renderização concorrente e aplica texto preto forçado',()=>{
+ const model=fs.readFileSync(new URL('../js/statistics-model-78.js',import.meta.url),'utf8');
+ assert.match(model,/if\(renderBusy\)\{renderAgain=true;return;\}/);
+ assert.match(model,/color:#000!important;-webkit-text-fill-color:#000!important/);
+});
 test('estatística exige classe e turma e mantém os valores legíveis em fundo branco',()=>{
  assert.match(source,/Seleccione uma classe e uma turma para consultar a estatística/);
  assert.match(source,/color:#000!important/);
