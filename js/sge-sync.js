@@ -1027,6 +1027,9 @@
       delete generationHeaders['x-sge-generation'];
       delete generationHeaders['X-SGE-GENERATION'];
       client.rest.headers = generationHeaders;
+      if (client.functions && client.functions.headers) {
+        client.functions.headers = { ...generationHeaders };
+      }
       window._SGE_RESET_GENERATION = generation;
 
       let stored = null;
