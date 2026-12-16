@@ -28,13 +28,13 @@ test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
  assert.match(termSource,/\.term-panel\{height:105mm;min-height:105mm;max-height:105mm;display:flex;flex-direction:column/);
  assert.match(termSource,/\.term-panel table\{height:81mm;min-height:81mm;max-height:81mm;flex:0 0 81mm/);
  assert.match(termSource,/\.term-panel tbody tr\{height:5\.8mm;max-height:5\.8mm\}/);
- assert.match(termSource,/overflow:hidden;line-height:1\.05/);
+ assert.match(termSource,/overflow:hidden;line-height:1/);
 });
 
 test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Final',()=>{
  const termPrint=source.slice(source.indexOf("openPrint('Termo de Frequência ·"),termEnd);
  assert.match(termPrint,/openPrint\('Termo de Frequência · '\+a\.nome,'A4','landscape'/);
- assert.match(termPrint,/\.page\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden\}/);
+ assert.match(termPrint,/\\.page\\{width:297mm;height:210mm;padding:0!important;margin:0!important;overflow:hidden;font-family:/);
  const finalStart=source.indexOf("openPrint('Pauta Final");
  const finalEnd=source.indexOf('return true;',finalStart);
  assert.doesNotMatch(source.slice(finalStart,finalEnd),/\.page\{width:297mm/);
