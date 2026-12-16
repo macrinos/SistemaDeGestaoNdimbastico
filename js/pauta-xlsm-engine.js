@@ -1374,6 +1374,10 @@
         throw new Error('Não foi possível alinhar a data de nascimento com o exemplar em ' + termName + '!' + birthMerge + '.');
       }
       setRich(birthCell, blackBold(birth ? formatPortugueseDate(student.dnasc) : ''));
+      // A coluna I é o espaçador entre a data de nascimento e «filho de».
+      // Alguns modelos antigos contêm um zero residual nesta posição; limpá-lo
+      // em todos os termos evita que apareça como dado do aluno no PDF.
+      write('I' + (14 + offset), '');
       if (birth) stats.birthDates++;
 
       setRich('L' + (14 + offset), blackBold(father));
