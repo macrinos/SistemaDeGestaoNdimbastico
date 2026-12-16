@@ -147,6 +147,9 @@ async function generate(classCode,mapFile,template,options={}) {
   const templateBytes=fs.readFileSync(path.join(root,template));
   const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
   const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
+  const templateTermRows=Array.from(templateTermsXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
+  const templateMaxTermRow=Math.max(0,...templateTermRows);
+  assert.ok(templateMaxTermRow>0,classCode+': modelo original sem linhas na folha Termos de Frequência');
   const templateMerges=new Set(Array.from(templateTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
   console.log('[XLSM '+classCode+'] mesclagens no modelo original',templateMerges.size);
   const students=fixture(classCode,group,!!options.tie);
@@ -420,8 +423,10 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   // de xl/drawings e xl/media com o respectivo modelo original, abaixo.
   mark('desenhos validados por comparação com o modelo de origem');
   const termRows=Array.from(termosXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
-  mark('linhas dos Termos indexadas',termRows.length+' linhas');
-  assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar');
+  const generatedMaxTermRow=Math.max(0,...termRows);
+  mark('linhas dos Termos indexadas',termRows.length+' linhas; máximo '+generatedMaxTermRow+'; modelo '+templateMaxTermRow);
+  assert.ok(generatedMaxTermRow>=templateMaxTermRow,classCode+': a folha Termos gerada termina na linha '+generatedMaxTermRow+' antes do modelo original ('+templateMaxTermRow+')');
+  if(classCode==='9') assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar de referência');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
   assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
