@@ -14,6 +14,8 @@ test('Termos EJA reproduzem os três blocos e as secções do modelo oficial',()
  for(const label of ['L. Portuguesa','L. Estrangeira','Matemática','Biologia','Física','Química','Geografia','História','Ed. Física','E. M. Cívica','Ed. Visual e Plástica','Ed. Laboral','Empreendedorismo'])assert.ok(source.includes(label));
  for(const label of ['INFORMAÇÕES IMPORTANTES','Disciplina com maior aproveitamento','Tendências reveladas','Aproveitamento final do I Ciclo','Data de conclusão do I Ciclo','O CONSELHO DE NOTAS','O SUBDIRECTOR PEDAGÓGICO','O DIRECTOR'])assert.ok(source.includes(label));
  assert.match(source,/Rúbrica do\(a\) Director\(a\)/);
+ assert.match(source,/const directorMarkup=showDirector\?'O DIRECTOR DE TURMA':''/);
+ assert.match(source,/Resultado Final:/);
  assert.match(source,/data:image\/jpeg;base64,/);
 });
 test('Termos são impressos numa única página A4 paisagem sem margens',()=>{
