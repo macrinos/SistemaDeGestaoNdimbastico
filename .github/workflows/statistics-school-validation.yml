@@ -47,6 +47,8 @@ jobs:
       - name: Confirmar integração do módulo e modelo
         run: |
           grep -q 'js/statistics-school-report.js' index.html
+          grep -q 'js/statistics-model-78.js' index.html
           grep -q 'exceljs@4.4.0' js/statistics-school-report.js
           grep -q 'statistics-school-report.js' sw.js
+          grep -q 'statistics-model-78.js' sw.js
           grep -q 'estatisticas_escolares' supabase/migrations/20261216200538_estatisticas_escolares.sql
