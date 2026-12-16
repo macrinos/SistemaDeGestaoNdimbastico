@@ -103,6 +103,33 @@ jobs:
             echo "PASS: $model contém os 58 processos distintos (PROC-${code}-1 a PROC-${code}-58)."
             rm -f "$text_file"
           done
+      - name: Auditar paginação dos 58 termos por modelo
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          declare -A model_codes=( [pauta-7]=7 [pauta-8]=8 [pauta-9]=9 [pauta-EJA1]=EJA1 [pauta-EJA2]=EJA2 )
+          for model in "${!model_codes[@]}"; do
+            pdf="artifacts/pautas-pdf/${model}.pdf"
+            code="${model_codes[$model]}"
+            text_file="$(mktemp)"
+            pdftotext -layout "$pdf" "$text_file"
+            python3 - "$text_file" "$model" "$code" <<'PY'
+          import pathlib, re, sys
+          text = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          model, code = sys.argv[2], sys.argv[3]
+          pages = text.split("\\f")
+          title = "TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO"
+          term_pages = [p for p in pages if title in p.upper()]
+          if len(term_pages) != 58:
+              raise SystemExit(f"ERRO: {model} tem {len(term_pages)} páginas com título de termo; esperadas 58.")
+          split_pages = [i + 1 for i, p in enumerate(pages) if title in p.upper() and p.upper().count("REPÚBLICA DE ANGOLA") > 1]
+          if split_pages:
+              raise SystemExit(f"ERRO: {model} começa termos seguintes na mesma página: {split_pages}")
+          print(f"PASS: {model} tem 58 páginas de termos, sem cabeçalhos de termos seguintes na mesma página.")
+          PY
+            rm -f "$text_file"
+          done
       - name: Publicar PDFs para inspecção visual
         if: always()
         uses: actions/upload-artifact@v4
