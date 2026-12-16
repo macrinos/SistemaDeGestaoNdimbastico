@@ -801,7 +801,7 @@ window.cleanSupabaseData = cleanSupabaseData;
     }
     const generationHeaders = { ..._supabaseClient.rest.headers };
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
       generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
       delete generationHeaders['x-sge-generation'];
       delete generationHeaders['X-SGE-GENERATION'];
