@@ -236,12 +236,12 @@ function cellStyle(fill,bold,align,fontSize){
 function addStyledSheet(X,group){
  const rows=[
   ['MATRÍCULA E APROVEITAMENTO',...Array(22).fill('')],
-  ['TRIMESTRE',...GROUPS_TOP.flatMap(()=>['',''])],
+  ['TRIMESTRE',...GROUPS_TOP.flatMap(g=>[g,''])],
   ['',...GROUPS_TOP.flatMap(()=>['MF','F'])],
   ['I TRIMESTRE',...valuesForRow(group.statistics[0],false)],
   ['II TRIMESTRE',...valuesForRow(group.statistics[1],false)],
   Array(23).fill(''),
-  ['TRIMESTRE',...GROUPS_BOTTOM.flatMap(()=>['',''])],
+  ['TRIMESTRE',...GROUPS_BOTTOM.flatMap(g=>[g,''])],
   ['',...GROUPS_BOTTOM.flatMap(()=>['MF','F'])],
   ['III TRIMESTRE',...valuesForRow(group.statistics[2],true)]
  ];
