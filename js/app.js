@@ -8708,9 +8708,9 @@ async function loadEst(){
   let alunos = await dbByIdx('alunos','ano',S.ano);
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   if(!c||!t){
-    ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container','est-ranking-turmas'].forEach(id=>{
-      const el=$(id);if(el)el.innerHTML='<div class="empty"><div class="empty-ico">🔎</div><h3>Seleccione uma classe e uma turma para consultar a estatística.</h3></div>';
-    });
+    const filterMessage='<div class="empty"><div class="empty-ico">🔎</div><h3>Seleccione uma classe e uma turma para consultar a estatística.</h3></div>';
+    ['est-tbody','est-dis-tbody'].forEach(id=>{const el=$(id);if(el)el.innerHTML='<tr><td colspan="8" style="text-align:center;padding:18px;color:#000;font-weight:700">Seleccione uma classe e uma turma para consultar a estatística.</td></tr>';});
+    ['est-risco-lista','est-progress-bars','honra-container','est-ranking-turmas'].forEach(id=>{const el=$(id);if(el)el.innerHTML=filterMessage;});
     ['kpi-total','kpi-taxa-ap','kpi-media','kpi-disc-crit'].forEach(id=>{const el=$(id);if(el)el.textContent='—';});
     ['kpi-genero','kpi-ap-n','kpi-media-sub','kpi-disc-crit-sub'].forEach(id=>{const el=$(id);if(el)el.textContent='';});
     window._estDataAtual=null;
