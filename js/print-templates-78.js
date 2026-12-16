@@ -161,7 +161,6 @@ function ejaTermValue(n,key){
  if(!n)return '';
  if(key==='mfd'){const v=mfd(n);return v==null?'':num(v);}
  if(key==='mfed'){
-  if(n.rec!==null&&n.rec!==undefined&&n.rec!=='')return num(n.rec);
   const m=mfd(n),ne=n.ne;if((m==null)&&(ne==null||ne===''))return '';
   return num(Math.round(.6*(m==null?0:Number(m))+.4*(ne==null||ne===''?0:Number(ne))));
  }
