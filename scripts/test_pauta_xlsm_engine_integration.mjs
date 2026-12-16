@@ -584,6 +584,36 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     const after=await zip.file(drawingName).async('uint8array');
     assert.deepEqual([...after],[...before],classCode+': posição/relação de imagem alterada em '+drawingName);
   }
+  const canonicalXml = xml => {
+    const doc=readXml(xml);
+    const encode=node=>({
+      name:(node.namespaceURI||'')+'|'+(node.localName||node.nodeName),
+      attributes:[...node.attributes||[]].map(attr=>[(attr.namespaceURI||'')+'|'+(attr.localName||attr.name),attr.value]).sort((a,b)=>a[0].localeCompare(b[0])),
+      children:[...node.childNodes].filter(child=>child.nodeType===1).map(encode)
+    });
+    return JSON.stringify(encode(doc.documentElement));
+  };
+  const relationshipParts=Object.keys(original.files).filter(name=>name.endsWith('.rels')&&!original.files[name].dir).sort();
+  for(const relName of relationshipParts){
+    assert.ok(zip.file(relName),classCode+': relação removida '+relName);
+    const before=await original.file(relName).async('text');
+    const after=await zip.file(relName).async('text');
+    assert.equal(canonicalXml(after),canonicalXml(before),classCode+': relação interna/externa alterada em '+relName);
+  }
+  const immutableParts=new Set([
+    'xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml',
+    ...relationshipParts,
+    ...Object.keys(original.files).filter(name=>/^xl\/worksheets\/[^/]+\.xml$/.test(name))
+  ]);
+  for(const partName of Object.keys(original.files).filter(name=>!original.files[name].dir&&!immutableParts.has(name))){
+    assert.ok(zip.file(partName),classCode+': componente do pacote removido '+partName);
+    const before=await original.file(partName).async('uint8array');
+    const after=await zip.file(partName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': componente não editável do pacote foi alterado '+partName);
+  }
+  const originalPackageParts=Object.keys(original.files).filter(name=>!original.files[name].dir).sort();
+  const generatedPackageParts=Object.keys(zip.files).filter(name=>!zip.files[name].dir).sort();
+  assert.deepEqual(generatedPackageParts,originalPackageParts,classCode+': estrutura/ficheiros do pacote XLSM foi alterada');
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   const expectedClassMetadata = ['7','8','9'].includes(classCode)
     ? classCode+'ª' : classCode==='EJA1' ? '1º Ano EJA' : '2º Ano EJA';
