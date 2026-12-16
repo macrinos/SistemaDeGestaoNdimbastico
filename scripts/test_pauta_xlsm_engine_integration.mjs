@@ -476,8 +476,9 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.ok(secondContactsLine.includes('923000001'),classCode+': contacto do segundo aluno');
   assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
   if(['7','8'].includes(classCode)){
-    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito, Município de Lobito',classCode+': naturalidade e município');
-    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Benguela',classCode+': província');
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município na posição própria');
+    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província na posição própria');
     assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15',classCode+': dia de nascimento no termo');
     assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
     assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
