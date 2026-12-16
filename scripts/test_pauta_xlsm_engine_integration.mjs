@@ -147,6 +147,9 @@ async function generate(classCode,mapFile,template,options={}) {
   const templateBytes=fs.readFileSync(path.join(root,template));
   const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
   const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
+  const templateSharedStringsDoc=readXml(await templateZip.file('xl/sharedStrings.xml').async('text'));
+  const templateSharedStrings=[...templateSharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
+    .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
   const templateTermRows=Array.from(templateTermsXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
   const templateMaxTermRow=Math.max(0,...templateTermRows);
   assert.ok(templateMaxTermRow>0,classCode+': modelo original sem linhas na folha Termos de Frequência');
@@ -334,9 +337,7 @@ async function generate(classCode,mapFile,template,options={}) {
     N15:'Emitido em',
     S15:'aos',
     E18:'Disciplina',
-    F18:'7ª Classe',
     M18:'Rúbrica do(a) Director(a)',
-    N18:'8ª Classe',
     U18:'Rúbrica do(a) Director(a)',
     AA18:'Nº 1',
     AC18:'Rúbrica do(a) Director(a)',
@@ -377,7 +378,13 @@ async function generate(classCode,mapFile,template,options={}) {
   for(const [ref,expected] of Object.entries(exemplarHeader)){
     assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
   }
-  mark('cabeçalho fixo validado');
+  // Os títulos dos blocos curriculares variam entre os modelos (7.ª/8.ª,
+  // 1.º/2.º Ano EJA). A referência correcta é o próprio modelo de origem.
+  for(const ref of ['F18','N18']){
+    const expected=cellDisplayText(templateTermsXml,ref,templateSharedStrings);
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': título curricular divergente do modelo original na célula '+ref);
+  }
+  mark('cabeçalho fixo e títulos curriculares validados');
   const exemplarMerges=[
     'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
     'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
