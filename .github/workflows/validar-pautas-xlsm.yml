@@ -46,6 +46,19 @@ jobs:
       - name: Executar geração real dos cinco modelos XLSM
         timeout-minutes: 15
         run: node scripts/test_pauta_xlsm_engine_integration.mjs
+      - name: Preparar modelos originais para comparação visual
+        if: always()
+        run: |
+          mkdir -p artifacts/modelos-originais
+          cp modelos/pauta-*.xlsm artifacts/modelos-originais/
+      - name: Publicar modelos originais de referência
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelos-originais-${{ github.run_number }}
+          path: artifacts/modelos-originais/*.xlsm
+          if-no-files-found: error
+          retention-days: 7
       - name: Publicar XLSM de teste para inspecção manual
         if: always()
         uses: actions/upload-artifact@v4
