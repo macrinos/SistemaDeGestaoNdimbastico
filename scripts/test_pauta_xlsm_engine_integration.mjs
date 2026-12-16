@@ -90,10 +90,21 @@ function cellValueXml(xml, ref) {
 }
 function cellDisplayText(sheetXml, ref, sharedStrings) {
   assert.match(ref,/^[A-Z]{1,3}\d+$/,'Referência de célula inválida');
-  const cell=cellRecords(sheetXml).get(ref);
-  if(!cell)return '';
-  if(cell.type==='s')return sharedStrings[Number(cell.value)]||'';
-  return cell.type==='inlineStr'?cell.inline:cell.value;
+  const indexed=cellRecords(sheetXml).get(ref);
+  if(indexed && (indexed.value!=='' || indexed.inline!=='')){
+    if(indexed.type==='s')return sharedStrings[Number(indexed.value)]||'';
+    return indexed.type==='inlineStr'?indexed.inline:indexed.value;
+  }
+  // Fallback pontual para serializações não canónicas; evita criar DOM global.
+  const match=sheetXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+  if(!match)return indexed?.type==='s'?(sharedStrings[Number(indexed.value)]||''):(indexed?.inline||indexed?.value||'');
+  const attrs=(match[0].match(/^<c\\b([^>]*)>/)||[])[1]||'';
+  const body=match[1]||'';
+  const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||'';
+  const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
+  if(type==='s')return sharedStrings[Number(value)]||'';
+  if(type==='inlineStr')return Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('');
+  return decodeXmlText(value);
 }
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
