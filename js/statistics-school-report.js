@@ -271,6 +271,11 @@ function addStyledSheet(X,group){
    else if(r===1||r===2||r===6||r===7)style=cellStyle('E5E1EF',true,'center',10);
    else if(r===5)style=cellStyle('FFFFFF',false,'center',9);
    else style=cellStyle(c===0?'E5E1EF':'FFFFFF',c===0,'center',10);
+   if(r===5)style.border={};
+   else{
+    const thin={style:'thin',color:{rgb:'000000'}},medium={style:'medium',color:{rgb:'000000'}};
+    style.border={top:(r===0||r===1||r===6)?medium:thin,bottom:(r===0||r===2||r===4||r===7||r===8)?medium:thin,left:c===0?medium:thin,right:(c===22||(c>=2&&c%2===0))?medium:thin};
+   }
    ws[addr].s=style;
    if((r===3||r===4||r===8)&&c>=15)ws[addr].z='0%';
   }
