@@ -96,7 +96,7 @@ function cellDisplayText(sheetXml, ref, sharedStrings) {
     return indexed.type==='inlineStr'?indexed.inline:indexed.value;
   }
   // Fallback pontual para serializações não canónicas; evita criar DOM global.
-  const match=sheetXml.match(new RegExp('<c\b(?=[^>]*\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+  const match=sheetXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
   if(!match)return indexed?.type==='s'?(sharedStrings[Number(indexed.value)]||''):(indexed?.inline||indexed?.value||'');
   const attrs=(match[0].match(/^<c\b([^>]*)>/)||[])[1]||'';
   const body=match[1]||'';
