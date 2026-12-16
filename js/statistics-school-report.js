@@ -350,7 +350,6 @@ function addExcelJsClassSheet(workbook,classCode,groups){
  });
  ws.pageSetup={paperSize:8,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0,margins:{left:0.18,right:0.18,top:0.25,bottom:0.25,header:0.1,footer:0.1}};
  ws.pageSetup.printArea='A1:W'+(row-1);
- ws.pageSetup.printTitlesRow='1:1';
  return ws;
 }
 
