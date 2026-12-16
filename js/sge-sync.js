@@ -1041,7 +1041,7 @@
 
       // A primeira instalação só adopta geração zero. Se já houve reset,
       // a ausência do marcador significa que o cache antigo não é confiável.
-      const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
+      const mustInvalidate = stored === null || stored !== generation;
       if (mustInvalidate) {
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
         clearTimeout(_localWriteTimer);
