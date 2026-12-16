@@ -584,11 +584,12 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     const after=await zip.file(drawingName).async('uint8array');
     assert.deepEqual([...after],[...before],classCode+': posição/relação de imagem alterada em '+drawingName);
   }
-  const canonicalXml = xml => {
+  const canonicalXml = (xml, omit=()=>false) => {
     const doc=readXml(xml);
+    for(const node of [...doc.getElementsByTagName('*')].reverse()) if(omit(node)) node.remove();
     const encode=node=>({
       name:(node.namespaceURI||'')+'|'+(node.localName||node.nodeName),
-      attributes:[...node.attributes||[]].map(attr=>[(attr.namespaceURI||'')+'|'+(attr.localName||attr.name),attr.value]).sort((a,b)=>a[0].localeCompare(b[0])),
+      attributes:Array.from(node.attributes||[]).map(attr=>[(attr.namespaceURI||'')+'|'+(attr.localName||attr.name),attr.value]).sort((a,b)=>a[0].localeCompare(b[0])),
       children:[...node.childNodes].filter(child=>child.nodeType===1).map(encode)
     });
     return JSON.stringify(encode(doc.documentElement));
@@ -598,10 +599,16 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     assert.ok(zip.file(relName),classCode+': relação removida '+relName);
     const before=await original.file(relName).async('text');
     const after=await zip.file(relName).async('text');
-    assert.equal(canonicalXml(after),canonicalXml(before),classCode+': relação interna/externa alterada em '+relName);
+    const omitCalcChain=node=>relName==='xl/_rels/workbook.xml.rels' && node.localName==='Relationship' && (node.getAttribute('Type')||'').endsWith('/calcChain');
+    assert.equal(canonicalXml(after,omitCalcChain),canonicalXml(before,omitCalcChain),classCode+': relação interna/externa alterada em '+relName);
   }
+  const originalContentTypes=await original.file('[Content_Types].xml').async('text');
+  const generatedContentTypes=await zip.file('[Content_Types].xml').async('text');
+  const omitCalcChainType=node=>node.localName==='Override' && node.getAttribute('PartName')==='/xl/calcChain.xml';
+  assert.equal(canonicalXml(generatedContentTypes,omitCalcChainType),canonicalXml(originalContentTypes,omitCalcChainType),classCode+': tipos de conteúdo do pacote alterados fora da remoção da cadeia de cálculo');
+  if(original.file('xl/calcChain.xml')) assert.equal(zip.file('xl/calcChain.xml'),null,classCode+': cadeia de cálculo obsoleta não foi removida');
   const immutableParts=new Set([
-    'xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml',
+    'xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml','xl/calcChain.xml',
     ...relationshipParts,
     ...Object.keys(original.files).filter(name=>/^xl\/worksheets\/[^/]+\.xml$/.test(name))
   ]);
@@ -611,9 +618,9 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
     const after=await zip.file(partName).async('uint8array');
     assert.deepEqual([...after],[...before],classCode+': componente não editável do pacote foi alterado '+partName);
   }
-  const originalPackageParts=Object.keys(original.files).filter(name=>!original.files[name].dir).sort();
+  const originalPackageParts=Object.keys(original.files).filter(name=>!original.files[name].dir&&name!=='xl/calcChain.xml').sort();
   const generatedPackageParts=Object.keys(zip.files).filter(name=>!zip.files[name].dir).sort();
-  assert.deepEqual(generatedPackageParts,originalPackageParts,classCode+': estrutura/ficheiros do pacote XLSM foi alterada');
+  assert.deepEqual(generatedPackageParts,originalPackageParts,classCode+': estrutura/ficheiros do pacote XLSM foi alterada fora da remoção prevista da cadeia de cálculo');
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
   const expectedClassMetadata = ['7','8','9'].includes(classCode)
     ? classCode+'ª' : classCode==='EJA1' ? '1º Ano EJA' : '2º Ano EJA';
