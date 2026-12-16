@@ -1213,6 +1213,7 @@
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
   function repairBrokenTermReferences(pkg) {
+    const started = Date.now();
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('Não foi possível reparar referências: folha dos Termos ausente.');
@@ -1222,9 +1223,23 @@
     let found = 0;
     let repaired = 0;
     let clearedOrphaned = 0;
-    const mergeRefs = Array.from(firstByName(doc, 'mergeCells')?.children || [])
-      .filter(node => node.localName === 'mergeCell')
-      .map(node => node.getAttribute('ref'));
+
+    // Indexar uma única vez. getCell/findRow percorrem milhares de linhas;
+    // chamá-los repetidamente para cada #REF! tornava a reparação quadrática
+    // e bloqueava a geração do modelo da 9.ª Classe.
+    const cellByRef = new Map();
+    for (const row of getRows(data)) {
+      for (const cell of Array.from(row.children)) {
+        if (cell.localName === 'c') cellByRef.set(cell.getAttribute('r'), cell);
+      }
+    }
+    const mergeByStart = new Map();
+    for (const node of Array.from(firstByName(doc, 'mergeCells')?.children || [])) {
+      if (node.localName !== 'mergeCell') continue;
+      const value = node.getAttribute('ref');
+      if (value) mergeByStart.set(value.split(':')[0], value);
+    }
+
     for (const row of getRows(data)) {
       const rowNum = Number(row.getAttribute('r'));
       for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
@@ -1238,7 +1253,7 @@
         let anchorRow = rowNum - 48;
         let replacement = '';
         while (anchorRow >= 1) {
-          const anchorCell = getCell(doc, parsed.col + anchorRow);
+          const anchorCell = cellByRef.get(parsed.col + anchorRow);
           const anchorFormulaNode = anchorCell && firstByName(anchorCell, 'f');
           const anchorFormula = anchorFormulaNode && anchorFormulaNode.textContent || '';
           if (anchorFormula && !anchorFormula.includes('#REF!') && /Pauta Final/i.test(anchorFormula)) {
@@ -1258,13 +1273,10 @@
           continue;
         }
 
-        // Alguns modelos antigos contêm fórmulas #REF! órfãs no início de
-        // uma área mesclada (ex.: V2722:AB2722). Só as removemos quando:
-        // a referência é exacta, a célula é a âncora da mesclagem e os oito
-        // blocos anteriores têm a mesma mesclagem sem fórmula nessa posição.
-        // Assim não se inventa uma referência: repõe-se o padrão vazio provado.
+        // Só remover uma referência órfã quando a âncora e os oito blocos
+        // anteriores provam que aquela célula mesclada deve permanecer vazia.
         const exactBrokenReference = /^\s*'?Pauta Final'?!#REF!\s*$/i.test(formula);
-        const mergeRef = mergeRefs.find(value => value && value.startsWith(ref + ':'));
+        const mergeRef = mergeByStart.get(ref);
         const mergeMatch = mergeRef && /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/.exec(mergeRef);
         let isConfirmedOrphan = exactBrokenReference && !!mergeMatch;
         if (isConfirmedOrphan) {
@@ -1274,8 +1286,8 @@
           for (let offset = 1; isConfirmedOrphan && offset <= 8; offset++) {
             const peerRow = rowNum - (48 * offset);
             const peerRef = parsed.col + peerRow;
-            const peerMerge = mergeRefs.find(value => value && value.startsWith(peerRef + ':'));
-            const peerCell = getCell(doc, peerRef);
+            const peerMerge = mergeByStart.get(peerRef);
+            const peerCell = cellByRef.get(peerRef);
             const peerFormula = peerCell && firstByName(peerCell, 'f');
             const expectedPeerMerge = startCol + peerRow + ':' + endCol + peerRow;
             if (peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
@@ -1293,9 +1305,8 @@
       throw new Error('Reparação incompleta das referências dos Termos: ' +
         (repaired + clearedOrphaned) + '/' + found + '.');
     }
-    return { found, repaired, clearedOrphaned };
+    return { found, repaired, clearedOrphaned, elapsedMs: Date.now() - started };
   }
-
   function writeTermStudentIdentity(pkg, map, students, disciplines) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
