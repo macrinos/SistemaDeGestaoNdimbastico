@@ -363,6 +363,8 @@ async function generate(classCode,mapFile,template,options={}) {
     W48:'_________/_________________/__________'
   };
   mark('a validar cabeçalho fixo',Object.keys(exemplarHeader).length+' células');
+  const e5Debug=termosXml.match(/<[^>]*\\br="E5"[^>]*>([\\s\\S]*?)<\\/[^>]+>/);
+  mark('diagnóstico XML E5',JSON.stringify({snippet:e5Debug?.[0]?.slice(0,500)||null,indexed:cellRecords(termosXml).get('E5')||null,sharedStringsCount:sharedStrings.length}));
   for(const [ref,expected] of Object.entries(exemplarHeader)){
     assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
   }
