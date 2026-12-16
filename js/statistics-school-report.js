@@ -136,6 +136,11 @@ function valuesForRow(row,bottom){
  });
  return out;
 }
+function excelValuesForRow(row,bottom){
+ const values=valuesForRow(row,bottom);
+ for(let i=14;i<values.length;i++)values[i]=Number(String(values[i]).replace('%',''))/100;
+ return values;
+}
 function tableHtml(rows,bottom){
  const groups=bottom?GROUPS_BOTTOM:GROUPS_TOP;
  const top='<tr><th rowspan="2" class="first-col">TRIMESTRE</th>'+groups.map(g=>'<th colspan="2">'+esc(g)+'</th>').join('')+'</tr>';
@@ -238,12 +243,12 @@ function addStyledSheet(X,group){
   ['MATRÍCULA E APROVEITAMENTO',...Array(22).fill('')],
   ['TRIMESTRE',...GROUPS_TOP.flatMap(g=>[g,''])],
   ['',...GROUPS_TOP.flatMap(()=>['MF','F'])],
-  ['I TRIMESTRE',...valuesForRow(group.statistics[0],false)],
-  ['II TRIMESTRE',...valuesForRow(group.statistics[1],false)],
+  ['I TRIMESTRE',...excelValuesForRow(group.statistics[0],false)],
+  ['II TRIMESTRE',...excelValuesForRow(group.statistics[1],false)],
   Array(23).fill(''),
   ['TRIMESTRE',...GROUPS_BOTTOM.flatMap(g=>[g,''])],
   ['',...GROUPS_BOTTOM.flatMap(()=>['MF','F'])],
-  ['III TRIMESTRE',...valuesForRow(group.statistics[2],true)]
+  ['III TRIMESTRE',...excelValuesForRow(group.statistics[2],true)]
  ];
  const ws=X.utils.aoa_to_sheet(rows);
  const merges=[{s:{r:0,c:0},e:{r:0,c:22}},{s:{r:1,c:0},e:{r:2,c:0}},{s:{r:6,c:0},e:{r:7,c:0}}];
@@ -267,6 +272,7 @@ function addStyledSheet(X,group){
    else if(r===5)style=cellStyle('FFFFFF',false,'center',9);
    else style=cellStyle(c===0?'E5E1EF':'FFFFFF',c===0,'center',10);
    ws[addr].s=style;
+   if((r===3||r===4||r===8)&&c>=15)ws[addr].z='0%';
   }
  }
  const base=group.classCode==='EJA1'?'1º EJA':group.classCode==='EJA2'?'2º EJA':group.classCode+'ª';
