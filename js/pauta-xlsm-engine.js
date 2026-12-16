@@ -1796,7 +1796,9 @@
         counts.students++;
         counts.enrollments++;
       }
-      // Preencher explicitamente o bloco da matrícula actual. As fórmulas herdadas
+      // Preencher explicitamente o bloco da matrícula actual. MT1/MT2/MT3 são
+      // calculadas de MAC/NPT quando não existem pré-calculadas; a MFD usa essas MT.
+      // As fórmulas herdadas
       // dos modelos não são fiáveis em todos os cinco XLSM; o Termo exportado é
       // um retrato do ano lectivo activo, por isso estes campos são valores directos.
       const currentBlock = blockByClass[String(currentClass || '')];
