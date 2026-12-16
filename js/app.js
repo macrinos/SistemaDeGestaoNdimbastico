@@ -8933,6 +8933,27 @@ async function loadEst(){
     _sv('kpi-disc-crit-sub', 'Média: '+crit.medFinNum.toFixed(1)+' valores');
   }
 
+  // Gráfico médias por disciplina — canvas mantido oculto para preservar o contrato de IDs.
+  destroyChart('est-ch-dis');
+  const meds=discStats.map(x=>parseFloat(x.medFin)||0);
+  const ct2=$('est-ch-dis');
+  if(ct2&&!ct2.parentElement?.hasAttribute('hidden')) charts['est-ch-dis']=new Chart(ct2,{
+    type:'bar',
+    data:{
+      labels:dd.map(d=>d.length>10?d.slice(0,10)+'…':d),
+      datasets:[{
+        data:meds,
+        backgroundColor:meds.map(v=>v>=15?'rgba(34,197,94,.8)':v>=10?'rgba(59,130,246,.75)':'rgba(239,68,68,.75)'),
+        borderRadius:4
+      }]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:true,indexAxis:'y',
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.x.toFixed(1)+' valores'}}},
+      scales:{x:{min:0,max:20,ticks:{stepSize:5}},y:{ticks:{font:{size:9}}}}
+    }
+  });
+
   // Tabela detalhada por disciplina
   const dtb=$('est-dis-tbody');
   if(dtb) dtb.innerHTML=discStats.map(x=>{
@@ -8982,6 +9003,31 @@ async function loadEst(){
           <td>${sitBadge(situacoes[a.id])}</td>
         </tr>`).join('')+'</tbody></table></div>';
     }
+  }
+
+  // Histograma mantido apenas como elemento de compatibilidade; a secção já não é apresentada.
+  const ctH=$('est-ch-hist');
+  if(ctH&&!ctH.parentElement?.hasAttribute('hidden')){
+    destroyChart('est-ch-hist');
+    const FAIXAS=[
+      {label:'0–4',min:0,max:4.99,cor:'rgba(220,38,38,.75)'},
+      {label:'5–9',min:5,max:9.99,cor:'rgba(249,115,22,.75)'},
+      {label:'10–12',min:10,max:12.99,cor:'rgba(245,158,11,.75)'},
+      {label:'13–14',min:13,max:14.99,cor:'rgba(59,130,246,.75)'},
+      {label:'15–17',min:15,max:17.99,cor:'rgba(34,197,94,.75)'},
+      {label:'18–20',min:18,max:20,cor:'rgba(16,185,129,.8)'}
+    ];
+    const histCounts=FAIXAS.map(()=>0);
+    alunos.forEach(a=>{
+      if(situacoes[a.id]==='Desistido/a')return;
+      const mg=calcMediaGeral(a,notasMap,S.ano);
+      FAIXAS.forEach((f,i)=>{if(mg>=f.min&&mg<=f.max)histCounts[i]++;});
+    });
+    charts['est-ch-hist']=new Chart(ctH,{
+      type:'bar',
+      data:{labels:FAIXAS.map(f=>f.label),datasets:[{label:'Alunos',data:histCounts,backgroundColor:FAIXAS.map(f=>f.cor),borderRadius:5}]},
+      options:{responsive:true,maintainAspectRatio:true,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>ctx.parsed.y+' aluno(s)'}}},scales:{y:{beginAtZero:true,ticks:{stepSize:1}}}}
+    });
   }
 
   // Guardar dados para export/print
