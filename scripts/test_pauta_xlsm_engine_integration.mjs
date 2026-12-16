@@ -144,6 +144,11 @@ async function generate(classCode,mapFile,template,options={}) {
   const mark = (stage, extra='') => console.log(`[XLSM ${classCode}] ${stage} +${Date.now()-started}ms ${extra}`);
   mark('INÍCIO');
   const group='H';
+  const templateBytes=fs.readFileSync(path.join(root,template));
+  const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
+  const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
+  const templateMerges=new Set(Array.from(templateTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
+  console.log('[XLSM '+classCode+'] mesclagens no modelo original',templateMerges.size);
   const students=fixture(classCode,group,!!options.tie);
   const notes=notesFor(students);
   const html='<!doctype html><html><body><select id="pg-cls"><option value="'+classCode+'" selected>'+classCode+'</option></select><select id="pg-trm"><option value="H" selected>H</option></select><button id="btn-gerar-pauta-xlsm">Gerar</button></body></html>';
