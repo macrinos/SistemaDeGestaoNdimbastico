@@ -296,11 +296,14 @@ async function downloadWorkbook(X,wb,file){
    const path='xl/worksheets/sheet'+(i+1)+'.xml',entry=zip.file(path);
    if(!entry)continue;
    let xml=await entry.async('string');
-   if(!/<sheetPr\\b/.test(xml))xml=xml.replace(/(<worksheet\\b[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
-   else if(!/<pageSetUpPr\\b/.test(xml))xml=xml.replace('</sheetPr>','<pageSetUpPr fitToPage="1"/></sheetPr>');
-   if(!/<pageSetup\\b/.test(xml)){
-    if(/<pageMargins\\b[^>]*\\/>/.test(xml))xml=xml.replace(/(<pageMargins\\b[^>]*\\/>)/,'$1'+setup);
-    else{
+   if(!xml.includes('<sheetPr'))xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+   else if(!xml.includes('<pageSetUpPr'))xml=xml.replace('</sheetPr>','<pageSetUpPr fitToPage="1"/></sheetPr>');
+   if(!xml.includes('<pageSetup')){
+    const marginStart=xml.indexOf('<pageMargins');
+    if(marginStart>=0){
+     const marginEnd=xml.indexOf('/>',marginStart)+2;
+     xml=xml.slice(0,marginEnd)+setup+xml.slice(marginEnd);
+    }else{
      const pos=xml.indexOf('<ignoredErrors');
      if(pos>=0)xml=xml.slice(0,pos)+margins+setup+xml.slice(pos);
      else xml=xml.replace('</worksheet>',margins+setup+'</worksheet>');
@@ -328,7 +331,7 @@ async function exportExcel(data){
   seen.add(name);X.utils.book_append_sheet(wb,item.ws,name);
  });
  wb.Props={Title:'Matrícula e Aproveitamento — '+data.year,Subject:'Estatística escolar por turma',Author:'SGE Escolar',CreatedDate:new Date()};
- const file='estatistica_matricula_aproveitamento_'+data.year.replace(/[^\\w.-]+/g,'_')+'.xlsx';
+ const file='estatistica_matricula_aproveitamento_'+String(data.year).split('/').join('_').split(' ').join('_')+'.xlsx';
  await downloadWorkbook(X,wb,file);
  if(typeof window.toast==='function')window.toast('Excel criado com '+data.groups.length+' turma(s), uma folha por turma.','success');
 }
