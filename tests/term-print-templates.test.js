@@ -10,15 +10,16 @@ test('Termos usam o mesmo motor e estrutura para 7.ª, 8.ª, 9.ª e EJA',()=>{
  assert.match(source,/const termClassAllowed=c=>\['7','8','9'\]\.includes\(String\(c==null\?'':c\)\.trim\(\)\)\|\|isEjaClass\(c\)/);
  assert.match(termSource,/const termIsEja=isEjaClass\(a\.classe\)/);
  assert.match(termSource,/termIsEja\?\['EJA1','EJA2',''\]:\['7','8','9'\]/);
- assert.match(termSource,/term-panel-title/);
+ assert.match(termSource,/term-panel-meta-top/);
  assert.doesNotMatch(source,/printTermEja|eja-page|eja-panels|EJA_LOGO_DATA/);
  assert.match(source,/if\(id==='ter-print-area'\).*termClassAllowed/s);
 });
 
-test('Termo não apresenta a linha de Ano Lectivo/Classe/Turma/Período nem Resultado Final',()=>{
+test('Termo apresenta Ano Lectivo, classe, turma e período em cada coluna, sem linha geral nem Resultado Final',()=>{
  assert.match(termSource,/const meta='';/);
- assert.doesNotMatch(termSource,/ANO LECTIVO:/);
- assert.doesNotMatch(termSource,/PERÍODO:/);
+ assert.match(termSource,/term-panel-meta-bottom/);
+ assert.match(termSource,/Período: /);
+ assert.match(termSource,/Ano Lectivo /);
  assert.doesNotMatch(termSource,/Resultado Final:/);
  assert.doesNotMatch(termSource,/term-result/);
 });
@@ -26,8 +27,8 @@ test('Termo não apresenta a linha de Ano Lectivo/Classe/Turma/Período nem Resu
 test('As três colunas mantêm dimensões iguais mesmo com notas em falta',()=>{
  assert.match(termSource,/\.term-panels\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:2mm;align-items:stretch;height:105mm;min-height:105mm\}/);
  assert.match(termSource,/\.term-panel\{height:105mm;min-height:105mm;max-height:105mm;display:flex;flex-direction:column/);
- assert.match(termSource,/.term-panel table{height:78mm;min-height:78mm;max-height:78mm;flex:0 0 78mm/);
- assert.match(termSource,/.term-panel tbody tr{height:5.5mm;max-height:5.5mm}/);
+ assert.match(termSource,/.term-panel table{height:70mm;min-height:70mm;max-height:70mm;flex:0 0 70mm/);
+ assert.match(termSource,/.term-panel tbody tr{height:5mm;max-height:5mm}/);
  assert.match(termSource,/overflow:hidden;line-height:1/);
  assert.match(termSource,/\.term-panel th:first-child,\.term-panel td:first-child\{text-align:left;width:36mm;white-space:nowrap\}/);
  assert.match(termSource,/\.term-panel \.director-sign\{height:8mm;min-height:8mm;max-height:8mm;flex:0 0 8mm\}/);
@@ -51,9 +52,19 @@ test('Termos apresentam os nomes completos das disciplinas e alargam a primeira 
  assert.doesNotMatch(termSource,/esc\(abbr\(d\)\)\+'<\\/td><td>'\+dec\(n\.mt1\)/);
 });
 
+test('Cada coluna identifica a classe, turma, número de ordem, período e ano lectivo',()=>{
+ assert.match(source,/function termOrderNumber\(student,allStudents\)/);
+ assert.match(source,/student\.ordem\?\?student\.numeroOrdem\?\?student\.nOrdem\?\?student\._historicoEnrollment\?\.order_number/);
+ assert.match(termSource,/Nº '\+esc\(orderNumber\|\|'--'\)/);
+ assert.match(termSource,/Turma: '\+esc\(h\?h\.turma:'--'\)/);
+ assert.match(termSource,/Período: '\+esc\(period\)/);
+ assert.match(termSource,/Ano Lectivo '\+esc\(hy\|\|'---'\)/);
+ assert.match(termSource,/label\+'<\\/b><span>Turma:/);
+});
+
 test('Termos usam 8pt nas tabelas, títulos, dados pessoais e assinaturas',()=>{
  assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel th,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
- assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
+ assert.match(termSource,/\.page \.term-panel-meta,\.page \.term-panel-meta-top,\.page \.term-panel-meta-bottom\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
  assert.match(termSource,/\.page \.personal-grid,\.page \.sigs,\.page \.sig,\.page \.sig b,\.page \.sig span,\.page \.director-sign,\.page \.term-date\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
 });
 
