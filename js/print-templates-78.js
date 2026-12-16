@@ -184,7 +184,9 @@ function ejaTermPanel(label,h,notes,year,dt,resultText,showDirector,number){
   const n=h?note(notes,h,ejaTermDisc(h,aliases),hy):null;
   return '<tr><td class="eja-subject">'+esc(name)+'</td>'+['mt1','mt2','mt3','mfd','ne','mfed','rec'].map(k=>'<td>'+ejaTermValue(n,k)+'</td>').join('')+'</tr>';
  }).join('');
- return '<section class="eja-panel"><div class="eja-head"><b>'+esc(label)+'</b><span>Turma: '+esc(turma||'___')+'　 Nº '+esc(number||'___')+'</span><span>Período: '+esc(period||'________')+'　 Ano Lectivo '+esc(hy||'____________')+'</span></div><div class="eja-rubric">Rúbrica do(a) Director(a)</div><table><thead><tr>'+['MT1','MT2','MT3','MFD','NE','MFED','NER/NEO'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="eja-result">'+esc(resultText||'')+'</div><div class="eja-dt">O DIRECTOR DE TURMA</div><div class="eja-date">________ de ________ de ________</div></section>';
+ const resultMarkup=resultText?'<b>Resultado Final:</b> '+esc(resultText):'';
+ const directorMarkup=showDirector?'O DIRECTOR DE TURMA':'';
+ return '<section class="eja-panel"><div class="eja-head"><b>'+esc(label)+'</b><span>Turma: '+esc(turma||'___')+'　 Nº '+esc(number||'___')+'</span><span>Período: '+esc(period||'________')+'　 Ano Lectivo '+esc(hy||'____________')+'</span></div><div class="eja-rubric">Rúbrica do(a) Director(a)</div><table><thead><tr>'+['MT1','MT2','MT3','MFD','NE','MFED','NER/NEO'].map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table><div class="eja-result">'+resultMarkup+'</div><div class="eja-dt">'+directorMarkup+'</div><div class="eja-date">________ de ________ de ________</div></section>';
 }
 async function printTermEja(win,a,allA,allN){
  const code=String(a.classe).toUpperCase(),h1=code==='EJA1'?a:findTermHistory(allA,a,'EJA1'),h2=code==='EJA2'?a:findTermHistory(allA,a,'EJA2');
