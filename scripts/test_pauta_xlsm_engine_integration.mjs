@@ -405,6 +405,29 @@ async function generate(classCode,mapFile,template,options={}) {
   for(const [ref,expected] of Object.entries(expectedTitles)){
     assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': título curricular incorrecto na célula '+ref);
   }
+  const expectedTermSubjects = [
+    'L. Portuguesa',
+    'L. Estrangeira',
+    'Matemática',
+    'Biologia',
+    'Física',
+    'Química',
+    'Geografia',
+    'História',
+    String(classCode).startsWith('EJA') ? '' : 'Ed. Física',
+    'E. M. Cívica',
+    'Ed. Visual e Plástica',
+    'Ed. Laboral'
+  ];
+  for (let studentIndex = 0; studentIndex < students.length; studentIndex++) {
+    const offset = studentIndex * 48;
+    for (let subjectIndex = 0; subjectIndex < expectedTermSubjects.length; subjectIndex++) {
+      const ref = 'E' + (21 + subjectIndex + offset);
+      assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expectedTermSubjects[subjectIndex],
+        classCode+': designação curricular divergente ou em falta em '+ref);
+    }
+  }
+  mark('12 posições curriculares verificadas em todos os termos',students.length+' blocos · 11/12 disciplinas conforme o modelo');
   mark('cabeçalho fixo e títulos curriculares validados');
   const exemplarMerges=[
     'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
