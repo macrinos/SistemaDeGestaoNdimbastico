@@ -1284,25 +1284,39 @@
       write('P' + (15 + offset), student.biLoc || '');
       write('T' + (15 + offset), formatPortugueseDate(student.biDat));
 
-      // Preservar literalmente os rótulos, os sublinhados e as barras do
-      // exemplar. Os dados substituem apenas os espaços reservados, a negrito.
+      // Separar estruturalmente o encarregado e o local de trabalho.
+      // O modelo original concentra os dois campos numa única mesclagem
+      // E:AC; isso faz depender a posição do segundo rótulo do comprimento
+      // do nome do encarregado e da interpretação de espaços em rich text.
+      // No XLSM gerado, reservar três áreas independentes, sem tocar no
+      // ficheiro-modelo original nem nas restantes mesclagens.
+      const guardianRow = 16 + offset;
+      const contactsRow = 17 + offset;
+      if (writer.splitMerge('E' + guardianRow + ':AC' + guardianRow, [
+        'E' + guardianRow + ':O' + guardianRow,
+        'P' + guardianRow + ':R' + guardianRow,
+        'S' + guardianRow + ':AC' + guardianRow
+      ]) === false) {
+        throw new Error('Não foi possível separar os campos do encarregado e do local de trabalho em ' + termName + '!E' + guardianRow + ':AC' + guardianRow + '.');
+      }
       const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
-      setRich('E' + (16 + offset), [
-        // O espaço após cada rótulo é intencional: sem ele, o texto rico
-        // cola visualmente o rótulo ao valor preenchido.
-        { text: 'Encarregado de educação ', bold: false },
-        ...underlineField(guardian, 52),
-        { text: ' Local de trabalho ', bold: false },
-        ...underlineField(workplace, 44)
+      setRich('E' + guardianRow, [
+        { text: 'Encarregado de educação\\u00A0', bold: false },
+        ...underlineField(guardian, 65)
       ]);
-      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
-      setRich('E' + (17 + offset), [
-        { text: 'Contactos ', bold: false },
-        ...underlineField(contactParts[0] || '', 27),
+      setRich('P' + guardianRow, [
+        { text: 'Local de trabalho', bold: false }
+      ]);
+      setRich('S' + guardianRow, underlineField(workplace, 45));
+
+      // O exemplar prevê um único separador entre dois grupos de contactos.
+      // Se houver mais de dois números, conservar os restantes no segundo grupo.
+      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean);
+      setRich('E' + contactsRow, [
+        { text: 'Contactos\\u00A0', bold: false },
+        ...underlineField(contactParts[0] || '', 55),
         { text: '/', bold: false },
-        ...underlineField(contactParts[1] || '', 44),
-        { text: '/', bold: false },
-        ...underlineField(contactParts[2] || '', 38)
+        ...underlineField(contactParts.slice(1).join(' / '), 105)
       ]);
       if (guardian) stats.guardians++;
       if (guardianContact) stats.contacts++;
@@ -1406,7 +1420,24 @@
       cell.appendChild(is);
       return true;
     }
-    return { clear, set, setRichText };
+    function splitMerge(ref, ranges) {
+      const merges = firstByName(doc, 'mergeCells');
+      if (!merges) throw new Error('A folha não contém a estrutura de mesclagens.');
+      const target = Array.from(merges.children).find(node =>
+        node.localName === 'mergeCell' && node.getAttribute('ref') === ref
+      );
+      if (!target) throw new Error('Mesclagem original não encontrada: ' + ref);
+      merges.removeChild(target);
+      for (const range of ranges || []) {
+        const merge = doc.createElementNS(MAIN_NS, 'mergeCell');
+        merge.setAttribute('ref', range);
+        merges.appendChild(merge);
+      }
+      const count = Array.from(merges.children).filter(node => node.localName === 'mergeCell').length;
+      merges.setAttribute('count', String(count));
+      return true;
+    }
+    return { clear, set, setRichText, splitMerge };
   }
   function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
     const doc = pkg.docs[map.sheets.miniGrades];
