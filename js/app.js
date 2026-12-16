@@ -8708,7 +8708,7 @@ async function loadEst(){
   let alunos = await dbByIdx('alunos','ano',S.ano);
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   // Os indicadores gerais desta aba representam toda a escola.
-  // O filtro classe/turma é aplicado exclusivamente ao modelo complementar 7.ª/8.ª.
+  // O filtro classe/turma é aplicado exclusivamente ao modelo estatístico complementar.
   if(!alunos.length){
     ['est-tbody','est-dis-tbody','est-risco-lista','est-progress-bars','honra-container'].forEach(id=>{
       const el=$(id); if(el) el.innerHTML='<div class="empty"><div class="empty-ico">📊</div><h3>Nenhum aluno encontrado</h3></div>';
