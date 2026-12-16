@@ -44,6 +44,13 @@ test('Termos mantêm uma única página A4 horizontal e não alteram a Pauta Fin
 });
 
 
+test('Termos apresentam os nomes completos das disciplinas e alargam a primeira coluna',()=>{
+ assert.match(source,/const termDisciplineLabel=d=>/);
+ assert.match(termSource,/esc\(termDisciplineLabel\(d\)\)/);
+ assert.match(termSource,/width:36mm;white-space:nowrap/);
+ assert.doesNotMatch(termSource,/esc\(abbr\(d\)\)\+'<\\/td><td>'\+dec\(n\.mt1\)/);
+});
+
 test('Termos usam 8pt nas tabelas, títulos, dados pessoais e assinaturas',()=>{
  assert.match(termSource,/\.page \.term-panel table,\.page \.term-panel th,\.page \.term-panel td\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
  assert.match(termSource,/\.page \.term-panel-title\{font-family:"Times New Roman",serif!important;font-size:8pt!important\}/);
