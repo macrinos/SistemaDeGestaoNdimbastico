@@ -91,11 +91,11 @@ jobs:
             mapfile -t processes < <(grep -oE "PROC-${code}-[0-9]+" "$text_file" | sort -Vu || true)
             if [ "${#processes[@]}" -ne 58 ]; then
               echo "ERRO: $model contém ${#processes[@]} processos distintos; esperados 58."
-              printf '%s\\n' "${processes[@]}"
+              printf '%s\n' "${processes[@]}"
               exit 1
             fi
             for student in $(seq 1 58); do
-              if ! grep -Fxq "PROC-${code}-${student}" <(printf '%s\\n' "${processes[@]}"); then
+              if ! grep -Fxq "PROC-${code}-${student}" <(printf '%s\n' "${processes[@]}"); then
                 echo "ERRO: $model não contém PROC-${code}-${student}."
                 exit 1
               fi
