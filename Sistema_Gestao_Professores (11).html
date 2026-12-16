@@ -400,6 +400,18 @@ show();
     status('Reset detectado. A lista antiga de professores foi descartada.');
   }
   localStorage.setItem('sge_system_reset_generation',String(remoteGeneration));
+  // O módulo tem cliente Supabase próprio: enviar a geração tanto no PostgREST
+  // como no Functions invoke, para que as escritas do servidor sejam validadas.
+  const setGenerationHeader=target=>{
+   if(!target||!target.headers)throw new Error('Não foi possível configurar o cabeçalho de segurança do módulo.');
+   const headers={...target.headers};
+   const key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
+   const base=String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim();
+   headers[key]=(base+' sge-generation='+remoteGeneration).trim();
+   target.headers=headers;
+  };
+  setGenerationHeader(client.rest);
+  setGenerationHeader(client.functions);
   booted=true;
   await refreshRemote();
  }
