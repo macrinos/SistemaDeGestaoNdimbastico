@@ -100,6 +100,8 @@ test('exporta todas as turmas no mesmo XLSX, uma folha por turma, com o modelo d
  assert.equal(sheet.rows[1][0],'TRIMESTRE');
  assert.equal(sheet.rows[2][1],'MF');
  assert.equal(sheet.rows[3][0],'I TRIMESTRE');
+ assert.equal(sheet.rows[3][15],1);
+ assert.equal(sheet['P4'].z,'0%');
  assert.equal(sheet.rows[4][0],'II TRIMESTRE');
  assert.equal(sheet.rows[6][1],'APROVADOS');
  assert.equal(sheet.rows[8][0],'III TRIMESTRE');
