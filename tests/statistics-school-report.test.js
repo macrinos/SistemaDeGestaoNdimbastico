@@ -15,7 +15,7 @@ function createHarness(){
  ];
  const notes=[];
  function add(id,disc,tri,mark){
-  notes.push({id:id+'-'+disc+'-'+tri,alunoId:id,disciplina:disc,anoLectivo:year,['mt'+tri]:mark});
+  notes.push({id:id+'__'+disc+'__'+year.replace('/','_'),alunoId:id,disciplina:disc,anoLectivo:year,['mt'+tri]:mark});
  }
  ['Português','Matemática','Biologia'].forEach(d=>{
   add('s7m',d,1,12);add('s7m',d,2,13);add('s7m',d,3,14);
@@ -45,9 +45,9 @@ function createHarness(){
   currentUser:{id:'admin-1'},
   dbByIdx:async()=>students,
   getAllNotasAno:async()=>notes,
-  _buildNotasMap:arr=>new Map(arr.map(n=>[n.alunoId+'|'+n.disciplina+'|'+n.anoLectivo,n])),
+  _buildNotasMap:arr=>new Map(arr.map(n=>[n.id,n])),
   _sgeDiscsResultado:a=>a.classe==='EJA1'?['Português','Matemática']:['Português','Matemática','Biologia'],
-  getN_map:(map,id,disc,yr)=>map.get(id+'|'+disc+'|'+yr)||{},
+  getN_map:(map,id,disc,yr)=>map.get(id+'__'+disc+'__'+String(yr||'').replace(/\\//g,'_'))||{},
   _SB:{_clientWrite:{from(table){
    assert.equal(table,'estatisticas_escolares');
    return {upsert:async(row,opts)=>{persisted.rows.push(row);persisted.upsertOptions=opts;return {error:null};}};
