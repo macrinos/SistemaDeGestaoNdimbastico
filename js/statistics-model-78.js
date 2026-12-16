@@ -3,6 +3,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id),S=()=>window.S||{},CL=new Set(['7','8']);
+let renderBusy=false,renderAgain=false,renderTimer=0;
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sex=a=>String(a.sexo||a.genero||'').toUpperCase().startsWith('F')?'F':'M';
 const disciplines=a=>(window.discs?window.discs(a):(window.DISC_BASE||[])).slice(0,12);
@@ -92,15 +93,28 @@ function buildHtml(d,teachers){
  return '<div id="est-modelo-78"><div class="report-title">MODELO ESTATÍSTICO COMPLEMENTAR — 7.ª E 8.ª CLASSES</div><div class="report-block">'+header+'<h3>MATRÍCULA INICIAL</h3>'+ageTable+'</div><div class="report-block">'+header+'<h3>ESTATÍSTICAS POR DISCIPLINA</h3>'+disciplineTables+'<h3>RESUMO COMPARATIVO POR DISCIPLINA</h3>'+summary+'</div></div>';
 }
 async function render(){
- const host=$('tab-estatistica');if(!host)return;
- const d=makeData(),old=$('est-modelo-78');
- if(!d){if(old)old.remove();return;}
- const teachers=await getTeacherMap(d),html=buildHtml(d,teachers);
- if(old){old.outerHTML=html;return;}
- const bar=host.querySelector('.fbar');if(bar)bar.insertAdjacentHTML('afterend',html);
- const style=document.createElement('style');style.id='est-modelo-78-css';
- style.textContent='#est-modelo-78{margin:12px 0;color:#111;background:#fff;padding:12px;border:1px solid #cbd5e1;border-radius:8px}#est-modelo-78 .report-title{text-align:center;font-weight:800;margin:0 0 10px}#est-modelo-78 .report-head{text-align:center;position:relative;border-bottom:1px solid #333;padding:0 20mm 3mm;margin-bottom:4mm;font-size:9px}#est-modelo-78 .report-head h2{font-size:14px;margin:4px 0}#est-modelo-78 .report-head p{font-weight:700}#est-modelo-78 h3{font-size:11px;text-align:center;margin:12px 0 5px;border-bottom:1px solid #333;padding-bottom:3px}#est-modelo-78 .subhead{font-size:10px;font-weight:800;margin:8px 0 3px}#est-modelo-78 table{width:100%;border-collapse:collapse;font-size:9px;margin-bottom:8px}#est-modelo-78 th,#est-modelo-78 td{border:1px solid #555;padding:3px;text-align:center}#est-modelo-78 th{background:#e5e7eb}#est-modelo-78 td:first-child{text-align:left}#est-modelo-78 .note{font-size:10px;color:#7c2d12;margin:4px 0}@media print{#est-modelo-78{border:0;padding:0;margin:0}#est-modelo-78 .report-block{page-break-after:always;break-after:page}#est-modelo-78 .report-block:last-child{page-break-after:auto}#est-modelo-78 table{font-size:6px}#est-modelo-78 th,#est-modelo-78 td{padding:1px}}';
- document.head.appendChild(style);
+ if(renderBusy){renderAgain=true;return;}
+ renderBusy=true;
+ try{
+  const host=$('tab-estatistica');if(!host)return;
+  const d=makeData(),old=$('est-modelo-78');
+  if(!d){if(old)old.remove();return;}
+  const teachers=await getTeacherMap(d),html=buildHtml(d,teachers);
+  const current=$('est-modelo-78');
+  if(current)current.outerHTML=html;
+  else{
+   const bar=host.querySelector('.fbar');
+   if(bar&&!$('est-modelo-78'))bar.insertAdjacentHTML('afterend',html);
+  }
+  if(!$('est-modelo-78-css')){
+   const style=document.createElement('style');style.id='est-modelo-78-css';
+   style.textContent='#est-modelo-78{margin:12px 0;color:#000!important;background:#fff;padding:12px;border:1px solid #cbd5e1;border-radius:8px}#est-modelo-78 .report-title{text-align:center;font-weight:800;margin:0 0 10px;color:#000!important}#est-modelo-78 .report-head{text-align:center;position:relative;border-bottom:1px solid #333;padding:0 20mm 3mm;margin-bottom:4mm;font-size:9px;color:#000!important}#est-modelo-78 .report-head h2{font-size:14px;margin:4px 0;color:#000!important}#est-modelo-78 .report-head p{font-weight:700;color:#000!important}#est-modelo-78 h3{font-size:11px;text-align:center;margin:12px 0 5px;border-bottom:1px solid #333;padding-bottom:3px;color:#000!important}#est-modelo-78 .subhead{font-size:10px;font-weight:800;margin:8px 0 3px;color:#000!important}#est-modelo-78 table{width:100%;border-collapse:collapse;font-size:9px;margin-bottom:8px;color:#000!important;background:#fff!important}#est-modelo-78 table th,#est-modelo-78 table td{border:1px solid #555;padding:3px;text-align:center;color:#000!important;-webkit-text-fill-color:#000!important;opacity:1!important;font-weight:800!important;background-color:#fff!important}#est-modelo-78 table th{background:#e5e7eb!important}#est-modelo-78 td:first-child{text-align:left}#est-modelo-78 .note{font-size:10px;color:#000!important;margin:4px 0}@media print{#est-modelo-78{border:0;padding:0;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}#est-modelo-78 .report-block{page-break-after:always;break-after:page}#est-modelo-78 .report-block:last-child{page-break-after:auto}#est-modelo-78 table{font-size:6px}#est-modelo-78 th,#est-modelo-78 td{padding:1px}}';
+   document.head.appendChild(style);
+  }
+ }finally{
+  renderBusy=false;
+  if(renderAgain){renderAgain=false;clearTimeout(renderTimer);renderTimer=setTimeout(render,120);}
+ }
 }
 function aoaSheet(X,rows,widths){
  const ws=X.utils.aoa_to_sheet(rows);if(widths)ws['!cols']=widths.map(w=>({wch:w}));return ws;
@@ -142,10 +156,12 @@ function clickHandler(e){
  if(btn.id==='btn-exp-excel-est')exportExcel().catch(e=>{console.error(e);toast('Falha ao exportar estatísticas: '+(e.message||e));});else printReport().catch(e=>{console.error(e);toast('Falha ao preparar impressão: '+(e.message||e));});
 }
 function init(){
- const tbody=$('est-tbody');if(tbody&&window.MutationObserver){const mo=new MutationObserver(()=>{setTimeout(render,250);setTimeout(render,800);setTimeout(render,1500);});mo.observe(tbody,{childList:true,subtree:true,characterData:true});}
+ const scheduleRender=()=>{clearTimeout(renderTimer);renderTimer=setTimeout(render,280);};
+ const tbody=$('est-tbody');if(tbody&&window.MutationObserver){const mo=new MutationObserver(scheduleRender);mo.observe(tbody,{childList:true,subtree:true,characterData:true});}
  document.addEventListener('click',clickHandler,true);
- document.querySelectorAll('#est-cls,#est-trm,#est-tri').forEach(el=>el.addEventListener('change',()=>setTimeout(render,300)));
- setTimeout(render,500);
+ document.querySelectorAll('#est-cls,#est-trm,#est-tri').forEach(el=>el.addEventListener('change',scheduleRender));
+ document.addEventListener('click',e=>{if(e.target&&e.target.closest&&e.target.closest('[data-tab="estatistica"]'))scheduleRender();},true);
+ scheduleRender();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 window.SGEStats78={render:render,exportExcel:exportExcel,print:printReport};
