@@ -29,7 +29,7 @@ permissions:
 jobs:
   validar:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - name: Obter código
         uses: actions/checkout@v4
@@ -43,6 +43,30 @@ jobs:
         run: node --check js/pauta-xlsm-engine.js
       - name: Validar cinco mapas e integração
         run: node scripts/validate_pauta_xlsm_engine.mjs
-      - name: Executar geração real dos cinco modelos XLSM
-        timeout-minutes: 12
-        run: node scripts/test_pauta_xlsm_engine_integration.mjs
+      - name: Gerar e validar integralmente os cinco modelos XLSM
+        timeout-minutes: 25
+        run: node scripts/test_pauta_xlsm_engine_integration.mjs --core-models-only
+      - name: Validar confirmação, empate e cancelamento da língua
+        timeout-minutes: 10
+        run: node scripts/test_pauta_xlsm_engine_integration.mjs --language-cases-only
+      - name: Preparar modelos originais para comparação visual
+        if: always()
+        run: |
+          mkdir -p artifacts/modelos-originais
+          cp modelos/pauta-*.xlsm artifacts/modelos-originais/
+      - name: Publicar modelos originais de referência
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelos-originais-${{ github.run_number }}
+          path: artifacts/modelos-originais/*.xlsm
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publicar XLSM de teste para inspecção manual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pautas-xlsm-geradas-${{ github.run_number }}
+          path: artifacts/pautas-xlsm/*.xlsm
+          if-no-files-found: error
+          retention-days: 7

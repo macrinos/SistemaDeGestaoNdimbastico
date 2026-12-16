@@ -49,13 +49,62 @@ async function sheetXml(zip, sheetName) {
 async function sheetDoc(zip, sheetName) {
   return readXml(await sheetXml(zip, sheetName));
 }
+function decodeXmlText(value) {
+  return String(value||'').replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi,(_,entity)=>{
+    if(entity[0]==='#'){
+      const hex=entity[1]?.toLowerCase()==='x';
+      const code=Number.parseInt(entity.slice(hex?2:1),hex?16:10);
+      return Number.isFinite(code)?String.fromCodePoint(code):_;
+    }
+    return ({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[entity.toLowerCase()]??_;
+  });
+}
+
+// Um único percurso pelo XML cria o índice das células, sem construir DOM
+// para a folha «Termos de Frequência» (que contém milhares de células).
+const parsedSheetXmlCache = new Map();
+function cellRecords(xml) {
+  let records=parsedSheetXmlCache.get(xml);
+  if(records)return records;
+  records=new Map();
+  const pattern=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
+  let match;
+  while((match=pattern.exec(xml))){
+    const attrs=match[1]||'', body=match[2]||'';
+    const ref=(attrs.match(/\br="([^"]+)"/)||[])[1];
+    if(!ref)continue;
+    const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||'';
+    const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
+    const inline=type==='inlineStr'
+      ? Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('')
+      : '';
+    records.set(ref,{type,value:decodeXmlText(value),inline,formula:/<f(?:\s|>)/.test(body)});
+  }
+  parsedSheetXmlCache.set(xml,records);
+  return records;
+}
 function cellValueXml(xml, ref) {
-  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
-  if(!match)return '';
-  const body=match[1];
-  const type=(match[0].match(/\bt="([^"]+)"/)||[])[1]||'';
-  if(type==='inlineStr')return (body.match(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/)||[])[1]||'';
-  return (body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/)||[])[1]||'';
+  const cell=cellRecords(xml).get(ref);
+  if(!cell)return '';
+  return cell.type==='inlineStr'?cell.inline:cell.value;
+}
+function cellDisplayText(sheetXml, ref, sharedStrings) {
+  assert.match(ref,/^[A-Z]{1,3}\d+$/,'Referência de célula inválida');
+  const indexed=cellRecords(sheetXml).get(ref);
+  if(indexed && (indexed.value!=='' || indexed.inline!=='')){
+    if(indexed.type==='s')return sharedStrings[Number(indexed.value)]||'';
+    return indexed.type==='inlineStr'?indexed.inline:indexed.value;
+  }
+  // Fallback pontual para serializações não canónicas; evita criar DOM global.
+  const match=sheetXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+  if(!match)return indexed?.type==='s'?(sharedStrings[Number(indexed.value)]||''):(indexed?.inline||indexed?.value||'');
+  const attrs=(match[0].match(/^<c\b([^>]*)>/)||[])[1]||'';
+  const body=match[1]||'';
+  const type=(attrs.match(/\bt="([^"]+)"/)||[])[1]||'';
+  const value=(body.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v\s*>/)||[])[1]||'';
+  if(type==='s')return sharedStrings[Number(value)]||'';
+  if(type==='inlineStr')return Array.from(body.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t\s*>/g),m=>decodeXmlText(m[1])).join('');
+  return decodeXmlText(value);
 }
 function cellTextXml(xml, ref) {
   const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
@@ -63,8 +112,7 @@ function cellTextXml(xml, ref) {
   return Array.from(match[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g),m=>m[1]).join('');
 }
 function hasFormulaXml(xml, ref) {
-  const match=xml.match(new RegExp('<c[^>]*r="' + ref + '"[^>]*>([\\s\\S]*?)</c>'));
-  return !!match && /<f(?:\s|>)/.test(match[1]);
+  return !!cellRecords(xml).get(ref)?.formula;
 }
 function fixture(classCode, group, tie=false) {
   return Array.from({length:58},(_,i)=>{
@@ -74,9 +122,9 @@ function fixture(classCode, group, tie=false) {
       classe:classCode,turma:group, lingua:minority?'Francês':'Inglês', periodo:'Manhã', dnasc:i===0?'2000-01-01':'2008-06-15',
       idadeFicheiro:i===0?21:null, pai:i===0?'':'Pai Teste',mae:i===0?'':'Mãe Teste',bi:i===0?'':'BI-'+i,nat:i===0?'':'Lobito',
       sexo:i%2?'F':'M',vez:i===1?'3ª':'',repetente:i===2,obs:i===1?'Observação teste':'',
-      nat:i===0?'':'Lobito',mun:i===0?'':'Lobito',prov:i===0?'':'Benguela',
+      nat:i===0?'':(['7','8'].includes(classCode)?'Lobito':'da Lobito'),mun:i===0?'':(['7','8'].includes(classCode)?'Lobito':'do Lobito'),prov:i===0?'':(['7','8'].includes(classCode)?'Benguela':'de Benguela'),
       pai:i===0?'':'Pai Teste '+i,mae:i===0?'':'Mãe Teste '+i,
-      bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':'Lobito',
+      bi:i===0?'':'BI-'+i,biDat:i===0?'':'01/02/2020',biLoc:i===0?'':(['7','8'].includes(classCode)?'Lobito':'de Lobito'),
       deficiencia:'',enc:i===0?'':'Encarregado Teste '+i,tel:i===0?'':'92300000'+i
     };
   });
@@ -96,6 +144,14 @@ async function generate(classCode,mapFile,template,options={}) {
   const mark = (stage, extra='') => console.log(`[XLSM ${classCode}] ${stage} +${Date.now()-started}ms ${extra}`);
   mark('INÍCIO');
   const group='H';
+  const templateBytes=fs.readFileSync(path.join(root,template));
+  const templateZip=await JSZip.loadAsync(templateBytes,{checkCRC32:true});
+  const templateTermsXml=await sheetXml(templateZip,'Termos de Frequência');
+  const templateTermRows=Array.from(templateTermsXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
+  const templateMaxTermRow=Math.max(0,...templateTermRows);
+  assert.ok(templateMaxTermRow>0,classCode+': modelo original sem linhas na folha Termos de Frequência');
+  const templateMerges=new Set(Array.from(templateTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
+  console.log('[XLSM '+classCode+'] mesclagens no modelo original',templateMerges.size);
   const students=fixture(classCode,group,!!options.tie);
   const notes=notesFor(students);
   const html='<!doctype html><html><body><select id="pg-cls"><option value="'+classCode+'" selected>'+classCode+'</option></select><select id="pg-trm"><option value="H" selected>H</option></select><button id="btn-gerar-pauta-xlsm">Gerar</button></body></html>';
@@ -211,13 +267,26 @@ async function generate(classCode,mapFile,template,options={}) {
     return;
   }
   assert.ok(outputBlob,'Motor não produziu ficheiro XLSM para '+classCode);
+  // Guardar os cinco ficheiros efectivamente gerados para inspecção manual
+  // no artefacto do workflow; os dados são exclusivamente de teste.
+  if (!options.tie) {
+    const artifactDir=path.join(root,'artifacts/pautas-xlsm');
+    fs.mkdirSync(artifactDir,{recursive:true});
+    fs.writeFileSync(path.join(artifactDir,'pauta-'+classCode+'.xlsm'),Buffer.from(await outputBlob.arrayBuffer()));
+    mark('XLSM de teste guardado', 'artifacts/pautas-xlsm/pauta-'+classCode+'.xlsm');
+  }
   // O motor já verificou CRC durante a geração. Reabrimos o Blob com CRC
   // independente e validamos caches por XML directo: criar DOMs JSDOM para
   // todas as folhas de todos os modelos é desnecessariamente caro e provocava
   // timeout depois de a geração já ter terminado.
   mark('a reabrir XLSM gerado e verificar CRC');
   const zip=await JSZip.loadAsync(await outputBlob.arrayBuffer(),{checkCRC32:true});
-  mark('ZIP reaberto; a validar caches XML');
+  const workbookXml = await zip.file('xl/workbook.xml').async('text');
+  const termPrintAreas = Array.from(workbookXml.matchAll(/<definedName\b[^>]*name="_xlnm\.Print_Area"[^>]*>([\s\S]*?)<\/definedName>/g),m=>decodeXmlText(m[1]));
+  const termPrintArea = termPrintAreas.find(value=>value.includes('Termos de Frequência')) || '';
+  const expectedTermPrintAreaEnd = '$E$3:$AC$' + (2 + 48 * students.length);
+  assert.ok(termPrintArea.endsWith(expectedTermPrintAreaEnd),classCode+': a área de impressão dos Termos deve abranger todos os '+students.length+' alunos');
+  mark('ZIP reaberto; a validar área de impressão e caches XML');
   let formulaCellsChecked=0;
   for(const [entryName,entry] of Object.entries(zip.files)){
     if(entry.dir || !/^xl\/worksheets\/sheet\d+\.xml$/.test(entryName)) continue;
@@ -238,38 +307,258 @@ async function generate(classCode,mapFile,template,options={}) {
   }
   assert.ok(formulaCellsChecked>0,classCode+': não foram encontradas fórmulas para validar limpeza de cache');
   mark('validação de caches concluída',formulaCellsChecked+' fórmulas');
+  mark('a iniciar auditoria estrutural das folhas');
   const map=JSON.parse(fs.readFileSync(path.join(root,'docs/pauta-geral/maps',mapFile),'utf8'));
-  const inicio=await sheetDoc(zip,map.sheets.metadata);
-  const lista=await sheetDoc(zip,map.sheets.students);
-  const mini=await sheetDoc(zip,map.sheets.miniGrades);
-  const studentData=await sheetDoc(zip,map.sheets.studentData);
-  const termosXml=await sheetXml(zip,'Termos de Frequência');
+  const inicio=await sheetDoc(zip,map.sheets.metadata); mark('folha de metadados inspeccionada');
+  const lista=await sheetDoc(zip,map.sheets.students); mark('folha Lista inspeccionada');
+  const mini=await sheetDoc(zip,map.sheets.miniGrades); mark('folha Mini-Pautas inspeccionada');
+  const studentData=await sheetDoc(zip,map.sheets.studentData); mark('folha Dados dos Alunos inspeccionada');
+  const termosXml=await sheetXml(zip,'Termos de Frequência'); mark('XML dos Termos carregado',termosXml.length+' caracteres');
+  const expectedBreakIds=Array.from({length:students.length-1},(_,index)=>50+48*index);
+  const actualBreakIds=Array.from(termosXml.matchAll(/<brk\b[^>]*\bid="(\d+)"/g),match=>Number(match[1]));
+  assert.deepEqual(actualBreakIds,expectedBreakIds,classCode+': cada termo deve começar numa página independente');
+  const rowBreaksAttrs=(termosXml.match(/<rowBreaks\b([^>]*)>/)||[])[1]||'';
+  assert.match(rowBreaksAttrs,new RegExp('count="'+expectedBreakIds.length+'"'),classCode+': contagem de quebras manuais');
+  const termWorkbookXml=await zip.file('xl/workbook.xml').async('text');
+  const auditTermPrintArea=termWorkbookXml.match(/<definedName[^>]*name="_xlnm\.Print_Area"[^>]*>'Termos de Frequência'!\$E\$3:\$AC\$(\d+)<\/definedName>/);
+  assert.ok(auditTermPrintArea,classCode+': área de impressão dos Termos não encontrada');
+  assert.equal(Number(auditTermPrintArea[1]),2+48*students.length,classCode+': área de impressão deve incluir as 48 linhas do último termo');
+  mark('quebras e área de impressão verificadas',expectedBreakIds.length+' quebras; última linha '+auditTermPrintArea[1]);
+  mark('XML dos Termos pronto para auditoria selectiva');
+  const sharedStringsDoc=readXml(await zip.file('xl/sharedStrings.xml').async('text')); mark('sharedStrings analisadas');
+  const sharedStrings=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')]
+    .map(si=>[...si.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>t.textContent||'').join(''));
+  mark('sharedStrings convertidas',sharedStrings.length+' entradas');
+  const sharedStringNodes=[...sharedStringsDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','si')];
+  const sharedString226=sharedStringNodes[226];
+  mark('diagnóstico sharedString[226]',JSON.stringify({
+    value:sharedStrings[226]??null,
+    nodeText:sharedString226?.textContent??null,
+    nodeXml:sharedString226?.outerHTML??null,
+    textNodes:sharedString226?[...sharedString226.getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','t')].map(t=>({text:t.textContent,xml:t.outerHTML})):[],
+    entries:sharedStringNodes.length
+  }));
+  const exemplarHeader={
+    E5:'REPÚBLICA DE ANGOLA',
+    E6:'GOVERNO PROVINCIAL DE BENGUELA',
+    E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
+    E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+    E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+    E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+    W12:'Processo Nº',
+    E13:'Nome do aluno:',
+    O13:'natural',
+    T13:'município',
+    Y13:'província',
+    E14:'Nascido   aos',
+    J14:'filho de',
+    T14:'e de',
+    E15:'Portador do BI/Passaporte/Cédula Nº',
+    N15:'Emitido em',
+    S15:'aos',
+    E18:'Disciplina',
+    M18:'Rúbrica do(a) Director(a)',
+    U18:'Rúbrica do(a) Director(a)',
+    AA18:'Nº 1',
+    AC18:'Rúbrica do(a) Director(a)',
+    F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
+    N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
+    V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+    E34:'Resultado Final',
+    E35:'O DIRECTOR DE TURMA',
+    E36:'Data',
+    F36:' ________ de ________ de_________',
+    N36:' ________ de ________ de_________',
+    V36:' ________ de ________ de_________',
+    E38:'INFORMAÇÕES IMPORTANTES',
+    E39:'Disciplina com maior aproveitamento',
+    H39:'______________________________________________________________________________________________________________________________________________________',
+    E40:'Tendências reveladas',
+    F40:'___________________________________________________________________________________________________________________________________________________________________',
+    E41:'Aproveitamento final do I Ciclo',
+    G41:'_____________________________________________________________________________________________________________________________________________________________',
+    E42:'Data de conclusão do I Ciclo',
+    G42:'________________________________ / ______________________________________________________ / _______________________________________',
+    E44:'O CONSELHO DE NOTAS',
+    K44:'O SUBDIRECTOR PEDAGÓGICO',
+    V44:'O DIRECTOR',
+    E45:'__________________________________',
+    E46:'__________________________________',
+    K46:'_______________________________________________',
+    V46:'____________________________________________',
+    E47:'__________________________________',
+    K47:'Lic. Raúl Sapalo José',
+    V47:'Dr. Fernando César',
+    L48:'_________/_________________/__________',
+    W48:'_________/_________________/__________'
+  };
+  mark('a validar cabeçalho fixo',Object.keys(exemplarHeader).length+' células');
+  const e5Debug=termosXml.match(/<c\b[^>]*\br="E5"[^>]*>([\s\S]*?)<\/c>/);
+  mark('diagnóstico XML E5',JSON.stringify({snippet:e5Debug?.[0]?.slice(0,500)||null,indexed:cellRecords(termosXml).get('E5')||null,sharedStringsCount:sharedStrings.length}));
+  for(const [ref,expected] of Object.entries(exemplarHeader)){
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': texto fixo divergente do exemplar na célula '+ref);
+  }
+  // Os títulos curriculares dependem do percurso: ensino regular ou EJA.
+  const expectedTitles=String(classCode).startsWith('EJA')
+    ? {F18:'1º Ano',N18:'2º Ano'}
+    : {F18:'7ª Classe',N18:'8ª Classe'};
+  for(const [ref,expected] of Object.entries(expectedTitles)){
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': título curricular incorrecto na célula '+ref);
+  }
+  const expectedTermSubjects = [
+    'L. Portuguesa',
+    'L. Estrangeira',
+    'Matemática',
+    'Biologia',
+    'Física',
+    'Química',
+    'Geografia',
+    'História',
+    String(classCode).startsWith('EJA') ? '' : 'Ed. Física',
+    'E. M. Cívica',
+    'Ed. Visual e Plástica',
+    'Ed. Laboral'
+  ];
+  for (let studentIndex = 0; studentIndex < students.length; studentIndex++) {
+    const offset = studentIndex * 48;
+    assert.equal(cellValueXml(termosXml,'I'+(14+offset)),'',classCode+': o espaçador entre nascimento e filiação deve ficar vazio no termo '+(studentIndex+1));
+    for (let subjectIndex = 0; subjectIndex < expectedTermSubjects.length; subjectIndex++) {
+      const ref = 'E' + (21 + subjectIndex + offset);
+      assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expectedTermSubjects[subjectIndex],
+        classCode+': designação curricular divergente ou em falta em '+ref);
+    }
+  }
+  const firstNameCell = termosXml.match(new RegExp('<c[^>]*r="F13"[^>]*>.*?</c>'));
+  assert.ok(firstNameCell, classCode+': célula do nome do aluno em falta');
+  assert.ok(firstNameCell[0].includes('<b/>') || firstNameCell[0].includes('<b val="1"/>'),
+    classCode+': o nome do aluno deve estar a negrito');
+  assert.ok(firstNameCell[0].includes('<color rgb="FF000000"/>'),
+    classCode+': o nome do aluno deve ser preto como no exemplar');
+  mark('campos curriculares e formatação do nome verificados');
+  mark('12 posições curriculares verificadas em todos os termos',students.length+' blocos · 11/12 disciplinas conforme o modelo');
+  mark('cabeçalho fixo e títulos curriculares validados');
+  const exemplarMerges=[
+    'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
+    'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
+    'F14:H14','J14:K14','T14:U14','I15:L15','T15:U15','AA15:AB15',
+    'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
+  ];
+  mark('a indexar mesclagens');
+const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
+  const exemplarPath=path.join(root,'docs/modelos-exame/9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm');
+  const exemplarZip=await JSZip.loadAsync(fs.readFileSync(exemplarPath),{checkCRC32:true});
+  const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
+  const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]);
+  const exemplarMergeSet=new Set(exemplarMergeList);
+  const expectedMerges=new Set(templateMerges);
+  const missingFromExpected=[...expectedMerges].filter(ref=>!actualMerges.has(ref));
+  const extraAgainstExpected=[...actualMerges].filter(ref=>!expectedMerges.has(ref));
+  mark('comparação integral de mesclagens com o modelo de origem',JSON.stringify({
+    templateCount:templateMerges.size,expectedCount:expectedMerges.size,generatedCount:actualMerges.size,
+    missing:missingFromExpected.slice(0,80),extra:extraAgainstExpected.slice(0,80),
+    exemplarCount:exemplarMergeList.length,
+    exemplarMissing:[...exemplarMergeSet].filter(ref=>!actualMerges.has(ref)).slice(0,80),
+    exemplarExtra:[...actualMerges].filter(ref=>!exemplarMergeSet.has(ref)).slice(0,80)
+  }));
+  assert.deepEqual([...actualMerges].sort(),[...expectedMerges].sort(),classCode+': a geração alterou a estrutura original de mesclagens do modelo');
+  if(classCode==='9'){
+    for(const ref of exemplarMerges) assert.ok(actualMerges.has(ref),classCode+': mesclagem do exemplar em falta '+ref);
+  }
+  for(let i=0;i<students.length;i++){
+    const offset=i*48;
+    const row=14+offset;
+    const spacerRef='I'+row;
+    assert.equal(cellValueXml(termosXml,spacerRef),'',classCode+': espaço entre a data de nascimento e «filho de» deve ficar vazio no Termo '+(i+1));
+    assert.ok(!hasFormulaXml(termosXml,spacerRef),classCode+': o espaço entre a data de nascimento e «filho de» não pode conservar fórmula residual em '+spacerRef);
+    assert.equal(cellValueXml(termosXml,'F'+(13+offset)),students[i].nome,classCode+': nome incorrecto no Termo '+(i+1));
+    assert.equal(cellValueXml(termosXml,'Y'+(12+offset)),students[i].processo,classCode+': número de processo incorrecto no Termo '+(i+1));
+  }
+  mark('mesclagens validadas',actualMerges.size+' intervalos preservados');
+  const drawingNames=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/')&&name.endsWith('.xml')&&!zip.files[name].dir);
+  let exemplarTermDrawing=false;
+  for(const drawingName of drawingNames){
+    const drawingDoc=readXml(await zip.file(drawingName).async('text'));
+    const pics=drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','pic').length;
+    const anchors=drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','twoCellAnchor').length+
+      drawingDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing','oneCellAnchor').length;
+    if(pics===89&&anchors===89) exemplarTermDrawing=true;
+    mark('desenho inspeccionado',drawingName+' · '+pics+' imagens');
+  }
+  if(classCode==='9'){
+    assert.ok(exemplarTermDrawing,classCode+': não foi encontrado o desenho dos Termos com 89 insígnias/âncoras como no exemplar');
+  }
+  // Nos restantes modelos, o desenho pode ter uma composição diferente da 9.ª.
+  // A preservação correcta é garantida pela comparação integral, byte a byte,
+  // de xl/drawings e xl/media com o respectivo modelo original, abaixo.
+  mark('desenhos validados por comparação com o modelo de origem');
+  const termRows=Array.from(termosXml.matchAll(/<row\b[^>]*\br="(\d+)"/g),match=>Number(match[1]));
+  const generatedMaxTermRow=Math.max(0,...termRows);
+  mark('linhas dos Termos indexadas',termRows.length+' linhas; máximo '+generatedMaxTermRow+'; modelo '+templateMaxTermRow);
+  assert.ok(generatedMaxTermRow>=templateMaxTermRow,classCode+': a folha Termos gerada termina na linha '+generatedMaxTermRow+' antes do modelo original ('+templateMaxTermRow+')');
+  if(classCode==='9') assert.ok(termRows.includes(4272),classCode+': estrutura dos Termos não chega à linha 4272 do exemplar de referência');
   assert.equal(cellValueXml(termosXml,'F13'),'Aluno Teste 01',classCode+': nome do aluno no campo variável, sem repetir o rótulo fixo');
   assert.equal(cellValueXml(termosXml,'Y12'),'PROC-'+classCode+'-1',classCode+': número de processo no cabeçalho');
-  assert.ok(cellTextXml(termosXml,'E16').startsWith('Encarregado de educação'),classCode+': rótulo fixo do encarregado preservado');
-  assert.ok(cellTextXml(termosXml,'E16').includes('Local de trabalho'),classCode+': rótulo fixo do local de trabalho preservado');
-  assert.ok(cellTextXml(termosXml,'E17').startsWith('Contactos'),classCode+': rótulo fixo dos contactos preservado');
+  assert.equal(cellDisplayText(termosXml,'AA18',sharedStrings),'Nº 1',classCode+': primeiro termo deve ter numeração 1');
+  assert.equal(cellDisplayText(termosXml,'AA66',sharedStrings),'Nº 2',classCode+': segundo termo deve ter numeração 2');
+  assert.equal(cellDisplayText(termosXml,'AA'+(18+48*(students.length-1)),sharedStrings),'Nº '+students.length,
+    classCode+': último termo deve ter a numeração sequencial correcta');
+  const entrepreneurshipLabel = cellDisplayText(termosXml,'E33',sharedStrings);
+  assert.equal(entrepreneurshipLabel,classCode.startsWith('EJA')?'':'Empreendedorismo',classCode+': rótulo Empreendedorismo deve seguir o exemplar nas classes gerais e ficar ausente no EJA');
+  const guardianLine = cellTextXml(termosXml,'E16');
+  const contactsLine = cellTextXml(termosXml,'E17');
+  assert.equal(guardianLine,'Encarregado de educação'+'_'.repeat(52)+'Local de trabalho'+'_'.repeat(44),
+    classCode+': os sublinhados e rótulos da linha Encarregado/Local de trabalho devem ser idênticos ao exemplar');
+  assert.equal(contactsLine,'Contactos'+'_'.repeat(27)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
+    classCode+': os três campos e os dois separadores devem preservar exactamente o exemplar');
+  for(const ref of ['E16:AC16','E17:AC17']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação em falta '+ref);
+  }
   const secondTermOffset=48;
+  // O cabeçalho fixo tem de ser repetido em todos os blocos de 48 linhas,
+  // não apenas no primeiro termo da folha.
+  const secondTermHeader = {
+    E53:'REPÚBLICA DE ANGOLA',
+    E59:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+    W60:'Processo Nº',
+    E66:'Disciplina',
+    F68:'MT1',
+    E82:'Resultado Final',
+    E92:'O CONSELHO DE NOTAS'
+  };
+  for (const [ref, expected] of Object.entries(secondTermHeader)) {
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': cabeçalho fixo em falta no segundo termo na célula '+ref);
+  }
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
-  assert.ok(cellTextXml(termosXml,'E'+(16+secondTermOffset)).includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
-  assert.ok(cellTextXml(termosXml,'E'+(17+secondTermOffset)).includes('923000001'),classCode+': contacto do segundo aluno');
-  assert.match(termosXml,new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>[\\s\\S]*?<rPr>[\\s\\S]*?<b\\s*\\/>'),classCode+': valor do encarregado deve estar a negrito');
+  const secondGuardianLine = cellTextXml(termosXml,'E'+(16+secondTermOffset));
+  const secondContactsLine = cellTextXml(termosXml,'E'+(17+secondTermOffset));
+  const secondGuardian='Encarregado Teste 1';
+  assert.equal(secondGuardianLine,'Encarregado de educação'+secondGuardian+'_'.repeat(52-secondGuardian.length)+'Local de trabalho'+'_'.repeat(44),
+    classCode+': valor do encarregado deve preencher a linha sem perder os sublinhados do exemplar');
+  const secondContact='923000001';
+  assert.equal(secondContactsLine,'Contactos'+secondContact+'_'.repeat(27-secondContact.length)+'/'+'_'.repeat(44)+'/'+'_'.repeat(38),
+    classCode+': contacto do segundo aluno deve ocupar o primeiro campo sem alterar os restantes sublinhados');
+  for(const ref of ['E64:AC64','E65:AC65']) {
+    assert.ok(actualMerges.has(ref),classCode+': mesclagem original da identificação no segundo termo em falta '+ref);
+  }
+  const secondGuardianCellXml = (termosXml.match(new RegExp('<c[^>]*r="E'+(16+secondTermOffset)+'"[^>]*>.*?</c>')) || [])[0] || '';
+  assert.ok(/<rPr><b\s*\/><color rgb="FF000000"\/><\/rPr><t[^>]*>Encarregado Teste 1/.test(secondGuardianCellXml),classCode+': valor do encarregado deve estar a negrito preto');
   if(['7','8'].includes(classCode)){
-    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito, Município de Lobito',classCode+': naturalidade e município');
-    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Benguela',classCode+': província');
-    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15',classCode+': dia de nascimento no termo');
-    assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'Junho',classCode+': mês de nascimento no termo');
-    assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'2008',classCode+': ano de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade na posição própria');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município na posição própria');
+    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província na posição própria');
+    assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data completa de nascimento no termo');
+    assert.equal(cellValueXml(termosXml,'G'+(14+secondTermOffset)),'',classCode+': célula auxiliar do mês deve ficar vazia após a mesclagem');
+    assert.equal(cellValueXml(termosXml,'H'+(14+secondTermOffset)),'',classCode+': célula auxiliar do ano deve ficar vazia após a mesclagem');
   } else {
-    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'Lobito',classCode+': naturalidade no termo');
-    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'Lobito',classCode+': município no termo');
-    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'Benguela',classCode+': província no termo');
+    assert.equal(cellValueXml(termosXml,'Q'+(13+secondTermOffset)),'da Lobito',classCode+': naturalidade completa no termo');
+    assert.equal(cellValueXml(termosXml,'V'+(13+secondTermOffset)),'do Lobito',classCode+': município completo no termo');
+    assert.equal(cellValueXml(termosXml,'AA'+(13+secondTermOffset)),'de Benguela',classCode+': província completa no termo');
     assert.equal(cellValueXml(termosXml,'F'+(14+secondTermOffset)),'15/06/2008',classCode+': data de nascimento no termo');
   }
   assert.equal(cellValueXml(termosXml,'L'+(14+secondTermOffset)),'Pai Teste 1',classCode+': pai no termo');
   assert.equal(cellValueXml(termosXml,'V'+(14+secondTermOffset)),'Mãe Teste 1',classCode+': mãe no termo');
   assert.equal(cellValueXml(termosXml,'I'+(15+secondTermOffset)),'BI-1',classCode+': BI no termo');
-  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),'Lobito',classCode+': local de emissão do BI no termo');
+  assert.equal(cellValueXml(termosXml,'P'+(15+secondTermOffset)),(['7','8'].includes(classCode)?'Lobito':'de Lobito'),classCode+': local de emissão completo no termo');
   assert.equal(cellValueXml(termosXml,'T'+(15+secondTermOffset)),'01/02/2020',classCode+': data de emissão do BI no termo');
 
   const vba=await zip.file('xl/vbaProject.bin').async('uint8array');
@@ -284,7 +573,55 @@ async function generate(classCode,mapFile,template,options={}) {
     const after=await zip.file(mediaName).async('uint8array');
     assert.deepEqual([...after],[...before],classCode+': imagem/insígnia alterada em '+mediaName);
   }
+  const originalDrawings=Object.keys(original.files).filter(name=>name.startsWith('xl/drawings/') && !original.files[name].dir).sort();
+  const generatedDrawings=Object.keys(zip.files).filter(name=>name.startsWith('xl/drawings/') && !zip.files[name].dir).sort();
+  assert.deepEqual(generatedDrawings,originalDrawings,classCode+': partes de desenho/posicionamento das insígnias foram removidas ou renomeadas');
+  for(const drawingName of originalDrawings){
+    const before=await original.file(drawingName).async('uint8array');
+    const after=await zip.file(drawingName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': posição/relação de imagem alterada em '+drawingName);
+  }
+  const canonicalXml = (xml, omit=()=>false) => {
+    const doc=readXml(xml);
+    for(const node of [...doc.getElementsByTagName('*')].reverse()) if(omit(node)) node.remove();
+    const encode=node=>({
+      name:(node.namespaceURI||'')+'|'+(node.localName||node.nodeName),
+      attributes:Array.from(node.attributes||[]).map(attr=>[(attr.namespaceURI||'')+'|'+(attr.localName||attr.name),attr.value]).sort((a,b)=>a[0].localeCompare(b[0])),
+      children:[...node.childNodes].filter(child=>child.nodeType===1).map(encode)
+    });
+    return JSON.stringify(encode(doc.documentElement));
+  };
+  const relationshipParts=Object.keys(original.files).filter(name=>name.endsWith('.rels')&&!original.files[name].dir).sort();
+  for(const relName of relationshipParts){
+    assert.ok(zip.file(relName),classCode+': relação removida '+relName);
+    const before=await original.file(relName).async('text');
+    const after=await zip.file(relName).async('text');
+    const omitCalcChain=node=>relName==='xl/_rels/workbook.xml.rels' && node.localName==='Relationship' && (node.getAttribute('Type')||'').endsWith('/calcChain');
+    assert.equal(canonicalXml(after,omitCalcChain),canonicalXml(before,omitCalcChain),classCode+': relação interna/externa alterada em '+relName);
+  }
+  const originalContentTypes=await original.file('[Content_Types].xml').async('text');
+  const generatedContentTypes=await zip.file('[Content_Types].xml').async('text');
+  const omitCalcChainType=node=>node.localName==='Override' && node.getAttribute('PartName')==='/xl/calcChain.xml';
+  assert.equal(canonicalXml(generatedContentTypes,omitCalcChainType),canonicalXml(originalContentTypes,omitCalcChainType),classCode+': tipos de conteúdo do pacote alterados fora da remoção da cadeia de cálculo');
+  if(original.file('xl/calcChain.xml')) assert.equal(zip.file('xl/calcChain.xml'),null,classCode+': cadeia de cálculo obsoleta não foi removida');
+  const immutableParts=new Set([
+    'xl/workbook.xml','xl/_rels/workbook.xml.rels','[Content_Types].xml','xl/calcChain.xml',
+    ...relationshipParts,
+    ...Object.keys(original.files).filter(name=>/^xl\/worksheets\/[^/]+\.xml$/.test(name))
+  ]);
+  for(const partName of Object.keys(original.files).filter(name=>!original.files[name].dir&&!immutableParts.has(name))){
+    assert.ok(zip.file(partName),classCode+': componente do pacote removido '+partName);
+    const before=await original.file(partName).async('uint8array');
+    const after=await zip.file(partName).async('uint8array');
+    assert.deepEqual([...after],[...before],classCode+': componente não editável do pacote foi alterado '+partName);
+  }
+  const originalPackageParts=Object.keys(original.files).filter(name=>!original.files[name].dir&&name!=='xl/calcChain.xml').sort();
+  const generatedPackageParts=Object.keys(zip.files).filter(name=>!zip.files[name].dir).sort();
+  assert.deepEqual(generatedPackageParts,originalPackageParts,classCode+': estrutura/ficheiros do pacote XLSM foi alterada fora da remoção prevista da cadeia de cálculo');
   assert.equal(cellValue(inicio,'C7'),'2025/2026',classCode+': ano lectivo');
+  const expectedClassMetadata = ['7','8','9'].includes(classCode)
+    ? classCode+'ª' : classCode==='EJA1' ? '1º Ano EJA' : '2º Ano EJA';
+  assert.equal(cellValue(inicio,'F7'),expectedClassMetadata,classCode+': metadado da classe deve respeitar o formato exigido pelo modelo sem duplicar «Classe»');
   assert.equal(cellValue(inicio,'H7'),'H',classCode+': turma');
   assert.equal(cellValue(inicio,'J7'),options.changeMetadata?'Sala Confirmada':'',classCode+': sala não corresponde à confirmação');
   assert.equal(cellValue(inicio,'L7'),options.changeMetadata?'TARDE':'MANHÃ',classCode+': turno');
@@ -342,15 +679,15 @@ async function generate(classCode,mapFile,template,options={}) {
     assert.equal(cellValue(studentData,'E6'),'2008',classCode+': ano de nascimento auxiliar');
     assert.ok(hasFormula(studentData,'F6'),classCode+': fórmula de data completa');
     assert.ok(cellIndex(studentData).get('F6').getElementsByTagNameNS('http://schemas.openxmlformats.org/spreadsheetml/2006/main','f')[0].textContent.includes('DATE(E6,MATCH(D6,'),classCode+': fórmula DATE/MATCH esperada');
-    assert.equal(cellValue(studentData,'G6'),'Lobito',classCode+': naturalidade');
-    assert.equal(cellValue(studentData,'H6'),'Lobito',classCode+': município');
-    assert.equal(cellValue(studentData,'I6'),'Benguela',classCode+': província');
+    assert.equal(cellValue(studentData,'G6'),(['7','8'].includes(classCode)?'Lobito':'da Lobito'),classCode+': naturalidade');
+    assert.equal(cellValue(studentData,'H6'),(['7','8'].includes(classCode)?'Lobito':'do Lobito'),classCode+': município');
+    assert.equal(cellValue(studentData,'I6'),(['7','8'].includes(classCode)?'Benguela':'de Benguela'),classCode+': província');
     assert.equal(cellValue(studentData,'J6'),'Pai Teste 1',classCode+': pai');
     assert.equal(cellValue(studentData,'K6'),'Mãe Teste 1',classCode+': mãe');
     assert.equal(cellValue(studentData,'L6'),'PROC-'+classCode+'-2',classCode+': processo');
     assert.equal(cellValue(studentData,'M6'),'BI-1',classCode+': BI');
     assert.equal(cellValue(studentData,'N6'),'01/02/2020',classCode+': data de emissão do BI');
-    assert.equal(cellValue(studentData,'O6'),'Lobito',classCode+': local de emissão');
+    assert.equal(cellValue(studentData,'O6'),(['7','8'].includes(classCode)?'Lobito':'de Lobito'),classCode+': local de emissão');
     assert.equal(cellValue(studentData,'P6'),'F',classCode+': género');
     assert.ok(hasFormula(studentData,'F5'),classCode+': fórmula de data de nascimento em F5');
     assert.ok(hasFormula(studentData,'F64'),classCode+': fórmula de data de nascimento em F64');
@@ -367,7 +704,8 @@ async function generate(classCode,mapFile,template,options={}) {
   const historicClassesByModel = { '7': [], '8': ['7'], '9': ['7','8'], EJA1: [], EJA2: ['EJA1'] };
   const expectedClasses = historicClassesByModel[classCode];
   const expectedHistory = expectedClasses.length * 58;
-  const expectedHistoricGrades = expectedHistory * disciplines.length * 4;
+  const activeDisciplineCount = disciplines.length - (String(classCode).startsWith('EJA') ? 1 : 0);
+  const expectedHistoricGrades = expectedHistory * activeDisciplineCount * 4;
   assert.equal(audit.historicoAlunos,expectedHistory,classCode+': contagem de matrículas históricas escritas');
   assert.equal(audit.historicoRegistos,expectedHistoricGrades,classCode+': contagem de notas históricas escritas');
 
@@ -395,6 +733,7 @@ async function generate(classCode,mapFile,template,options={}) {
       const expectedDirector = historicalClass==='EJA1' ? 'Director Histórico EJA1' : 'Director Histórico '+historicalClass;
       assert.equal(cellValueXml(termosXml,block.directorCol+(35+offset)),expectedDirector,classCode+': director histórico '+historicalClass+' do aluno '+(studentIndex+1));
       for(let disciplineIndex=0;disciplineIndex<disciplines.length;disciplineIndex++){
+        if(String(classCode).startsWith('EJA') && disciplineIndex===8) continue;
         const row=dataRow+disciplineIndex;
         const grades=block.dataCols.map(col=>cellValueXml(termosXml,col+row));
         assert.deepEqual(grades,['10','11','12','11'],classCode+': notas históricas '+historicalClass+'/'+disciplines[disciplineIndex]+' do aluno '+(studentIndex+1));
@@ -403,16 +742,57 @@ async function generate(classCode,mapFile,template,options={}) {
   }
   const currentTermFormulaCell = ({'7':'F21','8':'N21','9':'V21',EJA1:'F21',EJA2:'N21'})[classCode];
   assert.ok(hasFormulaXml(termosXml,currentTermFormulaCell),classCode+': fórmula do termo da classe actual foi preservada');
+  const allTermFormulas=[...termosXml.matchAll(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/g)].map(match=>match[1]);
+  assert.equal(allTermFormulas.filter(formula=>formula.includes('#REF!')).length,0,classCode+': ainda existem referências #REF! nos Termos');
+  const formulaAt=ref=>{
+    const cell=termosXml.match(new RegExp('<c\\b(?=[^>]*\\br="'+ref+'"[^>]*)[^>]*>([\\s\\S]*?)</c>'));
+    return cell ? ((cell[1].match(/<f(?:\s[^>]*)?>([\s\S]*?)<\/f>/)||[])[1]||'') : '';
+  };
+  if(classCode==='9'){
+    assert.equal(formulaAt('Z2037'),"'Pauta Final'!E58",'9.ª: fórmula do 43.º aluno deve apontar para a linha 58 da Pauta Final');
+    assert.equal(formulaAt('AA2037'),"'Pauta Final'!F58",'9.ª: fórmula paralela do 43.º aluno deve apontar para a coluna F');
+  }
+  if(classCode==='EJA2'){
+    assert.equal(formulaAt('R2373'),"'Pauta Final'!E65",'EJA2: fórmula do 50.º aluno deve apontar para a linha 65 da Pauta Final');
+    assert.equal(formulaAt('S2373'),"'Pauta Final'!F65",'EJA2: fórmula paralela do 50.º aluno deve apontar para a coluna F');
+  }
   console.log('PASS '+classCode+': 58 alunos; língua minoritária; histórico dos anos anteriores; metadados; lista; VBA byte a byte.');
   dom.window.close();
   mark('MODELO APROVADO');
 }
-for(const [code,map,template] of specs) {
-  console.log(`\\n========== MODELO ${code} / ${template} ==========`);
-  await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
+// Diagnóstico de origem: comparar as mesclagens dos cinco modelos-base
+// com o exemplar antes de iniciar a geração (não altera os XLSM).
+const exemplarPath=path.join(root,'docs/modelos-exame/9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm');
+const exemplarZip=await JSZip.loadAsync(fs.readFileSync(exemplarPath),{checkCRC32:true});
+const exemplarTermsXml=await sheetXml(exemplarZip,'Termos de Frequência');
+const exemplarMergeList=Array.from(exemplarTermsXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),m=>m[1]);
+const exemplarMergeSet=new Set(exemplarMergeList);
+console.log('[XLSM] exemplar de referência: '+exemplarMergeSet.size+' mesclagens');
+for(const [code,,template] of specs){
+  const sourceZip=await JSZip.loadAsync(fs.readFileSync(path.join(root,template)),{checkCRC32:true});
+  const sourceXml=await sheetXml(sourceZip,'Termos de Frequência');
+  const sourceMerges=new Set(Array.from(sourceXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),m=>m[1]));
+  const missing=[...exemplarMergeSet].filter(ref=>!sourceMerges.has(ref));
+  const extra=[...sourceMerges].filter(ref=>!exemplarMergeSet.has(ref));
+  console.log('[XLSM '+code+'] auditoria modelo-base '+JSON.stringify({
+    template,mergeCount:sourceMerges.size,missingCount:missing.length,extraCount:extra.length,missing,extra
+  }));
 }
-console.log('\\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
-await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
-await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
-console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
-console.log('PASS Integração XLSM: 5 modelos executados + cenário de empate; 290 registos base; VBA preservado.');
+
+const languageCasesOnly = process.argv.includes('--language-cases-only');
+const coreModelsOnly = process.argv.includes('--core-models-only');
+
+if (!languageCasesOnly) {
+  for(const [code,map,template] of specs) {
+    console.log(`\n========== MODELO ${code} / ${template} ==========`);
+    await generate(code,map,template,code==='7'?{realDialog:true,dialogChoice:'Gerar e descarregar',changeMetadata:true}:{});
+  }
+  console.log('PASS Integração XLSM: cinco modelos executados; 290 registos base; VBA preservado.');
+}
+
+if (!coreModelsOnly) {
+  console.log('\n========== TESTE DE EMPATE ENTRE LÍNGUAS ==========');
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{tie:true,languageOverride:'fr',realDialog:true,dialogChoice:'Gerar e descarregar'});
+  await generate('7','7a-transicao.json','modelos/pauta-7.xlsm',{cancelLanguage:true,realDialog:true,dialogChoice:'Cancelar'});
+  console.log('PASS Confirmação de língua: predominância confirmada, empate resolvido por escolha explícita e cancelamento sem gerar ficheiro.');
+}

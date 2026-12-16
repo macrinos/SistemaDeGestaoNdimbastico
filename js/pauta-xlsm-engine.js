@@ -554,6 +554,66 @@
       if (n.textContent) n.textContent = shiftFormulaForSheet(n.textContent, targetSheet, '', at, count);
     }
   }
+
+  function setTermPrintArea(pkg, studentCount) {
+    const sheetName = 'Termos de Frequência';
+    const sheets = childrenByName(pkg.workbookDoc, 'sheet');
+    const sheetIndex = sheets.findIndex(sheet => sheet.getAttribute('name') === sheetName);
+    if (sheetIndex < 0) throw new Error('Não foi possível localizar a folha dos Termos no livro XLSM.');
+    const definedNames = firstByName(pkg.workbookDoc, 'definedNames');
+    if (!definedNames) throw new Error('O modelo XLSM não contém nomes definidos para configurar a área de impressão dos Termos.');
+    const printArea = Array.from(definedNames.children).find(node =>
+      node.localName === 'definedName' &&
+      node.getAttribute('name') === '_xlnm.Print_Area' &&
+      Number(node.getAttribute('localSheetId')) === sheetIndex
+    );
+    if (!printArea) throw new Error('O modelo XLSM não contém uma área de impressão definida para os Termos de Frequência.');
+    // Cada aluno ocupa exactamente 48 linhas, começando na linha 3.
+    // Logo, N blocos terminam na linha 2 + 48*N (não em 48*N).
+    // A quebra manual após cada bloco impede que o cabeçalho do termo
+    // seguinte seja impresso no fundo da página anterior. Os modelos EJA
+    // não traziam rowBreaks, ao contrário dos modelos 7.ª/8.ª/9.ª.
+    const count = Math.max(1, Number(studentCount) || 1);
+    const lastRow = 2 + 48 * count;
+    printArea.textContent = "'Termos de Frequência'!$E$3:$AC$" + lastRow;
+
+    const termsDoc = pkg.docs[sheetName];
+    if (!termsDoc || !termsDoc.documentElement) {
+      throw new Error('Não foi possível configurar as quebras de página dos Termos de Frequência.');
+    }
+    let rowBreaks = firstByName(termsDoc, 'rowBreaks');
+    if (!rowBreaks) {
+      rowBreaks = termsDoc.createElementNS(MAIN_NS, 'rowBreaks');
+      const pageSetup = firstByName(termsDoc, 'pageSetup');
+      const headerFooter = firstByName(termsDoc, 'headerFooter');
+      const anchor = pageSetup || headerFooter;
+      if (anchor && anchor.parentNode === termsDoc.documentElement) {
+        termsDoc.documentElement.insertBefore(rowBreaks, anchor.nextSibling);
+      } else {
+        const drawing = firstByName(termsDoc, 'drawing');
+        termsDoc.documentElement.insertBefore(rowBreaks, drawing || null);
+      }
+    }
+
+    const existingBreak = firstByName(rowBreaks, 'brk');
+    const min = existingBreak ? existingBreak.getAttribute('min') || '4' : '4';
+    const max = existingBreak ? existingBreak.getAttribute('max') || '28' : '28';
+    const man = existingBreak ? existingBreak.getAttribute('man') || '1' : '1';
+    for (const child of Array.from(rowBreaks.children)) {
+      if (child.localName === 'brk') rowBreaks.removeChild(child);
+    }
+    for (let student = 1; student < count; student++) {
+      const brk = termsDoc.createElementNS(MAIN_NS, 'brk');
+      brk.setAttribute('id', String(2 + 48 * student));
+      brk.setAttribute('min', min);
+      brk.setAttribute('max', max);
+      brk.setAttribute('man', man);
+      rowBreaks.appendChild(brk);
+    }
+    rowBreaks.setAttribute('count', String(count - 1));
+    rowBreaks.setAttribute('manualBreakCount', String(count - 1));
+    return { sheetIndex, lastRow, rowBreakCount: count - 1 };
+  }
   function expandSheet(pkg, sheetName, firstRow, capacity, rosterCount) {
     const extra = rosterCount - capacity;
     if (extra <= 0) return 0;
@@ -1026,11 +1086,21 @@
     const reference = students[0] ? { ...students[0], lingua: languageDisc(languageKindValue) } : { classe: classCode, lingua: languageDisc(languageKindValue) };
     const source = window.discs(reference);
     if (!Array.isArray(source)) return source;
-    const result = source.slice();
+    let result = source.slice();
     // Todos os modelos com opção de língua estrangeira (incluindo EJA)
     // usam a disciplina efectiva da turma: Inglês ou Francês. O rótulo
     // genérico "Língua Estrangeira" pertence apenas à estrutura do modelo.
     result[1] = languageDisc(languageKindValue);
+    // Os dois modelos EJA têm 11 disciplinas efectivas. O XLSM reserva 12
+    // posições; manter o slot 9 (Educação Física) vazio, sem deslocar EMC,
+    // EVP e Educação Laboral para linhas/colunas de outra disciplina.
+    if (String(classCode || '').startsWith('EJA')) {
+      const withoutPhysicalEducation = result.filter(d => !['edfisica','educacaofisica'].includes(norm(d)));
+      if (withoutPhysicalEducation.length === 11) {
+        result = withoutPhysicalEducation.slice();
+        result.splice(8, 0, '');
+      }
+    }
     return result;
   }
   function noteHasValues(note) {
@@ -1142,7 +1212,102 @@
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
-  function writeTermStudentIdentity(pkg, map, students) {
+  function repairBrokenTermReferences(pkg) {
+    const started = Date.now();
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('Não foi possível reparar referências: folha dos Termos ausente.');
+    const doc = pkg.docs[termName];
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Não foi possível reparar referências: folha dos Termos sem sheetData.');
+    let found = 0;
+    let repaired = 0;
+    let clearedOrphaned = 0;
+
+    // Indexar uma única vez. getCell/findRow percorrem milhares de linhas;
+    // chamá-los repetidamente para cada #REF! tornava a reparação quadrática
+    // e bloqueava a geração do modelo da 9.ª Classe.
+    const cellByRef = new Map();
+    for (const row of getRows(data)) {
+      for (const cell of Array.from(row.children)) {
+        if (cell.localName === 'c') cellByRef.set(cell.getAttribute('r'), cell);
+      }
+    }
+    const mergeByStart = new Map();
+    for (const node of Array.from(firstByName(doc, 'mergeCells')?.children || [])) {
+      if (node.localName !== 'mergeCell') continue;
+      const value = node.getAttribute('ref');
+      if (value) mergeByStart.set(value.split(':')[0], value);
+    }
+
+    for (const row of getRows(data)) {
+      const rowNum = Number(row.getAttribute('r'));
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        const formulaNode = firstByName(cell, 'f');
+        const formula = formulaNode && formulaNode.textContent || '';
+        if (!formula.includes('#REF!') || !/Pauta Final/i.test(formula)) continue;
+        found++;
+        const ref = cell.getAttribute('r');
+        const parsed = splitCellRef(ref);
+        if (!parsed) throw new Error('Referência de célula inválida durante a reparação: ' + ref);
+        let anchorRow = rowNum - 48;
+        let replacement = '';
+        while (anchorRow >= 1) {
+          const anchorCell = cellByRef.get(parsed.col + anchorRow);
+          const anchorFormulaNode = anchorCell && firstByName(anchorCell, 'f');
+          const anchorFormula = anchorFormulaNode && anchorFormulaNode.textContent || '';
+          if (anchorFormula && !anchorFormula.includes('#REF!') && /Pauta Final/i.test(anchorFormula)) {
+            const blockDelta = (rowNum - anchorRow) / 48;
+            if (!Number.isInteger(blockDelta) || blockDelta < 1) {
+              throw new Error('Deslocamento inválido ao reparar ' + ref + '.');
+            }
+            replacement = anchorFormula.replace(/(('Pauta Final'|Pauta Final)!\$?[A-Z]{1,3}\$?)(\d+)/gi,
+              (match, prefix, sheet, sourceRow) => prefix + String(Number(sourceRow) + blockDelta));
+            break;
+          }
+          anchorRow -= 48;
+        }
+        if (replacement && !replacement.includes('#REF!') && replacement !== formula) {
+          formulaNode.textContent = replacement;
+          repaired++;
+          continue;
+        }
+
+        // Só remover uma referência órfã quando a âncora e os oito blocos
+        // anteriores provam que aquela célula mesclada deve permanecer vazia.
+        const exactBrokenReference = /^\s*'?Pauta Final'?!#REF!\s*$/i.test(formula);
+        const mergeRef = mergeByStart.get(ref);
+        const mergeMatch = mergeRef && /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/.exec(mergeRef);
+        let isConfirmedOrphan = exactBrokenReference && !!mergeMatch;
+        if (isConfirmedOrphan) {
+          const [, startCol, startRowText, endCol, endRowText] = mergeMatch;
+          isConfirmedOrphan = startCol === parsed.col && Number(startRowText) === rowNum &&
+            Number(endRowText) === rowNum && colNumber(endCol) >= colNumber(startCol);
+          for (let offset = 1; isConfirmedOrphan && offset <= 8; offset++) {
+            const peerRow = rowNum - (48 * offset);
+            const peerRef = parsed.col + peerRow;
+            const peerMerge = mergeByStart.get(peerRef);
+            const peerCell = cellByRef.get(peerRef);
+            const peerFormula = peerCell && firstByName(peerCell, 'f');
+            const expectedPeerMerge = startCol + peerRow + ':' + endCol + peerRow;
+            if (peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
+          }
+        }
+        if (isConfirmedOrphan) {
+          cell.removeChild(formulaNode);
+          clearedOrphaned++;
+          continue;
+        }
+        throw new Error('Não foi possível reconstruir com segurança a fórmula de ' + ref + '.');
+      }
+    }
+    if (repaired + clearedOrphaned !== found) {
+      throw new Error('Reparação incompleta das referências dos Termos: ' +
+        (repaired + clearedOrphaned) + '/' + found + '.');
+    }
+    return { found, repaired, clearedOrphaned, elapsedMs: Date.now() - started };
+  }
+  function writeTermStudentIdentity(pkg, map, students, disciplines) {
     const termName = Object.keys(pkg.docs).find(name =>
       norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
     if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
@@ -1157,9 +1322,109 @@
       }
     };
     const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
+    // O exemplar contém as designações curriculares na coluna «Disciplina».
+    // Os cinco modelos-base do Git têm essas células vazias; repô-las em cada
+    // bloco de 48 linhas sem alterar as posições nem as fórmulas das notas.
+    // EJA mantém 11 disciplinas: a posição de Educação Física fica vazia.
+    const isEja = String(map.id || '').startsWith('eja');
+    const termSubjectLabels = [
+      'L. Portuguesa',
+      'L. Estrangeira',
+      'Matemática',
+      'Biologia',
+      'Física',
+      'Química',
+      'Geografia',
+      'História',
+      isEja ? '' : 'Ed. Física',
+      'E. M. Cívica',
+      'Ed. Visual e Plástica',
+      'Ed. Laboral'
+    ];
+    if (!Array.isArray(disciplines) || disciplines.length !== 12) {
+      throw new Error('Não foi possível identificar as 12 posições curriculares para os Termos de Frequência.');
+    }
+    // Os modelos XLSM têm as células e a formatação do termo, mas alguns
+    // guardam os dizeres institucionais como strings vazias. Repor aqui o
+    // texto fixo do exemplar em cada bloco de 48 linhas, sem alterar estilos,
+    // mesclagens, imagens ou os campos variáveis do aluno.
+    const fixedHeader = {
+      E5:'REPÚBLICA DE ANGOLA',
+      E6:'GOVERNO PROVINCIAL DE BENGUELA',
+      E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+      E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+      E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+      W12:'Processo Nº',
+      E13:'Nome do aluno:',
+      O13:'natural',
+      T13:'município',
+      Y13:'província',
+      E14:'Nascido   aos',
+      J14:'filho de',
+      T14:'e de',
+      E15:'Portador do BI/Passaporte/Cédula Nº',
+      N15:'Emitido em',
+      S15:'aos',
+      E18:'Disciplina',
+      F18: String(map.id || '').startsWith('eja') ? '1º Ano' : '7ª Classe',
+      I18:'Turma ___',
+      K18:'Nº ___',
+      M18:'Rúbrica do(a) Director(a)',
+      N18: String(map.id || '').startsWith('eja') ? '2º Ano' : '8ª Classe',
+      Q18:'Turma ___',
+      S18:'Nº ___',
+      U18:'Rúbrica do(a) Director(a)',
+
+      AC18:'Rúbrica do(a) Director(a)',
+      F19:'Período: _________',
+      I19:'Ano Lectivo ______________',
+      N19:'Período: _________',
+      Q19:'Ano Lectivo ______________',
+      F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
+      N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
+      V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+      E33: isEja ? '' : 'Empreendedorismo',
+      E34:'Resultado Final',
+      E35:'O DIRECTOR DE TURMA',
+      E36:'Data',
+      F36:' ________ de ________ de_________',
+      N36:' ________ de ________ de_________',
+      V36:' ________ de ________ de_________',
+      E38:'INFORMAÇÕES IMPORTANTES',
+      E39:'Disciplina com maior aproveitamento',
+      H39:'______________________________________________________________________________________________________________________________________________________',
+      E40:'Tendências reveladas',
+      F40:'___________________________________________________________________________________________________________________________________________________________________',
+      E41:'Aproveitamento final do I Ciclo',
+      G41:'_____________________________________________________________________________________________________________________________________________________________',
+      E42:'Data de conclusão do I Ciclo',
+      G42:'________________________________ / ______________________________________________________ / _______________________________________',
+      E44:'O CONSELHO DE NOTAS',
+      K44:'O SUBDIRECTOR PEDAGÓGICO',
+      V44:'O DIRECTOR',
+      E45:'__________________________________',
+      E46:'__________________________________',
+      K46:'_______________________________________________',
+      V46:'____________________________________________',
+      E47:'__________________________________',
+      K47:'Lic. Raúl Sapalo José',
+      V47:'Dr. Fernando César',
+      L48:'_________/_________________/__________',
+      W48:'_________/_________________/__________'
+    };
     for (let i = 0; i < students.length; i++) {
       const student = students[i] || {};
       const offset = i * 48;
+      write('AA' + (18 + offset), 'Nº ' + (i + 1));
+      for (let subjectIndex = 0; subjectIndex < termSubjectLabels.length; subjectIndex++) {
+        write('E' + (21 + subjectIndex + offset), termSubjectLabels[subjectIndex]);
+      }
+      for (const [ref, value] of Object.entries(fixedHeader)) {
+        if (writer.set(ref.replace(/(\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
+          throw new Error('Não foi possível repor o cabeçalho fixo do Termo de Frequência em ' + termName + '!' + ref + '.');
+        }
+      }
       const name = String(student.nome || '').trim();
       const naturalidade = String(student.nat || '').trim();
       const municipio = String(student.mun || '').trim();
@@ -1169,56 +1434,76 @@
       const guardian = String(student.enc || '').trim();
       const guardianContact = String(student.tel || '').trim();
 
-      // O modelo contém os rótulos fixos. Escrever apenas nos campos variáveis.
-      // O número do processo ocupa a célula reservada à direita do cabeçalho.
-      write('Y' + (12 + offset), student.processo || '');
-
-      // E13, O13, T13 e Y13 são rótulos fixos; os valores ficam nas células
-      // de dados, preservando as células mescladas e a formatação do modelo.
-      write('F' + (13 + offset), name);
-      if (isLegacyTransition) {
-        const origin = [naturalidade, municipio ? 'Município de ' + municipio : ''].filter(Boolean).join(', ');
-        write('Q' + (13 + offset), origin);
-        write('V' + (13 + offset), provincia);
-      } else {
-        write('Q' + (13 + offset), naturalidade);
-        write('V' + (13 + offset), municipio);
-        write('AA' + (13 + offset), provincia);
-      }
-
-      const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
-      if (isSplitDate) {
-        write('F' + (14 + offset), birth ? birth.day : '', birth ? 'number' : 'text');
-        write('G' + (14 + offset), birth ? PORTUGUESE_MONTHS[birth.month - 1] : '');
-        write('H' + (14 + offset), birth ? birth.year : '', birth ? 'number' : 'text');
-      } else {
-        write('F' + (14 + offset), birth ? formatPortugueseDate(student.dnasc) : '');
-      }
-      if (birth) stats.birthDates++;
-
-      write('L' + (14 + offset), father);
-      write('V' + (14 + offset), mother);
-      write('I' + (15 + offset), student.bi || '');
-      write('P' + (15 + offset), student.biLoc || '');
-      write('T' + (15 + offset), formatPortugueseDate(student.biDat));
-
-      // E16 e E17 são células mescladas que contêm rótulos institucionais
-      // fixos. Preservá-los e inserir os dados como segmentos a negrito.
-      const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
       const setRich = (ref, runs) => {
         if (writer.setRichText(ref, runs, true) === false) {
           throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
         }
       };
-      setRich('E' + (16 + offset), [
-        { text: 'Encarregado de educação ', bold: false },
-        { text: guardian, bold: true },
-        { text: '     Local de trabalho ', bold: false },
-        { text: workplace, bold: true }
+      const underlineField = (value, width) => {
+        const text = String(value || '').trim();
+        return [
+          { text, bold: true, color: 'FF000000' },
+          { text: '_'.repeat(Math.max(0, width - text.length)), bold: false, color: 'FF000000' }
+        ];
+      };
+
+      // Os rótulos e preposições pertencem ao modelo; apenas os dados são
+      // variáveis. O número do processo ocupa a célula mesclada Y:AB.
+      const blackBold = value => [{ text: String(value || ''), bold: true, color: 'FF000000' }];
+      write('Y' + (12 + offset), student.processo || '');
+      setRich('F' + (13 + offset), blackBold(name));
+      // Os três valores têm posições próprias no cabeçalho do termo.
+      // Os campos variáveis seguem o exemplar: negrito preto; os rótulos e
+      // preposições fixas permanecem com o estilo original do modelo.
+      setRich('Q' + (13 + offset), blackBold(naturalidade));
+      setRich('V' + (13 + offset), blackBold(municipio));
+      setRich('AA' + (13 + offset), blackBold(provincia));
+
+      const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
+      const birthCell = 'F' + (14 + offset);
+      if (isSplitDate) {
+        write('G' + (14 + offset), '');
+        write('H' + (14 + offset), '');
+      }
+      // Não criar nem alterar mesclagens: cada modelo mantém exactamente
+      // a estrutura que já traz na origem, inclusive nos blocos adicionais.
+      setRich(birthCell, blackBold(birth ? formatPortugueseDate(student.dnasc) : ''));
+      // A coluna I é o espaçador entre a data de nascimento e «filho de».
+      // Alguns modelos antigos contêm um zero residual nesta posição; limpá-lo
+      // em todos os termos evita que apareça como dado do aluno no PDF.
+      write('I' + (14 + offset), '');
+      if (birth) stats.birthDates++;
+
+      setRich('L' + (14 + offset), blackBold(father));
+      setRich('V' + (14 + offset), blackBold(mother));
+      setRich('I' + (15 + offset), blackBold(student.bi || ''));
+      setRich('P' + (15 + offset), blackBold(student.biLoc || ''));
+      setRich('T' + (15 + offset), blackBold(formatPortugueseDate(student.biDat)));
+
+      // Preservar a mesclagem original E:AC do exemplar. Os rótulos fixos
+      // e os dados variáveis ficam na mesma célula, com os valores a negrito.
+      const guardianRow = 16 + offset;
+      const contactsRow = 17 + offset;
+      const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
+      // Repor exactamente os comprimentos de sublinhado do exemplar:
+      // 52 caracteres para o Encarregado e 44 para o Local de trabalho.
+      setRich('E' + guardianRow, [
+        { text: 'Encarregado de educação', bold: false },
+        ...underlineField(guardian, 52),
+        { text: 'Local de trabalho', bold: false },
+        ...underlineField(workplace, 44)
       ]);
-      setRich('E' + (17 + offset), [
-        { text: 'Contactos ', bold: false },
-        { text: guardianContact, bold: true }
+
+      // Reproduzir os três campos e os dois separadores do exemplar, sem
+      // introduzir espaços que não existem no texto original da célula.
+      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
+      setRich('E' + contactsRow, [
+        { text: 'Contactos', bold: false },
+        ...underlineField(contactParts[0] || '', 27),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[1] || '', 44),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[2] || '', 38)
       ]);
       if (guardian) stats.guardians++;
       if (guardianContact) stats.contacts++;
@@ -1308,11 +1593,16 @@
       for (const run of runs || []) {
         if (run.text === null || run.text === undefined || run.text === '') continue;
         const r = doc.createElementNS(MAIN_NS, 'r');
-        if (run.bold) {
-          const rPr = doc.createElementNS(MAIN_NS, 'rPr');
-          rPr.appendChild(doc.createElementNS(MAIN_NS, 'b'));
-          r.appendChild(rPr);
+        const rPr = doc.createElementNS(MAIN_NS, 'rPr');
+        const bold = doc.createElementNS(MAIN_NS, 'b');
+        if (!run.bold) bold.setAttribute('val', '0');
+        rPr.appendChild(bold);
+        if (run.color) {
+          const color = doc.createElementNS(MAIN_NS, 'color');
+          color.setAttribute('rgb', String(run.color));
+          rPr.appendChild(color);
         }
+        r.appendChild(rPr);
         const t = doc.createElementNS(MAIN_NS, 't');
         t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
         t.textContent = String(run.text);
@@ -1534,7 +1824,13 @@
   function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, overrides) {
     const doc = pkg.docs[map.sheets.metadata];
     const meta = map.metadata;
-    const classText = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    const classLabel = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    // Os modelos de 7.ª, 8.ª e 9.ª guardam apenas o ordinal em Início!F7:
+    // as fórmulas do próprio modelo acrescentam « Classe» nos Termos.
+    // Escrever «9ª Classe» aqui duplicava o sufixo no cabeçalho exportado.
+    const classText = ['7','8','9'].includes(String(classCode))
+      ? String(classLabel).replace(/\s+Classe$/i, '').trim()
+      : classLabel;
     const addr = value => String(value || '').split('!').pop();
     const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
     setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
@@ -1760,12 +2056,16 @@
       reportProgress('metadados escritos');
       const growth = expandForRoster(pkg, map, students.length);
       reportProgress('estrutura expandida', JSON.stringify(growth));
+      const termReferenceStats = repairBrokenTermReferences(pkg);
+      reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
       writeList(pkg, map, students, classLanguage);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
-      const termIdentityStats = writeTermStudentIdentity(pkg, map, students);
+      const termIdentityStats = writeTermStudentIdentity(pkg, map, students, disciplines);
+      const termPrintArea = setTermPrintArea(pkg, students.length);
       reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
+      reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
       writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
       reportProgress('mini-pautas escritas');
       const termHistory = await resolveTermHistory(students, classCode);
