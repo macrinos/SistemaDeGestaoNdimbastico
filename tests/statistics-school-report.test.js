@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
-const migration=fs.readFileSync(new URL('../supabase/migrations/20261216193000_estatisticas_escolares.sql',import.meta.url),'utf8');
+const migration=fs.readFileSync(new URL('../supabase/migrations/20261216200538_estatisticas_escolares.sql',import.meta.url),'utf8');
 
 function createHarness(ExcelJSOverride){
  const year='2025/2026';
