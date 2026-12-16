@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const source=fs.readFileSync(new URL('../js/statistics-school-report.js',import.meta.url),'utf8');
+const migration=fs.readFileSync(new URL('../supabase/migrations/20261216193000_estatisticas_escolares.sql',import.meta.url),'utf8');
 
 function createHarness(){
  const year='2025/2026';
@@ -107,4 +108,12 @@ test('exporta todas as turmas no mesmo XLSX, uma folha por turma, com o modelo d
  assert.equal(sheet.rows[8][0],'III TRIMESTRE');
  assert.equal(sheet['!merges'].length,25);
  assert.equal(sheet['!pageSetup'].orientation,'landscape');
+});
+
+test('migração protege e limpa os snapshots estatísticos no reset escolar',()=>{
+ assert.match(migration,/CREATE TABLE IF NOT EXISTS public\.estatisticas_escolares/i);
+ assert.match(migration,/ENABLE ROW LEVEL SECURITY/i);
+ assert.match(migration,/CREATE POLICY .*estatísticas escolares/i);
+ assert.match(migration,/BEFORE UPDATE OF generation ON public\.sge_system_reset_state/i);
+ assert.match(migration,/jsonb_build_object\('estatisticas_escolares', v_deleted\)/i);
 });
