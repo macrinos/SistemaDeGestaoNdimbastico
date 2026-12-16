@@ -441,6 +441,20 @@ const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref
   assert.equal((cellTextXml(termosXml,'E17').split('/').length-1),2,classCode+': separadores dos três contactos preservados');
   assert.ok(cellTextXml(termosXml,'E17').includes('_____'),classCode+': linhas de preenchimento dos contactos preservadas');
   const secondTermOffset=48;
+  // O cabeçalho fixo tem de ser repetido em todos os blocos de 48 linhas,
+  // não apenas no primeiro termo da folha.
+  const secondTermHeader = {
+    E53:'REPÚBLICA DE ANGOLA',
+    E59:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+    W60:'Processo Nº',
+    E66:'Disciplina',
+    F68:'MT1',
+    E82:'Resultado Final',
+    E92:'O CONSELHO DE NOTAS'
+  };
+  for (const [ref, expected] of Object.entries(secondTermHeader)) {
+    assert.equal(cellDisplayText(termosXml,ref,sharedStrings),expected,classCode+': cabeçalho fixo em falta no segundo termo na célula '+ref);
+  }
   assert.equal(cellValueXml(termosXml,'F'+(13+secondTermOffset)),'Aluno Teste 02',classCode+': nome do segundo aluno no campo variável');
   assert.ok(cellTextXml(termosXml,'E'+(16+secondTermOffset)).includes('Encarregado Teste 1'),classCode+': encarregado do segundo aluno');
   assert.ok(cellTextXml(termosXml,'E'+(17+secondTermOffset)).includes('923000001'),classCode+': contacto do segundo aluno');
