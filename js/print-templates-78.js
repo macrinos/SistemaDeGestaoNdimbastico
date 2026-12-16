@@ -22,8 +22,9 @@ const tableFont=id=>(S().docTipografias&&S().docTipografias[id]&&S().docTipograf
 function dtInfo(c,t){return (S().directores||[]).find(x=>String(x.classe)===String(c)&&String(x.turma)===String(t))||{};}
 function termOrderNumber(student,allStudents){
  if(!student)return '';
- const stored=student.ordem??student.numeroOrdem??student.nOrdem??student._historicoEnrollment?.order_number;
- if(stored!==undefined&&stored!==null&&String(stored).trim()!=='')return String(stored);
+ const stored=[student.ordem,student.numeroOrdem,student.nOrdem,student._historicoEnrollment?.order_number].find(v=>v!==undefined&&v!==null&&String(v).trim()!=='');
+ if(stored!==undefined)return String(stored);
+ if(student._historicoCentral)return '';
  const turma=String(student.turma||'').trim(),classe=String(student.classe||'').toUpperCase();
  const roster=allStudents.filter(x=>String(x.classe||'').toUpperCase()===classe&&String(x.turma||'').trim()===turma)
   .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
