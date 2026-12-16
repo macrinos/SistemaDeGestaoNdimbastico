@@ -6,7 +6,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const ORDER=['7','8','9','EJA1','EJA2'];
-let renderBusy=false,lastPersistKey='',lastRenderedKey='';
+let renderBusy=false,lastPersistKey='',lastRenderedKey='',computedCache=null,computedPromise=null;
 const GROUPS_TOP=['C/APROV.','S/APROV.','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% C/APROV.','% S/APROV.','% REND.','% ABANDONO'];
 const GROUPS_BOTTOM=['APROVADOS','REPROVADOS','DESISTIDOS','FALECIDOS','TRANSFERIDOS (SAÍDA)','AVALIADOS','MATRICULADOS','% APROV.','% REPROV.','% REND.','% ABANDONO'];
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -109,21 +109,33 @@ async function computeAll(){
  const s=state(),year=String(s.ano||'').trim();
  if(!year)throw new Error('Não foi identificado o ano lectivo activo.');
  if(typeof window.dbByIdx!=='function'||typeof window.getAllNotasAno!=='function')throw new Error('A base de dados local ainda não está pronta.');
- const [students,notes]=await Promise.all([window.dbByIdx('alunos','ano',s.ano),window.getAllNotasAno()]);
- const notesMap=getNotesMap(notes);
- const groups=new Map();
- (students||[]).forEach(a=>{
-  const code=String(a.classe||'').trim(),turma=String(a.turma||'').trim()||'—';
-  if(!code)return;
-  const key=code+'|'+turma;
-  if(!groups.has(key))groups.set(key,{classCode:code,classLabel:classLabel(code),turma,periods:new Set(),students:[]});
-  const g=groups.get(key);g.students.push(a);
-  if(a.periodo)g.periods.add(String(a.periodo));
- });
- const result=[...groups.values()].sort((a,b)=>classSort(a.classCode,b.classCode)||a.turma.localeCompare(b.turma,'pt',{numeric:true}));
- result.forEach(g=>{g.periodo=[...g.periods].sort().join(' / ');g.statistics=buildGroupStats(g.students,notesMap,year);});
- return {year,groups:result,studentCount:(students||[]).length};
+ const current=window._estDataAtual;
+ const useCurrent=!!(current&&Array.isArray(current.alunos)&&Array.isArray(current.notas)&&String(s.ano||'')===year);
+ const studentsRef=useCurrent?current.alunos:null,notesRef=useCurrent?current.notas:null;
+ if(computedCache&&computedCache.year===year&&computedCache.studentsRef===studentsRef&&computedCache.notesRef===notesRef)return computedCache.result;
+ const cacheKey=year+'|'+(useCurrent?'current-data':'indexed-db');
+ if(computedPromise&&computedPromise.key===cacheKey)return computedPromise.promise;
+ const promise=(async()=>{
+  const [students,notes]=useCurrent?[studentsRef,notesRef]:await Promise.all([window.dbByIdx('alunos','ano',s.ano),window.getAllNotasAno()]);
+  const notesMap=getNotesMap(notes),groups=new Map();
+  (students||[]).forEach(a=>{
+   const code=String(a.classe||'').trim(),turma=String(a.turma||'').trim()||'—';
+   if(!code)return;
+   const key=code+'|'+turma;
+   if(!groups.has(key))groups.set(key,{classCode:code,classLabel:classLabel(code),turma,periods:new Set(),students:[]});
+   const g=groups.get(key);g.students.push(a);
+   if(a.periodo)g.periods.add(String(a.periodo));
+  });
+  const result=[...groups.values()].sort((a,b)=>classSort(a.classCode,b.classCode)||a.turma.localeCompare(b.turma,'pt',{numeric:true}));
+  result.forEach(g=>{g.periodo=[...g.periods].sort().join(' / ');g.statistics=buildGroupStats(g.students,notesMap,year);});
+  const data={year,groups:result,studentCount:(students||[]).length};
+  computedCache={year,studentsRef,notesRef,result:data};
+  return data;
+ })();
+ computedPromise={key:cacheKey,promise};
+ try{return await promise;}finally{if(computedPromise&&computedPromise.promise===promise)computedPromise=null;}
 }
+
 function countCell(c,key,g){return c[key][g]||0;}
 function fmtPct(v){return Math.round((Number(v)||0)*100)+'%';}
 function both(o){return Number(o&&o.M||0)+Number(o&&o.F||0);}
