@@ -285,7 +285,40 @@ function addStyledSheet(X,group){
  if(!name)name='Turma';
  return {name,ws};
 }
-function exportExcel(data){
+async function downloadWorkbook(X,wb,file){
+ const Zip=window.JSZip;
+ if(Zip&&typeof X.write==='function'){
+  const bytes=X.write(wb,{bookType:'xlsx',type:'array',cellStyles:true});
+  const zip=await Zip.loadAsync(bytes);
+  const setup='<pageSetup paperSize="8" orientation="landscape" fitToWidth="1" fitToHeight="1"/>';
+  const margins='<pageMargins left="0.18" right="0.18" top="0.25" bottom="0.25" header="0.1" footer="0.1"/>';
+  for(let i=0;i<wb.SheetNames.length;i++){
+   const path='xl/worksheets/sheet'+(i+1)+'.xml',entry=zip.file(path);
+   if(!entry)continue;
+   let xml=await entry.async('string');
+   if(!/<sheetPr\\b/.test(xml))xml=xml.replace(/(<worksheet\\b[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
+   else if(!/<pageSetUpPr\\b/.test(xml))xml=xml.replace('</sheetPr>','<pageSetUpPr fitToPage="1"/></sheetPr>');
+   if(!/<pageSetup\\b/.test(xml)){
+    if(/<pageMargins\\b[^>]*\\/>/.test(xml))xml=xml.replace(/(<pageMargins\\b[^>]*\\/>)/,'$1'+setup);
+    else{
+     const pos=xml.indexOf('<ignoredErrors');
+     if(pos>=0)xml=xml.slice(0,pos)+margins+setup+xml.slice(pos);
+     else xml=xml.replace('</worksheet>',margins+setup+'</worksheet>');
+    }
+   }
+   zip.file(path,xml);
+  }
+  const blob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  const url=window.URL.createObjectURL(blob),anchor=document.createElement('a');
+  anchor.href=url;anchor.download=file;anchor.style.display='none';
+  document.body.appendChild(anchor);anchor.click();anchor.remove();
+  setTimeout(()=>window.URL.revokeObjectURL(url),1000);
+ }else{
+  if(typeof X.writeFile!=='function')throw new Error('Biblioteca de exportação Excel não está disponível.');
+  X.writeFile(wb,file,{bookType:'xlsx',cellStyles:true});
+ }
+}
+async function exportExcel(data){
  const X=window.XLSX;if(!X||!X.utils||!X.writeFile)throw new Error('Biblioteca Excel não está disponível.');
  if(!data.groups.length)throw new Error('Não existem turmas para exportar no ano lectivo activo.');
  const wb=X.utils.book_new(),seen=new Set();
@@ -295,8 +328,8 @@ function exportExcel(data){
   seen.add(name);X.utils.book_append_sheet(wb,item.ws,name);
  });
  wb.Props={Title:'Matrícula e Aproveitamento — '+data.year,Subject:'Estatística escolar por turma',Author:'SGE Escolar',CreatedDate:new Date()};
- const file='estatistica_matricula_aproveitamento_'+data.year.replace(/[^\w.-]+/g,'_')+'.xlsx';
- X.writeFile(wb,file,{bookType:'xlsx',cellStyles:true});
+ const file='estatistica_matricula_aproveitamento_'+data.year.replace(/[^\\w.-]+/g,'_')+'.xlsx';
+ await downloadWorkbook(X,wb,file);
  if(typeof window.toast==='function')window.toast('Excel criado com '+data.groups.length+' turma(s), uma folha por turma.','success');
 }
 async function handleExport(e){
@@ -308,7 +341,7 @@ async function handleExport(e){
   const data=await computeAll();
   try{const saved=await persist(data);if(!saved.ok)setPersistStatus(saved.message,false);else setPersistStatus('☁️ Estatísticas guardadas na base de dados.',true);}
   catch(err){setPersistStatus('⚠️ Exportação possível, mas a gravação na base de dados falhou: '+(err.message||err),false);}
-  exportExcel(data);
+  await exportExcel(data);
  }catch(err){
   console.error('[SGE Estatística] Exportação falhou:',err);
   if(typeof window.toast==='function')window.toast('Não foi possível exportar: '+(err.message||err),'error');
