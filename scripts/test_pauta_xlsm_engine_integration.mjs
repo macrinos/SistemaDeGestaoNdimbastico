@@ -441,7 +441,7 @@ async function generate(classCode,mapFile,template,options={}) {
     'E5:AB5','E6:AB6','E7:AB7','E8:AB8','E9:AB9','E11:AB11',
     'W12:X12','Y12:AB12','F13:N13','O13:P13','T13:U13',
     'F14:H14','J14:K14','T14:U14','I15:L15','T15:U15','AA15:AB15',
-    'E16:O16','P16:R16','S16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
+    'E16:AC16','E17:AC17','E18:E20','F18:G18','M18:M20','U18:U20','AC18:AC20','I19:L19'
   ];
   mark('a indexar mesclagens');
 const actualMerges=new Set(Array.from(termosXml.matchAll(/<mergeCell\b[^>]*\bref="([^"]+)"/g),match=>match[1]));
