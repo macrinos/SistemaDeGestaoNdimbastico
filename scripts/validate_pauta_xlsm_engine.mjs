@@ -50,8 +50,11 @@ assert.match(engine, /function setRichText\(ref, runs, replaceFormula = false\)/
 assert.match(engine, /const underlineField = \(value, width\) =>/);
 assert.match(engine, /bold\.setAttribute\('val', '0'\)/);
 assert.match(engine, /text: '_'.repeat\(Math.max\(0, width - text.length\)\)/);
-assert.match(engine, /function splitMerge\(ref, ranges\)/);
-assert.match(engine, /return \{ clear, set, setRichText, addMerge, splitMerge \}/);
+assert.match(engine, /function repairBrokenTermReferences\(pkg\)/);
+assert.match(engine, /referências inválidas dos Termos reparadas/);
+assert.doesNotMatch(engine, /function splitMerge\(ref, ranges\)/);
+assert.doesNotMatch(engine, /writer\.splitMerge/);
+assert.match(engine, /return \{ clear, set, setRichText \}/);
 assert.match(engine, /writeTermStudentIdentity\(pkg, map, students, disciplines\)/);
 assert.match(engine, /starts\[d\] \+ d \* extraPerBlock/);
 const expandBlock = engine.slice(engine.indexOf('function expandForRoster'), engine.indexOf('async function verifyAndGenerate'));
