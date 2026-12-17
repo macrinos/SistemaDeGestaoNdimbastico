@@ -51,6 +51,7 @@ jobs:
       - run: node tests/operational-year-import-postgres.test.js
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
+      - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_xlsm_test
       - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
         env:
-          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_xlsm_test
