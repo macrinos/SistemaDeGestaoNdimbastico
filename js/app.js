@@ -10177,6 +10177,7 @@ function _impParseWorkbookRows(rows){
   }
 
   const nonEmptyGroups=groups.filter(g=>g.students.length);
+  nonEmptyGroups.forEach((group,index)=>{group.index=index+1;});
   const students=nonEmptyGroups.flatMap(g=>g.students);
   if(!groups.length) issues.push('Não foi encontrado um cabeçalho reconhecível com Nome e Idade.');
   if(groups.length && !students.length) issues.push('Foram encontrados cabeçalhos, mas nenhuma linha de aluno válida.');
