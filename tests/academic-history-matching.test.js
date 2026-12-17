@@ -204,7 +204,7 @@ test('casos de identidade da fixture fictícia produzem a decisão esperada',()=
  const fs=require('node:fs');
  const path=require('node:path');
  const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
- const roster2024=fixture.local_records.filter(student=>student.anoLectivo==='2024/2025');
+ const roster2024=fixture.local_records.filter(student=>student.anoLectivo==='2024/2025').map(student=>({...student,name:student.nome,process_number:student.processo,birth_date:student.dnasc,sex:student.sexo}));
  for(const item of fixture.source_identity_cases){
   const result=matching.evaluateMatch(item,roster2024);
   assert.equal(result.decision,item.expected,item.name+' / '+item.process_number);
