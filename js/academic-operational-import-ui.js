@@ -76,6 +76,7 @@ function renderPreview(){
  $('sge-oper-import-students-wrap').style.display='block';
 }
 function rebuild(){
+ const year=$('sge-oper-import-year').value;
  for(const select of document.querySelectorAll('.sge-oper-match')){
   const index=Number(select.dataset.index),id=select.value;
   if(!id)continue;
@@ -91,9 +92,10 @@ function rebuild(){
     x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';
   }
  }
- const year=$('sge-oper-import-year').value;
- state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
-  existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ state.preview=state.mode==='roster_reconcile'
+  ?window.AcademicOperationalImport.buildRosterPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasOperationalYears})
+  :window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
+    existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
  applyPreviewOnlyLock();
  renderPreview();
 }
