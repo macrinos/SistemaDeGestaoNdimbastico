@@ -27,7 +27,10 @@ function invalidatePreview(){
 function renderPreview(){
  const p=state.preview;if(!p)return;
  const summary=$('sge-oper-import-summary');
- summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
+ const isRoster=state.mode==='roster_reconcile';
+ summary.innerHTML=isRoster
+  ?'<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.previous_matches+'</b> associados ao ano anterior · <b>'+p.summary.current_updates+'</b> IDs actuais preservados · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> desistentes excluídos · <b>'+p.summary.errors+'</b> bloqueios'
+  :'<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
  const errors=$('sge-oper-import-errors');
  const warningHtml=(p.warnings||[]).map(w=>{
   const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
@@ -65,8 +68,8 @@ function renderPreview(){
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
   }).join('')+'</select>':'';
   const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
-  const status=x.source.requires_transition_review?'<span style="color:#b42318;font-weight:800">⚠ VERIFICAR ALUNO</span>':esc(x.match_status);
-  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+status+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
+  const status=(x.requires_transition_review||x.source.requires_transition_review)?'<span style="color:#b42318;font-weight:800">⚠ VERIFICAR ALUNO</span>':esc(x.match_status);
+  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+status+'</td><td>'+select+'</td><td>'+(isRoster?'—':(x.notes||[]).length)+'</td></tr>';
  }).join('');
  $('sge-oper-import-confirm').disabled=!p.can_commit||!state.existingLoaded||state.previewOnly;
  $('sge-oper-import-confirm').textContent=state.previewOnly?'Pré-visualização apenas — migração pendente':p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
