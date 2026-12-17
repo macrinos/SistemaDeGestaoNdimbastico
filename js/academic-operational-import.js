@@ -138,14 +138,42 @@
     if(!preview?.can_commit)throw new Error('A pré-visualização contém erros que impedem a importação.');
     const {data,error}=await client.rpc('sge_commit_operational_year_import',{p_payload:preview.payload});
     if(error)throw error;
-    return data;
+    let localCacheSynced=null;
+    if(data?.status==='committed'&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
+      const previous=window.__SGE_SUPPRESS_AUTO_SYNC;
+      window.__SGE_SUPPRESS_AUTO_SYNC=true;
+      try{
+        for(const item of preview.payload.students||[]){
+          await window.dbPut('alunos',item.student);
+          for(const note of item.notes||[])await window.dbPut('notas',note);
+        }
+        localCacheSynced=true;
+      }catch(cacheError){
+        localCacheSynced=false;
+        console.warn('[Importação operacional] Servidor confirmou; cache local será recuperada na sincronização.',cacheError);
+      }finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
+    }
+    return {...(data||{}),local_cache_synced:localCacheSynced};
   }
   async function rollbackImport(client,batchId){
     if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
     if(!text(batchId))throw new Error('Identificador da importação em falta.');
     const {data,error}=await client.rpc('sge_rollback_operational_year_import',{p_batch_id:batchId});
     if(error)throw error;
-    return data;
+    let localCacheSynced=null;
+    if(data?.status==='rolled_back'&&typeof window!=='undefined'&&typeof window.dbDel==='function'){
+      const previous=window.__SGE_SUPPRESS_REMOTE_APPLY;
+      window.__SGE_SUPPRESS_REMOTE_APPLY=true;
+      try{
+        for(const id of data.student_ids||[])await window.dbDel('alunos',id);
+        for(const id of data.note_ids||[])await window.dbDel('notas',id);
+        localCacheSynced=true;
+      }catch(cacheError){
+        localCacheSynced=false;
+        console.warn('[Importação operacional] Reversão no servidor concluída; cache local requer sincronização.',cacheError);
+      }finally{window.__SGE_SUPPRESS_REMOTE_APPLY=previous||false;}
+    }
+    return {...(data||{}),local_cache_synced:localCacheSynced};
   }
   return Object.freeze({buildPreview,commitPreview,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
 });
