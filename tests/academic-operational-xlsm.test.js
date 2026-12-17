@@ -239,3 +239,27 @@ test('captura componentes em branco e propõe preenchê-las segundo a Pauta Fina
  assert.equal(result.results[0].status,'reconciled_proposal');
  assert.deepEqual(result.results[0].corrections.map(x=>[x.source_cell,x.proposed_value,x.original_blank]),[['E15',10,true],['F15',10,true]]);
 });
+
+test('propõe componentes válidos quando a Mini-Pauta tem componentes vazias e fórmula conhecida',()=>{
+ const rows=[
+  {discipline_code:'educacao_fisica',grade_type:'MAC1',grade_value:null,source_cell:'E62',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'NPP1',grade_value:null,source_cell:'F62',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'NPT1',grade_value:null,source_cell:'G62',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'MT1',grade_value:0,source_cell:'H62',source_sheet:'Educação Física',raw_formula:'(E62+F62+G62)/3'}
+ ];
+ const result=parser.proposeFormulaCorrection(rows,rows[3],10,{period:'1'});
+ assert.equal(result.supported,true);
+ assert.equal(result.corrections.length,3);
+ assert.equal(result.corrections.every(x=>x.value===10),true);
+});
+test('reconcilia MFD antigo sem alterar MT3 quando a fórmula permite',()=>{
+ const rows=[
+  {discipline_code:'matematica',grade_type:'MAC3',grade_value:10,source_cell:'M17',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'NPT3',grade_value:10,source_cell:'N17',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:5,source_cell:'O17',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:8,source_cell:'P17',source_sheet:'Matemática',raw_formula:'(M17+N17+O17)/3'}
+ ];
+ const result=parser.proposeFormulaCorrection(rows,rows[3],9,{period:'3'});
+ assert.equal(result.supported,true);
+ assert.deepEqual(result.corrections.map(x=>x.grade.grade_type),['MAC3','NPT3']);
+});
