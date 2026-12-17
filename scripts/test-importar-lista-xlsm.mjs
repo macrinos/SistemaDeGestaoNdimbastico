@@ -53,7 +53,26 @@ for (const item of cases) {
   const workbook = XLSX.read(fs.readFileSync(full), { type: 'buffer', cellDates: false });
   if (!workbook.SheetNames[0]) throw new Error('Sem folhas: ' + item.file);
   const selected = sandbox.selectWorksheet(workbook);
-  if (!selected) throw new Error('Nenhuma folha com listas de alunos reconhecíveis: ' + item.file);
+  if (!selected) {
+    const diagnostics = workbook.SheetNames.map(sheetName => {
+      const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: false });
+      const parsedSheet = sandbox.parseWorkbookRows(sheetRows);
+      const candidates = [];
+      sheetRows.forEach((row, index) => {
+        const headers = row.map((value, column) => {
+          const normalized = String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[ºª°]/g, '').replace(/[^a-z0-9]/g, '');
+          return /^(n|numero|ord|ordem|nome|nomedoaluno|aluno|idade|sexo|genero|matricula|vez|observacoes?)$/.test(normalized)
+            ? { coluna: column + 1, cabecalho: normalized } : null;
+        }).filter(Boolean);
+        if (headers.some(h => h.cabecalho === 'nome') && headers.some(h => h.cabecalho === 'idade')) {
+          candidates.push({ linha: index + 1, cabecalhos: headers, seguintes: sheetRows.slice(index + 1, index + 4).map(nextRow => nextRow.slice(0, 8).map((value, col) => ({ coluna: col + 1, preenchida: String(value ?? '').trim() !== '', numerica: /^\\d+$/.test(String(value ?? '').trim()) }))) });
+        }
+      });
+      return { folha: sheetName, grupos: parsedSheet.groups.length, alunos: parsedSheet.students.length, candidatos: candidates };
+    });
+    console.log(JSON.stringify({ ficheiro: item.file, diagnostico: diagnostics.filter(x => x.candidatos.length || x.grupos) }, null, 2));
+    throw new Error('Nenhuma folha com listas de alunos reconhecíveis: ' + item.file);
+  }
   const { sheetName: firstSheet, rows, result: parsed } = selected;
   const sheetDiagnostics = workbook.SheetNames.map(sheetName => {
     const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: false });
