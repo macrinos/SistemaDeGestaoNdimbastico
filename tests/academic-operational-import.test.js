@@ -191,7 +191,7 @@ test('mantém MFD, MF e REC como classificações distintas da Pauta Final',()=>
 
 test('desistente sem Pauta Final é ignorado e fica no relatório de auditoria',()=>{
  const source=row({source_status:'desistente',final_grades:[],diagnostics:{has_final:false,has_mini:true}});
- const p=Import.buildPreview({workbooks:[workbook([source,row()])],schoolYear:'2024/2025'});
+ const p=Import.buildPreview({workbooks:[workbook([source,row({source_full_name:'Beatriz Manuel',source_name_normalized:'BEATRIZ MANUEL',source_order_number:'2',source_process_number:'P002'})])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);
  assert.equal(p.students.length,1);
  assert.equal(p.ignored_students.length,1);
