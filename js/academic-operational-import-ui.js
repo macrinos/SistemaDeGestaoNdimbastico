@@ -185,7 +185,14 @@ async function rollback(batch){
 function init(){
  if(!$('sge-oper-import-preview'))return;
  $('sge-oper-import-year').addEventListener('change',invalidatePreview);
- $('sge-oper-import-files').addEventListener('change',invalidatePreview);
+ $('sge-oper-import-files').addEventListener('change',()=>{
+  const files=[...($('sge-oper-import-files').files||[])];
+  const selected=$('sge-oper-import-files-selected');
+  if(selected)selected.textContent=files.length
+   ?files.length+' ficheiro(s) seleccionado(s): '+files.map(file=>file.name).join(' · ')
+   :'Nenhum ficheiro seleccionado. Podes seleccionar vários livros de uma só vez.';
+  invalidatePreview();
+ });
  $('sge-oper-import-preview').addEventListener('click',()=>loadBooks().catch(e=>setStatus(e.message||String(e),true)));
  $('sge-oper-import-confirm').addEventListener('click',()=>commit().catch(e=>{setStatus(e.message||String(e),true);$('sge-oper-import-confirm').disabled=!(state.preview?.can_commit&&state.existingLoaded&&!state.previewOnly);}));
  $('sge-oper-import-students').addEventListener('change',e=>{if(e.target.matches('.sge-oper-match'))rebuild();});
