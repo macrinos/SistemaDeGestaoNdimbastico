@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const state={books:[],preview:null,existing:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false};
+const state={books:[],preview:null,existing:[],currentYearStudents:[],priorYearStudents:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false,mode:'grade_import'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
@@ -103,24 +103,89 @@ function previousSchoolYear(year){
  const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
  return match?String(Number(match[1])-1)+'/'+String(Number(match[2])-1):'';
 }
+async function loadRosterRecords(c,year){
+ const {data:rows,error}=await c.from('alunos').select('id,data').filter('data->>anoLectivo','eq',year);
+ if(error)throw error;
+ const records=(rows||[]).map(row=>({...((row.data&&typeof row.data==='object')?row.data:{}),id:row.id,
+  school_year:year,anoLectivo:year,class_code:row.data?.classe||row.data?.class_code||''}));
+ const ids=records.map(row=>String(row.id));
+ if(!ids.length)return records;
+ const {data:links,error:linkError}=await c.from('academic_history_student_links')
+  .select('current_student_id,academic_student_id').eq('current_school_year',year).in('current_student_id',ids);
+ if(linkError){
+  if(isMissingOperationalTable(linkError)){state.previewOnly=true;return records;}
+  throw linkError;
+ }
+ const linkMap=new Map((links||[]).map(link=>[String(link.current_student_id),link.academic_student_id]));
+ const academicIds=[...new Set((links||[]).map(link=>String(link.academic_student_id)))];
+ let enrollments=[];
+ if(academicIds.length){
+  const {data:enrollmentRows,error:enrollmentError}=await c.from('academic_history_enrollments')
+   .select('academic_student_id,class_code,final_status,attempt_number,school_year')
+   .eq('school_year',year).in('academic_student_id',academicIds);
+  if(enrollmentError){
+   if(isMissingOperationalTable(enrollmentError)){state.previewOnly=true;}
+   else throw enrollmentError;
+  }else enrollments=enrollmentRows||[];
+ }
+ const enrollmentMap=new Map();
+ for(const enrollment of enrollments)enrollmentMap.set(String(enrollment.academic_student_id),enrollment);
+ return records.map(record=>{
+  const academicId=linkMap.get(String(record.id));
+  const enrollment=academicId?enrollmentMap.get(String(academicId)):null;
+  return {...record,academic_student_id:academicId||null,
+   final_status:enrollment?.final_status||'',attempt_number:enrollment?.attempt_number||1};
+ });
+}
 async function loadBooks(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
  const confirmButton=$('sge-oper-import-confirm');if(confirmButton)confirmButton.disabled=true;
  const wrap=$('sge-oper-import-students-wrap');if(wrap)wrap.style.display='none';
  const summary=$('sge-oper-import-summary');if(summary)summary.textContent='';
  const errors=$('sge-oper-import-errors');if(errors)errors.textContent='';
- const files=[...($('sge-oper-import-files').files||[])];if(!files.length)throw new Error('Seleccione os livros XLSM.');
+ const files=[...($('sge-oper-import-files').files||[])];if(!files.length)throw new Error('Seleccione os livros XLSM/XLSX.');
  const year=$('sge-oper-import-year').value;if(!year)throw new Error('Indique o ano lectivo.');
  const parser=window.AcademicOperationalXLSM;if(!parser?.parseWorkbookBuffer)throw new Error('Parser XLSM não carregado.');
  const c=client();if(!c)throw new Error('Ligação Supabase não disponível.');
- state.existingLoaded=false;state.existing=[];state.previewOnly=false;
- // A associação usa exclusivamente o roster operacional do ano anterior, nunca a cache local.
+ state.existingLoaded=false;state.existing=[];state.currentYearStudents=[];state.priorYearStudents=[];state.previewOnly=false;
  const {data:years,error:yearsError}=await c.from('operational_academic_years').select('school_year,status');
  let operationalYears=[];
  if(yearsError){
-  if(isMissingOperationalTable(yearsError)&&year==='2024/2025')state.previewOnly=true;
-  else throw yearsError;
+  if(isMissingOperationalTable(yearsError))state.previewOnly=true;else throw yearsError;
  }else operationalYears=(years||[]).filter(item=>item.status!=='rolled_back');
+ state.yearExists=operationalYears.some(item=>item.school_year===year);
+ state.hasOperationalYears=operationalYears.length>0;
+
+ if(state.mode==='roster_reconcile'){
+  if(!state.hasOperationalYears&&year!=='2024/2025')throw new Error('O primeiro ano operacional deve ser 2024/2025. Importe primeiro esse ano.');
+  const priorYear=previousSchoolYear(year);
+  if(state.hasOperationalYears&&!operationalYears.some(item=>item.school_year===priorYear))
+   throw new Error('O ano operacional imediatamente anterior ('+priorYear+') não está importado. Não serão usados candidatos de outros anos.');
+  state.currentYearStudents=await loadRosterRecords(c,year);
+  state.priorYearStudents=state.hasOperationalYears?await loadRosterRecords(c,priorYear):[];
+  if(state.hasOperationalYears&&!state.priorYearStudents.length)
+   throw new Error('O ano anterior existe, mas não foram encontrados alunos operacionais para reconciliar.');
+  state.existing=[...state.currentYearStudents,...state.priorYearStudents];
+  state.books=[];
+  for(const file of files){
+   const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),file.name,{
+    matchStudents:true,currentStudents:state.currentYearStudents,priorYearStudents:state.priorYearStudents
+   });
+   state.books.push({fileName:file.name,parsed});
+  }
+  state.existingLoaded=true;
+  state.preview=window.AcademicOperationalImport.buildRosterPreview({
+   workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasOperationalYears
+  });
+  const {error:rosterBatchError}=await c.from('operational_year_roster_reconcile_batches').select('batch_id').limit(1);
+  if(rosterBatchError&&isMissingOperationalTable(rosterBatchError))state.previewOnly=true;
+  else if(rosterBatchError)throw rosterBatchError;
+  applyPreviewOnlyLock();renderPreview();
+  setStatus(state.previewOnly?'Pré-visualização de roster apenas: migração SQL pendente. Nenhum dado foi gravado.':
+   'Reconciliação nominal preparada. IDs actuais serão preservados; classificações anteriores não serão copiadas.');
+  return;
+ }
+
  if(!state.previewOnly){
   const {error:batchTableError}=await c.from('operational_year_import_batches').select('id').limit(1);
   if(batchTableError){
@@ -130,8 +195,6 @@ async function loadBooks(){
  }
  if(state.previewOnly&&year!=='2024/2025')
   throw new Error('A migração SQL ainda não está aplicada. Para testar apenas a pré-visualização, seleccione o ano inicial 2024/2025.');
- state.yearExists=state.previewOnly?false:operationalYears.some(item=>item.school_year===year);
- state.hasOperationalYears=state.previewOnly?false:operationalYears.length>0;
  if(state.yearExists)throw new Error('Este ano lectivo já foi importado. Utilize a reversão do lote antes de o substituir.');
  let priorYearStudents=[];
  if(!state.hasOperationalYears){
@@ -147,27 +210,19 @@ async function loadBooks(){
   if(!Array.isArray(priorItems)||!priorItems.length)
    throw new Error('Não existe uma importação operacional confirmada para o ano anterior ('+priorYear+'). Importe primeiro esse ano.');
   priorYearStudents=priorItems.map(item=>{
-   const student=item?.student||{};
-   const id=String(student.id||'');
-   const masterId=String(student.masterId||id);
-   return {...student,id,masterId,academic_student_id:masterId,school_year:priorYear,
-    class_code:student.class_code||student.classe||'',
-    final_status:item?.source?.final_status||''};
+   const student=item?.student||{},id=String(student.id||''),masterId=String(student.masterId||id);
+   return {...student,id,masterId,academic_student_id:masterId,school_year:priorYear,class_code:student.class_code||student.classe||'',final_status:item?.source?.final_status||''};
   }).filter(student=>student.id);
   if(!priorYearStudents.length)throw new Error('O lote do ano anterior não contém um roster operacional válido.');
  }
- state.existing=priorYearStudents;
- state.existingLoaded=true;
- state.books=[];
+ state.existing=priorYearStudents;state.existingLoaded=true;state.books=[];
  for(const file of files){
-  const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),file.name,
-   {matchStudents:true,currentStudents:[],priorYearStudents});
+  const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),file.name,{matchStudents:true,currentStudents:[],priorYearStudents});
   state.books.push({fileName:file.name,parsed});
  }
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:priorYearStudents,
   schoolYear:year,existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
- applyPreviewOnlyLock();
- renderPreview();
+ applyPreviewOnlyLock();renderPreview();
  setStatus(state.previewOnly?'Pré-visualização apenas: migração SQL pendente. Nenhum dado pode ser confirmado.':'Pré-visualização concluída com roster operacional '+(state.hasOperationalYears?'de '+previousSchoolYear(year):'vazio')+'. Nenhuma alteração foi gravada.');
 }
 async function commit(){
