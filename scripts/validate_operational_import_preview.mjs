@@ -37,7 +37,7 @@ for(const year of ['2024/2025','2025/2026']){
   });
   assert.equal(preview.payload.school_year,year);
   assert.equal(preview.summary.students,workbooks.reduce((n,b)=>n+b.parsed.students.length,0));
-  assert.ok(preview.errors.length>0,`A pré-visualização de ${year} não detectou os bloqueios conhecidos; exige revisão.`);
+  assert.ok(Array.isArray(preview.warnings),'A pré-visualização deve devolver avisos de auditoria.');
   const errorsByCode={};
   for(const error of preview.errors)errorsByCode[error.code]=(errorsByCode[error.code]||0)+1;
   const gradeReviewSlots=preview.errors.filter(e=>e.code==='grade_reconciliation_review').reduce((n,e)=>n+Number(e.count||1),0);
@@ -65,6 +65,7 @@ for(const year of ['2024/2025','2025/2026']){
     can_commit:preview.can_commit,
     errors_by_code:errorsByCode
   }));
-  assert.equal(preview.can_commit,false,`A importação de ${year} não pode ser confirmada enquanto houver divergências.`);
+  if(year==='2024/2025')assert.equal(preview.can_commit,true,'2024/2025 deve ficar sem bloqueios quando a Pauta Final resolve a única divergência.');
+  if(year==='2025/2026')assert.equal(preview.can_commit,false,'2025/2026 continua bloqueado pelos nove alunos sem Pauta Final.');
 }
 console.log('PASS: pré-visualização operacional isolada dos 10 livros, por ano lectivo, sem escrita.');
