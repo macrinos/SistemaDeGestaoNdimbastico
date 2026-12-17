@@ -43,6 +43,7 @@
   function buildPreview({workbooks,existingStudents=[],schoolYear,existingYear=false}={}){
     if(!Array.isArray(workbooks)||!workbooks.length)throw new Error('Adicione pelo menos um livro XLSM.');
     const errors=[],warnings=[],students=[],seen=new Set();
+    if(existingYear)errors.push({code:'year_already_imported',message:'Este ano lectivo já tem uma importação operacional. Reverta o lote anterior antes de o substituir.'});
     for(const book of workbooks){
       const parsed=book.parsed||book;
       const meta=parsed.metadata||{};
