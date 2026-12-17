@@ -83,6 +83,7 @@
     if(/media.*3.*tri|^3.*trimestre$/.test(n))return 'MT3';
     return '';
   }
+  function roundSystemGrade(value){const n=Number(value);return Number.isFinite(n)?Math.max(0,Math.min(20,Math.floor(n+0.5))):null;}
   function parseGradeValue(cell){
     if(!cell)return null;
     const v=cell.v;
@@ -238,7 +239,7 @@
         const formula=cell.f?String(cell.f):'';
         grades.push({
           discipline_code:discipline.code,discipline_name:discipline.name,discipline_variant:discipline.variant||'',
-          grade_type:type,grade_value:value,raw_value:cell.v,raw_formula:formula,
+          grade_type:type,grade_value:roundSystemGrade(value),source_grade_value:value,raw_value:cell.v,raw_formula:formula,
           source_sheet:sheetName,source_row:r+1,source_cell:encodeCell({r,c}),
           is_applicable:discipline.applicable!==false
         });
@@ -255,7 +256,7 @@
         source_full_name:row.source_full_name,source_name_normalized:row.source_name_normalized,
         source_order_number:row.source_order_number||'',source_sheet:row.source_sheet,source_row:row.source_row,
         final_status:row.raw_student_data?.final_status||'',foreign_language:row.raw_student_data?.foreign_language||'',
-        grades:(row.raw_student_data?.grades||[]).map(g=>({...g,grade_value:g.grade_value,raw_formula:g.raw_formula||''})),
+        grades:(row.raw_student_data?.grades||[]).map(g=>({...g,source_grade_value:g.grade_value,grade_value:roundSystemGrade(g.grade_value),raw_formula:g.raw_formula||''})),
         raw_final_data:row.raw_student_data||{}
       }));
     }
@@ -274,7 +275,7 @@
         const d=classifyDiscipline(cellText(mergedHeader(sheet,headers.disciplineRow,c)),learningPath);
         const t=classifyGradeType(cellText(mergedHeader(sheet,headers.gradeRow,c)));
         const v=parseGradeValue(row[c]);if(!d||!t||v===null)continue;
-        grades.push({discipline_code:d.code,discipline_name:d.name,discipline_variant:d.variant||'',grade_type:t,grade_value:v,raw_value:row[c].v,raw_formula:row[c].f||'',source_sheet:name,source_row:r+1,source_cell:encodeCell({r,c}),is_applicable:d.applicable!==false});
+        grades.push({discipline_code:d.code,discipline_name:d.name,discipline_variant:d.variant||'',grade_type:t,grade_value:roundSystemGrade(v),source_grade_value:v,raw_value:row[c].v,raw_formula:row[c].f||'',source_sheet:name,source_row:r+1,source_cell:encodeCell({r,c}),is_applicable:d.applicable!==false});
       }
       const status=norm(row.map(cellText).join(' '));
       rows.push({source_full_name:studentName,source_name_normalized:norm(studentName).toUpperCase(),source_sheet:name,source_row:r+1,grades,final_status:/nao transita|nao apto|nao aprovado|reprovado/.test(status)?'reprovado':/transita|aprovado|apto/.test(status)?'aprovado':''});
@@ -302,7 +303,7 @@
     // AVERAGE/SUM com referências de células. Não executa código nem VBA.
     let s=String(formula||'').replace(/^=/,'').replace(/(?:'[^']+'|[A-Za-z0-9_ ]+)!/g,'').replace(/;/g,',').trim();
     if(!s)return {supported:false,reason:'missing_formula'};
-    s=s.replace(/\bAVERAGE\s*\(/gi,'AVG(').replace(/\bSUM\s*\(/gi,'SUM(');
+    s=s.replace(/\bAVERAGE\s*\(/gi,'AVG(').replace(/\bSUM\s*\(/gi,'SUM(').replace(/\bROUNDUP\s*\(/gi,'ROUNDUP(').replace(/\bROUNDDOWN\s*\(/gi,'ROUNDDOWN(').replace(/\bROUND\s*\(/gi,'ROUND(');
     if(/[A-Z]{1,3}\d+\s*:\s*[A-Z]{1,3}\d+/i.test(s))return {supported:false,reason:'formula_range_not_supported'};
     s=s.replace(/\$?[A-Z]{1,3}\$?\d+/gi,String(target));
     if(/[^0-9+\-*/().,A-Z\s]/i.test(s))return {supported:false,reason:'unsupported_formula_token'};
@@ -313,8 +314,8 @@
       const term=()=>{let v=factor();skip();while(input[i]==='*'||input[i]==='/'){const op=input[i++],b=factor();if(op==='/'&&b===0)throw Error('division_by_zero');v=op==='*'?v*b:v/b;skip();}return v;};
       const factor=()=>{skip();if(input[i]==='+'){i++;return factor();}if(input[i]==='-'){i++;return -factor();}
         if(input[i]==='('){i++;const v=expr();skip();if(input[i++]!==')')throw Error('unclosed_parenthesis');return v;}
-        const fn=input.slice(i).match(/^(AVG|SUM)\s*\(/i);
-        if(fn){i+=fn[0].length;const values=[];values.push(expr());skip();while(input[i]===','){i++;values.push(expr());skip();}if(input[i++]!==')')throw Error('unclosed_function');return fn[1].toUpperCase()==='SUM'?values.reduce((a,b)=>a+b,0):values.reduce((a,b)=>a+b,0)/values.length;}
+        const fn=input.slice(i).match(/^(AVG|SUM|ROUNDUP|ROUNDDOWN|ROUND)\s*\(/i);
+        if(fn){i+=fn[0].length;const values=[];values.push(expr());skip();while(input[i]===','){i++;values.push(expr());skip();}if(input[i++]!==')')throw Error('unclosed_function');const kind=fn[1].toUpperCase();if(kind==='SUM')return values.reduce((a,b)=>a+b,0);if(kind==='ROUND'||kind==='ROUNDUP'||kind==='ROUNDDOWN'){const factor=Math.pow(10,Number(values[1]||0));const scaled=values[0]*factor;const rounded=kind==='ROUND'?Math.floor(scaled+0.5):kind==='ROUNDUP'?(scaled<0?Math.floor(scaled):Math.ceil(scaled)):Math.trunc(scaled);return rounded/factor;}return values.reduce((a,b)=>a+b,0)/values.length;}
         const num=input.slice(i).match(/^\d+(?:\.\d+)?/);if(!num)throw Error('invalid_formula');i+=num[0].length;return Number(num[0]);};
       const value=expr();skip();if(i<input.length)throw Error('unsupported_formula');return value;
     };
@@ -353,7 +354,7 @@
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_formula',formula,formula_reason:!allRefsMapped?'formula_inputs_not_mapped':(evaluated.reason||'target_not_reproduced'),corrections:[]});continue;
       }
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',formula,
-        corrections:referencedComponents.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
+        corrections:referencedComponents.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.source_grade_value??component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
     }
     return {profile_key:profileKey,results,summary:{
       matched:results.filter(x=>x.status==='matched').length,
@@ -417,5 +418,5 @@
         manual_review_students:matchResults.filter(s=>s.match_status==='manual_review').length
       },read_only:true,ready_for_operational_write:false};
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,extractRosterSheet,extractGradeRows,evaluateFormulaAtTarget,reconcileStudentGrades,matchStudents,parseWorkbookBuffer,FORMULA_PROFILES});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,roundSystemGrade,extractRosterSheet,extractGradeRows,evaluateFormulaAtTarget,reconcileStudentGrades,matchStudents,parseWorkbookBuffer,FORMULA_PROFILES});
 });
