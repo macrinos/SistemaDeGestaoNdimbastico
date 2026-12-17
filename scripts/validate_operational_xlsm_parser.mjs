@@ -44,9 +44,13 @@ for(const file of files){
       reconciliationReview:result.diagnostics.reconciliation_review,
       profile:result.formula_profile_key
     };
-    const statuses={},missingSlots={},miniTypes={},finalTypes={};
+    const statuses={},missingSlots={},miniTypes={},finalTypes={},miniDisciplines={},miniSheets={},examples={};
     for(const student of result.students){
-      for(const grade of (student.mini_grades||[]))miniTypes[grade.grade_type]=(miniTypes[grade.grade_type]||0)+1;
+      for(const grade of (student.mini_grades||[])){
+        miniTypes[grade.grade_type]=(miniTypes[grade.grade_type]||0)+1;
+        miniDisciplines[grade.discipline_code]=(miniDisciplines[grade.discipline_code]||0)+1;
+        miniSheets[grade.source_sheet]=(miniSheets[grade.source_sheet]||0)+1;
+      }
       for(const grade of (student.final_grades||[]))finalTypes[grade.grade_type]=(finalTypes[grade.grade_type]||0)+1;
       for(const item of (student.reconciliation?.results||[])){
         statuses[item.status]=(statuses[item.status]||0)+1;
@@ -54,9 +58,10 @@ for(const file of files){
           const key=(item.discipline_code||'?')+'|'+(item.grade_type||'?');
           missingSlots[key]=(missingSlots[key]||0)+1;
         }
+        if(item.status.startsWith('review')&&!examples[item.status])examples[item.status]={discipline:item.discipline_code,type:item.grade_type,mini:item.mini_value,official:item.official_value,formula:item.formula,reason:item.formula_reason};
       }
     }
-    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses,missingSlots,miniTypes,finalTypes}));
+    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses,missingSlots,miniTypes,finalTypes,miniDisciplines,miniSheets,reviewExamples:examples}));
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
