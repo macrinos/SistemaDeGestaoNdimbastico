@@ -447,7 +447,7 @@
       if(overrides.has(key))return overrides.get(key);
       if(stack.includes(key))return null;
       const grade=byCell.get(key);if(!grade)return null;
-      if(!grade.raw_formula)return Number(grade.source_grade_value??grade.grade_value??0);
+      if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
       const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,overrides,[...stack,key]));
       return evaluated.supported?evaluated.value:null;
     };
@@ -460,7 +460,7 @@
     if(evaluateWithOverrides(equalTarget)===target){
       return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
     }
-    const originals=leaves.map(ref=>Number(byCell.get(ref)?.source_grade_value??byCell.get(ref)?.grade_value??0));
+    const originals=leaves.map(ref=>Number(byCell.get(ref)?.reconciled_value??byCell.get(ref)?.source_grade_value??byCell.get(ref)?.grade_value??0));
     let best=null;
     const zeroOverrides=new Map(leaves.map(ref=>[ref,0]));
     const intercept=evaluateWithOverrides(zeroOverrides);
@@ -513,7 +513,7 @@
     if(officialCellValues?.has(key))return officialCellValues.get(key);
     const grade=(rows||[]).find(item=>String(item.source_cell||'').replace(/\$/g,'')===key);
     if(!grade)return null;
-    if(!grade.raw_formula)return grade.grade_value===null||grade.grade_value===undefined?0:Number(grade.grade_value);
+    if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
     const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key],officialCellValues));
     return evaluated.supported?evaluated.value:null;
   }
@@ -536,6 +536,7 @@
     const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type))
       .sort((a,b)=>({MT1:1,MT2:2,MT3:3,MFD:4}[a.grade_type]-{MT1:1,MT2:2,MT3:3,MFD:4}[b.grade_type]));
     const results=[];
+    const officialCellValues=new Map();
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
       let mini=chooseMiniCandidate(miniBySlot.get(key));
@@ -550,29 +551,29 @@
       }
       const subjectRows=virtualRows.filter(g=>g.discipline_code===mini.discipline_code&&
         (g.discipline_variant||'')===(mini.discipline_variant||'')&&g.source_sheet===mini.source_sheet);
-      const calculatedRaw=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[]):
-        Number(mini.source_grade_value??mini.grade_value??0);
+      const calculatedRaw=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[],officialCellValues):
+        Number(mini.reconciled_value??mini.source_grade_value??mini.grade_value??0);
       const officialRaw=Number(officialGrade.source_grade_value??officialGrade.grade_value);
       const officialRounded=roundSystemGrade(officialGrade.grade_value);
       const calculatedValue=calculatedRaw===null||calculatedRaw===undefined?mini.grade_value:roundSystemGrade(calculatedRaw);
-      const rawMatches=Number.isFinite(calculatedRaw)&&Number.isFinite(officialRaw)&&Math.abs(calculatedRaw-officialRaw)<=0.05;
-      if(rawMatches){
+      const roundedMatches=Number(calculatedValue)===Number(officialRounded);
+      if(roundedMatches){
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:mini.grade_value,calculated_raw:calculatedRaw,official_raw:officialRaw,
-          calculated_value:calculatedValue,official_value:officialRounded,
-          status:officialGrade.grade_type==='MFD'&&Number(mini.source_grade_value??mini.grade_value)!==officialRaw
-            ?'reconciled_by_trimester_adjustments':'matched',corrections:[]});
+          calculated_value:calculatedValue,official_value:officialRounded,status:'matched',corrections:[]});
         mini.grade_value=officialRounded;
-        mini.source_grade_value=officialRaw;
+        mini.reconciled_value=officialRounded;
         mini.is_blank=false;
+        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRounded);
         continue;
       }
       if(!mini.raw_formula&&mini.source_cell){
         const originalBlank=!!mini.is_blank;
         const originalValue=originalBlank?null:(mini.source_grade_value??mini.grade_value);
-        mini.grade_value=officialRaw;
-        mini.source_grade_value=officialRaw;
+        mini.grade_value=officialRounded;
+        mini.reconciled_value=officialRounded;
         mini.is_blank=false;
+        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type))officialCellValues.set(mini.source_cell,officialRounded);
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
           official_value:officialRounded,status:'reconciled_proposal',reconciliation_method:'direct_grade_cell',
@@ -584,7 +585,7 @@
       const hasOfficialTrimesters=official.some(g=>g.discipline_code===officialGrade.discipline_code&&
         (g.discipline_variant||'')===(officialGrade.discipline_variant||'')&&['MT1','MT2','MT3'].includes(g.grade_type));
       const allowMfdBalance=officialGrade.grade_type==='MFD'&&!hasOfficialTrimesters;
-      const proposal=proposeFormulaCorrection(subjectRows,mini,officialRaw,{period,allow_mfd_balance_period3:allowMfdBalance});
+      const proposal=proposeFormulaCorrection(subjectRows,mini,officialRounded,{period,officialCellValues});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
@@ -598,11 +599,12 @@
         original_blank:!!item.grade.is_blank,proposed_value:item.value}));
       for(const item of proposal.corrections){
         const virtual=virtualRows.find(g=>g.source_cell===item.grade.source_cell&&g.source_sheet===item.grade.source_sheet);
-        if(virtual){virtual.grade_value=item.value;virtual.source_grade_value=item.value;virtual.is_blank=false;}
+        if(virtual){virtual.grade_value=roundSystemGrade(item.value);virtual.reconciled_value=item.value;virtual.is_blank=false;}
       }
       mini.grade_value=officialRounded;
-      mini.source_grade_value=officialRaw;
+      mini.reconciled_value=officialRounded;
       mini.is_blank=false;
+      if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRounded);
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
         mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
         official_value:officialRounded,status:'reconciled_proposal',
