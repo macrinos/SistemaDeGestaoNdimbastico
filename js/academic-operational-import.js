@@ -96,7 +96,7 @@
             const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
             return {...result,official_value:official.source_grade_value??official.grade_value,official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||''};
           })});
-        if(!row.diagnostics?.has_final)errors.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||'',message:'Sem linha correspondente na Pauta Final; exige revisão antes da confirmação.'});
+        if(!row.diagnostics?.has_final)warnings.push({code:'missing_final_row_included',student:row.source_full_name,file:book.fileName||'',message:'Aluno incluído com as classificações disponíveis nas Mini-Pautas. A ausência de linha na Pauta Final fica registada; nenhum valor oficial em falta foi inventado.'});
         if(!row.diagnostics?.has_mini&&!officialGrades.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&Number.isFinite(Number(g.grade_value)))){
           errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||'',message:'Sem Mini-Pauta e sem classificações oficiais utilizáveis na Pauta Final.'});
         }else if(!row.diagnostics?.has_mini){
@@ -212,7 +212,7 @@
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
-    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',final_status:x.source.final_status||'',grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
+    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
     const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource,ignored:ignoredStudents}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',
         grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id})),
