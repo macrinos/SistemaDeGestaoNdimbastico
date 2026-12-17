@@ -248,7 +248,8 @@ begin
         ) values(
           v_enrollment_id,coalesce(nullif(v_grade->>'discipline_code',''),nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
           coalesce(nullif(v_grade->>'discipline_name',''),v_note->>'disciplina'),
-          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]
+          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]$' or v_grade_type='MF' then 'OTHER' else v_grade_type end,
+          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]$' then v_grade_type when v_grade_type='MF' then 'MF' else '' end,
           coalesce(v_grade->>'discipline_variant',''),v_grade_value,
           coalesce(v_grade->>'raw_value',v_grade->>'grade_value'),nullif(v_grade->>'raw_formula',''),
           coalesce((v_grade->>'is_applicable')::boolean,true),nullif(v_grade->>'source_sheet',''),
