@@ -40,6 +40,13 @@ for(const year of ['2024/2025','2025/2026']){
   assert.ok(preview.errors.length>0,`A pré-visualização de ${year} não detectou os bloqueios conhecidos; exige revisão.`);
   const errorsByCode={};
   for(const error of preview.errors)errorsByCode[error.code]=(errorsByCode[error.code]||0)+1;
+  const gradeReviewSlots=preview.errors.filter(e=>e.code==='grade_reconciliation_review').reduce((n,e)=>n+Number(e.count||1),0);
+  const missingFinalRows=preview.errors.filter(e=>e.code==='missing_final_row').length;
+  if(year==='2024/2025')assert.equal(gradeReviewSlots,1,'A divergência de Física da 7.ª classe deve permanecer bloqueada.');
+  if(year==='2025/2026'){
+    assert.equal(gradeReviewSlots,4,'As quatro classificações em falta de Geografia devem bloquear a importação.');
+    assert.equal(missingFinalRows,9,'Os nove alunos sem Pauta Final devem permanecer bloqueados.');
+  }
   const byClass={};
   for(const item of preview.students)byClass[item.student.classe]=(byClass[item.student.classe]||0)+1;
   // Não escrever nomes, números de processo ou classificações nos logs de CI.
@@ -50,6 +57,8 @@ for(const year of ['2024/2025','2025/2026']){
     classes:byClass,
     notes:preview.summary.notes,
     errors:preview.summary.errors,
+    grade_review_slots:gradeReviewSlots,
+    missing_final_rows:missingFinalRows,
     can_commit:preview.can_commit,
     errors_by_code:errorsByCode
   }));
