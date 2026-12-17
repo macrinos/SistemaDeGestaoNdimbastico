@@ -18,7 +18,7 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/js/supabase-init.js',
   '/js/sge-sync.js',
-  '/js/academic-history.js?v=20261217-roster-reconcile1',
+  '/js/academic-history.js?v=20261217-roster-reconcile2',
   '/js/academic-history-xlsm.js',
   '/js/academic-operational-xlsm.js?v=20261217-parser5-roster3',
   '/js/academic-operational-import.js?v=20261217-import11-roster3',
