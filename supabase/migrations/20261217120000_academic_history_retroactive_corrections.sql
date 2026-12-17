@@ -687,7 +687,7 @@ $$;
 
 drop trigger if exists academic_year_open_guard_pending_corrections on public.academic_year_closures;
 create trigger academic_year_open_guard_pending_corrections
-before update of status on public.academic_year_closures
+before insert or update of status on public.academic_year_closures
 for each row execute function private.guard_academic_year_open_for_pending_corrections();
 
 revoke all on function public.preview_academic_history_correction(uuid,jsonb,text,text) from public,anon;
