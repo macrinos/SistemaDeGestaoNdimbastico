@@ -16,6 +16,7 @@ assert.ok(editor.includes('applyRetroactiveCorrection'),'A confirmação deve ap
 assert.ok(app.includes('ratifyRetroactiveCorrection'),'A interface deve permitir registar ratificação do Conselho.');
 assert.ok(app.includes('rollbackRetroactiveCorrection'),'A interface deve permitir reversão auditada.');
 assert.ok(app.includes('openHistoricalCorrectionSession')&&app.includes('closeHistoricalCorrectionSession'),'A reabertura deve criar e encerrar uma sessão auditada no servidor.');
+assert.ok(app.includes("if(id==='mo-ano-detalhe')")&&app.includes('closeHistoricalCorrectionSession(sessionId)'),'Fechar o modal deve encerrar a sessão e bloquear a edição local.');
 assert.ok(app.includes('canRollback&&isVipUser'),'A reversão só pode ser apresentada dentro de uma sessão histórica aberta.');
 assert.ok(history.includes('_historyGrades:sourceGrades'),'A consulta deve preservar os IDs reais das classificações para edição.');
 assert.ok(history.includes('previewRetroactiveCorrection')&&history.includes('applyRetroactiveCorrection'),'A API deve expor as RPCs de correcção histórica.');
