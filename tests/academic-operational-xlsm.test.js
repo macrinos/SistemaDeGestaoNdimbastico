@@ -214,3 +214,14 @@ test('reconcilia MFD do perfil antigo ajustando MAC3/NPT3 e preservando MT3',()=
  assert.deepEqual(result.results[0].corrections.map(x=>x.source_cell),['M5','N5']);
  assert.equal(result.results[0].corrections.every(x=>x.proposed_value===6),true);
 });
+
+test('não confunde MF pós-exame com MFD quando ambos existem na Mini-Pauta',()=>{
+ const sheet={
+  D13:{v:'Nome do aluno'},E13:{v:'1º TRIMESTRE'},E14:{v:'MAC₁'},F14:{v:'NPP₁'},G14:{v:'NPT₁'},H14:{v:'MT₁'},P14:{v:'MFD'},R13:{v:'MF'},
+  D15:{v:'Ana Paula Silva'},E15:{v:8},F15:{v:9},G15:{v:10},H15:{v:9},P15:{v:10},R15:{v:12}
+ };
+ const rows=parser.extractGradeRows('Língua Portuguesa',sheet,{source_class_code:'7'},'subject');
+ const types=rows[0].grades.map(g=>g.grade_type);
+ assert.equal(types.filter(x=>x==='MFD').length,1);
+ assert.equal(types.includes('MF'),true);
+});
