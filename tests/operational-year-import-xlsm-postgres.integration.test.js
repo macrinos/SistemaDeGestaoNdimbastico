@@ -182,13 +182,20 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     'Apenas os doze casos com coincidências parciais em classes compatíveis devem exigir revisão.');
   assert.equal(secondPreview.students.filter(item=>item.match_status==='auto_matched').length+
     identityReviews+newStudents,264,'Cada aluno deve ter exactamente um estado de correspondência.');
-  assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
+  assert.equal(secondPreview.warnings.filter(warning=>warning.code==='missing_final_row_included').length,9,
+    'Os nove alunos EJA sem linha na Pauta Final devem ser incluídos e assinalados como lacuna documental.');
+  const studentsWithoutFinal=secondPreview.students.filter(item=>item.source.diagnostics?.has_final===false);
+  assert.equal(studentsWithoutFinal.length,9,'Os nove alunos devem permanecer no conjunto de alunos do ano.');
+  assert.ok(studentsWithoutFinal.every(item=>item.notes.length>0),
+    'As classificações disponíveis nas Mini-Pautas devem ser preservadas para os nove alunos.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,0,
+    'A ausência da linha na Pauta Final não deve excluir nem bloquear estes alunos.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,identityReviews,
     'Todos os candidatos ambíguos devem permanecer em revisão, sem desaparecer da auditoria.');
-  assert.equal(secondPreview.errors.filter(error=>!['missing_final_row','identity_review'].includes(error.code)).length,0,
+  assert.equal(secondPreview.errors.filter(error=>error.code!=='identity_review').length,0,
     'Não devem surgir bloqueios de reconciliação adicionais.');
   assert.equal(secondPreview.can_commit,false,
-    '2025/2026 deve ficar bloqueado pelos nove alunos sem Pauta Final.');
+    '2025/2026 continua bloqueado pelos doze casos de identidade ambígua, não pela ausência de linha final dos nove alunos.');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
   assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0);
 
