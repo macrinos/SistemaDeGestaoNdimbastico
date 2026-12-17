@@ -292,15 +292,15 @@
     for(const raw of rawCandidates){
       if(!raw)continue;
       const payload=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,...raw}:raw;
-      const id=String(payload.academic_student_id||payload.masterId||payload.id||'');
-      const candidate={...payload,id:id||payload.id,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||''};
-      const key=id||[norm(candidate.name),String(candidate.class_code||candidate.classe||'')].join('|');
+      const identityId=String(payload.academic_student_id||payload.masterId||payload.id||'');
+      const candidate={...payload,id:payload.id||identityId,identity_id:identityId,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||''};
+      const key=identityId||[norm(candidate.name),String(candidate.class_code||candidate.classe||'')].join('|');
       if(key&&!candidateMap.has(key))candidateMap.set(key,candidate);
     }
     const candidates=[...candidateMap.values()];
     return sourceRows.map(source=>{
       const result=matching.evaluateMatch({name:source.source_full_name},candidates);
-      if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,match_reason:result.reason};
+      if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
       if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason}))};
       return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
     });
