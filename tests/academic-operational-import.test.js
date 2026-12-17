@@ -26,6 +26,18 @@ const row=(overrides={})=>({
 const workbook=(students=[row()],meta={})=>({fileName:'7.ª Classe A - Tarde 2024 a 2025.xlsm',parsed:{
  read_only:true,metadata:{source_school_year:'2024/2025',source_class_code:'7',source_group:'A',source_shift:'Tarde',...meta},students
 }});
+test('preserva associação confirmada e alerta Verificar Aluno para reprovado na classe seguinte',()=>{
+ const source=row({match_status:'reviewed_candidate',matched_student_id:'prior-7',matched_identity_id:'master-7',requires_transition_review:true});
+ const p=Import.buildPreview({workbooks:[workbook([source],{source_school_year:'2025/2026',source_class_code:'8',source_group:'B'})],
+  schoolYear:'2025/2026',existingStudents:[{id:'prior-7',masterId:'master-7',nome:'Ana Maria',classe:'7',anoLectivo:'2024/2025'}]});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.needs_transition_review,1);
+ assert.equal(p.summary.matched_students,1);
+ assert.equal(p.warnings.some(w=>w.code==='failed_student_appears_promoted'),true);
+ assert.equal(p.students[0].student.masterId,'master-7');
+ assert.equal(p.students[0].student.academicRosterReview,'VERIFICAR ALUNO');
+ assert.equal(p.payload.students[0].requires_transition_review,true);
+});
 test('pré-visualiza e prepara aluno, matrícula e notas sem gravar',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);assert.equal(p.summary.students,1);assert.equal(p.summary.notes,1);
