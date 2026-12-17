@@ -28,6 +28,7 @@
   const weighted=(fieldA,weightA,fieldB,weightB)=>({op:'weighted',terms:[[fieldA,weightA],[fieldB,weightB]]});
   const field=name=>({op:'field',name});
   const formula=(mt,mfd,mf=null)=>({mt,mfd,mf});
+  const twoComponentTerms=()=>({T1:avg('mac1','npt1'),T2:avg('mac2','npt2'),T3:avg('mac3','npt3')});
   const unresolvedLegacy={
     status:'pending_formula_map',
     mode:'legacy_workbook_formula',
@@ -41,7 +42,7 @@
     AY2425_EJA1:{key:'AY2425_EJA1',schoolYear:'2024/2025',classCode:'EJA1',learningPath:'eja',family:'legacy_2024_2025',...unresolvedLegacy},
     AY2425_REG9:{key:'AY2425_REG9',schoolYear:'2024/2025',classCode:'9',learningPath:'regular',family:'legacy_2024_2025_exam',...unresolvedLegacy,examWeight:{mfd:0.4,ne:0.6}},
     AY2425_EJA2:{key:'AY2425_EJA2',schoolYear:'2024/2025',classCode:'EJA2',learningPath:'eja',family:'legacy_2024_2025_exam',...unresolvedLegacy,examWeight:{mfd:0.4,ne:0.6}},
-    AY2526_REG7:{key:'AY2526_REG7',schoolYear:'2025/2026',classCode:'7',learningPath:'regular',family:'mac_npt_2_components',status:'verified',formulas:formula(avg('mac1','npt1'),avg('mt1','mt2','mt3'))},
+    AY2526_REG7:{key:'AY2526_REG7',schoolYear:'2025/2026',classCode:'7',learningPath:'regular',family:'mac_npt_2_components',status:'verified',formulas:formula(twoComponentTerms(),avg('mt1','mt2','mt3'))},
     AY2526_REG8:{key:'AY2526_REG8',schoolYear:'2025/2026',classCode:'8',learningPath:'regular',family:'mac_npt_2_components',status:'verified',formulas:formula(avg('mac1','npt1'),avg('mt1','mt2','mt3'))},
     AY2526_EJA1:{key:'AY2526_EJA1',schoolYear:'2025/2026',classCode:'EJA1',learningPath:'eja',family:'mac_npt_2_components',status:'verified',formulas:formula(avg('mac1','npt1'),avg('mt1','mt2','mt3'))},
     AY2526_REG9:{key:'AY2526_REG9',schoolYear:'2025/2026',classCode:'9',learningPath:'regular',family:'exam_mac_npt_mt3_mac_only',status:'verified',formulas:formula({T1:avg('mac1','npt1'),T2:avg('mac2','npt2'),T3:field('mac3')},avg('mt1','mt2','mt3'),weighted('mfd',0.6,'ne',0.4)),examWeight:{mfd:0.6,ne:0.4}},
