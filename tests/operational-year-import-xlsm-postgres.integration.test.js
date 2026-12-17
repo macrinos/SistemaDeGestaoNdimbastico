@@ -83,7 +83,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     missingFinalRows:book.parsed.students.filter(row=>!row.diagnostics?.has_final).map(row=>({
       class_code:book.parsed.metadata.source_class_code,source_sheet:row.source_sheet||'',
       source_row:row.source_row||null,order_number:row.source_order_number||'',
-      final_status:row.final_status||'',has_mini:!!row.diagnostics?.has_mini,
+      final_status:row.final_status||'',source_status:row.diagnostics?.source_status||'',has_mini:!!row.diagnostics?.has_mini,
       mini_grade_count:(row.mini_grades||[]).length,
       final_order_match_count:row.diagnostics?.final_order_match_count||0,
       final_order_candidate_rows:row.diagnostics?.final_order_candidate_rows||[],

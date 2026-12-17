@@ -184,8 +184,12 @@
         const birth=birthHeader?row[birthHeader.col]?.v:null;
         const sex=sexHeader?cellText(row[sexHeader.col]):'';
         const language=languageHeader?cellText(row[languageHeader.col]):'';
+        const statusHeader=findHeaderColumn(grid,['Situação','Situacao','Estado']);
+        const statusText=statusHeader?cellText(row[statusHeader.col]):row.map(cellText).find(value=>/desist/i.test(norm(value)))||'';
+        const sourceStatus=/desist/i.test(norm(statusText))?'desistente':'';
         rows.push({
           source_full_name:name,source_name_normalized:norm(name).toUpperCase(),
+          source_status:sourceStatus,
           source_order_number:orderHeader?cellText(row[orderHeader.col]):'',
           source_process_number:processCol>=0?cellText(row[processCol]):'',
           source_age:Number.isFinite(age)&&age>0?age:null,
@@ -194,7 +198,7 @@
           foreign_language:/fran/i.test(language)?'frances':/ingl/i.test(language)?'ingles':'',
           source_sheet:sheetName,source_row:r+1,
           source_cells:{name:encodeCell({r,c:nameCol}),process:processCol>=0?encodeCell({r,c:processCol}):'',age:ageHeader?encodeCell({r,c:ageHeader.col}):'',sex:sexHeader?encodeCell({r,c:sexHeader.col}):''},
-          raw_nominal_data:{name,age:Number.isFinite(age)?age:null,sex,language,process:processCol>=0?cellText(row[processCol]):''}
+          raw_nominal_data:{name,age:Number.isFinite(age)?age:null,sex,language,status:statusText,process:processCol>=0?cellText(row[processCol]):''}
         });
       }
     }
@@ -745,8 +749,9 @@
       const profileKey=FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE';
       const reconciliation=finalRow?reconcileStudentGrades(miniGrades,finalRow,profileKey):{profile_key:profileKey,results:[],summary:{matched:0,proposals:0,review:0}};
       return {...roster,source_identity_status:identityAmbiguous?'manual_review':(duplicateName||finalCandidates.length>1||hasDuplicateMiniRows)?'matched_by_name_and_order':'unique_name',
-        final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
+        final_status:finalRow?.final_status||roster.source_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
         diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,identity_ambiguous:identityAmbiguous,
+          source_status:roster.source_status||'',
           final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length,
           final_order_match_count:finalOrderCandidates.length,
           final_order_candidate_rows:finalOrderCandidates.map(row=>row.source_row)}};
