@@ -13898,7 +13898,7 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
   </tr>`).join('');
   body.innerHTML=`<div class="alert a-wa" style="margin-bottom:12px">
     <strong>✏️ Edição histórica — ${escHTML(ano)}</strong>
-    <div style="font-size:12px;margin-top:5px">A identidade corrigida reflecte-se em todos os anos ligados ao mesmo aluno. Os dados da matrícula e as classificações alteram-se apenas no ano de origem; não muda o ano activo nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
+    <div style="font-size:12px;margin-top:5px">A identidade corrigida reflecte-se nos registos operacionais dos anos posteriores ligados ao mesmo aluno, mas só nos campos que ainda coincidam com o valor histórico anterior. Conflitos manuais são preservados e sinalizados. Os dados da matrícula e as classificações alteram-se apenas no ano de origem; não muda o ano activo nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
   </div>
   <div class="card" style="margin-bottom:12px">
     <strong>Identidade central — reflecte-se em todos os anos ligados ao mesmo aluno</strong>
@@ -13980,7 +13980,7 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
       if(!window.confirm(message))return;
       await window.AcademicHistory.applyRetroactiveCorrection(preview.change_set_id,preview.version);
       window.toast?.(impact.requires_council_review
-        ?'Correcção aplicada. A abertura/transição deste ano fica bloqueada até ratificação do Conselho.'
+        ?'Correcção aplicada. A reabertura e a transição dos anos posteriores afectados ficam bloqueadas até ratificação do Conselho.'
         :'Correcção histórica aplicada e auditada. Os documentos futuros consultarão os valores corrigidos.','success',9000);
       await abrirAnoDetalhe(ano);
     }catch(error){
