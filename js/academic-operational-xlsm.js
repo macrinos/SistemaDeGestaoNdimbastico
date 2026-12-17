@@ -614,7 +614,14 @@
         official_value:officialRounded,status:'reconciled_proposal',
         formula:mini.raw_formula||'',reconciliation_method:proposal.method,corrections});
     }
-    return {profile_key:profileKey,results,summary:{
+    const correctedMiniGrades=virtualRows.map(grade=>({
+      ...grade,
+      grade_value:grade.reconciled_value!==undefined?roundSystemGrade(grade.reconciled_value):grade.grade_value,
+      original_grade_value:grade.source_grade_value??grade.grade_value,
+      operational_value:grade.reconciled_value??grade.source_grade_value??grade.grade_value,
+      is_reconciled:grade.reconciled_value!==undefined
+    }));
+    return {profile_key:profileKey,results,corrected_mini_grades:correctedMiniGrades,summary:{
       matched:results.filter(x=>x.status==='matched').length,
       proposals:results.filter(x=>x.status==='reconciled_proposal'||x.status==='reconciled_by_trimester_adjustments').length,
       review:results.filter(x=>x.status.startsWith('review')||x.status==='missing_mini_grade').length
