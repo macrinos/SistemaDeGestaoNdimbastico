@@ -64,6 +64,48 @@ test('MFD oficial da Pauta Final prevalece sem arredondar MT intermédios',()=>{
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);assert.equal(p.students[0].notes[0]._officialMfd,15);
 });
+
+test('Pauta Final substitui divergência impossível e preserva Mini-Pauta na auditoria',()=>{
+ const source=row({
+  reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',discipline_variant:'',grade_type:'MT1',status:'review_required_formula'}]},
+  final_grades:[{discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:14,source_grade_value:14,source_sheet:'Pauta Final',source_cell:'H16'},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12,source_grade_value:12},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13,source_grade_value:13},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MFD',grade_value:13,source_grade_value:13}]
+ });
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ const note=p.students[0].notes[0];
+ assert.equal(note.mt1,14);
+ const official=note._sourceGrades.find(g=>g.grade_type==='MT1');
+ assert.equal(official.grade_value,14);
+ assert.equal(official.original_mini_value,11);
+ assert.equal(official.authority,'final_pauta');
+ assert.ok(note._importAudit.some(a=>a.kind==='official_final_override'&&a.grade_type==='MT1'&&a.mini_original_value===11&&a.official_value===14));
+ assert.ok(p.warnings.some(w=>w.code==='official_final_authoritative'));
+ assert.ok(p.payload.students[0].source.grade_audit.some(a=>a.grade_type==='MT1'));
+});
+test('classificação existente apenas na Pauta Final preenche lacuna Mini-Pauta e mantém auditoria',()=>{
+ const source=row({
+  mini_grades:row().mini_grades.filter(g=>g.grade_type!=='MT2'),
+  reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',discipline_variant:'',grade_type:'MT2',status:'missing_mini_grade'}]}
+ });
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ const note=p.students[0].notes[0];
+ assert.equal(note.mt2,12);
+ const official=note._sourceGrades.find(g=>g.grade_type==='MT2');
+ assert.equal(official.grade_value,12);
+ assert.equal(official.original_mini_value,null);
+ assert.ok(note._importAudit.some(a=>a.kind==='official_final_fills_missing_mini'&&a.grade_type==='MT2'));
+});
+test('divergência sem classificação correspondente na Pauta Final continua bloqueada',()=>{
+ const source=row({reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',grade_type:'MT1',status:'review_required_formula'}]},
+  final_grades:row().final_grades.filter(g=>g.grade_type!=='MT1')});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);
+ assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
+});
 test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()=>{
  const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
