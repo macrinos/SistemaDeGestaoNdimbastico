@@ -265,6 +265,7 @@
     // enquanto as linhas seguintes usam fórmulas. Inferimos apenas fórmulas
     // relativas à mesma linha quando o mesmo padrão aparece repetidamente.
     const templates=new Map();
+    const firstStudentRow=rows.length?Math.min(...rows.map(row=>Number(row.source_row)||Infinity)):null;
     for(const row of rows)for(const grade of row.grades){
       if(!grade.raw_formula||!grade.source_cell)continue;
       const sourceRow=Number(grade.source_row),refs=formulaRefs(grade.raw_formula);
@@ -277,7 +278,7 @@
       else if(current.pattern===pattern)current.count++;
     }
     for(const row of rows)for(const grade of row.grades){
-      if(grade.raw_formula||!grade.source_cell)continue;
+      if(grade.raw_formula||!grade.source_cell||Number(grade.source_row)!==firstStudentRow)continue;
       const column=String(grade.source_cell).replace(/\d+$/,'');
       const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type,column].join('|');
       const template=templates.get(key);
