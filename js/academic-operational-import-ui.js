@@ -185,13 +185,22 @@ async function loadBooks(){
   state.priorYearStudents=priorExists?await loadRosterRecords(c,priorYear):[];
   if(priorExists&&!state.priorYearStudents.length)
    throw new Error('O ano anterior existe, mas não foram encontrados alunos operacionais para reconciliar.');
-  const priorByIdentity=new Map();
+  const priorByIdentity=new Map(),priorByMaster=new Map();
   for(const prior of state.priorYearStudents){
-   const key=String(prior.academic_student_id||prior.masterId||prior.id);
-   if(key)priorByIdentity.set(key,prior);
+   const academicKey=String(prior.academic_student_id||'');
+   const masterKey=String(prior.masterId||'');
+   if(academicKey){
+    if(priorByIdentity.has(academicKey))priorByIdentity.set(academicKey,null);
+    else priorByIdentity.set(academicKey,prior);
+   }
+   if(masterKey){
+    if(priorByMaster.has(masterKey))priorByMaster.set(masterKey,null);
+    else priorByMaster.set(masterKey,prior);
+   }
   }
   state.currentYearStudents=state.currentYearStudents.map(current=>{
-   const key=String(current.academic_student_id||current.masterId||current.id),prior=priorByIdentity.get(key);
+   const academicKey=String(current.academic_student_id||''),masterKey=String(current.masterId||'');
+   const prior=(academicKey?priorByIdentity.get(academicKey):null)||(masterKey?priorByMaster.get(masterKey):null);
    return prior?{...current,previous_student_id:prior.id,previous_final_status:prior.final_status,
     previous_class_code:prior.class_code,previous_attempt_number:prior.attempt_number}:current;
   });
