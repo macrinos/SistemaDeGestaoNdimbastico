@@ -277,7 +277,8 @@ begin
   select * into v_batch from public.operational_year_import_batches where batch_id=p_batch_id for update;
   if not found then raise exception 'Importação não encontrada.'; end if;
   if v_batch.status='rolled_back' then
-    return jsonb_build_object('batch_id',p_batch_id,'status','already_rolled_back');
+    return jsonb_build_object('batch_id',p_batch_id,'status','already_rolled_back',
+      'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
   end if;
 
   -- Pré-validação completa: qualquer edição posterior bloqueia a reversão inteira.
