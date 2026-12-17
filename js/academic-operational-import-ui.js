@@ -14,7 +14,7 @@ function applyPreviewOnlyLock(){
 function isMissingOperationalTable(error){
  const code=String(error?.code||'');
  const message=String(error?.message||'');
- return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches/i.test(message);
+ return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches|operational_year_roster_reconcile_batches|academic_history_student_links|academic_history_enrollments/i.test(message);
 }
 function invalidatePreview(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
@@ -82,7 +82,7 @@ function rebuild(){
   const index=Number(select.dataset.index),id=select.value;
   if(!id)continue;
   const x=state.preview.students[index]?.source;
-  if(id==='__new__'){if(x){x.match_status='new_student';x.requires_transition_review=false;delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
+  if(id==='__new__'){if(x){x.match_status='new_student';x.requires_transition_review=false;x.matched_scope='';delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
   const candidate=state.existing.find(s=>String(s.id)===String(id));
   const candidateMeta=(x?.match_candidates||[]).find(item=>String(item.id)===String(id));
   if(x&&candidate){
@@ -236,11 +236,14 @@ async function loadBooks(){
  applyPreviewOnlyLock();renderPreview();
  setStatus(state.previewOnly?'Pré-visualização apenas: migração SQL pendente. Nenhum dado pode ser confirmado.':'Pré-visualização concluída com roster operacional '+(state.hasOperationalYears?'de '+previousSchoolYear(year):'vazio')+'. Nenhuma alteração foi gravada.');
 }
-async function commit(){
+async async function commit(){
  if(!state.existingLoaded)throw new Error('O roster operacional necessário não foi validado. Volte a analisar os livros antes de importar.');
  if(!state.preview?.can_commit||state.previewOnly)throw new Error('A pré-visualização ainda contém bloqueios ou está em modo apenas de leitura.');
  if(String($('sge-oper-import-year').value)!==String(state.preview.payload.school_year))throw new Error('O ano seleccionado mudou depois da pré-visualização. Analise novamente.');
- if(!confirm('Confirmar a importação do ano '+$('sge-oper-import-year').value+'? A operação será transaccional e poderá ser revertida se não houver edições posteriores.'))return;
+ const confirmMessage=state.mode==='roster_reconcile'
+  ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'
+  :'Confirmar a importação do ano '+$('sge-oper-import-year').value+'? A operação será transaccional e poderá ser revertida se não houver edições posteriores.';
+ if(!confirm(confirmMessage))return;
  $('sge-oper-import-confirm').disabled=true;
  if(state.mode==='roster_reconcile'){
   const result=await window.AcademicOperationalImport.commitRosterPreview(client(),state.preview);
