@@ -98,12 +98,10 @@ const ordered=identities.sort((a,b)=>a.key.localeCompare(b.key));
 const normalizedNames=[...nameGroups.keys()];
 const fakeNameBySourceName=new Map(normalizedNames.sort().map((name,index)=>
   [name,'Aluno Teste Nome '+String(index+1).padStart(4,'0')]));
-const syntheticRoster=ordered.flatMap(identity=>{
-  const prior=identity.rows.find(row=>row.year==='2024/2025');
-  if(!prior)return [];
-  const n=String(ordered.indexOf(identity)+1).padStart(4,'0');
-  const birth=new Date(Date.UTC(2000,0,1+(ordered.indexOf(identity))%365)).toISOString().slice(0,10);
-  const sex=ordered.indexOf(identity)%2?'M':'F';
+const syntheticRoster=ordered.flatMap((identity,index)=>{
+  const n=String(index+1).padStart(4,'0');
+  const birth=new Date(Date.UTC(2000,0,1+index%365)).toISOString().slice(0,10);
+  const sex=index%2?'M':'F';
   identity.synthetic={
     id:'matricula-teste-'+n,
     masterId:'identidade-teste-'+n,
@@ -112,6 +110,8 @@ const syntheticRoster=ordered.flatMap(identity=>{
     birth_date:identity.rows.some(row=>normalizeDate(row.source_birth_date))?birth:'',
     sex:identity.rows.some(row=>normalizeSex(row.source_sex))?sex:''
   };
+  const prior=identity.rows.find(row=>row.year==='2024/2025');
+  if(!prior)return [];
   return [{...identity.synthetic,school_year:prior.year,class_code:prior.class_code,final_status:prior.final_status||''}];
 });
 
