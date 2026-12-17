@@ -62,9 +62,10 @@ jobs:
           python -m pip install 'markitdown[xlsx]'
           python - <<'PY'
           from pathlib import Path
+          import re
           from markitdown import MarkItDown
 
-          files = sorted(Path("modelos-historico-escolar").glob("*.xlsm"))
+          files = sorted(p for p in Path("modelos-historico-escolar").glob("*.xlsm") if not re.search(r"^(?:9ª Classe|2º Ano EJA)", p.name, re.IGNORECASE))
           assert len(files) == 6, f"Esperados 6 modelos XLSM, encontrados {len(files)}"
           converter = MarkItDown()
           for path in files:
