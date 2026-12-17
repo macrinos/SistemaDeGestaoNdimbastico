@@ -1,6 +1,6 @@
 'use strict';
-const fs=require('node:fs');
-const assert=require('node:assert/strict');
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
 const app=fs.readFileSync('js/app.js','utf8');
 const history=fs.readFileSync('js/academic-history.js','utf8');
 const editorStart=app.indexOf('async function editarHistoricoCentralAno(');
