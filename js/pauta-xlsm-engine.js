@@ -1838,9 +1838,10 @@
           const mt3 = note.mt3 !== null && note.mt3 !== undefined && note.mt3 !== ''
             ? note.mt3 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac3, note.npt3) : null);
           const skipEjaPhysicalEducation = String(currentClass).startsWith('EJA') && d === 8;
-          const mfd = typeof window.calcMFD === 'function' && !skipEjaPhysicalEducation
-            ? window.calcMFD(mt1, mt2, mt3)
-            : null;
+          const mfd = skipEjaPhysicalEducation ? null
+            : (note?._officialMfd!==null&&note?._officialMfd!==undefined
+              ? Number(note._officialMfd)
+              : (typeof window.calcMFD === 'function' ? window.calcMFD(mt1, mt2, mt3) : null));
           const values = skipEjaPhysicalEducation ? [null, null, null, null] : [mt1, mt2, mt3, mfd];
           for (let colIndex = 0; colIndex < currentBlock.dataCols.length; colIndex++) {
             const value = validMark(values[colIndex], current.nome + ' · ' + discipline + ' · Termo actual');
