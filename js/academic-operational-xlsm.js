@@ -389,7 +389,7 @@
       });
       const failedProgression=scopedCandidates.some(candidate=>candidate.requires_transition_review);
       const reviewSource={
-        name:source.source_full_name,process_number:source.source_process_number,
+        name:source.source_full_name,process_number:source.source_process_number,enrollment_number:source.source_enrollment_number,
         birth_date:source.source_birth_date,sex:source.source_sex
       };
       if(source.source_identity_status==='manual_review'){
