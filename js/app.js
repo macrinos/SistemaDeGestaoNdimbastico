@@ -13983,9 +13983,14 @@ async function abrirAnoDetalhe(ano) {
   _notasAnoDetalhe = todasNotas;
   window._notasAnoDetalhe = _notasAnoDetalhe;
 
-  // Consulta é o padrão; a edição só fica disponível depois de confirmação explícita do administrador.
-  const isVipUser = !!(currentUser&&currentUser.role==='admin'&&_modoEdicaoAnoAnt);
-  let corrections=[];
+  // Só anos com fecho arquivado/aberto podem entrar numa sessão de correcção.
+  let closure=null,corrections=[];
+  if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.getYearClosureStatus==='function'){
+    try{closure=await window.AcademicHistory.getYearClosureStatus(ano);}
+    catch(error){console.warn('[Histórico Escolar] Não foi possível verificar o fecho do ano:',error);}
+  }
+  const canEditYear=!!(closure&&['archived','opened'].includes(closure.status));
+  const isVipUser=!!(currentUser&&currentUser.role==='admin'&&canEditYear&&_modoEdicaoAnoAnt);
   if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.listRetroactiveCorrections==='function'){
     try{corrections=await window.AcademicHistory.listRetroactiveCorrections(ano)||[];}
     catch(error){console.warn('[Histórico Escolar] Não foi possível consultar o registo de correcções:',error);}
@@ -13999,8 +14004,8 @@ async function abrirAnoDetalhe(ano) {
 
   let html = `<div class="alert ${isVipUser?'a-wa':'a-in'}" style="margin-bottom:12px">
     📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
-    <div style="font-size:11px;margin-top:4px">${isVipUser?'Sessão de correcção histórica activa. O ano operacional e os dados próprios de anos posteriores permanecem inalterados.':'Arquivo central em modo de consulta. Para corrigir, o administrador deve reabrir este ano para edição auditada.'}</div>
-    ${currentUser&&currentUser.role==='admin'?'<button class="btn btn-s btn-sm" id="btn-reabrir-edicao-ano-ant" style="margin-top:8px">'+(isVipUser?'Fechar edição':'✏️ Reabrir para edição')+'</button>':''}
+    <div style="font-size:11px;margin-top:4px">${isVipUser?'Sessão de correcção histórica activa. O ano operacional e os dados próprios de anos posteriores permanecem inalterados.':(canEditYear?'Arquivo central em modo de consulta. O administrador pode reabrir este ano para edição auditada.':'Este ano não tem um fecho arquivado/aberto verificável; a edição retroactiva permanece bloqueada.')}</div>
+    ${currentUser&&currentUser.role==='admin'&&canEditYear?'<button class="btn btn-s btn-sm" id="btn-reabrir-edicao-ano-ant" style="margin-top:8px">'+(isVipUser?'Fechar edição':'✏️ Reabrir para edição')+'</button>':''}
   </div>`;
   if(corrections.length){
     html+=`<div class="card" style="margin-bottom:12px"><strong>Histórico de correcções auditadas</strong>`;
