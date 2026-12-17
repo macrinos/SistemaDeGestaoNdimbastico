@@ -48,6 +48,25 @@ assert.equal(second.gender, 'F');
 assert.equal(second.language, 'Francês');
 assert.equal(third.enrollment, 'MAT-003');
 
+// Garantia estática do fluxo: a análise/pré-visualização não pode gravar dados.
+const processStart = APP.indexOf('async function processarExcel(file){');
+const confirmStart = APP.indexOf('async function confirmarImportacaoExcel(){', processStart);
+const cancelStart = APP.indexOf('function cancelarPreviewExcel(){', confirmStart);
+assert.ok(processStart >= 0 && confirmStart > processStart && cancelStart > confirmStart,
+  'As fases de análise, confirmação e cancelamento devem existir separadamente.');
+const previewCode = APP.slice(processStart, confirmStart);
+const confirmCode = APP.slice(confirmStart, cancelStart);
+assert.doesNotMatch(previewCode, /\\b(?:fbWrite|dbPut|scheduleAutoSync)\\s*\\(/,
+  'A análise/pré-visualização não pode escrever nem iniciar sincronização.');
+assert.match(previewCode, /_impRenderPreview\\s*\\(/,
+  'A análise deve terminar na pré-visualização.');
+assert.match(confirmCode, /fbWrite\\s*\\(/,
+  'A gravação deve existir apenas na confirmação explícita.');
+assert.match(confirmCode, /dbPut\\s*\\(/,
+  'A cache local deve ser actualizada apenas na confirmação explícita.');
+assert.match(APP, /btnImpConfirm\\.addEventListener\\('click',\\s*confirmarImportacaoExcel\\)/,
+  'O botão de confirmação deve estar ligado ao handler de gravação.');
+
 // Testes de regressão nos ficheiros de referência mantidos na branch docs/modelos-exame.
 // A saída contém apenas contagens: nunca imprimir nomes, matrículas ou outros dados pessoais.
 const fixtureDir = path.join(process.cwd(), 'fixtures-listas', 'docs', 'modelos-exame');
