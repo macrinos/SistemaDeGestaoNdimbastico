@@ -23,7 +23,7 @@ for(const file of files){
           if(address[0]==='!')continue;
           const m=address.match(/^([A-Z]+)(\d+)$/);if(!m)continue;
           const row=Number(m[2]);
-          if(row<=15){
+          if(row<=14){
             const value=ws[address]?.w??ws[address]?.v;
             if(typeof value==='string'&&value.trim())labels.push(address+'='+value.trim().slice(0,35));
           }
