@@ -126,19 +126,25 @@ create or replace function private.guard_historical_correction_session()
 returns trigger
 language plpgsql security definer set search_path=''
 as $$
+declare
+  v_requires_session boolean:=false;
 begin
-  if (tg_op='INSERT' and new.status='previewed')
-     or (tg_op='UPDATE' and new.status is distinct from old.status
-         and new.status in ('applied','rolled_back')) then
-    if auth.uid() is null or not exists(
+  if tg_op='INSERT' then
+    v_requires_session:=new.status='previewed';
+  elsif tg_op='UPDATE' then
+    v_requires_session:=new.status is distinct from old.status
+      and new.status in ('applied','rolled_back');
+  end if;
+  if v_requires_session and (
+    auth.uid() is null or not exists(
       select 1 from public.academic_history_correction_sessions s
       where s.school_year=new.school_year
         and s.opened_by=auth.uid()
         and s.status='open'
         and s.expires_at>now()
-    ) then
-      raise exception 'Abra uma sessão auditada de correcção para este ano antes de alterar o Histórico Escolar.';
-    end if;
+    )
+  ) then
+    raise exception 'Abra uma sessão auditada de correcção para este ano antes de alterar o Histórico Escolar.';
   end if;
   return new;
 end;
