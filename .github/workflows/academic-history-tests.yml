@@ -2,6 +2,8 @@ name: Academic history parser tests
 on:
   pull_request:
     paths:
+      - 'js/academic-year-import-formula-profiles.js'
+      - 'tests/academic-year-import-formula-profiles.test.js'
       - 'js/academic-history-xlsm.js'
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
@@ -45,6 +47,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: node --check js/academic-year-import-formula-profiles.js
+      - run: node --test tests/academic-year-import-formula-profiles.test.js
       - run: node --check js/academic-history.js
       - run: node --check js/app.js
       - run: node --check js/certificados.js
