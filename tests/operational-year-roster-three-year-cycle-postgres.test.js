@@ -9,7 +9,7 @@ const migrations=[
  'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql',
  'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql'
 ].map(path=>fs.readFileSync(path,'utf8'));
-const admin='22222222-2222-4222-8222-222222222222';
+const admin='11111111-1111-4111-8111-111111111111';
 function student(id,year,classCode,process,name='Ana Maria Silva'){
  return {id,masterId:id,nome:name,processo:process,sexo:'F',dnasc:'2012-01-02',idadeFicheiro:14,
   classe:classCode,turma:'A',periodo:'Manhã',lingua:'Inglês',anoLectivo:year,matricula:'MAT-'+process.slice(-3),vez:'1ª'};
