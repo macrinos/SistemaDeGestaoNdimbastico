@@ -55,10 +55,23 @@ for (const item of cases) {
   if (!firstSheet) throw new Error('Sem folhas: ' + item.file);
   const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { header: 1, defval: '', raw: false });
   const parsed = sandbox.parseWorkbookRows(rows);
+  const sheetDiagnostics = workbook.SheetNames.map(sheetName => {
+    const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: false });
+    const candidates = [];
+    sheetRows.forEach((row, index) => {
+      const headers = row.map((value, column) => {
+        const normalized = String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[ºª°]/g, '').replace(/[^a-z0-9]/g, '');
+        return /^(nome|nomedoaluno|aluno|idade|sexo|genero|matricula|numero|ordem|vez|observacoes?)$/.test(normalized)
+          ? { coluna: column + 1, cabecalho: normalized } : null;
+      }).filter(Boolean);
+      if (headers.length >= 2) candidates.push({ linha: index + 1, cabecalhos: headers });
+    });
+    return { folha: sheetName, linhas: sheetRows.length, cabecalhosPossiveis: candidates.slice(0, 12) };
+  });
   const actual = { blocks: parsed.groups.length, students: parsed.students.length };
   const ok = actual.blocks === item.blocks && actual.students === item.students;
   if (!ok) failed = true;
-  report.push({ lista: item.label, folha: firstSheet, linhas: rows.length, blocos: actual.blocks, alunos: actual.students, esperado: { blocos: item.blocks, alunos: item.students }, resultado: ok ? 'PASSOU' : 'DIVERGIU', avisos: parsed.issues });
+  report.push({ lista: item.label, folha: firstSheet, folhas: sheetDiagnostics, linhas: rows.length, blocos: actual.blocks, alunos: actual.students, esperado: { blocos: item.blocks, alunos: item.students }, resultado: ok ? 'PASSOU' : 'DIVERGIU', avisos: parsed.issues });
 }
 console.log(JSON.stringify(report, null, 2));
 if (failed) process.exit(1);
