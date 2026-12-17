@@ -56,7 +56,12 @@ test('MFD operacional diferente da Pauta Final bloqueia confirmação',()=>{
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='operational_mfd_mismatch'));
 });
-test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()=>{\n const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});\n const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});\n assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='missing_final_row'));\n});\ntest('ano divergente bloqueia confirmação',()=>{
+test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()=>{
+ const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
+ const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
+});
+test('ano divergente bloqueia confirmação',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2025/2026'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='year_mismatch'));
 });
