@@ -447,7 +447,7 @@
       if(overrides.has(key))return overrides.get(key);
       if(stack.includes(key))return null;
       const grade=byCell.get(key);if(!grade)return null;
-      if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
+      if(!grade.raw_formula)return Number(grade.reconciled_value??grade.grade_value??0);
       const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,overrides,[...stack,key]));
       return evaluated.supported?evaluated.value:null;
     };
@@ -457,10 +457,10 @@
     };
     const target=Number(officialValue);
     const equalTarget=new Map(leaves.map(ref=>[ref,target]));
-    if(evaluateWithOverrides(equalTarget)===target){
+    if(roundSystemGrade(evaluateWithOverrides(equalTarget))===target){
       return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
     }
-    const originals=leaves.map(ref=>Number(byCell.get(ref)?.reconciled_value??byCell.get(ref)?.source_grade_value??byCell.get(ref)?.grade_value??0));
+    const originals=leaves.map(ref=>Number(byCell.get(ref)?.reconciled_value??byCell.get(ref)?.grade_value??0));
     let best=null;
     const zeroOverrides=new Map(leaves.map(ref=>[ref,0]));
     const intercept=evaluateWithOverrides(zeroOverrides);
@@ -481,13 +481,13 @@
         const consider=()=>{
           const remainder=target-intercept-otherIndexes.reduce((sum,i)=>sum+coefficients[i]*values[i],0);
           const exact=remainder/coefficients[pivot];
-          const candidates=[Math.floor(exact*10)/10,Math.round(exact*10)/10,Math.ceil(exact*10)/10];
+          const candidates=[Math.floor(exact),Math.round(exact),Math.ceil(exact)];
           for(const candidate of [...new Set(candidates)]){
             if(candidate<0||candidate>20)continue;
             values[pivot]=candidate;
             const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
             const evaluated=evaluateWithOverrides(overrides);
-            if(evaluated===null||Math.abs(evaluated-target)>0.05)continue;
+            if(evaluated===null||roundSystemGrade(evaluated)!==target)continue;
             const deltas=values.map((v,i)=>v-originals[i]);
             const score=deltas.reduce((sum,d)=>sum+d*d,0);
             const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
@@ -499,12 +499,12 @@
         const visit=(position)=>{
           if(position===otherIndexes.length){consider();return;}
           const index=otherIndexes[position];
-          for(let step=0;step<=200;step++){values[index]=step/10;visit(position+1);}
+          for(let value=0;value<=20;value++){values[index]=value;visit(position+1);}
         };
         visit(0);
       }
     }
-    if(!best)return {supported:false,reason:'no_valid_solution_at_tenth_precision',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
+    if(!best)return {supported:false,reason:'no_valid_integer_solution',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
     return {supported:true,method:'minimum_change_solver_0_1',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
@@ -513,7 +513,7 @@
     if(officialCellValues?.has(key))return officialCellValues.get(key);
     const grade=(rows||[]).find(item=>String(item.source_cell||'').replace(/\$/g,'')===key);
     if(!grade)return null;
-    if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
+    if(!grade.raw_formula)return Number(grade.reconciled_value??grade.grade_value??0);
     const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key],officialCellValues));
     return evaluated.supported?evaluated.value:null;
   }
