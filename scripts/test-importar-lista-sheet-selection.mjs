@@ -100,6 +100,12 @@ for (const expected of fixtures) {
     assert.ok(group.students.length > 0, `Bloco vazio em ${expected.file}`);
     assert.equal(group.students[0].order, 1,
       `A numeração não reinicia no bloco ${group.index} de ${expected.file}`);
+    const male = group.students.filter(student => student.gender === 'M').length;
+    const female = group.students.filter(student => student.gender === 'F').length;
+    assert.equal(group.expectedMale, male,
+      `Contagem masculina do bloco ${group.index} diverge em ${expected.file}`);
+    assert.equal(group.expectedFemale, female,
+      `Contagem feminina do bloco ${group.index} diverge em ${expected.file}`);
   }
   for (const student of selected.result.students) {
     assert.ok(student.name.trim(), `Nome vazio detectado em ${expected.file}`);
