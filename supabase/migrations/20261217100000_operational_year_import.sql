@@ -324,7 +324,8 @@ begin
   insert into public.academic_history_audit_log(entity_type,entity_id,action,before_data,reason,actor_id)
   values('operational_year_import',p_batch_id,'deleted',v_batch.payload,'Reversão integral da importação operacional',auth.uid());
   return jsonb_build_object('batch_id',p_batch_id,'status','rolled_back',
-    'students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes);
+    'students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes,
+    'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
 end;
 $$;
 
