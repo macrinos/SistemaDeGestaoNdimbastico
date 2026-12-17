@@ -437,7 +437,7 @@ test('exclui candidatos sem ano/classe e candidatos de anos não autorizados',()
 test('não promove automaticamente um reprovado da classe anterior',()=>{
  const previous=global.window;global.window={AcademicHistoryMatching:matching};
  try{
- const result=operationalXlsm.matchStudents([
+ const result=parser.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
  ],[
   {id:'failed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
@@ -449,7 +449,7 @@ test('não promove automaticamente um reprovado da classe anterior',()=>{
 test('permite reconhecer um repetente na mesma classe no ano seguinte',()=>{
  const previous=global.window;global.window={AcademicHistoryMatching:matching};
  try{
- const result=operationalXlsm.matchStudents([
+ const result=parser.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'7',source_school_year:'2025/2026'}
  ],[
   {id:'repeat-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
