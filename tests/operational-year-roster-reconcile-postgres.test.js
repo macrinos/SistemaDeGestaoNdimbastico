@@ -35,7 +35,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-7-roster','7a','regular','7'),('regular-8-roster','8a','regular','8')");
 
  // Ano inicial: cria identidade, link, matrícula e aluno, sem qualquer nota.
- const first=payload({batch:'roster-2024',year:'2024/2025',items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'})),item(student({id:'roster-stu-2024-bento',year:'2024/2025',classCode:'7',name:'Bento Silva'}),{row:17})]});
+ const bentoFirst=student({id:'roster-stu-2024-bento',year:'2024/2025',classCode:'7',name:'Bento Silva'});
+ bentoFirst.processo='P-002';bentoFirst.matricula='MAT-002';
+ const first=payload({batch:'roster-2024',year:'2024/2025',items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'})),item(bentoFirst,{row:17})]});
  const firstResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(first)]);
  assert.equal(firstResult.rows[0].result.status,'committed');
  assert.equal(firstResult.rows[0].result.students_created,2);
@@ -50,6 +52,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  // mas a progressão fica pendente de verificação e nenhuma nota antiga é copiada.
  const secondStudent=student({id:'roster-stu-2025',year:'2025/2026',classCode:'8',group:'B'});
  const repeaterStudent=student({id:'roster-bento-2025',year:'2025/2026',classCode:'7',group:'B',name:'Bento Silva'});
+ repeaterStudent.processo='P-002';repeaterStudent.matricula='MAT-002';
  const second=payload({batch:'roster-2025',year:'2025/2026',items:[
   item(secondStudent,{previous:'roster-stu-2024',flag:true}),
   item(repeaterStudent,{previous:'roster-stu-2024-bento',row:17})
