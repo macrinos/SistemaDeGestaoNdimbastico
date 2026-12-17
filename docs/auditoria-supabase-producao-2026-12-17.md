@@ -319,3 +319,20 @@ Os snapshots foram extraídos directamente do catálogo e têm consistência est
 ### Próxima etapa técnica
 
 Comparar estes snapshots com as 61 migrações versionadas em `main/supabase/migrations` e as 71 migrações registadas no Supabase, associando cada objecto à migração que o introduziu/alterou. Depois gerar um plano de reconstrução para o projecto Testes, com ordem de criação, ACLs, políticas, Storage e Realtime. O projecto Testes permanece intocado nesta fase.
+
+
+## Reconciliação rigorosa do histórico de migrações (17/12/2026)
+
+A comparação actualizada confirmou 71 registos em produção e 61 ficheiros em `main/supabase/migrations`, mas clarificou a interpretação da diferença por timestamp:
+
+- 20 ficheiros têm correspondência exacta por versão.
+- 38 ficheiros têm o mesmo nome de migração em produção, mas timestamp/versão diferente.
+- Apenas 3 ficheiros de `main` não têm nome correspondente no histórico de produção: `teacher_scope_access_rls`, `school_assets_storage` e `certificado_medias_ciclo`.
+- 11 nomes de migração existem em produção mas não em `main`.
+- Há dois nomes duplicados no histórico de produção: `academic_history_precise_matching_delete_pending` e `reset_bypass_test_scope_guard`, cada um com duas versões registadas.
+
+Isto corrige a leitura simplista dos 51/41 casos por versão: 38 são sobretudo deriva de timestamp para o mesmo nome, não prova de funcionalidades ausentes. O nome igual também não prova que o conteúdo SQL seja idêntico. O histórico de migrações não guarda o conteúdo aplicado; a prova tem de vir da comparação dos objectos actuais com as definições versionadas.
+
+[Ver reconciliação completa, ficheiro a ficheiro](auditoria-supabase/reconciliacao-migracoes-2026-12-17.md).
+
+**Regra mantida:** não alinhar timestamps artificialmente, não inserir/remover linhas no histórico de migrações e não marcar migrações como aplicadas. A reconciliação deve ser feita por objecto real e apenas depois gerar migrações correctivas idempotentes.
