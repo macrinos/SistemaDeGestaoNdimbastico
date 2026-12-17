@@ -42,6 +42,19 @@ test('roster_reconcile preserva ID actual, liga ao ano anterior e não prepara c
  assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
  assert.equal(p.students[0].student.academicRosterReview,undefined);
 });
+test('roster_reconcile marca repetente e incrementa a tentativa sem copiar notas',()=>{
+ const previous={id:'prior-repeat',masterId:'master-repeat',nome:'Bento Silva',classe:'7',turma:'A',anoLectivo:'2024/2025',
+  class_code:'7',final_status:'reprovado',attempt_number:1,matricula:'MAT-002',processo:'P-002'};
+ const workbooks=[{fileName:'7B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'7',source_group:'B',source_shift:'Tarde'},
+  students:[{source_full_name:'Bento Silva',source_order_number:'2',source_enrollment_number:'MAT-002',source_process_number:'P-002',
+   match_status:'auto_matched',matched_student_id:'prior-repeat',matched_scope:'previous_year',source_row:17,source_sheet:'Lista dos alunos'}]}}];
+ const p=Import.buildRosterPreview({workbooks,existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.repetente,true);
+ assert.equal(p.students[0].student.vez,'2ª');
+ assert.equal(p.payload.students[0].matched_previous_student_id,'prior-repeat');
+ assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
+});
 test('roster_reconcile bloqueia candidatos que não pertencem ao ano imediatamente anterior',()=>{
  const candidate={id:'old-7',masterId:'old-master',nome:'João Silva',classe:'7',anoLectivo:'2023/2024',school_year:'2023/2024'};
  const workbooks=[{fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
