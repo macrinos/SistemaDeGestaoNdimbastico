@@ -105,6 +105,7 @@ declare
   v_return_students jsonb:='[]'::jsonb;
   v_name text;
   v_process text;
+  v_process_normalized text;
   v_birth date;
   v_sex text;
   v_master text;
@@ -147,6 +148,15 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(hashtext('operational-roster-reconcile:'||v_year));
+  if exists(select 1 from public.operational_year_roster_reconcile_batches b
+    where b.school_year=v_year and b.fingerprint=v_fingerprint and b.status='committed') then
+    select batch_id into v_batch from public.operational_year_roster_reconcile_batches
+     where school_year=v_year and fingerprint=v_fingerprint and status='committed' limit 1;
+    return jsonb_build_object('status','already_reconciled','batch_id',v_batch);
+  end if;
+  if exists(select 1 from public.operational_year_roster_reconcile_batches b where b.batch_id=v_batch) then
+    raise exception 'O identificador do lote já foi utilizado.';
+  end if;
   select * into v_operational_year from public.operational_academic_years where school_year=v_year for update;
   if found then
     v_operational_year_before:=to_jsonb(v_operational_year);
@@ -232,6 +242,12 @@ begin
     end if;
 
     if v_academic_id is null then
+      v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_process,'')),'[^a-z0-9]','','g'),'');
+      if v_process_normalized is not null and exists(
+        select 1 from public.academic_history_students s where s.process_number_normalized=v_process_normalized
+      ) then
+        raise exception 'O número de processo de % já existe no Histórico Escolar. Confirme a associação com o ano anterior antes de criar outra identidade.',v_name;
+      end if;
       insert into public.academic_history_students(
         process_number,process_number_normalized,full_name,full_name_normalized,birth_date,sex,identity_data,created_by
       ) values(
