@@ -342,7 +342,7 @@
     const {data,error}=await client.rpc('sge_reconcile_operational_year_roster',{p_payload:preview.payload});
     if(error)throw error;
     let localCacheSynced=null;
-    if(data?.status==='committed'&&Array.isArray(data.students)&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
+    if(['committed','already_reconciled'].includes(data?.status)&&Array.isArray(data.students)&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
       const previous=window.__SGE_SUPPRESS_AUTO_SYNC;
       window.__SGE_SUPPRESS_AUTO_SYNC=true;
       try{for(const student of data.students)await window.dbPut('alunos',student);localCacheSynced=true;}
