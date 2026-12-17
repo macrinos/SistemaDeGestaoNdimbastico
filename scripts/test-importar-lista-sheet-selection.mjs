@@ -71,12 +71,12 @@ assert.match(APP, /btnImpConfirm\.addEventListener\('click',\s*confirmarImportac
 // A saída contém apenas contagens: nunca imprimir nomes, matrículas ou outros dados pessoais.
 const fixtureDir = path.join(process.cwd(), 'fixtures-listas', 'docs', 'modelos-exame');
 const fixtures = [
-  { file: '7ª 2026-2027.csv', groups: 18, students: 1046 },
-  { file: '8ª 2026-2027.csv', groups: 10, students: 573 },
-  { file: '9ª 2026-2027.csv', groups: 8, students: 521 },
-  { file: '1º Ano do EJA-2026-2027.csv', groups: 6, students: 194 },
-  { file: '2º Ano do EJA-2026-2027.csv', groups: 6, students: 175 },
-  { file: '8ª 2026-2027.xlsx', groups: 10, students: 573 }
+  { file: '7ª 2026-2027.csv', groups: 18, students: 1046, declared: 1043 },
+  { file: '8ª 2026-2027.csv', groups: 10, students: 573, declared: 575 },
+  { file: '9ª 2026-2027.csv', groups: 8, students: 521, declared: 521 },
+  { file: '1º Ano do EJA-2026-2027.csv', groups: 6, students: 194, declared: 194 },
+  { file: '2º Ano do EJA-2026-2027.csv', groups: 6, students: 175, declared: 175 },
+  { file: '8ª 2026-2027.xlsx', groups: 10, students: 573, declared: 575 }
 ];
 const results = [];
 for (const expected of fixtures) {
@@ -91,6 +91,11 @@ for (const expected of fixtures) {
     `Número de blocos incorrecto em ${expected.file}`);
   assert.equal(selected.result.students.length, expected.students,
     `Número de alunos incorrecto em ${expected.file}`);
+  assert.equal(selected.result.declaredTotal, expected.declared,
+    `Total declarado incorrecto em ${expected.file}`);
+  assert.equal(selected.result.students.length - selected.result.declaredTotal,
+    expected.students - expected.declared,
+    `A discrepância estatística foi alterada em ${expected.file}`);
   for (const group of selected.result.groups) {
     assert.ok(group.students.length > 0, `Bloco vazio em ${expected.file}`);
     assert.equal(group.students[0].order, 1,
