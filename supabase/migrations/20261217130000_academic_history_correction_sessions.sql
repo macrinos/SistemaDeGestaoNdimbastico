@@ -52,6 +52,7 @@ begin
   if v_closure.status not in ('archived','opened','reopened') then
     raise exception 'Só é possível abrir uma sessão de correcção para um ano arquivado.';
   end if;
+  perform pg_advisory_xact_lock(hashtext('academic-history-correction-session:'||v_closure.school_year));
   if not exists(
     select 1 from public.academic_year_archives a
     where a.archive_status='verified'
