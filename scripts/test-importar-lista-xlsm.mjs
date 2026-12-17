@@ -10,14 +10,14 @@ function extractFunction(source, name) {
   const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(source);
   if (!match) throw new Error('Função não encontrada: ' + name);
   const open = source.indexOf('{', match.index);
-    if (lineComment) { if (ch === '\n') lineComment = false; continue; }
+  let depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
   for (let i = open; i < source.length; i++) {
     const ch = source[i], next = source[i + 1];
-    if (lineComment) { if (ch === '\\n') lineComment = false; continue; }
-      if (ch === '\\') { escaped = true; continue; }
+    if (lineComment) { if (ch === '\n') lineComment = false; continue; }
+    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i++; } continue; }
     if (quote) {
       if (escaped) { escaped = false; continue; }
-      if (ch === '\\\\') { escaped = true; continue; }
+      if (ch === '\\') { escaped = true; continue; }
       if (ch === quote) quote = null;
       continue;
     }
