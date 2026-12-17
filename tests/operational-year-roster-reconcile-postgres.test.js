@@ -75,6 +75,13 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(repeaterEnrollment.final_status,'por_apurar');
  assert.equal(repeaterEnrollment.final_observation,null);
 
+ // Um ano activo ou concluído só pode ser alterado pelo fluxo administrativo de reabertura.
+ await db.query("update public.operational_academic_years set status='closed' where school_year='2025/2026'");
+ const closedStudent=student({id:'roster-stu-2025',year:'2025/2026',classCode:'8',group:'D'});
+ const closedBatch=payload({batch:'roster-closed-year',year:'2025/2026',items:[item(closedStudent,{previous:'roster-stu-2024',current:'roster-stu-2025'})]});
+ await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(closedBatch)]),/ano lectivo .* activo ou concluído/i);
+ await db.query("update public.operational_academic_years set status='imported' where school_year='2025/2026'");
+
  // A mesma lista/fingerprint é idempotente.
  const duplicate=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
  assert.equal(duplicate.rows[0].result.status,'already_reconciled');
