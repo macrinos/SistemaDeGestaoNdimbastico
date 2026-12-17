@@ -68,6 +68,19 @@ jobs:
           PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE authenticated"
           PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE anon"
       - name: Run PostgreSQL integration tests
-        run: node tests/academic-history-retroactive-corrections-postgres.test.js
+        run: |
+          mkdir -p /tmp/sge-test-logs
+          set +e
+          node tests/academic-history-retroactive-corrections-postgres.test.js > /tmp/sge-test-logs/corrections.log 2>&1
+          code=$?
+          cat /tmp/sge-test-logs/corrections.log
+          exit $code
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_corrections_test
+      - name: Upload PostgreSQL test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: academic-history-corrections-logs-${{ github.run_id }}
+          path: /tmp/sge-test-logs/*.log
+          if-no-files-found: ignore
