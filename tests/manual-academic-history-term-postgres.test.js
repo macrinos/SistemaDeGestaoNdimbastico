@@ -4,7 +4,8 @@ const assert=require('node:assert/strict');
 const {Client}=require('pg');
 const db=new Client({connectionString:process.env.DATABASE_URL});
 const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
-const migration=fs.readFileSync('supabase/migrations/20261215195000_manual_academic_history_term_edits.sql','utf8');
+const baseMigration=fs.readFileSync('supabase/migrations/20261215195000_manual_academic_history_term_edits.sql','utf8');
+const migration=fs.readFileSync('supabase/migrations/20261217110000_manual_academic_history_final_classes.sql','utf8');
 const admin='11111111-1111-4111-8111-111111111111';
 
 async function createCurriculum(classCode, path, key) {
@@ -48,6 +49,7 @@ async function saveTerm(studentId, classCode, schoolYear, enrollmentId=null, mar
 (async()=>{
   await db.connect();
   await db.query(fixture);
+  await db.query(baseMigration);
   await db.query(migration);
   await db.query('insert into auth.users(id) values($1)',[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
