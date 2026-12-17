@@ -10275,6 +10275,8 @@ function _impRenderPreview(){
     '</tbody></table></div>'+
     (students.length>20?'<p style="font-size:11px;color:var(--tx2);margin:6px 0">A mostrar as primeiras 20 linhas. A validação abrange os '+students.length+' alunos deste bloco.</p>':'');
   area.style.display='block';
+  const config=document.getElementById('imp-config');
+  if(config) config.style.display='none';
   choose.style.display='none';
   confirm.style.display='';
   const blockSelect=document.getElementById('imp-bloco-select');
@@ -10409,6 +10411,8 @@ function cancelarPreviewExcel(){
   const choose=document.getElementById('btn-imp-go');
   const confirm=document.getElementById('btn-imp-confirm');
   if(area) area.style.display='none';
+  const config=document.getElementById('imp-config');
+  if(config) config.style.display='';
   if(choose) choose.style.display='';
   if(confirm){confirm.style.display='none';confirm.disabled=false;}
 }
