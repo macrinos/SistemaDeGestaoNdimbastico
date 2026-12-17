@@ -151,6 +151,17 @@
     }
     return null;
   }
+  function normalizeBirthDate(value,displayValue,XLSX){
+    if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,10);
+    if(typeof value==='number'&&Number.isFinite(value)){
+      const date=new Date(Date.UTC(1899,11,30)+value*86400000);
+      return Number.isNaN(date.getTime())?'':date.toISOString().slice(0,10);
+    }
+    const raw=text(displayValue||value);
+    let m=raw.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+    if(m)return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+    m=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[1]+'-'+m[2]+'-'+m[3]:'';
+  }
   function extractRosterSheet(sheetName,sheet,metadata){
     const grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
     const nameHeader=findHeaderColumn(grid,['Nome completo','Nome do aluno','Nome']);
@@ -163,7 +174,7 @@
       const sexHeader=findHeaderColumn(grid,['Género','Genero','Sexo']);
       const languageHeader=findHeaderColumn(grid,['Opção de língua','Língua estrangeira','Língua']);
       const birthHeader=findHeaderColumn(grid,['Data de nascimento','Nascimento']);
-      const processCol=processHeader?.col??(orderHeader?orderHeader.col+1:-1);
+      const processCol=processHeader?.col??(orderHeader&&orderHeader.col+1!==nameCol?orderHeader.col+1:-1);
       for(let r=headerRow+1;r<grid.length;r++){
         const row=grid[r]||[],name=cellText(row[nameCol]);
         if(!isStudentName(name))continue;
@@ -176,7 +187,7 @@
           source_order_number:orderHeader?cellText(row[orderHeader.col]):'',
           source_process_number:processCol>=0?cellText(row[processCol]):'',
           source_age:Number.isFinite(age)&&age>0?age:null,
-          source_birth_date:birth instanceof Date?birth.toISOString().slice(0,10):typeof birth==='number'?'':text(birth),
+          source_birth_date:normalizeBirthDate(birth,cellText(row[birthHeader?.col]),XLSX),
           source_sex:/^f/i.test(sex)?'F':/^m/i.test(sex)?'M':'',
           foreign_language:/fran/i.test(language)?'frances':/ingl/i.test(language)?'ingles':'',
           source_sheet:sheetName,source_row:r+1,
@@ -248,7 +259,7 @@
         raw_final_data:row.raw_student_data||{}
       }));
     }
-    const name=workbook.SheetNames.find(s=>norm(s).replace(/\s/g,'')==='pautafinal');
+    const name=workbook.SheetNames.find(s=>norm(s).replace(/[^a-z]/g,'')==='pautafinal');
     if(!name)throw new Error('O livro não contém uma folha Pauta Final reconhecível.');
     const sheet=workbook.Sheets[name],grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
     const headers=sheetHeaderRows(grid,learningPath,sheet);
@@ -289,7 +300,7 @@
   function evaluateFormulaAtTarget(formula,target){
     // Avaliador intencionalmente restrito: só aceita expressões aritméticas e
     // AVERAGE/SUM com referências de células. Não executa código nem VBA.
-    let s=String(formula||'').replace(/^=/,'').replace(/;/g,',').trim();
+    let s=String(formula||'').replace(/^=/,'').replace(/(?:'[^']+'|[A-Za-z0-9_ ]+)!/g,'').replace(/;/g,',').trim();
     if(!s)return {supported:false,reason:'missing_formula'};
     s=s.replace(/\bAVERAGE\s*\(/gi,'AVG(').replace(/\bSUM\s*\(/gi,'SUM(');
     if(/[A-Z]{1,3}\d+\s*:\s*[A-Z]{1,3}\d+/i.test(s))return {supported:false,reason:'formula_range_not_supported'};
