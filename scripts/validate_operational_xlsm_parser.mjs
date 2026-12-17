@@ -59,7 +59,7 @@ for(const file of files){
           const key=(item.discipline_code||'?')+'|'+(item.grade_type||'?');
           missingSlots[key]=(missingSlots[key]||0)+1;
         }
-        if(item.status.startsWith('review')&&!examples[item.status])examples[item.status]={discipline:item.discipline_code,type:item.grade_type,mini:item.mini_value,official:item.official_value,calculated:item.calculated_value,formula:item.formula,reason:item.formula_reason,source_sheet:student.mini_grades.find(g=>g.discipline_code===item.discipline_code&&g.grade_type===item.grade_type)?.source_sheet,source_cell:student.mini_grades.find(g=>g.discipline_code===item.discipline_code&&g.grade_type===item.grade_type)?.source_cell};
+        if(item.status.startsWith('review')&&!examples[item.status])examples[item.status]={discipline:item.discipline_code,type:item.grade_type,mini:item.mini_value,official:item.official_value,calculated:item.calculated_value,formula:item.formula,reason:item.formula_reason,solver:item.formula_debug,source_sheet:student.mini_grades.find(g=>g.discipline_code===item.discipline_code&&g.grade_type===item.grade_type)?.source_sheet,source_cell:student.mini_grades.find(g=>g.discipline_code===item.discipline_code&&g.grade_type===item.grade_type)?.source_cell};
       }
     }
     const sampleFormulaInputs=result.students[0]?.mini_grades.filter(g=>g.discipline_code==='lingua_portuguesa'&&['MAC1','NPP1','NPT1','MT1','MAC3','NPT3','MT3','MFD'].includes(g.grade_type)).map(g=>({type:g.grade_type,cell:g.source_cell,sheet:g.source_sheet,value:g.grade_value,formula:g.raw_formula,inferred:g.formula_inferred}));
