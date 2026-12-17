@@ -113,7 +113,7 @@
         const studentId=uid();
         const masterId=matched?(source.masterId||source.id):studentId;
         const student={
-          id:studentId,masterId,nome:text(row.source_full_name),processo:text(row.source_process_number||source.processo),
+          id:studentId,masterId,nome:text(row.source_full_name),processo:text(row.source_process_number||source.processo),matricula:text(row.source_enrollment_number||source.matricula),
           sexo:text(row.source_sex||source.sexo),dnasc:text(row.source_birth_date||source.dnasc),
           idadeFicheiro:row.source_age??source.idadeFicheiro??0,
           classe:classCode,turma:text(meta.source_group),periodo:text(meta.source_shift),
