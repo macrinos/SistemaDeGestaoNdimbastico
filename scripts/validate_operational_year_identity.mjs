@@ -43,6 +43,12 @@ for(const file of files){
       source_process_number:student.source_process_number||'',
       source_birth_date:student.source_birth_date||'',
       source_sex:student.source_sex||'',
+      source_status:student.source_status||'',
+      source_order_number:student.source_order_number||'',
+      has_final:!!student.diagnostics?.has_final,
+      has_mini:!!student.diagnostics?.has_mini,
+      final_grade_count:student.diagnostics?.final_grade_count||0,
+      mini_grade_count:student.diagnostics?.mini_grade_count||0,
       final_status:student.final_status||''
     });
   }
@@ -192,6 +198,14 @@ console.log(JSON.stringify({
   conflicting_name_groups_manual_review:conflictingNameGroups,
   duplicate_name_groups_within_year_manual_review:sameYearDuplicateGroups,
   source_rows_already_flagged_for_manual_review:sourceManualReview,
+  missing_final_rows:sourceRows.filter(row=>!row.has_final).map(row=>({
+    year:row.year,class_code:row.class_code,source_row:row.source_row,
+    order_number:row.source_order_number,source_status:row.source_status||'',
+    has_mini:row.has_mini,mini_grade_count:row.mini_grade_count,
+    final_grade_count:row.final_grade_count,
+    classification:/desist/i.test(row.source_status||'')?'desistente':
+      (row.mini_grade_count===0&&row.final_grade_count===0?'sem_classificacoes':'bloqueio_revisao')
+  })),
   auto_matched:counts.auto_matched,
   manual_review:counts.manual_review,
   unmatched:counts.new_student,
