@@ -292,8 +292,8 @@
         }
         if(candidate&&scope==='current_year'&&text(candidate.anoLectivo||candidate.school_year)!==year)
           errors.push({code:'candidate_outside_current_year',student:name,file:book.fileName||''});
-        const candidateClass=text(candidate?.class_code||candidate?.classe).toUpperCase().replace(/\\s+/g,'');
-        const targetClass=classCode.toUpperCase().replace(/\\s+/g,'');
+        const candidateClass=text(candidate?.class_code||candidate?.classe).toUpperCase().replace(/\s+/g,'');
+        const targetClass=classCode.toUpperCase().replace(/\s+/g,'');
         const allowedPreviousClasses={'7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']};
         if(candidate&&scope==='current_year'&&candidateClass!==targetClass){
           errors.push({code:'candidate_class_mismatch',student:name,file:book.fileName||'',message:'O candidato do ano de destino pertence a outra classe.'});
