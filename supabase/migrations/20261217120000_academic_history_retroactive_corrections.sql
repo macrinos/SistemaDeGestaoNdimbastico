@@ -112,6 +112,7 @@ declare
   v_later_count integer := 0;
   v_conflict_count integer := 0;
   v_existing public.academic_history_change_sets%rowtype;
+  v_later record;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode preparar correcções retroactivas.';
@@ -125,7 +126,7 @@ begin
   if jsonb_typeof(p_patch) is distinct from 'object' then
     raise exception 'A correcção deve ser um objecto JSON.';
   end if;
-  if exists(select 1 from jsonb_object_keys(p_patch) k where k not in ('enrollment','grades')) then
+  if exists(select 1 from jsonb_object_keys(p_patch) as keys(key) where key not in ('enrollment','grades')) then
     raise exception 'A correcção contém campos não autorizados.';
   end if;
 
@@ -265,7 +266,7 @@ begin
   for v_item in select value from jsonb_array_elements(v_grades_patch) loop
     v_grade_id:=(v_item->>'grade_id')::uuid;
     select * into v_grade from public.academic_history_grades where id=v_grade_id;
-    for v_existing in
+    for v_later in
       select e.id,e.school_year,e.class_code
       from public.academic_history_enrollments e
       join public.academic_history_grades g on g.enrollment_id=e.id
@@ -283,9 +284,9 @@ begin
       insert into public.academic_history_change_dependencies(
         change_set_id,enrollment_id,school_year,dependency_type,dependency_status,details
       ) values(
-        v_change_id,v_existing.id,v_existing.school_year,
+        v_change_id,v_later.id,v_later.school_year,
         'manual_override','manual_conflict',
-        jsonb_build_object('class_code',v_existing.class_code,'grade_id',v_grade_id,'discipline_code',v_grade.discipline_code)
+        jsonb_build_object('class_code',v_later.class_code,'grade_id',v_grade_id,'discipline_code',v_grade.discipline_code)
       );
     end loop;
   end loop;
