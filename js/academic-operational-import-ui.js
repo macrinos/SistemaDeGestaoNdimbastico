@@ -165,6 +165,16 @@ async function loadBooks(){
   state.priorYearStudents=state.hasOperationalYears?await loadRosterRecords(c,priorYear):[];
   if(state.hasOperationalYears&&!state.priorYearStudents.length)
    throw new Error('O ano anterior existe, mas não foram encontrados alunos operacionais para reconciliar.');
+  const priorByIdentity=new Map();
+  for(const prior of state.priorYearStudents){
+   const key=String(prior.academic_student_id||prior.masterId||prior.id);
+   if(key)priorByIdentity.set(key,prior);
+  }
+  state.currentYearStudents=state.currentYearStudents.map(current=>{
+   const key=String(current.academic_student_id||current.masterId||current.id),prior=priorByIdentity.get(key);
+   return prior?{...current,previous_student_id:prior.id,previous_final_status:prior.final_status,
+    previous_class_code:prior.class_code,previous_attempt_number:prior.attempt_number}:current;
+  });
   state.existing=[...state.currentYearStudents,...state.priorYearStudents];
   state.books=[];
   for(const file of files){
