@@ -169,9 +169,21 @@
             const official=officialGrades.find(g=>g.grade_type==='MFD'&&canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline);
             note._officialMfd=finalMfd.get(discipline);
             note._officialMfdRaw=Number(official?.source_grade_value??official?.grade_value??finalMfd.get(discipline));
+            const originalMfd=(note._sourceGrades||[]).find(g=>g.grade_type==='MFD');
+            const originalMfdValue=originalMfd?(originalMfd.original_grade_value??originalMfd.raw_value??originalMfd.grade_value):null;
+            if(originalMfd){
+              originalMfd.original_mini_value=originalMfdValue;
+              originalMfd.grade_value=note._officialMfdRaw;
+              originalMfd.official_value=note._officialMfdRaw;
+              originalMfd.official_source_sheet=official?.source_sheet||'';
+              originalMfd.official_source_cell=official?.source_cell||'';
+              originalMfd.authority='final_pauta';
+            }
             if(!note._importAudit)note._importAudit=[];
-            note._importAudit.push({kind:'official_final_authority',discipline_code:note.discipline_code,discipline,grade_type:'MFD',
-              mini_original_value:null,official_value:official?.source_grade_value??official?.grade_value,
+            note._importAudit.push({kind:originalMfd&&Number(originalMfdValue)!==Number(note._officialMfdRaw)?'official_final_override':(originalMfd?'official_final_authority':'official_final_fills_missing_mini'),
+              discipline_code:note.discipline_code,discipline,grade_type:'MFD',mini_original_value:originalMfdValue,
+              official_value:official?.source_grade_value??official?.grade_value,
+              mini_source_sheet:originalMfd?.source_sheet||'',mini_source_cell:originalMfd?.source_cell||'',
               official_source_sheet:official?.source_sheet||'',official_source_cell:official?.source_cell||''});
           }
         }
