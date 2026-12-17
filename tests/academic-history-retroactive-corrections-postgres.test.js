@@ -76,6 +76,8 @@ async function apply(changeId,version=1){
     (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
     values($1,'matematica','Matemática','MT1',18,'18') returning id`,[thirdEnrollment.rows[0].id]);
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
+  const closureLater=await db.query("insert into public.academic_year_closures(school_year,status) values('2025/2026','archived') returning id");
+  const closureThird=await db.query("insert into public.academic_year_closures(school_year,status) values('2026/2027','archived') returning id");
 
   const patch={student:{full_name:'Aluno Corrigido',process_number:'P-009'},enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
@@ -104,6 +106,8 @@ async function apply(changeId,version=1){
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[thirdEnrollment.rows[0].id])).rows[0].group_name,'C');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[thirdGrade.rows[0].id])).rows[0].grade_value,18);
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]));
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]));
 
   const rolled=await db.query(
     'select public.rollback_academic_history_correction($1,2,$2) as result',
@@ -116,12 +120,18 @@ async function apply(changeId,version=1){
   assert.equal(identityRolled.full_name,'Aluno Histórico');
   assert.equal(identityRolled.process_number,null);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]);
 
   const second=await preview(sourceEnrollment.rows[0].id,{grades:[{grade_id:sourceGrade.rows[0].id,grade_value:15}]},'correction-2');
   await apply(second.change_set_id);
   await db.query("select public.ratify_academic_history_correction($1,$2)",[second.change_set_id,'Conselho ratificou a correcção da classificação']);
   await db.query("update public.academic_year_closures set status='archived' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='archived' where id=$1",[closureLater.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='archived' where id=$1",[closureThird.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]);
   await assert.rejects(()=>db.query(
     'select public.rollback_academic_history_correction($1,2,$2)',
     [second.change_set_id,'Reversão depois de ratificação do Conselho']
