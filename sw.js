@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-operational-xlsm-parser3-operational-mfd10-import-all-sticky1-filepicker2-retroactive-history-sessions1-roster-reconcile-20261217-3-roster-reconcile-20261217-3';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-operational-xlsm-parser3-operational-mfd10-import-all-sticky1-filepicker2-retroactive-history-sessions1-roster-reconcile-20261217-4-roster-reconcile-20261217-3';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -18,7 +18,7 @@ const PRECACHE_ASSETS = [
   '/index.html',
   '/js/supabase-init.js',
   '/js/sge-sync.js',
-  '/js/academic-history.js?v=20261217-roster-reconcile2',
+  '/js/academic-history.js?v=20261217-roster-reconcile3',
   '/js/academic-history-xlsm.js',
   '/js/academic-operational-xlsm.js?v=20261217-parser5-roster3',
   '/js/academic-operational-import.js?v=20261217-import11-roster3',
@@ -26,7 +26,7 @@ const PRECACHE_ASSETS = [
   '/js/academic-history-matching.js?v=20261217-operational-identity2',
   '/js/certificados.js?v=20261217-operational-mfd1',
   '/js/angola-locations.js',
-  '/js/app.js?v=20261217-roster-reconcile2',
+  '/js/app.js?v=20261217-roster-reconcile3',
   '/js/certificados-docx.js?v=20261214-language-reviewfix2',
   '/js/pauta-xlsm-engine.js?v=20261217-operational-mfd1',
   '/docs/modelos-exame/MODELOS%20DE%20CERTIFICADOS%20-%209%C2%AA%20Classe%20-%20SEM%20EMPREEND..docx',
