@@ -64,7 +64,7 @@ function rebuild(){
  renderPreview();
 }
 function previousSchoolYear(year){
- const match=String(year||'').match(/^(\\d{4})\\/(\\d{4})$/);
+ const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
  return match?String(Number(match[1])-1)+'/'+String(Number(match[2])-1):'';
 }
 async function loadBooks(){
