@@ -98,7 +98,7 @@
         for(const [discipline,note] of byDiscipline){
           note._sourceGrades=(rec.corrected_mini_grades?.length?rec.corrected_mini_grades:row.mini_grades||[])
             .filter(g=>canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline)
-            .map(g=>({discipline_code:g.discipline_code||note.discipline_code,discipline_name:g.discipline_name||discipline,discipline_variant:g.discipline_variant||'',grade_type:g.grade_type,grade_value:g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value,raw_value:g.raw_value??null,raw_formula:g.raw_formula||'',source_sheet:g.source_sheet||'',source_cell:g.source_cell||'',source_row:g.source_row||null,is_applicable:g.is_applicable!==false}));
+            .map(g=>({discipline_code:g.discipline_code||note.discipline_code,discipline_name:g.discipline_name||discipline,discipline_variant:g.discipline_variant||'',grade_type:g.grade_type,grade_value:g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value,raw_value:g.raw_value??g.original_grade_value??g.source_grade_value??null,raw_formula:g.raw_formula||'',original_grade_value:g.original_grade_value??g.source_grade_value??null,is_reconciled:!!g.is_reconciled,source_sheet:g.source_sheet||'',source_cell:g.source_cell||'',source_row:g.source_row||null,is_applicable:g.is_applicable!==false}));
         }
         for(const official of row.final_grades||[]){
           const discipline=canonicalDiscipline(official.discipline_name||official.discipline_code);
