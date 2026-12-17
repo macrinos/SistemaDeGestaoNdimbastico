@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 const html=fs.readFileSync('index.html','utf8');
 const sw=fs.readFileSync('sw.js','utf8');
-const version='20261217-retroactive-history-sessions2';
+const version='20261217-roster-reconcile1';
 for(const asset of ['js/app.js','js/academic-history.js']){
   const url=asset+'?v='+version;
   assert.ok(html.includes(url),'index.html must load '+url);
