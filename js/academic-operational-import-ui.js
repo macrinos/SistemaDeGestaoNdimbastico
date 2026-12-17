@@ -39,7 +39,7 @@ function renderPreview(){
   const needs=x.match_status==='manual_review';
   const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
    const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
-   const reason=c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':'Nome parcialmente coincidente — confirmar';
+   const reason=c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
   }).join('')+'</select>':'';
   const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
