@@ -88,6 +88,7 @@ test('o canal Realtime só liga depois de o primeiro listener estar registado', 
   const mux = init.slice(muxStart, muxEnd);
   const listener = init.slice(muxEnd, onSnapshotEnd);
   assert.match(mux, /entry\.connect = _connect;/);
+  assert.match(mux, /entry\.listeners\.size === 0 \|\| entry\.channel\) return/);
   assert.doesNotMatch(mux, /_connect\(\);\s*return entry;/);
 
   const registerAt = listener.indexOf('entry.listeners.set(listenId, listener);');
