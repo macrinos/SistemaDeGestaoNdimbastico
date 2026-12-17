@@ -328,6 +328,7 @@ test('não associa automaticamente uma identidade ambígua detectada no livro de
    [{id:'student-1',name:'Ana Paula Silva'}],[]);
   assert.equal(result[0].match_status,'manual_review');
   assert.equal(result[0].match_reason,'ambiguous_source_workbook_identity');
+  assert.equal(result[0].match_candidates.length,1);
  }finally{
   if(previous===undefined)delete global.window;else global.window=previous;
  }
