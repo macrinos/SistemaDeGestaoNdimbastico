@@ -11,7 +11,7 @@ const Import=require('../js/academic-operational-import.js');
 globalThis.XLSX=XLSX;
 global.window={XLSX,AcademicHistoryXLSM:history,AcademicHistoryMatching:matching};
 const dir=path.join(process.cwd(),'modelos-historico-escolar');
-const files=fs.readdirSync(dir).filter(name=>/\\.xlsm$/i.test(name)).sort();
+const files=fs.readdirSync(dir).filter(name=>name.toLowerCase().endsWith('.xlsm')).sort();
 assert.equal(files.length,10,`Esperados 10 livros operacionais; encontrados ${files.length}.`);
 const groups=new Map();
 for(const file of files){
