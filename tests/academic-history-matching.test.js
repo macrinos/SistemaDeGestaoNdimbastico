@@ -140,3 +140,40 @@ test('não associa contexto de uma linha a outra quando falta correspondência d
  );
  assert.equal(mapped[0].context,null);
 });
+
+
+test('nome exacto com número de processo divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',process_number:'PROC-001'},
+  [{id:'1',name:'Silva Ana Maria',process_number:'PROC-002'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'process_number_conflict');
+});
+
+test('nome exacto com data de nascimento divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',birth_date:'2009-03-12'},
+  [{id:'1',name:'Ana Maria Silva',birth_date:'2010-03-12'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'birth_date_conflict');
+});
+
+test('nome exacto com sexo divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',sex:'F'},
+  [{id:'1',name:'Ana Maria Silva',sex:'M'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'sex_conflict');
+});
+
+test('número de processo e data compatíveis permitem associação exacta', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',process_number:'PROC-001',birth_date:'12/03/2009',sex:'F'},
+  [{id:'1',name:'Silva Ana Maria',process_number:'PROC-001',birth_date:'2009-03-12',sex:'F'}]
+ );
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.student.id,'1');
+});
