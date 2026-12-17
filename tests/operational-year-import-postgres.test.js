@@ -1,0 +1,57 @@
+'use strict';
+const fs=require('node:fs');
+const {Client}=require('pg');
+const assert=require('node:assert/strict');
+const db=new Client({connectionString:process.env.DATABASE_URL});
+const migration=fs.readFileSync('supabase/migrations/20261217100000_operational_year_import.sql','utf8');
+const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
+const admin='11111111-1111-4111-8111-111111111111';
+function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student-1',noteId='note-1'}={}){
+ const student={id:studentId,masterId:studentId,nome:'Ana Maria',processo:'P001',sexo:'F',dnasc:'2012-01-02',idadeFicheiro:14,classe:'7',turma:'A',periodo:'Tarde',anoLectivo:'2024/2025',lingua:'Inglês'};
+ const note={id:noteId,alunoId:studentId,disciplina:'Matemática',discipline_code:'matematica',discipline_variant:'',anoLectivo:'2024/2025',mac1:10,npt1:12,mt1:11,mt2:12,mt3:13,_officialMfd:12,
+  _sourceGrades:[
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:11,source_sheet:'Matemática',source_cell:'J16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12,source_sheet:'Matemática',source_cell:'K16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13,source_sheet:'Matemática',source_cell:'L16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC1',grade_value:10,source_sheet:'Matemática',source_cell:'H16',source_row:16}
+  ]};
+ return {id:batch,fingerprint,school_year:'2024/2025',is_first_operational_year:true,students:[{student,notes:[note],source:{file:'7a.xlsm',sheet:'Lista dos alunos',row:16,order_number:'1',final_status:'Transita'},matched_existing_id:null}]};
+}
+(async()=>{
+ await db.connect();
+ await db.query(fixture);
+ await db.query(migration);
+ await db.query("insert into auth.users(id) values($1)",[admin]);
+ await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
+ await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+ await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-7-v1','7a','regular','7')");
+ const p=payload();
+ const committed=await db.query("select public.sge_commit_operational_year_import($1::jsonb) as result",[JSON.stringify(p)]);
+ assert.equal(committed.rows[0].result.status,'committed');
+ assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
+ assert.equal((await db.query('select count(*)::int n from public.notas')).rows[0].n,1);
+ assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments')).rows[0].n,1);
+ assert.equal((await db.query('select count(*)::int n from public.academic_history_grades')).rows[0].n,4);
+ const duplicate=await db.query("select public.sge_commit_operational_year_import($1::jsonb) as result",[JSON.stringify({...p,id:'batch-duplicate'})]);
+ assert.equal(duplicate.rows[0].result.status,'already_imported');
+ assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
+ await db.query("update public.notas set data=data||' {\"changed\":true}'::jsonb where id='note-1'");
+ await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_import('batch-1')"));
+ assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
+ await db.query("update public.notas set data=$1::jsonb where id='note-1'",[JSON.stringify(p.students[0].notes[0])]);
+ const rolled=await db.query("select public.sge_rollback_operational_year_import('batch-1') as result");
+ assert.equal(rolled.rows[0].result.status,'rolled_back');
+ assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,0);
+ assert.equal((await db.query('select count(*)::int n from public.notas')).rows[0].n,0);
+ assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments')).rows[0].n,0);
+ // Falha no segundo aluno deve reverter também o primeiro e o registo do lote.
+ await db.query("insert into public.notas(id,data) values('taken', '{}'::jsonb)");
+ const p2=payload({batch:'batch-atomic',fingerprint:'fingerprint-atomic',studentId:'student-atomic-1',noteId:'note-atomic-1'});
+ const second=payload({batch:'batch-atomic',fingerprint:'fingerprint-atomic',studentId:'student-atomic-2',noteId:'taken'}).students[0];
+ p2.students.push(second);
+ await assert.rejects(()=>db.query("select public.sge_commit_operational_year_import($1::jsonb)",[JSON.stringify(p2)]));
+ assert.equal((await db.query("select count(*)::int n from public.alunos where id like 'student-atomic-%'")).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.operational_year_import_batches where batch_id='batch-atomic'")).rows[0].n,0);
+ console.log('PASS: commit, idempotência, bloqueio de reversão com edição posterior, rollback integral e atomicidade perante falha.');
+ await db.end();
+})().catch(async e=>{console.error(e);try{await db.end()}catch{};process.exit(1)});
