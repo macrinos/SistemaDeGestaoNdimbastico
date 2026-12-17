@@ -200,7 +200,8 @@ async function loadBooks(){
   }
   state.currentYearStudents=state.currentYearStudents.map(current=>{
    const academicKey=String(current.academic_student_id||''),masterKey=String(current.masterId||'');
-   const prior=(academicKey?priorByIdentity.get(academicKey):null)||(masterKey?priorByMaster.get(masterKey):null);
+   const prior=academicKey&&priorByIdentity.has(academicKey)
+    ?priorByIdentity.get(academicKey):(masterKey?priorByMaster.get(masterKey):null);
    return prior?{...current,previous_student_id:prior.id,previous_final_status:prior.final_status,
     previous_class_code:prior.class_code,previous_attempt_number:prior.attempt_number}:current;
   });
