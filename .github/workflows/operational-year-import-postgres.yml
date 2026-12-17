@@ -23,6 +23,7 @@ on:
       - 'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql'
       - 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql'
       - 'tests/operational-year-roster-reconcile-postgres.test.js'
+      - 'tests/operational-year-roster-three-year-cycle-postgres.test.js'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
@@ -58,18 +59,54 @@ jobs:
       - run: |
           if ! PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='authenticated'" | grep -q 1; then PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE authenticated"; fi
           if ! PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='anon'" | grep -q 1; then PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE anon"; fi
-      - run: node tests/operational-year-import-postgres.test.js
+      - name: Run baseline operational import tests
+        run: |
+          mkdir -p /tmp/sge-test-logs
+          set +e
+          node tests/operational-year-import-postgres.test.js > /tmp/sge-test-logs/sge_test.log 2>&1
+          code=$?
+          cat /tmp/sge-test-logs/sge_test.log
+          exit $code
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_roster_test
-      - run: node tests/operational-year-roster-reconcile-postgres.test.js
+      - name: Run roster reconciliation tests
+        run: |
+          mkdir -p /tmp/sge-test-logs
+          set +e
+          node tests/operational-year-roster-reconcile-postgres.test.js > /tmp/sge-test-logs/sge_roster_test.log 2>&1
+          code=$?
+          cat /tmp/sge-test-logs/sge_roster_test.log
+          exit $code
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_roster_test
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_roster_cycle_test
-      - run: node tests/operational-year-roster-three-year-cycle-postgres.test.js
+      - name: Run three-year roster cycle tests
+        run: |
+          mkdir -p /tmp/sge-test-logs
+          set +e
+          node tests/operational-year-roster-three-year-cycle-postgres.test.js > /tmp/sge-test-logs/sge_roster_cycle_test.log 2>&1
+          code=$?
+          cat /tmp/sge-test-logs/sge_roster_cycle_test.log
+          exit $code
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_roster_cycle_test
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_xlsm_test
-      - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
+      - name: Run XLSM operational import integration tests
+        run: |
+          mkdir -p /tmp/sge-test-logs
+          set +e
+          node tests/operational-year-import-xlsm-postgres.integration.test.js > /tmp/sge-test-logs/sge_xlsm_test.log 2>&1
+          code=$?
+          cat /tmp/sge-test-logs/sge_xlsm_test.log
+          exit $code
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_xlsm_test
+
+      - name: Upload PostgreSQL test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: operational-year-postgres-logs-${{ github.run_id }}
+          path: /tmp/sge-test-logs/*.log
+          if-no-files-found: ignore
