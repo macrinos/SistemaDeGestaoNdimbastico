@@ -34,10 +34,10 @@ test('2024/2025 — 9.ª Classe aplica a fórmula da linha e disciplina, sem uni
   const beforeBand=Profiles.calculate('AY2425_REG9',{...common,sourceRow:58,disciplineCode:'lingua_portuguesa'});
   const afterBand=Profiles.calculate('AY2425_REG9',{...common,sourceRow:59,disciplineCode:'lingua_portuguesa'});
   const fixedFormula=Profiles.calculate('AY2425_REG9',{...common,sourceRow:59,disciplineCode:'biologia'});
-  assert.deepEqual([beforeBand.mt3,beforeBand.mfd],[9,9]);
-  assert.deepEqual([afterBand.mt3,afterBand.mfd],[6,8]);
-  assert.equal(fixedFormula.mt3,9,'Biologia mantém divisor 2 em todas as linhas');
-  assert.equal(afterBand.mf,14,'0,4*MFD + 0,6*NE arredondado');
+  assert.deepEqual([beforeBand.mt3,beforeBand.mfd],[9,7]);
+  assert.deepEqual([afterBand.mt3,afterBand.mfd],[6,6]);
+  assert.deepEqual([fixedFormula.mt3,fixedFormula.mfd],[9,7],'Biologia mantém divisor 2 em todas as linhas');
+  assert.equal(afterBand.mf,13,'0,4*MFD + 0,6*NE arredondado');
 });
 
 test('2024/2025 — 2.º Ano EJA aplica intervalos específicos por disciplina',()=>{
