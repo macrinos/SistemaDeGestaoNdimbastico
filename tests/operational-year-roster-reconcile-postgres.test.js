@@ -41,6 +41,8 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const firstResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(first)]);
  assert.equal(firstResult.rows[0].result.status,'committed');
  assert.equal(firstResult.rows[0].result.students_created,2);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_student_links where current_school_year='2024/2025'")).rows[0].n,2);
+ assert.ok((await db.query("select 1 from public.academic_history_student_links where current_student_id='roster-stu-2024-bento' and current_school_year='2024/2025'")).rowCount===1);
  assert.equal((await db.query("select count(*)::int n from public.notas")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades")).rows[0].n,0);
  const firstEnrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2024/2025' and academic_student_id=(select academic_student_id from public.academic_history_student_links where current_student_id='roster-stu-2024')")).rows[0];
