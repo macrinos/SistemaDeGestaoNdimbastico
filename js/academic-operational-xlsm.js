@@ -543,14 +543,15 @@
         continue;
       }
       if(!mini.raw_formula&&mini.source_cell){
-        const originalValue=mini.is_blank?null:(mini.source_grade_value??mini.grade_value);
+        const originalBlank=!!mini.is_blank;
+        const originalValue=originalBlank?null:(mini.source_grade_value??mini.grade_value);
         mini.grade_value=roundSystemGrade(officialGrade.grade_value);
         mini.is_blank=false;
         if(['MT1','MT2','MT3'].includes(officialGrade.grade_type))officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:calculatedValue,official_value:officialGrade.grade_value,status:'reconciled_proposal',
           reconciliation_method:'direct_grade_cell',corrections:[{grade_type:mini.grade_type,source_sheet:mini.source_sheet,
-            source_cell:mini.source_cell,original_value:originalValue,original_blank:!!mini.is_blank,
+            source_cell:mini.source_cell,original_value:originalValue,original_blank:originalBlank,
             proposed_value:roundSystemGrade(officialGrade.grade_value)}]});
         continue;
       }
