@@ -361,7 +361,7 @@
     const isApproved=status=>/^(aprovado|apto|transita)$/.test(norm(status||''));
     const candidateSummary=c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,
       class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',
-      process_number:c.student.process_number||c.student.processo||'',
+      process_number:c.student.process_number||c.student.processo||'',enrollment_number:c.student.enrollment_number||c.student.matricula||'',
       birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||'',
       requires_transition_review:!!c.student.requires_transition_review,school_year:c.student.school_year||c.student.anoLectivo||'',match_scope:c.student.match_scope||'',previous_student_id:c.student.previous_student_id||''});
     return sourceRows.map(source=>{
