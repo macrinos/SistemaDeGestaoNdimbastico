@@ -125,6 +125,7 @@ const syntheticRows=sourceRows.map(row=>{
     source_process_number:row.source_process_number?fake.process_number:'',
     source_birth_date:row.source_birth_date?fake.birth_date:'',
     source_sex:row.source_sex?fake.sex:'',
+    source_school_year:row.year,
     source_identity_status:identity.manualReview?'manual_review':row.source_identity_status
   };
 });

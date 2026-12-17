@@ -729,6 +729,7 @@
       const order=String(roster.source_order_number||'').trim();
       const finalCandidates=finalByStudent.get(key)||[];
       const finalByOrder=order?finalCandidates.filter(row=>String(row.source_order_number||'').trim()===order):[];
+      const finalOrderCandidates=order?finalRows.filter(row=>String(row.source_order_number||'').trim()===order):[];
       const finalRow=duplicateName?(finalByOrder.length===1?finalByOrder[0]:null):(finalCandidates.length===1?finalCandidates[0]:finalByOrder.length===1?finalByOrder[0]:null);
       const miniCandidates=miniByStudent.get(key)||[];
       const miniCountsBySheet=new Map();for(const row of miniCandidates)miniCountsBySheet.set(row.source_sheet,(miniCountsBySheet.get(row.source_sheet)||0)+1);
@@ -746,7 +747,9 @@
       return {...roster,source_identity_status:identityAmbiguous?'manual_review':(duplicateName||finalCandidates.length>1||hasDuplicateMiniRows)?'matched_by_name_and_order':'unique_name',
         final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
         diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,identity_ambiguous:identityAmbiguous,
-          final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
+          final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length,
+          final_order_match_count:finalOrderCandidates.length,
+          final_order_candidate_rows:finalOrderCandidates.map(row=>row.source_row)}};
     });
     const matchSourceRows=students.map(student=>({...student,source_class_code:metadata.source_class_code,source_school_year:metadata.source_school_year}));
     const matchResults=options?.matchStudents?matchStudents(matchSourceRows,options.currentStudents,options.priorYearStudents):matchSourceRows.map(s=>({...s,match_status:'not_evaluated'}));
