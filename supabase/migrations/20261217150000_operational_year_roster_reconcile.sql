@@ -29,13 +29,13 @@ create table if not exists public.operational_year_roster_reconcile_items (
   student_created boolean not null,
   before_student_data jsonb,
   after_student_data jsonb not null,
-  academic_student_id uuid not null references public.academic_history_students(id) on delete restrict,
+  academic_student_id uuid not null,
   identity_created boolean not null default false,
-  link_id uuid not null references public.academic_history_student_links(id) on delete restrict,
+  link_id uuid not null,
   link_created boolean not null default false,
-  previous_link_id uuid references public.academic_history_student_links(id) on delete restrict,
+  previous_link_id uuid,
   previous_link_created boolean not null default false,
-  enrollment_id uuid not null references public.academic_history_enrollments(id) on delete restrict,
+  enrollment_id uuid not null,
   enrollment_created boolean not null default false,
   before_enrollment jsonb,
   after_enrollment jsonb not null,
@@ -117,6 +117,9 @@ begin
     raise exception 'A reconciliação não contém alunos.';
   end if;
   v_prior:=(substring(v_year from '^([0-9]{4})/')::integer-1)::text||'/'||substring(v_year from '^([0-9]{4})/');
+  if nullif(trim(coalesce(p_payload->>'previous_school_year','')),'') is distinct from v_prior then
+    raise exception 'O ano anterior indicado no payload não corresponde ao ano imediatamente anterior (%).',v_prior;
+  end if;
   if v_year<>'2024/2025' and not exists(
     select 1 from public.operational_academic_years y
     where y.school_year=v_prior and y.status<>'rolled_back'
@@ -426,7 +429,7 @@ begin
            attempt_number=(v_item.before_enrollment->>'attempt_number')::integer,
            final_status=v_item.before_enrollment->>'final_status',
            final_observation=v_item.before_enrollment->>'final_observation',
-           updated_at=now()
+           updated_at=(v_item.before_enrollment->>'updated_at')::timestamptz
        where id=v_item.enrollment_id;
     end if;
 
