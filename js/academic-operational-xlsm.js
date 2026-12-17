@@ -188,7 +188,7 @@
           source_order_number:orderHeader?cellText(row[orderHeader.col]):'',
           source_process_number:processCol>=0?cellText(row[processCol]):'',
           source_age:Number.isFinite(age)&&age>0?age:null,
-          source_birth_date:normalizeBirthDate(birth,cellText(row[birthHeader?.col]),XLSX),
+          source_birth_date:normalizeBirthDate(birth,cellText(row[birthHeader?.col]),),
           source_sex:/^f/i.test(sex)?'F':/^m/i.test(sex)?'M':'',
           foreign_language:/fran/i.test(language)?'frances':/ingl/i.test(language)?'ingles':'',
           source_sheet:sheetName,source_row:r+1,
@@ -212,7 +212,7 @@
     const disciplineFromSheet=classifyDiscipline(sheetName,learningPath);
     const header=sheetHeaderRows(grid,learningPath,sheet);
     const nameHeaders=getNameColumns(grid);
-    const nameHeader=nameHeaders.sort((a,b)=>b.row-a.row)[0];
+    const nameHeader=nameHeaders.sort((a,b)=>a.row-b.row)[0];
     let nameCol=nameHeader?.col??2,firstDataRow=nameHeader?nameHeader.row+1:15;
     if(nameHeader&&nameHeader.row>25)firstDataRow=16;
     const rows=[];
@@ -235,6 +235,7 @@
             if(type)break;
           }
         }
+        if(type==='MF'&&kind!=='final')type='MFD';
         if(!type)continue;
         const value=parseGradeValue(cell);if(value===null)continue;
         const formula=cell.f?String(cell.f):'';
