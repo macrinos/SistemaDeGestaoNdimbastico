@@ -292,6 +292,27 @@
         }
         if(candidate&&scope==='current_year'&&text(candidate.anoLectivo||candidate.school_year)!==year)
           errors.push({code:'candidate_outside_current_year',student:name,file:book.fileName||''});
+        const candidateClass=text(candidate?.class_code||candidate?.classe).toUpperCase().replace(/\\s+/g,'');
+        const targetClass=classCode.toUpperCase().replace(/\\s+/g,'');
+        const allowedPreviousClasses={'7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']};
+        if(candidate&&scope==='current_year'&&candidateClass!==targetClass){
+          errors.push({code:'candidate_class_mismatch',student:name,file:book.fileName||'',message:'O candidato do ano de destino pertence a outra classe.'});
+          continue;
+        }
+        if(candidate&&scope==='previous_year'){
+          const allowed=allowedPreviousClasses[targetClass]||[];
+          if(!allowed.includes(candidateClass)){
+            errors.push({code:'candidate_previous_class_not_allowed',student:name,file:book.fileName||'',message:'A classe do candidato não é compatível com a transição do ano anterior.'});
+            continue;
+          }
+          if(candidateClass!==targetClass){
+            const status=norm(candidate.final_status||candidate.finalStatus||candidate.situation||'');
+            if(!/^(aprovado|apto|transita)$/.test(status)&&!/reprov|nao apto|nao transita/.test(status)){
+              errors.push({code:'candidate_previous_status_unresolved',student:name,file:book.fileName||'',message:'A situação do candidato do ano anterior não está resolvida.'});
+              continue;
+            }
+          }
+        }
         if(candidate&&scope!=='current_year'&&scope!=='previous_year')
           errors.push({code:'candidate_scope_invalid',student:name,file:book.fileName||''});
         const currentMatch=!!candidate&&scope==='current_year';
