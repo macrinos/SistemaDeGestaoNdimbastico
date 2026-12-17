@@ -478,7 +478,7 @@
       for(let v=0;v<=20;v++){values[index]=v;visit(index+1);}
     };
     visit(0);
-    if(!best)return {supported:false,reason:'no_valid_integer_solution',corrections:[]};
+    if(!best)return {supported:false,reason:'no_valid_integer_solution',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target},corrections:[]};
     return {supported:true,method:'minimum_change_solver',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
@@ -563,7 +563,7 @@
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:mini.grade_value,calculated_value:calculatedValue,official_value:officialGrade.grade_value,
-          status,formula:mini.raw_formula||'',formula_reason:proposal.reason,corrections:[]});
+          status,formula:mini.raw_formula||'',formula_reason:proposal.reason,formula_debug:proposal.debug||null,corrections:[]});
         continue;
       }
       const corrections=proposal.corrections.map(item=>({grade_type:item.grade.grade_type,source_sheet:item.grade.source_sheet,
