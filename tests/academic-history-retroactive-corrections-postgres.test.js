@@ -41,7 +41,7 @@ async function apply(changeId,version=1){
     language sql stable security invoker set search_path='' as $$
       select exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='active' and lower(p.role)='admin')
     $$`);
-  await db.query('create table public.academic_year_closures(id uuid primary key default gen_random_uuid(),school_year text not null,status text not null)');
+  await db.query('create table public.academic_year_closures(id uuid primary key default gen_random_uuid(),school_year text not null,closure_version integer not null default 1,status text not null,unique(school_year,closure_version))');
   await db.query(migration);
 
   await db.query('insert into auth.users(id) values($1)',[admin]);
@@ -108,6 +108,7 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]));
+  await assert.rejects(()=>db.query("insert into public.academic_year_closures(school_year,closure_version,status) values('2026/2027',2,'opened')"));
 
   const rolled=await db.query(
     'select public.rollback_academic_history_correction($1,2,$2) as result',
@@ -122,6 +123,7 @@ async function apply(changeId,version=1){
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]);
+  await db.query("insert into public.academic_year_closures(school_year,closure_version,status) values('2026/2027',2,'opened')");
 
   const second=await preview(sourceEnrollment.rows[0].id,{grades:[{grade_id:sourceGrade.rows[0].id,grade_value:15}]},'correction-2');
   await apply(second.change_set_id);
