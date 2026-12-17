@@ -7,6 +7,7 @@ connecting to Supabase or any persistent database.
 from pathlib import Path
 import sys
 from pglast import parse_sql
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS = sorted((ROOT / "supabase" / "migrations").glob("*.sql"))
@@ -36,12 +37,14 @@ def main() -> None:
     reopen = (ROOT / "supabase/migrations/20261214250000_reopen_academic_year_closure.sql").read_text(encoding="utf-8")
     manual = (ROOT / "supabase/migrations/20261215195000_manual_academic_history_term_edits.sql").read_text(encoding="utf-8")
 
+    core_compact = re.sub(r"\\s+", "", core.lower())
+    operational_compact = re.sub(r"\\s+", "", operational.lower())
     checks = {
         "stable academic identity table": "academic_history_students" in core,
-        "annual identity link uniqueness": "academic_history_student_links" in core and "current_student_id,current_school_year" in core,
-        "annual enrollment uniqueness": "academic_history_enrollments" in core and "academic_student_id,class_code,school_year" in core,
-        "operational import remains transactional RPC": "sge_commit_operational_year_import" in operational,
-        "operational import has rollback RPC": "sge_rollback_operational_year_import" in operational,
+        "annual identity link uniqueness": "academic_history_student_links" in core and "unique(current_student_id,current_school_year)" in core_compact,
+        "annual enrollment uniqueness": "academic_history_enrollments" in core and "unique(academic_student_id,class_code,school_year)" in core_compact,
+        "operational import remains transactional RPC": "sge_commit_operational_year_import" in operational_compact,
+        "operational import has rollback RPC": "sge_rollback_operational_year_import" in operational_compact,
         "remote-year reopen guard is explicitly present for review": "v_active_year" in reopen and "reopen_academic_year_closure" in reopen,
         "manual term edits remain server-side": "save_manual_academic_history_term" in manual,
     }
