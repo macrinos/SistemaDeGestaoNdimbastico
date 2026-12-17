@@ -139,6 +139,10 @@ async function apply(changeId,version=1){
   await db.query("insert into public.academic_history_students(id,process_number,process_number_normalized,full_name,full_name_normalized) values($1,'P-999','p999','Outro Aluno','OUTRO ALUNO')",[duplicateStudent]);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{student:{process_number:'P-999'}},'duplicate-process'));
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{student:{full_name:''}},'empty-name'));
+  const racePreview=await preview(sourceEnrollment.rows[0].id,{student:{process_number:'P-010'}},'duplicate-race');
+  await db.query("insert into public.academic_history_students(process_number,process_number_normalized,full_name,full_name_normalized) values('P-010','p010','Aluno Concorrente','ALUNO CONCORRENTE')");
+  await assert.rejects(()=>apply(racePreview.change_set_id));
+
 
   await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
