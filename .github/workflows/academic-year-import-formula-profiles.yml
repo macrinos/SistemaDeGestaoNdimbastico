@@ -1,0 +1,23 @@
+name: Academic year import formula profiles
+on:
+  pull_request:
+    paths:
+      - 'js/academic-year-import-formula-profiles.js'
+      - 'tests/academic-year-import-formula-profiles.test.js'
+      - '.github/workflows/academic-year-import-formula-profiles.yml'
+  push:
+    branches: ['**']
+    paths:
+      - 'js/academic-year-import-formula-profiles.js'
+      - 'tests/academic-year-import-formula-profiles.test.js'
+      - '.github/workflows/academic-year-import-formula-profiles.yml'
+jobs:
+  formula-profiles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check js/academic-year-import-formula-profiles.js
+      - run: node --test tests/academic-year-import-formula-profiles.test.js
