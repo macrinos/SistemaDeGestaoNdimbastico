@@ -51,10 +51,10 @@ test('reconciliação impossível bloqueia confirmação',()=>{
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
 });
-test('MFD operacional diferente da Pauta Final bloqueia confirmação',()=>{
+test('MFD oficial da Pauta Final prevalece sem arredondar MT intermédios',()=>{
  const r=row({final_grades:[{discipline_name:'Matemática',grade_type:'MT1',grade_value:11},{discipline_name:'Matemática',grade_type:'MT2',grade_value:12},{discipline_name:'Matemática',grade_type:'MT3',grade_value:13},{discipline_name:'Matemática',grade_type:'MFD',grade_value:15}]});
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='operational_mfd_mismatch'));
+ assert.equal(p.can_commit,true);assert.equal(p.students[0].notes[0]._officialMfd,15);
 });
 test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()=>{
  const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
