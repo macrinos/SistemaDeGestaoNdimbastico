@@ -261,7 +261,7 @@ begin
     case when v_requires_council then 'pending' else 'not_required' end,auth.uid()
   ) returning id into v_change_id;
 
-  if jsonb_object_length(v_student_patch)>0 then
+  if v_student_patch <> '{}'::jsonb then
     v_before:=to_jsonb(v_student);
     v_after:=v_before||v_student_patch;
     if v_student_patch ? 'full_name' then
@@ -457,7 +457,7 @@ begin
       end if;
     end if;
   end if;
-  if jsonb_object_length(v_student_patch)>0 then
+  if v_student_patch <> '{}'::jsonb then
     update public.academic_history_students
     set full_name=case when v_student_patch ? 'full_name' then trim(v_student_patch->>'full_name') else full_name end,
         full_name_normalized=case when v_student_patch ? 'full_name' then regexp_replace(lower(trim(v_student_patch->>'full_name')),'[^a-z0-9]+',' ','g') else full_name_normalized end,
