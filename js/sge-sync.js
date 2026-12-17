@@ -997,28 +997,74 @@
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
   let _resetGenerationBlocked = false;
+  let _resetGenerationRetryTimer = null;
+  const _RESET_GENERATION_RETRY_MS = 10000;
+
+  // Falhas de transporte são transitórias: não podem bloquear a sincronização
+  // para sempre. Erros de autorização, RPC inválida ou marcador local incoerente
+  // continuam a ser tratados como falhas de segurança (fail-closed).
+  function _isTransientGenerationError(error) {
+    if (error && error.sgeTransient === true) return true;
+    const message = String(error && (error.message || error) || '').toLowerCase();
+    const code = String(error && error.code || '').toLowerCase();
+    const statusValue = error && (error.status ?? (error.context && error.context.status) ?? (error.cause && error.cause.status));
+    const hasStatus = statusValue !== undefined && statusValue !== null && statusValue !== '';
+    const status = hasStatus ? Number(statusValue) : NaN;
+    return navigator.onLine === false ||
+      /failed to fetch|fetch failed|network|timeout|timed out|offline|connection|load failed|aborted|aborterror|temporar|econn|enotfound|err_network|gateway|service unavailable/i.test(message) ||
+      ['network_error','timeout','aborterror','econnreset','enotfound','etimedout'].includes(code) ||
+      (hasStatus && [0,408,425,429,500,502,503,504].includes(status));
+  }
+
+  function _scheduleResetGenerationRetry() {
+    if (_resetGenerationRetryTimer || _resetGenerationBlocked ||
+        navigator.onLine === false || window.__SGE_OFFLINE_MODE ||
+        !_currentUser()) return;
+    _resetGenerationRetryTimer = setTimeout(async () => {
+      _resetGenerationRetryTimer = null;
+      if (navigator.onLine === false || window.__SGE_OFFLINE_MODE || !_currentUser()) return;
+      const valid = await _ensureResetGeneration();
+      if (!valid) return; // Uma nova falha transitória agenda a próxima tentativa.
+      if (!_inicializado) {
+        await _arrancar();
+        return;
+      }
+      await _flushPendingDeletes();
+      await _flushLocalWriteQueue(true);
+      await sincronizarTudo({ silent: true });
+    }, _RESET_GENERATION_RETRY_MS);
+  }
 
   // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
   // continua a rejeitar escritas mesmo no intervalo entre verificações.
   async function _ensureResetGeneration() {
     if (_resetGenerationBlocked) return false;
     if (_resetGenerationPromise) return _resetGenerationPromise;
+    if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return false;
     if (Date.now() - _resetGenerationCheckedAt < _RESET_GENERATION_RECHECK_MS) return true;
 
     _resetGenerationPromise = (async () => {
       const fb = _SB();
       const client = fb && fb.db && fb.db._supabaseClient;
       if (!client || typeof client.rpc !== 'function') {
-        throw new Error('Cliente Supabase indisponível para validar a geração.');
+        const error = new Error('Cliente Supabase indisponível para validar a geração.');
+        error.sgeTransient = true;
+        throw error;
       }
       const { data: serverGeneration, error: generationError } =
         await client.rpc('sge_get_reset_generation');
+      if (generationError) throw generationError;
+      if (serverGeneration === null || serverGeneration === undefined || serverGeneration === '') {
+        throw new Error('O servidor não devolveu a geração de segurança.');
+      }
       const generation = Number(serverGeneration);
-      if (generationError || !Number.isSafeInteger(generation) || generation < 0) {
-        throw new Error(generationError?.message || 'Geração de segurança do servidor inválida.');
+      if (!Number.isSafeInteger(generation) || generation < 0) {
+        throw new Error('Geração de segurança do servidor inválida.');
       }
       if (!client.rest || !client.rest.headers) {
-        throw new Error('Não foi possível actualizar o cabeçalho de segurança do Supabase.');
+        const error = new Error('Cliente Supabase ainda não disponibilizou os cabeçalhos de segurança.');
+        error.sgeTransient = true;
+        throw error;
       }
       const generationHeaders = { ...client.rest.headers };
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
@@ -1105,9 +1151,18 @@
 
       localStorage.setItem(_RESET_GENERATION_KEY, String(generation));
       _resetGenerationCheckedAt = Date.now();
+      if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
+      _resetGenerationRetryTimer = null;
       _syncLog('🛡️', 'Geração de segurança validada (' + generation + ').', 'success');
       return true;
     })().catch(error => {
+      _resetGenerationCheckedAt = 0;
+      if (_isTransientGenerationError(error)) {
+        console.warn('[SGE-SYNC] Validação da geração adiada por indisponibilidade temporária:', error.message || error);
+        _syncLog('⚠️', 'Sem ligação ao servidor de segurança. As alterações continuam guardadas localmente; a validação será repetida automaticamente.', 'warning');
+        _scheduleResetGenerationRetry();
+        return false;
+      }
       _resetGenerationBlocked = true;
       console.error('[SGE-SYNC] Segurança da geração não validada; sincronização bloqueada:', error);
       _syncLog('⛔', 'Sincronização bloqueada por falha na validação de segurança.', 'error');
@@ -1118,7 +1173,6 @@
     });
     return _resetGenerationPromise;
   }
-
 
   function _storeRecordId(store, obj) {
     if (!obj || typeof obj !== 'object') return null;
@@ -1465,12 +1519,22 @@
     console.log('[SGE-SYNC] ✅ dbPut integrado com a fila universal do Supabase.');
   }
 
-  // Reconexão automática ao recuperar rede
+  // Reconexão automática: validar primeiro a geração e só depois retomar
+  // listeners/envios. Se o servidor ainda estiver indisponível, a validação
+  // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
-    console.log('[SGE-SYNC] Rede restaurada — a re-sincronizar…');
+    console.log('[SGE-SYNC] Rede restaurada — a validar segurança e retomar sincronização…');
+    _resetGenerationCheckedAt = 0;
     clearTimeout(_tentativaReconexao);
     _tentativaReconexao = setTimeout(async () => {
+      const generationReady = await _ensureResetGeneration();
+      if (!generationReady) return;
+      if (!_inicializado) {
+        await _arrancar();
+        return;
+      }
       await _flushPendingDeletes();
+      await _flushLocalWriteQueue(true);
       await sincronizarTudo({ silent: true });
       await sincronizacaoInicial();
       await _flushPendingDeletes();
