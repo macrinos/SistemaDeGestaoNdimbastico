@@ -37,13 +37,30 @@ create unique index if not exists operational_year_import_batch_fingerprint_uq
 create index if not exists operational_year_import_batches_year_idx
   on public.operational_year_import_batches(school_year,created_at desc);
 
+create or replace function private.can_manage_operational_year_import()
+returns boolean
+language sql
+stable
+security invoker
+set search_path = ''
+as $
+  select exists (
+    select 1 from public.profiles p
+    where p.id=(select auth.uid())
+      and p.status='active'
+      and lower(coalesce(p.role,''))='admin'
+  );
+$;
+revoke all on function private.can_manage_operational_year_import() from public,anon;
+grant execute on function private.can_manage_operational_year_import() to authenticated;
+
 alter table public.operational_academic_years enable row level security;
 alter table public.operational_year_import_batches enable row level security;
 revoke all on public.operational_academic_years,public.operational_year_import_batches from anon,authenticated;
 grant select on public.operational_academic_years,public.operational_year_import_batches to authenticated;
 drop policy if exists operational_academic_years_admin_read on public.operational_academic_years;
 create policy operational_academic_years_admin_read on public.operational_academic_years
-  for select to authenticated using (private.can_manage_academic_history());
+  for select to authenticated using (private.can_manage_operational_year_import());
 drop policy if exists operational_year_import_batches_admin_read on public.operational_year_import_batches;
 create policy operational_year_import_batches_admin_read on public.operational_year_import_batches
   for select to authenticated using (private.can_manage_academic_history());
@@ -84,7 +101,7 @@ declare
   v_count integer := 0;
   v_existing public.operational_year_import_batches%rowtype;
 begin
-  if auth.uid() is null or not private.can_manage_academic_history() then
+  if auth.uid() is null or not private.can_manage_operational_year_import() then
     raise exception 'Apenas Administração/Secretaria podem importar anos lectivos.' using errcode='42501';
   end if;
   if jsonb_typeof(p_payload) is distinct from 'object'
