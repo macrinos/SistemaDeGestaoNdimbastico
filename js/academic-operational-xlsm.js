@@ -466,24 +466,49 @@
     }
     const originals=leaves.map(ref=>Number(byCell.get(ref)?.grade_value??0));
     let best=null;
-    const values=Array(leaves.length).fill(0);
-    const visit=index=>{
-      if(index===leaves.length){
-        const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
-        const evaluated=evaluateWithOverrides(overrides);
-        if(evaluated===null||Math.abs(evaluated-target)>0.05)return;
-        const deltas=values.map((v,i)=>v-originals[i]);
-        const score=deltas.reduce((sum,d)=>sum+d*d,0);
-        const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
-        if(!best||score<best.score||(score===best.score&&absolute<best.absolute)){
-          best={score,absolute,values:[...values]};
-        }
-        return;
-      };
-      for(let step=0;step<=200;step++){values[index]=step/10;visit(index+1);}
-    };
-    visit(0);
-    if(!best)return {supported:false,reason:'no_valid_solution_at_tenth_precision',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target},corrections:[]};
+    const zeroOverrides=new Map(leaves.map(ref=>[ref,0]));
+    const intercept=evaluateWithOverrides(zeroOverrides);
+    const coefficients=leaves.map(ref=>{
+      const overrides=new Map(zeroOverrides);overrides.set(ref,1);
+      const value=evaluateWithOverrides(overrides);
+      return value===null||intercept===null?null:value-intercept;
+    });
+    const allOneOverrides=new Map(leaves.map(ref=>[ref,1]));
+    const allOne=evaluateWithOverrides(allOneOverrides);
+    const linear=intercept!==null&&coefficients.every(Number.isFinite)&&allOne!==null&&
+      Math.abs(allOne-(intercept+coefficients.reduce((sum,value)=>sum+value,0)))<1e-7;
+    if(linear){
+      const pivot=coefficients.reduce((bestIndex,value,index)=>Math.abs(value)>Math.abs(coefficients[bestIndex]??0)?index:bestIndex,0);
+      if(Math.abs(coefficients[pivot])>1e-9){
+        const otherIndexes=leaves.map((_,i)=>i).filter(i=>i!==pivot);
+        const values=Array(leaves.length).fill(0);
+        const consider=()=>{
+          const remainder=target-intercept-otherIndexes.reduce((sum,i)=>sum+coefficients[i]*values[i],0);
+          const exact=remainder/coefficients[pivot];
+          const candidates=[Math.floor(exact*10)/10,Math.round(exact*10)/10,Math.ceil(exact*10)/10];
+          for(const candidate of [...new Set(candidates)]){
+            if(candidate<0||candidate>20)continue;
+            values[pivot]=candidate;
+            const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
+            const evaluated=evaluateWithOverrides(overrides);
+            if(evaluated===null||Math.abs(evaluated-target)>0.05)continue;
+            const deltas=values.map((v,i)=>v-originals[i]);
+            const score=deltas.reduce((sum,d)=>sum+d*d,0);
+            const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
+            if(!best||score<best.score||(score===best.score&&absolute<best.absolute)){
+              best={score,absolute,values:[...values]};
+            }
+          }
+        };
+        const visit=(position)=>{
+          if(position===otherIndexes.length){consider();return;}
+          const index=otherIndexes[position];
+          for(let step=0;step<=200;step++){values[index]=step/10;visit(position+1);}
+        };
+        visit(0);
+      }
+    }
+    if(!best)return {supported:false,reason:'no_valid_solution_at_tenth_precision',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
     return {supported:true,method:'minimum_change_solver_0_1',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
