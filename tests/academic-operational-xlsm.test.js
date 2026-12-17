@@ -31,6 +31,17 @@ test('extrai lista nominal com idade, género, processo e data de nascimento',()
  assert.equal(rows[0].source_sex,'F');
  assert.match(rows[0].source_birth_date,/^2005-/);
 });
+test('não confunde matrícula da coluna B com número de processo na lista nominal',()=>{
+ const sheet={
+  A15:{v:'N.º'},B15:{v:'Matrícula'},C15:{v:'Nome do Aluno'},D15:{v:'Idade'},E15:{v:'Sexo'},
+  A16:{v:1},B16:{v:'MAT-2025-001'},C16:{v:'Ana Paula Silva'},D16:{v:15},E16:{v:'F'}
+ };
+ const rows=parser.extractRosterSheet('Lista dos alunos',sheet,{source_class_code:'8'});
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].source_order_number,'1');
+ assert.equal(rows[0].source_enrollment_number,'MAT-2025-001');
+ assert.equal(rows[0].source_process_number,'');
+});
 test('extrai componentes e fórmula de uma Mini-Pauta central',()=>{
  const sheet={
   D2:{v:'Nome do aluno'},E2:{v:'Matemática'},F2:{v:'Matemática'},G2:{v:'Matemática'},
