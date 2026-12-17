@@ -234,6 +234,12 @@ begin
       if found and v_current_data->>'anoLectivo' is distinct from v_year then
         raise exception 'O ID % já pertence a outro ano lectivo; não será reutilizado.',v_student_id;
       end if;
+      if found and v_previous_data is not null
+         and nullif(v_current_data->>'masterId','') is not null
+         and nullif(v_previous_data->>'masterId','') is not null
+         and v_current_data->>'masterId'<>v_previous_data->>'masterId' then
+        raise exception 'O ID actual e o candidato do ano anterior têm masterId diferentes. Revisão manual obrigatória.';
+      end if;
     end if;
 
     v_academic_id:=null;
