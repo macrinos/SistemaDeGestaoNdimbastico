@@ -152,7 +152,7 @@
     }
     return null;
   }
-  function normalizeBirthDate(value,displayValue,XLSX){
+  function normalizeBirthDate(value,displayValue){
     if(value instanceof Date&&!Number.isNaN(value.getTime()))return value.toISOString().slice(0,10);
     if(typeof value==='number'&&Number.isFinite(value)){
       const date=new Date(Date.UTC(1899,11,30)+value*86400000);
@@ -188,7 +188,7 @@
           source_order_number:orderHeader?cellText(row[orderHeader.col]):'',
           source_process_number:processCol>=0?cellText(row[processCol]):'',
           source_age:Number.isFinite(age)&&age>0?age:null,
-          source_birth_date:normalizeBirthDate(birth,cellText(row[birthHeader?.col]),),
+          source_birth_date:normalizeBirthDate(birth,cellText(row[birthHeader?.col])),
           source_sex:/^f/i.test(sex)?'F':/^m/i.test(sex)?'M':'',
           foreign_language:/fran/i.test(language)?'frances':/ingl/i.test(language)?'ingles':'',
           source_sheet:sheetName,source_row:r+1,
