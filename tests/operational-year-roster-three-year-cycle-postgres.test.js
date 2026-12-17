@@ -43,7 +43,7 @@ async function reconcile(batch,year,items){
  const enrollment24=(await db.query("select id from public.academic_history_enrollments where school_year='2024/2025' and class_code='7'")).rows[0];
  await db.query("update public.academic_history_enrollments set final_status='aprovado' where id=$1",[enrollment24.id]);
 
- const ana25=student('cycle-ana-2025','2025/2026','8','P-101');ana25.previousId='cycle-ana-2024';
+ const ana25=student('cycle-ana-2025','2025/2026','8','P-101');ana25.previousId='cycle-ana-2024';ana25.masterId=ana24.masterId;
  const r25=await reconcile('cycle-2025','2025/2026',[ana25]);
  assert.equal(r25.status,'committed');
  const link25=(await db.query("select academic_student_id from public.academic_history_student_links where current_student_id='cycle-ana-2025'")).rows[0];
@@ -51,7 +51,7 @@ async function reconcile(batch,year,items){
  const enrollment25=(await db.query("select id from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
  await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',16)",[enrollment24.id]);
 
- const ana26=student('cycle-ana-2026','2026/2027','9','P-101');ana26.previousId='cycle-ana-2025';
+ const ana26=student('cycle-ana-2026','2026/2027','9','P-101');ana26.previousId='cycle-ana-2025';ana26.masterId=ana24.masterId;
  const new26=student('cycle-new-2026','2026/2027','7','P-202','Carla Nova');
  const r26=await reconcile('cycle-2026','2026/2027',[ana26,new26]);
  assert.equal(r26.status,'committed');
