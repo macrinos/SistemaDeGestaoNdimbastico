@@ -186,3 +186,38 @@ test('normaliza valores textuais de sexo sem criar falso conflito', () => {
  );
  assert.equal(r.decision,'auto_link');
 });
+
+
+test('fixture operacional fictícia respeita o contrato local e o envelope Supabase',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ assert.equal(fixture.local_records[0].id,'mat-2024-001');
+ assert.equal(fixture.local_records[0].anoLectivo,'2024/2025');
+ assert.equal(fixture.supabase_rows[0].data.nome,'Ana Maria Silva');
+ const unwrapped=matching.unwrapCurrentStudentRecord(fixture.supabase_rows[0]);
+ assert.equal(unwrapped.id,'mat-2024-001');
+ assert.equal(unwrapped.nome,'Ana Maria Silva');
+});
+
+test('casos de identidade da fixture fictícia produzem a decisão esperada',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ for(const item of fixture.source_identity_cases){
+  const result=matching.evaluateMatch(item,fixture.local_records);
+  assert.equal(result.decision,item.expected,item.name+' / '+item.process_number);
+ }
+});
+
+test('mudança de classe e turma mantém a mesma identidade mestre entre anos',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ const first=fixture.local_records.find(x=>x.id==='mat-2024-001');
+ const next=fixture.local_records.find(x=>x.id==='mat-2025-001');
+ assert.notEqual(first.id,next.id);
+ assert.notEqual(first.classe,next.classe);
+ assert.notEqual(first.turma,next.turma);
+ assert.equal(first.masterId,next.masterId);
+});
