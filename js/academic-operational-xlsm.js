@@ -578,13 +578,10 @@
           mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
           official_value:officialRounded,status:'reconciled_proposal',reconciliation_method:'direct_grade_cell',
           corrections:[{grade_type:mini.grade_type,source_sheet:mini.source_sheet,source_cell:mini.source_cell,
-            original_value:originalValue,original_blank:originalBlank,proposed_value:officialRaw}]});
+            original_value:originalValue,original_blank:originalBlank,proposed_value:officialRounded}]});
         continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':'3';
-      const hasOfficialTrimesters=official.some(g=>g.discipline_code===officialGrade.discipline_code&&
-        (g.discipline_variant||'')===(officialGrade.discipline_variant||'')&&['MT1','MT2','MT3'].includes(g.grade_type));
-      const allowMfdBalance=officialGrade.grade_type==='MFD'&&!hasOfficialTrimesters;
       const proposal=proposeFormulaCorrection(subjectRows,mini,officialRounded,{period,officialCellValues});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
