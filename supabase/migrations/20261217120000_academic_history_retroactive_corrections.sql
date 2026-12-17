@@ -409,6 +409,7 @@ declare
   v_after jsonb;
   v_enrollment_patch jsonb;
   v_student_patch jsonb;
+  v_process_normalized text;
 begin
   if auth.uid() is null or not private.is_admin() then
     raise exception 'Apenas o administrador pode aplicar correcções retroactivas.';
@@ -443,6 +444,19 @@ begin
   end loop;
 
   v_student_patch:=coalesce(v_change.patch->'student','{}'::jsonb);
+  if v_student_patch ? 'process_number' then
+    v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_student_patch->>'process_number','')),'[^a-z0-9]','','g'),'');
+    if v_process_normalized is not null then
+      perform pg_advisory_xact_lock(hashtext(v_process_normalized));
+      if exists(
+        select 1 from public.academic_history_students s
+        where s.id<>v_enrollment.academic_student_id
+          and s.process_number_normalized=v_process_normalized
+      ) then
+        raise exception 'O número de processo indicado já está associado a outro aluno no Histórico Escolar.';
+      end if;
+    end if;
+  end if;
   if jsonb_object_length(v_student_patch)>0 then
     update public.academic_history_students
     set full_name=case when v_student_patch ? 'full_name' then trim(v_student_patch->>'full_name') else full_name end,
