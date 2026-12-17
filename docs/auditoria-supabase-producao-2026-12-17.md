@@ -125,3 +125,25 @@
 - Projecto Testes permaneceu sem alterações.
 - Não foram alteradas variáveis Netlify nem configurações de preview.
 - Não foram lidos dados de alunos, notas, utilizadores, configurações ou tabelas operacionais.
+
+
+## Complemento — introspecção de catálogo (17/12/2026)
+
+### Estrutura das tabelas próprias
+- As 37 tabelas em `public/private` têm **327 colunas** no total (soma das contagens por tabela obtidas de `information_schema.columns`).
+- As tabelas com mais colunas são: `academic_history_import_row_archive` (31), `academic_history_enrollments` (24), `academic_history_imports` (23), `academic_year_closures` (21), `academic_history_import_rows` (19) e `academic_history_grades` (17).
+- Não existem enums definidos em `public/private`, nem materialized views ou sequences nesses esquemas, segundo as consultas efectuadas.
+- As políticas RLS estão distribuídas por 36 tabelas; a tabela de cópia `private.users_legacy_duplicates_backup_20261214` não tem política RLS.
+- Foram identificadas 9 funções `SECURITY DEFINER` no esquema `private` e 5 no `public`; os nomes foram inventariados, mas os corpos ainda carecem de revisão individual.
+- Foram listados os nomes dos triggers por tabela; a contagem de 143 do resumo inicial é a contagem de eventos/linhas em `information_schema.triggers`, não necessariamente o número de triggers distintos.
+
+### Verificação de exposição da tabela de cópia
+- `private.users_legacy_duplicates_backup_20261214`: RLS desactivado, 68 registos, sem políticas.
+- A verificação de privilégios efectivos indicou que `anon`, `authenticated` e `service_role` **não têm SELECT/INSERT/UPDATE/DELETE** nessa tabela; apenas `postgres` tem esses privilégios. A exposição directa através dos papéis normais da Data API não ficou demonstrada.
+- Portanto, o alerta do inventário sobre RLS desactivado deve ser tratado como **falha de defesa em profundidade**, não como prova de que os 68 registos estão actualmente acessíveis publicamente. Não activar RLS sem definir primeiro o modelo de acesso e sem validar o processo que criou/usa a cópia.
+- A consulta de todos os esquemas também encontrou tabelas internas de Auth, Realtime, Storage e Vault com RLS desactivado. São objectos geridos pelo Supabase e não devem ser alterados como parte desta reconstrução de `public/private`; a avaliação do seu acesso exige considerar os privilégios e o modelo interno de cada extensão.
+
+### Limites desta fase
+- Os metadados das colunas foram contados e inspeccionados, mas a exportação integral de todas as definições de colunas, constraints, índices e políticas foi demasiado extensa para ser validada num único retorno. A extração deve continuar por tabela/lotes pequenos.
+- Os corpos das 14 funções `SECURITY DEFINER` ainda não foram auditados; é necessário rever `search_path`, verificação de identidade/autorização e privilégios de execução antes de considerar a réplica funcional.
+- Nenhuma alteração foi executada na base de dados de produção ou no projecto Testes.
