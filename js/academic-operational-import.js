@@ -300,12 +300,12 @@
         const masterId=candidate?String(candidate.masterId||candidate.academic_student_id||candidate.id):studentId;
         const language=row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':text(candidate?.lingua||'');
         const priorClassRaw=previousMatch?(candidate?.class_code||candidate?.classe||''):(candidate?.previous_class_code||'');
-        const priorClassMatch=String(priorClassRaw).toUpperCase().match(/EJA\\s*[12]|[789]/);
-        const priorClass=priorClassMatch?priorClassMatch[0].replace(/\\s/g,''):'';
+        const priorClassMatch=String(priorClassRaw).toUpperCase().match(/EJA\s*[12]|[789]/);
+        const priorClass=priorClassMatch?priorClassMatch[0].replace(/\s/g,''):'';
         const priorStatus=norm(previousMatch?candidate?.final_status:(candidate?.previous_final_status||''));
         const isRepeater=!!candidate&&priorClass===classCode&&/reprov/.test(priorStatus);
         const priorAttempt=Number(previousMatch?candidate?.attempt_number:candidate?.previous_attempt_number)||1;
-        const currentAttempt=Number(String(candidate?.vez||'').match(/\\d+/)?.[0])||1;
+        const currentAttempt=Number(String(candidate?.vez||'').match(/\d+/)?.[0])||1;
         const attemptNumber=isRepeater?priorAttempt+1:currentAttempt;
         const requiresReview=!!row.requires_transition_review;
         const student={
