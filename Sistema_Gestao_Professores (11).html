@@ -300,7 +300,7 @@ show();
  const client=window.supabase.createClient(URL,KEY,{
   auth:{storageKey:'sb-fffnlfuaivihjyychffy-auth-token',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
  });
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0;
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0;
  const btn=()=>document.getElementById('btn-cloud-sync');
  function status(message,error){
   const el=document.getElementById('cloud-status');
@@ -314,7 +314,7 @@ show();
   if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><a class="btn" href="index.html" style="display:inline-block;text-decoration:none">Voltar ao sistema principal</a></div>';
  }
  async function invoke(action,payload){
-  const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{})});
+  const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{}),headers:{'x-client-info':'supabase-js/2.120.1; platform=browser sge-generation='+remoteGeneration}});
   if(result.error)throw new Error(result.error.message||'Falha na comunicação com o servidor.');
   if(result.data&&result.data.error)throw new Error(result.data.error);
   if(result.data&&Array.isArray(result.data.failed)&&result.data.failed.length){
@@ -391,7 +391,7 @@ show();
   // Após reset, descartar o roster local antigo antes de qualquer tentativa de o reenviar.
   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
   if(resetError||!resetState)throw new Error('Não foi possível validar a versão de reset do sistema. A lista local não será sincronizada.');
-  const remoteGeneration=Number(resetState.generation||0);
+  remoteGeneration=Number(resetState.generation||0);
   const localGeneration=Number(localStorage.getItem('sge_system_reset_generation')||0);
   if(remoteGeneration!==localGeneration){
     try{localStorage.removeItem(KEY);localStorage.removeItem('rh_prof_v2_pending');}catch(_){}
