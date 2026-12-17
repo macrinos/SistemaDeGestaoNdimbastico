@@ -228,12 +228,13 @@
     if(nameHeader&&nameHeader.row>25)firstDataRow=16;
     const hasExplicitMFD=grid.slice(0,Math.min(grid.length,Math.max(1,firstDataRow+1))).some(row=>(row||[]).some(cell=>classifyGradeType(cellText(cell))==='MFD'));
     const rows=[];
+    const maxColumns=Math.max(0,...grid.slice(0,firstDataRow+1).map(row=>row.length));
     for(let r=firstDataRow;r<grid.length;r++){
       const row=grid[r]||[],name=cellText(row[nameCol]);
       if(!isStudentName(name))continue;
       const grades=[];
-      for(let c=0;c<row.length;c++){
-        const cell=row[c];if(!cell)continue;
+      for(let c=0;c<maxColumns;c++){
+        const cell=row[c]||null;
         let discipline=disciplineFromSheet;
         if(header.disciplineRow>=0)discipline=classifyDiscipline(cellText(mergedHeader(sheet,header.disciplineRow,c)),learningPath)||discipline;
         if(!discipline)continue;
@@ -251,12 +252,13 @@
         }
         if(type==='MF'&&kind!=='final'&&!hasExplicitMFD)type='MFD';
         if(!type)continue;
-        const value=parseGradeValue(cell);if(value===null)continue;
-        const formula=cell.f?String(cell.f):'';
+        const value=cell?parseGradeValue(cell):null;
+        if(value===null&&cell&&cell.v!=null&&cell.v!=='')continue;
+        const formula=cell?.f?String(cell.f):'';
         grades.push({
           discipline_code:discipline.code,discipline_name:discipline.name,discipline_variant:discipline.variant||'',
-          grade_type:type,grade_value:roundSystemGrade(value),source_grade_value:value,raw_value:cell.v,raw_formula:formula,
-          source_sheet:sheetName,source_row:r+1,source_cell:encodeCell({r,c}),
+          grade_type:type,grade_value:value===null?null:roundSystemGrade(value),source_grade_value:value,raw_value:cell?.v??null,raw_formula:formula,
+          is_blank:value===null,source_sheet:sheetName,source_row:r+1,source_cell:encodeCell({r,c}),
           is_applicable:discipline.applicable!==false
         });
       }
@@ -517,7 +519,7 @@
         mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',
         formula:mini.raw_formula||'',reconciliation_method:proposal.method,
         corrections:proposal.corrections.map(item=>({grade_type:item.grade.grade_type,source_sheet:item.grade.source_sheet,
-          source_cell:item.grade.source_cell,original_value:item.grade.source_grade_value??item.grade.grade_value,
+          source_cell:item.grade.source_cell,original_value:item.grade.is_blank?null:(item.grade.source_grade_value??item.grade.grade_value),original_blank:!!item.grade.is_blank,
           proposed_value:item.value}))});
     }
     return {profile_key:profileKey,results,summary:{
