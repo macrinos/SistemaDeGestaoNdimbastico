@@ -4,6 +4,9 @@ on:
     branches: ['**']
     paths:
       - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'supabase/migrations/20261215195000_manual_academic_history_term_edits.sql'
+      - 'supabase/migrations/20261217110000_manual_academic_history_final_classes.sql'
+      - 'tests/manual-academic-history-term-postgres.test.js'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
@@ -16,6 +19,9 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'supabase/migrations/20261215195000_manual_academic_history_term_edits.sql'
+      - 'supabase/migrations/20261217110000_manual_academic_history_final_classes.sql'
+      - 'tests/manual-academic-history-term-postgres.test.js'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
@@ -54,6 +60,10 @@ jobs:
       - run: node tests/operational-year-import-postgres.test.js
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
+      - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_manual_test
+      - run: node tests/manual-academic-history-term-postgres.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_manual_test
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_xlsm_test
       - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
         env:

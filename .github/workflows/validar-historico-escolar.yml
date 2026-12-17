@@ -15,6 +15,7 @@ on:
       - "supabase/migrations/20261213213000_academic_history_workflows.sql"
       - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
       - "supabase/migrations/20261215*.sql"
+      - "supabase/migrations/20261217110000_manual_academic_history_final_classes.sql"
       - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
       - "js/academic-history*.js"
       - "js/app.js"
@@ -109,6 +110,7 @@ jobs:
               Path("supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"),
               Path("supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql"),
               Path("supabase/migrations/20261215195000_manual_academic_history_term_edits.sql"),
+              Path("supabase/migrations/20261217110000_manual_academic_history_final_classes.sql"),
           ]
           parsed_count = 0
           for path in paths:
@@ -117,7 +119,7 @@ jobs:
               parsed_count += len(statements)
               print(f"{path.name}: {len(statements)} statements — syntax OK")
 
-          manual_term_sql = paths[-1].read_text(encoding="utf-8")
+          manual_term_sql = Path("supabase/migrations/20261217110000_manual_academic_history_final_classes.sql").read_text(encoding="utf-8")
           assert "function private.save_manual_academic_history_term_internal" in manual_term_sql.lower()
           assert "function public.save_manual_academic_history_term" in manual_term_sql.lower()
           assert "security definer" in manual_term_sql.lower()
@@ -127,6 +129,8 @@ jobs:
           assert "academic_history_audit_log" in manual_term_sql
           assert "grade_source=case when" in manual_term_sql.lower()
           assert "required_for_enrollment=true" in manual_term_sql.lower()
+          assert "v_class_code not in ('7','8','9','eja1','eja2')" in manual_term_sql.lower()
+          assert "v_class_code in ('eja1','eja2')" in manual_term_sql.lower()
           assert "round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3,0)" in manual_term_sql.lower()
           assert "revoke all on function public.save_manual_academic_history_term" in manual_term_sql.lower()
           core = paths[0].read_text(encoding="utf-8")

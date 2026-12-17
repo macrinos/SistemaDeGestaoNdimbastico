@@ -52,3 +52,19 @@ create table public.academic_history_audit_log(
  action text not null check(action in ('created','updated','matched','rejected','committed','corrected','exported','deleted')),
  before_data jsonb,after_data jsonb,reason text,actor_id uuid references auth.users(id),occurred_at timestamptz not null default now()
 );
+
+create table public.academic_history_curriculum_disciplines(
+ id uuid primary key default gen_random_uuid(),
+ curriculum_id uuid not null references public.academic_history_curricula(id) on delete restrict,
+ discipline_code text not null,
+ discipline_name text not null,
+ aliases text[] not null default '{}',
+ sort_order integer not null,
+ required_for_enrollment boolean not null default true,
+ counts_in_average boolean not null default true,
+ counts_in_final_result boolean not null default true,
+ appears_on_certificate boolean not null default true,
+ is_foreign_language_slot boolean not null default false,
+ created_at timestamptz not null default now(),
+ constraint academic_history_curriculum_disciplines_unique unique(curriculum_id,discipline_code)
+);
