@@ -603,5 +603,5 @@
         manual_review_students:matchResults.filter(s=>s.match_status==='manual_review').length
       },read_only:true,ready_for_operational_write:false};
   }
-  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,roundSystemGrade,extractRosterSheet,extractGradeRows,evaluateFormulaAtTarget,reconcileStudentGrades,matchStudents,parseWorkbookBuffer,FORMULA_PROFILES});
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,roundSystemGrade,extractRosterSheet,extractGradeRows,evaluateFormulaAtTarget,proposeFormulaCorrection,reconcileStudentGrades,matchStudents,parseWorkbookBuffer,FORMULA_PROFILES});
 });
