@@ -3938,17 +3938,7 @@ function calcMFD(t1,t2,t3) {
   return Math.round(((v1||0)+(v2||0)+(v3||0))/3);
 }
 
-// A Pauta Final importada é a autoridade da MFD operacional.
-// Mantém o cálculo normal para notas que não vieram de uma importação oficial.
-function _sgeMFDBase(nota) {
-  const oficial=nota?._officialMfd;
-  if(oficial!==null&&oficial!==undefined&&oficial!==''){
-    const valor=Number(oficial);
-    if(Number.isFinite(valor))return valor;
-  }
-  return calcMFD(nota?.mt1,nota?.mt2,nota?.mt3);
-}
-if(typeof window!=='undefined')window._sgeMFDBase=_sgeMFDBase;
+
 
 function _sgeIsEducacaoFisica(disc) {
   return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
@@ -3976,7 +3966,7 @@ function calcMediaGeral(aluno, notas, ano) {
   const _isMap = notas instanceof Map;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-    const mfd = _sgeMFDBase(n);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const mark = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,isExame);
     tot += (mark !== null ? mark : 0);
   });
@@ -4510,7 +4500,7 @@ function calcSit(aluno, notas, ano) {
     let negativas=0, directas=0, nucleares=0, temRecurso=false;
     dd.forEach(d => {
       const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-      const mfd = _sgeMFDBase(n);
+      const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
       const notaFinal = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,true);
       const emFalta = notaFinal === null || notaFinal === undefined;
@@ -4529,7 +4519,7 @@ function calcSit(aluno, notas, ano) {
   let neg=0, sem=0;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-    const mfd = _sgeMFDBase(n);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,false);
     if(notaOficial===null || notaOficial===undefined) { sem++; neg++; return; }
     if(Number(notaOficial)<10) neg++;
@@ -5219,7 +5209,7 @@ function renderDashCharts(alunos,notas){
   if(alunos.length>0){
     const dd=discs(alunos[0]);
     const alunosPorId=new Map(alunos.map(a=>[String(a.id),a]));
-    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=_sgeMFDBase(n);return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
     const ctx4=$('ch-dis');
     if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
       type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
@@ -5970,7 +5960,7 @@ async function verAluno(id){
   let ntbl='';
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
-    const mfd=_sgeMFDBase(n);
+    const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     ntbl+='<tr><td>'+d+'</td>'
       +'<td class="tc">'+(n.mt1!==null?n.mt1:'--')+'</td>'
@@ -7149,7 +7139,7 @@ async function loadConselho(){
       if (calcSit(a,notasMap,S.ano) !== 'Recurso') return;
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const mark=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,true);
         if(mark===null || mark===undefined || Number(mark)<9.5) discsNeg.push(d);
       });
@@ -7157,7 +7147,7 @@ async function loadConselho(){
       let neg=0, sem=0;
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         if(notaOficial===null){sem++;neg++;discsNeg.push(d);return;}
         if(Number(notaOficial)<10){neg++;discsNeg.push(d);}
@@ -7260,7 +7250,7 @@ async function loadConselho(){
     if(isExame){
       dd.forEach(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const ne=n.ne, rec=n.rec;
         const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
         const markEfect=(rec!==null&&rec!==undefined&&rec!=='')?Math.round(Number(rec)):mt_calc;
@@ -7275,7 +7265,7 @@ async function loadConselho(){
     } else {
       dd.forEach(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const isNegDisc=discsNeg.includes(d);
         const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
@@ -7295,7 +7285,7 @@ async function loadConselho(){
     const notasNegJson = encodeURIComponent(JSON.stringify(
       discsNeg.reduce((acc,d)=>{
         const n2=getN_map(notasMap,a.id,d,S.ano);
-        const mfd2=_sgeMFDBase(n2);
+        const mfd2=(n2._officialMfd ?? calcMFD(n2.mt1,n2.mt2,n2.mt3));
         const mark2=_sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,isExame);
         acc[d]=mark2!==null&&mark2!==undefined?Math.round(mark2):0; return acc;
       },{})
@@ -7806,7 +7796,7 @@ function _abrirModalExportarActas() {
           const dNeg = [];
           ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
-            const mfd2=_sgeMFDBase(n2);
+            const mfd2=(n2._officialMfd ?? calcMFD(n2.mt1,n2.mt2,n2.mt3));
             const mark = _sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,true);
             if(mark===null || mark===undefined || Number(mark)<9.5) dNeg.push(d);
           });
@@ -8012,7 +8002,7 @@ async function loadPG(){
     } else if(isExame){
       cellsHtml=dd.map(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const ne=n.ne; const rec=n.rec;
         const ne_val=(ne!==null&&ne!==undefined)?ne:0;
         const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
@@ -8030,7 +8020,7 @@ async function loadPG(){
     } else {
       cellsHtml=dd.map(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
         if(notaOficial===null){sem++;neg++;}else if(Number(notaOficial)<10){neg++;}
@@ -8296,7 +8286,7 @@ async function previewTermo(aid, modoEdicao){
     let lns='';
     ddCol.forEach((d,di)=>{
       const n = getTermNote(d);
-      const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (_sgeMFDBase(n) ?? null) : null);
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? ((n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)) ?? null) : null);
       const mfd = aHist && aHist.classe!=='9' && aHist.classe!=='EJA2'
         ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,false)
         : mfdBase;
@@ -8357,7 +8347,7 @@ async function previewTermo(aid, modoEdicao){
       lnsExame = '';
       dd.forEach((d,di)=>{
         const n = getTermNote(d);
-        const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : (_sgeMFDBase(n) ?? null);
+        const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : ((n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)) ?? null);
         const mfd = mfdBase;
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
@@ -8925,7 +8915,7 @@ async function loadEst(){
       if(n.mt1!==null) valsT1.push(n.mt1);
       if(n.mt2!==null) valsT2.push(n.mt2);
       if(n.mt3!==null) valsT3.push(n.mt3);
-      const mfdFinal=_sgeMFDBase(n);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       let v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null){
         valsFin.push(v);
@@ -8998,7 +8988,7 @@ async function loadEst(){
     const dd2=discs(a); let neg=0;
     dd2.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfdFinal=_sgeMFDBase(n);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const v=tri?n['mt'+tri]:_sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null&&v<10) neg++;
     });
@@ -9098,7 +9088,7 @@ async function loadHonra(alunos,notas){
     let tot=0;
     dd.forEach(d=>{
       const n=getN(notas,a.id,d,S.ano);
-      const mfdFinal=_sgeMFDBase(n);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       tot += (v !== null ? v : 0);
     });
@@ -11411,7 +11401,7 @@ async function exportarExcelPG(){
     const cells=[];
     dd.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfd=_sgeMFDBase(n);
+      const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       if(notaOficial===null) sem++; else if(Number(notaOficial)<10) neg++;
       cells.push(
@@ -11470,7 +11460,7 @@ async function exportarExcelTermo(){
   aoa.push(['Disciplina','MT1','MT2','MT3','MFD']);
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
-    const mfd=_sgeMFDBase(n);
+    const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     aoa.push([
       d,
@@ -11483,7 +11473,7 @@ async function exportarExcelTermo(){
   aoa.push([]);
   // Média geral e situação
   const media=calcMediaGeral(a,notas,S.ano);
-  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); const mfd=_sgeMFDBase(n); return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2'); });
+  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)); return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2'); });
   const neg=notas2.filter(x=>x!==null&&x<10).length;
   const sem=notas2.filter(x=>x===null).length;
   let sit;
@@ -13986,7 +13976,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     let lns='';
     dd.forEach(d => {
       const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfdBase = aHist?._historicoCentral ? (n._historicMFD??null) : _sgeMFDBase(n);
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD??null) : (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const mfd = aHist?._historicoCentral ? mfdBase
         : (aHist ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2') : mfdBase);
       const neg = mfd!==null && Math.round(mfd)<10;
@@ -14007,7 +13997,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
         sitTxt = _sgeHistoricStatusLabel(aHist._historicoStatus,aHist.classe);
         sitColor = (sitTxt.includes('Não') || sitTxt==='Desistente') ? '#dc2626' : '#15803d';
       } else {
-        const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=_sgeMFDBase(n); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
+        const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
         const semNota = mfds.filter(v=>v===null).length;
         const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
         if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
@@ -14127,7 +14117,7 @@ async function imprimirTermoAnoAnt(ano) {
     let discRows = '';
     dd.forEach(disc => {
       const n = (window.getN||function(){return {mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null}})(todasNotas, a.id, disc, ano);
-      const mfdBase = a._historicoCentral ? (n._historicMFD??null) : _sgeMFDBase(n);
+      const mfdBase = a._historicoCentral ? (n._historicMFD??null) : (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const mfd = a._historicoCentral ? mfdBase
         : _sgeNotaFinalOficial(a,disc,n,ano,mfdBase,a.classe==='9'||a.classe==='EJA2');
       const neg = mfd !== null && mfd < 10;
@@ -14234,7 +14224,7 @@ async function editarAlunoAnoAnt(alunoId) {
     const f = (campo, val) => `<input type="number" min="0" max="20" step="0.01"
       style="width:52px;padding:3px 4px;background:var(--inp);border:1px solid var(--br);border-radius:4px;color:var(--tx);font-size:11px;text-align:center"
       data-disc="${disc}" data-campo="${campo}" value="${val !== null ? val : ''}">`;
-    const mfd = _sgeMFDBase(n);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const neg = mfd !== null && mfd < 10;
     notasHtml += `<tr style="border-bottom:1px solid var(--br)">
       <td style="padding:4px 6px;font-size:11px">${disc.slice(0,18)}</td>
@@ -16077,7 +16067,7 @@ async function loadDashboardComparacaoTurmas() {
       const dd = discs(a);
       const mfds = dd.map(d => {
         const n = getN(notas, a.id, d, S.ano);
-        const mfd=_sgeMFDBase(n);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       }).filter(v => v !== null);
       return mfds.length ? mfds.reduce((s, v) => s + v, 0) / mfds.length : null;

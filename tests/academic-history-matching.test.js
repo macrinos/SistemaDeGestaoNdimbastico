@@ -240,7 +240,7 @@ test('mantém em revisão candidato parcial da classe anterior compatível',()=>
  const result=operationalXlsm.matchStudents([
   {source_full_name:'João Manuel Silva',source_class_code:'8',source_school_year:'2025/2026'}
  ],[
-  {id:'old-7',nome:'João Manuel Costa',classe:'7.ª Classe',anoLectivo:'2024/2025'}
+  {id:'old-7',nome:'João Manuel Costa',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'aprovado'}
  ],[]);
  assert.equal(result[0].match_status,'manual_review');
  assert.equal(result[0].match_candidates[0].id,'old-7');
@@ -259,7 +259,7 @@ test('permite transição do 1.º EJA para o 2.º EJA',()=>{
  const result=operationalXlsm.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'EJA2',source_school_year:'2025/2026'}
  ],[
-  {id:'eja1',nome:'Ana Maria Costa',classe:'1.º Ano EJA',anoLectivo:'2024/2025'}
+  {id:'eja1',nome:'Ana Maria Costa',classe:'1.º Ano EJA',anoLectivo:'2024/2025',final_status:'aprovado'}
  ],[]);
  assert.equal(result[0].match_status,'manual_review');
  assert.equal(result[0].match_candidates[0].id,'eja1');
