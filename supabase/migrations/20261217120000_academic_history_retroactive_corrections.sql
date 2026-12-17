@@ -114,6 +114,7 @@ declare
   v_after jsonb;
   v_later_count integer := 0;
   v_conflict_count integer := 0;
+  v_operational_snapshots integer := 0;
   v_existing public.academic_history_change_sets%rowtype;
   v_later record;
 begin
@@ -369,6 +370,12 @@ begin
     'manual_override_conflicts',v_conflict_count,
     'requires_council_review',v_requires_council
   ) where id=v_change_id;
+  select count(*)::integer into v_conflict_count
+  from public.academic_history_change_dependencies
+  where change_set_id=v_change_id and dependency_type='manual_override'
+    and dependency_status='manual_conflict';
+  select count(*)::integer into v_operational_snapshots
+  from public.academic_history_change_operational_snapshots where change_set_id=v_change_id;
 
   insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
   values('academic_history_correction',v_change_id::text,'created',
@@ -382,6 +389,7 @@ begin
     'impact',jsonb_build_object(
       'later_enrollments_affected',v_later_count,
       'manual_override_conflicts',v_conflict_count,
+      'operational_identity_records_to_update',v_operational_snapshots,
       'requires_council_review',v_requires_council
     ),
     'idempotent',false
