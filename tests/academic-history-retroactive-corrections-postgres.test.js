@@ -83,7 +83,7 @@ async function apply(changeId,version=1){
   await db.query("insert into public.academic_history_student_links(academic_student_id,current_student_id,current_school_year,linked_by,link_method) values($1,'history-student-2025','2025/2026',$2,'manual'),($1,'history-student-2026','2026/2027',$2,'manual')",[academicStudent,admin]);
   await db.query("insert into public.alunos(id,data) values"+
     "('history-student-2025',jsonb_build_object('anoLectivo','2025/2026','classe','8','nome','Aluno Histórico','processo',null,'dnasc',null,'sexo',null)),"+
-    "('history-student-2026',jsonb_build_object('anoLectivo','2026/2027','classe','9','nome','Nome Manual Posterior','processo',null,'dnasc',null,'sexo',null))");
+    "('history-student-2026',jsonb_build_object('anoLectivo','2026/2027','classe','9','nome',null,'processo',null,'dnasc',null,'sexo',null))");
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
   const closureLater=await db.query("insert into public.academic_year_closures(school_year,status) values('2025/2026','archived') returning id");
   const closureThird=await db.query("insert into public.academic_year_closures(school_year,status) values('2026/2027','archived') returning id");
@@ -133,7 +133,7 @@ async function apply(changeId,version=1){
   assert.equal(laterOperational.nome,'Aluno Corrigido');
   assert.equal(laterOperational.processo,'P-009');
   const conflictingOperational=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2026'")).rows[0];
-  assert.equal(conflictingOperational.nome,'Nome Manual Posterior','A edição manual do ano posterior não pode ser sobrescrita.');
+  assert.equal(conflictingOperational.nome,null,'Um campo limpo manualmente no ano posterior não pode ser preenchido pela propagação.');
   assert.equal(conflictingOperational.processo,'P-009','Os outros campos sem conflito devem propagar-se.');
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]));
@@ -155,7 +155,7 @@ async function apply(changeId,version=1){
   assert.equal(laterRolled.nome,'Aluno Histórico');
   assert.equal(laterRolled.processo,null);
   const conflictRolled=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2026'")).rows[0];
-  assert.equal(conflictRolled.nome,'Nome Manual Posterior');
+  assert.equal(conflictRolled.nome,null);
   assert.equal(conflictRolled.processo,null);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
