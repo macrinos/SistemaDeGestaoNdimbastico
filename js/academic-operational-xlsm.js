@@ -451,7 +451,7 @@
       if(overrides.has(key))return overrides.get(key);
       if(stack.includes(key))return null;
       const grade=byCell.get(key);if(!grade)return null;
-      if(!grade.raw_formula)return grade.grade_value===null||grade.grade_value===undefined?0:Number(grade.grade_value);
+      if(!grade.raw_formula)return Number(grade.source_grade_value??grade.grade_value??0);
       const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,overrides,[...stack,key]));
       return evaluated.supported?evaluated.value:null;
     };
@@ -464,7 +464,7 @@
     if(evaluateWithOverrides(equalTarget)===target){
       return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
     }
-    const originals=leaves.map(ref=>Number(byCell.get(ref)?.grade_value??0));
+    const originals=leaves.map(ref=>Number(byCell.get(ref)?.source_grade_value??byCell.get(ref)?.grade_value??0));
     let best=null;
     const zeroOverrides=new Map(leaves.map(ref=>[ref,0]));
     const intercept=evaluateWithOverrides(zeroOverrides);
