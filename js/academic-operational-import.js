@@ -1,0 +1,140 @@
+/* Camada de importação operacional de anos lectivos.
+ * A pré-visualização é pura (sem escrita). A confirmação e reversão só podem
+ * ocorrer através das RPC transaccionais do servidor.
+ */
+(function(root,factory){
+  const api=factory();
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  if(root)root.AcademicOperationalImport=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+  const norm=value=>String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
+    .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+  const text=value=>String(value??'').trim();
+  const round=value=>{const n=Number(value);return Number.isFinite(n)?Math.floor(n+0.5):null;};
+  const uid=()=>('imp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10));
+  const gradeField=type=>{
+    const t=String(type||'').toUpperCase();
+    if(/^(MAC|NPT|NPP|NP|MT)[123]$/.test(t))return t.toLowerCase();
+    if(t==='NE'||t==='REC')return t.toLowerCase();
+    return null;
+  };
+  const canonicalDiscipline=name=>{
+    const n=norm(name);
+    const aliases={
+      'ed fisica':'Ed. Física','educacao fisica':'Ed. Física','educacao moral e civica':'E.M.C',
+      'emc':'E.M.C','e m c':'E.M.C','educacao visual e plastica':'E.V.P','evp':'E.V.P',
+      'lingua portuguesa':'Língua Portuguesa','lingua inglesa':'Língua Inglesa','lingua francesa':'Língua Francesa',
+      'educacao laboral':'Ed. Laboral'
+    };
+    return aliases[n]||text(name);
+  };
+  const noteId=(studentId,discipline,year)=>studentId+'__'+discipline+'__'+String(year||'').replace(/\\//g,'_');
+  const unwrapStudent=raw=>{
+    const data=raw?.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data:{};
+    return {...data,...(raw||{}),nome:raw?.nome||raw?.name||raw?.full_name||data.nome||data.name||data.full_name||''};
+  };
+  const statusOf=row=>row.match_status|| (row.source_identity_status==='manual_review'?'manual_review':'new_student');
+  function buildPreview({workbooks,existingStudents=[],schoolYear,existingYear=false}={}){
+    if(!Array.isArray(workbooks)||!workbooks.length)throw new Error('Adicione pelo menos um livro XLSM.');
+    const errors=[],warnings=[],students=[],seen=new Set();
+    for(const book of workbooks){
+      const parsed=book.parsed||book;
+      const meta=parsed.metadata||{};
+      const year=text(meta.source_school_year||schoolYear);
+      const classCode=text(meta.source_class_code);
+      if(!year||year!==text(schoolYear))errors.push({code:'year_mismatch',file:book.fileName||meta.file_name||'',message:'O ano lectivo do livro não coincide com o ano seleccionado.'});
+      if(!classCode)errors.push({code:'class_missing',file:book.fileName||'',message:'Classe não identificada no livro.'});
+      if(parsed.read_only!==true)errors.push({code:'parser_contract',file:book.fileName||'',message:'O parser não declarou o resultado como leitura apenas.'});
+      if(!Array.isArray(parsed.students))errors.push({code:'students_missing',file:book.fileName||'',message:'O livro não contém uma lista de alunos interpretável.'});
+      for(const row of parsed.students||[]){
+        const sourceKey=[year,classCode,norm(row.source_full_name),text(row.source_order_number)].join('|');
+        if(seen.has(sourceKey)){errors.push({code:'duplicate_source_row',student:row.source_full_name,file:book.fileName||''});continue;}
+        seen.add(sourceKey);
+        const match=statusOf(row);
+        if(match==='manual_review'){
+          errors.push({code:'identity_review',student:row.source_full_name,file:book.fileName||'',candidates:row.match_candidates||[]});
+          continue;
+        }
+        const rec=row.reconciliation||{};
+        const review=(rec.summary?.review||0);
+        if(review)errors.push({code:'grade_reconciliation_review',student:row.source_full_name,file:book.fileName||'',count:review,details:(rec.results||[]).filter(x=>String(x.status||'').startsWith('review')||x.status==='missing_mini_grade')});
+        if(!row.diagnostics?.has_final)warnings.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||''});
+        if(!row.diagnostics?.has_mini)errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||''});
+        const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
+        if(match==='auto_matched'&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
+        const source=matched||{};
+        const studentId=uid();
+        const masterId=matched?(source.masterId||source.id):studentId;
+        const student={
+          id:studentId,masterId,nome:text(row.source_full_name),processo:text(row.source_process_number||source.processo),
+          sexo:text(row.source_sex||source.sexo),dnasc:text(row.source_birth_date||source.dnasc),
+          idadeFicheiro:row.source_age??source.idadeFicheiro??0,
+          classe:classCode,turma:text(meta.source_group),periodo:text(meta.source_shift),
+          anoLectivo:year,lingua:text(row.foreign_language||source.lingua),
+          vez:source.vez||'1ª',repetente:source.repetente||false,
+          _operationalImport:{source_file:book.fileName||meta.file_name||'',source_sheet:row.source_sheet||'',source_row:row.source_row||null,
+            matched_existing:!!matched,source_identity_status:row.source_identity_status||'',match_reason:row.match_reason||''}
+        };
+        const byDiscipline=new Map();
+        const mini=(rec.corrected_mini_grades?.length?rec.corrected_mini_grades:row.mini_grades)||[];
+        for(const g of mini){
+          const discipline=canonicalDiscipline(g.discipline_name||g.discipline_code);
+          if(!byDiscipline.has(discipline))byDiscipline.set(discipline,{id:noteId(studentId,discipline,year),alunoId:studentId,disciplina:discipline,anoLectivo:year,
+            mac1:null,npt1:null,npp1:null,np1:null,mt1:null,mac2:null,npt2:null,npp2:null,np2:null,mt2:null,
+            mac3:null,npt3:null,npp3:null,np3:null,mt3:null,ne:null,rec:null});
+          const field=gradeField(g.grade_type);
+          if(field)byDiscipline.get(discipline)[field]=g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value===null?null:Number(g.grade_value);
+          if(g.original_grade_value!==undefined||g.is_reconciled){
+            if(!byDiscipline.get(discipline)._importAudit)byDiscipline.get(discipline)._importAudit=[];
+            byDiscipline.get(discipline)._importAudit.push({type:g.grade_type,original:g.original_grade_value??null,operational:g.operational_value??g.reconciled_value??g.grade_value,source_sheet:g.source_sheet,source_cell:g.source_cell});
+          }
+        }
+        for(const official of row.final_grades||[]){
+          const discipline=canonicalDiscipline(official.discipline_name||official.discipline_code);
+          const note=byDiscipline.get(discipline);
+          if(!note)continue;
+          const field=gradeField(official.grade_type);
+          if(field&&/^MT[123]$/.test(official.grade_type))note[field]=round(official.grade_value);
+          if(official.grade_type==='NE')note.ne=round(official.grade_value);
+        }
+        for(const [discipline,note] of byDiscipline){
+          note.mt1=note.mt1===null?null:round(note.mt1);note.mt2=note.mt2===null?null:round(note.mt2);note.mt3=note.mt3===null?null:round(note.mt3);
+        }
+        const finalMfd=new Map((row.final_grades||[]).filter(g=>g.grade_type==='MFD').map(g=>[canonicalDiscipline(g.discipline_name||g.discipline_code),round(g.grade_value)]));
+        for(const [discipline,note] of byDiscipline){
+          if(finalMfd.has(discipline)){
+            const vals=[note.mt1,note.mt2,note.mt3];
+            const calc=vals.every(v=>v===null)?null:round(vals.reduce((sum,v)=>sum+(v??0),0)/3);
+            if(calc!==null&&calc!==finalMfd.get(discipline))errors.push({code:'operational_mfd_mismatch',student:student.nome,discipline,calculated:calc,official:finalMfd.get(discipline)});
+            note._officialMfd=finalMfd.get(discipline);
+          }
+        }
+        students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,fileName:book.fileName||meta.file_name||''});
+      }
+    }
+    const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
+    if(allYears.size>1)errors.push({code:'multiple_school_years'});
+    const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
+    const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
+    const payload={id:uid(),school_year:text(schoolYear),is_first_operational_year:!existingYear,created_at:new Date().toISOString(),
+      students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row},matched_existing_id:x.matched_existing_id})),
+      diagnostics:{student_count:students.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
+    return {payload,students,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
+  }
+  async function commitPreview(client,preview){
+    if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
+    if(!preview?.can_commit)throw new Error('A pré-visualização contém erros que impedem a importação.');
+    const {data,error}=await client.rpc('sge_commit_operational_year_import',{p_payload:preview.payload});
+    if(error)throw error;
+    return data;
+  }
+  async function rollbackImport(client,batchId){
+    if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
+    if(!text(batchId))throw new Error('Identificador da importação em falta.');
+    const {data,error}=await client.rpc('sge_rollback_operational_year_import',{p_batch_id:batchId});
+    if(error)throw error;
+    return data;
+  }
+  return Object.freeze({buildPreview,commitPreview,rollbackImport,canonicalDiscipline,gradeField,noteId,round});
+});
