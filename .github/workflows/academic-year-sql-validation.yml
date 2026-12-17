@@ -21,6 +21,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install PostgreSQL SQL parser
-        run: python -m pip install --disable-pip-version-check pglast==7.7
+        run: python -m pip install --disable-pip-version-check pglast==7.25
       - name: Parse every migration and SQL regression test
         run: python scripts/validate_academic_year_sql.py
