@@ -759,11 +759,8 @@ function _muxGetOrCreate(col) {
   }
 
   function _connect() {
-    if (!_supabaseClient || entry.dead || entry.listeners.size === 0) return;
-    if (entry.channel) {
-      try { _supabaseClient.removeChannel(entry.channel); } catch(_) {}
-      entry.channel = null;
-    }
+    // Um canal por tabela: listeners adicionais reutilizam a ligação existente.
+    if (!_supabaseClient || entry.dead || entry.listeners.size === 0 || entry.channel) return;
 
     const ch = _supabaseClient
       .channel('sge_mux_' + col + '_' + Date.now())
