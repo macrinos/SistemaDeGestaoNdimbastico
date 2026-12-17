@@ -6,6 +6,7 @@ const db=new Client({connectionString:process.env.DATABASE_URL});
 const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
 const manualMigration=fs.readFileSync('supabase/migrations/20261215195000_manual_academic_history_term_edits.sql','utf8');
 const migration=fs.readFileSync('supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql','utf8');
+const sessionsMigration=fs.readFileSync('supabase/migrations/20261217130000_academic_history_correction_sessions.sql','utf8');
 const admin='11111111-1111-4111-8111-111111111111';
 const academicStudent='22222222-2222-4222-8222-222222222222';
 
@@ -41,8 +42,10 @@ async function apply(changeId,version=1){
     language sql stable security invoker set search_path='' as $$
       select exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='active' and lower(p.role)='admin')
     $$`);
-  await db.query('create table public.academic_year_closures(id uuid primary key default gen_random_uuid(),school_year text not null,status text not null)');
+  await db.query('create table public.academic_year_closures(id uuid primary key default gen_random_uuid(),school_year text not null,status text not null,previous_version_id uuid)');
+  await db.query('create table public.academic_year_archives(id uuid primary key default gen_random_uuid(),closure_id uuid not null references public.academic_year_closures(id),archive_status text not null)');
   await db.query(migration);
+  await db.query(sessionsMigration);
 
   await db.query('insert into auth.users(id) values($1)',[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
@@ -78,8 +81,16 @@ async function apply(changeId,version=1){
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
   const closureLater=await db.query("insert into public.academic_year_closures(school_year,status) values('2025/2026','archived') returning id");
   const closureThird=await db.query("insert into public.academic_year_closures(school_year,status) values('2026/2027','archived') returning id");
+  for(const row of [closure.rows[0],closureLater.rows[0],closureThird.rows[0]]){
+    await db.query("insert into public.academic_year_archives(closure_id,archive_status) values($1,'verified')",[row.id]);
+  }
 
   const patch={student:{full_name:'Aluno Corrigido',process_number:'P-009'},enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,patch,'without-session'));
+  const session=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão administrativa do arquivo escolar 2024/2025']);
+  assert.equal(session.rows[0].result.status,'open');
+  const sameSession=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão administrativa do arquivo escolar 2024/2025']);
+  assert.equal(sameSession.rows[0].result.session_id,session.rows[0].result.session_id);
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(prepared.status,'previewed');
   assert.equal(prepared.impact.later_enrollments_affected,2);
@@ -154,11 +165,15 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>apply(racePreview.change_set_id));
 
 
+  const closedSession=await db.query("select public.close_historical_academic_correction_session($1) as result",[session.rows[0].result.session_id]);
+  assert.equal(closedSession.rows[0].result.status,'closed');
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'E'}},'closed-session'));
+  await assert.rejects(()=>db.query("select public.open_historical_academic_correction_session($1,$2)",[closure.rows[0].id,'Motivo curto']));
   await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
   assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
 
-  console.log('PASS: preview, idempotência, identidade central propagada aos três anos, unicidade do processo, impacto posterior, conflito manual, aplicação, Conselho, ratificação, rollback e conflito concorrente.');
+  console.log('PASS: sessão histórica auditada, bloqueio sem sessão/expirada/fechada, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência.');
   await db.end();
 })().catch(async error=>{
   console.error(error);
