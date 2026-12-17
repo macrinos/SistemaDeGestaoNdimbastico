@@ -13,9 +13,9 @@ function renderPreview(){
  errors.innerHTML=(p.errors||[]).map(e=>'<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(e.code)+'</b> — '+esc(e.student||e.file||e.message||'Requer revisão')+(e.discipline?' · '+esc(e.discipline):'')+'</div>').join('')||'<div class="alert a-ok">Sem bloqueios detectados.</div>';
  const list=$('sge-oper-import-students');
  list.innerHTML=p.students.map((x,i)=>{
-  const candidates=x.source.match_candidates||[];
+  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
-  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:230px"><option value="">Seleccionar aluno existente…</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.reason||'candidato')+'</option>').join('')+'</select>':'';
+  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:230px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.reason||'candidato')+'</option>').join('')+'</select>':'';
   return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
  }).join('');
  $('sge-oper-import-confirm').disabled=!p.can_commit;
