@@ -43,7 +43,10 @@ const normalizeSex=value=>/^(f|fem|feminino)$/i.test(String(value||''))?'F':
   /^(m|masc|masculino)$/i.test(String(value||''))?'M':'';
 const identityKey=row=>{
   const process=matching.normalizeProcessNumber(row.source_process_number);
-  const birth=matching.normalizeIdentityDate(row.source_birth_date);
+  const rawBirth=String(row.source_birth_date||'').trim();
+  const iso=rawBirth.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  const dmy=rawBirth.match(/^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/);
+  const birth=iso?iso[1]+'-'+iso[2]+'-'+iso[3]:dmy?dmy[3]+'-'+dmy[2].padStart(2,'0')+'-'+dmy[1].padStart(2,'0'):'';
   const sex=normalizeSex(row.source_sex);
   const name=matching.normalizeStudentName(row.source_full_name);
   if(process)return 'process:'+process+'|birth:'+birth+'|sex:'+sex;
