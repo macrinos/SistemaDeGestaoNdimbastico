@@ -177,7 +177,7 @@
       const sexHeader=findHeaderColumn(grid,['Género','Genero','Sexo']);
       const languageHeader=findHeaderColumn(grid,['Opção de língua','Língua estrangeira','Língua']);
       const birthHeader=findHeaderColumn(grid,['Data de nascimento','Nascimento']);
-      const inferredEnrollmentCol=orderHeader&&orderHeader.col+1!==nameCol?orderHeader.col+1:-1;
+      const inferredEnrollmentCol=orderHeader&&orderHeader.col+1!==nameCol&&orderHeader.col+1!==processHeader?.col?orderHeader.col+1:-1;
       const enrollmentCol=enrollmentHeader?.col??inferredEnrollmentCol;
       const processCol=processHeader?.col??-1;
       for(let r=headerRow+1;r<grid.length;r++){
