@@ -128,6 +128,14 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     auto:book.parsed.students.filter(row=>row.match_status==='auto_matched').length,
     new:book.parsed.students.filter(row=>row.match_status==='new_student').length,
     manual:book.parsed.students.filter(row=>row.match_status==='manual_review').length,
+    manualCandidateClasses:book.parsed.students.filter(row=>row.match_status==='manual_review').reduce((acc,row)=>{
+      for(const item of row.match_candidates||[]){
+        const candidate=firstYearStudents.find(student=>String(student.id)===String(item.id));
+        const key=String(candidate?.classe||'unknown');
+        acc[key]=(acc[key]||0)+1;
+      }
+      return acc;
+    },{}),
     manualEvidence:book.parsed.students.filter(row=>row.match_status==='manual_review').reduce((acc,row)=>{
       const sourceBirth=normalizeDate(row.source_birth_date),sourceSex=normalizeSex(row.source_sex);
       for(const item of row.match_candidates||[]){
