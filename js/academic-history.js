@@ -1256,6 +1256,17 @@ async function ratifyRetroactiveCorrection(changeSetId,reason){
   p_change_set_id:String(changeSetId),p_reason:String(reason||'')
  });
 }
+async function getYearClosureStatus(year){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode consultar o estado de encerramento.');
+ const key=String(year||'').trim();
+ if(!key)throw new Error('Ano lectivo não indicado.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ const rows=await fetchHistoryRows(client,'academic_year_closures',
+  'id,school_year,closure_version,status,archived_at,opened_at',
+  q=>q.eq('school_year',key).order('closure_version',{ascending:false}));
+ return rows[0]||null;
+}
 async function listRetroactiveCorrections(year){
  if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode consultar correcções retroactivas.');
  const key=String(year||'').trim();
@@ -1477,6 +1488,7 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  rollbackRetroactiveCorrection,
  ratifyRetroactiveCorrection,
  listRetroactiveCorrections,
+ getYearClosureStatus,
  renderStudentHistory,
  openImport,
  buildIncompleteHistoryRows,
