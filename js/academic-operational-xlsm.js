@@ -224,6 +224,7 @@
     const header=sheetHeaderRows(grid,learningPath,sheet);
     const nameHeaders=getNameColumns(grid);
     const nameHeader=nameHeaders.sort((a,b)=>a.row-b.row)[0];
+    const hasExplicitMFD=grid.slice(0,Math.min(grid.length,Math.max(1,firstDataRow))).some(row=>(row||[]).some(cell=>classifyGradeType(cellText(cell))==='MFD'));
     let nameCol=nameHeader?.col??2,firstDataRow=nameHeader?nameHeader.row+1:15;
     if(nameHeader&&nameHeader.row>25)firstDataRow=16;
     const rows=[];
@@ -240,7 +241,7 @@
         if(header.gradeRow>=0)type=classifyGradeType(cellText(mergedHeader(sheet,header.gradeRow,c)));
         const period=detectPeriodForColumn(sheet,c,firstDataRow);
         if(period&&/^(MAC|NPT|NPP|NP|MT)[123]?$/.test(type))type=type.replace(/[123]$/,'')+period;
-        if(type==='MF'&&kind!=='final')type='MFD';
+        if(type==='MF'&&kind!=='final'&&!hasExplicitMFD)type='MFD';
         if(!type){
           // Rótulos de componentes podem estar em linhas diferentes do cabeçalho curricular.
           for(let hr=Math.max(0,firstDataRow-8);hr<firstDataRow;hr++){
