@@ -10,7 +10,19 @@ function renderPreview(){
  const summary=$('sge-oper-import-summary');
  summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+p.summary.errors+'</b> bloqueios';
  const errors=$('sge-oper-import-errors');
- errors.innerHTML=(p.errors||[]).map(e=>{
+ const warningHtml=(p.warnings||[]).map(w=>{
+  const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
+  const details=(w.details||[]).map(d=>{
+   const parts=[d.discipline_name||d.discipline_code,d.grade_type,
+    d.mini_value!==undefined?'Mini-Pauta: '+d.mini_value:null,
+    d.official_value!==undefined?'Pauta Final: '+d.official_value:null,
+    d.official_source_sheet||null,d.official_source_cell||null].filter(Boolean);
+   return parts.join(' · ');
+  }).filter(Boolean).join(' | ');
+  return '<div style="padding:7px 8px;border-bottom:1px solid var(--bd)"><b>Pauta Final prevalece</b> — '+esc(context)+
+   '<div style="font-size:12px;color:var(--tx2)">'+esc(w.count||0)+' classificação(ões) reconciliada(s) pela fonte oficial'+(details?' · '+esc(details):'')+'</div></div>';
+ }).join('');
+ const errorHtml=(p.errors||[]).map(e=>{
   const context=[e.student,e.file,e.message].filter(Boolean).join(' · ')||'Requer revisão';
   const count=e.count?'<div style="font-size:12px;color:var(--tx2)">'+esc(e.count)+' classificação(ões)/ocorrência(s) a rever</div>':'';
   const details=(e.details||[]).map(d=>{
@@ -18,7 +30,9 @@ function renderPreview(){
    return parts.join(' · ');
   }).filter(Boolean).join(' | ');
   return '<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(e.code)+'</b> — '+esc(context)+count+(details?'<div style="font-size:12px;color:var(--tx2);margin-top:3px">'+esc(details)+'</div>':'')+'</div>';
- }).join('')||'<div class="alert a-ok">Sem bloqueios detectados.</div>';
+ }).join('');
+ errors.innerHTML=(warningHtml?'<div class="alert a-warn"><b>Classificações oficiais aplicadas</b></div>'+warningHtml:'')+
+  (errorHtml||'<div class="alert a-ok">Sem bloqueios detectados.</div>');
  const list=$('sge-oper-import-students');
  list.innerHTML=p.students.map((x,i)=>{
   const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,reason:'aluno existente'}));
