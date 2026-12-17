@@ -43,6 +43,8 @@ jobs:
           node-version: 22
       - run: npm install --no-save pg https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz jszip @xmldom/xmldom --audit
       - run: node tests/operational-year-import-postgres.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
       - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
