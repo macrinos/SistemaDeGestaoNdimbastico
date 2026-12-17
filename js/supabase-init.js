@@ -771,7 +771,7 @@ function _muxGetOrCreate(col) {
         { event: '*', schema: 'public', table: col },
         payload => {
           const { eventType, new: newRow, old: oldRow } = payload;
-          _notifyAll(eventType, newRow, oldRow).catch(() => {});
+          _notifyAll(eventType, newRow, oldRow);
         }
       )
       .subscribe(status => {
