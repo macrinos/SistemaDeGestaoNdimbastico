@@ -438,8 +438,10 @@
     leaves=[...new Set(leaves)];
     if(!targetRecord.raw_formula||!leaves.length)return {supported:false,reason:'no_editable_formula_inputs',corrections:[]};
     if(leaves.length>3)return {supported:false,reason:'too_many_formula_inputs',corrections:[]};
+    const officialCellValues=options?.officialCellValues instanceof Map?options.officialCellValues:new Map(Object.entries(options?.officialCellValues||{}));
     const evaluateCell=(ref,overrides,stack)=>{
       const key=String(ref).replace(/\$/g,'');
+      if(officialCellValues.has(key))return officialCellValues.get(key);
       if(overrides.has(key))return overrides.get(key);
       if(stack.includes(key))return null;
       const grade=byCell.get(key);if(!grade)return null;
@@ -477,13 +479,14 @@
     if(!best)return {supported:false,reason:'no_valid_integer_solution',corrections:[]};
     return {supported:true,method:'minimum_change_solver',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
-  function calculatedCellValue(rows,cell,stack=[]){
+  function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
     const key=String(cell||'').replace(/\$/g,'');
     if(!key||stack.includes(key))return null;
+    if(officialCellValues?.has(key))return officialCellValues.get(key);
     const grade=(rows||[]).find(item=>String(item.source_cell||'').replace(/\$/g,'')===key);
     if(!grade)return null;
     if(!grade.raw_formula)return grade.grade_value===null||grade.grade_value===undefined?0:Number(grade.grade_value);
-    const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key]));
+    const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key],officialCellValues));
     return evaluated.supported?roundSystemGrade(evaluated.value):null;
   }
   function reconcileStudentGrades(miniRows,finalRow,profileKey){
@@ -505,6 +508,7 @@
     const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type))
       .sort((a,b)=>({MT1:1,MT2:2,MT3:3,MFD:4}[a.grade_type]-{MT1:1,MT2:2,MT3:3,MFD:4}[b.grade_type]));
     const results=[];
+    const officialCellsBySheet=new Map();
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
       let mini=chooseMiniCandidate(miniBySlot.get(key));
@@ -518,7 +522,9 @@
       }
       const subjectRows=virtualRows.filter(g=>g.discipline_code===mini.discipline_code&&
         (g.discipline_variant||'')===(mini.discipline_variant||'')&&g.source_sheet===mini.source_sheet);
-      const calculated=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[]):mini.grade_value;
+      if(!officialCellsBySheet.has(mini.source_sheet))officialCellsBySheet.set(mini.source_sheet,new Map());
+      const officialCellValues=officialCellsBySheet.get(mini.source_sheet);
+      const calculated=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[],officialCellValues):mini.grade_value;
       const calculatedValue=calculated===null||calculated===undefined?mini.grade_value:roundSystemGrade(calculated);
       if(officialGrade.grade_type==='MFD'&&mini.raw_formula&&Number(calculatedValue)===Number(officialGrade.grade_value)){
         results.push({discipline_code:officialGrade.discipline_code,grade_type:'MFD',mini_value:mini.grade_value,
@@ -526,16 +532,18 @@
           status:Number(mini.grade_value)===Number(officialGrade.grade_value)?'matched':'reconciled_by_trimester_adjustments',
           reconciliation_method:'dependent_on_official_trimester_values',corrections:[]});
         mini.grade_value=roundSystemGrade(officialGrade.grade_value);
+        if(mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
         continue;
       }
       if(Number(calculatedValue)===Number(officialGrade.grade_value)){
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:mini.grade_value,calculated_value:calculatedValue,official_value:officialGrade.grade_value,status:'matched',corrections:[]});
         mini.grade_value=roundSystemGrade(officialGrade.grade_value);
+        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
         continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':'3';
-      const proposal=proposeFormulaCorrection(subjectRows,mini,officialGrade.grade_value,{period});
+      const proposal=proposeFormulaCorrection(subjectRows,mini,officialGrade.grade_value,{period,officialCellValues});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
@@ -552,6 +560,7 @@
       }
       mini.grade_value=roundSystemGrade(officialGrade.grade_value);
       mini.is_blank=false;
+      if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
         mini_value:calculatedValue,official_value:officialGrade.grade_value,status:'reconciled_proposal',
         formula:mini.raw_formula||'',reconciliation_method:proposal.method,corrections});
