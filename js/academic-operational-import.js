@@ -257,6 +257,24 @@
         const match=text(row.match_status||'new_student');
         if(match==='manual_review'){
           errors.push({code:'identity_review',student:name,file:book.fileName||'',candidates:row.match_candidates||[],reason:row.match_reason||''});
+          // Manter a linha visível na grelha para o administrador poder escolher
+          // um candidato ou confirmar explicitamente que se trata de um aluno novo.
+          const reviewId='review_'+stableFingerprint({year,classCode,group,name:norm(name),
+            process:text(row.source_process_number),enrollment:text(row.source_enrollment_number),
+            birth:text(row.source_birth_date),sex:text(row.source_sex),order});
+          const reviewStudent={
+            id:reviewId,masterId:reviewId,nome:name,processo:text(row.source_process_number),
+            sexo:text(row.source_sex),dnasc:text(row.source_birth_date),
+            idadeFicheiro:row.source_age??0,classe:classCode,turma:group,periodo:shift,
+            lingua:row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':'',
+            anoLectivo:year,matricula:text(row.source_enrollment_number),vez:'1ª',
+            _operationalImport:{mode:'roster_reconcile',source_file:book.fileName||'',
+              source_sheet:row.source_sheet||'',source_row:row.source_row||null,
+              matched_scope:'manual_review',match_reason:row.match_reason||''}
+          };
+          students.push({source:row,student:reviewStudent,notes:[],match_status:'manual_review',
+            matched_previous_student_id:null,existing_current_student_id:null,
+            requires_transition_review:!!row.requires_transition_review,fileName:book.fileName||''});
           continue;
         }
         const candidateId=text(row.matched_student_id);
