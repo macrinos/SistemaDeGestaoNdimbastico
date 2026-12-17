@@ -4,6 +4,7 @@ on:
     branches: ['**']
     paths:
       - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
