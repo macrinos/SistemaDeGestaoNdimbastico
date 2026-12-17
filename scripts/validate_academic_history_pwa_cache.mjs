@@ -9,8 +9,8 @@ for(const asset of ['js/app.js','js/academic-history.js']){
   assert.ok(html.includes(url),'index.html must load '+url);
   assert.ok(sw.includes('/'+url),'Service Worker must precache /'+url);
 }
-const importUrl='js/academic-operational-import.js?v=20261217-import11-roster5';
+const importUrl='js/academic-operational-import.js?v=20261217-import11-roster6';
 assert.ok(html.includes(importUrl),'index.html must load '+importUrl);
 assert.ok(sw.includes('/'+importUrl),'Service Worker must precache /'+importUrl);
-assert.match(sw,/const SW_VERSION = '[^']*roster-reconcile-20261217-7'/,'Service Worker cache version must be bumped for roster reconciliation.');
+assert.match(sw,/const SW_VERSION = '[^']*roster-reconcile-20261217-8'/,'Service Worker cache version must be bumped for roster reconciliation.');
 console.log('PASS: index.html and Service Worker precache the same version of the retroactive-history modules and session lifecycle.');
