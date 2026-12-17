@@ -78,6 +78,23 @@ test('arranque aguarda autenticação e reduz polling redundante', () => {
   assert.match(sync, /_RESET_GENERATION_RECHECK_MS = 5 \* 60 \* 1000/);
 });
 
+test('o canal Realtime só liga depois de o primeiro listener estar registado', () => {
+  const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
+  const muxStart = init.indexOf('function _muxGetOrCreate(col)');
+  const muxEnd = init.indexOf('function onSnapshot(queryOrDocRef', muxStart);
+  const onSnapshotEnd = init.indexOf('async function enableNetwork', muxEnd);
+  assert.ok(muxStart >= 0 && muxEnd > muxStart && onSnapshotEnd > muxEnd, 'blocos do multiplexador encontrados');
+
+  const mux = init.slice(muxStart, muxEnd);
+  const listener = init.slice(muxEnd, onSnapshotEnd);
+  assert.match(mux, /entry\.connect = _connect;/);
+  assert.doesNotMatch(mux, /_connect\(\);\s*return entry;/);
+
+  const registerAt = listener.indexOf('entry.listeners.set(listenId, listener);');
+  const connectAt = listener.indexOf('entry.connect();', registerAt);
+  assert.ok(registerAt >= 0 && connectAt > registerAt, 'o canal é ligado depois do registo do listener');
+});
+
 test('dispatcher Realtime síncrono não tenta usar catch de Promise', () => {
   const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
   assert.match(init, /function _notifyAll\(eventType, newRow, oldRow\)/);
