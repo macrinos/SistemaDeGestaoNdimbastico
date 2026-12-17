@@ -415,10 +415,13 @@ async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN
 // entre renders, mudanças de separador e rotinas concorrentes.
 const _readQueryCache = new Map();
 const _readQueryInflight = new Map();
+const _readQueryEpoch = new Map();
 const _READ_QUERY_CACHE_TTL = 12000;
 
 function _invalidateReadQueryCache(tableName) {
-  const prefix = String(tableName || '') + '|';
+  const table = String(tableName || '');
+  _readQueryEpoch.set(table, (_readQueryEpoch.get(table) || 0) + 1);
+  const prefix = table + '|';
   for (const key of _readQueryCache.keys()) {
     if (key.startsWith(prefix)) _readQueryCache.delete(key);
   }
@@ -453,6 +456,7 @@ function _queryCacheKey(queryOrColRef) {
 async function _getDocsSnapshot(queryOrColRef, forceNetwork) {
   if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
   const key = _queryCacheKey(queryOrColRef);
+  const tableEpoch = _readQueryEpoch.get(String(queryOrColRef.col)) || 0;
   const now = Date.now();
   if (!forceNetwork) {
     const cached = _readQueryCache.get(key);
@@ -468,7 +472,7 @@ async function _getDocsSnapshot(queryOrColRef, forceNetwork) {
     queryOrColRef.limitN || null
   ).then(rows => {
     const snapshot = _snapshotFromRows(rows);
-    if (!forceNetwork) {
+    if (!forceNetwork && (_readQueryEpoch.get(String(queryOrColRef.col)) || 0) === tableEpoch) {
       _readQueryCache.set(key, { snapshot, expiresAt: Date.now() + _READ_QUERY_CACHE_TTL });
       // Limite defensivo para não reter consultas antigas indefinidamente.
       while (_readQueryCache.size > 150) _readQueryCache.delete(_readQueryCache.keys().next().value);
@@ -667,8 +671,9 @@ function _muxGetOrCreate(col) {
   function _listenerSnapshot(listener, changes) {
     let rows = [...listener.cache.values()];
     const ref = listener.ref;
-    const orderField = ref.orderByField && _DIRECT_COLS.has(ref.orderByField) ? ref.orderByField : 'id';
-    const ascending = ref.orderByField ? ref.orderDir !== 'desc' : true;
+    const hasDirectOrder = !!(ref.orderByField && _DIRECT_COLS.has(ref.orderByField));
+    const orderField = hasDirectOrder ? ref.orderByField : 'id';
+    const ascending = hasDirectOrder ? ref.orderDir !== 'desc' : true;
     rows.sort((a, b) => {
       const av = a[orderField] == null ? '' : a[orderField];
       const bv = b[orderField] == null ? '' : b[orderField];
