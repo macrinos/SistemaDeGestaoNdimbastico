@@ -340,7 +340,7 @@ begin
       case when v_previous_data is not null then nullif(v_previous_data->>'masterId','') end,
       v_academic_id::text);
     v_before_data:=v_current_data;
-    v_after_data:=coalesce(v_current_data,'{}'::jsonb)||jsonb_strip_nulls(jsonb_build_object(
+    v_after_data:=(coalesce(v_current_data,'{}'::jsonb)-'academicRosterReview')||jsonb_strip_nulls(jsonb_build_object(
       'id',v_student_id,'masterId',v_master,'nome',v_name,'processo',v_process,'sexo',v_sex,
       'dnasc',nullif(v_student->>'dnasc',''),'idadeFicheiro',nullif(v_student->>'idadeFicheiro','')::numeric,
       'classe',v_student->>'classe','turma',v_student->>'turma','periodo',v_student->>'periodo',
@@ -445,6 +445,30 @@ begin
         v_batch||':'||v_student_id,auth.uid()
       ) returning * into v_enrollment;
       v_enrollment_created:=true;
+    end if;
+
+    -- A reprovação na classe imediatamente anterior nunca deve resultar numa progressão silenciosa.
+    -- Esta validação também cobre matrículas novas, não apenas matrículas já existentes no destino.
+    if v_previous_id is not null then
+      select * into v_previous_enrollment from public.academic_history_enrollments e
+       where e.academic_student_id=v_academic_id and e.school_year=v_prior
+       order by e.attempt_number desc,e.updated_at desc limit 1;
+      if found then
+        v_next_class:=case v_previous_enrollment.class_code
+          when '7' then '8' when '8' then '9' when 'EJA1' then 'EJA2' else null end;
+        if v_previous_enrollment.final_status='reprovado'
+           and v_student->>'classe'=v_next_class
+           and coalesce(v_enrollment.final_observation,'') not ilike '%VERIFICAR ALUNO%' then
+          update public.academic_history_enrollments
+           set final_status='por_apurar',
+               final_observation=concat_ws(' · ',nullif(trim(final_observation),''),'VERIFICAR ALUNO'),
+               updated_at=now()
+           where id=v_enrollment.id returning * into v_enrollment;
+          update public.alunos
+           set data=jsonb_set(coalesce(data,'{}'::jsonb),'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true)
+           where id=v_student_id;
+        end if;
+      end if;
     end if;
     v_after_enrollment:=to_jsonb(v_enrollment);
     select data into v_after_data from public.alunos where id=v_student_id;
