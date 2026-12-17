@@ -536,7 +536,7 @@
     const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type))
       .sort((a,b)=>({MT1:1,MT2:2,MT3:3,MFD:4}[a.grade_type]-{MT1:1,MT2:2,MT3:3,MFD:4}[b.grade_type]));
     const results=[];
-    const officialCellValues=new Map();
+    const officialCellValuesBySheet=new Map();
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
       let mini=chooseMiniCandidate(miniBySlot.get(key));
@@ -549,6 +549,8 @@
           official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});
         continue;
       }
+      if(!officialCellValuesBySheet.has(mini.source_sheet))officialCellValuesBySheet.set(mini.source_sheet,new Map());
+      const officialCellValues=officialCellValuesBySheet.get(mini.source_sheet);
       const subjectRows=virtualRows.filter(g=>g.discipline_code===mini.discipline_code&&
         (g.discipline_variant||'')===(mini.discipline_variant||'')&&g.source_sheet===mini.source_sheet);
       const calculatedRaw=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[],officialCellValues):
