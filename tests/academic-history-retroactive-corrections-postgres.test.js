@@ -168,12 +168,19 @@ async function apply(changeId,version=1){
   const closedSession=await db.query("select public.close_historical_academic_correction_session($1) as result",[session.rows[0].result.session_id]);
   assert.equal(closedSession.rows[0].result.status,'closed');
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'E'}},'closed-session'));
+  const expiring=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão complementar do arquivo escolar']);
+  await db.query("update public.academic_history_correction_sessions set expires_at=now()-interval '1 minute' where id=$1",[expiring.rows[0].result.session_id]);
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'F'}},'expired-session'));
+  const reopened=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Nova sessão após expiração']);
+  assert.equal(reopened.rows[0].result.reused,false);
+  assert.notEqual(reopened.rows[0].result.session_id,expiring.rows[0].result.session_id);
+  await db.query("select public.close_historical_academic_correction_session($1)",[reopened.rows[0].result.session_id]);
   await assert.rejects(()=>db.query("select public.open_historical_academic_correction_session($1,$2)",[closure.rows[0].id,'curto']));
   await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
   assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
 
-  console.log('PASS: sessão histórica auditada, bloqueio sem sessão/expirada/fechada, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência.');
+  console.log('PASS: sessão histórica auditada, bloqueio sem sessão/expirada/fechada, renovação após expiração, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência.');
   await db.end();
 })().catch(async error=>{
   console.error(error);
