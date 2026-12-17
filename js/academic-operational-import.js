@@ -128,7 +128,7 @@
           const field=gradeField(official.grade_type);
           if(field&&/^MT[123]$/.test(official.grade_type)){
             const originalGrade=(note._sourceGrades||[]).find(g=>g.grade_type===official.grade_type&&(g.discipline_variant||'')===(official.discipline_variant||''));
-            const original=originalGrade?{value:originalGrade.grade_value,raw_value:originalGrade.raw_value,raw_formula:originalGrade.raw_formula,
+            const original=originalGrade?{value:originalGrade.original_grade_value??originalGrade.raw_value??originalGrade.grade_value,raw_value:originalGrade.raw_value,raw_formula:originalGrade.raw_formula,
               source_sheet:originalGrade.source_sheet,source_cell:originalGrade.source_cell,source_row:originalGrade.source_row}:null;
             note[field]=round(official.grade_value);
             if(!note._sourceGrades)note._sourceGrades=[];
@@ -158,9 +158,17 @@
         for(const [discipline,note] of byDiscipline){
           note.mt1=note.mt1===null?null:round(note.mt1);note.mt2=note.mt2===null?null:round(note.mt2);note.mt3=note.mt3===null?null:round(note.mt3);
         }
-        const finalMfd=new Map((row.final_grades||[]).filter(g=>g.grade_type==='MFD').map(g=>[canonicalDiscipline(g.discipline_name||g.discipline_code),round(g.grade_value)]));
+        const finalMfd=new Map(officialGrades.filter(g=>g.grade_type==='MFD').map(g=>[canonicalDiscipline(g.discipline_name||g.discipline_code),round(g.grade_value)]));
         for(const [discipline,note] of byDiscipline){
-          if(finalMfd.has(discipline)){const official=(row.final_grades||[]).find(g=>g.grade_type==='MFD'&&canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline);note._officialMfd=finalMfd.get(discipline);note._officialMfdRaw=Number(official?.source_grade_value??official?.grade_value??finalMfd.get(discipline));}
+          if(finalMfd.has(discipline)){
+            const official=officialGrades.find(g=>g.grade_type==='MFD'&&canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline);
+            note._officialMfd=finalMfd.get(discipline);
+            note._officialMfdRaw=Number(official?.source_grade_value??official?.grade_value??finalMfd.get(discipline));
+            if(!note._importAudit)note._importAudit=[];
+            note._importAudit.push({kind:'official_final_authority',discipline_code:note.discipline_code,discipline,grade_type:'MFD',
+              mini_original_value:null,official_value:official?.source_grade_value??official?.grade_value,
+              official_source_sheet:official?.source_sheet||'',official_source_cell:official?.source_cell||''});
+          }
         }
         students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,fileName:book.fileName||meta.file_name||''});
       }
