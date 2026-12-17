@@ -120,6 +120,9 @@
 <!-- Histórico Escolar Central: normalização, leitura XLSM, revisão e consulta -->
 <script defer src="js/academic-history-matching.js?v=20261214-current-roster-ignore2"></script>
 <script defer src="js/academic-history-xlsm.js"></script>
+<script defer src="js/academic-operational-xlsm.js?v=20261217-parser2"></script>
+<script defer src="js/academic-operational-import.js?v=20261217-import2"></script>
+<script defer src="js/academic-operational-import-ui.js?v=20261217-ui2"></script>
 <script defer src="js/academic-history.js?v=20261215-archive-transition-incomplete1"></script>
 
 <!-- Importação de listas nominais com várias turmas (Lista dos Alunos) -->
@@ -1875,6 +1878,25 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
       <!-- SUB-ABA: SISTEMA (apenas para admins) -->
       <div id="def-sub-sistema" class="def-system-layout">
+
+<div id="sge-oper-import-card" class="card admin-only" style="margin-bottom:14px">
+        <div class="card-title mb">📚 Importar Ano Lectivo</div>
+        <div class="alert a-in" style="margin-bottom:12px">Importa os livros XLSM como dados operacionais. A pré-visualização não grava dados; a confirmação usa uma transacção no servidor e mantém um lote reversível.</div>
+        <div class="g2" style="gap:10px;align-items:end">
+          <div class="fg"><label class="fl" for="sge-oper-import-year">Ano lectivo dos livros</label><input id="sge-oper-import-year" class="fc" type="text" placeholder="2024/2025"></div>
+          <div class="fg"><label class="fl" for="sge-oper-import-files">Livros Excel (.xlsm)</label><input id="sge-oper-import-files" class="fc" type="file" accept=".xlsm,.xlsx" multiple></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-p" id="sge-oper-import-preview" type="button">🔍 Analisar e pré-visualizar</button><button class="btn btn-s" id="sge-oper-import-confirm" type="button" disabled>Confirmar importação</button></div>
+        <div id="sge-oper-import-status" style="font-size:12px;margin:8px 0;color:var(--tx2)">A aguardar selecção dos livros.</div>
+        <div id="sge-oper-import-summary" style="font-size:12px;margin:8px 0"></div>
+        <div id="sge-oper-import-errors" style="max-height:220px;overflow:auto;font-size:12px"></div>
+        <div id="sge-oper-import-students-wrap" style="display:none;max-height:360px;overflow:auto;margin-top:10px">
+          <table class="tbl"><thead><tr><th>Aluno</th><th>Classe/Turma</th><th>Identificação na origem</th><th>Associação</th><th>Revisão manual</th><th>Disciplinas</th></tr></thead><tbody id="sge-oper-import-students"></tbody></table>
+        </div>
+        <hr style="margin:14px 0;border-color:var(--bd)">
+        <div class="card-title" style="font-size:13px;margin-bottom:8px">Histórico de importações e reversões</div>
+        <div id="sge-oper-import-batches" style="font-size:12px">A carregar lotes…</div>
+      </div>
 
         <section class="def-system-section">
           <header class="def-section-heading">

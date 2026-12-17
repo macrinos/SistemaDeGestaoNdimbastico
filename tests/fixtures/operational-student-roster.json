@@ -1,0 +1,118 @@
+{
+  "_comment": "Dados inteiramente fictícios. Estrutura alinhada aos registos locais de alunos e ao envelope Supabase id + data JSONB. Não contém dados de produção.",
+  "local_records": [
+    {
+      "id": "mat-2024-001",
+      "processo": "TEST-0001",
+      "nome": "Ana Maria Silva",
+      "sexo": "F",
+      "dnasc": "2009-03-12",
+      "classe": "7",
+      "turma": "A",
+      "periodo": "Manhã",
+      "lingua": "Inglês",
+      "anoLectivo": "2024/2025",
+      "masterId": "pessoa-teste-001",
+      "vez": "1"
+    },
+    {
+      "id": "mat-2024-002",
+      "processo": "TEST-0002",
+      "nome": "Carlos Alberto Costa",
+      "sexo": "M",
+      "dnasc": "2008-11-02",
+      "classe": "7",
+      "turma": "A",
+      "periodo": "Manhã",
+      "lingua": "Inglês",
+      "anoLectivo": "2024/2025",
+      "masterId": "pessoa-teste-002",
+      "vez": "1"
+    },
+    {
+      "id": "mat-2025-001",
+      "processo": "TEST-0001",
+      "nome": "Ana Maria Silva",
+      "sexo": "F",
+      "dnasc": "2009-03-12",
+      "classe": "8",
+      "turma": "B",
+      "periodo": "Tarde",
+      "lingua": "Inglês",
+      "anoLectivo": "2025/2026",
+      "masterId": "pessoa-teste-001",
+      "vez": "2"
+    },
+    {
+      "id": "mat-2025-002",
+      "processo": "TEST-0003",
+      "nome": "Carlos Alberto Costa",
+      "sexo": "M",
+      "dnasc": "2009-11-02",
+      "classe": "8",
+      "turma": "A",
+      "periodo": "Manhã",
+      "lingua": "Francês",
+      "anoLectivo": "2025/2026",
+      "masterId": "pessoa-teste-003",
+      "vez": "1"
+    }
+  ],
+  "supabase_rows": [
+    {
+      "id": "mat-2024-001",
+      "data": {
+        "processo": "TEST-0001",
+        "nome": "Ana Maria Silva",
+        "sexo": "F",
+        "dnasc": "2009-03-12",
+        "classe": "7",
+        "turma": "A",
+        "periodo": "Manhã",
+        "lingua": "Inglês",
+        "anoLectivo": "2024/2025",
+        "masterId": "pessoa-teste-001",
+        "vez": "1"
+      }
+    },
+    {
+      "id": "mat-2025-001",
+      "data": {
+        "processo": "TEST-0001",
+        "nome": "Ana Maria Silva",
+        "sexo": "F",
+        "dnasc": "2009-03-12",
+        "classe": "8",
+        "turma": "B",
+        "periodo": "Tarde",
+        "lingua": "Inglês",
+        "anoLectivo": "2025/2026",
+        "masterId": "pessoa-teste-001",
+        "vez": "2"
+      }
+    }
+  ],
+  "source_identity_cases": [
+    {
+      "name": "Silva Ana Maria",
+      "process_number": "TEST-0001",
+      "birth_date": "12/03/2009",
+      "sex": "F",
+      "expected": "auto_link"
+    },
+    {
+      "name": "Ana Maria Silva",
+      "process_number": "TEST-9999",
+      "birth_date": "2009-03-12",
+      "sex": "F",
+      "expected": "manual_review"
+    },
+    {
+      "name": "Carlos Alberto Costa",
+      "process_number": "TEST-0002",
+      "birth_date": "2008-11-02",
+      "sex": "M",
+      "expected": "auto_link"
+    }
+  ]
+}
