@@ -177,3 +177,12 @@ test('número de processo e data compatíveis permitem associação exacta', () 
  assert.equal(r.decision,'auto_link');
  assert.equal(r.student.id,'1');
 });
+
+
+test('normaliza valores textuais de sexo sem criar falso conflito', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',sex:'F'},
+  [{id:'1',name:'Ana Maria Silva',sexo:'Feminino'}]
+ );
+ assert.equal(r.decision,'auto_link');
+});
