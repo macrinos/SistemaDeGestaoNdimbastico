@@ -69,13 +69,13 @@ test('associa apenas nomes exactos únicos; semelhantes ficam para revisão e au
  global.window={AcademicHistoryMatching:matching};
  try{
   const rows=[
-   {source_full_name:'Ana Paula Silva'},
-   {source_full_name:'Ana Paula Silveira'},
-   {source_full_name:'João Pedro Costa'}
+   {source_full_name:'Ana Paula Silva',source_class_code:'7',source_school_year:'2025/2026'},
+   {source_full_name:'Ana Paula Silveira',source_class_code:'7',source_school_year:'2025/2026'},
+   {source_full_name:'João Pedro Costa',source_class_code:'7',source_school_year:'2025/2026'}
   ];
   const result=parser.matchStudents(rows,[
-   {id:'a1',name:'Ana Paula Silva'},
-   {id:'a2',name:'Ana Paula Silva'}
+   {id:'a1',name:'Ana Paula Silva',class_code:'7',school_year:'2024/2025'},
+   {id:'a2',name:'Ana Paula Silva',class_code:'7',school_year:'2024/2025'}
   ],[]);
   assert.equal(result[0].match_status,'manual_review','homónimos exactos exigem decisão humana');
   assert.equal(result[1].match_status,'manual_review','semelhança não pode gerar associação automática');
@@ -105,7 +105,7 @@ test('parseWorkbookBuffer é somente leitura e devolve reconciliação e diagnó
  };
  try{
   const result=parser.parseWorkbookBuffer(new ArrayBuffer(0),'7ª Classe A - Manhã 2024 a 2025.xlsm',{
-   XLSX,matchStudents:true,currentStudents:[{id:'stu-1',name:'Ana Paula Silva'}]
+   XLSX,matchStudents:true,currentStudents:[{id:'stu-1',name:'Ana Paula Silva',class_code:'7',school_year:'2024/2025'}]
   });
   assert.equal(result.read_only,true);
   assert.equal(result.ready_for_operational_write,false);
