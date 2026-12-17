@@ -220,6 +220,11 @@ begin
       select data into v_previous_data from public.alunos
        where id=v_previous_id and data->>'anoLectivo'=v_prior for update;
       if not found then raise exception 'O candidato % não pertence ao ano imediatamente anterior (%).',v_previous_id,v_prior; end if;
+      if v_master is not null
+         and nullif(v_previous_data->>'masterId','') is not null
+         and v_master<>v_previous_data->>'masterId' then
+        raise exception 'O masterId do payload diverge do aluno do ano anterior. Revisão manual obrigatória.';
+      end if;
     end if;
     if v_current_id is not null then
       if v_current_id<>v_student_id then raise exception 'O ID do aluno existente não coincide com o ID preservado no payload.'; end if;
