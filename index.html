@@ -71,10 +71,10 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
 <!-- Supabase init (depois do SDK) — com paginação automática e onSnapshot optimizado -->
-<script defer src="js/supabase-init.js"></script>
+<script defer src="js/supabase-init.js?v=20261217-read-cache-realtime1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=20261214-users-reconcile2"></script>
+<script defer src="js/sge-sync.js?v=20261217-read-batch1"></script>
 
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
@@ -85,7 +85,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=20261214-year-data-access1"></script>
+<script defer src="js/app.js?v=20261217-auth-gate1"></script>
 <script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=20261216-termos-paginacao-13"></script>
 
