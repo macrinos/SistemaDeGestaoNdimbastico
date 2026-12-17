@@ -28,6 +28,10 @@ jobs:
           node-version: '22'
       - name: Validar módulo principal
         run: node --check js/app.js
+      - name: Instalar SheetJS para testar a selecção da folha Excel
+        run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
+      - name: Testar selecção da folha e separação de blocos do Importar Lista
+        run: node scripts/test-importar-lista-sheet-selection.mjs
       - name: Validar sincronização Supabase
         run: node --check js/sge-sync.js
       - name: Validar gestão de utilizadores
