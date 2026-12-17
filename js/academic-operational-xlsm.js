@@ -262,7 +262,7 @@
           is_applicable:discipline.applicable!==false
         });
       }
-      if(grades.length)rows.push({source_full_name:name,source_name_normalized:norm(name).toUpperCase(),source_sheet:sheetName,source_row:r+1,grades});
+      if(grades.length)rows.push({source_full_name:name,source_name_normalized:norm(name).toUpperCase(),source_order_number:cellText(row[nameCol-1]),source_sheet:sheetName,source_row:r+1,grades});
     }
     // Alguns livros antigos têm a primeira linha de alunos preenchida manualmente,
     // enquanto as linhas seguintes usam fórmulas. Inferimos apenas fórmulas
@@ -621,18 +621,36 @@
       for(const row of rows){
         const key=norm(row.source_full_name).toUpperCase();
         if(!miniByStudent.has(key))miniByStudent.set(key,[]);
-        miniByStudent.get(key).push(...row.grades);miniGradeCount+=row.grades.length;
+        miniByStudent.get(key).push({source_order_number:String(row.source_order_number||'').trim(),source_sheet:row.source_sheet,source_row:row.source_row,grades:row.grades});
+        miniGradeCount+=row.grades.length;
       }
     }
-    const finalByStudent=new Map(finalRows.map(row=>[row.source_name_normalized,row]));
+    const finalByStudent=new Map();
+    for(const row of finalRows){
+      const key=row.source_name_normalized;
+      if(!finalByStudent.has(key))finalByStudent.set(key,[]);
+      finalByStudent.get(key).push(row);
+    }
+    const rosterNameCounts=new Map();
+    for(const row of rosterRows)rosterNameCounts.set(row.source_name_normalized,(rosterNameCounts.get(row.source_name_normalized)||0)+1);
     const students=rosterRows.map(roster=>{
       const key=roster.source_name_normalized;
-      const finalRow=finalByStudent.get(key)||null;
-      const miniGrades=miniByStudent.get(key)||[];
+      const duplicateName=(rosterNameCounts.get(key)||0)>1;
+      const order=String(roster.source_order_number||'').trim();
+      const finalCandidates=finalByStudent.get(key)||[];
+      const finalByOrder=order?finalCandidates.filter(row=>String(row.source_order_number||'').trim()===order):[];
+      const finalRow=finalCandidates.length===1?finalCandidates[0]:finalByOrder.length===1?finalByOrder[0]:null;
+      const miniCandidates=miniByStudent.get(key)||[];
+      const miniByOrder=order?miniCandidates.filter(row=>row.source_order_number===order):[];
+      const selectedMiniRows=duplicateName?(miniByOrder.length?miniByOrder:[]):miniCandidates;
+      const miniGrades=selectedMiniRows.flatMap(row=>row.grades||[]);
+      const identityAmbiguous=duplicateName&&(!order||rosterRows.filter(row=>row.source_name_normalized===key&&String(row.source_order_number||'').trim()===order).length!==1||!miniByOrder.length);
       const profileKey=FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE';
       const reconciliation=finalRow?reconcileStudentGrades(miniGrades,finalRow,profileKey):{profile_key:profileKey,results:[],summary:{matched:0,proposals:0,review:0}};
-      return {...roster,final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
-        diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
+      return {...roster,source_identity_status:identityAmbiguous?'manual_review':duplicateName?'matched_by_name_and_order':'unique_name',
+        final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
+        diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,identity_ambiguous:identityAmbiguous,
+          final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
     });
     const matchResults=options?.matchStudents?matchStudents(students,options.currentStudents,options.priorYearStudents):students.map(s=>({...s,match_status:'not_evaluated'}));
     return {metadata,formula_profile_key:FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE',
