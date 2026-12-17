@@ -4,7 +4,7 @@ create schema if not exists auth;
 create schema if not exists private;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable as $$
-  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid
+  select '11111111-1111-4111-8111-111111111111'::uuid
 $$;
 create table public.profiles(id uuid primary key references auth.users(id),status text,role text);
 create or replace function private.can_manage_academic_history() returns boolean
