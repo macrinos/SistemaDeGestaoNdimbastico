@@ -362,8 +362,9 @@ test('reconcilia a precisão interna mesmo quando os valores arredondam para a m
  ];
  const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',
   grade_type:'MT1',grade_value:10,source_grade_value:10.4}]},'AY2526_REG7');
- assert.equal(result.results[0].status,'matched');
- assert.equal(result.results[0].corrections.length,0);
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.ok(result.results[0].corrections.length>0);
+ assert.equal(result.results[0].official_value,10);
 });
 
 test('recalcula MFD de 2025/2026 usando os MT oficiais já reconciliados',()=>{
