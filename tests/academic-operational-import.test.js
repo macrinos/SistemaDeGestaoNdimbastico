@@ -99,6 +99,14 @@ test('classificação existente apenas na Pauta Final preenche lacuna Mini-Pauta
  assert.equal(official.original_mini_value,null);
  assert.ok(note._importAudit.some(a=>a.kind==='official_final_fills_missing_mini'&&a.grade_type==='MT2'));
 });
+test('Pauta Final permite preparar classificações quando a Mini-Pauta inteira está ausente',()=>{
+ const source=row({mini_grades:[],reconciliation:{summary:{review:0},results:[]},diagnostics:{has_final:true,has_mini:false}});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ assert.ok(p.students[0].notes.length>0);
+ assert.equal(p.students[0].notes[0].mt1,11);
+ assert.ok(p.warnings.some(w=>w.code==='official_final_only'));
+});
 test('divergência sem classificação correspondente na Pauta Final continua bloqueada',()=>{
  const source=row({reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',grade_type:'MT1',status:'review_required_formula'}]},
   final_grades:row().final_grades.filter(g=>g.grade_type!=='MT1')});
