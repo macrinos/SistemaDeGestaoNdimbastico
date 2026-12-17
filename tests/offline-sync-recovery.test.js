@@ -40,3 +40,40 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
   assert.match(sw, /offline-sync-recovery1/);
 });
+
+
+test('leituras por ID são agrupadas em consultas IN e não em GET individuais', async () => {
+  const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+
+  assert.match(init, /op === 'in'\s*\)\s*q = q\.in\(field, Array\.isArray\(value\) \? value : \[\]\)/);
+  assert.match(init, /op === 'in'\s*\)\s*return Array\.isArray\(value\)/);
+
+  assert.match(sync, /fb\.where\('id', 'in', ids\)/);
+  assert.match(sync, /offset \+= 250/);
+  assert.doesNotMatch(sync, /fb\.getDoc\(fb\.doc\(fb\.collection\(fb\.db, item\.table\), item\.id\)\)/);
+
+  assert.match(app, /SB\.where\('id', 'in', loteIds\)/);
+  assert.match(app, /offset \+= 250/);
+  assert.doesNotMatch(app, /SB\.getDoc\(SB\.doc\(SB\.collection\(SB\.db, item\.col\), item\.id\)\)/);
+});
+
+test('cache de leituras deduplica pedidos e é invalidada por alterações', () => {
+  const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
+  assert.match(init, /const _readQueryInflight = new Map\(\)/);
+  assert.match(init, /const _READ_QUERY_CACHE_TTL = 12000/);
+  assert.match(init, /function _invalidateReadQueryCache\(tableName\)/);
+  assert.match(init, /_invalidateReadQueryCache\(docRef\.col\)/);
+  assert.match(init, /_invalidateReadQueryCache\(col\)/);
+  assert.match(init, /function _applyListenerEvent\(/);
+  assert.match(init, /function _notifyAll\(eventType, newRow, oldRow\)/);
+});
+
+test('arranque aguarda autenticação e reduz polling redundante', () => {
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  assert.match(app, /window\.addEventListener\('sge-login-ok', iniciarDepoisDaSessao/);
+  assert.doesNotMatch(app, /getDoc\(doc\(db, 'cfg', 'main'\)\)/);
+  assert.match(app, /_histPollingInterval = 15 \* 60 \* 1000/);
+  assert.match(app, /setInterval\(verificarNotificacoes, 60000\)/);
+  assert.match(sync, /_RESET_GENERATION_RECHECK_MS = 5 \* 60 \* 1000/);
+});
