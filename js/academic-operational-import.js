@@ -8,8 +8,8 @@
   if(root)root.AcademicOperationalImport=api;
 })(typeof globalThis!=='undefined'?globalThis:this,function(){
   'use strict';
-  const norm=value=>String(value??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
-    .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\\s+/g,' ');
+  const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim() .replace(/\s+/g,' ');
   const text=value=>String(value??'').trim();
   const round=value=>{const n=Number(value);return Number.isFinite(n)?Math.floor(n+0.5):null;};
   const uid=()=>('imp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10));
