@@ -7,6 +7,7 @@ const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','
 const manualMigration=fs.readFileSync('supabase/migrations/20261215195000_manual_academic_history_term_edits.sql','utf8');
 const migration=fs.readFileSync('supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql','utf8');
 const sessionsMigration=fs.readFileSync('supabase/migrations/20261217130000_academic_history_correction_sessions.sql','utf8');
+const propagationMigration=fs.readFileSync('supabase/migrations/20261217160000_academic_history_identity_propagation.sql','utf8');
 const admin='11111111-1111-4111-8111-111111111111';
 const academicStudent='22222222-2222-4222-8222-222222222222';
 
@@ -46,6 +47,7 @@ async function apply(changeId,version=1){
   await db.query('create table public.academic_year_archives(id uuid primary key default gen_random_uuid(),closure_id uuid not null references public.academic_year_closures(id),archive_status text not null)');
   await db.query(migration);
   await db.query(sessionsMigration);
+  await db.query(propagationMigration);
 
   await db.query('insert into auth.users(id) values($1)',[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
@@ -78,6 +80,10 @@ async function apply(changeId,version=1){
   const thirdGrade=await db.query(`insert into public.academic_history_grades
     (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
     values($1,'matematica','Matemática','MT1',18,'18') returning id`,[thirdEnrollment.rows[0].id]);
+  await db.query("insert into public.academic_history_student_links(academic_student_id,current_student_id,current_school_year,linked_by,link_method) values($1,'history-student-2025','2025/2026',$2,'manual'),($1,'history-student-2026','2026/2027',$2,'manual')",[academicStudent,admin]);
+  await db.query("insert into public.alunos(id,data) values"+
+    "('history-student-2025',jsonb_build_object('anoLectivo','2025/2026','classe','8','nome','Aluno Histórico','processo',null,'dnasc',null,'sexo',null)),"+
+    "('history-student-2026',jsonb_build_object('anoLectivo','2026/2027','classe','9','nome','Nome Manual Posterior','processo',null,'dnasc',null,'sexo',null))");
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
   const closureLater=await db.query("insert into public.academic_year_closures(school_year,status) values('2025/2026','archived') returning id");
   const closureThird=await db.query("insert into public.academic_year_closures(school_year,status) values('2026/2027','archived') returning id");
@@ -96,7 +102,8 @@ async function apply(changeId,version=1){
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(prepared.status,'previewed');
   assert.equal(prepared.impact.later_enrollments_affected,2);
-  assert.equal(prepared.impact.manual_override_conflicts,1);
+  assert.equal(prepared.impact.manual_override_conflicts,2);
+  assert.equal(prepared.impact.operational_identity_records_to_update,2);
   assert.equal(prepared.impact.requires_council_review,true);
   const same=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(same.change_set_id,prepared.change_set_id);
@@ -118,6 +125,12 @@ async function apply(changeId,version=1){
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[laterGrade.rows[0].id])).rows[0].grade_value,16);
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[thirdEnrollment.rows[0].id])).rows[0].group_name,'C');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[thirdGrade.rows[0].id])).rows[0].grade_value,18);
+  const laterOperational=(await db.query("select id,data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2025'")).rows[0];
+  assert.equal(laterOperational.nome,'Aluno Corrigido');
+  assert.equal(laterOperational.processo,'P-009');
+  const conflictingOperational=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2026'")).rows[0];
+  assert.equal(conflictingOperational.nome,'Nome Manual Posterior','A edição manual do ano posterior não pode ser sobrescrita.');
+  assert.equal(conflictingOperational.processo,'P-009','Os outros campos sem conflito devem propagar-se.');
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]));
@@ -134,6 +147,12 @@ async function apply(changeId,version=1){
   const identityRolled=(await db.query('select full_name,process_number from public.academic_history_students where id=$1',[academicStudent])).rows[0];
   assert.equal(identityRolled.full_name,'Aluno Histórico');
   assert.equal(identityRolled.process_number,null);
+  const laterRolled=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2025'")).rows[0];
+  assert.equal(laterRolled.nome,'Aluno Histórico');
+  assert.equal(laterRolled.processo,null);
+  const conflictRolled=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2026'")).rows[0];
+  assert.equal(conflictRolled.nome,'Nome Manual Posterior');
+  assert.equal(conflictRolled.processo,null);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]);
