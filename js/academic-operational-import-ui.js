@@ -76,7 +76,7 @@ function renderPreview(){
    }).map(v=>({id:v.id,name:v.nome||v.name||v.full_name,class_code:v.classe||v.class_code||'',turma:v.turma||'',
     process_number:v.processo||v.process_number||'',enrollment_number:v.matricula||v.enrollment_number||'',
     birth_date:v.dnasc||v.birth_date||'',sex:v.sexo||v.sex||'',match_scope:String(v.anoLectivo||v.school_year)===targetYear?'current_year':'previous_year',
-    requires_transition_review:/reprov|nao apto|nao transita/.test(String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())&&candidateClass!==targetClass,
+    requires_transition_review:/reprov|nao apto|nao transita/.test(String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())&&String(v.classe||v.class_code||'').toUpperCase().replace(/\s+/g,'')!==targetClass,
     reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
   const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
