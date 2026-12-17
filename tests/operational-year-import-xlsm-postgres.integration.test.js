@@ -33,10 +33,19 @@ const normalizeSex=value=>/^(f|fem|feminino)$/i.test(String(value||''))?'F':
 function buildAnonymizers(parsedBooks){
   const rows=parsedBooks.flatMap(book=>book.parsed.students);
   const names=[...new Set(rows.map(row=>matching.normalizeStudentName(row.source_full_name)))].sort();
+  const tokens=[...new Set(names.flatMap(name=>name.split(' ').filter(Boolean)))].sort();
+  const tokenIds=new Map();
+  const tokenCounters=new Map();
+  for(const token of tokens){
+    if(token.length===1){tokenIds.set(token,token);continue;}
+    const initial=token[0],next=(tokenCounters.get(initial)||0)+1;
+    tokenCounters.set(initial,next);
+    tokenIds.set(token,initial+String(next).padStart(4,'0'));
+  }
   const processes=[...new Set(rows.map(row=>matching.normalizeProcessNumber(row.source_process_number)).filter(Boolean))].sort();
   const births=[...new Set(rows.map(row=>normalizeDate(row.source_birth_date)).filter(Boolean))].sort();
   return {
-    name:value=>{const id=String(names.indexOf(matching.normalizeStudentName(value))+1).padStart(4,'0');return 'Aluno'+id+' Pessoa'+id;},
+    name:value=>matching.normalizeStudentName(value).split(' ').filter(Boolean).map(token=>tokenIds.get(token)||'X9999').join(' '),
     process:value=>value?'PROC-TESTE-'+String(processes.indexOf(matching.normalizeProcessNumber(value))+1).padStart(4,'0'):'',
     birth:value=>value?'2000-'+String(Math.floor(births.indexOf(normalizeDate(value))/28)+1).padStart(2,'0')+'-'+String((births.indexOf(normalizeDate(value))%28)+1).padStart(2,'0'):'',
     sex:value=>normalizeSex(value)
