@@ -61,7 +61,7 @@ test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
 });
-test('ano divergente bloqueia confirmação',()=>{
+test('impede segunda importação do mesmo ano sem reversão prévia',()=>{\n const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025',existingYear:true});\n assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='year_already_imported'));\n});\ntest('ano divergente bloqueia confirmação',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2025/2026'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='year_mismatch'));
 });
