@@ -65,6 +65,24 @@ test('roster_reconcile marca repetente e incrementa a tentativa sem copiar notas
  assert.equal(p.payload.students[0].matched_previous_student_id,'prior-repeat');
  assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
 });
+test('linhas em revisão manual permanecem visíveis e podem ser confirmadas com aviso de progressão',()=>{
+ const previous={id:'failed-previous',masterId:'master-failed',nome:'Bento Silva',classe:'7',class_code:'7',turma:'A',
+  anoLectivo:'2024/2025',school_year:'2024/2025',final_status:'reprovado',attempt_number:1,matricula:'MAT-002',processo:'P-002'};
+ const row={source_full_name:'Bento Silva',source_order_number:'2',source_enrollment_number:'MAT-002',
+  source_process_number:'P-002',match_status:'manual_review',matched_scope:'previous_year',
+  match_candidates:[{id:'failed-previous',name:'Bento Silva',class_code:'7',match_scope:'previous_year',requires_transition_review:true}],
+  match_reason:'failed_student_appears_promoted',requires_transition_review:true,source_row:17,source_sheet:'Lista dos alunos'};
+ const book={fileName:'8B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'B',source_shift:'Tarde'},students:[row]}};
+ const first=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(first.students.length,1,'A linha em revisão deve continuar visível na grelha.');
+ assert.equal(first.students[0].match_status,'manual_review');
+ assert.equal(first.can_commit,false);
+ row.match_status='reviewed_candidate';row.matched_student_id='failed-previous';row.matched_scope='previous_year';
+ const confirmed=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(confirmed.can_commit,true,'A escolha administrativa explícita pode prosseguir com aviso.');
+ assert.equal(confirmed.students[0].requires_transition_review,true);
+ assert.ok(confirmed.warnings.some(w=>w.code==='failed_student_appears_promoted'));
+});
 test('roster_reconcile bloqueia candidatos que não pertencem ao ano imediatamente anterior',()=>{
  const candidate={id:'old-7',masterId:'old-master',nome:'João Silva',classe:'7',anoLectivo:'2023/2024',school_year:'2023/2024'};
  const workbooks=[{fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
