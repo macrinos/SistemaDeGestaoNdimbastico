@@ -199,9 +199,9 @@ begin
     select 1 from jsonb_each(v_enrollment_patch) p
     where to_jsonb(v_enrollment)->p.key is distinct from p.value
   ) and not exists (
-    select 1 from jsonb_array_elements(v_grades_patch) g
-    join public.academic_history_grades current_grade on current_grade.id=(g->>'grade_id')::uuid
-    where current_grade.grade_value is distinct from nullif(g->>'grade_value','')::numeric
+    select 1 from jsonb_array_elements(v_grades_patch) as grade_items(item)
+    join public.academic_history_grades current_grade on current_grade.id=(item->>'grade_id')::uuid
+    where current_grade.grade_value is distinct from nullif(item->>'grade_value','')::numeric
   ) then
     raise exception 'A correcção não altera nenhum valor.';
   end if;
