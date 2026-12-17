@@ -32,7 +32,7 @@ function extractFunction(source, name) {
 
 const names = ['_impNormHeader', '_impFindHeaderIndex', '_impParseNumber', '_impParseWorkbookRows', '_impSelectWorksheet'];
 const source = names.map(name => extractFunction(APP, name)).join('\n') +
-  '\nglobalThis.parseWorkbookRows = _impParseWorkbookRows;';
+  '\nglobalThis.parseWorkbookRows = _impParseWorkbookRows;\nglobalThis.selectWorksheet = _impSelectWorksheet;';
 const sandbox = { _detectarSexo: () => '', XLSX };
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox, { timeout: 5000 });
