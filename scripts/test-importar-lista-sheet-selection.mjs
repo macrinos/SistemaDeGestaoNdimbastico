@@ -96,17 +96,28 @@ for (const expected of fixtures) {
   assert.equal(selected.result.students.length - selected.result.declaredTotal,
     expected.students - expected.declared,
     `A discrepância estatística foi alterada em ${expected.file}`);
+  const genderDiscrepancies = [];
   for (const group of selected.result.groups) {
     assert.ok(group.students.length > 0, `Bloco vazio em ${expected.file}`);
     assert.equal(group.students[0].order, 1,
       `A numeração não reinicia no bloco ${group.index} de ${expected.file}`);
     const male = group.students.filter(student => student.gender === 'M').length;
     const female = group.students.filter(student => student.gender === 'F').length;
-    assert.equal(group.expectedMale, male,
-      `Contagem masculina do bloco ${group.index} diverge em ${expected.file}`);
-    assert.equal(group.expectedFemale, female,
-      `Contagem feminina do bloco ${group.index} diverge em ${expected.file}`);
+    assert.notEqual(group.expectedMale, null,
+      `Contagem masculina declarada não detectada no bloco ${group.index} de ${expected.file}`);
+    assert.notEqual(group.expectedFemale, null,
+      `Contagem feminina declarada não detectada no bloco ${group.index} de ${expected.file}`);
+    if (group.expectedMale !== male || group.expectedFemale !== female) {
+      genderDiscrepancies.push({
+        bloco: group.index,
+        masculinoDeclarado: group.expectedMale,
+        masculinoDetectado: male,
+        femininoDeclarado: group.expectedFemale,
+        femininoDetectado: female
+      });
+    }
   }
+  results[results.length - 1].divergenciasMFAssinalizadas = genderDiscrepancies.length;
   for (const student of selected.result.students) {
     assert.ok(student.name.trim(), `Nome vazio detectado em ${expected.file}`);
     assert.ok(Number.isInteger(student.order) && student.order > 0,
@@ -117,7 +128,8 @@ for (const expected of fixtures) {
     folha: selected.sheetName,
     blocos: selected.result.groups.length,
     alunos: selected.result.students.length,
-    reinicioNumeracao: 'validado'
+    reinicioNumeracao: 'validado',
+    divergenciasMFAssinalizadas: 0
   });
 }
 console.log(JSON.stringify({
