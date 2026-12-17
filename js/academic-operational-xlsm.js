@@ -324,29 +324,117 @@
     while((m=re.exec(String(formula||'')))!==null){const ref=m[1].toUpperCase()+m[2];if(!refs.includes(ref))refs.push(ref);}
     return refs;
   }
-  function evaluateFormulaAtTarget(formula,target){
-    // Avaliador intencionalmente restrito: só aceita expressões aritméticas e
-    // AVERAGE/SUM com referências de células. Não executa código nem VBA.
+  function evaluateFormulaWithValues(formula,valueResolver){
+    // Avaliador restrito: aritmética, AVERAGE/SUM/ROUND e referências simples.
+    // Não executa JavaScript, macros, funções arbitrárias ou intervalos Excel.
     let s=String(formula||'').replace(/^=/,'').replace(/(?:'[^']+'|[A-Za-z0-9_ ]+)!/g,'').replace(/;/g,',').trim();
     if(!s)return {supported:false,reason:'missing_formula'};
     s=s.replace(/\bAVERAGE\s*\(/gi,'AVG(').replace(/\bSUM\s*\(/gi,'SUM(').replace(/\bROUNDUP\s*\(/gi,'ROUNDUP(').replace(/\bROUNDDOWN\s*\(/gi,'ROUNDDOWN(').replace(/\bROUND\s*\(/gi,'ROUND(');
     if(/[A-Z]{1,3}\d+\s*:\s*[A-Z]{1,3}\d+/i.test(s))return {supported:false,reason:'formula_range_not_supported'};
-    s=s.replace(/\$?[A-Z]{1,3}\$?\d+/gi,String(target));
+    let missingRef='';
+    s=s.replace(/\$?([A-Z]{1,3})\$?(\d+)/gi,(match,col,row)=>{
+      const ref=col.toUpperCase()+row;
+      const value=typeof valueResolver==='function'?valueResolver(ref):valueResolver?.[ref];
+      if(value===null||value===undefined||!Number.isFinite(Number(value))){missingRef=ref;return '0';}
+      return String(Number(value));
+    });
+    if(missingRef)return {supported:false,reason:'missing_formula_reference:'+missingRef};
     if(/[^0-9+\-*/().,A-Z\s]/i.test(s))return {supported:false,reason:'unsupported_formula_token'};
-    const parse=(input)=>{
+    const parse=input=>{
       let i=0;
       const skip=()=>{while(/\s/.test(input[i]||''))i++;};
       const expr=()=>{let v=term();skip();while(input[i]==='+'||input[i]==='-'){const op=input[i++],b=term();v=op==='+'?v+b:v-b;skip();}return v;};
       const term=()=>{let v=factor();skip();while(input[i]==='*'||input[i]==='/'){const op=input[i++],b=factor();if(op==='/'&&b===0)throw Error('division_by_zero');v=op==='*'?v*b:v/b;skip();}return v;};
-      const factor=()=>{skip();if(input[i]==='+'){i++;return factor();}if(input[i]==='-'){i++;return -factor();}
+      const factor=()=>{
+        skip();
+        if(input[i]==='+'){i++;return factor();}
+        if(input[i]==='-'){i++;return -factor();}
         if(input[i]==='('){i++;const v=expr();skip();if(input[i++]!==')')throw Error('unclosed_parenthesis');return v;}
         const fn=input.slice(i).match(/^(AVG|SUM|ROUNDUP|ROUNDDOWN|ROUND)\s*\(/i);
-        if(fn){i+=fn[0].length;const values=[];values.push(expr());skip();while(input[i]===','){i++;values.push(expr());skip();}if(input[i++]!==')')throw Error('unclosed_function');const kind=fn[1].toUpperCase();if(kind==='SUM')return values.reduce((a,b)=>a+b,0);if(kind==='ROUND'||kind==='ROUNDUP'||kind==='ROUNDDOWN'){const factor=Math.pow(10,Number(values[1]||0));const scaled=values[0]*factor;const rounded=kind==='ROUND'?Math.floor(scaled+0.5):kind==='ROUNDUP'?(scaled<0?Math.floor(scaled):Math.ceil(scaled)):Math.trunc(scaled);return rounded/factor;}return values.reduce((a,b)=>a+b,0)/values.length;}
-        const num=input.slice(i).match(/^\d+(?:\.\d+)?/);if(!num)throw Error('invalid_formula');i+=num[0].length;return Number(num[0]);};
+        if(fn){
+          i+=fn[0].length;const values=[expr()];skip();
+          while(input[i]===','){i++;values.push(expr());skip();}
+          if(input[i++]!==')')throw Error('unclosed_function');
+          const kind=fn[1].toUpperCase();
+          if(kind==='SUM')return values.reduce((a,b)=>a+b,0);
+          if(kind==='ROUND'||kind==='ROUNDUP'||kind==='ROUNDDOWN'){
+            const factor=Math.pow(10,Number(values[1]||0)),scaled=values[0]*factor;
+            const rounded=kind==='ROUND'?Math.floor(scaled+0.5):kind==='ROUNDUP'?(scaled<0?Math.floor(scaled):Math.ceil(scaled)):Math.trunc(scaled);
+            return rounded/factor;
+          }
+          return values.reduce((a,b)=>a+b,0)/values.length;
+        }
+        const num=input.slice(i).match(/^\d+(?:\.\d+)?/);
+        if(!num)throw Error('invalid_formula');
+        i+=num[0].length;return Number(num[0]);
+      };
       const value=expr();skip();if(i<input.length)throw Error('unsupported_formula');return value;
     };
     try{const value=parse(s);return {supported:Number.isFinite(value),value,reason:Number.isFinite(value)?'':'non_finite'};}
     catch(error){return {supported:false,reason:error.message||'formula_error'};}
+  }
+  function evaluateFormulaAtTarget(formula,target){
+    return evaluateFormulaWithValues(formula,()=>Number(target));
+  }
+  function proposeFormulaCorrection(miniRows,targetRecord,officialValue,options){
+    const byCell=new Map();
+    for(const grade of (miniRows||[]))if(grade.source_cell)byCell.set(String(grade.source_cell).replace(/\$/g,''),grade);
+    const getLeaves=(cell,visited)=>{
+      const ref=String(cell||'').replace(/\$/g,'');
+      if(!ref||visited.has(ref))return [];
+      const grade=byCell.get(ref);if(!grade)return [];
+      if(!grade.raw_formula)return [ref];
+      const next=new Set(visited);next.add(ref);
+      return [...new Set(formulaRefs(grade.raw_formula).flatMap(child=>getLeaves(child,next)))];
+    };
+    let leaves=[];
+    if(options?.period==='3'){
+      const mt3=(miniRows||[]).find(g=>g.discipline_code===targetRecord.discipline_code&&
+        (g.discipline_variant||'')===(targetRecord.discipline_variant||'')&&g.grade_type==='MT3');
+      if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
+    }
+    if(!leaves.length&&targetRecord.source_cell)leaves=getLeaves(targetRecord.source_cell,new Set());
+    leaves=[...new Set(leaves)];
+    if(!targetRecord.raw_formula||!leaves.length)return {supported:false,reason:'no_editable_formula_inputs',corrections:[]};
+    if(leaves.length>3)return {supported:false,reason:'too_many_formula_inputs',corrections:[]};
+    const evaluateWithOverrides=overrides=>{
+      const evaluateCell=(ref,stack)=>{
+        const key=String(ref).replace(/\$/g,'');
+        if(overrides.has(key))return overrides.get(key);
+        if(stack.includes(key))return null;
+        const grade=byCell.get(key);if(!grade)return null;
+        if(!grade.raw_formula)return Number(grade.grade_value);
+        const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,[...stack,key]));
+        return evaluated.supported?roundSystemGrade(evaluated.value):null;
+      };
+      const evaluated=evaluateFormulaWithValues(targetRecord.raw_formula,ref=>evaluateCell(ref,[String(targetRecord.source_cell||'')]));
+      return evaluated.supported?roundSystemGrade(evaluated.value):null;
+    };
+    const target=roundSystemGrade(officialValue);
+    const equalTarget=new Map(leaves.map(ref=>[ref,target]));
+    if(evaluateWithOverrides(equalTarget)===target){
+      return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
+    }
+    const originals=leaves.map(ref=>Number(byCell.get(ref)?.grade_value??0));
+    let best=null;
+    const values=Array(leaves.length).fill(0);
+    const visit=index=>{
+      if(index===leaves.length){
+        const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
+        if(evaluateWithOverrides(overrides)!==target)return;
+        const deltas=values.map((v,i)=>v-originals[i]);
+        const score=deltas.reduce((sum,d)=>sum+d*d,0);
+        const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
+        if(!best||score<best.score||(score===best.score&&absolute<best.absolute)){
+          best={score,absolute,values:[...values]};
+        }
+        return;
+      };
+      for(let v=0;v<=20;v++){values[index]=v;visit(index+1);}
+    };
+    visit(0);
+    if(!best)return {supported:false,reason:'no_valid_integer_solution',corrections:[]};
+    return {supported:true,method:'minimum_change_solver',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function reconcileStudentGrades(miniRows,finalRow,profileKey){
     const miniBySlot=new Map();
