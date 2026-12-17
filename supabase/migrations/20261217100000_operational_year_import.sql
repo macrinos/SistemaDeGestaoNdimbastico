@@ -263,7 +263,7 @@ begin
           v_enrollment_id,coalesce(nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
           v_note->>'disciplina','MFD','',coalesce(v_note->>'discipline_variant',''),
           coalesce(nullif(v_note->>'_officialMfdRaw','')::numeric,(v_note->>'_officialMfd')::numeric),true
-        ) on conflict(enrollment_id,discipline_code,discipline_variant,grade_type)
+        ) on conflict(enrollment_id,discipline_code,discipline_variant,grade_type,assessment_period)
           do update set grade_value=excluded.grade_value;
       end if;
     end loop;
