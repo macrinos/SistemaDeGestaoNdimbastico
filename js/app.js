@@ -12307,9 +12307,8 @@ function bindEvents(){
   // Mantém a mesma restrição da área Definições do Sistema: administrador VIP.
   const btnGotoOperImport = document.getElementById('btn-goto-oper-import');
   if (btnGotoOperImport) btnGotoOperImport.addEventListener('click',()=>{
-    const isAdminOperImport = currentUser &&
-      [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
-    if (!isAdminOperImport || !isVip) {
+    const isAdminOperImport = currentUser && currentUser.role === 'admin' && isVip;
+    if (!isAdminOperImport) {
       toast('A importação do ano lectivo está disponível apenas para o Administrador autorizado.','warning');
       return;
     }
