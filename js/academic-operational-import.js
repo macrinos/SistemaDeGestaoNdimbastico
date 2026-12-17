@@ -336,7 +336,7 @@
             name:norm(name),birth_date:text(row.source_birth_date||candidate?.dnasc||''),
             sex:text(row.source_sex||candidate?.sexo||''),order:process||enrollment?'':order};
         const studentId=currentMatch?String(candidate.id):'roster_'+stableFingerprint(identitySeed);
-        const masterId=candidate?String(candidate.masterId||candidate.academic_student_id||candidate.id):studentId;
+        const masterId=candidate?String(candidate.masterId||''):studentId;
         const language=row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':text(candidate?.lingua||'');
         const priorClassRaw=previousMatch?(candidate?.class_code||candidate?.classe||''):(candidate?.previous_class_code||'');
         const priorClassMatch=String(priorClassRaw).toUpperCase().match(/EJA\s*[12]|[789]/);
