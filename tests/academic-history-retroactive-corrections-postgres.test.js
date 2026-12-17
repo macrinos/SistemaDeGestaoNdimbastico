@@ -175,6 +175,7 @@ async function apply(changeId,version=1){
 
   const closedSession=await db.query("select public.close_historical_academic_correction_session($1) as result",[session.rows[0].result.session_id]);
   assert.equal(closedSession.rows[0].result.status,'closed');
+  assert.equal((await db.query("select count(*)::int n from public.academic_history_audit_log where entity_type='academic_history_correction_session' and entity_id=$1",[session.rows[0].result.session_id])).rows[0].n,2);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'E'}},'closed-session'));
   const expiring=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão complementar do arquivo escolar']);
   await db.query("update public.academic_history_correction_sessions set expires_at=now()-interval '1 minute' where id=$1",[expiring.rows[0].result.session_id]);
