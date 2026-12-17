@@ -130,7 +130,7 @@
 ## Complemento — introspecção de catálogo (17/12/2026)
 
 ### Estrutura das tabelas próprias
-- As 37 tabelas em `public/private` têm **327 colunas** no total (soma das contagens por tabela obtidas de `information_schema.columns`).
+- As 37 tabelas em `public/private` têm **374 colunas** no total (soma das contagens por tabela obtidas de `information_schema.columns`).
 - As tabelas com mais colunas são: `academic_history_import_row_archive` (31), `academic_history_enrollments` (24), `academic_history_imports` (23), `academic_year_closures` (21), `academic_history_import_rows` (19) e `academic_history_grades` (17).
 - Não existem enums definidos em `public/private`, nem materialized views ou sequences nesses esquemas, segundo as consultas efectuadas.
 - As políticas RLS estão distribuídas por 36 tabelas; a tabela de cópia `private.users_legacy_duplicates_backup_20261214` não tem política RLS.
@@ -165,3 +165,18 @@ Todas as cinco funções usam `search_path` definido explicitamente. Nas funçõ
 - Não foi detectada, nesta amostra, uma função de reset executável por anon/authenticated.
 - A função de geração expõe apenas um contador; o trigger de guarda tem ACL de execução ampla, mas não é directamente invocável como função comum.
 - Esta revisão não substitui auditoria integral de grants, dependências, políticas e corpos das funções privadas.
+
+
+## Revisão complementar das funções privadas privilegiadas
+
+Foram também lidos os corpos das funções privadas seguintes:
+
+- `archive_academic_history_import_exceptions(uuid)`: exige sessão autenticada e `private.can_manage_academic_history()`; arquiva linhas rejeitadas/duplicadas antes de as remover das tabelas operacionais, e regista auditoria.
+- `clear_academic_history_enrollment_grades(uuid)`: exige sessão e permissão de gestão do Histórico Escolar; confirma que a matrícula existe antes de apagar as classificações associadas.
+- `repair_academic_history_import_committed_grades(uuid,jsonb)`: exige sessão e permissão; valida o formato da lista, associa linhas à importação, compara o nome original e valida códigos/tipos/variantes antes de inserir/actualizar classificações.
+- `replace_academic_history_import_with_rows(jsonb,jsonb)`: exige sessão e permissão; valida metadados e SHA-256, serializa reimportações com advisory lock, regista auditoria, substitui as versões da mesma combinação ano/classe/turma/turno e volta a preparar as linhas.
+- `save_manual_academic_history_term_internal(text,jsonb,jsonb,text)`: exige sessão e permissão; bloqueia o aluno actual, associa/cria identidade histórica, valida classe/currículo/disciplinas e língua estrangeira, regista valores anteriores/novos e auditoria. A função calcula MFD pela média simples MT1/MT2/MT3 com arredondamento a inteiro; confirmar compatibilidade histórica deste cálculo por currículo/ano antes de reutilizar a função fora do fluxo manual actual.
+- `private.is_active_staff()` e `private.is_admin()`: verificam o perfil associado a `auth.uid()`, estado activo e papel autorizado; usam `search_path` vazio.
+- `private.teacher_has_council(text,text)`: valida o utilizador autenticado e compara a classe/turmas de Conselho no registo de utilizador.
+
+Nesta amostra, as funções de escrita do Histórico Escolar verificam autenticação e autorização antes das operações. A revisão é estática dos corpos, não um teste funcional nem uma auditoria de todos os chamadores, políticas ou dependências.
