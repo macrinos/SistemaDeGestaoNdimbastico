@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const state={books:[],preview:null,existing:[],currentYearStudents:[],priorYearStudents:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false,mode:'grade_import'};
+const state={books:[],preview:null,existing:[],currentYearStudents:[],priorYearStudents:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false,hasPreviousOperationalYear:false,mode:'grade_import'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
@@ -94,7 +94,7 @@ function rebuild(){
   }
  }
  state.preview=state.mode==='roster_reconcile'
-  ?window.AcademicOperationalImport.buildRosterPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasOperationalYears})
+  ?window.AcademicOperationalImport.buildRosterPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasPreviousOperationalYear})
   :window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
     existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
  applyPreviewOnlyLock();
@@ -158,13 +158,15 @@ async function loadBooks(){
  state.hasOperationalYears=operationalYears.length>0;
 
  if(state.mode==='roster_reconcile'){
-  if(!state.hasOperationalYears&&year!=='2024/2025')throw new Error('O primeiro ano operacional deve ser 2024/2025. Importe primeiro esse ano.');
   const priorYear=previousSchoolYear(year);
-  if(state.hasOperationalYears&&!operationalYears.some(item=>item.school_year===priorYear))
+  const priorExists=operationalYears.some(item=>item.school_year===priorYear);
+  const initialYear=year==='2024/2025'&&!operationalYears.some(item=>item.school_year!=='2024/2025');
+  if(!initialYear&&!priorExists)
    throw new Error('O ano operacional imediatamente anterior ('+priorYear+') não está importado. Não serão usados candidatos de outros anos.');
+  state.hasPreviousOperationalYear=priorExists;
   state.currentYearStudents=await loadRosterRecords(c,year);
-  state.priorYearStudents=state.hasOperationalYears?await loadRosterRecords(c,priorYear):[];
-  if(state.hasOperationalYears&&!state.priorYearStudents.length)
+  state.priorYearStudents=priorExists?await loadRosterRecords(c,priorYear):[];
+  if(priorExists&&!state.priorYearStudents.length)
    throw new Error('O ano anterior existe, mas não foram encontrados alunos operacionais para reconciliar.');
   const priorByIdentity=new Map();
   for(const prior of state.priorYearStudents){
