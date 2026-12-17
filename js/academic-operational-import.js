@@ -40,7 +40,7 @@
     return {...data,...(raw||{}),nome:raw?.nome||raw?.name||raw?.full_name||data.nome||data.name||data.full_name||''};
   };
   const statusOf=row=>row.match_status|| (row.source_identity_status==='manual_review'?'manual_review':'new_student');
-  function buildPreview({workbooks,existingStudents=[],schoolYear,existingYear=false}={}){
+  function buildPreview({workbooks,existingStudents=[],schoolYear,existingYear=false,isFirstOperationalYear=!existingYear}={}){
     if(!Array.isArray(workbooks)||!workbooks.length)throw new Error('Adicione pelo menos um livro XLSM.');
     const errors=[],warnings=[],students=[],seen=new Set();
     if(existingYear)errors.push({code:'year_already_imported',message:'Este ano lectivo já tem uma importação operacional. Reverta o lote anterior antes de o substituir.'});
@@ -124,7 +124,7 @@
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
     const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','rec'].map(k=>n[k])}))}));
-    const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource}),school_year:text(schoolYear),is_first_operational_year:!existingYear,created_at:new Date().toISOString(),
+    const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||''},matched_existing_id:x.matched_existing_id})),
       diagnostics:{student_count:students.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
     return {payload,students,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
