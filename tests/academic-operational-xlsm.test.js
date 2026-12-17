@@ -319,3 +319,16 @@ test('resolve fórmula histórica de três componentes para a classificação of
  assert.equal(result.supported,true);
  assert.equal(parser.evaluateFormulaAtTarget('(E28+F28+G28)/3',10).value,10);
 });
+
+test('não associa automaticamente uma identidade ambígua detectada no livro de origem',()=>{
+ const previous=global.window;
+ global.window={AcademicHistoryMatching:matching};
+ try{
+  const result=parser.matchStudents([{source_full_name:'Ana Paula Silva',source_identity_status:'manual_review'}],
+   [{id:'student-1',name:'Ana Paula Silva'}],[]);
+  assert.equal(result[0].match_status,'manual_review');
+  assert.equal(result[0].match_reason,'ambiguous_source_workbook_identity');
+ }finally{
+  if(previous===undefined)delete global.window;else global.window=previous;
+ }
+});
