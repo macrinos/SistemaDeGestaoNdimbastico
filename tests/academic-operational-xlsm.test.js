@@ -343,3 +343,25 @@ test('preserva a disciplina do nome da folha quando o cabeçalho apresenta apena
  assert.equal(rows[0].grades.every(g=>g.discipline_code==='educacao_fisica'),true);
  assert.equal(rows[0].source_order_number,'1');
 });
+
+test('reconcilia pela classificação oficial arredondada e preserva o valor decimal de origem',()=>{
+ const mini=[{discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:9,source_grade_value:9.4,
+  source_cell:'O15',source_sheet:'Língua Portuguesa',is_blank:false}];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'lingua_portuguesa',
+  grade_type:'MT3',grade_value:10,source_grade_value:10.4}]},'AY2425_REG7');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.equal(result.results[0].corrections[0].original_value,9.4);
+ assert.equal(result.results[0].corrections[0].proposed_value,10);
+ assert.equal(mini[0].source_grade_value,9.4);
+});
+test('não altera componentes quando os valores decimais arredondam para a classificação oficial',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MAC1',grade_value:10,source_grade_value:9.6,source_cell:'E5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'NPT1',grade_value:10,source_grade_value:10.2,source_cell:'F5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:10,source_grade_value:9.9,source_cell:'G5',source_sheet:'Matemática',raw_formula:'AVERAGE(E5,F5)'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',
+  grade_type:'MT1',grade_value:10,source_grade_value:10.4}]},'AY2526_REG7');
+ assert.equal(result.results[0].status,'matched');
+ assert.equal(result.results[0].corrections.length,0);
+});
