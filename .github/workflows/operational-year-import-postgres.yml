@@ -1,0 +1,60 @@
+name: Operational year import PostgreSQL tests
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'tests/operational-year-import-postgres.test.js'
+      - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
+      - 'modelos-historico-escolar/**'
+      - 'js/academic-history-xlsm.js'
+      - 'js/academic-history-matching.js'
+      - 'js/academic-operational-xlsm.js'
+      - 'js/academic-operational-import.js'
+      - 'tests/fixtures/operational-import-postgres.sql'
+      - '.github/workflows/operational-year-import-postgres.yml'
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261217100000_operational_year_import.sql'
+      - 'tests/operational-year-import-postgres.test.js'
+      - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
+      - 'modelos-historico-escolar/**'
+      - 'js/academic-history-xlsm.js'
+      - 'js/academic-history-matching.js'
+      - 'js/academic-operational-xlsm.js'
+      - 'js/academic-operational-import.js'
+      - 'tests/fixtures/operational-import-postgres.sql'
+      - '.github/workflows/operational-year-import-postgres.yml'
+jobs:
+  postgres-transaction-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sge_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save pg https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz jszip @xmldom/xmldom --audit
+      - run: |
+          if ! PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='authenticated'" | grep -q 1; then PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE authenticated"; fi
+          if ! PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='anon'" | grep -q 1; then PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE anon"; fi
+      - run: node tests/operational-year-import-postgres.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
+      - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_xlsm_test
+      - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_xlsm_test

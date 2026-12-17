@@ -40,7 +40,7 @@
   const normalizeClass=value=>{
     const n=norm(value);
     if(/eja/.test(n))return /2/.test(n)?'EJA2':'EJA1';
-    const m=n.match(/\b(7|8|9)\b/);
+    const m=n.match(/(?:^|\s)(7|8|9)(?:a|o)?(?:\s|$)/);
     return m?m[1]:'';
   };
   function inferMetadata(fileName){
@@ -336,21 +336,43 @@
       if(!raw)continue;
       const payload=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,...raw}:raw;
       const identityId=String(payload.academic_student_id||payload.masterId||payload.id||'');
-      const candidate={...payload,id:payload.id||identityId,identity_id:identityId,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||''};
+      const candidate={...payload,id:payload.id||identityId,identity_id:identityId,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||'',
+        process_number:payload.process_number||payload.processo||'',birth_date:payload.birth_date||payload.dnasc||'',sex:payload.sex||payload.sexo||''};
       const key=identityId||[norm(candidate.name),String(candidate.class_code||candidate.classe||'')].join('|');
       if(key&&!candidateMap.has(key))candidateMap.set(key,candidate);
     }
     const candidates=[...candidateMap.values()];
+    const previousYear=year=>{
+      const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
+      return match?String(Number(match[1])-1)+'/'+String(Number(match[2])-1):'';
+    };
+    const previousClasses={
+      '7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']
+    };
     return sourceRows.map(source=>{
+      const sourceClass=normalizeClass(source.source_class_code||source.class_code||'');
+      const sourceYear=text(source.source_school_year||source.school_year||'');
+      const priorYear=previousYear(sourceYear);
+      const allowedPrevious=previousClasses[sourceClass]||[];
+      const scopedCandidates=candidates.filter(candidate=>{
+        const candidateClass=normalizeClass(candidate.class_code||candidate.classe||candidate.class||'');
+        const candidateYear=text(candidate.school_year||candidate.schoolYear||candidate.anoLectivo||'');
+        if(!sourceClass||!candidateClass||!sourceYear||!candidateYear)return true;
+        if(candidateYear===sourceYear)return candidateClass===sourceClass;
+        if(candidateYear===priorYear)return allowedPrevious.includes(candidateClass);
+        return true;
+      });
       if(source.source_identity_status==='manual_review'){
-        const ambiguous=matching.evaluateMatch({name:source.source_full_name},candidates);
+        const ambiguous=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
+          birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
         return {...source,match_status:'manual_review',
-          match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason})),
+          match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''})),
           match_reason:'ambiguous_source_workbook_identity'};
       }
-      const result=matching.evaluateMatch({name:source.source_full_name},candidates);
+      const result=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
+        birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
       if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
-      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason}))};
+      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''}))};
       return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
     });
   }
@@ -718,7 +740,8 @@
         diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,identity_ambiguous:identityAmbiguous,
           final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
     });
-    const matchResults=options?.matchStudents?matchStudents(students,options.currentStudents,options.priorYearStudents):students.map(s=>({...s,match_status:'not_evaluated'}));
+    const matchSourceRows=students.map(student=>({...student,source_class_code:metadata.source_class_code,source_school_year:metadata.source_school_year}));
+    const matchResults=options?.matchStudents?matchStudents(matchSourceRows,options.currentStudents,options.priorYearStudents):matchSourceRows.map(s=>({...s,match_status:'not_evaluated'}));
     return {metadata,formula_profile_key:FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE',
       students:matchResults,final_rows:finalRows,diagnostics:{
         workbook_sheets:workbook.SheetNames.length,roster_sheets:rosterSheets,roster_rows:rosterRows.length,
