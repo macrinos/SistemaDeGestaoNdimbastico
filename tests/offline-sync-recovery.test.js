@@ -77,3 +77,10 @@ test('arranque aguarda autenticação e reduz polling redundante', () => {
   assert.match(app, /setInterval\(verificarNotificacoes, 60000\)/);
   assert.match(sync, /_RESET_GENERATION_RECHECK_MS = 5 \* 60 \* 1000/);
 });
+
+test('dispatcher Realtime síncrono não tenta usar catch de Promise', () => {
+  const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
+  assert.match(init, /function _notifyAll\\(eventType, newRow, oldRow\\)/);
+  assert.match(init, /_notifyAll\\(eventType, newRow, oldRow\\);/);
+  assert.doesNotMatch(init, /_notifyAll\\(eventType, newRow, oldRow\\)\\.catch/);
+});
