@@ -400,6 +400,25 @@
       '<button class="btn btn-s" id="im-cancel" type="button">Cancelar</button>' +
       '<button class="btn btn-p" id="im-go" type="button" style="flex:1 1 220px;min-height:42px;white-space:normal">✅ Importar listas seleccionadas</button>' +
       '<button class="btn btn-p" id="im-go-all" type="button" style="flex:1 1 220px;min-height:42px;white-space:normal">📚 Importar todas as listas (' + blocos.length + ' · ' + totalTodas + ' alunos)</button></div>';
+    h += '<div style="overflow-x:auto;max-height:46vh;overflow-y:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">' +
+      '<thead><tr style="text-align:left;position:sticky;top:0;background:var(--bg2,#1e2433)">' +
+      '<th style="padding:4px"></th><th>Turma</th><th>Classe</th><th>Turno</th><th>Alunos</th><th>M / F</th><th>1ª / 2ª / 3ª vez</th><th>Língua</th><th>Estado</th></tr></thead><tbody>';
+    blocos.forEach(function (b, i) {
+      var r = resumirBloco(b);
+      var lg = Object.keys(r.lingua).map(function (k) { return k + ' ' + r.lingua[k]; }).join(' · ');
+      h += '<tr data-i="' + i + '" style="border-top:1px solid rgba(128,128,128,.25)">' +
+        '<td style="padding:4px"><input type="checkbox" data-k="usar"' + (b.usar ? ' checked' : '') + '></td>' +
+        '<td>' + selectHtml('turma', [['', '—']].concat(TUR.map(function (t) { return [t, 'Turma ' + t]; })), b.turma) + '</td>' +
+        '<td>' + selectHtml('classe', [['', '—']].concat(CL.map(function (c) { return [c, nomeClasse(c)]; })), b.classe) + '</td>' +
+        '<td>' + selectHtml('turno', [['Manhã', 'Manhã'], ['Tarde', 'Tarde'], ['Noite', 'Noite']], b.turno) + '</td>' +
+        '<td><strong>' + r.total + '</strong></td><td>' + r.M + ' / ' + r.F + '</td>' +
+        '<td>' + (r.vez['1ª'] || 0) + ' / ' + (r.vez['2ª'] || 0) + ' / ' + (r.vez['3ª'] || 0) + '</td>' +
+        '<td>' + esc(lg) + '</td>' +
+        '<td data-estado="' + i + '">' + (b.erro ? '<span style="color:#ef4444">' + esc(b.erro) + '</span>' : (b.usar ? '✅' : '—')) + '</td></tr>' +
+        '<tr><td></td><td colspan="8" style="padding:0 0 6px 0"><details data-d="' + i + '"><summary style="cursor:pointer;font-size:11px;opacity:.85">ver alunos da lista ' + (i + 1) + '</summary><div data-lista="' + i + '"></div></details></td></tr>';
+    });
+    h += '</tbody></table></div>';
+    h += '<div id="im-prog" style="display:none;margin:8px 0"><progress id="im-bar" max="100" value="0" style="width:100%"></progress><div id="im-prog-t" style="font-size:11px"></div></div>';
     $('im-corpo').innerHTML = h;
 
     $('im-outro').addEventListener('click', function () { $('im-input').click(); });
