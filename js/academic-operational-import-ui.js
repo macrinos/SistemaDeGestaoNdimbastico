@@ -26,7 +26,8 @@ function rebuild(){
  for(const select of document.querySelectorAll('.sge-oper-match')){
   const index=Number(select.dataset.index),id=select.value;
   if(!id)continue;
-  const x=state.books.flatMap(b=>b.parsed.students).find(r=>r===state.preview.students[index]?.source);
+  const x=state.preview.students[index]?.source;
+  if(id==='__new__'){if(x){x.match_status='new_student';delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
   const candidate=state.existing.find(s=>String(s.id)===String(id));
   if(x&&candidate){x.match_status='auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason='manual_admin_selection';}
  }
