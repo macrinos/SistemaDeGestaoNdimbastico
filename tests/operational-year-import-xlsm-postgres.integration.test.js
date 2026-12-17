@@ -64,6 +64,18 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     return {fileName:file,parsed};
   });
   const anon=buildAnonymizers(parsedBooks);
+  const sourceIdentityDiagnostics=parsedBooks.map(book=>({
+    file:book.fileName,
+    total:book.parsed.students.length,
+    sourceManual:book.parsed.students.filter(row=>row.source_identity_status==='manual_review').length,
+    sourceUnique:book.parsed.students.filter(row=>row.source_identity_status==='unique_name').length,
+    sourceOrderMissing:book.parsed.students.filter(row=>!String(row.source_order_number||'').trim()).length,
+    finalMissing:book.parsed.students.filter(row=>!row.diagnostics?.has_final).length,
+    miniMissing:book.parsed.students.filter(row=>!row.diagnostics?.has_mini).length,
+    identityAmbiguous:book.parsed.students.filter(row=>row.diagnostics?.identity_ambiguous).length
+  }));
+  console.log('SOURCE_IDENTITY_DIAGNOSTICS',JSON.stringify(sourceIdentityDiagnostics));
+
 
   const firstBooks=anonymizeAndMatch(parsedBooks,'2024/2025',[],anon);
   const firstPreview=Import.buildPreview({
