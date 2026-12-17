@@ -61,7 +61,7 @@ async function apply(changeId,version=1){
     values($1,$2,'2024/2025','7','A','1','Tarde','regular',1,'aprovado') returning id`,[academicStudent,curr7.rows[0].id]);
   const laterEnrollment=await db.query(`insert into public.academic_history_enrollments
     (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
-    values($1,$2,'2025/2026','8','B','8','Manhã','regular',1,'aprovado') returning id`,[academicStudent,curr8.rows[0].id]);
+    values($1,$2,'2025/2026','8','X','8','Manhã','regular',1,'aprovado') returning id`,[academicStudent,curr8.rows[0].id]);
   const thirdEnrollment=await db.query(`insert into public.academic_history_enrollments
     (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
     values($1,$2,'2026/2027','9','C','3','Tarde','regular',1,'aprovado') returning id`,[academicStudent,curr9.rows[0].id]);
@@ -94,7 +94,7 @@ async function apply(changeId,version=1){
   assert.equal(sourceAfter.order_number,'12');
   assert.equal(sourceAfter.order_number_source,'manual');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,14);
-  assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id])).rows[0].group_name,'B');
+  assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id])).rows[0].group_name,'X');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[laterGrade.rows[0].id])).rows[0].grade_value,16);
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[thirdEnrollment.rows[0].id])).rows[0].group_name,'C');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[thirdGrade.rows[0].id])).rows[0].grade_value,18);
