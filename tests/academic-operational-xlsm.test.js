@@ -263,3 +263,36 @@ test('reconcilia MFD antigo sem alterar MT3 quando a fórmula permite',()=>{
  assert.equal(result.supported,true);
  assert.deepEqual(result.corrections.map(x=>x.grade.grade_type),['MAC3','NPT3']);
 });
+
+test('reconcilia MT1/MT2/MT3 primeiro e recalcula MFD dependente sem alterar os trimestres oficiais',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MAC1',grade_value:0,source_cell:'E5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'NPT1',grade_value:0,source_cell:'F5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:0,source_cell:'G5',source_sheet:'Matemática',raw_formula:'(E5+F5)/2'},
+  {discipline_code:'matematica',grade_type:'MAC2',grade_value:0,source_cell:'H5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'NPT2',grade_value:0,source_cell:'I5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT2',grade_value:0,source_cell:'J5',source_sheet:'Matemática',raw_formula:'(H5+I5)/2'},
+  {discipline_code:'matematica',grade_type:'MAC3',grade_value:0,source_cell:'K5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'NPT3',grade_value:0,source_cell:'L5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:0,source_cell:'M5',source_sheet:'Matemática',raw_formula:'(K5+L5)/2'},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:0,source_cell:'O5',source_sheet:'Matemática',raw_formula:'(G5+J5+M5)/3'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:10},
+  {discipline_code:'matematica',grade_type:'MT2',grade_value:10},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:10},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:10}
+ ]},'AY2526_REG7');
+ assert.deepEqual(result.results.map(x=>x.status),['reconciled_proposal','reconciled_proposal','reconciled_proposal','reconciled_by_trimester_adjustments']);
+});
+test('assinala MFD para revisão quando a fórmula depende de trimestres oficiais incompatíveis',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:10,source_cell:'G5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT2',grade_value:10,source_cell:'J5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:10,source_cell:'M5',source_sheet:'Matemática'},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:10,source_cell:'O5',source_sheet:'Matemática',raw_formula:'(G5+J5+M5)/3'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',grade_type:'MFD',grade_value:12}]},'AY2526_REG7');
+ assert.equal(result.results[0].status,'review_required_formula');
+ assert.equal(result.results[0].formula_reason,'no_independent_mfd_components');
+});
