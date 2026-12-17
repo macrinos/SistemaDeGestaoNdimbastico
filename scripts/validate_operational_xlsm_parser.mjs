@@ -63,7 +63,13 @@ for(const file of files){
       }
     }
     const sampleFormulaInputs=result.students[0]?.mini_grades.filter(g=>g.discipline_code==='lingua_portuguesa'&&['MAC1','NPP1','NPT1','MT1','MAC3','NPT3','MT3','MFD'].includes(g.grade_type)).map(g=>({type:g.grade_type,cell:g.source_cell,sheet:g.source_sheet,value:g.grade_value,formula:g.raw_formula,inferred:g.formula_inferred}));
-    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses,missingSlots,miniTypes,finalTypes,miniDisciplines,miniSheets,reviewExamples:examples,sampleFormulaInputs}));
+    const formulaFailures=result.students.flatMap(student=>(student.reconciliation?.results||[]).filter(item=>item.status==='review_required_formula').slice(0,2).map(item=>{
+      const mini=student.mini_grades.find(g=>g.discipline_code===item.discipline_code&&g.grade_type===item.grade_type);
+      const refs=(String(mini?.raw_formula||'').match(/\\$?[A-Z]{1,3}\\$?\\d+/g)||[]).map(ref=>ref.replace(/\\$/g,''));
+      const related=student.mini_grades.filter(g=>refs.includes(g.source_cell)||g.discipline_code===item.discipline_code&&g.source_sheet===mini?.source_sheet&&['MAC3','NPT3','NPP3','MT3','MFD'].includes(g.grade_type)).map(g=>({type:g.grade_type,cell:g.source_cell,value:g.grade_value,formula:g.raw_formula,sheet:g.source_sheet}));
+      return {discipline:item.discipline_code,type:item.grade_type,mini:item.mini_value,official:item.official_value,formula:item.formula,related};
+    })).slice(0,3);
+    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses,missingSlots,miniTypes,finalTypes,miniDisciplines,miniSheets,reviewExamples:examples,sampleFormulaInputs,formulaFailures}));
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
