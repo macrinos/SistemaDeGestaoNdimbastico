@@ -105,6 +105,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     workbooks:secondBooks,existingStudents:firstYearStudents,schoolYear:'2025/2026',
     existingYear:false,isFirstOperationalYear:false
   });
+  console.log('SECOND_YEAR_MATCH_DIAGNOSTICS',JSON.stringify({summary:secondPreview.summary,statuses:secondPreview.students.reduce((acc,item)=>{acc[item.match_status]=(acc[item.match_status]||0)+1;return acc;},{})}));
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
