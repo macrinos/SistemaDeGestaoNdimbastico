@@ -365,3 +365,26 @@ test('não altera componentes quando os valores decimais arredondam para a class
  assert.equal(result.results[0].status,'matched');
  assert.equal(result.results[0].corrections.length,0);
 });
+
+test('recalcula MFD de 2025/2026 usando os MT oficiais já reconciliados',()=>{
+ const mini=[
+  {discipline_code:'lingua_portuguesa',grade_type:'MAC1',grade_value:16,source_grade_value:16,source_cell:'E15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'NPT1',grade_value:8,source_grade_value:8,source_cell:'F15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MT1',grade_value:12,source_grade_value:12,source_cell:'G15',source_sheet:'Língua Portuguesa',raw_formula:'(E15+F15)/2'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MAC2',grade_value:0,source_grade_value:0,source_cell:'H15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'NPT2',grade_value:11,source_grade_value:11,source_cell:'I15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MT2',grade_value:5,source_grade_value:5.25,source_cell:'J15',source_sheet:'Língua Portuguesa',raw_formula:'(H15+I15)/2'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MAC3',grade_value:14,source_grade_value:14,source_cell:'K15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'NPT3',grade_value:10,source_grade_value:10,source_cell:'L15',source_sheet:'Língua Portuguesa'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:12,source_grade_value:12,source_cell:'M15',source_sheet:'Língua Portuguesa',raw_formula:'(K15+L15)/2'},
+  {discipline_code:'lingua_portuguesa',grade_type:'MFD',grade_value:10,source_grade_value:9.75,source_cell:'O15',source_sheet:'Língua Portuguesa',raw_formula:'(G15+J15+M15)/3'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[
+  {discipline_code:'lingua_portuguesa',grade_type:'MT1',grade_value:12,source_grade_value:12},
+  {discipline_code:'lingua_portuguesa',grade_type:'MT2',grade_value:5,source_grade_value:5.25},
+  {discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:12,source_grade_value:12},
+  {discipline_code:'lingua_portuguesa',grade_type:'MFD',grade_value:10,source_grade_value:9.75}
+ ]},'AY2526_EJA1');
+ assert.equal(result.results.at(-1).status,'matched');
+ assert.equal(result.results.at(-1).calculated_value,10);
+});
