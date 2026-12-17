@@ -363,7 +363,7 @@
       class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',
       process_number:c.student.process_number||c.student.processo||'',
       birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||'',
-      requires_transition_review:!!c.student.requires_transition_review,school_year:c.student.school_year||c.student.anoLectivo||'',match_scope:c.student.match_scope||''});
+      requires_transition_review:!!c.student.requires_transition_review,school_year:c.student.school_year||c.student.anoLectivo||'',match_scope:c.student.match_scope||'',previous_student_id:c.student.previous_student_id||''});
     return sourceRows.map(source=>{
       const sourceClass=normalizeClass(source.source_class_code||source.class_code||'');
       const sourceYear=text(source.source_school_year||source.school_year||'');
@@ -384,7 +384,8 @@
         const candidateClass=normalizeClass(candidate.class_code||candidate.classe||candidate.class||'');
         const status=candidate.final_status||candidate.finalStatus||candidate.situation||'';
         return {...candidate,match_scope:candidateYearOf(candidate)===sourceYear?'current_year':'previous_year',
-          requires_transition_review:candidateYearOf(candidate)===priorYear&&candidateClass!==sourceClass&&isFailed(status)};
+          requires_transition_review:(candidateYearOf(candidate)===priorYear&&candidateClass!==sourceClass&&isFailed(status))||
+            (candidateYearOf(candidate)===sourceYear&&normalizeClass(candidate.previous_class_code||'')!==sourceClass&&isFailed(candidate.previous_final_status))};
       });
       const failedProgression=scopedCandidates.some(candidate=>candidate.requires_transition_review);
       const reviewSource={
@@ -400,7 +401,7 @@
       const result=matching.evaluateMatch(reviewSource,scopedCandidates);
       if(result.decision==='auto_link'){
         if(result.student.requires_transition_review){
-          return {...source,match_status:'manual_review',requires_transition_review:true,matched_scope:'previous_year',
+          return {...source,match_status:'manual_review',requires_transition_review:true,matched_scope:result.student.match_scope||'previous_year',
             match_candidates:[{student:{...result.student,match_scope:'previous_year'},score:1,reason:'failed_student_appears_promoted'}].map(candidateSummary),
             match_reason:'failed_student_appears_promoted'};
         }
