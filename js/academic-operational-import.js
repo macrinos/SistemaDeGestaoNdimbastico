@@ -64,8 +64,23 @@
           // A confirmação continua bloqueada até escolher identidade ou "novo aluno".
         }
         const rec=row.reconciliation||{};
-        const review=(rec.summary?.review||0);
-        if(review)errors.push({code:'grade_reconciliation_review',student:row.source_full_name,file:book.fileName||'',count:review,details:(rec.results||[]).filter(x=>String(x.status||'').startsWith('review')||x.status==='missing_mini_grade')});
+        const officialGrades=row.final_grades||[];
+        const officialBySlot=new Map(officialGrades.map(g=>[[g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g]));
+        const reviewResults=(rec.results||[]).filter(result=>String(result.status||'').startsWith('review')||result.status==='missing_mini_grade');
+        const unresolvedReviews=reviewResults.filter(result=>{
+          const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
+          return !official||official.grade_value===null||official.grade_value===undefined||!Number.isFinite(Number(official.grade_value));
+        });
+        if(unresolvedReviews.length)errors.push({code:'grade_reconciliation_review',student:row.source_full_name,file:book.fileName||'',count:unresolvedReviews.length,details:unresolvedReviews});
+        const overriddenReviews=reviewResults.filter(result=>{
+          const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
+          return !!official&&official.grade_value!==null&&official.grade_value!==undefined&&Number.isFinite(Number(official.grade_value));
+        });
+        if(overriddenReviews.length)warnings.push({code:'official_final_authoritative',student:row.source_full_name,file:book.fileName||'',count:overriddenReviews.length,
+          details:overriddenReviews.map(result=>{
+            const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
+            return {...result,official_value:official.source_grade_value??official.grade_value,official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||''};
+          })});
         if(!row.diagnostics?.has_final)errors.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||'',message:'Sem linha correspondente na Pauta Final; exige revisão antes da confirmação.'});
         if(!row.diagnostics?.has_mini)errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||''});
         const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
@@ -84,12 +99,17 @@
             matched_existing:!!matched,source_identity_status:row.source_identity_status||'',match_reason:row.match_reason||''}
         };
         const byDiscipline=new Map();
+        const ensureNote=(discipline,g)=>{
+          if(!byDiscipline.has(discipline))byDiscipline.set(discipline,{id:noteId(studentId,discipline,year),alunoId:studentId,nome:text(row.source_full_name),disciplina:discipline,
+            discipline_code:g.discipline_code||norm(discipline).replace(/ /g,'_'),discipline_variant:g.discipline_variant||'',anoLectivo:year,
+            mac1:null,npt1:null,npp1:null,np1:null,mt1:null,mac2:null,npt2:null,npp2:null,np2:null,mt2:null,
+            mac3:null,npt3:null,npp3:null,np3:null,mt3:null,ne:null,rec:null});
+          return byDiscipline.get(discipline);
+        };
         const mini=(rec.corrected_mini_grades?.length?rec.corrected_mini_grades:row.mini_grades)||[];
         for(const g of mini){
           const discipline=canonicalDiscipline(g.discipline_name||g.discipline_code);
-          if(!byDiscipline.has(discipline))byDiscipline.set(discipline,{id:noteId(studentId,discipline,year),alunoId:studentId,disciplina:discipline,discipline_code:g.discipline_code||norm(discipline).replace(/ /g,'_'),discipline_variant:g.discipline_variant||'',anoLectivo:year,
-            mac1:null,npt1:null,npp1:null,np1:null,mt1:null,mac2:null,npt2:null,npp2:null,np2:null,mt2:null,
-            mac3:null,npt3:null,npp3:null,np3:null,mt3:null,ne:null,rec:null});
+          const note=ensureNote(discipline,g);
           const field=gradeField(g.grade_type);
           if(field)byDiscipline.get(discipline)[field]=g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value===null?null:Number(g.grade_value);
           if(g.original_grade_value!==undefined||g.is_reconciled){
@@ -102,12 +122,37 @@
             .filter(g=>canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline)
             .map(g=>({discipline_code:g.discipline_code||note.discipline_code,discipline_name:g.discipline_name||discipline,discipline_variant:g.discipline_variant||'',grade_type:g.grade_type,grade_value:g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value,raw_value:g.raw_value??g.original_grade_value??g.source_grade_value??null,raw_formula:g.raw_formula||'',original_grade_value:g.original_grade_value??g.source_grade_value??null,is_reconciled:!!g.is_reconciled,source_sheet:g.source_sheet||'',source_cell:g.source_cell||'',source_row:g.source_row||null,is_applicable:g.is_applicable!==false}));
         }
-        for(const official of row.final_grades||[]){
+        for(const official of officialGrades){
           const discipline=canonicalDiscipline(official.discipline_name||official.discipline_code);
-          const note=byDiscipline.get(discipline);
-          if(!note)continue;
+          const note=ensureNote(discipline,official);
           const field=gradeField(official.grade_type);
-          if(field&&/^MT[123]$/.test(official.grade_type))note[field]=round(official.grade_value);
+          if(field&&/^MT[123]$/.test(official.grade_type)){
+            const originalGrade=(note._sourceGrades||[]).find(g=>g.grade_type===official.grade_type&&(g.discipline_variant||'')===(official.discipline_variant||''));
+            const original=originalGrade?{value:originalGrade.grade_value,raw_value:originalGrade.raw_value,raw_formula:originalGrade.raw_formula,
+              source_sheet:originalGrade.source_sheet,source_cell:originalGrade.source_cell,source_row:originalGrade.source_row}:null;
+            note[field]=round(official.grade_value);
+            if(!note._sourceGrades)note._sourceGrades=[];
+            const officialRecord={discipline_code:official.discipline_code||note.discipline_code,discipline_name:official.discipline_name||discipline,
+              discipline_variant:official.discipline_variant||'',grade_type:official.grade_type,grade_value:Number(official.source_grade_value??official.grade_value),
+              raw_value:original?.raw_value??null,raw_formula:original?.raw_formula||'',original_mini_value:original?.value??null,
+              source_sheet:original?.source_sheet||'',source_cell:original?.source_cell||'',source_row:original?.source_row??null,
+              official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||'',
+              official_value:Number(official.source_grade_value??official.grade_value),is_applicable:official.is_applicable!==false,authority:'final_pauta'};
+            const index=note._sourceGrades.findIndex(g=>g.grade_type===official.grade_type&&(g.discipline_variant||'')===(official.discipline_variant||''));
+            if(index>=0)note._sourceGrades[index]=officialRecord;else note._sourceGrades.push(officialRecord);
+            if(original&&Number(original.value)!==Number(official.grade_value)){
+              if(!note._importAudit)note._importAudit=[];
+              note._importAudit.push({kind:'official_final_override',discipline_code:note.discipline_code,discipline,grade_type:official.grade_type,
+                mini_original_value:original.value,official_value:official.source_grade_value??official.grade_value,
+                mini_source_sheet:original.source_sheet,mini_source_cell:original.source_cell,
+                official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||''});
+            }else if(!original){
+              if(!note._importAudit)note._importAudit=[];
+              note._importAudit.push({kind:'official_final_fills_missing_mini',discipline_code:note.discipline_code,discipline,grade_type:official.grade_type,
+                mini_original_value:null,official_value:official.source_grade_value??official.grade_value,
+                official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||''});
+            }
+          }
           if(official.grade_type==='NE')note.ne=round(official.grade_value);
         }
         for(const [discipline,note] of byDiscipline){
@@ -126,7 +171,8 @@
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
     const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','rec'].map(k=>n[k])}))}));
     const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
-      students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||''},matched_existing_id:x.matched_existing_id})),
+      students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',
+        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id})),
       diagnostics:{student_count:students.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
     return {payload,students,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
   }
