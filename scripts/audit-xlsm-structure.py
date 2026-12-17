@@ -5,6 +5,11 @@ import json
 ROOT = Path(".")
 files = sorted(list(ROOT.glob("*.xlsm")) + list((ROOT / "modelos-historico-escolar").glob("*.xlsm")))
 report = []
+def safe_value(value, row):
+    if row >= 16 and isinstance(value, str) and not value.startswith("="):
+        return "<texto de aluno ocultado>"
+    return value[:100] if isinstance(value, str) else value
+
 for path in files:
     item = {"file": str(path), "size": path.stat().st_size, "sheets": []}
     try:
@@ -20,10 +25,10 @@ for path in files:
                 cells = []
                 for cell in row:
                     if cell.value is not None:
-                        value = cell.value[:100] if isinstance(cell.value, str) else cell.value
-                        cells.append([cell.coordinate, value])
+                        cells.append([cell.coordinate, safe_value(cell.value, row_idx)])
                     if isinstance(cell.value, str) and cell.value.startswith("=") and len(formulas) < 35:
-                        formulas.append({"cell": cell.coordinate, "formula": cell.value[:180], "cached": vs[cell.coordinate].value})
+                        cached = vs[cell.coordinate].value
+                        formulas.append({"cell": cell.coordinate, "formula": cell.value[:180], "cached": safe_value(cached, row_idx)})
                 if cells and len(samples) < 45:
                     samples.append(cells)
             item["sheets"].append({
