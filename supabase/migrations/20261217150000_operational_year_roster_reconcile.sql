@@ -134,7 +134,7 @@ begin
     raise exception 'O ano operacional imediatamente anterior (%) não está importado. Não são permitidas associações a outros anos.',v_prior;
   end if;
   if v_year='2024/2025' and exists(
-    select 1 from public.operational_academic_years y where y.status<>'rolled_back'
+    select 1 from public.operational_academic_years y where y.status<>'rolled_back' and y.school_year<>v_year
   ) then
     raise exception '2024/2025 só pode ser reconciliado como primeiro ano operacional.';
   end if;
