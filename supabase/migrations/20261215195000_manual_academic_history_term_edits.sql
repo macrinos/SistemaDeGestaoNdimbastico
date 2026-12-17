@@ -84,7 +84,7 @@ begin
   if v_school_year is null then
     raise exception 'Indique o ano lectivo da matrícula histórica.';
   end if;
-  v_learning_path := case when v_class_code='EJA1' then 'eja' else 'regular' end;
+  v_learning_path := case when v_class_code in ('EJA1','EJA2') then 'eja' else 'regular' end;
   v_foreign_language := case lower(coalesce(p_enrollment->>'foreign_language',''))
     when 'frances' then 'frances' when 'francês' then 'frances'
     when 'ingles' then 'ingles' when 'inglês' then 'ingles'
