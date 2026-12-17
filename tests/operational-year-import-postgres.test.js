@@ -13,7 +13,12 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
    {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:11,source_sheet:'Matemática',source_cell:'J16',source_row:16},
    {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12,source_sheet:'Matemática',source_cell:'K16',source_row:16},
    {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13,source_sheet:'Matemática',source_cell:'L16',source_row:16},
-   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC1',grade_value:10,source_sheet:'Matemática',source_cell:'H16',source_row:16}
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC1',grade_value:10,source_sheet:'Matemática',source_cell:'H16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'NPT1',grade_value:12,source_sheet:'Matemática',source_cell:'I16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC2',grade_value:11,source_sheet:'Matemática',source_cell:'J16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'NPT2',grade_value:13,source_sheet:'Matemática',source_cell:'K16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC3',grade_value:12,source_sheet:'Matemática',source_cell:'L16',source_row:16},
+   {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'NPT3',grade_value:14,source_sheet:'Matemática',source_cell:'M16',source_row:16}
   ]};
  return {id:batch,fingerprint,school_year:'2024/2025',is_first_operational_year:true,students:[{student,notes:[note],source:{file:'7a.xlsm',sheet:'Lista dos alunos',row:16,order_number:'1',final_status:'Transita'},matched_existing_id:null}]};
 }
@@ -31,7 +36,7 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
  assert.equal((await db.query('select count(*)::int n from public.notas')).rows[0].n,1);
  assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments')).rows[0].n,1);
- assert.equal((await db.query('select count(*)::int n from public.academic_history_grades')).rows[0].n,5);
+ assert.equal((await db.query('select count(*)::int n from public.academic_history_grades')).rows[0].n,10);\n assert.equal((await db.query(\"select count(distinct assessment_period)::int n from public.academic_history_grades where grade_type='OTHER'\")).rows[0].n,6);
  const duplicate=await db.query("select public.sge_commit_operational_year_import($1::jsonb) as result",[JSON.stringify({...p,id:'batch-duplicate'})]);
  assert.equal(duplicate.rows[0].result.status,'already_imported');
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
