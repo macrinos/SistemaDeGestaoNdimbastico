@@ -79,6 +79,10 @@
           // Mantém a linha na pré-visualização para permitir decisão manual.
           // A confirmação continua bloqueada até escolher identidade ou "novo aluno".
         }
+        if(row.requires_transition_review){
+          warnings.push({code:'failed_student_appears_promoted',student:row.source_full_name,file:book.fileName||'',
+            message:'O registo anterior indica reprovação, mas a lista actual coloca o aluno numa classe superior. Confirmar administrativamente antes de validar a progressão.'});
+        }
         const rec=row.reconciliation||{};
         const officialBySlot=new Map(officialGrades.map(g=>[[g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g]));
         const reviewResults=(rec.results||[]).filter(result=>String(result.status||'').startsWith('review')||result.status==='missing_mini_grade');
@@ -103,8 +107,8 @@
           warnings.push({code:'official_final_only',student:row.source_full_name,file:book.fileName||'',count:officialGrades.length,
             message:'Mini-Pauta ausente; foram preparadas apenas as classificações existentes na Pauta Final.'});
         }
-        const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
-        if(match==='auto_matched'&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
+        const matched=['auto_matched','reviewed_candidate'].includes(match)?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
+        if(['auto_matched','reviewed_candidate'].includes(match)&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
         const source=matched||{};
         const studentId=uid();
         const masterId=matched?(source.masterId||source.id):studentId;
@@ -115,6 +119,7 @@
           classe:classCode,turma:text(meta.source_group),periodo:text(meta.source_shift),
           anoLectivo:year,lingua:text(row.foreign_language||source.lingua),
           vez:source.vez||'1ª',repetente:source.repetente||false,
+          ...(row.requires_transition_review?{academicRosterReview:'VERIFICAR ALUNO'}:{}),
           _operationalImport:{source_file:book.fileName||meta.file_name||'',source_sheet:row.source_sheet||'',source_row:row.source_row||null,
             matched_existing:!!matched,source_identity_status:row.source_identity_status||'',match_reason:row.match_reason||''}
         };
@@ -212,13 +217,13 @@
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
-    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
+    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',requires_transition_review:!!x.source.requires_transition_review,final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
     const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource,ignored:ignoredStudents}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,
-        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id})),
+        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id,match_status:x.match_status,requires_transition_review:!!x.source.requires_transition_review})),
       ignored_students:ignoredStudents,
       diagnostics:{student_count:students.length,ignored_count:ignoredStudents.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
-    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
+    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>['auto_matched','reviewed_candidate'].includes(x.match_status)).length,needs_transition_review:students.filter(x=>x.source.requires_transition_review).length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
   }
   async function commitPreview(client,preview){
     if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
