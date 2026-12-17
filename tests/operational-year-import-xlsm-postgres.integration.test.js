@@ -36,7 +36,7 @@ function buildAnonymizers(parsedBooks){
   const processes=[...new Set(rows.map(row=>matching.normalizeProcessNumber(row.source_process_number)).filter(Boolean))].sort();
   const births=[...new Set(rows.map(row=>normalizeDate(row.source_birth_date)).filter(Boolean))].sort();
   return {
-    name:value=>'Aluno Teste Nome '+String(names.indexOf(matching.normalizeStudentName(value))+1).padStart(4,'0'),
+    name:value=>{const id=String(names.indexOf(matching.normalizeStudentName(value))+1).padStart(4,'0');return 'Aluno'+id+' Pessoa'+id;},
     process:value=>value?'PROC-TESTE-'+String(processes.indexOf(matching.normalizeProcessNumber(value))+1).padStart(4,'0'):'',
     birth:value=>value?'2000-'+String(Math.floor(births.indexOf(normalizeDate(value))/28)+1).padStart(2,'0')+'-'+String((births.indexOf(normalizeDate(value))%28)+1).padStart(2,'0'):'',
     sex:value=>normalizeSex(value)
@@ -121,12 +121,14 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
-  assert.equal(secondPreview.students.filter(item=>item.match_status==='manual_review').length,181,
-    'Os 181 casos sem correspondência inequívoca devem permanecer em revisão manual, nunca ser declarados novos automaticamente.');
+  assert.equal(secondPreview.students.filter(item=>item.match_status==='new_student').length,181,
+    'Os 181 nomes sem correspondência devem ser classificados como novos, sem colisões artificiais no anonimizado.');
+  assert.equal(secondPreview.students.filter(item=>item.match_status==='manual_review').length,0,
+    'O anonimizado deve preservar identidades iguais sem criar tokens partilhados entre alunos diferentes.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
-  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,181);
-  assert.equal(secondPreview.errors.filter(error=>!['missing_final_row','identity_review'].includes(error.code)).length,0,
-    'Não devem surgir bloqueios de reconciliação adicionais.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,0);
+  assert.equal(secondPreview.errors.filter(error=>error.code!=='missing_final_row').length,0,
+    'Não devem surgir bloqueios de identidade ou reconciliação adicionais.');
   assert.equal(secondPreview.can_commit,false,
     '2025/2026 deve ficar bloqueado pelos nove alunos sem Pauta Final.');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
@@ -148,7 +150,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     simulation:'PASS',
     books:files.length,
     year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
-    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,blocked_identity_reviews:181,blocked_missing_final_rows:9,committed:false},
+    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:0,blocked_missing_final_rows:9,committed:false},
     final_database_state:'baseline_restored',
     production_access:false,
     pii_written_or_logged:false
