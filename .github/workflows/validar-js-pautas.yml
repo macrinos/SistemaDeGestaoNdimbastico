@@ -22,11 +22,6 @@ jobs:
     steps:
       - name: Obter código
         uses: actions/checkout@v4
-      - name: Obter listas de referência (branch de fixtures)
-        uses: actions/checkout@v4
-        with:
-          ref: docs/modelos-exame
-          path: fixtures-listas
       - name: Preparar Node.js
         uses: actions/setup-node@v4
         with:
