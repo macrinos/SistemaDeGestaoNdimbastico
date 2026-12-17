@@ -7,6 +7,7 @@ on:
       - 'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql'
       - 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql'
       - 'tests/operational-year-roster-reconcile-postgres.test.js'
+      - 'tests/operational-year-roster-three-year-cycle-postgres.test.js'
       - 'tests/operational-year-import-postgres.test.js'
       - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
       - 'modelos-historico-escolar/**'
@@ -64,6 +65,10 @@ jobs:
       - run: node tests/operational-year-roster-reconcile-postgres.test.js
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_roster_test
+      - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_roster_cycle_test
+      - run: node tests/operational-year-roster-three-year-cycle-postgres.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_roster_cycle_test
       - run: PGPASSWORD=postgres createdb -h localhost -U postgres sge_xlsm_test
       - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
         env:
