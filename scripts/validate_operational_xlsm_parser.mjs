@@ -18,10 +18,10 @@ function safeHeaders(buffer){
     const ws=wb.Sheets[name],cells=[];
     for(const address of Object.keys(ws||{})){
       if(address[0]==='!')continue;
-      const m=address.match(/^[A-Z]+(\\d+)$/);if(!m||Number(m[1])>22)continue;
+      const m=address.match(/^[A-Z]+(\d+)$/);if(!m||Number(m[1])>22)continue;
       const value=ws[address]?.w??ws[address]?.v;
       if(typeof value!=='string')continue;
-      const n=value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+      const n=value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
       if(parser.classifyDiscipline(value,'regular')||parser.classifyDiscipline(value,'eja')||parser.classifyGradeType(value)||/nome|numero|n[.ºo]?|matricula|processo|idade|sexo|genero|turma|classe|ano lectivo|lista|pauta|mini|mac|npt|mfd|media|exame|nota|final|situacao|apt[oa]|transita/.test(n))cells.push(address+'='+value.slice(0,55));
     }
     if(cells.length)output.push({sheet:name,labels:cells.slice(0,100)});
@@ -44,7 +44,9 @@ for(const file of files){
       reconciliationReview:result.diagnostics.reconciliation_review,
       profile:result.formula_profile_key
     };
-    console.log(JSON.stringify(summary));
+    const statuses={};
+    for(const student of result.students)for(const item of (student.reconciliation?.results||[]))statuses[item.status]=(statuses[item.status]||0)+1;
+    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses}));
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
