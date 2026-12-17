@@ -13877,6 +13877,13 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
     ['shift','Turno',enrollment.shift||'']
   ];
   const metaHtml=meta.map(([key,label,value])=>`<label class="fl" style="display:block;margin:8px 0 4px">${label}</label><input class="fc" data-correction-field="${key}" value="${escHTML(value)}" style="width:100%">`).join('');
+  const studentFields=[
+    ['full_name','Nome completo',aluno.nome||'','text'],
+    ['process_number','N.º de processo',aluno.processo||'','text'],
+    ['birth_date','Data de nascimento',aluno.dnasc||'','date'],
+    ['sex','Sexo',aluno.sexo||'','text']
+  ];
+  const studentHtml=studentFields.map(([key,label,value,type])=>`<label class="fl" style="display:block;margin:8px 0 4px">${label}</label><input class="fc" data-student-field="${key}" type="${type}" value="${escHTML(value)}" ${key==='full_name'?'required':''} style="width:100%">`).join('');
   const languageHtml=`<label class="fl" style="display:block;margin:8px 0 4px">Língua estrangeira</label>
     <select class="fc" data-correction-field="foreign_language" style="width:100%">
       <option value="" ${!enrollment.foreign_language?'selected':''}>Não definida</option>
@@ -13894,7 +13901,11 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
     <div style="font-size:12px;margin-top:5px">A alteração incide apenas sobre esta matrícula histórica. Não muda o ano activo, nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
   </div>
   <div class="card" style="margin-bottom:12px">
-    <strong>${escHTML(aluno.nome)}</strong> · ${escHTML(enrollment.class_code)} · ${escHTML(enrollment.school_year)}
+    <strong>Identidade central — reflecte-se em todos os anos ligados ao mesmo aluno</strong>
+    ${studentHtml}
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>Matrícula de ${escHTML(enrollment.school_year)} — ${escHTML(enrollment.class_code)}</strong>
     ${metaHtml}${languageHtml}
   </div>
   <div class="card" style="margin-bottom:12px">
@@ -13915,7 +13926,14 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
     const button=document.getElementById('btn-aplicar-correcao-historica');
     if(button){button.disabled=true;button.textContent='A validar correcção…';}
     try{
-      const patch={enrollment:{},grades:[]};
+      const patch={student:{},enrollment:{},grades:[]};
+      const studentFieldMap={full_name:'nome',process_number:'processo',birth_date:'dnasc',sex:'sexo'};
+      body.querySelectorAll('[data-student-field]').forEach(input=>{
+        const key=input.dataset.studentField,raw=String(input.value??'').trim();
+        const before=aluno[studentFieldMap[key]]||'';
+        const value=raw===''?null:raw;
+        if(String(before??'')!==String(value??''))patch.student[key]=value;
+      });
       body.querySelectorAll('[data-correction-field]').forEach(input=>{
         const key=input.dataset.correctionField;
         const raw=String(input.value??'').trim();
@@ -13930,17 +13948,22 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
         const oldValue=old?.grade_value==null?null:Number(old.grade_value);
         if(value!==oldValue)patch.grades.push({grade_id:input.dataset.gradeId,grade_value:value});
       });
+      if(!Object.keys(patch.student).length)delete patch.student;
       if(!Object.keys(patch.enrollment).length)delete patch.enrollment;
       if(!patch.grades.length)delete patch.grades;
-      if(!patch.enrollment&&!patch.grades)throw new Error('Não foi alterado nenhum campo.');
+      if(!patch.student&&!patch.enrollment&&!patch.grades)throw new Error('Não foi alterado nenhum campo.');
       const reason=_motivoEdicaoAnoAnt||window.prompt('Indique o motivo da correcção histórica (mínimo 10 caracteres).');
       if(reason===null)return;
       if(String(reason||'').trim().length<10)throw new Error('O motivo deve ter pelo menos 10 caracteres.');
       const key='ahc-'+String(enrollmentId)+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
       const preview=await window.AcademicHistory.previewRetroactiveCorrection(enrollmentId,patch,String(reason).trim(),key);
       const impact=preview.impact||{};
-      const fieldLabels={group_name:'Turma',order_number:'N.º de ordem',shift:'Turno',foreign_language:'Língua estrangeira'};
+      const fieldLabels={full_name:'Nome',process_number:'N.º de processo',birth_date:'Data de nascimento',sex:'Sexo',group_name:'Turma',order_number:'N.º de ordem',shift:'Turno',foreign_language:'Língua estrangeira'};
       const diffLines=[];
+      Object.entries(patch.student||{}).forEach(([key,value])=>{
+        const before=aluno[studentFieldMap[key]]??'—',after=value??'—';
+        diffLines.push((fieldLabels[key]||key)+': '+before+' → '+after);
+      });
       Object.entries(patch.enrollment||{}).forEach(([key,value])=>{
         const before=enrollment[key]??'—',after=value??'—';
         diffLines.push((fieldLabels[key]||key)+': '+before+' → '+after);
