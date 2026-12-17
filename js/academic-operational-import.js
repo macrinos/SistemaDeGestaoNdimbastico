@@ -322,7 +322,8 @@
         };
         if(requiresReview)warnings.push({code:'failed_student_appears_promoted',student:name,file:book.fileName||'',
           message:'O ano anterior indica reprovação e a lista actual coloca o aluno numa classe superior. Verificar a progressão antes de validar.'});
-        students.push({source:{...row,requires_transition_review:requiresReview},student,notes:[],match_status:match,
+        row.requires_transition_review=requiresReview;
+        students.push({source:row,student,notes:[],match_status:match,
           matched_previous_student_id:previousMatch?candidate.id:(currentMatch?candidate.previous_student_id||null:null),
           existing_current_student_id:currentMatch?candidate.id:null,
           requires_transition_review:requiresReview,fileName:book.fileName||meta.file_name||''});
