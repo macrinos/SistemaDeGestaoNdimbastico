@@ -14,7 +14,7 @@ if ([parserStart, parserEnd, selectorStart, selectorEnd].some(index => index < 0
   throw new Error('Não foi possível localizar as funções do importador no js/app.js.');
 }
 const source = APP.slice(parserStart, parserEnd) + APP.slice(selectorStart, selectorEnd) +
-  '\\nglobalThis.selectWorksheet = _impSelectWorksheet;';
+  '\nglobalThis.selectWorksheet = _impSelectWorksheet;';
 const sandbox = { _detectarSexo: () => '', XLSX };
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox, { timeout: 5000 });
