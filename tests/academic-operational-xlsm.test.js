@@ -187,3 +187,30 @@ test('resolve fórmulas históricas com três componentes sem forçar todos os v
  const proposed=result.results[0].corrections.reduce((sum,x)=>sum+x.proposed_value,0);
  assert.equal(parser.roundSystemGrade(proposed/2),10);
 });
+
+test('infere fórmula repetida apenas na primeira linha histórica preenchida manualmente',()=>{
+ const sheet={
+  D13:{v:'Nome do aluno'},E14:{v:'MAC₁'},F14:{v:'NPP₁'},G14:{v:'NPT₁'},H14:{v:'MT₁'},
+  D15:{v:'Ana Paula Silva'},E15:{v:6},F15:{v:8},G15:{v:10},H15:{v:8},
+  D16:{v:'Bruno Paulo Costa'},E16:{v:7},F16:{v:9},G16:{v:11},H16:{v:9,f:'(E16+F16+G16)/3'},
+  D17:{v:'Carla Maria Santos'},E17:{v:8},F17:{v:10},G17:{v:12},H17:{v:10,f:'(E17+F17+G17)/3'}
+ };
+ const rows=parser.extractGradeRows('Língua Portuguesa',sheet,{source_class_code:'7'},'subject');
+ const first=rows.find(r=>r.source_row===15).grades.find(g=>g.grade_type==='MT1');
+ const second=rows.find(r=>r.source_row===16).grades.find(g=>g.grade_type==='MT1');
+ assert.equal(first.formula_inferred,true);
+ assert.equal(first.raw_formula,'(E15+F15+G15)/3');
+ assert.equal(second.formula_inferred,undefined);
+});
+test('reconcilia MFD do perfil antigo ajustando MAC3/NPT3 e preservando MT3',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MAC3',grade_value:8,source_cell:'M5'},
+  {discipline_code:'matematica',grade_type:'NPT3',grade_value:8,source_cell:'N5'},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:8,source_cell:'O5'},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:12,source_cell:'P5',raw_formula:'(M5+N5+O5)/2'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',grade_type:'MFD',grade_value:10}]},'AY2425_REG9');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.deepEqual(result.results[0].corrections.map(x=>x.source_cell),['M5','N5']);
+ assert.equal(result.results[0].corrections.every(x=>x.proposed_value===6),true);
+});
