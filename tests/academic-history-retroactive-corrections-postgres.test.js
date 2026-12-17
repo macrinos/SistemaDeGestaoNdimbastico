@@ -101,9 +101,10 @@ async function apply(changeId,version=1){
   assert.equal(sameSession.rows[0].result.session_id,session.rows[0].result.session_id);
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(prepared.status,'previewed');
-  console.log('DEBUG CORRECTION IMPACT',JSON.stringify(prepared.impact));
-  console.log('DEBUG OPERATIONAL SNAPSHOTS',(await db.query("select count(*)::int n from public.academic_history_change_operational_snapshots where change_set_id=$1",[prepared.change_set_id])).rows[0].n);
-  console.log('DEBUG MANUAL DEPENDENCIES',(await db.query("select dependency_type,dependency_status,details from public.academic_history_change_dependencies where change_set_id=$1",[prepared.change_set_id])).rows);
+  const operationalSnapshotCount=(await db.query("select count(*)::int n from public.academic_history_change_operational_snapshots where change_set_id=$1",[prepared.change_set_id])).rows[0].n;
+  assert.equal(operationalSnapshotCount,2,'Os dois registos posteriores devem ter snapshots de propagação selectiva.');
+  const operationalConflictCount=(await db.query("select count(*)::int n from public.academic_history_change_dependencies where change_set_id=$1 and dependency_type='manual_override' and dependency_status='manual_conflict' and details ? 'operational_field'",[prepared.change_set_id])).rows[0].n;
+  assert.equal(operationalConflictCount,1,'O campo manual divergente do ano posterior deve gerar conflito.');
   assert.equal(prepared.impact.later_enrollments_affected,2);
   assert.equal(prepared.impact.manual_override_conflicts,2);
   assert.equal(prepared.impact.operational_identity_records_to_update,2);
