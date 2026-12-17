@@ -99,6 +99,7 @@ declare
   v_created_links uuid[] := '{}';
   v_created_enrollments uuid[] := '{}';
   v_count integer := 0;
+  v_is_first_operational_year boolean := false;
   v_existing public.operational_year_import_batches%rowtype;
 begin
   if auth.uid() is null or not private.can_manage_operational_year_import() then
@@ -127,6 +128,11 @@ begin
   if exists(select 1 from public.operational_year_import_batches where batch_id=v_batch_id) then
     raise exception 'Identificador de lote já utilizado.';
   end if;
+  if exists(select 1 from public.operational_academic_years where school_year=v_year and status<>'rolled_back') then
+    raise exception 'Este ano lectivo já foi importado. Reverta o lote anterior antes de o substituir.';
+  end if;
+  select not exists(select 1 from public.operational_academic_years where status<>'rolled_back')
+    into v_is_first_operational_year;
 
   insert into public.operational_year_import_batches(batch_id,school_year,fingerprint,payload,created_by)
   values(v_batch_id,v_year,v_fingerprint,p_payload,auth.uid());
@@ -258,7 +264,7 @@ begin
   end loop;
 
   insert into public.operational_academic_years(school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id)
-  values(v_year,'imported',coalesce((p_payload->>'is_first_operational_year')::boolean,false),v_fingerprint,auth.uid(),v_batch_id)
+  values(v_year,'imported',v_is_first_operational_year,v_fingerprint,auth.uid(),v_batch_id)
   on conflict(school_year) do update set status='imported',source_fingerprint=excluded.source_fingerprint,
     imported_by=excluded.imported_by,last_import_batch_id=excluded.last_import_batch_id;
 
