@@ -4,6 +4,7 @@ on:
     paths:
       - 'js/academic-year-import-formula-profiles.js'
       - 'tests/academic-year-import-formula-profiles.test.js'
+      - '.github/workflows/academic-history-tests.yml'
       - 'js/academic-history-xlsm.js'
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
