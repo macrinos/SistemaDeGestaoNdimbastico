@@ -103,7 +103,7 @@ for(const [name,rows] of nameGroups){
 const ordered=identities.sort((a,b)=>a.key.localeCompare(b.key));
 const normalizedNames=[...nameGroups.keys()];
 const fakeNameBySourceName=new Map(normalizedNames.sort().map((name,index)=>
-  [name,'Aluno'+String(index+1).padStart(4,'0')+' Pessoa'+String(index+1).padStart(4,'0')]));
+  [name,'Aluno'+String(index+1).padStart(4,'0')]));
 const syntheticRoster=ordered.flatMap((identity,index)=>{
   const n=String(index+1).padStart(4,'0');
   const birth=new Date(Date.UTC(2000,0,1+index%365)).toISOString().slice(0,10);
@@ -138,7 +138,7 @@ const syntheticRows=sourceRows.map(row=>{
 
 const secondYearSources=sourceRows.filter(row=>row.year==='2025/2026');
 const secondYearSyntheticRows=syntheticRows.filter(row=>row.year==='2025/2026');
-const matched=parser.matchStudents(secondYearSyntheticRows,syntheticRoster,[]);
+const matched=parser.matchStudents(secondYearSyntheticRows,[],syntheticRoster);
 const counts={auto_matched:0,manual_review:0,new_student:0};
 for(let i=0;i<matched.length;i++){
   const result=matched[i];
@@ -147,6 +147,10 @@ for(let i=0;i<matched.length;i++){
   if(result.match_status==='auto_matched'){
     assert.equal(result.matched_identity_id,identityIdByIdentity.get(identity),
       'A identidade fictícia deve conservar o mesmo masterId entre anos.');
+    const previous=identity.rows.find(row=>row.year==='2024/2025');
+    const current=identity.rows.find(row=>row.year==='2025/2026');
+    if(previous&&current&&previous.class_code!==current.class_code)
+      assert.equal(previous.final_status,'aprovado','Não pode haver progressão automática de reprovados.');
   }else if(result.match_status!=='manual_review'&&result.match_status!=='new_student'){
     assert.fail('Estado de correspondência inesperado.');
   }
@@ -183,6 +187,7 @@ const identifierCoverage={
 };
 const sourceManualReview=sourceRows.filter(row=>row.source_identity_status==='manual_review').length;
 assert.ok(counts.auto_matched>0,'Nenhuma associação automática foi validada.');
+assert.equal(counts.manual_review,0,'Nomes fictícios únicos não podem criar falsos candidatos parciais.');
 
 console.log(JSON.stringify({
   validation:'PASS',
