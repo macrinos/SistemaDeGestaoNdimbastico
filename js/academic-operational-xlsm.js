@@ -472,12 +472,24 @@
   }
   function reconcileStudentGrades(miniRows,finalRow,profileKey){
     const miniBySlot=new Map();
-    (miniRows||[]).forEach(g=>miniBySlot.set([g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g));
+    (miniRows||[]).forEach(g=>{
+      const key=[g.discipline_code,g.discipline_variant||'',g.grade_type].join('|');
+      if(!miniBySlot.has(key))miniBySlot.set(key,[]);
+      miniBySlot.get(key).push(g);
+    });
+    const chooseMiniCandidate=candidates=>{
+      if(!candidates?.length)return null;
+      return [...candidates].sort((a,b)=>{
+        const score=g=>(g.raw_formula?100:0)+(g.formula_inferred?10:0)+
+          (miniRows||[]).filter(x=>x.discipline_code===g.discipline_code&&(x.discipline_variant||'')===(g.discipline_variant||'')&&x.source_sheet===g.source_sheet&&/^(MAC|NPT|NPP|NP)[123]$/.test(x.grade_type)).length;
+        return score(b)-score(a);
+      })[0];
+    };
     const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type));
     const results=[];
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
-      let mini=miniBySlot.get(key);
+      let mini=chooseMiniCandidate(miniBySlot.get(key));
       if(!mini&&officialGrade.discipline_code==='lingua_estrangeira'){
         const languageCandidates=(miniRows||[]).filter(g=>g.discipline_code==='lingua_estrangeira'&&g.grade_type===officialGrade.grade_type);
         if(languageCandidates.length===1)mini=languageCandidates[0];
@@ -492,7 +504,7 @@
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':officialGrade.grade_type==='MT3'?'3':'';
       const subjectRows=(miniRows||[]).filter(g=>g.discipline_code===mini.discipline_code&&
-        (g.discipline_variant||'')===(mini.discipline_variant||''));
+        (g.discipline_variant||'')===(mini.discipline_variant||'')&&g.source_sheet===mini.source_sheet);
       const proposal=proposeFormulaCorrection(subjectRows,mini,officialGrade.grade_value,{period:period||'3'});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
