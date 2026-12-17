@@ -324,8 +324,8 @@ test('não associa automaticamente uma identidade ambígua detectada no livro de
  const previous=global.window;
  global.window={AcademicHistoryMatching:matching};
  try{
-  const result=parser.matchStudents([{source_full_name:'Ana Paula Silva',source_identity_status:'manual_review'}],
-   [{id:'student-1',name:'Ana Paula Silva'}],[]);
+  const result=parser.matchStudents([{source_full_name:'Ana Paula Silva',source_identity_status:'manual_review',source_class_code:'7',source_school_year:'2025/2026'}],
+   [{id:'student-1',name:'Ana Paula Silva',class_code:'7',school_year:'2024/2025'}],[]);
   assert.equal(result[0].match_status,'manual_review');
   assert.equal(result[0].match_reason,'ambiguous_source_workbook_identity');
   assert.equal(result[0].match_candidates.length,1);
@@ -421,7 +421,9 @@ test('isola referências de fórmulas entre folhas com as mesmas coordenadas Exc
 
 
 test('exclui candidatos sem ano/classe e candidatos de anos não autorizados',()=>{
- const result=operationalXlsm.matchStudents([
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
+ const result=parser.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
  ],[
   {id:'unknown',nome:'Ana Maria Silva'},
@@ -429,22 +431,29 @@ test('exclui candidatos sem ano/classe e candidatos de anos não autorizados',()
   {id:'wrong-year',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2023/2024'}
  ],[]);
  assert.equal(result[0].match_status,'new_student');
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 
 test('não promove automaticamente um reprovado da classe anterior',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
  const result=operationalXlsm.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
  ],[
   {id:'failed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
  ],[]);
  assert.equal(result[0].match_status,'new_student');
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 
 test('permite reconhecer um repetente na mesma classe no ano seguinte',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
  const result=operationalXlsm.matchStudents([
   {source_full_name:'Ana Maria Silva',source_class_code:'7',source_school_year:'2025/2026'}
  ],[
   {id:'repeat-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
  ],[]);
  assert.equal(result[0].match_status,'auto_matched');
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
