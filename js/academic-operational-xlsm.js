@@ -559,8 +559,8 @@
       const officialRaw=Number(officialGrade.source_grade_value??officialGrade.grade_value);
       const officialRounded=roundSystemGrade(officialGrade.grade_value);
       const calculatedValue=calculatedRaw===null||calculatedRaw===undefined?mini.grade_value:roundSystemGrade(calculatedRaw);
-      const roundedMatches=Number(calculatedValue)===Number(officialRounded);
-      if(roundedMatches){
+      const rawMatches=Number.isFinite(calculatedRaw)&&Number.isFinite(officialRaw)&&Math.abs(calculatedRaw-officialRaw)<=0.05;
+      if(rawMatches&&Number(calculatedValue)===Number(officialRounded)){
         const priorTrimesterCorrections=officialGrade.grade_type==='MFD'&&results.some(item=>
           item.discipline_code===officialGrade.discipline_code&&['MT1','MT2','MT3'].includes(item.grade_type)&&
           item.status==='reconciled_proposal');
