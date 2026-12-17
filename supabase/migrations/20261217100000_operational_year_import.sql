@@ -269,7 +269,8 @@ begin
     end loop;
     insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
     values('operational_year_import',v_batch_id,'created',
-      jsonb_build_object('student_id',v_student_id,'academic_student_id',v_academic_id,'enrollment_id',v_enrollment_id,'source',v_item->'source'),
+      jsonb_build_object('student_id',v_student_id,'academic_student_id',v_academic_id,'enrollment_id',v_enrollment_id,'source',v_item->'source',
+        'grade_audit',coalesce(v_item->'source'->'grade_audit','[]'::jsonb)),
       'Importação operacional XLSM',auth.uid());
     v_count := v_count+1;
   end loop;
