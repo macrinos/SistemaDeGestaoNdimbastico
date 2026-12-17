@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const state={books:[],preview:null,existing:[],yearExists:false,hasOperationalYears:false};
+const state={books:[],preview:null,existing:[],existingLoaded:false,yearExists:false,hasOperationalYears:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
@@ -62,7 +62,10 @@ async function loadBooks(){
  const files=[...($('sge-oper-import-files').files||[])];if(!files.length)throw new Error('Seleccione os livros XLSM.');
  const year=$('sge-oper-import-year').value;if(!year)throw new Error('Indique o ano lectivo.');
  const parser=window.AcademicOperationalXLSM;if(!parser?.parseWorkbookBuffer)throw new Error('Parser XLSM não carregado.');
- state.existing=await window.dbAll('alunos');
+ if(typeof window.dbAllStrict!=='function')throw new Error('Não é possível validar a lista actual de alunos: leitura estrita indisponível.');
+ state.existingLoaded=false;state.existing=await window.dbAllStrict('alunos');
+ if(!Array.isArray(state.existing))throw new Error('A lista actual de alunos não foi carregada correctamente. Pré-visualização bloqueada.');
+ state.existingLoaded=true;
  const c=client();if(!c)throw new Error('Ligação Supabase não disponível.');
  const {data:years,error}=await c.from('operational_academic_years').select('school_year').limit(100);
  if(error)throw error;
@@ -78,6 +81,7 @@ async function loadBooks(){
  setStatus('Pré-visualização concluída. Nenhuma alteração foi gravada.');
 }
 async function commit(){
+ if(!state.existingLoaded)throw new Error('A lista actual de alunos não foi validada. Volte a carregar os livros antes de importar.');
  if(!state.preview?.can_commit)throw new Error('A pré-visualização ainda contém bloqueios.');
  if(!confirm('Confirmar a importação do ano '+$('sge-oper-import-year').value+'? A operação será transaccional e poderá ser revertida se não houver edições posteriores.'))return;
  $('sge-oper-import-confirm').disabled=true;
