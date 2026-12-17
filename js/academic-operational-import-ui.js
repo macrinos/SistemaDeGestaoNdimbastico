@@ -1,10 +1,21 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const state={books:[],preview:null,existing:[],existingLoaded:false,yearExists:false,hasOperationalYears:false};
+const state={books:[],preview:null,existing:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
+function applyPreviewOnlyLock(){
+ if(!state.previewOnly||!state.preview)return;
+ state.preview.errors.push({code:'migration_required',message:'Migração SQL da importação operacional ainda não aplicada. Esta pré-visualização é apenas de leitura; a confirmação permanece bloqueada.'});
+ state.preview.can_commit=false;
+ state.preview.summary.errors=state.preview.errors.length;
+}
+function isMissingOperationalTable(error){
+ const code=String(error?.code||'');
+ const message=String(error?.message||'');
+ return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches/i.test(message);
+}
 function renderPreview(){
  const p=state.preview;if(!p)return;
  const summary=$('sge-oper-import-summary');
@@ -64,6 +75,7 @@ function rebuild(){
  const year=$('sge-oper-import-year').value;
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
   existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ applyPreviewOnlyLock();
  renderPreview();
 }
 function previousSchoolYear(year){
@@ -75,13 +87,25 @@ async function loadBooks(){
  const year=$('sge-oper-import-year').value;if(!year)throw new Error('Indique o ano lectivo.');
  const parser=window.AcademicOperationalXLSM;if(!parser?.parseWorkbookBuffer)throw new Error('Parser XLSM não carregado.');
  const c=client();if(!c)throw new Error('Ligação Supabase não disponível.');
- state.existingLoaded=false;state.existing=[];
+ state.existingLoaded=false;state.existing=[];state.previewOnly=false;
  // A associação usa exclusivamente o roster operacional do ano anterior, nunca a cache local.
  const {data:years,error:yearsError}=await c.from('operational_academic_years').select('school_year,status');
- if(yearsError)throw yearsError;
- const operationalYears=(years||[]).filter(item=>item.status!=='rolled_back');
- state.yearExists=operationalYears.some(item=>item.school_year===year);
- state.hasOperationalYears=operationalYears.length>0;
+ let operationalYears=[];
+ if(yearsError){
+  if(isMissingOperationalTable(yearsError)&&year==='2024/2025')state.previewOnly=true;
+  else throw yearsError;
+ }else operationalYears=(years||[]).filter(item=>item.status!=='rolled_back');
+ if(!state.previewOnly){
+  const {error:batchTableError}=await c.from('operational_year_import_batches').select('id').limit(1);
+  if(batchTableError){
+   if(isMissingOperationalTable(batchTableError)&&year==='2024/2025')state.previewOnly=true;
+   else throw batchTableError;
+  }
+ }
+ if(state.previewOnly&&year!=='2024/2025')
+  throw new Error('A migração SQL ainda não está aplicada. Para testar apenas a pré-visualização, seleccione o ano inicial 2024/2025.');
+ state.yearExists=state.previewOnly?false:operationalYears.some(item=>item.school_year===year);
+ state.hasOperationalYears=state.previewOnly?false:operationalYears.length>0;
  if(state.yearExists)throw new Error('Este ano lectivo já foi importado. Utilize a reversão do lote antes de o substituir.');
  let priorYearStudents=[];
  if(!state.hasOperationalYears){
@@ -116,8 +140,9 @@ async function loadBooks(){
  }
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:priorYearStudents,
   schoolYear:year,existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ applyPreviewOnlyLock();
  renderPreview();
- setStatus('Pré-visualização concluída com roster operacional '+(state.hasOperationalYears?'de '+previousSchoolYear(year):'vazio')+'. Nenhuma alteração foi gravada.');
+ setStatus(state.previewOnly?'Pré-visualização apenas: migração SQL pendente. Nenhum dado pode ser confirmado.':'Pré-visualização concluída com roster operacional '+(state.hasOperationalYears?'de '+previousSchoolYear(year):'vazio')+'. Nenhuma alteração foi gravada.');
 }
 async function commit(){
  if(!state.existingLoaded)throw new Error('A lista actual de alunos não foi validada. Volte a carregar os livros antes de importar.');
