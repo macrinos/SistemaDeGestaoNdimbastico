@@ -42,7 +42,8 @@ for(const file of files){
       source_full_name:student.source_full_name,
       source_process_number:student.source_process_number||'',
       source_birth_date:student.source_birth_date||'',
-      source_sex:student.source_sex||''
+      source_sex:student.source_sex||'',
+      final_status:student.final_status||''
     });
   }
 }
@@ -97,10 +98,12 @@ const ordered=identities.sort((a,b)=>a.key.localeCompare(b.key));
 const normalizedNames=[...nameGroups.keys()];
 const fakeNameBySourceName=new Map(normalizedNames.sort().map((name,index)=>
   [name,'Aluno Teste Nome '+String(index+1).padStart(4,'0')]));
-const syntheticRoster=ordered.map((identity,index)=>{
-  const n=String(index+1).padStart(4,'0');
-  const birth=new Date(Date.UTC(2000,0,1+index%365)).toISOString().slice(0,10);
-  const sex=index%2?'M':'F';
+const syntheticRoster=ordered.flatMap(identity=>{
+  const prior=identity.rows.find(row=>row.year==='2024/2025');
+  if(!prior)return [];
+  const n=String(ordered.indexOf(identity)+1).padStart(4,'0');
+  const birth=new Date(Date.UTC(2000,0,1+(ordered.indexOf(identity))%365)).toISOString().slice(0,10);
+  const sex=ordered.indexOf(identity)%2?'M':'F';
   identity.synthetic={
     id:'matricula-teste-'+n,
     masterId:'identidade-teste-'+n,
@@ -109,7 +112,7 @@ const syntheticRoster=ordered.map((identity,index)=>{
     birth_date:identity.rows.some(row=>normalizeDate(row.source_birth_date))?birth:'',
     sex:identity.rows.some(row=>normalizeSex(row.source_sex))?sex:''
   };
-  return identity.synthetic;
+  return [{...identity.synthetic,school_year:prior.year,class_code:prior.class_code,final_status:prior.final_status||''}];
 });
 
 const identityIdByIdentity=new Map(ordered.map(identity=>[identity,identity.synthetic.masterId]));
@@ -126,12 +129,14 @@ const syntheticRows=sourceRows.map(row=>{
   };
 });
 
-const matched=parser.matchStudents(syntheticRows,syntheticRoster,[]);
+const secondYearSources=sourceRows.filter(row=>row.year==='2025/2026');
+const secondYearSyntheticRows=syntheticRows.filter(row=>row.year==='2025/2026');
+const matched=parser.matchStudents(secondYearSyntheticRows,syntheticRoster,[]);
 const counts={auto_matched:0,manual_review:0,new_student:0};
 for(let i=0;i<matched.length;i++){
   const result=matched[i];
   counts[result.match_status]=(counts[result.match_status]||0)+1;
-  const identity=identityByRow.get(sourceRows[i]);
+  const identity=identityByRow.get(secondYearSources[i]);
   if(result.match_status==='auto_matched'){
     assert.equal(result.matched_identity_id,identityIdByIdentity.get(identity),
       'A identidade fictícia deve conservar o mesmo masterId entre anos.');

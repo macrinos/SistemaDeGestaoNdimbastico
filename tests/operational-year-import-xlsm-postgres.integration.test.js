@@ -80,6 +80,13 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     sourceUnique:book.parsed.students.filter(row=>row.source_identity_status==='unique_name').length,
     sourceOrderMissing:book.parsed.students.filter(row=>!String(row.source_order_number||'').trim()).length,
     finalMissing:book.parsed.students.filter(row=>!row.diagnostics?.has_final).length,
+    missingFinalRows:book.parsed.students.filter(row=>!row.diagnostics?.has_final).map(row=>({
+      class_code:book.parsed.metadata.source_class_code,source_sheet:row.source_sheet||'',
+      source_row:row.source_row||null,order_number:row.source_order_number||'',
+      final_status:row.final_status||'',has_mini:!!row.diagnostics?.has_mini,
+      mini_grade_count:(row.mini_grades||[]).length,
+      identity_status:row.source_identity_status||''
+    })),
     miniMissing:book.parsed.students.filter(row=>!row.diagnostics?.has_mini).length,
     identityAmbiguous:book.parsed.students.filter(row=>row.diagnostics?.identity_ambiguous).length
   }));
@@ -122,7 +129,10 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.ok(await countRows("select count(*)::int n from public.academic_history_grades where grade_type='OTHER' and assessment_period='MF'" )>0,
     'As classificações MF pós-exame devem ser preservadas como OTHER/MF, sem se confundirem com MFD.');
 
-  const firstYearStudents=firstPreview.payload.students.map(item=>item.student);
+  const firstYearStudents=firstPreview.payload.students.map(item=>({
+    ...item.student,school_year:'2024/2025',class_code:item.student.classe||'',
+    final_status:item.source?.final_status||''
+  }));
   const secondBooks=anonymizeAndMatch(parsedBooks,'2025/2026',firstYearStudents,anon);
   console.log('SECOND_YEAR_MATCH_BY_FILE',JSON.stringify(secondBooks.map(book=>({
     file:book.fileName,
