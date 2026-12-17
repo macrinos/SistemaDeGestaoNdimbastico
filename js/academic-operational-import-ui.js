@@ -68,7 +68,7 @@ function renderPreview(){
   return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
  }).join('');
  $('sge-oper-import-confirm').disabled=!p.can_commit||!state.existingLoaded||state.previewOnly;
- $('sge-oper-import-confirm').textContent=p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
+ $('sge-oper-import-confirm').textContent=state.previewOnly?'Pré-visualização apenas — migração pendente':p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
  $('sge-oper-import-students-wrap').style.display='block';
 }
 function rebuild(){
