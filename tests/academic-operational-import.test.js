@@ -187,3 +187,31 @@ test('mantém MFD, MF e REC como classificações distintas da Pauta Final',()=>
  assert.equal(note.rec,15);
  assert.equal(note.ne,14);
 });
+
+
+test('desistente sem Pauta Final é ignorado e fica no relatório de auditoria',()=>{
+ const source=row({source_status:'desistente',final_grades:[],diagnostics:{has_final:false,has_mini:true}});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students.length,0);
+ assert.equal(p.ignored_students.length,1);
+ assert.equal(p.ignored_students[0].reason,'desistente');
+ assert.ok(p.warnings.some(w=>w.code==='desistente_ignored'));
+ assert.equal(p.payload.ignored_students.length,1);
+});
+
+test('aluno sem classificações numéricas é ignorado e reportado',()=>{
+ const source=row({mini_grades:[],final_grades:[],diagnostics:{has_final:false,has_mini:false}});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students.length,0);
+ assert.equal(p.ignored_students[0].reason,'sem_classificacoes');
+ assert.ok(p.warnings.some(w=>w.code==='student_without_grades_ignored'));
+});
+
+test('aluno com Mini-Pautas mas sem linha na Pauta Final continua a bloquear',()=>{
+ const source=row({diagnostics:{has_final:false,has_mini:true}});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);
+ assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
+});

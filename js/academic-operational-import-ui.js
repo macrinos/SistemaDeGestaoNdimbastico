@@ -8,10 +8,11 @@ const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){
 function renderPreview(){
  const p=state.preview;if(!p)return;
  const summary=$('sge-oper-import-summary');
- summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+p.summary.errors+'</b> bloqueios';
+ summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
  const errors=$('sge-oper-import-errors');
  const warningHtml=(p.warnings||[]).map(w=>{
   const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
+  const label=w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':'Pauta Final prevalece';
   const details=(w.details||[]).map(d=>{
    const parts=[d.discipline_name||d.discipline_code,d.grade_type,
     d.mini_value!==undefined?'Mini-Pauta: '+d.mini_value:null,
@@ -19,8 +20,8 @@ function renderPreview(){
     d.official_source_sheet||null,d.official_source_cell||null].filter(Boolean);
    return parts.join(' · ');
   }).filter(Boolean).join(' | ');
-  return '<div style="padding:7px 8px;border-bottom:1px solid var(--bd)"><b>Pauta Final prevalece</b> — '+esc(context)+
-   '<div style="font-size:12px;color:var(--tx2)">'+esc(w.count||0)+' classificação(ões) reconciliada(s) pela fonte oficial'+(details?' · '+esc(details):'')+'</div></div>';
+  return '<div style="padding:7px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(label)+'</b> — '+esc(context)+
+   '<div style="font-size:12px;color:var(--tx2)">'+esc(w.message||(w.count||0)+' classificação(ões) reconciliada(s) pela fonte oficial')+(details?' · '+esc(details):'')+'</div></div>';
  }).join('');
  const errorHtml=(p.errors||[]).map(e=>{
   const context=[e.student,e.file,e.message].filter(Boolean).join(' · ')||'Requer revisão';
@@ -31,7 +32,9 @@ function renderPreview(){
   }).filter(Boolean).join(' | ');
   return '<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(e.code)+'</b> — '+esc(context)+count+(details?'<div style="font-size:12px;color:var(--tx2);margin-top:3px">'+esc(details)+'</div>':'')+'</div>';
  }).join('');
- errors.innerHTML=(warningHtml?'<div class="alert a-warn"><b>Classificações oficiais aplicadas</b></div>'+warningHtml:'')+
+ const ignoredHtml=(p.ignored_students||[]).map(item=>'<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(item.reason==='desistente'?'Desistente ignorado':'Sem classificações')+'</b> — '+esc(item.student)+' · '+esc(item.file)+' · linha '+esc(item.source_row||'—')+' · ordem '+esc(item.order_number||'—')+'</div>').join('');
+ errors.innerHTML=(warningHtml?'<div class="alert a-warn"><b>Avisos e classificações oficiais</b></div>'+warningHtml:'')+
+  (ignoredHtml?'<div class="alert a-warn"><b>Registos excluídos da importação</b></div>'+ignoredHtml:'')+
   (errorHtml||'<div class="alert a-ok">Sem bloqueios detectados.</div>');
  const list=$('sge-oper-import-students');
  list.innerHTML=p.students.map((x,i)=>{
