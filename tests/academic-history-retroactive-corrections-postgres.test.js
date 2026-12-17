@@ -81,6 +81,7 @@ async function apply(changeId,version=1){
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
   const closureLater=await db.query("insert into public.academic_year_closures(school_year,status) values('2025/2026','archived') returning id");
   const closureThird=await db.query("insert into public.academic_year_closures(school_year,status) values('2026/2027','archived') returning id");
+  const closureUnverified=await db.query("insert into public.academic_year_closures(school_year,status) values('2023/2024','archived') returning id");
   for(const row of [closure.rows[0],closureLater.rows[0],closureThird.rows[0]]){
     await db.query("insert into public.academic_year_archives(closure_id,archive_status) values($1,'verified')",[row.id]);
   }
@@ -89,6 +90,13 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,patch,'without-session'));
   const session=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão administrativa do arquivo escolar 2024/2025']);
   assert.equal(session.rows[0].result.status,'open');
+  await assert.rejects(()=>db.query("select public.open_historical_academic_correction_session($1,$2)",[closureUnverified.rows[0].id,'Revisão do arquivo sem verificação']));
+  const otherAdmin='44444444-4444-4444-8444-444444444444';
+  await db.query('insert into auth.users(id) values($1)',[otherAdmin]);
+  await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[otherAdmin]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[otherAdmin]);
+  await assert.rejects(()=>db.query("select public.open_historical_academic_correction_session($1,$2)",[closure.rows[0].id,'Outra sessão de administração']));
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
   const sameSession=await db.query("select public.open_historical_academic_correction_session($1,$2) as result",[closure.rows[0].id,'Revisão administrativa do arquivo escolar 2024/2025']);
   assert.equal(sameSession.rows[0].result.session_id,session.rows[0].result.session_id);
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
@@ -180,7 +188,7 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
   assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
 
-  console.log('PASS: sessão histórica auditada, bloqueio sem sessão/expirada/fechada, renovação após expiração, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência.');
+  console.log('PASS: sessão histórica auditada, arquivo verificado obrigatório, exclusividade por administrador, bloqueio sem sessão/expirada/fechada, renovação após expiração, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência.');
   await db.end();
 })().catch(async error=>{
   console.error(error);
