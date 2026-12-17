@@ -558,9 +558,13 @@
       const calculatedValue=calculatedRaw===null||calculatedRaw===undefined?mini.grade_value:roundSystemGrade(calculatedRaw);
       const roundedMatches=Number(calculatedValue)===Number(officialRounded);
       if(roundedMatches){
+        const priorTrimesterCorrections=officialGrade.grade_type==='MFD'&&results.some(item=>
+          item.discipline_code===officialGrade.discipline_code&&['MT1','MT2','MT3'].includes(item.grade_type)&&
+          item.status==='reconciled_proposal');
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:mini.grade_value,calculated_raw:calculatedRaw,official_raw:officialRaw,
-          calculated_value:calculatedValue,official_value:officialRounded,status:'matched',corrections:[]});
+          calculated_value:calculatedValue,official_value:officialRounded,
+          status:priorTrimesterCorrections?'reconciled_by_trimester_adjustments':'matched',corrections:[]});
         mini.grade_value=officialRounded;
         mini.reconciled_value=officialRounded;
         mini.is_blank=false;
