@@ -1,4 +1,4 @@
-/* Auditoria estrutural dos dez XLSM históricos.
+/* Auditoria estrutural dos seis modelos de transição do Histórico Escolar.
  * Não imprime nomes, números de processo, notas ou dados pessoais.
  */
 const fs = require('node:fs');
@@ -8,10 +8,31 @@ global.window = { XLSX };
 const parser = require('../js/academic-history-xlsm.js');
 
 const dir = path.join(process.cwd(), 'modelos-historico-escolar');
-const files = fs.readdirSync(dir).filter(name => /\.xlsm$/i.test(name)).sort();
-if (files.length !== 10) {
-  throw new Error('Esperados 10 ficheiros XLSM em modelos-historico-escolar; encontrados: ' + files.length);
+const allFiles = fs.readdirSync(dir).filter(name => /\.xlsm$/i.test(name)).sort();
+const transitionClasses = new Set(['7', '8', 'EJA1']);
+const transitionYears = new Set(['2024/2025', '2025/2026']);
+const files = allFiles.filter(name => {
+  const metadata = parser.inferMetadata(name);
+  return transitionClasses.has(metadata.source_class_code) && transitionYears.has(metadata.source_school_year);
+});
+const outOfScope = allFiles.filter(name => !files.includes(name));
+if (files.length !== 6) {
+  throw new Error('Esperados 6 modelos de transição (7.ª, 8.ª e 1.º EJA, 2024/2025 e 2025/2026); encontrados: ' + files.length);
 }
+const unexpectedOutOfScope = outOfScope.filter(name => {
+  const metadata = parser.inferMetadata(name);
+  return !['9', 'EJA2'].includes(metadata.source_class_code);
+});
+if (unexpectedOutOfScope.length) {
+  throw new Error('Ficheiros XLSM fora do âmbito não reconhecidos como modelos de exame (9.ª/2.º EJA): ' + unexpectedOutOfScope.join(', '));
+}
+process.stdout.write(JSON.stringify({
+  scope: 'transition-import',
+  expectedModels: 6,
+  detectedModels: files.length,
+  excludedExamModels: outOfScope.length,
+  excludedClasses: ['9', 'EJA2']
+}) + '\\n');
 let failed = 0;
 for (const name of files) {
   try {
