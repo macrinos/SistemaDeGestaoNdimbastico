@@ -10062,38 +10062,282 @@ function abrirImpExcel(){
   popClasses('imp-cls',false); popTurmas('imp-trm',false); openMo('mo-imp');
 }
 
-async function processarExcel(file){
-  const c=gv('imp-cls'), t=gv('imp-trm'), p=gv('imp-per'), l=gv('imp-lng');
-  if(!c||!t){ (window.toast||function(){})('Seleccione classe e turma.','error'); return; }
-  const r=new FileReader();
-  r.onload=async e=>{
-    try{
-      const wb = XLSX.read(e.target.result,{type:'array'});
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(ws,{header:1});
-      let cnt=0;
-      for(let i=1;i<rows.length;i++){
-        const row=rows[i]; if(!row||!row[1]) continue;
-        const nome=String(row[1]).trim();
-        const id=parseInt(row[2])||0;
-        const _sxRaw=String(row[3]||'').toUpperCase(); const sx=_sxRaw.includes('F')?'F':_sxRaw.includes('M')?'M':(_detectarSexo(nome)||'M');
-        const proc=await gerarProc();
-        const dnasc=id?String(new Date().getFullYear()-id)+'-01-01':'';
-        let masterId = await findMasterIdByNome(nome);
-        if(!masterId) masterId=uid();
-        const _aXls = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
-        fbWrite('alunos', _aXls.id, _aXls); // BD primeiro
-        await dbPut('alunos', _aXls);          // IndexedDB cache
-        cnt++;
-      }
-      _invalidarCache('alunos'); // OPT-2
-      scheduleAutoSync();
-      (window.toast||function(){})(cnt+' alunos importados!','success'); loadAlunos(); loadDash();
-    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
-  };
-  r.readAsArrayBuffer(file);
+// Estado temporário do importador: só contém pré-visualização; não grava dados.
+let _impExcelPreview = null;
+
+function _impNormHeader(value){
+  return String(value==null?'':value).trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/[ºª°]/g,'').replace(/[^a-z0-9]/g,'');
 }
 
+function _impFindHeaderIndex(row, aliases){
+  for(let i=0;i<(row||[]).length;i++){
+    const v=_impNormHeader(row[i]);
+    if(v && aliases.includes(v)) return i;
+  }
+  return -1;
+}
+
+function _impParseNumber(value){
+  if(value===null||value===undefined||String(value).trim()==='') return null;
+  const n=Number(String(value).trim().replace(',','.'));
+  return Number.isFinite(n)?Math.trunc(n):null;
+}
+
+function _impParseWorkbookRows(rows){
+  const parsed=[];
+  const issues=[];
+  let map=null;
+  let headerBlocks=0;
+  let candidateRows=0;
+  const aliases={
+    order:['numero','ord','ordem','n'],
+    name:['nome','nomedoaluno','aluno'],
+    age:['idade'],
+    gender:['gen','genero','sexo'],
+    enrollment:['matricula','nmatricula','mat'],
+    language:['opcaodelingua','lingua','linguaestrangeira'],
+    turn:['vez'],
+    notes:['obs','observacao','observacoes']
+  };
+
+  for(let i=0;i<(rows||[]).length;i++){
+    const row=rows[i]||[];
+    const nameIdx=_impFindHeaderIndex(row,aliases.name);
+    const ageIdx=_impFindHeaderIndex(row,aliases.age);
+    const orderIdx=_impFindHeaderIndex(row,aliases.order);
+    const hasStudentHeader=nameIdx>=0 && ageIdx>=0;
+    if(hasStudentHeader){
+      headerBlocks++;
+      map={
+        order:orderIdx>=0?orderIdx:0,
+        name:nameIdx,
+        age:ageIdx,
+        gender:_impFindHeaderIndex(row,aliases.gender),
+        enrollment:_impFindHeaderIndex(row,aliases.enrollment),
+        language:_impFindHeaderIndex(row,aliases.language),
+        turn:_impFindHeaderIndex(row,aliases.turn),
+        notes:_impFindHeaderIndex(row,aliases.notes)
+      };
+      // Nas listas oficiais, "Matrícula" aparece na linha imediatamente abaixo
+      // de "Número / Nome / Idade / Género".
+      const next=rows[i+1]||[];
+      const nextMat=_impFindHeaderIndex(next,aliases.enrollment);
+      if(nextMat>=0) map.enrollment=nextMat;
+      continue;
+    }
+
+    // Cabeçalho secundário repetido (Ord. | Matrícula).
+    const matIdx=_impFindHeaderIndex(row,aliases.enrollment);
+    if(map && matIdx>=0){
+      map.enrollment=matIdx;
+      continue;
+    }
+    if(!map) continue;
+
+    const rawName=row[map.name];
+    const name=String(rawName==null?'':rawName).trim();
+    if(!name) continue;
+
+    const orderValue=map.order>=0?String(row[map.order]??'').trim():'';
+    // Exige número de ordem para impedir que títulos, estatísticas e rodapés
+    // sejam interpretados como alunos.
+    if(!/^\d+$/.test(orderValue)) continue;
+    if(_impNormHeader(name)==='nome' || _impNormHeader(name)==='nomedoaluno') continue;
+    candidateRows++;
+
+    const age=_impParseNumber(map.age>=0?row[map.age]:null);
+    const rawGender=String(map.gender>=0?(row[map.gender]??''):'').trim().toUpperCase();
+    let gender='';
+    if(rawGender==='F' || rawGender.startsWith('FEM')) gender='F';
+    else if(rawGender==='M' || rawGender.startsWith('MAS')) gender='M';
+    else gender=(_detectarSexo(name)||'').toUpperCase();
+    const rawLanguage=String(map.language>=0?(row[map.language]??''):'').trim();
+    const langNorm=_impNormHeader(rawLanguage);
+    const language=langNorm.includes('franc')?'Francês':(langNorm.includes('ingl')?'Inglês':'');
+    const enrollment=String(map.enrollment>=0?(row[map.enrollment]??''):'').trim();
+    const turn=String(map.turn>=0?(row[map.turn]??''):'').trim();
+    const notes=String(map.notes>=0?(row[map.notes]??''):'').trim();
+
+    const warnings=[];
+    if(age!==null && (age<3 || age>100)) warnings.push('Idade fora do intervalo habitual');
+    if(age===null) warnings.push('Idade não identificada');
+    if(!gender) warnings.push('Género não identificado');
+    parsed.push({
+      sourceRow:i+1, order:Number(orderValue), enrollment, name, age,
+      gender:gender||'M', language, turn, notes, warnings,
+      _duplicate:false
+    });
+  }
+
+  if(!headerBlocks) issues.push('Não foi encontrado um cabeçalho reconhecível com Nome e Idade.');
+  if(headerBlocks && !parsed.length) issues.push('Foram encontrados cabeçalhos, mas nenhuma linha de aluno válida.');
+  if(candidateRows>parsed.length) issues.push((candidateRows-parsed.length)+' linha(s) de aluno foram descartadas na validação.');
+  return {students:parsed,issues,headerBlocks,candidateRows};
+}
+
+function _impEscapeHtml(value){
+  return String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function _impMarkDuplicates(students){
+  const seenEnrollment=new Set(), seenName=new Set();
+  let duplicateCount=0;
+  for(const student of students){
+    const mat=String(student.enrollment||'').trim().toLowerCase();
+    const name=_normalizarNomeComparacao(student.name);
+    const key=mat?'mat:'+mat:'nome:'+name;
+    if((mat && seenEnrollment.has(mat)) || (!mat && seenName.has(name))){
+      student._duplicate=true;
+      student.warnings.push('Possível duplicado dentro do ficheiro');
+      duplicateCount++;
+    }else{
+      if(mat) seenEnrollment.add(mat);
+      seenName.add(name);
+    }
+  }
+  return duplicateCount;
+}
+
+function _impRenderPreview(){
+  const state=_impExcelPreview;
+  const area=document.getElementById('imp-preview');
+  const summary=document.getElementById('imp-preview-summary');
+  const table=document.getElementById('imp-preview-table');
+  const confirm=document.getElementById('btn-imp-confirm');
+  const choose=document.getElementById('btn-imp-go');
+  if(!state||!area||!summary||!table||!confirm) return;
+
+  const valid=state.students.filter(s=>!s._duplicate);
+  const duplicates=state.students.length-valid.length;
+  const warningRows=state.students.filter(s=>s.warnings.length).length;
+  summary.innerHTML=
+    '<div><strong>'+state.students.length+'</strong><span>Linhas de alunos</span></div>'+
+    '<div><strong>'+valid.length+'</strong><span>Elegíveis para importar</span></div>'+
+    '<div><strong>'+duplicates+'</strong><span>Possíveis duplicados</span></div>'+
+    '<div><strong>'+warningRows+'</strong><span>Com avisos</span></div>'+
+    '<p style="grid-column:1/-1;margin:4px 0 0;color:var(--tx2)">Ficheiro: '+_impEscapeHtml(state.fileName)+' · '+state.headerBlocks+' cabeçalhos/blocos detectados.</p>'+
+    (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'');
+  const sample=state.students.slice(0,20);
+  table.innerHTML='<div class="tbl-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Linha</th><th>Matrícula</th><th>Nome</th><th>Idade</th><th>Género</th><th>Língua</th><th>Estado</th></tr></thead><tbody>'+
+    sample.map(s=>'<tr'+(s._duplicate?' style="background:rgba(239,68,68,.08)"':'')+'><td>'+s.sourceRow+'</td><td>'+_impEscapeHtml(s.enrollment||'—')+'</td><td>'+_impEscapeHtml(s.name)+'</td><td>'+(s.age??'—')+'</td><td>'+_impEscapeHtml(s.gender||'—')+'</td><td>'+_impEscapeHtml(s.language||'—')+'</td><td>'+_impEscapeHtml(s._duplicate?'Duplicado':(s.warnings.length?s.warnings.join('; '):'OK'))+'</td></tr>').join('')+
+    '</tbody></table></div>'+
+    (state.students.length>20?'<p style="font-size:11px;color:var(--tx2);margin:6px 0">A mostrar as primeiras 20 linhas. A validação abrange '+state.students.length+' registos.</p>':'');
+  area.style.display='block';
+  choose.style.display='none';
+  confirm.style.display='';
+  confirm.disabled=!valid.length;
+  confirm.textContent=valid.length?'✅ Confirmar importação ('+valid.length+')':'Sem registos elegíveis';
+}
+
+async function processarExcel(file){
+  const c=gv('imp-cls'), t=gv('imp-trm');
+  if(!c||!t){ (window.toast||function(){})('Seleccione classe e turma.','error'); return; }
+  const reader=new FileReader();
+  reader.onload=async e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array',cellDates:false});
+      const firstSheet=wb.SheetNames[0];
+      if(!firstSheet) throw new Error('O ficheiro não contém folhas de cálculo.');
+      const ws=wb.Sheets[firstSheet];
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
+      const result=_impParseWorkbookRows(rows);
+      const duplicateCount=_impMarkDuplicates(result.students);
+      _impExcelPreview={
+        fileName:file.name||'Ficheiro Excel',
+        classCode:c, turma:t, periodo:gv('imp-per'), lingua:gv('imp-lng'),
+        students:result.students, issues:result.issues,
+        headerBlocks:result.headerBlocks, duplicateCount
+      };
+      _impRenderPreview();
+      if(!result.students.length){
+        (window.toast||function(){})('Não foi possível identificar alunos. Verifique o formato do ficheiro.','error');
+      }
+    }catch(err){
+      _impExcelPreview=null;
+      (window.toast||function(){})('Erro ao analisar Excel: '+err.message,'error');
+      console.error('[ImportarLista] Falha na análise:',err);
+    }
+  };
+  reader.onerror=()=> (window.toast||function(){})('Não foi possível ler o ficheiro seleccionado.','error');
+  reader.readAsArrayBuffer(file);
+}
+
+async function confirmarImportacaoExcel(){
+  const state=_impExcelPreview;
+  if(!state || !state.students.length) return;
+  const button=document.getElementById('btn-imp-confirm');
+  if(button) button.disabled=true;
+  try{
+    // Revalidar contra os registos já existentes imediatamente antes da gravação.
+    const existentes=await getAllAlunosAno();
+    const nomesExistentes=new Set(existentes
+      .filter(a=>a.anoLectivo===S.ano && a.classe===state.classCode && a.turma===state.turma)
+      .map(a=>_normalizarNomeComparacao(a.nome)));
+    const matriculasExistentes=new Set(existentes
+      .filter(a=>a.anoLectivo===S.ano && a.classe===state.classCode && a.turma===state.turma && a.matricula)
+      .map(a=>String(a.matricula).trim().toLowerCase()));
+    let cnt=0, skipped=0;
+    for(const student of state.students){
+      if(student._duplicate){ skipped++; continue; }
+      const nameKey=_normalizarNomeComparacao(student.name);
+      const matKey=String(student.enrollment||'').trim().toLowerCase();
+      if(nomesExistentes.has(nameKey) || (matKey && matriculasExistentes.has(matKey))){
+        skipped++;
+        continue;
+      }
+      const age=student.age;
+      const proc=await gerarProc();
+      const dnasc=age?String(new Date().getFullYear()-age)+'-01-01':'';
+      let masterId=await findMasterIdByNome(student.name);
+      if(!masterId) masterId=uid();
+      const aluno={
+        id:uid(), processo:proc, nome:student.name, sexo:student.gender||'M',
+        dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
+        bi:'', biLoc:'', biDat:'', classe:state.classCode, turma:state.turma,
+        periodo:state.periodo, lingua:student.language||state.lingua, foto:'',
+        anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(),
+        _updatedAt:Date.now(),
+        matricula:student.enrollment||'', vez:student.turn||'',
+        observacoes:student.notes||''
+      };
+      fbWrite('alunos',aluno.id,aluno);
+      await dbPut('alunos',aluno);
+      cnt++;
+      nomesExistentes.add(nameKey);
+      if(matKey) matriculasExistentes.add(matKey);
+    }
+    if(cnt){
+      _invalidarCache('alunos');
+      scheduleAutoSync();
+    }
+    _impExcelPreview=null;
+    closeMo('mo-imp');
+    const area=document.getElementById('imp-preview');
+    if(area) area.style.display='none';
+    (window.toast||function(){})(
+      cnt+' aluno(s) importado(s)'+(skipped?' · '+skipped+' duplicado(s) ignorado(s)':'')+'.',
+      cnt?'success':'info'
+    );
+    if(cnt){ loadAlunos(); loadDash(); }
+  }catch(err){
+    (window.toast||function(){})('Erro durante a importação: '+err.message,'error');
+    console.error('[ImportarLista] Falha ao gravar:',err);
+  }finally{
+    if(button && document.getElementById('mo-imp')?.classList.contains('open')) button.disabled=false;
+  }
+}
+
+function cancelarPreviewExcel(){
+  _impExcelPreview=null;
+  const area=document.getElementById('imp-preview');
+  const choose=document.getElementById('btn-imp-go');
+  const confirm=document.getElementById('btn-imp-confirm');
+  if(area) area.style.display='none';
+  if(choose) choose.style.display='';
+  if(confirm){confirm.style.display='none';confirm.disabled=false;}
+}
 function abrirPasteLista(){
   popClasses('pl-cls',false); popTurmas('pl-trm',false);
   const ta=$('pl-textarea'); if(ta) ta.value='';
@@ -12281,10 +12525,14 @@ ${riscoHTML}
   if (btnPasteLista) btnPasteLista.addEventListener('click', abrirPasteLista);
   
   const btnImpGo = document.getElementById('btn-imp-go');
-  if (btnImpGo) btnImpGo.addEventListener('click',()=>{ closeMo('mo-imp'); $('excel-input').click(); });
+  if (btnImpGo) btnImpGo.addEventListener('click',()=>{ $('excel-input').click(); });
   
   const excelInput = document.getElementById('excel-input');
   if (excelInput) excelInput.addEventListener('change',e=>{ if(e.target.files[0]) processarExcel(e.target.files[0]); e.target.value=''; });
+  const btnImpConfirm = document.getElementById('btn-imp-confirm');
+  if (btnImpConfirm) btnImpConfirm.addEventListener('click', confirmarImportacaoExcel);
+  const btnImpCancelPreview = document.getElementById('btn-imp-cancel-preview');
+  if (btnImpCancelPreview) btnImpCancelPreview.addEventListener('click', cancelarPreviewExcel);
   
   const btnExpExcel = document.getElementById('btn-exp-excel');
   if (btnExpExcel) btnExpExcel.addEventListener('click', exportarExcel);
