@@ -1,4 +1,4 @@
-/* Auditoria estrutural dos seis XLSM históricos.
+/* Auditoria estrutural dos dez XLSM históricos.
  * Não imprime nomes, números de processo, notas ou dados pessoais.
  */
 const fs = require('node:fs');
@@ -9,8 +9,8 @@ const parser = require('../js/academic-history-xlsm.js');
 
 const dir = path.join(process.cwd(), 'modelos-historico-escolar');
 const files = fs.readdirSync(dir).filter(name => /\.xlsm$/i.test(name)).sort();
-if (files.length !== 6) {
-  throw new Error('Esperados 6 ficheiros XLSM em modelos-historico-escolar; encontrados: ' + files.length);
+if (files.length !== 10) {
+  throw new Error('Esperados 10 ficheiros XLSM em modelos-historico-escolar; encontrados: ' + files.length);
 }
 let failed = 0;
 for (const name of files) {
