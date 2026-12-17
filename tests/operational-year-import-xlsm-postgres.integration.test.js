@@ -84,6 +84,8 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     identityAmbiguous:book.parsed.students.filter(row=>row.diagnostics?.identity_ambiguous).length
   }));
   console.log('SOURCE_IDENTITY_DIAGNOSTICS',JSON.stringify(sourceIdentityDiagnostics));
+  assert.equal(sourceIdentityDiagnostics.reduce((sum,item)=>sum+item.sourceManual,0),0,
+    'Os dez livros não devem conter ambiguidades internas na lista nominal.');
 
 
   const firstBooks=anonymizeAndMatch(parsedBooks,'2024/2025',[],anon);
@@ -160,6 +162,10 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
+  assert.equal(secondPreview.summary.new_students,169,
+    'A filtragem por progressão deve evitar candidatos de classes incompatíveis.');
+  assert.equal(identityReviews,12,
+    'Apenas os doze casos com coincidências parciais em classes compatíveis devem exigir revisão.');
   const identityReviews=secondPreview.students.filter(item=>item.match_status==='manual_review').length;
   const newStudents=secondPreview.students.filter(item=>item.match_status==='new_student').length;
   assert.equal(secondPreview.students.filter(item=>item.match_status==='auto_matched').length+
