@@ -51,8 +51,7 @@ function anonymizeAndMatch(parsedBooks,year,currentStudents,anon){
       source_birth_date:row.source_birth_date?anon.birth(row.source_birth_date):'',
       source_sex:row.source_sex?anon.sex(row.source_sex):''
     }));
-    book.parsed.students=parser.matchStudents(rows,currentStudents,[]);
-    return book;
+    return {...book,parsed:{...book.parsed,students:parser.matchStudents(rows,currentStudents,[])}};
   });
 }
 function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].n));}
