@@ -13898,7 +13898,7 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
   </tr>`).join('');
   body.innerHTML=`<div class="alert a-wa" style="margin-bottom:12px">
     <strong>✏️ Edição histórica — ${escHTML(ano)}</strong>
-    <div style="font-size:12px;margin-top:5px">A alteração incide apenas sobre esta matrícula histórica. Não muda o ano activo, nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
+    <div style="font-size:12px;margin-top:5px">A identidade corrigida reflecte-se em todos os anos ligados ao mesmo aluno. Os dados da matrícula e as classificações alteram-se apenas no ano de origem; não muda o ano activo nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
   </div>
   <div class="card" style="margin-bottom:12px">
     <strong>Identidade central — reflecte-se em todos os anos ligados ao mesmo aluno</strong>
