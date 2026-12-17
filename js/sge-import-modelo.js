@@ -415,14 +415,25 @@
     h += '</tbody></table></div>';
 
     h += '<div id="im-prog" style="display:none;margin:8px 0"><progress id="im-bar" max="100" value="0" style="width:100%"></progress><div id="im-prog-t" style="font-size:11px"></div></div>';
-    h += '<div class="mo-ft"><button class="btn btn-s" id="im-outro" type="button">📁 Outro ficheiro</button>' +
+    var totalTodas = blocos.reduce(function (n, b) { return n + b.alunos.length; }, 0);
+    h += '<div class="mo-ft" style="flex-wrap:wrap"><button class="btn btn-s" id="im-outro" type="button">📁 Outro ficheiro</button>' +
       '<button class="btn btn-s" id="im-cancel" type="button">Cancelar</button>' +
-      '<button class="btn btn-p" id="im-go" type="button">✅ Importar ' + totalAlunos + ' alunos em ' + nTurmas + ' turmas</button></div>';
+      '<button class="btn btn-p" id="im-go" type="button">✅ Importar listas seleccionadas</button>' +
+      '<button class="btn btn-p" id="im-go-all" type="button">📚 Importar todas as listas (' + blocos.length + ' · ' + totalTodas + ' alunos)</button></div>';
     $('im-corpo').innerHTML = h;
 
     $('im-outro').addEventListener('click', function () { $('im-input').click(); });
     $('im-cancel').addEventListener('click', fechar);
     $('im-go').addEventListener('click', executar);
+    $('im-go-all').addEventListener('click', function () {
+      estado.blocos.forEach(function (b) { b.usar = true; });
+      if (problemasBlocos().length) {
+        renderPrevia();
+        toast('Não é possível importar todas as listas: existem classes/turmas inválidas ou repetidas. Corrija os blocos assinalados.', 'warning', 7000);
+        return;
+      }
+      executar();
+    });
     var tb = $('im-corpo').querySelector('tbody');
     tb.addEventListener('change', onAlterar);
     tb.addEventListener('toggle', onToggle, true);
@@ -463,8 +474,20 @@
     var temErro = ativos.some(function (b) { return b.erro; });
     var anoOk = $('im-ano-ok'); var precisaAno = !!anoOk && !anoOk.checked;
     var n = ativos.reduce(function (s, b) { return s + b.alunos.length; }, 0);
-    go.textContent = '✅ Importar ' + n + ' alunos em ' + ativos.length + ' turmas';
+    go.textContent = '✅ Importar listas seleccionadas (' + n + ' alunos / ' + ativos.length + ' turmas)';
     go.disabled = !ativos.length || temErro || precisaAno;
+
+    var goAll = $('im-go-all');
+    if (goAll) {
+      var seleccaoAnterior = estado.blocos.map(function (b) { return b.usar; });
+      estado.blocos.forEach(function (b) { b.usar = true; });
+      var todosValidos = problemasBlocos().length === 0;
+      estado.blocos.forEach(function (b, i) { b.usar = seleccaoAnterior[i]; });
+      problemasBlocos();
+      var totalTodas = estado.blocos.reduce(function (s, b) { return s + b.alunos.length; }, 0);
+      goAll.textContent = '📚 Importar todas as listas (' + estado.blocos.length + ' · ' + totalTodas + ' alunos)';
+      goAll.disabled = !estado.blocos.length || !todosValidos || precisaAno;
+    }
     if (anoOk && !anoOk._ligado) { anoOk._ligado = true; anoOk.addEventListener('change', actualizarBotao); }
   }
 
