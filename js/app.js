@@ -13808,6 +13808,8 @@ let _modoEdicaoAnoAnt = false;
 let _motivoEdicaoAnoAnt = '';
 
 async function abrirConsultaAnos() {
+  _modoEdicaoAnoAnt=false;
+  _motivoEdicaoAnoAnt='';
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem consultar anos anteriores.','error'); return;
   }
