@@ -6952,7 +6952,11 @@ function _sgeHtmlCelulaNotaOficial(valor, casas, estilo) {
 window._sgeHtmlCelulaNotaOficial = _sgeHtmlCelulaNotaOficial;
 
 function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
-  const original=isExame?calcNotaFinalEJA(nota,mfd):mfd;
+  const rawOfficialMfd=nota?._officialMfd;
+  const officialMfd=rawOfficialMfd!==null&&rawOfficialMfd!==undefined&&rawOfficialMfd!==''
+    ? Number(rawOfficialMfd) : NaN;
+  const baseMfd=Number.isFinite(officialMfd)?officialMfd:mfd;
+  const original=isExame?calcNotaFinalEJA(nota,baseMfd):baseMfd;
   if(!aluno||!aluno.id)return original;
   const mapa=_sgeConselhoDecisoesPorAno.get(String(ano||''));
   if(!mapa)return original;
