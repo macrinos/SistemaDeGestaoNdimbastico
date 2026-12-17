@@ -1,0 +1,130 @@
+'use strict';
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const {Client}=require('pg');
+const db=new Client({connectionString:process.env.DATABASE_URL});
+const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
+const manualMigration=fs.readFileSync('supabase/migrations/20261215195000_manual_academic_history_term_edits.sql','utf8');
+const migration=fs.readFileSync('supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql','utf8');
+const admin='11111111-1111-4111-8111-111111111111';
+const academicStudent='22222222-2222-4222-8222-222222222222';
+
+async function preview(enrollmentId,patch,key){
+  const result=await db.query(
+    'select public.preview_academic_history_correction($1,$2::jsonb,$3,$4) as result',
+    [enrollmentId,JSON.stringify(patch),'Correcção histórica confirmada em arquivo escolar',key]
+  );
+  return result.rows[0].result;
+}
+async function apply(changeId,version=1){
+  const result=await db.query(
+    'select public.apply_academic_history_correction($1,$2) as result',[changeId,version]
+  );
+  return result.rows[0].result;
+}
+
+(async()=>{
+  await db.connect();
+  await db.query(fixture);
+  await db.query(`create table public.academic_history_curriculum_disciplines(
+    id uuid primary key default gen_random_uuid(),
+    curriculum_id uuid not null references public.academic_history_curricula(id),
+    discipline_code text not null,discipline_name text not null,aliases text[] not null default '{}',
+    sort_order integer not null,required_for_enrollment boolean not null default true,
+    counts_in_average boolean not null default true,counts_in_final_result boolean not null default true,
+    appears_on_certificate boolean not null default true,is_foreign_language_slot boolean not null default false,
+    created_at timestamptz not null default now(),
+    unique(curriculum_id,discipline_code)
+  )`);
+  await db.query(manualMigration);
+  await db.query(`create or replace function private.is_admin() returns boolean
+    language sql stable security invoker set search_path='' as $$
+      select exists(select 1 from public.profiles p where p.id=auth.uid() and p.status='active' and lower(p.role)='admin')
+    $$`);
+  await db.query('create table public.academic_year_closures(id uuid primary key default gen_random_uuid(),school_year text not null,status text not null)');
+  await db.query(migration);
+
+  await db.query('insert into auth.users(id) values($1)',[admin]);
+  await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+
+  await db.query(`insert into public.academic_history_students(id,full_name,full_name_normalized)
+    values($1,'Aluno Histórico','ALUNO HISTORICO')`,[academicStudent]);
+  const curr7=await db.query(`insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code)
+    values('regular-7-test','7.ª Classe teste','regular','7') returning id`);
+  const curr8=await db.query(`insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code)
+    values('regular-8-test','8.ª Classe teste','regular','8') returning id`);
+  const sourceEnrollment=await db.query(`insert into public.academic_history_enrollments
+    (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
+    values($1,$2,'2024/2025','7','A','1','Tarde','regular',1,'aprovado') returning id`,[academicStudent,curr7.rows[0].id]);
+  const laterEnrollment=await db.query(`insert into public.academic_history_enrollments
+    (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
+    values($1,$2,'2025/2026','8','B','8','Manhã','regular',1,'aprovado') returning id`,[academicStudent,curr8.rows[0].id]);
+  const sourceGrade=await db.query(`insert into public.academic_history_grades
+    (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
+    values($1,'matematica','Matemática','MT1',10,'10') returning id`,[sourceEnrollment.rows[0].id]);
+  const laterGrade=await db.query(`insert into public.academic_history_grades
+    (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
+    values($1,'matematica','Matemática','MT1',16,'16') returning id`,[laterEnrollment.rows[0].id]);
+  await db.query("update public.academic_history_grades set grade_source='manual' where id=$1",[laterGrade.rows[0].id]);
+  const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
+
+  const patch={enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
+  const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
+  assert.equal(prepared.status,'previewed');
+  assert.equal(prepared.impact.later_enrollments_affected,1);
+  assert.equal(prepared.impact.manual_override_conflicts,1);
+  assert.equal(prepared.impact.requires_council_review,true);
+  const same=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
+  assert.equal(same.change_set_id,prepared.change_set_id);
+  assert.equal(same.idempotent,true);
+
+  const applied=await apply(prepared.change_set_id);
+  assert.equal(applied.status,'applied');
+  const sourceAfter=(await db.query('select group_name,order_number,order_number_source from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0];
+  assert.equal(sourceAfter.group_name,'B');
+  assert.equal(sourceAfter.order_number,'12');
+  assert.equal(sourceAfter.order_number_source,'manual');
+  assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,14);
+  assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id])).rows[0].group_name,'B');
+  assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[laterGrade.rows[0].id])).rows[0].grade_value,16);
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
+
+  const rolled=await db.query(
+    'select public.rollback_academic_history_correction($1,2,$2) as result',
+    [prepared.change_set_id,'Reversão do teste de correcção histórica']
+  );
+  assert.equal(rolled.rows[0].result.status,'rolled_back');
+  assert.equal((await db.query('select group_name,order_number from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].group_name,'A');
+  assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,10);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
+
+  const second=await preview(sourceEnrollment.rows[0].id,{grades:[{grade_id:sourceGrade.rows[0].id,grade_value:15}]},'correction-2');
+  await apply(second.change_set_id);
+  await db.query("select public.ratify_academic_history_correction($1,$2)",[second.change_set_id,'Conselho ratificou a correcção da classificação']);
+  await db.query("update public.academic_year_closures set status='archived' where id=$1",[closure.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
+  await assert.rejects(()=>db.query(
+    'select public.rollback_academic_history_correction($1,2,$2)',
+    [second.change_set_id,'Reversão depois de ratificação do Conselho']
+  ));
+
+  const third=await preview(sourceEnrollment.rows[0].id,{enrollment:{shift:'Noite'}},'correction-3');
+  await apply(third.change_set_id);
+  await db.query("update public.academic_history_enrollments set group_name='C' where id=$1",[sourceEnrollment.rows[0].id]);
+  await assert.rejects(()=>db.query(
+    'select public.rollback_academic_history_correction($1,2,$2)',
+    [third.change_set_id,'Reversão após edição concorrente detectada']
+  ));
+
+  await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
+  assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
+
+  console.log('PASS: preview, idempotência, impacto em anos posteriores, conflito manual, aplicação, bloqueio do Conselho, ratificação, rollback e conflito concorrente.');
+  await db.end();
+})().catch(async error=>{
+  console.error(error);
+  try{await db.end();}catch{}
+  process.exit(1);
+});
