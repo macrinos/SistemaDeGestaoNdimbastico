@@ -121,6 +121,8 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]));
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureLater.rows[0].id]));
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureThird.rows[0].id]));
 
   const rolled=await db.query(
     'select public.rollback_academic_history_correction($1,2,$2) as result',
@@ -142,8 +144,10 @@ async function apply(changeId,version=1){
   await db.query("update public.academic_year_closures set status='archived' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
   await db.query("update public.academic_year_closures set status='archived' where id=$1",[closureLater.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureLater.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureLater.rows[0].id]);
   await db.query("update public.academic_year_closures set status='archived' where id=$1",[closureThird.rows[0].id]);
+  await db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureThird.rows[0].id]);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closureThird.rows[0].id]);
   await assert.rejects(()=>db.query(
     'select public.rollback_academic_history_correction($1,2,$2)',
