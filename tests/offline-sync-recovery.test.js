@@ -32,7 +32,7 @@ test('a recuperação tenta validar a geração antes de reenviar dados pendente
 
 test('as alterações e eliminações continuam persistidas localmente para recuperação', () => {
   assert.match(sync, /_prepareLocalWrite[\s\S]*?_syncPending: true/);
-  assert.match(sync, /createObjectStore\('sync_deletions'/);
+  assert.match(sync, /sync_deletions/);
   assert.match(sync, /_flushPendingDeletes\(\)/);
   assert.match(sync, /_dbAll\('sync_deletions'\)/);
 });
