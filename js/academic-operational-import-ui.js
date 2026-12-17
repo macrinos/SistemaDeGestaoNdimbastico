@@ -94,6 +94,8 @@ async function loadBooks(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
  const confirmButton=$('sge-oper-import-confirm');if(confirmButton)confirmButton.disabled=true;
  const wrap=$('sge-oper-import-students-wrap');if(wrap)wrap.style.display='none';
+ const summary=$('sge-oper-import-summary');if(summary)summary.textContent='';
+ const errors=$('sge-oper-import-errors');if(errors)errors.textContent='';
  const files=[...($('sge-oper-import-files').files||[])];if(!files.length)throw new Error('Seleccione os livros XLSM.');
  const year=$('sge-oper-import-year').value;if(!year)throw new Error('Indique o ano lectivo.');
  const parser=window.AcademicOperationalXLSM;if(!parser?.parseWorkbookBuffer)throw new Error('Parser XLSM não carregado.');

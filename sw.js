@@ -22,7 +22,7 @@ const PRECACHE_ASSETS = [
   '/js/academic-history-xlsm.js',
   '/js/academic-operational-xlsm.js?v=20261217-parser4',
   '/js/academic-operational-import.js?v=20261217-import10',
-  '/js/academic-operational-import-ui.js?v=20261217-ui6',
+  '/js/academic-operational-import-ui.js?v=20261217-ui7',
   '/js/academic-history-matching.js?v=20261217-operational-identity1',
   '/js/certificados.js?v=20261217-operational-mfd1',
   '/js/angola-locations.js',
