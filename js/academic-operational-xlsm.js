@@ -287,7 +287,17 @@
   function matchStudents(sourceRows,currentStudents,priorStudents){
     const matching=typeof window!=='undefined'?window.AcademicHistoryMatching:null;
     if(!matching||typeof matching.evaluateMatch!=='function')throw new Error('O módulo de correspondência AcademicHistoryMatching não foi carregado.');
-    const candidates=[...(Array.isArray(currentStudents)?currentStudents:[]),...(Array.isArray(priorStudents)?priorStudents:[])];
+    const rawCandidates=[...(Array.isArray(currentStudents)?currentStudents:[]),...(Array.isArray(priorStudents)?priorStudents:[])];
+    const candidateMap=new Map();
+    for(const raw of rawCandidates){
+      if(!raw)continue;
+      const payload=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,...raw}:raw;
+      const id=String(payload.academic_student_id||payload.masterId||payload.id||'');
+      const candidate={...payload,id:id||payload.id,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||''};
+      const key=id||[norm(candidate.name),String(candidate.class_code||candidate.classe||'')].join('|');
+      if(key&&!candidateMap.has(key))candidateMap.set(key,candidate);
+    }
+    const candidates=[...candidateMap.values()];
     return sourceRows.map(source=>{
       const result=matching.evaluateMatch({name:source.source_full_name},candidates);
       if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,match_reason:result.reason};
