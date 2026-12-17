@@ -10092,6 +10092,7 @@ function _impParseWorkbookRows(rows){
   let currentGroup=null;
   let map=null;
   let candidateRows=0;
+  let declaredTotal=null;
   const aliases={
     order:['numero','ord','ordem','n'],
     name:['nome','nomedoaluno','aluno'],
@@ -10105,12 +10106,24 @@ function _impParseWorkbookRows(rows){
 
   for(let i=0;i<(rows||[]).length;i++){
     const row=rows[i]||[];
+    const rowText=row.map(v=>String(v??'')).join(' ').toLowerCase();
+    if(declaredTotal===null && /total/.test(rowText) && /(classe|eja|ano)/.test(rowText)){
+      const numbers=row.map(v=>_impParseNumber(v)).filter(v=>v!==null);
+      if(numbers.length) declaredTotal=numbers[numbers.length-1];
+    }
     const nameIdx=_impFindHeaderIndex(row,aliases.name);
     const ageIdx=_impFindHeaderIndex(row,aliases.age);
     const orderIdx=_impFindHeaderIndex(row,aliases.order);
     const hasStudentHeader=nameIdx>=0 && ageIdx>=0;
     if(hasStudentHeader){
-      currentGroup={index:groups.length+1,headerRow:i+1,students:[]};
+      currentGroup={index:groups.length+1,headerRow:i+1,students:[],expectedMale:null,expectedFemale:null};
+      for(let back=1;back<=4 && i-back>=0;back++){
+        const statRow=rows[i-back]||[];
+        const sex=String(statRow[3]??'').trim().toUpperCase();
+        const count=_impParseNumber(statRow[4]);
+        if(count!==null && sex==='M' && currentGroup.expectedMale===null) currentGroup.expectedMale=count;
+        if(count!==null && sex==='F' && currentGroup.expectedFemale===null) currentGroup.expectedFemale=count;
+      }
       groups.push(currentGroup);
       map={
         order:orderIdx>=0?orderIdx:0,
@@ -10182,7 +10195,7 @@ function _impParseWorkbookRows(rows){
   if(!groups.length) issues.push('Não foi encontrado um cabeçalho reconhecível com Nome e Idade.');
   if(groups.length && !students.length) issues.push('Foram encontrados cabeçalhos, mas nenhuma linha de aluno válida.');
   if(candidateRows>students.length) issues.push((candidateRows-students.length)+' linha(s) foram descartadas na validação.');
-  return {groups:nonEmptyGroups,students,issues,headerBlocks:groups.length,candidateRows};
+  return {groups:nonEmptyGroups,students,issues,headerBlocks:groups.length,candidateRows,declaredTotal};
 }
 function _impEscapeHtml(value){
   return String(value==null?'':value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
@@ -10237,6 +10250,14 @@ function _impRenderPreview(){
   const valid=students.filter(s=>!s._duplicate);
   const duplicates=students.length-valid.length;
   const warningRows=students.filter(s=>s.warnings.length).length;
+  const maleCount=students.filter(s=>s.gender==='M').length;
+  const femaleCount=students.filter(s=>s.gender==='F').length;
+  const groupStats=(group.expectedMale!==null||group.expectedFemale!==null)
+    ? '<p style="grid-column:1/-1;margin:0;color:var(--tx2)">Distribuição indicada na lista: Masculino '+(group.expectedMale??'—')+' / detectado '+maleCount+'; Feminino '+(group.expectedFemale??'—')+' / detectado '+femaleCount+'.</p>'
+    : '';
+  const totalCheck=state.declaredTotal!==null
+    ? '<p style="grid-column:1/-1;margin:0;color:'+(state.declaredTotal===state.groups.reduce((n,g)=>n+g.students.length,0)?'var(--tx2)':'var(--wa-c)')+'">Total declarado da classe: '+state.declaredTotal+' · Total detectado nos '+state.groups.length+' blocos: '+state.groups.reduce((n,g)=>n+g.students.length,0)+(state.declaredTotal===state.groups.reduce((n,g)=>n+g.students.length,0)?' (coincide)':' (diferença: '+(state.groups.reduce((n,g)=>n+g.students.length,0)-state.declaredTotal)+')')+'.</p>'
+    : '';
   const options=state.groups.map(g=>'<option value="'+(g.index-1)+'"'+(g.index-1===state.selectedGroupIndex?' selected':'')+'>Lista '+g.index+' — '+g.students.length+' alunos</option>').join('');
   summary.innerHTML=
     '<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px"><strong>Lista/bloco a importar:</strong><select class="fc" id="imp-bloco-select" style="max-width:320px">'+options+'</select><span style="color:var(--tx2)">Escolha o bloco correspondente à turma seleccionada.</span></label>'+
@@ -10245,6 +10266,7 @@ function _impRenderPreview(){
     '<div><strong>'+duplicates+'</strong><span>Possíveis duplicados</span></div>'+
     '<div><strong>'+warningRows+'</strong><span>Com avisos</span></div>'+
     '<p style="grid-column:1/-1;margin:4px 0 0;color:var(--tx2)">Ficheiro: '+_impEscapeHtml(state.fileName)+' · '+state.groups.length+' listas/blocos detectados · cabeçalho na linha '+group.headerRow+'.</p>'+
+    groupStats+totalCheck+
     (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'')+
     (duplicates?'<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="imp-incluir-duplicados" style="width:16px;height:16px"> Incluir também os possíveis duplicados (requer revisão da lista).</label>':'');
   const sample=students.slice(0,20);
@@ -10301,7 +10323,7 @@ async function processarExcel(file){
         fileName:file.name||'Ficheiro Excel',
         classCode:c,turma:t,periodo:gv('imp-per'),lingua:gv('imp-lng'),
         groups:result.groups,issues:result.issues,headerBlocks:result.headerBlocks,
-        selectedGroupIndex:0,existingNames,existingMats
+        selectedGroupIndex:0,existingNames,existingMats,declaredTotal:result.declaredTotal
       };
       _impApplyExistingDuplicates(_impExcelPreview);
       _impRenderPreview();
