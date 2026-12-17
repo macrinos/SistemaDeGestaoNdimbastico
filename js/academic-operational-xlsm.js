@@ -1,0 +1,407 @@
+/* Parser operacional de livros XLSM.
+ * Apenas leitura: não grava em IndexedDB, Supabase ou ficheiros de origem.
+ * Não executa macros VBA. Retorna dados normalizados, proveniência e propostas
+ * de reconciliação para revisão/preview antes de qualquer operação de escrita.
+ */
+(function(root,factory){
+  const api=factory();
+  if(typeof module!=='undefined'&&module.exports)module.exports=api;
+  if(root)root.AcademicOperationalXLSM=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+  'use strict';
+
+  const norm=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toLocaleLowerCase('pt-PT').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+  const text=value=>value==null?'':String(value).trim();
+  const CLASS_CODES=['7','8','9','EJA1','EJA2'];
+  const DISCIPLINES=[
+    ['lingua_portuguesa','Língua Portuguesa',['lingua portuguesa','portugues','l port','l.port']],
+    ['lingua_estrangeira','Língua Estrangeira',['lingua estrangeira','ingles','frances']],
+    ['matematica','Matemática',['matematica','mat.']],
+    ['biologia','Biologia',['biologia','bio.']],
+    ['fisica','Física',['fisica','fis.']],
+    ['quimica','Química',['quimica','qui.']],
+    ['geografia','Geografia',['geografia','geo.']],
+    ['historia','História',['historia','hist.']],
+    ['educacao_fisica','Educação Física',['educacao fisica','ed. fisica']],
+    ['educacao_moral_civica','Educação Moral e Cívica',['educacao moral','moral e civica','e.m.c','emc']],
+    ['educacao_visual_plastica','Educação Visual e Plástica',['educacao visual','visual e plastica','e.v.p','evp']],
+    ['educacao_laboral','Educação Laboral',['educacao laboral','ed. laboral']],
+    ['empreendedorismo','Empreendedorismo',['empreendedorismo']]
+  ];
+  const FORMULA_PROFILES={
+    '2024/2025':{
+      '7':'AY2425_REG7','8':'AY2425_REG8','EJA1':'AY2425_EJA1','9':'AY2425_REG9','EJA2':'AY2425_EJA2'
+    },
+    '2025/2026':{
+      '7':'AY2526_REG7','8':'AY2526_REG8','EJA1':'AY2526_EJA1','9':'AY2526_REG9','EJA2':'AY2526_EJA2'
+    }
+  };
+  const normalizeClass=value=>{
+    const n=norm(value);
+    if(/eja/.test(n))return /2/.test(n)?'EJA2':'EJA1';
+    const m=n.match(/\b(7|8|9)\b/);
+    return m?m[1]:'';
+  };
+  function inferMetadata(fileName){
+    const n=String(fileName||'');
+    const source_class_code=/\bEJA\s*1\b|1[ºo]?\s*Ano\s*EJA/i.test(n)?'EJA1':
+      /\bEJA\s*2\b|2[ºo]?\s*Ano\s*EJA/i.test(n)?'EJA2':
+      /\b7\s*[ªaº]?\s*(?:Classe)?/i.test(n)?'7':
+      /\b8\s*[ªaº]?\s*(?:Classe)?/i.test(n)?'8':
+      /\b9\s*[ªaº]?\s*(?:Classe)?/i.test(n)?'9':'';
+    const year=n.match(/(20\d{2})\s*(?:a|até|[-_/])\s*(20\d{2})/i);
+    const group=(n.match(/\b([A-R])\s*[-_]/i)||[])[1]||'';
+    const shift=/manha|manhã/i.test(n)?'Manhã':/tarde/i.test(n)?'Tarde':/noite/i.test(n)?'Noite':'';
+    return {source_class_code,source_school_year:year?year[1]+'/'+year[2]:'',source_group:group.toUpperCase(),source_shift:shift};
+  }
+  function classifyDiscipline(value,learningPath){
+    const n=norm(value);
+    if(!n)return null;
+    if(n==='fisica')return {code:'fisica',name:'Física',variant:'',applicable:true};
+    if(n==='ed fisica'||n==='educacao fisica')return {code:'educacao_fisica',name:'Educação Física',variant:'',applicable:learningPath!=='eja'};
+    for(const [code,name,aliases] of DISCIPLINES){
+      if(!aliases.some(alias=>n===norm(alias)||n.includes(norm(alias))))continue;
+      if(code==='lingua_estrangeira'){
+        const variant=/frances/.test(n)?'frances':/ingles/.test(n)?'ingles':'';
+        return {code,name:variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':name,variant,applicable:true};
+      }
+      if(code==='empreendedorismo'&&learningPath!=='eja')return null;
+      return {code,name,variant:'',applicable:!(code==='educacao_fisica'&&learningPath==='eja')};
+    }
+    return null;
+  }
+  function classifyGradeType(value){
+    const n=norm(value).replace(/\s/g,'');
+    const m=n.match(/^(mac|npt|npp|np|mt|mfd|mf|ne|rec|final)([123])?$/);
+    if(m)return m[1].toUpperCase()+(m[2]||'');
+    if(/mediafinaldisciplina|mediafinaldoano|^mf$/.test(n))return 'MFD';
+    if(/notadeexame|notaexame|^exame$/.test(n))return 'NE';
+    if(/recuperacao/.test(n))return 'REC';
+    if(/media.*1.*tri|^1.*trimestre$/.test(n))return 'MT1';
+    if(/media.*2.*tri|^2.*trimestre$/.test(n))return 'MT2';
+    if(/media.*3.*tri|^3.*trimestre$/.test(n))return 'MT3';
+    return '';
+  }
+  function parseGradeValue(cell){
+    if(!cell)return null;
+    const v=cell.v;
+    if(typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=20)return v;
+    if(typeof v==='string'){
+      const s=v.trim().replace(',','.');
+      if(s!==''&&/^\d+(?:\.\d+)?$/.test(s)){const n=Number(s);return n>=0&&n<=20?n:null;}
+    }
+    return null;
+  }
+  function decodeCell(address){
+    const m=String(address||'').match(/^([A-Z]+)(\d+)$/i);
+    if(!m)return null;
+    let c=0;for(const ch of m[1].toUpperCase())c=c*26+ch.charCodeAt(0)-64;
+    return {r:Number(m[2])-1,c:c-1};
+  }
+  function encodeCell(point){
+    let n=point.c+1,s='';
+    while(n){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26);}
+    return s+(point.r+1);
+  }
+  function gridFor(sheet){
+    const cells=Object.keys(sheet||{}).filter(k=>k[0]!=='!'),points=cells.map(decodeCell).filter(Boolean);
+    if(!points.length)return [];
+    const max=Math.max(...points.map(p=>p.r)),rows=Array.from({length:max+1},()=>[]);
+    for(const address of cells){const p=decodeCell(address);if(p&&sheet[address]&&(sheet[address].v!=null||sheet[address].f||sheet[address].w!=null))rows[p.r][p.c]=sheet[address];}
+    return rows;
+  }
+  function cellText(cell){return text(cell?.w??cell?.v);}
+  function isStudentName(value){
+    const s=text(value),n=norm(s);
+    if(s.length<5||s.length>120||/\d/.test(s))return false;
+    if(s.split(/\s+/).filter(Boolean).length<2)return false;
+    if(/^(nome|nome completo|nome do aluno|aluno|aluna|total|media|pauta final|lista dos alunos|classificacao|situacao|observacao)$/.test(n))return false;
+    if(/\b(colegio|escola|republica|governo|ministerio|direccao|direcao|ano lectivo|pauta|turma|classe|director|professor|assinatura|conselho de notas)\b/.test(n))return false;
+    if(/^(aprovado|reprovado|transita|nao transita|apto|nao apto|desistente)$/.test(n))return false;
+    return true;
+  }
+  function sheetHeaderRows(grid,learningPath,sheet){
+    let bestName=-1,bestScore=0;
+    for(let r=0;r<Math.min(grid.length,45);r++){
+      const row=grid[r]||[];let score=0;
+      row.forEach(c=>{if(classifyDiscipline(cellText(c),learningPath))score++;});
+      if(score>bestScore){bestScore=score;bestName=r;}
+    }
+    let bestGrade=-1,gradeScore=0;
+    for(let r=0;r<Math.min(grid.length,45);r++){
+      let score=0;(grid[r]||[]).forEach(c=>{if(classifyGradeType(cellText(c)))score++;});
+      if(score>gradeScore){gradeScore=score;bestGrade=r;}
+    }
+    return {disciplineRow:bestName,gradeRow:bestGrade};
+  }
+  function mergedHeader(sheet,row,col){
+    const direct=sheet[encodeCell({r:row,c:col})];
+    if(direct&&(direct.v!=null||direct.w!=null))return direct;
+    const merge=(sheet['!merges']||[]).find(m=>row>=m.s.r&&row<=m.e.r&&col>=m.s.c&&col<=m.e.c);
+    return merge?sheet[encodeCell({r:merge.s.r,c:merge.s.c})]:null;
+  }
+  function findHeaderColumn(grid,aliases){
+    for(let r=0;r<Math.min(grid.length,45);r++){
+      const row=grid[r]||[];
+      for(let c=0;c<row.length;c++){
+        const n=norm(cellText(row[c]));
+        if(aliases.some(a=>n===norm(a)||n.startsWith(norm(a))))return {row:r,col:c};
+      }
+    }
+    return null;
+  }
+  function extractRosterSheet(sheetName,sheet,metadata){
+    const grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
+    const nameHeader=findHeaderColumn(grid,['Nome completo','Nome do aluno','Nome']);
+    const rows=[];
+    if(nameHeader){
+      const headerRow=nameHeader.row,nameCol=nameHeader.col;
+      const orderHeader=findHeaderColumn(grid,['N.º','Nº','Número','Ord.','Ordem']);
+      const processHeader=findHeaderColumn(grid,['Matrícula','Nº processo','Número de processo','Processo']);
+      const ageHeader=findHeaderColumn(grid,['Idade']);
+      const sexHeader=findHeaderColumn(grid,['Género','Genero','Sexo']);
+      const languageHeader=findHeaderColumn(grid,['Opção de língua','Língua estrangeira','Língua']);
+      const birthHeader=findHeaderColumn(grid,['Data de nascimento','Nascimento']);
+      const processCol=processHeader?.col??(orderHeader?orderHeader.col+1:-1);
+      for(let r=headerRow+1;r<grid.length;r++){
+        const row=grid[r]||[],name=cellText(row[nameCol]);
+        if(!isStudentName(name))continue;
+        const age=ageHeader?Number(cellText(row[ageHeader.col]).replace(',','.')):null;
+        const birth=birthHeader?row[birthHeader.col]?.v:null;
+        const sex=sexHeader?cellText(row[sexHeader.col]):'';
+        const language=languageHeader?cellText(row[languageHeader.col]):'';
+        rows.push({
+          source_full_name:name,source_name_normalized:norm(name).toUpperCase(),
+          source_order_number:orderHeader?cellText(row[orderHeader.col]):'',
+          source_process_number:processCol>=0?cellText(row[processCol]):'',
+          source_age:Number.isFinite(age)&&age>0?age:null,
+          source_birth_date:birth instanceof Date?birth.toISOString().slice(0,10):typeof birth==='number'?'':text(birth),
+          source_sex:/^f/i.test(sex)?'F':/^m/i.test(sex)?'M':'',
+          foreign_language:/fran/i.test(language)?'frances':/ingl/i.test(language)?'ingles':'',
+          source_sheet:sheetName,source_row:r+1,
+          source_cells:{name:encodeCell({r,c:nameCol}),process:processCol>=0?encodeCell({r,c:processCol}):'',age:ageHeader?encodeCell({r,c:ageHeader.col}):'',sex:sexHeader?encodeCell({r,c:sexHeader.col}):''},
+          raw_nominal_data:{name,age:Number.isFinite(age)?age:null,sex,language,process:processCol>=0?cellText(row[processCol]):''}
+        });
+      }
+    }
+    return rows;
+  }
+  function getNameColumns(grid){
+    const hits=[];
+    for(let r=0;r<Math.min(grid.length,45);r++)(grid[r]||[]).forEach((cell,c)=>{
+      const n=norm(cellText(cell));
+      if(['nome','nome do aluno','nome completo','aluno'].includes(n))hits.push({row:r,col:c});
+    });
+    return hits;
+  }
+  function extractGradeRows(sheetName,sheet,metadata,kind){
+    const grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
+    const disciplineFromSheet=classifyDiscipline(sheetName,learningPath);
+    const header=sheetHeaderRows(grid,learningPath,sheet);
+    const nameHeaders=getNameColumns(grid);
+    const nameHeader=nameHeaders.sort((a,b)=>b.row-a.row)[0];
+    let nameCol=nameHeader?.col??2,firstDataRow=nameHeader?nameHeader.row+1:15;
+    if(nameHeader&&nameHeader.row>25)firstDataRow=16;
+    const rows=[];
+    for(let r=firstDataRow;r<grid.length;r++){
+      const row=grid[r]||[],name=cellText(row[nameCol]);
+      if(!isStudentName(name))continue;
+      const grades=[];
+      for(let c=0;c<row.length;c++){
+        const cell=row[c];if(!cell)continue;
+        let discipline=disciplineFromSheet;
+        if(header.disciplineRow>=0)discipline=classifyDiscipline(cellText(mergedHeader(sheet,header.disciplineRow,c)),learningPath)||discipline;
+        if(!discipline)continue;
+        let type='';
+        if(header.gradeRow>=0)type=classifyGradeType(cellText(mergedHeader(sheet,header.gradeRow,c)));
+        if(!type){
+          // Rótulos de componentes podem estar em linhas diferentes do cabeçalho curricular.
+          for(let hr=Math.max(0,firstDataRow-8);hr<firstDataRow;hr++){
+            type=classifyGradeType(cellText(mergedHeader(sheet,hr,c)));
+            if(type)break;
+          }
+        }
+        if(!type)continue;
+        const value=parseGradeValue(cell);if(value===null)continue;
+        const formula=cell.f?String(cell.f):'';
+        grades.push({
+          discipline_code:discipline.code,discipline_name:discipline.name,discipline_variant:discipline.variant||'',
+          grade_type:type,grade_value:value,raw_value:cell.v,raw_formula:formula,
+          source_sheet:sheetName,source_row:r+1,source_cell:encodeCell({r,c}),
+          is_applicable:discipline.applicable!==false
+        });
+      }
+      if(grades.length)rows.push({source_full_name:name,source_name_normalized:norm(name).toUpperCase(),source_sheet:sheetName,source_row:r+1,grades});
+    }
+    return rows;
+  }
+  function extractFinalRows(buffer,fileName,metadata,XLSX,workbook){
+    const history=typeof window!=='undefined'?window.AcademicHistoryXLSM:null;
+    if(history&&typeof history.parseWorkbookBuffer==='function'){
+      const parsed=history.parseWorkbookBuffer(buffer,fileName,metadata);
+      return parsed.rows.map(row=>({
+        source_full_name:row.source_full_name,source_name_normalized:row.source_name_normalized,
+        source_order_number:row.source_order_number||'',source_sheet:row.source_sheet,source_row:row.source_row,
+        final_status:row.raw_student_data?.final_status||'',foreign_language:row.raw_student_data?.foreign_language||'',
+        grades:(row.raw_student_data?.grades||[]).map(g=>({...g,grade_value:g.grade_value,raw_formula:g.raw_formula||''})),
+        raw_final_data:row.raw_student_data||{}
+      }));
+    }
+    const name=workbook.SheetNames.find(s=>norm(s).replace(/\s/g,'')==='pautafinal');
+    if(!name)throw new Error('O livro não contém uma folha Pauta Final reconhecível.');
+    const sheet=workbook.Sheets[name],grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
+    const headers=sheetHeaderRows(grid,learningPath,sheet);
+    if(headers.disciplineRow<0||headers.gradeRow<0)throw new Error('Cabeçalhos de disciplina/classificação não reconhecidos na Pauta Final.');
+    const names=getNameColumns(grid),nameHeader=names.sort((a,b)=>b.row-a.row)[0];
+    if(!nameHeader)throw new Error('Coluna de nomes não encontrada na Pauta Final.');
+    const rows=[];
+    for(let r=nameHeader.row+1;r<grid.length;r++){
+      const row=grid[r]||[],studentName=cellText(row[nameHeader.col]);if(!isStudentName(studentName))continue;
+      const grades=[];
+      for(let c=0;c<row.length;c++){
+        const d=classifyDiscipline(cellText(mergedHeader(sheet,headers.disciplineRow,c)),learningPath);
+        const t=classifyGradeType(cellText(mergedHeader(sheet,headers.gradeRow,c)));
+        const v=parseGradeValue(row[c]);if(!d||!t||v===null)continue;
+        grades.push({discipline_code:d.code,discipline_name:d.name,discipline_variant:d.variant||'',grade_type:t,grade_value:v,raw_value:row[c].v,raw_formula:row[c].f||'',source_sheet:name,source_row:r+1,source_cell:encodeCell({r,c}),is_applicable:d.applicable!==false});
+      }
+      const status=norm(row.map(cellText).join(' '));
+      rows.push({source_full_name:studentName,source_name_normalized:norm(studentName).toUpperCase(),source_sheet:name,source_row:r+1,grades,final_status:/nao transita|nao apto|nao aprovado|reprovado/.test(status)?'reprovado':/transita|aprovado|apto/.test(status)?'aprovado':''});
+    }
+    return rows;
+  }
+  function matchStudents(sourceRows,currentStudents,priorStudents){
+    const matching=typeof window!=='undefined'?window.AcademicHistoryMatching:null;
+    if(!matching||typeof matching.evaluateMatch!=='function')throw new Error('O módulo de correspondência AcademicHistoryMatching não foi carregado.');
+    const candidates=[...(Array.isArray(currentStudents)?currentStudents:[]),...(Array.isArray(priorStudents)?priorStudents:[])];
+    return sourceRows.map(source=>{
+      const result=matching.evaluateMatch({name:source.source_full_name},candidates);
+      if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,match_reason:result.reason};
+      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason}))};
+      return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
+    });
+  }
+  function formulaRefs(formula){
+    const refs=[];const re=/\$?([A-Z]{1,3})\$?(\d+)/gi;let m;
+    while((m=re.exec(String(formula||'')))!==null){const ref=m[1].toUpperCase()+m[2];if(!refs.includes(ref))refs.push(ref);}
+    return refs;
+  }
+  function evaluateFormulaAtTarget(formula,target){
+    // Avaliador intencionalmente restrito: só aceita expressões aritméticas e
+    // AVERAGE/SUM com referências de células. Não executa código nem VBA.
+    let s=String(formula||'').replace(/^=/,'').replace(/;/g,',').trim();
+    if(!s)return {supported:false,reason:'missing_formula'};
+    s=s.replace(/\bAVERAGE\s*\(/gi,'AVG(').replace(/\bSUM\s*\(/gi,'SUM(');
+    if(/[A-Z]{1,3}\d+\s*:\s*[A-Z]{1,3}\d+/i.test(s))return {supported:false,reason:'formula_range_not_supported'};
+    s=s.replace(/\$?[A-Z]{1,3}\$?\d+/gi,String(target));
+    if(/[^0-9+\-*/().,A-Z\s]/i.test(s))return {supported:false,reason:'unsupported_formula_token'};
+    const parse=(input)=>{
+      let i=0;
+      const skip=()=>{while(/\s/.test(input[i]||''))i++;};
+      const expr=()=>{let v=term();skip();while(input[i]==='+'||input[i]==='-'){const op=input[i++],b=term();v=op==='+'?v+b:v-b;skip();}return v;};
+      const term=()=>{let v=factor();skip();while(input[i]==='*'||input[i]==='/'){const op=input[i++],b=factor();if(op==='/'&&b===0)throw Error('division_by_zero');v=op==='*'?v*b:v/b;skip();}return v;};
+      const factor=()=>{skip();if(input[i]==='+'){i++;return factor();}if(input[i]==='-'){i++;return -factor();}
+        if(input[i]==='('){i++;const v=expr();skip();if(input[i++]!==')')throw Error('unclosed_parenthesis');return v;}
+        const fn=input.slice(i).match(/^(AVG|SUM)\s*\(/i);
+        if(fn){i+=fn[0].length;const values=[];values.push(expr());skip();while(input[i]===','){i++;values.push(expr());skip();}if(input[i++]!==')')throw Error('unclosed_function');return fn[1].toUpperCase()==='SUM'?values.reduce((a,b)=>a+b,0):values.reduce((a,b)=>a+b,0)/values.length;}
+        const num=input.slice(i).match(/^\d+(?:\.\d+)?/);if(!num)throw Error('invalid_formula');i+=num[0].length;return Number(num[0]);};
+      const value=expr();skip();if(i<input.length)throw Error('unsupported_formula');return value;
+    };
+    try{const value=parse(s);return {supported:Number.isFinite(value),value,reason:Number.isFinite(value)?'':'non_finite'};}
+    catch(error){return {supported:false,reason:error.message||'formula_error'};}
+  }
+  function reconcileStudentGrades(miniRows,finalRow,profileKey){
+    const miniBySlot=new Map();
+    (miniRows||[]).forEach(g=>miniBySlot.set([g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g));
+    const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type));
+    const results=[];
+    for(const officialGrade of official){
+      const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
+      const mini=miniBySlot.get(key);
+      if(!mini){results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});continue;}
+      if(Number(mini.grade_value)===Number(officialGrade.grade_value)){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'matched',corrections:[]});continue;
+      }
+      const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':officialGrade.grade_type==='MT3'?'3':'';
+      if(!period){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:'MFD',mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_mfd_mismatch',corrections:[]});continue;
+      }
+      const components=(miniRows||[]).filter(g=>g.discipline_code===officialGrade.discipline_code&&
+        (g.discipline_variant||'')===(officialGrade.discipline_variant||'')&&
+        ['MAC'+period,'NPT'+period,'NPP'+period,'NP'+period].includes(g.grade_type));
+      const componentCells=components.filter(g=>g.source_cell);
+      if(!componentCells.length){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_no_components',corrections:[]});continue;
+      }
+      const formula=mini.raw_formula||'';
+      const evaluated=evaluateFormulaAtTarget(formula,Number(officialGrade.grade_value));
+      if(!evaluated.supported||Math.abs(evaluated.value-Number(officialGrade.grade_value))>0.000001){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_formula',formula,formula_reason:evaluated.reason||'target_not_reproduced',corrections:[]});continue;
+      }
+      results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',formula,
+        corrections:componentCells.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
+    }
+    return {profile_key:profileKey,results,summary:{
+      matched:results.filter(x=>x.status==='matched').length,
+      proposals:results.filter(x=>x.status==='reconciled_proposal').length,
+      review:results.filter(x=>x.status.startsWith('review')||x.status==='missing_mini_grade').length
+    }};
+  }
+  function parseWorkbookBuffer(buffer,fileName,options){
+    const XLSX=options?.XLSX||(typeof window!=='undefined'?window.XLSX:null);
+    if(!XLSX)throw new Error('A biblioteca XLSX não está disponível.');
+    const metadata={...inferMetadata(fileName),...(options?.metadata||{})};
+    if(!CLASS_CODES.includes(metadata.source_class_code))throw new Error('Não foi possível identificar a classe no nome do livro.');
+    if(!metadata.source_school_year)throw new Error('Não foi possível identificar o ano lectivo no nome do livro.');
+    const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
+    const learningPath=metadata.source_class_code.startsWith('EJA')?'eja':'regular';
+    const rosterRows=[];
+    const rosterSheets=workbook.SheetNames.filter(name=>/lista.*alun|relacao.*nominal|dados.*pessoais|dados.*alun/i.test(norm(name)));
+    for(const name of rosterSheets)rosterRows.push(...extractRosterSheet(name,workbook.Sheets[name],metadata));
+    let finalRows=extractFinalRows(buffer,fileName,metadata,XLSX,workbook);
+    if(!rosterRows.length){
+      finalRows.forEach(row=>rosterRows.push({
+        source_full_name:row.source_full_name,source_name_normalized:row.source_name_normalized,
+        source_order_number:row.source_order_number||'',source_process_number:'',
+        source_age:null,source_birth_date:null,source_sex:'',foreign_language:row.foreign_language||'',
+        source_sheet:row.source_sheet,source_row:row.source_row,raw_nominal_data:{name:row.source_full_name}
+      }));
+    }
+    const miniSheets=workbook.SheetNames.filter(name=>{
+      const n=norm(name);
+      return !rosterSheets.includes(name)&&!/pauta final|termo|certificado|historico|resumo|estatistica|configuracao/.test(n);
+    });
+    const miniByStudent=new Map();
+    let miniGradeCount=0;
+    for(const sheetName of miniSheets){
+      const sheet=workbook.Sheets[sheetName],rows=extractGradeRows(sheetName,sheet,metadata,/mini.*pauta/.test(norm(sheetName))?'central':'subject');
+      for(const row of rows){
+        const key=norm(row.source_full_name).toUpperCase();
+        if(!miniByStudent.has(key))miniByStudent.set(key,[]);
+        miniByStudent.get(key).push(...row.grades);miniGradeCount+=row.grades.length;
+      }
+    }
+    const finalByStudent=new Map(finalRows.map(row=>[row.source_name_normalized,row]));
+    const students=rosterRows.map(roster=>{
+      const key=roster.source_name_normalized;
+      const finalRow=finalByStudent.get(key)||null;
+      const miniGrades=miniByStudent.get(key)||[];
+      const profileKey=FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE';
+      const reconciliation=finalRow?reconcileStudentGrades(miniGrades,finalRow,profileKey):{profile_key:profileKey,results:[],summary:{matched:0,proposals:0,review:0}};
+      return {...roster,final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
+        diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
+    });
+    const matchResults=options?.matchStudents?matchStudents(students,options.currentStudents,options.priorYearStudents):students.map(s=>({...s,match_status:'not_evaluated'}));
+    return {metadata,formula_profile_key:FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE',
+      students:matchResults,final_rows:finalRows,diagnostics:{
+        workbook_sheets:workbook.SheetNames.length,roster_sheets:rosterSheets,roster_rows:rosterRows.length,
+        final_rows:finalRows.length,mini_grade_cells:miniGradeCount,
+        students_without_final:students.filter(s=>!s.diagnostics.has_final).length,
+        students_without_mini:students.filter(s=>!s.diagnostics.has_mini).length,
+        reconciliation_review:students.reduce((n,s)=>n+(s.reconciliation.summary.review||0),0),
+        unmatched_students:matchResults.filter(s=>s.match_status==='new_student').length,
+        manual_review_students:matchResults.filter(s=>s.match_status==='manual_review').length
+      },read_only:true,ready_for_operational_write:false};
+  }
+  return Object.freeze({inferMetadata,classifyDiscipline,classifyGradeType,extractRosterSheet,extractGradeRows,evaluateFormulaAtTarget,reconcileStudentGrades,matchStudents,parseWorkbookBuffer,FORMULA_PROFILES});
+});
