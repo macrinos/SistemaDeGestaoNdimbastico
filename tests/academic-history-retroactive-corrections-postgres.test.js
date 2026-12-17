@@ -77,7 +77,7 @@ async function apply(changeId,version=1){
     values($1,'matematica','Matemática','MT1',18,'18') returning id`,[thirdEnrollment.rows[0].id]);
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
 
-  const patch={enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
+  const patch={student:{full_name:'Aluno Corrigido',process_number:'P-009'},enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(prepared.status,'previewed');
   assert.equal(prepared.impact.later_enrollments_affected,2);
@@ -94,6 +94,11 @@ async function apply(changeId,version=1){
   assert.equal(sourceAfter.order_number,'12');
   assert.equal(sourceAfter.order_number_source,'manual');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,14);
+  const identityAfter=(await db.query('select full_name,process_number,process_number_normalized from public.academic_history_students where id=$1',[academicStudent])).rows[0];
+  assert.equal(identityAfter.full_name,'Aluno Corrigido');
+  assert.equal(identityAfter.process_number,'P-009');
+  assert.equal(identityAfter.process_number_normalized,'p009');
+  assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments where academic_student_id=$1',[academicStudent])).rows[0].n,3);
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id])).rows[0].group_name,'X');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[laterGrade.rows[0].id])).rows[0].grade_value,16);
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[thirdEnrollment.rows[0].id])).rows[0].group_name,'C');
@@ -107,6 +112,9 @@ async function apply(changeId,version=1){
   assert.equal(rolled.rows[0].result.status,'rolled_back');
   assert.equal((await db.query('select group_name,order_number from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].group_name,'A');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,10);
+  const identityRolled=(await db.query('select full_name,process_number from public.academic_history_students where id=$1',[academicStudent])).rows[0];
+  assert.equal(identityRolled.full_name,'Aluno Histórico');
+  assert.equal(identityRolled.process_number,null);
   await db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]);
 
   const second=await preview(sourceEnrollment.rows[0].id,{grades:[{grade_id:sourceGrade.rows[0].id,grade_value:15}]},'correction-2');
@@ -127,11 +135,16 @@ async function apply(changeId,version=1){
     [third.change_set_id,'Reversão após edição concorrente detectada']
   ));
 
+  const duplicateStudent='33333333-3333-4333-8333-333333333333';
+  await db.query("insert into public.academic_history_students(id,process_number,process_number_normalized,full_name,full_name_normalized) values($1,'P-999','p999','Outro Aluno','OUTRO ALUNO')",[duplicateStudent]);
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{student:{process_number:'P-999'}},'duplicate-process'));
+  await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{student:{full_name:''}},'empty-name'));
+
   await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
   assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
 
-  console.log('PASS: preview, idempotência, impacto em anos posteriores, conflito manual, aplicação, bloqueio do Conselho, ratificação, rollback e conflito concorrente.');
+  console.log('PASS: preview, idempotência, identidade central propagada aos três anos, unicidade do processo, impacto posterior, conflito manual, aplicação, Conselho, ratificação, rollback e conflito concorrente.');
   await db.end();
 })().catch(async error=>{
   console.error(error);
