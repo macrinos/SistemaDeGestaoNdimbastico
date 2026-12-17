@@ -237,7 +237,7 @@ begin
       for v_grade in select value from jsonb_array_elements(coalesce(v_note->'_sourceGrades','[]'::jsonb))
       loop
         v_grade_type := upper(coalesce(v_grade->>'grade_type',''));
-        if v_grade_type !~ '^(MAC[123]|NPT[123]|NPP[123]|NP[123]|MT[123]|MFD|NE|REC)$' then
+        if v_grade_type !~ '^(MAC[123]|NPT[123]|NPP[123]|NP[123]|MT[123]|MFD|MF|NE|REC)$' then
           raise exception 'Tipo de classificação inválido (%) no lote %.',v_grade_type,v_batch_id;
         end if;
         v_grade_value := nullif(v_grade->>'grade_value','')::numeric;
@@ -248,8 +248,334 @@ begin
         ) values(
           v_enrollment_id,coalesce(nullif(v_grade->>'discipline_code',''),nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
           coalesce(nullif(v_grade->>'discipline_name',''),v_note->>'disciplina'),
-          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]$' then 'OTHER' else v_grade_type end,
-          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]$' then v_grade_type else '' end,
+          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]
+          coalesce(v_grade->>'discipline_variant',''),v_grade_value,
+          coalesce(v_grade->>'raw_value',v_grade->>'grade_value'),nullif(v_grade->>'raw_formula',''),
+          coalesce((v_grade->>'is_applicable')::boolean,true),nullif(v_grade->>'source_sheet',''),
+          nullif(v_grade->>'source_cell',''),nullif(v_grade->>'source_row','')::integer
+        );
+      end loop;
+      if nullif(v_note->>'_officialMfd','') is not null then
+        insert into public.academic_history_grades(
+          enrollment_id,discipline_code,discipline_name,grade_type,assessment_period,discipline_variant,grade_value,is_applicable
+        ) values(
+          v_enrollment_id,coalesce(nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
+          v_note->>'disciplina','MFD','',coalesce(v_note->>'discipline_variant',''),
+          coalesce(nullif(v_note->>'_officialMfdRaw','')::numeric,(v_note->>'_officialMfd')::numeric),true
+        ) on conflict(enrollment_id,discipline_code,discipline_variant,grade_type,assessment_period)
+          do update set grade_value=excluded.grade_value;
+      end if;
+    end loop;
+    insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
+    values('operational_year_import',v_batch_id,'created',
+      jsonb_build_object('student_id',v_student_id,'academic_student_id',v_academic_id,'enrollment_id',v_enrollment_id,'source',v_item->'source',
+        'grade_audit',coalesce(v_item->'source'->'grade_audit','[]'::jsonb)),
+      'Importação operacional XLSM',auth.uid());
+    v_count := v_count+1;
+  end loop;
+
+  insert into public.operational_academic_years(school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id)
+  values(v_year,'imported',v_is_first_operational_year,v_fingerprint,auth.uid(),v_batch_id)
+  on conflict(school_year) do update set status='imported',source_fingerprint=excluded.source_fingerprint,
+    imported_by=excluded.imported_by,last_import_batch_id=excluded.last_import_batch_id;
+
+  update public.operational_year_import_batches set
+    created_student_ids=v_created_students,created_note_ids=v_created_notes,
+    created_identity_ids=v_created_identities,created_link_ids=v_created_links,
+    created_enrollment_ids=v_created_enrollments,
+    created_link_snapshot=(select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb)
+      from public.academic_history_student_links l where l.id=any(v_created_links)),
+    created_identity_snapshot=(select coalesce(jsonb_agg(to_jsonb(s) order by s.id),'[]'::jsonb)
+      from public.academic_history_students s where s.id=any(v_created_identities)),
+    created_enrollment_snapshot=(select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb)
+      from public.academic_history_enrollments e where e.id=any(v_created_enrollments)),
+    created_grade_snapshot=(select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb)
+      from public.academic_history_grades g where g.enrollment_id=any(v_created_enrollments))
+  where batch_id=v_batch_id;
+  return jsonb_build_object('batch_id',v_batch_id,'school_year',v_year,'status','committed',
+    'students_imported',v_count,'notes_imported',cardinality(v_created_notes),'reversible',true);
+end;
+$$;
+
+create or replace function public.sge_rollback_operational_year_import(p_batch_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_batch public.operational_year_import_batches%rowtype;
+  v_item jsonb;
+  v_student jsonb;
+  v_note jsonb;
+  v_id text;
+  v_current jsonb;
+  v_deleted_students integer := 0;
+  v_deleted_notes integer := 0;
+  v_enrollment uuid;
+  v_identity uuid;
+  v_current_snapshot jsonb;
+begin
+  if auth.uid() is null or not private.can_manage_operational_year_import() then
+    raise exception 'Apenas administradores activos podem reverter importações.' using errcode='42501';
+  end if;
+  select * into v_batch from public.operational_year_import_batches where batch_id=p_batch_id for update;
+  if not found then raise exception 'Importação não encontrada.'; end if;
+  if v_batch.status='rolled_back' then
+    return jsonb_build_object('batch_id',p_batch_id,'status','already_rolled_back',
+      'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
+  end if;
+  if not exists(
+    select 1 from public.operational_academic_years y
+    where y.school_year=v_batch.school_year
+      and y.status='imported'
+      and y.source_fingerprint=v_batch.fingerprint
+      and y.last_import_batch_id=p_batch_id
+    for update
+  ) then
+    raise exception 'O ano lectivo já foi activado, encerrado ou alterado. Reversão bloqueada.';
+  end if;
+
+  -- Pré-validação completa: qualquer edição posterior bloqueia a reversão inteira.
+  select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_student_links l where l.id=any(v_batch.created_link_ids);
+  if v_current_snapshot is distinct from v_batch.created_link_snapshot then
+    raise exception 'As ligações de identidade foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(s) order by s.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_students s where s.id=any(v_batch.created_identity_ids);
+  if v_current_snapshot is distinct from v_batch.created_identity_snapshot then
+    raise exception 'As identidades académicas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_enrollments e where e.id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_enrollment_snapshot then
+    raise exception 'As matrículas históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_grades g where g.enrollment_id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_grade_snapshot then
+    raise exception 'As classificações históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  for v_item in select value from jsonb_array_elements(v_batch.payload->'students')
+  loop
+    v_student:=v_item->'student';v_id:=v_student->>'id';
+    select data into v_current from public.alunos where id=v_id;
+    if not found or v_current is distinct from v_student then
+      raise exception 'O aluno % foi alterado após a importação. Reversão bloqueada.',coalesce(v_student->>'nome',v_id);
+    end if;
+    for v_note in select value from jsonb_array_elements(coalesce(v_item->'notes','[]'::jsonb))
+    loop
+      v_id:=v_note->>'id';
+      select data into v_current from public.notas where id=v_id;
+      if not found or v_current is distinct from v_note then
+        raise exception 'A nota % foi alterada após a importação. Reversão bloqueada.',v_id;
+      end if;
+    end loop;
+  end loop;
+
+  foreach v_enrollment in array v_batch.created_enrollment_ids loop
+    delete from public.academic_history_grades where enrollment_id=v_enrollment;
+  end loop;
+  delete from public.academic_history_enrollments where id=any(v_batch.created_enrollment_ids);
+  delete from public.academic_history_student_links where id=any(v_batch.created_link_ids);
+  foreach v_identity in array v_batch.created_identity_ids loop
+    if not exists(select 1 from public.academic_history_student_links where academic_student_id=v_identity)
+       and not exists(select 1 from public.academic_history_enrollments where academic_student_id=v_identity) then
+      delete from public.academic_history_students where id=v_identity;
+    end if;
+  end loop;
+  delete from public.notas where id=any(v_batch.created_note_ids);
+  get diagnostics v_deleted_notes = row_count;
+  delete from public.alunos where id=any(v_batch.created_student_ids);
+  get diagnostics v_deleted_students = row_count;
+
+  update public.operational_year_import_batches set status='rolled_back',rolled_back_at=now(),rolled_back_by=auth.uid(),
+    rollback_report=jsonb_build_object('students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes)
+  where batch_id=p_batch_id;
+  if not exists(select 1 from public.operational_year_import_batches
+    where school_year=v_batch.school_year and status='committed' and batch_id<>p_batch_id) then
+    delete from public.operational_academic_years where school_year=v_batch.school_year and last_import_batch_id=p_batch_id;
+  end if;
+  insert into public.academic_history_audit_log(entity_type,entity_id,action,before_data,reason,actor_id)
+  values('operational_year_import',p_batch_id,'deleted',v_batch.payload,'Reversão integral da importação operacional',auth.uid());
+  return jsonb_build_object('batch_id',p_batch_id,'status','rolled_back',
+    'students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes,
+    'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
+end;
+$$;
+
+revoke all on function public.sge_commit_operational_year_import(jsonb) from public,anon;
+revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
+grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
+grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
+
+-- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
+ or v_grade_type='MF' then 'OTHER' else v_grade_type end,
+          case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]
+          coalesce(v_grade->>'discipline_variant',''),v_grade_value,
+          coalesce(v_grade->>'raw_value',v_grade->>'grade_value'),nullif(v_grade->>'raw_formula',''),
+          coalesce((v_grade->>'is_applicable')::boolean,true),nullif(v_grade->>'source_sheet',''),
+          nullif(v_grade->>'source_cell',''),nullif(v_grade->>'source_row','')::integer
+        );
+      end loop;
+      if nullif(v_note->>'_officialMfd','') is not null then
+        insert into public.academic_history_grades(
+          enrollment_id,discipline_code,discipline_name,grade_type,assessment_period,discipline_variant,grade_value,is_applicable
+        ) values(
+          v_enrollment_id,coalesce(nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
+          v_note->>'disciplina','MFD','',coalesce(v_note->>'discipline_variant',''),
+          coalesce(nullif(v_note->>'_officialMfdRaw','')::numeric,(v_note->>'_officialMfd')::numeric),true
+        ) on conflict(enrollment_id,discipline_code,discipline_variant,grade_type,assessment_period)
+          do update set grade_value=excluded.grade_value;
+      end if;
+    end loop;
+    insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
+    values('operational_year_import',v_batch_id,'created',
+      jsonb_build_object('student_id',v_student_id,'academic_student_id',v_academic_id,'enrollment_id',v_enrollment_id,'source',v_item->'source',
+        'grade_audit',coalesce(v_item->'source'->'grade_audit','[]'::jsonb)),
+      'Importação operacional XLSM',auth.uid());
+    v_count := v_count+1;
+  end loop;
+
+  insert into public.operational_academic_years(school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id)
+  values(v_year,'imported',v_is_first_operational_year,v_fingerprint,auth.uid(),v_batch_id)
+  on conflict(school_year) do update set status='imported',source_fingerprint=excluded.source_fingerprint,
+    imported_by=excluded.imported_by,last_import_batch_id=excluded.last_import_batch_id;
+
+  update public.operational_year_import_batches set
+    created_student_ids=v_created_students,created_note_ids=v_created_notes,
+    created_identity_ids=v_created_identities,created_link_ids=v_created_links,
+    created_enrollment_ids=v_created_enrollments,
+    created_link_snapshot=(select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb)
+      from public.academic_history_student_links l where l.id=any(v_created_links)),
+    created_identity_snapshot=(select coalesce(jsonb_agg(to_jsonb(s) order by s.id),'[]'::jsonb)
+      from public.academic_history_students s where s.id=any(v_created_identities)),
+    created_enrollment_snapshot=(select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb)
+      from public.academic_history_enrollments e where e.id=any(v_created_enrollments)),
+    created_grade_snapshot=(select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb)
+      from public.academic_history_grades g where g.enrollment_id=any(v_created_enrollments))
+  where batch_id=v_batch_id;
+  return jsonb_build_object('batch_id',v_batch_id,'school_year',v_year,'status','committed',
+    'students_imported',v_count,'notes_imported',cardinality(v_created_notes),'reversible',true);
+end;
+$$;
+
+create or replace function public.sge_rollback_operational_year_import(p_batch_id text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_batch public.operational_year_import_batches%rowtype;
+  v_item jsonb;
+  v_student jsonb;
+  v_note jsonb;
+  v_id text;
+  v_current jsonb;
+  v_deleted_students integer := 0;
+  v_deleted_notes integer := 0;
+  v_enrollment uuid;
+  v_identity uuid;
+  v_current_snapshot jsonb;
+begin
+  if auth.uid() is null or not private.can_manage_operational_year_import() then
+    raise exception 'Apenas administradores activos podem reverter importações.' using errcode='42501';
+  end if;
+  select * into v_batch from public.operational_year_import_batches where batch_id=p_batch_id for update;
+  if not found then raise exception 'Importação não encontrada.'; end if;
+  if v_batch.status='rolled_back' then
+    return jsonb_build_object('batch_id',p_batch_id,'status','already_rolled_back',
+      'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
+  end if;
+  if not exists(
+    select 1 from public.operational_academic_years y
+    where y.school_year=v_batch.school_year
+      and y.status='imported'
+      and y.source_fingerprint=v_batch.fingerprint
+      and y.last_import_batch_id=p_batch_id
+    for update
+  ) then
+    raise exception 'O ano lectivo já foi activado, encerrado ou alterado. Reversão bloqueada.';
+  end if;
+
+  -- Pré-validação completa: qualquer edição posterior bloqueia a reversão inteira.
+  select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_student_links l where l.id=any(v_batch.created_link_ids);
+  if v_current_snapshot is distinct from v_batch.created_link_snapshot then
+    raise exception 'As ligações de identidade foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(s) order by s.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_students s where s.id=any(v_batch.created_identity_ids);
+  if v_current_snapshot is distinct from v_batch.created_identity_snapshot then
+    raise exception 'As identidades académicas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_enrollments e where e.id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_enrollment_snapshot then
+    raise exception 'As matrículas históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_grades g where g.enrollment_id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_grade_snapshot then
+    raise exception 'As classificações históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  for v_item in select value from jsonb_array_elements(v_batch.payload->'students')
+  loop
+    v_student:=v_item->'student';v_id:=v_student->>'id';
+    select data into v_current from public.alunos where id=v_id;
+    if not found or v_current is distinct from v_student then
+      raise exception 'O aluno % foi alterado após a importação. Reversão bloqueada.',coalesce(v_student->>'nome',v_id);
+    end if;
+    for v_note in select value from jsonb_array_elements(coalesce(v_item->'notes','[]'::jsonb))
+    loop
+      v_id:=v_note->>'id';
+      select data into v_current from public.notas where id=v_id;
+      if not found or v_current is distinct from v_note then
+        raise exception 'A nota % foi alterada após a importação. Reversão bloqueada.',v_id;
+      end if;
+    end loop;
+  end loop;
+
+  foreach v_enrollment in array v_batch.created_enrollment_ids loop
+    delete from public.academic_history_grades where enrollment_id=v_enrollment;
+  end loop;
+  delete from public.academic_history_enrollments where id=any(v_batch.created_enrollment_ids);
+  delete from public.academic_history_student_links where id=any(v_batch.created_link_ids);
+  foreach v_identity in array v_batch.created_identity_ids loop
+    if not exists(select 1 from public.academic_history_student_links where academic_student_id=v_identity)
+       and not exists(select 1 from public.academic_history_enrollments where academic_student_id=v_identity) then
+      delete from public.academic_history_students where id=v_identity;
+    end if;
+  end loop;
+  delete from public.notas where id=any(v_batch.created_note_ids);
+  get diagnostics v_deleted_notes = row_count;
+  delete from public.alunos where id=any(v_batch.created_student_ids);
+  get diagnostics v_deleted_students = row_count;
+
+  update public.operational_year_import_batches set status='rolled_back',rolled_back_at=now(),rolled_back_by=auth.uid(),
+    rollback_report=jsonb_build_object('students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes)
+  where batch_id=p_batch_id;
+  if not exists(select 1 from public.operational_year_import_batches
+    where school_year=v_batch.school_year and status='committed' and batch_id<>p_batch_id) then
+    delete from public.operational_academic_years where school_year=v_batch.school_year and last_import_batch_id=p_batch_id;
+  end if;
+  insert into public.academic_history_audit_log(entity_type,entity_id,action,before_data,reason,actor_id)
+  values('operational_year_import',p_batch_id,'deleted',v_batch.payload,'Reversão integral da importação operacional',auth.uid());
+  return jsonb_build_object('batch_id',p_batch_id,'status','rolled_back',
+    'students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes,
+    'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
+end;
+$$;
+
+revoke all on function public.sge_commit_operational_year_import(jsonb) from public,anon;
+revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
+grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
+grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
+
+-- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
+ then v_grade_type when v_grade_type='MF' then 'MF' else '' end,
           coalesce(v_grade->>'discipline_variant',''),v_grade_value,
           coalesce(v_grade->>'raw_value',v_grade->>'grade_value'),nullif(v_grade->>'raw_formula',''),
           coalesce((v_grade->>'is_applicable')::boolean,true),nullif(v_grade->>'source_sheet',''),
