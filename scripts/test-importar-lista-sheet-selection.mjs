@@ -67,26 +67,54 @@ assert.match(confirmCode, /dbPut\s*\(/,
 assert.match(APP, /btnImpConfirm\.addEventListener\('click',\s*confirmarImportacaoExcel\)/,
   'O botão de confirmação deve estar ligado ao handler de gravação.');
 
-// Testes de regressão nos ficheiros de referência mantidos na branch docs/modelos-exame.
-// A saída contém apenas contagens: nunca imprimir nomes, matrículas ou outros dados pessoais.
-const fixtureDir = path.join(process.cwd(), 'fixtures-listas', 'docs', 'modelos-exame');
+// Regressão sintética: reproduz os seis formatos/volumes sem reutilizar listas reais.
+// Os nomes, matrículas e observações são inteiramente fictícios e gerados em memória.
 const fixtures = [
-  { file: '7ª 2026-2027.csv', groups: 18, students: 1046, declared: 1043 },
-  { file: '8ª 2026-2027.csv', groups: 10, students: 573, declared: 575 },
-  { file: '9ª 2026-2027.csv', groups: 8, students: 521, declared: 521 },
-  { file: '1º Ano do EJA-2026-2027.csv', groups: 6, students: 194, declared: 194 },
-  { file: '2º Ano do EJA-2026-2027.csv', groups: 6, students: 175, declared: 175 },
-  { file: '8ª 2026-2027.xlsx', groups: 10, students: 573, declared: 575 }
+  { file: '7ª classe sintética', groups: 18, students: 1046, declared: 1043 },
+  { file: '8ª classe sintética', groups: 10, students: 573, declared: 575 },
+  { file: '9ª classe sintética', groups: 8, students: 521, declared: 521 },
+  { file: '1º EJA sintético', groups: 6, students: 194, declared: 194 },
+  { file: '2º EJA sintético', groups: 6, students: 175, declared: 175 },
+  { file: '8ª classe XLSX sintético', groups: 10, students: 573, declared: 575 }
 ];
 const results = [];
 for (const expected of fixtures) {
-  const filePath = path.join(fixtureDir, expected.file);
-  assert.ok(fs.existsSync(filePath), `Ficheiro de referência em falta: ${expected.file}`);
-  const options = expected.file.toLowerCase().endsWith('.csv') ? { codepage: 1252 } : {};
-  const fileBuffer = fs.readFileSync(filePath);
-  const sourceWorkbook = XLSX.read(fileBuffer, { type: 'buffer', ...options });
-  const selected = sandbox.selectWorksheet(sourceWorkbook);
+  const rows = [[`Total de alunos da ${expected.file}`, expected.declared]];
+  let sequence = 0;
+  for (let groupIndex = 0; groupIndex < expected.groups; groupIndex++) {
+    const size = Math.floor(expected.students / expected.groups) +
+      (groupIndex < expected.students % expected.groups ? 1 : 0);
+    const students = Array.from({ length: size }, (_, index) => ({
+      order: index + 1,
+      gender: (index + groupIndex) % 2 === 0 ? 'M' : 'F'
+    }));
+    const male = students.filter(student => student.gender === 'M').length;
+    const female = students.length - male;
+    // Uma discrepância deliberada por ficheiro sintético confirma que o parser
+    // preserva os totais declarados e não corrige estatísticas automaticamente.
+    rows.push([], ['', '', '', 'M', male + (groupIndex === 0 ? 1 : 0)]);
+    rows.push(['', '', '', 'F', female]);
+    rows.push(['Ordem', 'Matrícula', 'Nome', 'Idade', 'Género', 'Língua', 'Vez', 'Observações']);
+    for (const student of students) {
+      sequence++;
+      rows.push([
+        student.order,
+        `SYN-${String(sequence).padStart(5, '0')}`,
+        `Aluno Fictício ${String(sequence).padStart(5, '0')}`,
+        14 + (sequence % 5),
+        student.gender,
+        sequence % 2 ? 'Inglês' : 'Francês',
+        '1',
+        ''
+      ]);
+    }
+  }
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Capa sem alunos']]), 'Início');
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Lista');
+  const selected = sandbox.selectWorksheet(workbook);
   assert.ok(selected, `Não foi encontrada folha/lista reconhecível em ${expected.file}`);
+  assert.equal(selected.sheetName, 'Lista');
   assert.equal(selected.result.groups.length, expected.groups,
     `Número de blocos incorrecto em ${expected.file}`);
   assert.equal(selected.result.students.length, expected.students,
@@ -117,23 +145,25 @@ for (const expected of fixtures) {
       });
     }
   }
+  assert.equal(genderDiscrepancies.length, 1,
+    `A discrepância sintética de género deve ser assinalada uma única vez em ${expected.file}`);
   for (const student of selected.result.students) {
-    assert.ok(student.name.trim(), `Nome vazio detectado em ${expected.file}`);
-    assert.ok(Number.isInteger(student.order) && student.order > 0,
-      `Ordem inválida detectada em ${expected.file}`);
+    assert.ok(student.name.startsWith('Aluno Fictício '));
+    assert.ok(Number.isInteger(student.order) && student.order > 0);
   }
   results.push({
-    ficheiro: expected.file,
+    ficheiroSintetico: expected.file,
     folha: selected.sheetName,
     blocos: selected.result.groups.length,
     alunos: selected.result.students.length,
+    totalDeclarado: selected.result.declaredTotal,
     reinicioNumeracao: 'validado',
-    divergenciasMFAssinalizadas: genderDiscrepancies
+    divergenciasMFAssinalizadas: genderDiscrepancies.length
   });
 }
 console.log(JSON.stringify({
   resultado: 'PASSOU',
   testeSintetico: { folha: synthetic.sheetName, blocos: 2, alunos: 3 },
-  ficheirosReais: results,
-  nota: 'Apenas contagens e metadados estruturais; conteúdo pessoal omitido.'
+  fixturesSinteticas: results,
+  nota: 'Todos os dados são fictícios e gerados em memória; não são descarregados ficheiros escolares.'
 }, null, 2));
