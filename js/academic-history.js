@@ -1230,6 +1230,18 @@ async function getYearData(year){
   q=>q.eq('school_year',key));
  return materializeHistoryEnrollments(enrollments);
 }
+async function openHistoricalCorrectionSession(closureId,reason){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode reabrir anos históricos para correcções.');
+ if(!closureId)throw new Error('Fecho histórico não identificado.');
+ return rpc('open_historical_academic_correction_session',{
+  p_closure_id:String(closureId),p_reason:String(reason||'')
+ });
+}
+async function closeHistoricalCorrectionSession(sessionId){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode encerrar sessões de correcção.');
+ if(!sessionId)throw new Error('Sessão de correcção não identificada.');
+ return rpc('close_historical_academic_correction_session',{p_session_id:String(sessionId)});
+}
 async function previewRetroactiveCorrection(enrollmentId,patch,reason,idempotencyKey){
  if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode preparar correcções retroactivas.');
  if(!enrollmentId||!patch||typeof patch!=='object')throw new Error('Matrícula ou correcção inválida.');
@@ -1489,6 +1501,8 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  ratifyRetroactiveCorrection,
  listRetroactiveCorrections,
  getYearClosureStatus,
+ openHistoricalCorrectionSession,
+ closeHistoricalCorrectionSession,
  renderStudentHistory,
  openImport,
  buildIncompleteHistoryRows,
