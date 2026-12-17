@@ -113,12 +113,7 @@
         }
         const finalMfd=new Map((row.final_grades||[]).filter(g=>g.grade_type==='MFD').map(g=>[canonicalDiscipline(g.discipline_name||g.discipline_code),round(g.grade_value)]));
         for(const [discipline,note] of byDiscipline){
-          if(finalMfd.has(discipline)){
-            const vals=[note.mt1,note.mt2,note.mt3];
-            const calc=vals.every(v=>v===null)?null:round(vals.reduce((sum,v)=>sum+(v??0),0)/3);
-            if(calc!==null&&calc!==finalMfd.get(discipline))errors.push({code:'operational_mfd_mismatch',student:student.nome,discipline,calculated:calc,official:finalMfd.get(discipline)});
-            note._officialMfd=finalMfd.get(discipline);
-          }
+          if(finalMfd.has(discipline))note._officialMfd=finalMfd.get(discipline);
         }
         students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,fileName:book.fileName||meta.file_name||''});
       }
