@@ -22,6 +22,9 @@ create table if not exists public.operational_year_import_batches (
   created_identity_ids uuid[] not null default '{}',
   created_link_ids uuid[] not null default '{}',
   created_enrollment_ids uuid[] not null default '{}',
+  created_link_snapshot jsonb not null default '[]'::jsonb,
+  created_enrollment_snapshot jsonb not null default '[]'::jsonb,
+  created_grade_snapshot jsonb not null default '[]'::jsonb,
   created_at timestamptz not null default now(),
   created_by uuid references auth.users(id) on delete set null,
   rolled_back_at timestamptz,
@@ -245,7 +248,13 @@ begin
   update public.operational_year_import_batches set
     created_student_ids=v_created_students,created_note_ids=v_created_notes,
     created_identity_ids=v_created_identities,created_link_ids=v_created_links,
-    created_enrollment_ids=v_created_enrollments
+    created_enrollment_ids=v_created_enrollments,
+    created_link_snapshot=(select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb)
+      from public.academic_history_student_links l where l.id=any(v_created_links)),
+    created_enrollment_snapshot=(select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb)
+      from public.academic_history_enrollments e where e.id=any(v_created_enrollments)),
+    created_grade_snapshot=(select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb)
+      from public.academic_history_grades g where g.enrollment_id=any(v_created_enrollments))
   where batch_id=v_batch_id;
   return jsonb_build_object('batch_id',v_batch_id,'school_year',v_year,'status','committed',
     'students_imported',v_count,'notes_imported',cardinality(v_created_notes),'reversible',true);
@@ -269,6 +278,7 @@ declare
   v_deleted_notes integer := 0;
   v_enrollment uuid;
   v_identity uuid;
+  v_current_snapshot jsonb;
 begin
   if auth.uid() is null or not private.can_manage_academic_history() then
     raise exception 'Apenas Administração/Secretaria podem reverter importações.' using errcode='42501';
@@ -281,6 +291,21 @@ begin
   end if;
 
   -- Pré-validação completa: qualquer edição posterior bloqueia a reversão inteira.
+  select coalesce(jsonb_agg(to_jsonb(l) order by l.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_student_links l where l.id=any(v_batch.created_link_ids);
+  if v_current_snapshot is distinct from v_batch.created_link_snapshot then
+    raise exception 'As ligações de identidade foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(e) order by e.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_enrollments e where e.id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_enrollment_snapshot then
+    raise exception 'As matrículas históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
+  select coalesce(jsonb_agg(to_jsonb(g) order by g.id),'[]'::jsonb) into v_current_snapshot
+    from public.academic_history_grades g where g.enrollment_id=any(v_batch.created_enrollment_ids);
+  if v_current_snapshot is distinct from v_batch.created_grade_snapshot then
+    raise exception 'As classificações históricas foram alteradas após a importação. Reversão bloqueada.';
+  end if;
   for v_item in select value from jsonb_array_elements(v_batch.payload->'students')
   loop
     v_student:=v_item->'student';v_id:=v_student->>'id';
