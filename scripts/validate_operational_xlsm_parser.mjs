@@ -44,9 +44,19 @@ for(const file of files){
       reconciliationReview:result.diagnostics.reconciliation_review,
       profile:result.formula_profile_key
     };
-    const statuses={};
-    for(const student of result.students)for(const item of (student.reconciliation?.results||[]))statuses[item.status]=(statuses[item.status]||0)+1;
-    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses}));
+    const statuses={},missingSlots={},miniTypes={},finalTypes={};
+    for(const student of result.students){
+      for(const grade of (student.mini_grades||[]))miniTypes[grade.grade_type]=(miniTypes[grade.grade_type]||0)+1;
+      for(const grade of (student.final_grades||[]))finalTypes[grade.grade_type]=(finalTypes[grade.grade_type]||0)+1;
+      for(const item of (student.reconciliation?.results||[])){
+        statuses[item.status]=(statuses[item.status]||0)+1;
+        if(item.status==='missing_mini_grade'){
+          const key=(item.discipline_code||'?')+'|'+(item.grade_type||'?');
+          missingSlots[key]=(missingSlots[key]||0)+1;
+        }
+      }
+    }
+    console.log(JSON.stringify({...summary,reconciliationStatuses:statuses,missingSlots,miniTypes,finalTypes}));
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
