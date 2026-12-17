@@ -6,32 +6,14 @@ import XLSX from 'xlsx';
 
 const APP = fs.readFileSync(path.join(process.cwd(), 'js/app.js'), 'utf8');
 
-function extractFunction(source, name) {
-  const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(source);
-  if (!match) throw new Error('Função não encontrada: ' + name);
-  const open = source.indexOf('{', match.index);
-  let depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
-  for (let i = open; i < source.length; i++) {
-    const ch = source[i], next = source[i + 1];
-    if (lineComment) { if (ch === '\\n') lineComment = false; continue; }
-    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i++; } continue; }
-    if (quote) {
-      if (escaped) { escaped = false; continue; }
-      if (ch === '\\\\') { escaped = true; continue; }
-      if (ch === quote) quote = null;
-      continue;
-    }
-    if (ch === '/' && next === '/') { lineComment = true; i++; continue; }
-    if (ch === '/' && next === '*') { blockComment = true; i++; continue; }
-    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
-    if (ch === '{') depth++;
-    if (ch === '}' && --depth === 0) return source.slice(match.index, i + 1);
-  }
-  throw new Error('Bloco incompleto na função: ' + name);
+const parserStart = APP.indexOf('function _impNormHeader(');
+const parserEnd = APP.indexOf('function _impEscapeHtml(', parserStart);
+const selectorStart = APP.indexOf('function _impSelectWorksheet(', parserEnd);
+const selectorEnd = APP.indexOf('async function processarExcel(', selectorStart);
+if ([parserStart, parserEnd, selectorStart, selectorEnd].some(index => index < 0)) {
+  throw new Error('Não foi possível localizar as funções do importador no js/app.js.');
 }
-
-const names = ['_impNormHeader', '_impFindHeaderIndex', '_impParseNumber', '_impParseWorkbookRows', '_impSelectWorksheet'];
-const source = names.map(name => extractFunction(APP, name)).join('\\n') +
+const source = APP.slice(parserStart, parserEnd) + APP.slice(selectorStart, selectorEnd) +
   '\\nglobalThis.selectWorksheet = _impSelectWorksheet;';
 const sandbox = { _detectarSexo: () => '', XLSX };
 vm.createContext(sandbox);
