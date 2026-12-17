@@ -3,9 +3,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import XLSX from 'xlsx';
 
-const root=process.cwd(), dirs=['.','modelos','modelos-historico-escolar','docs/modelos-exame'];
+const root=process.cwd(), dirs=['.','modelos','modelos-historico-escolar','docs/modelos-exame','private-fixtures/docs/modelos-exame'];
 const files=[];
-for(const dir of dirs){const absolute=path.join(root,dir);if(!fs.existsSync(absolute))continue;for(const name of fs.readdirSync(absolute)){if(!/\.xlsm$/i.test(name))continue;const full=path.join(absolute,name);if(fs.statSync(full).isFile())files.push(full);}}
+for(const dir of dirs){const absolute=path.join(root,dir);if(!fs.existsSync(absolute))continue;for(const name of fs.readdirSync(absolute)){if(!/\.(?:xlsm|xlsx|csv)$/i.test(name))continue;const full=path.join(absolute,name);if(fs.statSync(full).isFile())files.push(full);}}
 const seen=new Set(),results=[];
 const normalize=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 const kinds=[
@@ -20,8 +20,8 @@ const kinds=[
 for(const full of files.sort()){
  const buffer=fs.readFileSync(full),sha=crypto.createHash('sha256').update(buffer).digest('hex');
  if(seen.has(sha))continue;seen.add(sha);
- const wb=XLSX.read(buffer,{type:'buffer',cellDates:false,cellFormula:true,cellText:true});
- const item={file:path.relative(root,full),sizeBytes:buffer.length,sha256:sha,sheets:[]};
+ const wb=XLSX.read(buffer,{type:'buffer',codepage:1252,cellDates:false,cellFormula:true,cellText:true});
+ const item={file:path.relative(root,full),format:path.extname(full).slice(1).toLowerCase(),sizeBytes:buffer.length,sha256:sha,sheets:[]};
  const totals={},patterns={emails:0,angolanMobileLike:0,identityLike:0};
  for(const sheetName of wb.SheetNames){
   const ws=wb.Sheets[sheetName];if(!ws['!ref'])continue;
