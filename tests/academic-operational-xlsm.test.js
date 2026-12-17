@@ -129,7 +129,7 @@ test('reconhece componentes com subscritos Unicode e MF de Mini-Pauta como MFD',
 });
 test('9.ª e EJA2 usam o formato próprio da Pauta Final com MFD, NE, MF e REC',()=>{
  const roster={C15:{v:'N.º'},D15:{v:'Nome completo'},E15:{v:'Idade'},F15:{v:'Sexo'},H15:{v:'Nº do processo'},C16:{v:1},D16:{v:'Ana Paula Silva'},E16:{v:15},F16:{v:'F'},H16:{v:'001/2025'}};
- const final={C14:{v:'Nome completo'},D14:{v:'Língua Portuguesa'},D15:{v:'MFD'},E15:{v:'NE'},F15:{v:'MF'},G15:{v:'REC'},C16:{v:'Ana Paula Silva'},D16:{v:12},E16:{v:10},F16:{v:11},G16:{v:0}};
+ const final={C14:{v:'Nome completo'},D14:{v:'Língua Portuguesa'},D15:{v:'MFD'},E15:{v:'NE'},F15:{v:'MF'},G15:{v:'REC'},C16:{v:'Ana Paula Silva'},D16:{v:12},E16:{v:10},F16:{v:11},G16:{v:0},'!merges':[{s:{r:13,c:3},e:{r:13,c:6}}]};
  const mini={D13:{v:'Nome do aluno'},E12:{v:'Língua Portuguesa'},E14:{v:'MAC₁'},F14:{v:'NPT₁'},G14:{v:'MT₁'},H14:{v:'MAC₂'},I14:{v:'NPT₂'},J14:{v:'MT₂'},K14:{v:'MAC₃'},L14:{v:'MT₃'},O13:{v:'MF'},D15:{v:'Ana Paula Silva'},E15:{v:8},F15:{v:10},G15:{v:9,f:'AVERAGE(E15,F15)'},H15:{v:10},I15:{v:12},J15:{v:11,f:'AVERAGE(H15,I15)'},K15:{v:12},L15:{v:12},O15:{v:11}};
  const sheets={'Lista dos alunos':roster,'Pauta Final':final,'Língua Portuguesa':mini};
  const XLSX={read:()=>({SheetNames:Object.keys(sheets),Sheets:sheets})};
