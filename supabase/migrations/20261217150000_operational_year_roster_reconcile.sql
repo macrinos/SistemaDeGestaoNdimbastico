@@ -331,6 +331,12 @@ begin
           update public.alunos
            set data=jsonb_set(coalesce(data,'{}'::jsonb),'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true)
            where id=v_student_id;
+        elsif found and v_previous_enrollment.final_status='reprovado'
+           and v_student->>'classe'=v_previous_enrollment.class_code
+           and v_enrollment.attempt_number<v_previous_enrollment.attempt_number+1 then
+          update public.academic_history_enrollments
+           set attempt_number=v_previous_enrollment.attempt_number+1,updated_at=now()
+           where id=v_enrollment.id returning * into v_enrollment;
         end if;
       end if;
     else
