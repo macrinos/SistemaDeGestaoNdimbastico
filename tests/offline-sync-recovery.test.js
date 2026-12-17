@@ -10,7 +10,7 @@ test('falhas transitórias de rede não activam bloqueio permanente da geração
   assert.match(sync, /navigator\.onLine === false/);
   assert.match(sync, /failed to fetch\|fetch failed\|network\|timeout/);
   assert.match(sync, /\[0,408,425,429,500,502,503,504\]/);
-  const catchStart = sync.indexOf('}).catch(error => {\n      _resetGenerationCheckedAt = 0;');
+  const catchStart = sync.indexOf('})().catch(error => {\n      _resetGenerationCheckedAt = 0;');
   const catchEnd = sync.indexOf('}).finally(() => {', catchStart);
   assert.ok(catchStart >= 0 && catchEnd > catchStart, 'bloco de tratamento da validação encontrado');
   const handler = sync.slice(catchStart, catchEnd);
