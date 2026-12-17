@@ -159,6 +159,8 @@
             }
           }
           if(official.grade_type==='NE')note.ne=round(official.grade_value);
+          if(official.grade_type==='MF')note.mf=round(official.grade_value);
+          if(official.grade_type==='REC')note.rec=round(official.grade_value);
         }
         for(const [discipline,note] of byDiscipline){
           note.mt1=note.mt1===null?null:round(note.mt1);note.mt2=note.mt2===null?null:round(note.mt2);note.mt3=note.mt3===null?null:round(note.mt3);

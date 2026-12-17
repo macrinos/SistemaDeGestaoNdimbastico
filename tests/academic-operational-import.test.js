@@ -168,3 +168,22 @@ test('aluno repetente continua com identidade única mesmo que mude de turma', (
  assert.equal(p.students[0].student.masterId,'academic-person-1');
  assert.equal(p.students[0].student.turma,'B');
 });
+
+
+test('mantém MFD, MF e REC como classificações distintas da Pauta Final',()=>{
+ const source=row({final_grades:[
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:11},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MFD',grade_value:12},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'NE',grade_value:14},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MF',grade_value:13},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'REC',grade_value:15}
+ ]});
+ const p=Import.buildPreview({workbooks:[workbook([source],{source_class_code:'9'})],schoolYear:'2024/2025'});
+ const note=p.students[0].notes[0];
+ assert.equal(note._officialMfd,12);
+ assert.equal(note.mf,13);
+ assert.equal(note.rec,15);
+ assert.equal(note.ne,14);
+});

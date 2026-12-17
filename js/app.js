@@ -4038,8 +4038,9 @@ function getN_map(notasMap, aid, disc, ano) {
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
   if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
-  // Fórmula Excel: se MFD e NE estão ambas vazias, MFED fica vazia;
-  // se apenas uma existe, a parcela em falta vale zero na ponderação 60/40.
+  // MF oficial da Pauta Final mantém-se separada da MFD e prevalece sobre recálculo.
+  if(nota.mf !== null && nota.mf !== undefined && nota.mf !== '') return Math.round(Number(nota.mf));
+  // Sem MF oficial: aplica a fórmula histórica 60/40 usando MFD e NE.
   const temMFD = mfd !== null && mfd !== undefined && mfd !== '';
   const temNE = nota.ne !== null && nota.ne !== undefined && nota.ne !== '';
   if (!temMFD && !temNE) return null;
