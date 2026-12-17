@@ -42,12 +42,12 @@ for(const year of ['2024/2025','2025/2026']){
   for(const error of preview.errors)errorsByCode[error.code]=(errorsByCode[error.code]||0)+1;
   const gradeReviewSlots=preview.errors.filter(e=>e.code==='grade_reconciliation_review').reduce((n,e)=>n+Number(e.count||1),0);
   const officialOverrideSlots=preview.warnings.filter(e=>e.code==='official_final_authoritative').reduce((n,e)=>n+Number(e.count||1),0);
-  const missingFinalRows=preview.errors.filter(e=>e.code==='missing_final_row').length;
+  const missingFinalRows=preview.warnings.filter(e=>e.code==='missing_final_row_included').length;\n  const missingFinalStudents=preview.students.filter(item=>item.source.diagnostics?.has_final===false);
   assert.equal(gradeReviewSlots,0,'Todas as divergências com classificação oficial disponível devem ser resolvidas pela Pauta Final.');
   if(year==='2024/2025')assert.equal(officialOverrideSlots,1,'A divergência de Física deve ser substituída pelo valor oficial e auditada.');
   if(year==='2025/2026'){
     assert.equal(officialOverrideSlots,4,'As quatro classificações em falta de Geografia devem ser preenchidas pela Pauta Final e auditadas.');
-    assert.equal(missingFinalRows,9,'Os nove alunos sem Pauta Final devem permanecer bloqueados.');
+    assert.equal(missingFinalRows,9,'Os nove alunos sem linha na Pauta Final devem ser incluídos e assinalados.');\n    assert.equal(missingFinalStudents.length,9,'Os nove alunos sem linha na Pauta Final devem permanecer na lista de alunos.');\n    assert.ok(missingFinalStudents.every(item=>item.notes.length>0),'Cada um dos nove alunos deve conservar as notas existentes nas Mini-Pautas.');
   }
   const byClass={};
   for(const item of preview.students)byClass[item.student.classe]=(byClass[item.student.classe]||0)+1;
@@ -66,6 +66,6 @@ for(const year of ['2024/2025','2025/2026']){
     errors_by_code:errorsByCode
   }));
   if(year==='2024/2025')assert.equal(preview.can_commit,true,'2024/2025 deve ficar sem bloqueios quando a Pauta Final resolve a única divergência.');
-  if(year==='2025/2026')assert.equal(preview.can_commit,false,'2025/2026 continua bloqueado pelos nove alunos sem Pauta Final.');
+  if(year==='2025/2026')assert.equal(preview.can_commit,true,'A ausência de linha final não deve excluir os nove alunos que têm classificações nas Mini-Pautas.');
 }
 console.log('PASS: pré-visualização operacional isolada dos 10 livros, por ano lectivo, sem escrita.');
