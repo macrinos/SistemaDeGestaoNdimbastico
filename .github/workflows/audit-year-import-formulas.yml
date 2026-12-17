@@ -1,0 +1,26 @@
+name: Audit academic-year import formula profiles
+on:
+  push:
+    branches:
+      - feat/academic-year-import-formula-profiles
+    paths:
+      - '.github/workflows/audit-year-import-formulas.yml'
+      - 'scripts/audit-year-import-formulas.py'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install openpyxl
+      - name: Extract formula structure without student data
+        run: python scripts/audit-year-import-formulas.py > formula-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: academic-year-formula-audit
+          path: formula-audit.json
+          retention-days: 3
