@@ -307,3 +307,15 @@ test('corrige directamente uma MT3 antiga sem fórmula nem componentes editávei
  assert.equal(result.results[0].corrections[0].original_value,8);
  assert.equal(result.results[0].corrections[0].proposed_value,10);
 });
+
+test('resolve fórmula histórica de três componentes para a classificação oficial',()=>{
+ const rows=[
+  {discipline_code:'educacao_fisica',grade_type:'MAC1',grade_value:10,source_cell:'E28',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'NPP1',grade_value:11,source_cell:'F28',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'NPT1',grade_value:7,source_cell:'G28',source_sheet:'Educação Física'},
+  {discipline_code:'educacao_fisica',grade_type:'MT1',grade_value:9,source_cell:'H28',source_sheet:'Educação Física',raw_formula:'(E28+F28+G28)/3'}
+ ];
+ const result=parser.proposeFormulaCorrection(rows,rows[3],10,{period:'1'});
+ assert.equal(result.supported,true);
+ assert.equal(parser.evaluateFormulaAtTarget('(E28+F28+G28)/3',10).value,10);
+});
