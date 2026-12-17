@@ -13992,7 +13992,13 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
 }
 
 async function abrirAnoDetalhe(ano) {
-  if(_anoDetalheAtual!==ano){_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';}
+  if(_anoDetalheAtual!==ano){
+    if(_sessaoCorrecaoHistoricaId&&window.AcademicHistory?.closeHistoricalCorrectionSession){
+      try{await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);}
+      catch(error){console.warn('[Histórico Escolar] Não foi possível encerrar a sessão anterior:',error);}
+    }
+    _sessaoCorrecaoHistoricaId=null;_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';
+  }
   _anoDetalheAtual = ano;
   document.getElementById('mo-ano-detalhe-title').textContent = '📁 Ano Lectivo: ' + ano;
   document.getElementById('mo-ano-detalhe-body').innerHTML = '<div style="padding:20px;text-align:center;color:var(--tx2)">⏳ A carregar dados...</div>';
