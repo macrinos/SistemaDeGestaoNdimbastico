@@ -35,23 +35,28 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-7-roster','7a','regular','7'),('regular-8-roster','8a','regular','8')");
 
  // Ano inicial: cria identidade, link, matrícula e aluno, sem qualquer nota.
- const first=payload({batch:'roster-2024',year:'2024/2025',items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'}))]});
+ const first=payload({batch:'roster-2024',year:'2024/2025',items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'})),item(student({id:'roster-stu-2024-bento',year:'2024/2025',classCode:'7',name:'Bento Silva'}),{row:17})]});
  const firstResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(first)]);
  assert.equal(firstResult.rows[0].result.status,'committed');
- assert.equal(firstResult.rows[0].result.students_created,1);
+ assert.equal(firstResult.rows[0].result.students_created,2);
  assert.equal((await db.query("select count(*)::int n from public.notas")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades")).rows[0].n,0);
- const firstEnrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2024/2025'")).rows[0];
- await db.query("update public.academic_history_enrollments set final_status='reprovado' where id=$1",[firstEnrollment.id]);
+ const firstEnrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2024/2025' and academic_student_id=(select academic_student_id from public.academic_history_student_links where current_student_id='roster-stu-2024')")).rows[0];
+ const repeaterPrevious=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2024/2025' and academic_student_id=(select academic_student_id from public.academic_history_student_links where current_student_id='roster-stu-2024-bento')")).rows[0];
+ await db.query("update public.academic_history_enrollments set final_status='reprovado' where id=any($1::uuid[])",[[firstEnrollment.id,repeaterPrevious.id]]);
  await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',8)",[firstEnrollment.id]);
 
  // Ano seguinte: o reprovado aparece na classe 8. A identidade é mantida,
  // mas a progressão fica pendente de verificação e nenhuma nota antiga é copiada.
  const secondStudent=student({id:'roster-stu-2025',year:'2025/2026',classCode:'8',group:'B'});
- const second=payload({batch:'roster-2025',year:'2025/2026',items:[item(secondStudent,{previous:'roster-stu-2024',flag:true})]});
+ const repeaterStudent=student({id:'roster-bento-2025',year:'2025/2026',classCode:'7',group:'B',name:'Bento Silva'});
+ const second=payload({batch:'roster-2025',year:'2025/2026',items:[
+  item(secondStudent,{previous:'roster-stu-2024',flag:true}),
+  item(repeaterStudent,{previous:'roster-stu-2024-bento',row:17})
+ ]});
  const secondResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
  assert.equal(secondResult.rows[0].result.status,'committed');
- assert.equal(secondResult.rows[0].result.students_created,1);
+ assert.equal(secondResult.rows[0].result.students_created,2);
  assert.equal(secondResult.rows[0].result.verificar_aluno,1);
  const nextEnrollment=(await db.query("select id,academic_student_id,attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
  assert.equal(nextEnrollment.academic_student_id,firstEnrollment.academic_student_id);
@@ -60,6 +65,10 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select data->>'academicRosterReview' flag from public.alunos where id='roster-stu-2025'")).rows[0].flag,'VERIFICAR ALUNO');
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[nextEnrollment.id])).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.notas where data->>'alunoId'='roster-stu-2025'")).rows[0].n,0);
+ const repeaterEnrollment=(await db.query("select attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='7'")).rows[0];
+ assert.equal(repeaterEnrollment.attempt_number,2);
+ assert.equal(repeaterEnrollment.final_status,'por_apurar');
+ assert.equal(repeaterEnrollment.final_observation,null);
 
  // A mesma lista/fingerprint é idempotente.
  const duplicate=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
@@ -93,15 +102,17 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2025'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_enrollments where school_year='2025/2026'")).rows[0].n,0);
 
- const firstSnapshot=(await db.query("select after_enrollment from public.operational_year_roster_reconcile_items where batch_id='roster-2024'")).rows[0].after_enrollment;
- await db.query("update public.academic_history_enrollments set final_status=$2,final_observation=$3,updated_at=$4::timestamptz where id=$1",
-  [firstEnrollment.id,firstSnapshot.final_status,firstSnapshot.final_observation,firstSnapshot.updated_at]);
+ const firstSnapshots=(await db.query("select enrollment_id,after_enrollment from public.operational_year_roster_reconcile_items where batch_id='roster-2024'")).rows;
+ for(const snap of firstSnapshots){
+  await db.query("update public.academic_history_enrollments set final_status=$2,final_observation=$3,attempt_number=$4,updated_at=$5::timestamptz where id=$1",
+   [snap.enrollment_id,snap.after_enrollment.final_status,snap.after_enrollment.final_observation,snap.after_enrollment.attempt_number,snap.after_enrollment.updated_at]);
+ }
  await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024')"));
  await db.query("delete from public.academic_history_grades where enrollment_id=$1",[firstEnrollment.id]);
  const firstRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024') as result");
  assert.equal(firstRollback.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2024'")).rows[0].n,0);
  assert.equal((await db.query("select status from public.operational_academic_years where school_year='2024/2025'")).rows[0].status,'rolled_back');
- console.log('PASS: roster_reconcile preserva IDs, liga ao ano imediatamente anterior, marca reprovação, não copia notas, é idempotente e reversível.');
+ console.log('PASS: roster_reconcile preserva IDs, liga ao ano imediatamente anterior, marca reprovação, incrementa tentativa do repetente e não copia notas, é idempotente e reversível.');
  await db.end();
 })().catch(async error=>{console.error(error);try{await db.end()}catch{};process.exit(1)});
