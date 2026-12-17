@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql"
+      - "supabase/migrations/20261217130000_academic_history_correction_sessions.sql"
       - "tests/academic-history-retroactive-corrections-postgres.test.js"
       - "tests/fixtures/operational-import-postgres.sql"
       - ".github/workflows/academic-history-corrections-postgres.yml"
