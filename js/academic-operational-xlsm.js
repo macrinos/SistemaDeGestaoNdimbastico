@@ -366,13 +366,13 @@
         const ambiguous=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
           birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
         return {...source,match_status:'manual_review',
-          match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason})),
+          match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''})),
           match_reason:'ambiguous_source_workbook_identity'};
       }
       const result=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
         birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
       if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
-      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason}))};
+      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''}))};
       return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
     });
   }
