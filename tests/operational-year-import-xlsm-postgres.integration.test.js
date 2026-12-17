@@ -128,6 +128,20 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     auto:book.parsed.students.filter(row=>row.match_status==='auto_matched').length,
     new:book.parsed.students.filter(row=>row.match_status==='new_student').length,
     manual:book.parsed.students.filter(row=>row.match_status==='manual_review').length,
+    manualEvidence:book.parsed.students.filter(row=>row.match_status==='manual_review').reduce((acc,row)=>{
+      const sourceBirth=normalizeDate(row.source_birth_date),sourceSex=normalizeSex(row.source_sex);
+      for(const item of row.match_candidates||[]){
+        const candidate=firstYearStudents.find(student=>String(student.id)===String(item.id));
+        const candidateBirth=normalizeDate(candidate?.dnasc),candidateSex=normalizeSex(candidate?.sexo);
+        acc.candidates++;
+        if(sourceBirth&&candidateBirth&&sourceBirth===candidateBirth)acc.birthDateMatches++;
+        if(sourceSex&&candidateSex&&sourceSex===candidateSex)acc.sexMatches++;
+        if(sourceBirth&&candidateBirth&&sourceBirth!==candidateBirth)acc.birthDateConflicts++;
+        if(sourceSex&&candidateSex&&sourceSex!==candidateSex)acc.sexConflicts++;
+        if(sourceBirth&&candidateBirth&&sourceBirth===candidateBirth&&sourceSex&&candidateSex&&sourceSex===candidateSex)acc.birthAndSexMatches++;
+      }
+      return acc;
+    },{candidates:0,birthDateMatches:0,sexMatches:0,birthDateConflicts:0,sexConflicts:0,birthAndSexMatches:0}),
     reasons:[...new Set(book.parsed.students.filter(row=>row.match_status==='manual_review').flatMap(row=>(row.match_candidates||[]).map(candidate=>candidate.reason)))]
   }))));
   const secondPreview=Import.buildPreview({
