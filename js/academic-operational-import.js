@@ -13,6 +13,11 @@
   const text=value=>String(value??'').trim();
   const round=value=>{const n=Number(value);return Number.isFinite(n)?Math.floor(n+0.5):null;};
   const uid=()=>('imp_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,10));
+  const stableFingerprint=value=>{
+    const input=JSON.stringify(value);let h1=0x811c9dc5,h2=0x9e3779b9;
+    for(let i=0;i<input.length;i++){const c=input.charCodeAt(i);h1=Math.imul(h1^c,0x01000193);h2=Math.imul(h2^(c+i),0x85ebca6b);}
+    return [h1>>>0,h2>>>0,input.length].map(x=>x.toString(16).padStart(8,'0')).join('');
+  };
   const gradeField=type=>{
     const t=String(type||'').toUpperCase();
     if(/^(MAC|NPT|NPP|NP|MT)[123]$/.test(t))return t.toLowerCase();
@@ -80,7 +85,7 @@
         const mini=(rec.corrected_mini_grades?.length?rec.corrected_mini_grades:row.mini_grades)||[];
         for(const g of mini){
           const discipline=canonicalDiscipline(g.discipline_name||g.discipline_code);
-          if(!byDiscipline.has(discipline))byDiscipline.set(discipline,{id:noteId(studentId,discipline,year),alunoId:studentId,disciplina:discipline,anoLectivo:year,
+          if(!byDiscipline.has(discipline))byDiscipline.set(discipline,{id:noteId(studentId,discipline,year),alunoId:studentId,disciplina:discipline,discipline_code:g.discipline_code||norm(discipline).replace(/ /g,'_'),discipline_variant:g.discipline_variant||'',anoLectivo:year,
             mac1:null,npt1:null,npp1:null,np1:null,mt1:null,mac2:null,npt2:null,npp2:null,np2:null,mt2:null,
             mac3:null,npt3:null,npp3:null,np3:null,mt3:null,ne:null,rec:null});
           const field=gradeField(g.grade_type);
@@ -89,6 +94,11 @@
             if(!byDiscipline.get(discipline)._importAudit)byDiscipline.get(discipline)._importAudit=[];
             byDiscipline.get(discipline)._importAudit.push({type:g.grade_type,original:g.original_grade_value??null,operational:g.operational_value??g.reconciled_value??g.grade_value,source_sheet:g.source_sheet,source_cell:g.source_cell});
           }
+        }
+        for(const [discipline,note] of byDiscipline){
+          note._sourceGrades=(rec.corrected_mini_grades?.length?rec.corrected_mini_grades:row.mini_grades||[])
+            .filter(g=>canonicalDiscipline(g.discipline_name||g.discipline_code)===discipline)
+            .map(g=>({discipline_code:g.discipline_code||note.discipline_code,discipline_name:g.discipline_name||discipline,discipline_variant:g.discipline_variant||'',grade_type:g.grade_type,grade_value:g.operational_value!==undefined?Number(g.operational_value):g.reconciled_value!==undefined?Number(g.reconciled_value):g.source_grade_value!==undefined?Number(g.source_grade_value):g.grade_value,raw_value:g.raw_value??null,raw_formula:g.raw_formula||'',source_sheet:g.source_sheet||'',source_cell:g.source_cell||'',source_row:g.source_row||null,is_applicable:g.is_applicable!==false}));
         }
         for(const official of row.final_grades||[]){
           const discipline=canonicalDiscipline(official.discipline_name||official.discipline_code);
@@ -117,7 +127,8 @@
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
-    const payload={id:uid(),school_year:text(schoolYear),is_first_operational_year:!existingYear,created_at:new Date().toISOString(),
+    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','rec'].map(k=>n[k])}))}));
+    const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource}),school_year:text(schoolYear),is_first_operational_year:!existingYear,created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row},matched_existing_id:x.matched_existing_id})),
       diagnostics:{student_count:students.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
     return {payload,students,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
@@ -136,5 +147,5 @@
     if(error)throw error;
     return data;
   }
-  return Object.freeze({buildPreview,commitPreview,rollbackImport,canonicalDiscipline,gradeField,noteId,round});
+  return Object.freeze({buildPreview,commitPreview,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
 });
