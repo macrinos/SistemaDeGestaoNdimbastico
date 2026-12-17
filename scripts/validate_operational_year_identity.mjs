@@ -26,7 +26,7 @@ for(const file of files){
   for(const sheetName of parsed.diagnostics.roster_sheets||[]){
     const rows=XLSX.utils.sheet_to_json(workbook.Sheets[sheetName],{header:1,blankrows:false});
     for(const row of rows.slice(0,45))for(const cell of row||[]){
-      const label=String(cell??'').normalize('NFD').replace(/\\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+      const label=String(cell??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
       if(headerAliases.has(label))rosterHeaders.add(label);
     }
   }
