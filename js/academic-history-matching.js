@@ -146,6 +146,9 @@
     const sourceProcess = normalizeProcessNumber(source?.process_number ?? source?.processNumber ?? source?.processo);
     const candidateProcess = normalizeProcessNumber(candidate?.process_number ?? candidate?.processNumber ?? candidate?.processo);
     if (sourceProcess && candidateProcess && sourceProcess !== candidateProcess) return 'process_number_conflict';
+    const sourceEnrollment = normalizeProcessNumber(source?.enrollment_number ?? source?.enrollmentNumber ?? source?.matricula);
+    const candidateEnrollment = normalizeProcessNumber(candidate?.enrollment_number ?? candidate?.enrollmentNumber ?? candidate?.matricula);
+    if (sourceEnrollment && candidateEnrollment && sourceEnrollment !== candidateEnrollment) return 'enrollment_number_conflict';
     const sourceBirth = normalizeIdentityDate(source?.birth_date ?? source?.birthDate ?? source?.dnasc);
     const candidateBirth = normalizeIdentityDate(candidate?.birth_date ?? candidate?.birthDate ?? candidate?.dnasc);
     if (sourceBirth && candidateBirth && sourceBirth !== candidateBirth) return 'birth_date_conflict';
@@ -168,6 +171,20 @@
       .filter(Boolean)
       .map(student => ({ student, name: normalizeStudentName(student.name ?? student.full_name) }))
       .filter(item => item.name);
+    const sourceEnrollment=normalizeProcessNumber(source?.enrollment_number??source?.enrollmentNumber??source?.matricula);
+    if(sourceEnrollment){
+      const exactEnrollments=normalized.filter(item=>
+        normalizeProcessNumber(item.student.enrollment_number??item.student.enrollmentNumber??item.student.matricula)===sourceEnrollment);
+      if(exactEnrollments.length===1){
+        const conflict=identityConflict(source,exactEnrollments[0].student);
+        if(conflict)return {decision:'manual_review',reason:conflict,
+          candidates:[{student:exactEnrollments[0].student,score:1,reason:conflict}]};
+        return {decision:'auto_link',reason:'exact_enrollment_number',
+          student:exactEnrollments[0].student,candidates:[{student:exactEnrollments[0].student,score:1,reason:'exact_enrollment_number'}]};
+      }
+      if(exactEnrollments.length>1)return {decision:'manual_review',reason:'duplicate_enrollment_numbers',
+        candidates:exactEnrollments.map(item=>({student:item.student,score:1,reason:'duplicate_enrollment_numbers'}))};
+    }
     const exactNames = normalized.filter(item => compareNameTokens(name, item.name).sameName);
     if (exactNames.length === 1) {
       const conflict = identityConflict(source, exactNames[0].student);
