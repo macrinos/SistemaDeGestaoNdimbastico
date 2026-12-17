@@ -212,9 +212,9 @@
     for(let r=Math.max(0,firstDataRow-12);r<firstDataRow;r++){
       const n=norm(cellText(mergedHeader(sheet,r,col)));
       if(!n)continue;
-      if(/(?:^|\s)1(?:o|a)?\\s*(?:tri|trimestre)|primeiro trimestre/.test(n))return '1';
-      if(/(?:^|\s)2(?:o|a)?\\s*(?:tri|trimestre)|segundo trimestre/.test(n))return '2';
-      if(/(?:^|\s)3(?:o|a)?\\s*(?:tri|trimestre)|terceiro trimestre/.test(n))return '3';
+      if(/(?:^|\s)1(?:o|a)?\s*(?:tri|trimestre)|primeiro trimestre/.test(n))return '1';
+      if(/(?:^|\s)2(?:o|a)?\s*(?:tri|trimestre)|segundo trimestre/.test(n))return '2';
+      if(/(?:^|\s)3(?:o|a)?\s*(?:tri|trimestre)|terceiro trimestre/.test(n))return '3';
     }
     return '';
   }
