@@ -117,7 +117,6 @@ for (const expected of fixtures) {
       });
     }
   }
-  results[results.length - 1].divergenciasMFAssinalizadas = genderDiscrepancies.length;
   for (const student of selected.result.students) {
     assert.ok(student.name.trim(), `Nome vazio detectado em ${expected.file}`);
     assert.ok(Number.isInteger(student.order) && student.order > 0,
@@ -129,7 +128,7 @@ for (const expected of fixtures) {
     blocos: selected.result.groups.length,
     alunos: selected.result.students.length,
     reinicioNumeracao: 'validado',
-    divergenciasMFAssinalizadas: 0
+    divergenciasMFAssinalizadas: genderDiscrepancies
   });
 }
 console.log(JSON.stringify({
