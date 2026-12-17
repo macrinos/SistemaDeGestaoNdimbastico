@@ -139,6 +139,18 @@ const syntheticRows=sourceRows.map(row=>{
 const secondYearSources=sourceRows.filter(row=>row.year==='2025/2026');
 const secondYearSyntheticRows=syntheticRows.filter(row=>row.year==='2025/2026');
 const matched=parser.matchStudents(secondYearSyntheticRows,[],syntheticRoster);
+const sampleIndex=secondYearSources.findIndex(row=>identityByRow.get(row)?.rows.some(item=>item.year==='2024/2025'));
+if(sampleIndex>=0){
+  const sampleIdentity=identityByRow.get(secondYearSources[sampleIndex]);
+  const sampleSource=secondYearSyntheticRows[sampleIndex];
+  const sampleCandidate=syntheticRoster.find(candidate=>candidate.masterId===sampleIdentity.synthetic.masterId);
+  const sampleResult=parser.matchStudents([sampleSource],[],sampleCandidate?[sampleCandidate]:[])[0];
+  console.log('OPERATIONAL_IDENTITY_SAMPLE',JSON.stringify({
+    source:{name:sampleSource.source_full_name,year:sampleSource.source_school_year,class:sampleSource.class_code},
+    candidate:sampleCandidate?{name:sampleCandidate.name,year:sampleCandidate.school_year,class:sampleCandidate.class_code,status:sampleCandidate.final_status}:null,
+    result:{status:sampleResult.match_status,reason:sampleResult.match_reason}
+  }));
+}
 const counts={auto_matched:0,manual_review:0,new_student:0};
 for(let i=0;i<matched.length;i++){
   const result=matched[i];
