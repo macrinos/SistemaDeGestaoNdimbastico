@@ -447,7 +447,7 @@
       if(overrides.has(key))return overrides.get(key);
       if(stack.includes(key))return null;
       const grade=byCell.get(key);if(!grade)return null;
-      if(!grade.raw_formula)return Number(grade.reconciled_value??grade.grade_value??0);
+      if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
       const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,overrides,[...stack,key]));
       return evaluated.supported?evaluated.value:null;
     };
@@ -456,11 +456,12 @@
       return evaluated.supported?evaluated.value:null;
     };
     const target=Number(officialValue);
+    const targetRounded=roundSystemGrade(target);
     const equalTarget=new Map(leaves.map(ref=>[ref,target]));
-    if(roundSystemGrade(evaluateWithOverrides(equalTarget))===target){
+    if(roundSystemGrade(evaluateWithOverrides(equalTarget))===targetRounded){
       return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
     }
-    const originals=leaves.map(ref=>Number(byCell.get(ref)?.reconciled_value??byCell.get(ref)?.grade_value??0));
+    const originals=leaves.map(ref=>Number(byCell.get(ref)?.reconciled_value??byCell.get(ref)?.source_grade_value??byCell.get(ref)?.grade_value??0));
     let best=null;
     const zeroOverrides=new Map(leaves.map(ref=>[ref,0]));
     const intercept=evaluateWithOverrides(zeroOverrides);
@@ -481,13 +482,13 @@
         const consider=()=>{
           const remainder=target-intercept-otherIndexes.reduce((sum,i)=>sum+coefficients[i]*values[i],0);
           const exact=remainder/coefficients[pivot];
-          const candidates=[Math.floor(exact),Math.round(exact),Math.ceil(exact)];
+          const candidates=[Math.floor(exact*10)/10,Math.round(exact*10)/10,Math.ceil(exact*10)/10];
           for(const candidate of [...new Set(candidates)]){
             if(candidate<0||candidate>20)continue;
             values[pivot]=candidate;
             const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
             const evaluated=evaluateWithOverrides(overrides);
-            if(evaluated===null||roundSystemGrade(evaluated)!==target)continue;
+            if(evaluated===null||roundSystemGrade(evaluated)!==targetRounded)continue;
             const deltas=values.map((v,i)=>v-originals[i]);
             const score=deltas.reduce((sum,d)=>sum+d*d,0);
             const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
@@ -499,13 +500,13 @@
         const visit=(position)=>{
           if(position===otherIndexes.length){consider();return;}
           const index=otherIndexes[position];
-          for(let value=0;value<=20;value++){values[index]=value;visit(position+1);}
+          for(let step=0;step<=200;step++){values[index]=step/10;visit(position+1);}
         };
         visit(0);
       }
     }
-    if(!best)return {supported:false,reason:'no_valid_integer_solution',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
-    return {supported:true,method:'minimum_change_solver_integer',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
+    if(!best)return {supported:false,reason:'no_valid_solution_at_tenth_precision',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
+    return {supported:true,method:'minimum_change_solver_0_1',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
     const key=String(cell||'').replace(/\$/g,'');
@@ -513,7 +514,7 @@
     if(officialCellValues?.has(key))return officialCellValues.get(key);
     const grade=(rows||[]).find(item=>String(item.source_cell||'').replace(/\$/g,'')===key);
     if(!grade)return null;
-    if(!grade.raw_formula)return Number(grade.reconciled_value??grade.grade_value??0);
+    if(!grade.raw_formula)return Number(grade.reconciled_value??grade.source_grade_value??grade.grade_value??0);
     const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key],officialCellValues));
     return evaluated.supported?evaluated.value:null;
   }
@@ -568,18 +569,18 @@
           calculated_value:calculatedValue,official_value:officialRounded,
           status:priorTrimesterCorrections?'reconciled_by_trimester_adjustments':'matched',corrections:[]});
         mini.grade_value=officialRounded;
-        mini.reconciled_value=officialRounded;
+        mini.reconciled_value=officialRaw;
         mini.is_blank=false;
-        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRounded);
+        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRaw);
         continue;
       }
       if(!mini.raw_formula&&mini.source_cell){
         const originalBlank=!!mini.is_blank;
         const originalValue=originalBlank?null:(mini.source_grade_value??mini.grade_value);
         mini.grade_value=officialRounded;
-        mini.reconciled_value=officialRounded;
+        mini.reconciled_value=officialRaw;
         mini.is_blank=false;
-        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type))officialCellValues.set(mini.source_cell,officialRounded);
+        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type))officialCellValues.set(mini.source_cell,officialRaw);
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
           mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
           official_value:officialRounded,status:'reconciled_proposal',reconciliation_method:'direct_grade_cell',
@@ -588,7 +589,7 @@
         continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':'3';
-      const proposal=proposeFormulaCorrection(subjectRows,mini,officialRounded,{period,officialCellValues});
+      const proposal=proposeFormulaCorrection(subjectRows,mini,officialRaw,{period,officialCellValues});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
@@ -605,9 +606,9 @@
         if(virtual){virtual.grade_value=roundSystemGrade(item.value);virtual.reconciled_value=item.value;virtual.is_blank=false;}
       }
       mini.grade_value=officialRounded;
-      mini.reconciled_value=officialRounded;
+      mini.reconciled_value=officialRaw;
       mini.is_blank=false;
-      if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRounded);
+      if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,officialRaw);
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
         mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
         official_value:officialRounded,status:'reconciled_proposal',
