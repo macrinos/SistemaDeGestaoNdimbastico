@@ -60,7 +60,24 @@ function renderPreview(){
   (errorHtml||'<div class="alert a-ok">Sem bloqueios detectados.</div>');
  const list=$('sge-oper-import-students');
  list.innerHTML=p.students.map((x,i)=>{
-  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,class_code:v.classe||v.class_code||'',turma:v.turma||'',process_number:v.processo||v.process_number||'',birth_date:v.dnasc||v.birth_date||'',sex:v.sexo||v.sex||'',reason:'aluno existente'}));
+  const targetYear=String($('sge-oper-import-year').value||''),priorYear=previousSchoolYear(targetYear);
+  const targetClass=String(x.student.classe||'').toUpperCase().replace(/\s+/g,'');
+  const allowedPrevious={'7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']}[targetClass]||[];
+  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:
+   state.existing.filter(v=>{
+    const candidateYear=String(v.anoLectivo||v.school_year||''),candidateClass=String(v.classe||v.class_code||'').toUpperCase().replace(/\s+/g,'');
+    if(candidateYear===targetYear)return candidateClass===targetClass;
+    if(candidateYear!==priorYear||!allowedPrevious.includes(candidateClass))return false;
+    if(candidateClass!==targetClass){
+     const status=String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+     return /^(aprovado|apto|transita)$/.test(status)||/reprov|nao apto|nao transita/.test(status);
+    }
+    return true;
+   }).map(v=>({id:v.id,name:v.nome||v.name||v.full_name,class_code:v.classe||v.class_code||'',turma:v.turma||'',
+    process_number:v.processo||v.process_number||'',enrollment_number:v.matricula||v.enrollment_number||'',
+    birth_date:v.dnasc||v.birth_date||'',sex:v.sexo||v.sex||'',match_scope:String(v.anoLectivo||v.school_year)===targetYear?'current_year':'previous_year',
+    requires_transition_review:/reprov|nao apto|nao transita/.test(String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())&&candidateClass!==targetClass,
+    reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
   const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
    const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.enrollment_number?('Matrícula '+c.enrollment_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
