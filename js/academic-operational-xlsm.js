@@ -425,6 +425,10 @@
         .filter(grade=>grade&&['MAC3','NPT3','NPP3','NP3'].includes(grade.grade_type));
       if(directThirdTermInputs.length){
         leaves=[...new Set(directThirdTermInputs.flatMap(grade=>getLeaves(grade.source_cell,new Set())))];
+      }else if(targetRecord.grade_type==='MFD'&&options?.allow_mfd_balance_period3){
+        const mt3=(miniRows||[]).find(g=>g.discipline_code===targetRecord.discipline_code&&
+          (g.discipline_variant||'')===(targetRecord.discipline_variant||'')&&g.grade_type==='MT3');
+        if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
       }else if(targetRecord.grade_type==='MFD'){
         const refs=formulaRefs(targetRecord.raw_formula||'').map(ref=>byCell.get(ref)).filter(Boolean);
         if(refs.some(grade=>/^MT[123]$/.test(grade.grade_type))){
@@ -449,13 +453,13 @@
       const grade=byCell.get(key);if(!grade)return null;
       if(!grade.raw_formula)return grade.grade_value===null||grade.grade_value===undefined?0:Number(grade.grade_value);
       const evaluated=evaluateFormulaWithValues(grade.raw_formula,child=>evaluateCell(child,overrides,[...stack,key]));
-      return evaluated.supported?roundSystemGrade(evaluated.value):null;
+      return evaluated.supported?evaluated.value:null;
     };
     const evaluateWithOverrides=overrides=>{
       const evaluated=evaluateFormulaWithValues(targetRecord.raw_formula,ref=>evaluateCell(ref,overrides,[String(targetRecord.source_cell||'')]));
-      return evaluated.supported?roundSystemGrade(evaluated.value):null;
+      return evaluated.supported?evaluated.value:null;
     };
-    const target=roundSystemGrade(officialValue);
+    const target=Number(officialValue);
     const equalTarget=new Map(leaves.map(ref=>[ref,target]));
     if(evaluateWithOverrides(equalTarget)===target){
       return {supported:true,method:'equalize_to_official',corrections:leaves.map(ref=>({grade:byCell.get(ref),value:target}))};
@@ -466,7 +470,8 @@
     const visit=index=>{
       if(index===leaves.length){
         const overrides=new Map(leaves.map((ref,i)=>[ref,values[i]]));
-        if(evaluateWithOverrides(overrides)!==target)return;
+        const evaluated=evaluateWithOverrides(overrides);
+        if(evaluated===null||Math.abs(evaluated-target)>0.05)return;
         const deltas=values.map((v,i)=>v-originals[i]);
         const score=deltas.reduce((sum,d)=>sum+d*d,0);
         const absolute=deltas.reduce((sum,d)=>sum+Math.abs(d),0);
@@ -475,11 +480,11 @@
         }
         return;
       };
-      for(let v=0;v<=20;v++){values[index]=v;visit(index+1);}
+      for(let step=0;step<=200;step++){values[index]=step/10;visit(index+1);}
     };
     visit(0);
-    if(!best)return {supported:false,reason:'no_valid_integer_solution',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target},corrections:[]};
-    return {supported:true,method:'minimum_change_solver',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
+    if(!best)return {supported:false,reason:'no_valid_solution_at_tenth_precision',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target},corrections:[]};
+    return {supported:true,method:'minimum_change_solver_0_1',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
     const key=String(cell||'').replace(/\$/g,'');
@@ -489,7 +494,7 @@
     if(!grade)return null;
     if(!grade.raw_formula)return grade.grade_value===null||grade.grade_value===undefined?0:Number(grade.grade_value);
     const evaluated=evaluateFormulaWithValues(grade.raw_formula,ref=>calculatedCellValue(rows,ref,[...stack,key],officialCellValues));
-    return evaluated.supported?roundSystemGrade(evaluated.value):null;
+    return evaluated.supported?evaluated.value:null;
   }
   function reconcileStudentGrades(miniRows,finalRow,profileKey){
     const virtualRows=(miniRows||[]).map(g=>({...g}));
