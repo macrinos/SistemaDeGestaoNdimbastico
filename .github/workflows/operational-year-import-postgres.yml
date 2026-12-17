@@ -5,6 +5,12 @@ on:
     paths:
       - 'supabase/migrations/20261217100000_operational_year_import.sql'
       - 'tests/operational-year-import-postgres.test.js'
+      - 'tests/operational-year-import-xlsm-postgres.integration.test.js'
+      - 'modelos-historico-escolar/**'
+      - 'js/academic-history-xlsm.js'
+      - 'js/academic-history-matching.js'
+      - 'js/academic-operational-xlsm.js'
+      - 'js/academic-operational-import.js'
       - 'tests/fixtures/operational-import-postgres.sql'
       - '.github/workflows/operational-year-import-postgres.yml'
   pull_request:
@@ -35,7 +41,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save pg
+      - run: npm install --no-save pg https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz jszip @xmldom/xmldom --audit
       - run: node tests/operational-year-import-postgres.test.js
+      - run: node tests/operational-year-import-xlsm-postgres.integration.test.js
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_test
