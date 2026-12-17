@@ -322,8 +322,7 @@
     }
     if(!students.length)errors.push({code:'no_roster_students',message:'Não existem alunos válidos para reconciliar.'});
     const fingerprintRows=students.map(x=>({id:x.student.id,name:norm(x.student.nome),class:x.student.classe,group:x.student.turma,
-      order:x.source.source_order_number||'',scope:x.student._operationalImport.matched_scope,
-      previous_id:x.matched_previous_student_id||'',current_id:x.existing_current_student_id||'',
+      order:x.source.source_order_number||'',previous_id:x.matched_previous_student_id||'',
       requires_transition_review:x.requires_transition_review,matricula:x.student.matricula,processo:x.student.processo}));
     const payload={mode:'roster_reconcile',batch_id:uid(),school_year:year,previous_school_year:priorYear,
       fingerprint:stableFingerprint({school_year:year,rows:fingerprintRows,ignored:ignoredStudents}),
