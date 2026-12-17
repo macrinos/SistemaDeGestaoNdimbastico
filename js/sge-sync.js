@@ -993,12 +993,12 @@
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
   const _RESET_GENERATION_KEY = 'sge_reset_generation';
-  const _RESET_GENERATION_RECHECK_MS = 15000;
+  const _RESET_GENERATION_RECHECK_MS = 5 * 60 * 1000; // 5 minutos; a barreira PostgreSQL continua a validar cada escrita
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
   let _resetGenerationBlocked = false;
   let _resetGenerationRetryTimer = null;
-  const _RESET_GENERATION_RETRY_MS = 10000;
+  const _RESET_GENERATION_RETRY_MS = 30000; // evitar ciclos de retry demasiado frequentes
 
   // Falhas de transporte são transitórias: não podem bloquear a sincronização
   // para sempre. Erros de autorização, RPC inválida ou marcador local incoerente
@@ -1251,37 +1251,64 @@
     let enviados = 0;
     const falhas = [];
 
-    // Antes de enviar uma edição offline, comparar a versão do servidor.
-    // Se outro utilizador já gravou uma versão mais recente, preservar essa
-    // versão e actualizar o cache local em vez de a sobrescrever.
+    // Reconciliar versões remotas por tabela e em lotes IN (até 250 IDs).
+    // Evita um GET individual por cada registo pendente.
+    const remoteByKey = new Map();
+    const remoteReadFailures = new Map();
+    const pendingByTable = new Map();
     for (const item of items) {
       if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
       if (item.store !== '__custom_config__' && item.data && item.data._syncPending) {
+        if (!pendingByTable.has(item.table)) pendingByTable.set(item.table, []);
+        pendingByTable.get(item.table).push(item);
+      }
+    }
+
+    for (const [table, tableItems] of pendingByTable) {
+      for (let offset = 0; offset < tableItems.length; offset += 250) {
+        const loteLeitura = tableItems.slice(offset, offset + 250);
+        const ids = loteLeitura.map(item => String(item.id));
         try {
-          const remoteSnap = await fb.getDoc(fb.doc(fb.collection(fb.db, item.table), item.id));
-          const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists()
-            ? remoteSnap.data() : null;
-          const ts = value => typeof value === 'number' ? value : (Date.parse(value || '') || 0);
-          const localTs = ts(item.data._updatedAt || item.data.updatedAt || item.data.updated_at);
-          const remoteTs = remote ? ts(remote._updatedAt || remote.updatedAt || remote.updated_at) : 0;
-          if (remote && remoteTs > localTs) {
-            const localRecord = { ...remote, id: item.id };
-            if (item.store === 'cfg') localRecord.k = item.id;
-            await _dbPut(item.store, localRecord).catch(() => {});
-            const queued = _localWriteQueue.get(item.table + '/' + item.id);
-            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) {
-              _localWriteQueue.delete(item.table + '/' + item.id);
-            }
-            _invalidarCache(item.store);
-            console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + item.table + '/' + item.id);
-            continue;
+          const snap = await fb.getDocs(fb.query(
+            fb.collection(fb.db, table),
+            fb.where('id', 'in', ids)
+          ));
+          for (const docSnap of (snap.docs || [])) {
+            const remote = docSnap.data ? docSnap.data() : docSnap;
+            const id = String((remote && remote.id) || docSnap.id || '');
+            if (id) remoteByKey.set(table + '/' + id, remote);
           }
         } catch (error) {
-          falhas.push({ table: item.table, count: 1, error });
-          continue; // sem confirmação remota, não arriscar sobrescrever dados
+          for (const item of loteLeitura) remoteReadFailures.set(table + '/' + item.id, error);
         }
       }
+    }
+
+    // Se outro utilizador gravou uma versão mais recente, preservar essa versão.
+    for (const item of items) {
+      if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
       const key = item.table + '/' + item.id;
+      if (item.store !== '__custom_config__' && item.data && item.data._syncPending) {
+        const readError = remoteReadFailures.get(key);
+        if (readError) {
+          falhas.push({ table: item.table, count: 1, error: readError });
+          continue; // sem confirmação remota, não arriscar sobrescrever dados
+        }
+        const remote = remoteByKey.get(key) || null;
+        const ts = value => typeof value === 'number' ? value : (Date.parse(value || '') || 0);
+        const localTs = ts(item.data._updatedAt || item.data.updatedAt || item.data.updated_at);
+        const remoteTs = remote ? ts(remote._updatedAt || remote.updatedAt || remote.updated_at) : 0;
+        if (remote && remoteTs > localTs) {
+          const localRecord = { ...remote, id: item.id };
+          if (item.store === 'cfg') localRecord.k = item.id;
+          await _dbPut(item.store, localRecord).catch(() => {});
+          const queued = _localWriteQueue.get(key);
+          if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
+          _invalidarCache(item.store);
+          console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + key);
+          continue;
+        }
+      }
       if (!grouped.has(item.table)) grouped.set(item.table, new Map());
       grouped.get(item.table).set(key, item);
     }
@@ -1373,31 +1400,69 @@
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
       return { enviados: 0, falhas: 0 };
     }
-    const pendentes = await _dbAll('sync_deletions').catch(() => []);
+    const pendentes = (await _dbAll('sync_deletions').catch(() => [])) || [];
     let enviados = 0, falhas = 0;
-    for (const item of pendentes || []) {
+    const porTabela = new Map();
+    for (const item of pendentes) {
       if (!item || !item.id || !item.table || !item.recordId) continue;
       if (!_canSyncStore(item.store, { id: item.recordId })) continue;
-      try {
-        const ref = fb.doc(fb.collection(fb.db, item.table), String(item.recordId));
-        const remoteSnap = await fb.getDoc(ref);
-        const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists() ? remoteSnap.data() : null;
-        const remoteTsRaw = remote && (remote._updatedAt || remote.updatedAt || remote.updated_at);
-        const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw || '') || 0);
-        if (remote && remoteTs > (item.deletedAt || 0)) {
-          const restored = { ...remote, id: String(item.recordId) };
-          if (item.store === 'cfg') restored.k = String(item.recordId);
-          await _dbPut(item.store, restored);
-          await _dbDel('sync_deletions', item.id);
-          console.warn('[SGE-SYNC] Eliminação cancelada: o servidor tem uma versão mais recente de ' + item.table + '/' + item.recordId);
-          continue;
+      if (!porTabela.has(item.table)) porTabela.set(item.table, []);
+      porTabela.get(item.table).push(item);
+    }
+
+    for (const [table, tableItems] of porTabela) {
+      for (let offset = 0; offset < tableItems.length; offset += 250) {
+        const lote = tableItems.slice(offset, offset + 250);
+        const ids = lote.map(item => String(item.recordId));
+        let remoteById;
+        try {
+          const snap = await fb.getDocs(fb.query(
+            fb.collection(fb.db, table),
+            fb.where('id', 'in', ids)
+          ));
+          remoteById = new Map((snap.docs || []).map(d => {
+            const data = d.data ? d.data() : d;
+            return [String((data && data.id) || d.id), data];
+          }));
+        } catch (error) {
+          falhas += lote.length;
+          console.warn('[SGE-SYNC] Não foi possível verificar eliminações em lote:', table, error.message || error);
+          continue; // sem confirmação remota, não apagar nem remover tombstones
         }
-        await fb.deleteDoc(ref);
-        await _dbDel('sync_deletions', item.id);
-        enviados++;
-      } catch (error) {
-        falhas++;
-        console.warn('[SGE-SYNC] Eliminação pendente não enviada:', item.table + '/' + item.recordId, error.message || error);
+
+        const paraApagar = [];
+        for (const item of lote) {
+          const remote = remoteById.get(String(item.recordId)) || null;
+          const remoteTsRaw = remote && (remote._updatedAt || remote.updatedAt || remote.updated_at);
+          const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw || '') || 0);
+          if (remote && remoteTs > (item.deletedAt || 0)) {
+            const restored = { ...remote, id: String(item.recordId) };
+            if (item.store === 'cfg') restored.k = String(item.recordId);
+            await _dbPut(item.store, restored);
+            await _dbDel('sync_deletions', item.id);
+            console.warn('[SGE-SYNC] Eliminação cancelada: o servidor tem uma versão mais recente de ' + table + '/' + item.recordId);
+          } else {
+            paraApagar.push(item);
+          }
+        }
+
+        for (let i = 0; i < paraApagar.length; i += 80) {
+          const loteDelete = paraApagar.slice(i, i + 80);
+          try {
+            if (typeof fb.writeBatch === 'function') {
+              const batch = fb.writeBatch();
+              loteDelete.forEach(item => batch.delete(fb.doc(fb.collection(fb.db, table), String(item.recordId))));
+              await batch.commit();
+            } else {
+              for (const item of loteDelete) await fb.deleteDoc(fb.doc(fb.collection(fb.db, table), String(item.recordId)));
+            }
+            for (const item of loteDelete) await _dbDel('sync_deletions', item.id);
+            enviados += loteDelete.length;
+          } catch (error) {
+            falhas += loteDelete.length;
+            console.warn('[SGE-SYNC] Eliminação em lote não enviada:', table, error.message || error);
+          }
+        }
       }
     }
     if (enviados) console.log('[SGE-SYNC] Eliminações offline sincronizadas:', enviados);
