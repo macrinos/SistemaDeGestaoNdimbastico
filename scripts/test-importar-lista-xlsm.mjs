@@ -1,0 +1,65 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import XLSX from 'xlsx';
+
+const ROOT = process.cwd();
+const APP = fs.readFileSync(path.join(ROOT, 'js/app.js'), 'utf8');
+
+function extractFunction(source, name) {
+  const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(source);
+  if (!match) throw new Error('Função não encontrada: ' + name);
+  const open = source.indexOf('{', match.index);
+  let depth = 0, quote = null, escaped = false, lineComment = false, blockComment = false;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i], next = source[i + 1];
+    if (lineComment) { if (ch === '\\n') lineComment = false; continue; }
+    if (blockComment) { if (ch === '*' && next === '/') { blockComment = false; i++; } continue; }
+    if (quote) {
+      if (escaped) { escaped = false; continue; }
+      if (ch === '\\\\') { escaped = true; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '/' && next === '/') { lineComment = true; i++; continue; }
+    if (ch === '/' && next === '*') { blockComment = true; i++; continue; }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+    if (ch === '{') depth++;
+    if (ch === '}' && --depth === 0) return source.slice(match.index, i + 1);
+  }
+  throw new Error('Bloco incompleto na função: ' + name);
+}
+
+const names = ['_impNormHeader', '_impFindHeaderIndex', '_impParseNumber', '_impParseWorkbookRows'];
+const source = names.map(name => extractFunction(APP, name)).join('\n') +
+  '\nglobalThis.parseWorkbookRows = _impParseWorkbookRows;';
+const sandbox = { _detectarSexo: () => '' };
+vm.createContext(sandbox);
+vm.runInContext(source, sandbox, { timeout: 5000 });
+
+const cases = [
+  { file: 'Pautas_da_7ª Classe - A.xlsm', label: '7.ª', blocks: 18, students: 1046 },
+  { file: 'Pautas_da_8ª Classe - A - Cópia.xlsm', label: '8.ª', blocks: 10, students: 573 },
+  { file: '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm', label: '9.ª', blocks: 8, students: 521 },
+  { file: 'Pauta_do_1º_Ano_-_EJA (4).xlsm', label: '1.º EJA', blocks: 6, students: 194 },
+  { file: '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm', label: '2.º EJA', blocks: 6, students: 175 }
+];
+
+let failed = false;
+const report = [];
+for (const item of cases) {
+  const full = path.join(ROOT, item.file);
+  if (!fs.existsSync(full)) throw new Error('Ficheiro de teste em falta: ' + item.file);
+  const workbook = XLSX.read(fs.readFileSync(full), { type: 'buffer', cellDates: false });
+  const firstSheet = workbook.SheetNames[0];
+  if (!firstSheet) throw new Error('Sem folhas: ' + item.file);
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { header: 1, defval: '', raw: false });
+  const parsed = sandbox.parseWorkbookRows(rows);
+  const actual = { blocks: parsed.groups.length, students: parsed.students.length };
+  const ok = actual.blocks === item.blocks && actual.students === item.students;
+  if (!ok) failed = true;
+  report.push({ lista: item.label, folha: firstSheet, linhas: rows.length, blocos: actual.blocks, alunos: actual.students, esperado: { blocos: item.blocks, alunos: item.students }, resultado: ok ? 'PASSOU' : 'DIVERGIU', avisos: parsed.issues });
+}
+console.log(JSON.stringify(report, null, 2));
+if (failed) process.exit(1);
+console.log('PASSOU: parser real executado directamente nos cinco ficheiros XLSM; nenhuma rotina de gravação foi chamada.');
