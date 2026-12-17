@@ -448,31 +448,31 @@
         const languageCandidates=(miniRows||[]).filter(g=>g.discipline_code==='lingua_estrangeira'&&g.grade_type===officialGrade.grade_type);
         if(languageCandidates.length===1)mini=languageCandidates[0];
       }
-      if(!mini){results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});continue;}
+      if(!mini){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});
+        continue;
+      }
       if(Number(mini.grade_value)===Number(officialGrade.grade_value)){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'matched',corrections:[]});continue;
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'matched',corrections:[]});
+        continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':officialGrade.grade_type==='MT3'?'3':'';
-      if(!period){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:'MFD',mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_mfd_mismatch',corrections:[]});continue;
+      const subjectRows=(miniRows||[]).filter(g=>g.discipline_code===mini.discipline_code&&
+        (g.discipline_variant||'')===(mini.discipline_variant||''));
+      const proposal=proposeFormulaCorrection(subjectRows,mini,officialGrade.grade_value,{period:period||'3'});
+      if(!proposal.supported){
+        const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
+          mini_value:mini.grade_value,official_value:officialGrade.grade_value,status,formula:mini.raw_formula||'',
+          formula_reason:proposal.reason,corrections:[]});
+        continue;
       }
-      const components=(miniRows||[]).filter(g=>g.discipline_code===officialGrade.discipline_code&&
-        (g.discipline_variant||'')===(officialGrade.discipline_variant||'')&&
-        ['MAC'+period,'NPT'+period,'NPP'+period,'NP'+period].includes(g.grade_type));
-      const componentCells=components.filter(g=>g.source_cell);
-      if(!componentCells.length){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_no_components',corrections:[]});continue;
-      }
-      const formula=mini.raw_formula||'';
-      const refs=formulaRefs(formula);
-      const referencedComponents=componentCells.filter(component=>refs.includes(String(component.source_cell||'').replace(/\\$/g,'')));
-      const allRefsMapped=refs.length>0&&refs.every(ref=>referencedComponents.some(component=>String(component.source_cell||'').replace(/\\$/g,'')===ref));
-      const evaluated=evaluateFormulaAtTarget(formula,Number(officialGrade.grade_value));
-      if(!allRefsMapped||!referencedComponents.length||!evaluated.supported||Math.abs(evaluated.value-Number(officialGrade.grade_value))>0.000001){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_formula',formula,formula_reason:!allRefsMapped?'formula_inputs_not_mapped':(evaluated.reason||'target_not_reproduced'),corrections:[]});continue;
-      }
-      results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',formula,
-        corrections:referencedComponents.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.source_grade_value??component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
+      results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
+        mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',
+        formula:mini.raw_formula||'',reconciliation_method:proposal.method,
+        corrections:proposal.corrections.map(item=>({grade_type:item.grade.grade_type,source_sheet:item.grade.source_sheet,
+          source_cell:item.grade.source_cell,original_value:item.grade.source_grade_value??item.grade.grade_value,
+          proposed_value:item.value}))});
     }
     return {profile_key:profileKey,results,summary:{
       matched:results.filter(x=>x.status==='matched').length,
