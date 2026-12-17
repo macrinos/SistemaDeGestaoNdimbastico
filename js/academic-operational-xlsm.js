@@ -40,7 +40,7 @@
   const normalizeClass=value=>{
     const n=norm(value);
     if(/eja/.test(n))return /2/.test(n)?'EJA2':'EJA1';
-    const m=n.match(/\b(7|8|9)\b/);
+    const m=n.match(/(?:^|\s)(7|8|9)(?:a|o)?(?:\s|$)/);
     return m?m[1]:'';
   };
   function inferMetadata(fileName){
