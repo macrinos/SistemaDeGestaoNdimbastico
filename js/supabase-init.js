@@ -804,7 +804,8 @@ function _muxGetOrCreate(col) {
     entry.channel = ch;
   }
 
-  _connect();
+  // Expor a ligação para que onSnapshot a inicie depois de registar o primeiro listener.
+  entry.connect = _connect;
   return entry;
 }
 
@@ -825,7 +826,12 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     ready: false,
     pending: []
   };
-  if (!entry.dead) entry.listeners.set(listenId, listener);
+  if (!entry.dead) {
+    entry.listeners.set(listenId, listener);
+    // _muxGetOrCreate cria a estrutura sem ligar (ainda não havia listeners).
+    // Só agora é seguro abrir o canal Realtime.
+    if (typeof entry.connect === 'function') entry.connect();
+  }
 
   // Registar primeiro o listener e só depois fazer o fetch inicial. Eventos
   // recebidos durante a leitura ficam em pending e são aplicados após o snapshot.
