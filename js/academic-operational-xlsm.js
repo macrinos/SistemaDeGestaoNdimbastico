@@ -72,7 +72,7 @@
     return null;
   }
   function classifyGradeType(value){
-    const n=norm(value).replace(/\s/g,'');
+    const n=norm(String(value??'').replace(/[₁]/g,'1').replace(/[₂]/g,'2').replace(/[₃]/g,'3')).replace(/\s/g,'');
     const m=n.match(/^(mac|npt|npp|np|mt|mfd|mf|ne|rec|final)([123])?$/);
     if(m)return m[1].toUpperCase()+(m[2]||'');
     if(/mediafinaldisciplina|mediafinaldoano|^mf$/.test(n))return 'MFD';
@@ -227,6 +227,7 @@
         if(!discipline)continue;
         let type='';
         if(header.gradeRow>=0)type=classifyGradeType(cellText(mergedHeader(sheet,header.gradeRow,c)));
+        if(type==='MF'&&kind!=='final')type='MFD';
         if(!type){
           // Rótulos de componentes podem estar em linhas diferentes do cabeçalho curricular.
           for(let hr=Math.max(0,firstDataRow-8);hr<firstDataRow;hr++){
@@ -249,7 +250,8 @@
     return rows;
   }
   function extractFinalRows(buffer,fileName,metadata,XLSX,workbook){
-    const history=typeof window!=='undefined'?window.AcademicHistoryXLSM:null;
+    const finalClass=['9','EJA2'].includes(metadata.source_class_code);
+    const history=finalClass?null:(typeof window!=='undefined'?window.AcademicHistoryXLSM:null);
     if(history&&typeof history.parseWorkbookBuffer==='function'){
       const parsed=history.parseWorkbookBuffer(buffer,fileName,metadata);
       return parsed.rows.map(row=>({
@@ -403,7 +405,7 @@
     }
     const miniSheets=workbook.SheetNames.filter(name=>{
       const n=norm(name);
-      return ![...rosterSheets,...personalSheets].includes(name)&&!/pauta final|termo|certificado|historico|resumo|estatistica|configuracao/.test(n);
+      return ![...rosterSheets,...personalSheets].includes(name)&&!/pauta final|pauta trimestral|termo|certificado|historico|resumo|estatistica|configuracao|menu principal|cartoes|usuarios|mensagens|^alunos$|^listas$|^nomear$|^matricula$|^base de dados$/.test(n);
     });
     const miniByStudent=new Map();
     let miniGradeCount=0;
