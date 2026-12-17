@@ -1,6 +1,9 @@
 -- Reconciliação de listas nominais sem importar/copiar classificações.
 -- Preserva IDs operacionais do ano de destino e associa identidades apenas ao ano anterior.
 
+alter table public.operational_academic_years
+  add column if not exists last_roster_reconcile_batch_id text;
+
 create table if not exists public.operational_year_roster_reconcile_batches (
   batch_id text primary key,
   school_year text not null,
@@ -379,12 +382,16 @@ begin
 
   if v_operational_year_created then
     insert into public.operational_academic_years(
-      school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id
-    ) values(v_year,'imported',v_year='2024/2025',v_fingerprint,auth.uid(),v_batch);
+      school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id,last_roster_reconcile_batch_id
+    ) values(v_year,'imported',v_year='2024/2025',v_fingerprint,auth.uid(),null,v_batch);
   elsif v_operational_year.status='rolled_back' then
     update public.operational_academic_years
        set status='imported',is_first_operational_year=(v_year='2024/2025'),
-           source_fingerprint=v_fingerprint,last_import_batch_id=null
+           source_fingerprint=v_fingerprint,last_roster_reconcile_batch_id=v_batch
+     where school_year=v_year;
+  else
+    update public.operational_academic_years
+       set last_roster_reconcile_batch_id=v_batch
      where school_year=v_year;
   end if;
 
@@ -407,6 +414,7 @@ declare
   v_restored jsonb:='[]'::jsonb;
   v_has_notes boolean;
   v_has_grades boolean;
+  v_latest_roster_batch text;
 begin
   if not private.can_manage_operational_year_import() then
     raise exception 'Apenas o administrador activo pode reverter uma reconciliação nominal.';
@@ -477,15 +485,26 @@ begin
     end if;
   end loop;
 
+  select last_roster_reconcile_batch_id into v_latest_roster_batch
+   from public.operational_academic_years where school_year=v_batch.school_year for update;
+  if v_latest_roster_batch is distinct from p_batch_id then
+    raise exception 'Existe uma reconciliação nominal posterior. Reverta primeiro o lote mais recente.';
+  end if;
   if v_batch.operational_year_created then
-    update public.operational_academic_years set status='rolled_back',last_import_batch_id=null
+    update public.operational_academic_years
+       set status='rolled_back',last_import_batch_id=null,last_roster_reconcile_batch_id=null
      where school_year=v_batch.school_year;
   elsif v_batch.operational_year_before->>'status'='rolled_back' then
     update public.operational_academic_years
        set status=v_batch.operational_year_before->>'status',
            is_first_operational_year=(v_batch.operational_year_before->>'is_first_operational_year')::boolean,
            source_fingerprint=v_batch.operational_year_before->>'source_fingerprint',
-           last_import_batch_id=v_batch.operational_year_before->>'last_import_batch_id'
+           last_import_batch_id=v_batch.operational_year_before->>'last_import_batch_id',
+           last_roster_reconcile_batch_id=v_batch.operational_year_before->>'last_roster_reconcile_batch_id'
+     where school_year=v_batch.school_year;
+  else
+    update public.operational_academic_years
+       set last_roster_reconcile_batch_id=v_batch.operational_year_before->>'last_roster_reconcile_batch_id'
      where school_year=v_batch.school_year;
   end if;
 
@@ -493,6 +512,11 @@ begin
      set status='rolled_back',rolled_back_at=now(),rolled_back_by=auth.uid(),
          rollback_report=jsonb_build_object('deleted_student_ids',v_deleted,'restored_count',jsonb_array_length(v_restored))
    where batch_id=p_batch_id;
+  insert into public.academic_history_audit_log(
+    entity_type,entity_id,action,before_data,after_data,reason,actor_id
+  ) values('operational_roster_reconcile',p_batch_id,'updated',
+    jsonb_build_object('status','committed'),jsonb_build_object('status','rolled_back'),
+    'Reversão integral do lote de reconciliação nominal.',auth.uid());
   return jsonb_build_object('status','rolled_back','deleted_student_ids',v_deleted,'restored_students',v_restored);
 end;
 $$;
