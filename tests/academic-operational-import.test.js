@@ -224,3 +224,14 @@ test('Pauta Final prevalece sobre uma indicação contraditória de desistente n
  assert.equal(p.students.length,1);
  assert.equal(p.ignored_students.length,0);
 });
+
+
+test('fingerprint inclui MFD e MF oficiais para distinguir alterações da Pauta Final',()=>{
+ const make=value=>row({final_grades:[
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MFD',grade_value:value},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MF',grade_value:value+1}
+ ]});
+ const first=Import.buildPreview({workbooks:[workbook([make(10)])],schoolYear:'2024/2025'});
+ const second=Import.buildPreview({workbooks:[workbook([make(11)])],schoolYear:'2024/2025'});
+ assert.notEqual(first.payload.fingerprint,second.payload.fingerprint);
+});
