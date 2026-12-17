@@ -291,7 +291,12 @@
           if(seenNumbers.has(uniqueNumber))errors.push({code:'duplicate_identity_number',student:name,file:book.fileName||'',message:'Número de processo/matrícula repetido em mais de uma lista.'});
           seenNumbers.add(uniqueNumber);
         }
-        const studentId=currentMatch?String(candidate.id):uid();
+        const identitySeed=previousMatch
+          ?{year,previous_student_id:String(candidate.id)}
+          :{year,classCode,group,process:process||'',enrollment:enrollment||'',
+            name:norm(name),birth_date:text(row.source_birth_date||candidate?.dnasc||''),
+            sex:text(row.source_sex||candidate?.sexo||''),order:process||enrollment?'':order};
+        const studentId=currentMatch?String(candidate.id):'roster_'+stableFingerprint(identitySeed);
         const masterId=candidate?String(candidate.masterId||candidate.academic_student_id||candidate.id):studentId;
         const language=row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':text(candidate?.lingua||'');
         const requiresReview=!!row.requires_transition_review;
@@ -319,7 +324,7 @@
     const fingerprintRows=students.map(x=>({id:x.student.id,name:norm(x.student.nome),class:x.student.classe,group:x.student.turma,
       order:x.source.source_order_number||'',scope:x.student._operationalImport.matched_scope,
       previous_id:x.matched_previous_student_id||'',current_id:x.existing_current_student_id||'',
-      requires_transition_review:x.requires_transition_review,matricula:x.student.matricula}));
+      requires_transition_review:x.requires_transition_review,matricula:x.student.matricula,processo:x.student.processo}));
     const payload={mode:'roster_reconcile',batch_id:uid(),school_year:year,previous_school_year:priorYear,
       fingerprint:stableFingerprint({school_year:year,rows:fingerprintRows,ignored:ignoredStudents}),
       created_at:new Date().toISOString(),
