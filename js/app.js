@@ -10059,6 +10059,7 @@ async function gerarPacoteAnoPDF() {
 
 // ========== IMPORTAR EXCEL ==========
 function abrirImpExcel(){
+  cancelarPreviewExcel();
   popClasses('imp-cls',false); popTurmas('imp-trm',false); openMo('mo-imp');
 }
 
@@ -10250,6 +10251,7 @@ function _impRenderPreview(){
 }
 
 async function processarExcel(file){
+  cancelarPreviewExcel();
   const c=gv('imp-cls'), t=gv('imp-trm');
   if(!c||!t){ (window.toast||function(){})('Seleccione classe e turma.','error'); return; }
   const reader=new FileReader();
