@@ -65,7 +65,7 @@ jobs:
           from markitdown import MarkItDown
 
           files = sorted(Path("modelos-historico-escolar").glob("*.xlsm"))
-          assert len(files) == 10, f"Esperados 10 modelos XLSM, encontrados {len(files)}"
+          assert len(files) == 10, f"Esperados 10 ficheiros XLSM no inventário, encontrados {len(files)}"
           converter = MarkItDown()
           for path in files:
               converted = converter.convert(str(path))
@@ -78,7 +78,7 @@ jobs:
         run: |
           npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
           node -e "const XLSX=require('xlsx'); if(XLSX.version!=='0.20.3') throw new Error('Versão SheetJS inesperada: '+XLSX.version); console.log('SheetJS '+XLSX.version+' confirmado')"
-      - name: Testar extração estrutural dos dez XLSM
+      - name: Testar extração estrutural dos seis modelos de transição
         run: |
           set -o pipefail
           node scripts/audit-historic-xlsm.js | tee historic-xlsm-audit.json
