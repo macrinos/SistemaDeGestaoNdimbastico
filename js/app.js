@@ -13949,10 +13949,10 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
         const original=grades.find(g=>String(g.id)===String(change.grade_id));
         if(original)diffLines.push((original.discipline_name||original.discipline_code)+' / '+original.grade_type+': '+(original.grade_value??'—')+' → '+(change.grade_value??'—'));
       });
-      const message='Pré-visualização da correcção '+ano+':\\n'+diffLines.join('\\n')+'\\n\\n'+
-        'Matrículas posteriores afectadas: '+(impact.later_enrollments_affected||0)+'\\n'+
-        'Sobreposições manuais em conflito: '+(impact.manual_override_conflicts||0)+' (não serão sobrescritas)\\n'+
-        'Revalidação do Conselho: '+(impact.requires_council_review?'obrigatória':'não necessária')+'\\n\\n'+
+      const message='Pré-visualização da correcção '+ano+':\n'+diffLines.join('\n')+'\n\n'+
+        'Matrículas posteriores afectadas: '+(impact.later_enrollments_affected||0)+'\n'+
+        'Sobreposições manuais em conflito: '+(impact.manual_override_conflicts||0)+' (não serão sobrescritas)\n'+
+        'Revalidação do Conselho: '+(impact.requires_council_review?'obrigatória':'não necessária')+'\n\n'+
         'Aplicar esta correcção?';
       if(!window.confirm(message))return;
       await window.AcademicHistory.applyRetroactiveCorrection(preview.change_set_id,preview.version);
