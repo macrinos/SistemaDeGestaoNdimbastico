@@ -142,3 +142,18 @@ test('9.ª e EJA2 usam o formato próprio da Pauta Final com MFD, NE, MF e REC',
   assert.equal(result.students[0].mini_grades.some(g=>g.grade_type==='MT3'),true);
  }finally{delete global.window;}
 });
+
+test('usa os cabeçalhos de trimestre para distinguir MAC/NPT/MT repetidos',()=>{
+ const sheet={
+  D13:{v:'Nome do aluno'},E12:{v:'Língua Portuguesa'},E13:{v:'1º TRIMESTRE'},H13:{v:'2º TRIMESTRE'},K13:{v:'3º TRIMESTRE'},
+  E14:{v:'MAC₁'},F14:{v:'NPT₁'},G14:{v:'MT₁'},H14:{v:'MAC₁'},I14:{v:'NPT₁'},J14:{v:'MT₁'},K14:{v:'MAC₁'},L14:{v:'NPT₁'},M14:{v:'MT₁'},
+  D15:{v:'Ana Paula Silva'},E15:{v:6},F15:{v:8},G15:{v:7,f:'AVERAGE(E15,F15)'},H15:{v:8},I15:{v:10},J15:{v:9,f:'AVERAGE(H15,I15)'},K15:{v:10},L15:{v:12},M15:{v:11,f:'AVERAGE(K15,L15)'},
+  '!merges':[{s:{r:12,c:4},e:{r:12,c:6}},{s:{r:12,c:7},e:{r:12,c:9}},{s:{r:12,c:10},e:{r:12,c:12}}]
+ };
+ const rows=parser.extractGradeRows('Língua Portuguesa',sheet,{source_class_code:'7'},'subject');
+ assert.deepEqual(rows[0].grades.map(g=>g.grade_type),['MAC1','NPT1','MT1','MAC2','NPT2','MT2','MAC3','NPT3','MT3']);
+});
+test('normaliza Educação Laboral para o currículo EJA sem misturar currículo regular',()=>{
+ assert.equal(parser.classifyDiscipline('Educação Laboral','eja').code,'educacao_laboral_empreendedorismo');
+ assert.equal(parser.classifyDiscipline('Educação Laboral','regular').code,'educacao_laboral');
+});
