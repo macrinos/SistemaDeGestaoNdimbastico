@@ -663,7 +663,7 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.status='opened' and old.status is distinct from new.status
+  if new.status in ('opened','transition_ready') and old.status is distinct from new.status
      and exists(
        select 1 from public.academic_history_change_sets c
        where c.status='applied'
@@ -679,7 +679,7 @@ begin
            )
          )
      ) then
-    raise exception 'Existem correcções históricas pendentes de ratificação do Conselho que afectam o ano lectivo %.',new.school_year;
+    raise exception 'Existem correcções históricas pendentes de ratificação do Conselho que bloqueiam a reabertura/transição do ano lectivo %.',new.school_year;
   end if;
   return new;
 end;
