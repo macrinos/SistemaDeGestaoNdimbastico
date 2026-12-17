@@ -425,10 +425,6 @@
         .filter(grade=>grade&&['MAC3','NPT3','NPP3','NP3'].includes(grade.grade_type));
       if(directThirdTermInputs.length){
         leaves=[...new Set(directThirdTermInputs.flatMap(grade=>getLeaves(grade.source_cell,new Set())))];
-      }else if(targetRecord.grade_type==='MFD'&&options?.allow_mfd_balance_period3){
-        const mt3=(miniRows||[]).find(g=>g.discipline_code===targetRecord.discipline_code&&
-          (g.discipline_variant||'')===(targetRecord.discipline_variant||'')&&g.grade_type==='MT3');
-        if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
       }else if(targetRecord.grade_type==='MFD'){
         const refs=formulaRefs(targetRecord.raw_formula||'').map(ref=>byCell.get(ref)).filter(Boolean);
         if(refs.some(grade=>/^MT[123]$/.test(grade.grade_type))){
@@ -440,7 +436,7 @@
         if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
       }
     }
-    if(!leaves.length&&targetRecord.source_cell)leaves=getLeaves(targetRecord.source_cell,new Set());
+    if(!leaves.length&&targetRecord.source_cell&&!(options?.period==='3'&&targetRecord.grade_type==='MFD'))leaves=getLeaves(targetRecord.source_cell,new Set());
     leaves=[...new Set(leaves)];
     if(!targetRecord.raw_formula||!leaves.length)return {supported:false,reason:'no_editable_formula_inputs',corrections:[]};
     if(leaves.length>3)return {supported:false,reason:'too_many_formula_inputs',corrections:[]};
