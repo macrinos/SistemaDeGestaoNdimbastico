@@ -585,7 +585,7 @@
           mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
           official_value:officialRounded,status:'reconciled_proposal',reconciliation_method:'direct_grade_cell',
           corrections:[{grade_type:mini.grade_type,source_sheet:mini.source_sheet,source_cell:mini.source_cell,
-            original_value:originalValue,original_blank:originalBlank,proposed_value:officialRounded}]});
+            original_value:originalValue,original_blank:originalBlank,proposed_value:officialRaw}]});
         continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':'3';
