@@ -79,6 +79,9 @@ const rosterSql=fs.readFileSync('supabase/migrations/20261217150000_operational_
 const transitionSql=fs.readFileSync('supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql','utf8');
 assert.ok(indexHtml.includes('sge-oper-import-mode')&&indexHtml.includes('roster_reconcile'),'A UI deve expor o modo de reconciliação nominal.');
 assert.ok(importUi.includes('loadRosterRecords')&&importUi.includes('buildRosterPreview')&&importUi.includes('commitRosterPreview'),'O fluxo da UI deve carregar, pré-visualizar e confirmar o roster.');
+assert.ok(importUi.includes('priorByMaster')&&importUi.includes('priorByIdentity.has(academicKey)'),'A associação do ano anterior deve usar a identidade central ou masterId legado sem contornar ambiguidades.');
+assert.ok(importUi.includes('allowedPrevious')&&importUi.includes('candidateYear!==priorYear'),'A revisão manual deve limitar candidatos ao ano e às classes permitidas.');
+assert.ok(Import.buildRosterPreview.toString().includes('candidate_previous_class_not_allowed'),'O motor deve bloquear associações manuais a classes incompatíveis.');
 assert.ok(importUi.includes('rollbackRosterReconcile'),'O lote nominal deve ter reversão explícita.');
 assert.ok(appJs.includes("academicRosterReview==='VERIFICAR ALUNO'"),'A lista de alunos deve apresentar o aviso vermelho.');
 assert.ok(parser.extractRosterSheet && fs.readFileSync('js/academic-operational-xlsm.js','utf8').includes('source_enrollment_number'),'O parser deve separar matrícula de processo.');
