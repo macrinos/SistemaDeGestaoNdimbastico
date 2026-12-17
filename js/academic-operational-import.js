@@ -64,7 +64,7 @@
         const rec=row.reconciliation||{};
         const review=(rec.summary?.review||0);
         if(review)errors.push({code:'grade_reconciliation_review',student:row.source_full_name,file:book.fileName||'',count:review,details:(rec.results||[]).filter(x=>String(x.status||'').startsWith('review')||x.status==='missing_mini_grade')});
-        if(!row.diagnostics?.has_final)warnings.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||''});
+        if(!row.diagnostics?.has_final)errors.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||'',message:'Sem linha correspondente na Pauta Final; exige revisão antes da confirmação.'});
         if(!row.diagnostics?.has_mini)errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||''});
         const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
         if(match==='auto_matched'&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
