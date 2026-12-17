@@ -141,7 +141,16 @@ begin
     where b.school_year=v_year and b.fingerprint=v_fingerprint and b.status='committed') then
     select batch_id into v_batch from public.operational_year_roster_reconcile_batches
      where school_year=v_year and fingerprint=v_fingerprint and status='committed' limit 1;
-    return jsonb_build_object('status','already_reconciled','batch_id',v_batch);
+    select coalesce(jsonb_agg(i.after_student_data order by i.created_at),'[]'::jsonb),
+           count(*) filter(where i.student_created)::integer,
+           count(*) filter(where not i.student_created)::integer,
+           count(*) filter(where i.link_created)::integer,
+           count(*) filter(where i.after_student_data->>'academicRosterReview'='VERIFICAR ALUNO')::integer
+      into v_return_students,v_created,v_updated,v_linked,v_review
+      from public.operational_year_roster_reconcile_items i where i.batch_id=v_batch;
+    return jsonb_build_object('status','already_reconciled','batch_id',v_batch,
+      'students_created',v_created,'students_updated',v_updated,'identities_linked',v_linked,
+      'verificar_aluno',v_review,'students',v_return_students);
   end if;
   if exists(select 1 from public.operational_year_roster_reconcile_batches b where b.batch_id=v_batch) then
     raise exception 'O identificador do lote já foi utilizado.';
@@ -152,7 +161,16 @@ begin
     where b.school_year=v_year and b.fingerprint=v_fingerprint and b.status='committed') then
     select batch_id into v_batch from public.operational_year_roster_reconcile_batches
      where school_year=v_year and fingerprint=v_fingerprint and status='committed' limit 1;
-    return jsonb_build_object('status','already_reconciled','batch_id',v_batch);
+    select coalesce(jsonb_agg(i.after_student_data order by i.created_at),'[]'::jsonb),
+           count(*) filter(where i.student_created)::integer,
+           count(*) filter(where not i.student_created)::integer,
+           count(*) filter(where i.link_created)::integer,
+           count(*) filter(where i.after_student_data->>'academicRosterReview'='VERIFICAR ALUNO')::integer
+      into v_return_students,v_created,v_updated,v_linked,v_review
+      from public.operational_year_roster_reconcile_items i where i.batch_id=v_batch;
+    return jsonb_build_object('status','already_reconciled','batch_id',v_batch,
+      'students_created',v_created,'students_updated',v_updated,'identities_linked',v_linked,
+      'verificar_aluno',v_review,'students',v_return_students);
   end if;
   if exists(select 1 from public.operational_year_roster_reconcile_batches b where b.batch_id=v_batch) then
     raise exception 'O identificador do lote já foi utilizado.';
