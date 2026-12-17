@@ -6,6 +6,7 @@ const XLSX=require('xlsx');
 const history=require('../js/academic-history-xlsm.js');
 const matching=require('../js/academic-history-matching.js');
 const parser=require('../js/academic-operational-xlsm.js');
+globalThis.XLSX=XLSX;
 global.window={XLSX,AcademicHistoryXLSM:history,AcademicHistoryMatching:matching};
 const dir=path.join(process.cwd(),'modelos-historico-escolar');
 const files=fs.readdirSync(dir).filter(name=>/\.xlsm$/i.test(name)).sort();
@@ -30,7 +31,7 @@ for(const file of files){
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
-    console.error(JSON.stringify({file,error:error.message}));
+    console.error(JSON.stringify({file,error:error.message,stack:error.stack}));
   }
 }
 console.log(JSON.stringify({books:files.length,failed}));
