@@ -1885,7 +1885,12 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
         <div class="alert a-in" style="margin-bottom:12px">Importa os livros XLSM como dados operacionais. A pré-visualização não grava dados; a confirmação usa uma transacção no servidor e mantém um lote reversível.</div>
         <div class="g2" style="gap:10px;align-items:end">
           <div class="fg"><label class="fl" for="sge-oper-import-year">Ano lectivo dos livros</label><input id="sge-oper-import-year" class="fc" type="text" placeholder="2024/2025"></div>
-          <div class="fg"><label class="fl" for="sge-oper-import-files">Livros Excel (.xlsm)</label><input id="sge-oper-import-files" class="fc" type="file" accept=".xlsm,.xlsx" multiple></div>
+          <div class="fg">
+            <span class="fl">Livros Excel (.xlsm)</span>
+            <label class="btn btn-s" for="sge-oper-import-files" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">📂 Carregar ficheiros</label>
+            <input id="sge-oper-import-files" type="file" accept=".xlsm,.xlsx" multiple aria-label="Seleccionar vários livros Excel XLSM ou XLSX" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">
+            <div id="sge-oper-import-files-selected" aria-live="polite" style="font-size:12px;color:var(--tx2);margin-top:7px">Nenhum ficheiro seleccionado. Podes seleccionar vários livros de uma só vez.</div>
+          </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-p" id="sge-oper-import-preview" type="button">🔍 Analisar e pré-visualizar</button><button class="btn btn-s" id="sge-oper-import-confirm" type="button" disabled>Confirmar importação</button></div>
         <div id="sge-oper-import-status" style="font-size:12px;margin:8px 0;color:var(--tx2)">A aguardar selecção dos livros.</div>
