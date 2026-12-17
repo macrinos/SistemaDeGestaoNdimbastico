@@ -35,10 +35,15 @@ function renderPreview(){
   (errorHtml||'<div class="alert a-ok">Sem bloqueios detectados.</div>');
  const list=$('sge-oper-import-students');
  list.innerHTML=p.students.map((x,i)=>{
-  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,reason:'aluno existente'}));
+  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,class_code:v.classe||v.class_code||'',turma:v.turma||'',process_number:v.processo||v.process_number||'',birth_date:v.dnasc||v.birth_date||'',sex:v.sexo||v.sex||'',reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
-  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:230px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.reason||'candidato')+'</option>').join('')+'</select>':'';
-  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
+  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
+   const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
+   const reason=c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':'Nome parcialmente coincidente — confirmar';
+   return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
+  }).join('')+'</select>':'';
+  const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
+  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
  }).join('');
  $('sge-oper-import-confirm').disabled=!p.can_commit;
  $('sge-oper-import-confirm').textContent=p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
