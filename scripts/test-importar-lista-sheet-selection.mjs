@@ -64,7 +64,8 @@ for (const expected of fixtures) {
   const filePath = path.join(fixtureDir, expected.file);
   assert.ok(fs.existsSync(filePath), `Ficheiro de referência em falta: ${expected.file}`);
   const options = expected.file.toLowerCase().endsWith('.csv') ? { codepage: 1252 } : {};
-  const sourceWorkbook = XLSX.readFile(filePath, options);
+  const fileBuffer = fs.readFileSync(filePath);
+  const sourceWorkbook = XLSX.read(fileBuffer, { type: 'buffer', ...options });
   const selected = sandbox.selectWorksheet(sourceWorkbook);
   assert.ok(selected, `Não foi encontrada folha/lista reconhecível em ${expected.file}`);
   assert.equal(selected.result.groups.length, expected.groups,
