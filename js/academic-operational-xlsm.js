@@ -185,7 +185,7 @@
         const sex=sexHeader?cellText(row[sexHeader.col]):'';
         const language=languageHeader?cellText(row[languageHeader.col]):'';
         const statusHeader=findHeaderColumn(grid,['Situação','Situacao','Estado']);
-        const statusText=statusHeader?cellText(row[statusHeader.col]):row.map(cellText).find(value=>/desist/i.test(norm(value)))||'';
+        const statusText=(statusHeader?cellText(row[statusHeader.col]):'')||row.map(cellText).find(value=>/desist/i.test(norm(value)))||'';
         const sourceStatus=/desist/i.test(norm(statusText))?'desistente':'';
         rows.push({
           source_full_name:name,source_name_normalized:norm(name).toUpperCase(),

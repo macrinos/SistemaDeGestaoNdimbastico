@@ -59,7 +59,7 @@
         seen.add(sourceKey);
         const officialGrades=row.final_grades||[];
         const gradeValues=[...(row.mini_grades||[]),...officialGrades];
-        const hasAnyGrade=gradeValues.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&Number.isFinite(Number(g.grade_value)));
+        const hasAnyGrade=gradeValues.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&g.grade_value!==''&&Number.isFinite(Number(g.grade_value)));
         const sourceStatus=norm(row.source_status||row.final_status||'');
         const ignoredReason=/desist/.test(sourceStatus)?'desistente':(!hasAnyGrade?'sem_classificacoes':'');
         if(ignoredReason){
