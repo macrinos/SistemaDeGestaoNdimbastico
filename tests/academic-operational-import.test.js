@@ -1,0 +1,79 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Import=require('../js/academic-operational-import.js');
+const row=(overrides={})=>({
+ source_full_name:'Ana Maria',source_name_normalized:'ANA MARIA',source_order_number:'1',
+ source_process_number:'P001',source_age:14,source_sex:'F',source_birth_date:'2012-01-02',
+ source_identity_status:'unique_name',match_status:'new_student',foreign_language:'Inglês',
+ mini_grades:[
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MAC1',grade_value:10,source_grade_value:10,source_sheet:'Matemática',source_cell:'H16'},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'NPT1',grade_value:12,source_grade_value:12,source_sheet:'Matemática',source_cell:'I16'},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:11,source_grade_value:11,source_sheet:'Matemática',source_cell:'J16'},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12,source_grade_value:12,source_sheet:'Matemática',source_cell:'K16'},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13,source_grade_value:13,source_sheet:'Matemática',source_cell:'L16'}
+ ],
+ final_grades:[
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT1',grade_value:11},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT2',grade_value:12},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MT3',grade_value:13},
+  {discipline_code:'matematica',discipline_name:'Matemática',grade_type:'MFD',grade_value:12}
+ ],
+ reconciliation:{summary:{review:0},corrected_mini_grades:[]},
+ diagnostics:{has_final:true,has_mini:true},
+ ...overrides
+});
+const workbook=(students=[row()],meta={})=>({fileName:'7.ª Classe A - Tarde 2024 a 2025.xlsm',parsed:{
+ read_only:true,metadata:{source_school_year:'2024/2025',source_class_code:'7',source_group:'A',source_shift:'Tarde',...meta},students
+}});
+test('pré-visualiza e prepara aluno, matrícula e notas sem gravar',()=>{
+ const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);assert.equal(p.summary.students,1);assert.equal(p.summary.notes,1);
+ const s=p.students[0].student,n=p.students[0].notes[0];
+ assert.equal(s.classe,'7');assert.equal(s.turma,'A');assert.equal(s.anoLectivo,'2024/2025');
+ assert.equal(s.sexo,'F');assert.equal(s.idadeFicheiro,14);
+ assert.equal(n.mac1,10);assert.equal(n.npt1,12);assert.equal(n.mt1,11);
+ assert.equal(n.id,Import.noteId(s.id,'Matemática','2024/2025'));
+});
+test('associação existente cria nova matrícula mantendo masterId',()=>{
+ const existing={id:'old-1',masterId:'master-1',nome:'Ana Maria',sexo:'F'};
+ const source=row({match_status:'auto_matched',matched_student_id:'old-1',matched_identity_id:'master-1'});
+ const p=Import.buildPreview({workbooks:[workbook([source])],existingStudents:[existing],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);assert.equal(p.students[0].student.masterId,'master-1');
+ assert.notEqual(p.students[0].student.id,'old-1');
+});
+test('correspondência ambígua bloqueia confirmação',()=>{
+ const p=Import.buildPreview({workbooks:[workbook([row({match_status:'manual_review',match_candidates:[{id:'x'}]})])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='identity_review'));
+});
+test('reconciliação impossível bloqueia confirmação',()=>{
+ const r=row({reconciliation:{summary:{review:1},results:[{status:'review_required_formula'}]}});
+ const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
+});
+test('MFD operacional diferente da Pauta Final bloqueia confirmação',()=>{
+ const r=row({final_grades:[{discipline_name:'Matemática',grade_type:'MT1',grade_value:11},{discipline_name:'Matemática',grade_type:'MT2',grade_value:12},{discipline_name:'Matemática',grade_type:'MT3',grade_value:13},{discipline_name:'Matemática',grade_type:'MFD',grade_value:15}]});
+ const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='operational_mfd_mismatch'));
+});
+test('ano divergente bloqueia confirmação',()=>{
+ const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2025/2026'});
+ assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='year_mismatch'));
+});
+test('confirmação chama apenas RPC transaccional e não escreve directamente',async()=>{
+ let call;const client={rpc:async(name,args)=>{call={name,args};return {data:{batch_id:'b1'},error:null};}};
+ const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025'});
+ const result=await Import.commitPreview(client,p);
+ assert.equal(call.name,'sge_commit_operational_year_import');assert.equal(result.batch_id,'b1');
+});
+test('bloqueia chamada RPC quando preview tem erros',async()=>{
+ let called=false;const client={rpc:async()=>{called=true;return {data:null,error:null};}};
+ const p=Import.buildPreview({workbooks:[workbook([row({match_status:'manual_review'})])],schoolYear:'2024/2025'});
+ await assert.rejects(()=>Import.commitPreview(client,p));assert.equal(called,false);
+});
+test('reversão chama RPC específica e não apaga registos no cliente',async()=>{
+ let call;const client={rpc:async(name,args)=>{call={name,args};return {data:{rolled_back:true},error:null};}};
+ const result=await Import.rollbackImport(client,'batch-1');
+ assert.equal(call.name,'sge_rollback_operational_year_import');assert.equal(call.args.p_batch_id,'batch-1');
+ assert.equal(result.rolled_back,true);
+});
