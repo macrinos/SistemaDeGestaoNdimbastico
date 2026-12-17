@@ -82,7 +82,12 @@
             return {...result,official_value:official.source_grade_value??official.grade_value,official_source_sheet:official.source_sheet||'',official_source_cell:official.source_cell||''};
           })});
         if(!row.diagnostics?.has_final)errors.push({code:'missing_final_row',student:row.source_full_name,file:book.fileName||'',message:'Sem linha correspondente na Pauta Final; exige revisão antes da confirmação.'});
-        if(!row.diagnostics?.has_mini)errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||''});
+        if(!row.diagnostics?.has_mini&&!officialGrades.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&Number.isFinite(Number(g.grade_value)))){
+          errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||'',message:'Sem Mini-Pauta e sem classificações oficiais utilizáveis na Pauta Final.'});
+        }else if(!row.diagnostics?.has_mini){
+          warnings.push({code:'official_final_only',student:row.source_full_name,file:book.fileName||'',count:officialGrades.length,
+            message:'Mini-Pauta ausente; foram preparadas apenas as classificações existentes na Pauta Final.'});
+        }
         const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
         if(match==='auto_matched'&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
         const source=matched||{};
