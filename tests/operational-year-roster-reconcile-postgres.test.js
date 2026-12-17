@@ -50,6 +50,21 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await db.query("update public.academic_history_enrollments set final_status='reprovado' where id=any($1::uuid[])",[[firstEnrollment.id,repeaterPrevious.id]]);
  await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',8)",[firstEnrollment.id]);
 
+ // Reparar um link central em falta num aluno já existente no ano de destino.
+ const originalLink=(await db.query("select id from public.academic_history_student_links where current_student_id='roster-stu-2024'")).rows[0];
+ await db.query("delete from public.academic_history_student_links where id=$1",[originalLink.id]);
+ const repair=payload({batch:'roster-2024-link-repair',year:'2024/2025',
+  items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'}),{current:'roster-stu-2024'})]});
+ const repaired=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(repair)]);
+ assert.equal(repaired.rows[0].result.status,'committed');
+ const repairedLink=(await db.query("select academic_student_id from public.academic_history_student_links where current_student_id='roster-stu-2024'")).rows[0];
+ assert.equal(repairedLink.academic_student_id,firstEnrollment.academic_student_id,'A identidade central existente deve ser reutilizada.');
+ const repairRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024-link-repair') result");
+ assert.equal(repairRollback.rows[0].result.status,'rolled_back');
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_student_links where current_student_id='roster-stu-2024'")).rows[0].n,0);
+ await db.query("insert into public.academic_history_student_links(academic_student_id,current_student_id,current_school_year,linked_by,link_method) values($1,'roster-stu-2024','2024/2025',$2,'manual')",
+  [firstEnrollment.academic_student_id,admin]);
+
  // Ano seguinte: o reprovado aparece na classe 8. A identidade é mantida,
  // mas a progressão fica pendente de verificação e nenhuma nota antiga é copiada.
  const secondStudent=student({id:'roster-stu-2025',year:'2025/2026',classCode:'8',group:'B'});
