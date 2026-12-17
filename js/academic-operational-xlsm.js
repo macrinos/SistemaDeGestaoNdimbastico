@@ -323,7 +323,7 @@
         grades.push({discipline_code:d.code,discipline_name:d.name,discipline_variant:d.variant||'',grade_type:t,grade_value:roundSystemGrade(v),source_grade_value:v,raw_value:row[c].v,raw_formula:row[c].f||'',source_sheet:name,source_row:r+1,source_cell:encodeCell({r,c}),is_applicable:d.applicable!==false});
       }
       const status=norm(row.map(cellText).join(' '));
-      rows.push({source_full_name:studentName,source_name_normalized:norm(studentName).toUpperCase(),source_sheet:name,source_row:r+1,grades,final_status:/nao transita|nao apto|nao aprovado|reprovado/.test(status)?'reprovado':/transita|aprovado|apto/.test(status)?'aprovado':''});
+      rows.push({source_full_name:studentName,source_name_normalized:norm(studentName).toUpperCase(),source_order_number:cellText(row[nameHeader.col-1]),source_sheet:name,source_row:r+1,grades,final_status:/nao transita|nao apto|nao aprovado|reprovado/.test(status)?'reprovado':/transita|aprovado|apto/.test(status)?'aprovado':''});
     }
     return rows;
   }
