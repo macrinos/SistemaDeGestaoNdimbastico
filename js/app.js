@@ -13804,6 +13804,8 @@ function bindClearButtons() {
 let _anoDetalheAtual = null;
 let _alunosAnoDetalhe = [];
 let _notasAnoDetalhe  = [];
+let _modoEdicaoAnoAnt = false;
+let _motivoEdicaoAnoAnt = '';
 
 async function abrirConsultaAnos() {
   if (!currentUser || currentUser.role !== 'admin') {
@@ -13857,7 +13859,105 @@ async function abrirConsultaAnos() {
   openMo('mo-anos');
 }
 
+async function editarHistoricoCentralAno(enrollmentId,ano){
+  if(!currentUser||currentUser.role!=='admin'||!_modoEdicaoAnoAnt){
+    (window.toast||function(){})('Reabra o ano para edição e confirme o motivo antes de alterar o Histórico Escolar.','warning');return;
+  }
+  const aluno=_alunosAnoDetalhe.find(x=>String(x._historyEnrollmentId)===String(enrollmentId));
+  if(!aluno||!aluno._historicoEnrollment)throw new Error('Matrícula histórica não encontrada na consulta.');
+  const enrollment=aluno._historicoEnrollment;
+  const grades=(aluno._historyGrades||[]).filter(g=>['MT1','MT2','MT3','MFD','NE','REC'].includes(String(g.grade_type||'').toUpperCase()));
+  const body=document.getElementById('mo-ano-detalhe-body');
+  if(!body)return;
+  const meta=[
+    ['group_name','Turma',enrollment.group_name||''],
+    ['order_number','N.º de ordem',enrollment.order_number||''],
+    ['shift','Turno',enrollment.shift||'']
+  ];
+  const metaHtml=meta.map(([key,label,value])=>`<label class="fl" style="display:block;margin:8px 0 4px">${label}</label><input class="fc" data-correction-field="${key}" value="${escHTML(value)}" style="width:100%">`).join('');
+  const languageHtml=`<label class="fl" style="display:block;margin:8px 0 4px">Língua estrangeira</label>
+    <select class="fc" data-correction-field="foreign_language" style="width:100%">
+      <option value="" ${!enrollment.foreign_language?'selected':''}>Não definida</option>
+      <option value="frances" ${enrollment.foreign_language==='frances'?'selected':''}>Francês</option>
+      <option value="ingles" ${enrollment.foreign_language==='ingles'?'selected':''}>Inglês</option>
+    </select>`;
+  const gradeRows=grades.map(g=>`<tr style="border-bottom:1px solid var(--br)">
+    <td style="padding:6px">${escHTML(g.discipline_name||g.discipline_code)}${g.discipline_variant?' · '+escHTML(g.discipline_variant):''}</td>
+    <td style="padding:6px;text-align:center">${escHTML(g.grade_type)}</td>
+    <td style="padding:6px;text-align:center">${g.grade_source==='manual'?'Manual':'Importada'}</td>
+    <td style="padding:6px"><input class="fc" type="number" min="0" max="20" step="0.01" data-grade-id="${escHTML(g.id)}" value="${g.grade_value==null?'':escHTML(g.grade_value)}" style="width:90px"></td>
+  </tr>`).join('');
+  body.innerHTML=`<div class="alert a-wa" style="margin-bottom:12px">
+    <strong>✏️ Edição histórica — ${escHTML(ano)}</strong>
+    <div style="font-size:12px;margin-top:5px">A alteração incide apenas sobre esta matrícula histórica. Não muda o ano activo, nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>${escHTML(aluno.nome)}</strong> · ${escHTML(enrollment.class_code)} · ${escHTML(enrollment.school_year)}
+    ${metaHtml}${languageHtml}
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>Classificações existentes</strong>
+    <div style="overflow:auto;margin-top:8px">
+      <table style="width:100%;font-size:12px;border-collapse:collapse">
+        <thead><tr><th style="text-align:left;padding:6px">Disciplina</th><th>Tipo</th><th>Origem</th><th style="text-align:left">Valor</th></tr></thead>
+        <tbody>${gradeRows||'<tr><td colspan="4" style="padding:12px;text-align:center">Esta matrícula não tem classificações editáveis.</td></tr>'}</tbody>
+      </table>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-p" id="btn-aplicar-correcao-historica">Pré-visualizar e guardar</button>
+    <button class="btn btn-s" id="btn-cancelar-correcao-historica">Cancelar</button>
+  </div>`;
+  document.getElementById('btn-cancelar-correcao-historica')?.addEventListener('click',()=>abrirAnoDetalhe(ano));
+  document.getElementById('btn-aplicar-correcao-historica')?.addEventListener('click',async()=>{
+    const button=document.getElementById('btn-aplicar-correcao-historica');
+    if(button){button.disabled=true;button.textContent='A validar correcção…';}
+    try{
+      const patch={enrollment:{},grades:[]};
+      body.querySelectorAll('[data-correction-field]').forEach(input=>{
+        const key=input.dataset.correctionField;
+        const raw=String(input.value??'').trim();
+        const before=key==='foreign_language'?(enrollment.foreign_language||''):(enrollment[key]||'');
+        const value=raw===''?null:raw;
+        if(String(before??'')!==String(value??''))patch.enrollment[key]=value;
+      });
+      body.querySelectorAll('[data-grade-id]').forEach(input=>{
+        const old=grades.find(g=>String(g.id)===String(input.dataset.gradeId));
+        const raw=String(input.value??'').trim();
+        const value=raw===''?null:Number(raw);
+        const oldValue=old?.grade_value==null?null:Number(old.grade_value);
+        if(value!==oldValue)patch.grades.push({grade_id:input.dataset.gradeId,grade_value:value});
+      });
+      if(!Object.keys(patch.enrollment).length)delete patch.enrollment;
+      if(!patch.grades.length)delete patch.grades;
+      if(!patch.enrollment&&!patch.grades)throw new Error('Não foi alterado nenhum campo.');
+      const reason=_motivoEdicaoAnoAnt||window.prompt('Indique o motivo da correcção histórica (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason||'').trim().length<10)throw new Error('O motivo deve ter pelo menos 10 caracteres.');
+      const key='ahc-'+String(enrollmentId)+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+      const preview=await window.AcademicHistory.previewRetroactiveCorrection(enrollmentId,patch,String(reason).trim(),key);
+      const impact=preview.impact||{};
+      const message='Pré-visualização da correcção '+ano+':\n'+
+        'Matrículas posteriores afectadas: '+(impact.later_enrollments_affected||0)+'\n'+
+        'Sobreposições manuais em conflito: '+(impact.manual_override_conflicts||0)+' (não serão sobrescritas)\n'+
+        'Revalidação do Conselho: '+(impact.requires_council_review?'obrigatória':'não necessária')+'\n\n'+
+        'Aplicar esta correcção?';
+      if(!window.confirm(message))return;
+      await window.AcademicHistory.applyRetroactiveCorrection(preview.change_set_id,preview.version);
+      window.toast?.(impact.requires_council_review
+        ?'Correcção aplicada. A abertura/transição deste ano fica bloqueada até ratificação do Conselho.'
+        :'Correcção histórica aplicada e auditada. Os documentos futuros consultarão os valores corrigidos.','success',9000);
+      await abrirAnoDetalhe(ano);
+    }catch(error){
+      window.toast?.(error.message||String(error),'error',9000);
+    }finally{
+      if(button){button.disabled=false;button.textContent='Pré-visualizar e guardar';}
+    }
+  });
+}
+
 async function abrirAnoDetalhe(ano) {
+  if(_anoDetalheAtual!==ano){_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';}
   _anoDetalheAtual = ano;
   document.getElementById('mo-ano-detalhe-title').textContent = '📁 Ano Lectivo: ' + ano;
   document.getElementById('mo-ano-detalhe-body').innerHTML = '<div style="padding:20px;text-align:center;color:var(--tx2)">⏳ A carregar dados...</div>';
@@ -13881,9 +13981,13 @@ async function abrirAnoDetalhe(ano) {
   _notasAnoDetalhe = todasNotas;
   window._notasAnoDetalhe = _notasAnoDetalhe;
 
-  // Os registos do Histórico Escolar central são imutáveis nesta vista.
-  // Correcções devem passar pela importação de substituição auditada.
-  const isVipUser = false;
+  // Consulta é o padrão; a edição só fica disponível depois de confirmação explícita do administrador.
+  const isVipUser = !!(currentUser&&currentUser.role==='admin'&&_modoEdicaoAnoAnt);
+  let corrections=[];
+  if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.listRetroactiveCorrections==='function'){
+    try{corrections=await window.AcademicHistory.listRetroactiveCorrections(ano)||[];}
+    catch(error){console.warn('[Histórico Escolar] Não foi possível consultar o registo de correcções:',error);}
+  }
   const btnSalvar = document.getElementById('btn-ano-detalhe-salvar');
   const btnVoltar = document.getElementById('btn-ano-voltar-actual');
   const btnTermo  = document.getElementById('btn-ano-detalhe-termo');
@@ -13891,10 +13995,27 @@ async function abrirAnoDetalhe(ano) {
   if (btnVoltar) btnVoltar.style.display = 'none';
   if (btnTermo)  { btnTermo.style.display = 'inline-flex'; btnTermo.onclick = () => imprimirTermoAnoAnt(ano); }
 
-  let html = `<div class="alert a-in" style="margin-bottom:12px">
+  let html = `<div class="alert ${isVipUser?'a-wa':'a-in'}" style="margin-bottom:12px">
     📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
-    <div style="font-size:11px;margin-top:4px">Arquivo central em modo de consulta. Correcções são efectuadas por reimportação auditada.</div>
+    <div style="font-size:11px;margin-top:4px">${isVipUser?'Sessão de correcção histórica activa. O ano operacional e os dados próprios de anos posteriores permanecem inalterados.':'Arquivo central em modo de consulta. Para corrigir, o administrador deve reabrir este ano para edição auditada.'}</div>
+    ${currentUser&&currentUser.role==='admin'?'<button class="btn btn-s btn-sm" id="btn-reabrir-edicao-ano-ant" style="margin-top:8px">'+(isVipUser?'Fechar edição':'✏️ Reabrir para edição')+'</button>':''}
   </div>`;
+  if(corrections.length){
+    html+=`<div class="card" style="margin-bottom:12px"><strong>Histórico de correcções auditadas</strong>`;
+    corrections.forEach(change=>{
+      const impact=change.impact||{};
+      const pending=change.council_review_status==='pending'&&change.status==='applied';
+      const canRollback=change.status==='applied'&&change.council_review_status!=='ratified';
+      html+=`<div style="border-top:1px solid var(--br);padding:8px 0;font-size:12px">
+        <strong>${escHTML(change.status)}</strong> · ${escHTML(change.created_at||'')}
+        <div>${escHTML(change.reason||'')}</div>
+        <div class="muted">Matrículas posteriores: ${Number(impact.later_enrollments_affected||0)} · Conflitos manuais: ${Number(impact.manual_override_conflicts||0)} · Conselho: ${escHTML(change.council_review_status||'n/a')}</div>
+        ${pending?'<button class="btn btn-s btn-xs btn-ratificar-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Ratificar após Conselho</button>':''}
+        ${canRollback?'<button class="btn btn-s btn-xs btn-reverter-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Reverter correcção</button>':''}
+      </div>`;
+    });
+    html+='</div>';
+  }
 
   html += `<div style="overflow-y:auto;max-height:420px">
     <table style="width:100%;font-size:12px;border-collapse:collapse">
@@ -13924,7 +14045,7 @@ async function abrirAnoDetalhe(ano) {
       <td style="padding:6px 8px;font-size:11px;font-weight:700;color:${sitColor}">${sit}</td>
       <td style="padding:6px 8px;text-align:center">
         <button class="btn btn-s btn-xs btn-termo-aluno-ant" data-id="${a.id}" title="Ver Termo de Frequência" style="background:linear-gradient(135deg,#0ea5e9,#0369a1);color:#fff;border:none;font-size:10px;padding:2px 6px">📜 Termo</button>
-        ${isVipUser ? `<button class="btn btn-p btn-xs btn-editar-aluno-ant" data-id="${a.id}" title="Editar dados e notas" style="margin-left:2px">✏️</button>` : ''}
+        ${isVipUser ? `<button class="btn btn-p btn-xs btn-editar-aluno-ant" data-enrollment-id="${escHTML(a._historyEnrollmentId)}" title="Corrigir matrícula e classificações" style="margin-left:2px">✏️ Editar</button>` : ''}
       </td>
     </tr>`;
   }
@@ -13937,11 +14058,43 @@ async function abrirAnoDetalhe(ano) {
   detalheBody.querySelectorAll('.btn-termo-aluno-ant').forEach(btn => {
     btn.addEventListener('click', () => imprimirTermoUnicoAnoAnt(btn.dataset.id, ano));
   });
-  if (isVipUser) {
-    detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn => {
-      btn.addEventListener('click', () => editarAlunoAnoAnt(btn.dataset.id));
+  const reopenButton=detalheBody.querySelector('#btn-reabrir-edicao-ano-ant');
+  if(reopenButton)reopenButton.addEventListener('click',()=>{
+    if(_modoEdicaoAnoAnt){_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';abrirAnoDetalhe(ano);return;}
+    const reason=window.prompt('Indique o motivo para reabrir '+ano+' para correcções históricas (mínimo 10 caracteres).');
+    if(reason===null)return;
+    if(String(reason).trim().length<10){window.toast?.('O motivo deve ter pelo menos 10 caracteres.','error');return;}
+    if(!window.confirm('Abrir uma sessão de correcção auditada para '+ano+'? O Ano Lectivo activo não será alterado.'))return;
+    _motivoEdicaoAnoAnt=String(reason).trim();_modoEdicaoAnoAnt=true;abrirAnoDetalhe(ano);
+  });
+  detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn=>{
+    btn.addEventListener('click',()=>editarHistoricoCentralAno(btn.dataset.enrollmentId,ano).catch(error=>window.toast?.(error.message||String(error),'error')));
+  });
+  detalheBody.querySelectorAll('.btn-ratificar-correcao').forEach(btn=>{
+    btn.addEventListener('click',async()=>{
+      const reason=window.prompt('Confirme a ratificação pelo Conselho e indique a referência da acta (mínimo 10 caracteres).');
+      if(reason===null)return;
+      try{
+        await window.AcademicHistory.ratifyRetroactiveCorrection(btn.dataset.id,String(reason).trim());
+        window.toast?.('Ratificação registada. A transição pode ser reavaliada.','success');
+        await abrirAnoDetalhe(ano);
+      }catch(error){window.toast?.(error.message||String(error),'error');}
     });
-  }
+  });
+  detalheBody.querySelectorAll('.btn-reverter-correcao').forEach(btn=>{
+    btn.addEventListener('click',async()=>{
+      const reason=window.prompt('Indique o motivo da reversão (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason).trim().length<10){window.toast?.('O motivo deve ter pelo menos 10 caracteres.','error');return;}
+      if(!window.confirm('Reverter esta correcção? A reversão será bloqueada se algum registo tiver sido novamente alterado.'))return;
+      try{
+        await window.AcademicHistory.rollbackRetroactiveCorrection(btn.dataset.id,Number(btn.dataset.version),String(reason).trim());
+        window.toast?.('Correcção revertida e auditada.','success');
+        await abrirAnoDetalhe(ano);
+      }catch(error){window.toast?.(error.message||String(error),'error');}
+    });
+  });
+
 }
 
 async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
