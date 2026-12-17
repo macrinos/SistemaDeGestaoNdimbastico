@@ -225,3 +225,17 @@ test('não confunde MF pós-exame com MFD quando ambos existem na Mini-Pauta',()
  assert.equal(types.filter(x=>x==='MFD').length,1);
  assert.equal(types.includes('MF'),true);
 });
+
+test('captura componentes em branco e propõe preenchê-las segundo a Pauta Final',()=>{
+ const sheet={
+  D13:{v:'Nome do aluno'},E14:{v:'MAC1'},F14:{v:'NPT1'},G14:{v:'MT1'},
+  D15:{v:'Ana Paula Silva'},G15:{v:0,f:'AVERAGE(E15,F15)'}
+ };
+ const rows=parser.extractGradeRows('Matemática',sheet,{source_class_code:'7'},'subject');
+ const blankInputs=rows[0].grades.filter(g=>['MAC1','NPT1'].includes(g.grade_type));
+ assert.equal(blankInputs.length,2);
+ assert.equal(blankInputs.every(g=>g.is_blank&&g.grade_value===null),true);
+ const result=parser.reconcileStudentGrades(rows[0].grades,{grades:[{discipline_code:'matematica',grade_type:'MT1',grade_value:10}]},'AY2526_REG7');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.deepEqual(result.results[0].corrections.map(x=>[x.source_cell,x.proposed_value,x.original_blank]),[['E15',10,true],['F15',10,true]]);
+});
