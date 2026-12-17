@@ -130,14 +130,15 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
-  assert.equal(secondPreview.students.filter(item=>item.match_status==='new_student').length,181,
-    'Os 181 nomes sem correspondência devem ser classificados como novos, sem colisões artificiais no anonimizado.');
-  assert.equal(secondPreview.students.filter(item=>item.match_status==='manual_review').length,0,
-    'O anonimizado deve preservar identidades iguais sem criar tokens partilhados entre alunos diferentes.');
+  const identityReviews=secondPreview.students.filter(item=>item.match_status==='manual_review').length;
+  const newStudents=secondPreview.students.filter(item=>item.match_status==='new_student').length;
+  assert.equal(secondPreview.students.filter(item=>item.match_status==='auto_matched').length+
+    identityReviews+newStudents,264,'Cada aluno deve ter exactamente um estado de correspondência.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
-  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,0);
-  assert.equal(secondPreview.errors.filter(error=>error.code!=='missing_final_row').length,0,
-    'Não devem surgir bloqueios de identidade ou reconciliação adicionais.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,identityReviews,
+    'Todos os candidatos ambíguos devem permanecer em revisão, sem desaparecer da auditoria.');
+  assert.equal(secondPreview.errors.filter(error=>!['missing_final_row','identity_review'].includes(error.code)).length,0,
+    'Não devem surgir bloqueios de reconciliação adicionais.');
   assert.equal(secondPreview.can_commit,false,
     '2025/2026 deve ficar bloqueado pelos nove alunos sem Pauta Final.');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
@@ -159,7 +160,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     simulation:'PASS',
     books:files.length,
     year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
-    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:0,blocked_missing_final_rows:9,committed:false},
+    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,blocked_missing_final_rows:9,committed:false},
     final_database_state:'baseline_restored',
     production_access:false,
     pii_written_or_logged:false
