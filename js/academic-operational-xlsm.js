@@ -639,7 +639,7 @@
       const order=String(roster.source_order_number||'').trim();
       const finalCandidates=finalByStudent.get(key)||[];
       const finalByOrder=order?finalCandidates.filter(row=>String(row.source_order_number||'').trim()===order):[];
-      const finalRow=finalCandidates.length===1?finalCandidates[0]:finalByOrder.length===1?finalByOrder[0]:null;
+      const finalRow=duplicateName?(finalByOrder.length===1?finalByOrder[0]:null):(finalCandidates.length===1?finalCandidates[0]:finalByOrder.length===1?finalByOrder[0]:null);
       const miniCandidates=miniByStudent.get(key)||[];
       const miniCountsBySheet=new Map();for(const row of miniCandidates)miniCountsBySheet.set(row.source_sheet,(miniCountsBySheet.get(row.source_sheet)||0)+1);
       const hasDuplicateMiniRows=[...miniCountsBySheet.values()].some(count=>count>1);
