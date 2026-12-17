@@ -459,6 +459,21 @@ test('reprovado que aparece na classe seguinte exige revisão e alerta Verificar
  assert.equal(result[0].match_candidates[0].requires_transition_review,true);
 }finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
+test('ID já existente no ano destino mantém alerta se o ano anterior foi reprovado',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
+ const result=parser.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'current-8',masterId:'master-1',nome:'Ana Maria Silva',classe:'8',anoLectivo:'2025/2026',
+   previous_student_id:'prior-7',previous_class_code:'7',previous_final_status:'reprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].requires_transition_review,true);
+ assert.equal(result[0].matched_scope,'current_year');
+ assert.equal(result[0].match_candidates[0].previous_student_id,'prior-7');
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
+});
 test('aluno aprovado na classe anterior pode ser associado à classe seguinte',()=>{
  const previous=global.window;global.window={AcademicHistoryMatching:matching};
  try{
