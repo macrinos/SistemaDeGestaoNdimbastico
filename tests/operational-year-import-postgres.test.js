@@ -36,7 +36,8 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
  assert.equal((await db.query('select count(*)::int n from public.notas')).rows[0].n,1);
  assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments')).rows[0].n,1);
- assert.equal((await db.query('select count(*)::int n from public.academic_history_grades')).rows[0].n,10);\n assert.equal((await db.query(\"select count(distinct assessment_period)::int n from public.academic_history_grades where grade_type='OTHER'\")).rows[0].n,6);
+ assert.equal((await db.query('select count(*)::int n from public.academic_history_grades')).rows[0].n,10);
+ assert.equal((await db.query(\"select count(distinct assessment_period)::int n from public.academic_history_grades where grade_type='OTHER'\")).rows[0].n,6);
  const duplicate=await db.query("select public.sge_commit_operational_year_import($1::jsonb) as result",[JSON.stringify({...p,id:'batch-duplicate'})]);
  assert.equal(duplicate.rows[0].result.status,'already_imported');
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
