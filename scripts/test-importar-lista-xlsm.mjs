@@ -30,7 +30,7 @@ function extractFunction(source, name) {
   throw new Error('Bloco incompleto na função: ' + name);
 }
 
-const names = ['_impNormHeader', '_impFindHeaderIndex', '_impParseNumber', '_impParseWorkbookRows'];
+const names = ['_impNormHeader', '_impFindHeaderIndex', '_impParseNumber', '_impParseWorkbookRows', '_impSelectWorksheet'];
 const source = names.map(name => extractFunction(APP, name)).join('\n') +
   '\nglobalThis.parseWorkbookRows = _impParseWorkbookRows;';
 const sandbox = { _detectarSexo: () => '' };
@@ -51,10 +51,10 @@ for (const item of cases) {
   const full = path.join(ROOT, item.file);
   if (!fs.existsSync(full)) throw new Error('Ficheiro de teste em falta: ' + item.file);
   const workbook = XLSX.read(fs.readFileSync(full), { type: 'buffer', cellDates: false });
-  const firstSheet = workbook.SheetNames[0];
-  if (!firstSheet) throw new Error('Sem folhas: ' + item.file);
-  const rows = XLSX.utils.sheet_to_json(workbook.Sheets[firstSheet], { header: 1, defval: '', raw: false });
-  const parsed = sandbox.parseWorkbookRows(rows);
+  if (!workbook.SheetNames[0]) throw new Error('Sem folhas: ' + item.file);
+  const selected = sandbox.selectWorksheet(workbook);
+  if (!selected) throw new Error('Nenhuma folha com listas de alunos reconhecíveis: ' + item.file);
+  const { sheetName: firstSheet, rows, result: parsed } = selected;
   const sheetDiagnostics = workbook.SheetNames.map(sheetName => {
     const sheetRows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: false });
     const candidates = [];
