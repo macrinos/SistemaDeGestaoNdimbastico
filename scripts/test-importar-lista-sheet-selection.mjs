@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import XLSX from 'xlsx';
 
 const APP = fs.readFileSync(path.join(process.cwd(), 'js/app.js'), 'utf8');
-
 const parserStart = APP.indexOf('function _impNormHeader(');
 const parserEnd = APP.indexOf('function _impEscapeHtml(', parserStart);
 const selectorStart = APP.indexOf('function _impSelectWorksheet(', parserEnd);
@@ -19,32 +18,27 @@ const sandbox = { _detectarSexo: () => '', XLSX };
 vm.createContext(sandbox);
 vm.runInContext(source, sandbox, { timeout: 5000 });
 
+// Teste sintético: folha da lista fora da primeira posição e dois blocos.
 const header = ['Ordem', 'Matrícula', 'Nome', 'Idade', 'Género', 'Língua', 'Vez', 'Observações'];
 const workbook = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
-  ['Capa do livro'],
-  ['Folha sem lista de alunos']
+  ['Capa do livro'], ['Folha sem lista de alunos']
 ]), 'Início');
 XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([
-  ['Lista de alunos — teste sintético'],
-  [],
-  header,
+  ['Lista de alunos — teste sintético'], [], header,
   [1, 'MAT-001', 'Aluno de Teste Um', 14, 'M', 'Inglês', '1', 'Observação A'],
   [2, 'MAT-002', 'Aluna de Teste Dois', 15, 'F', 'Francês', '2', ''],
-  [],
-  header,
+  [], header,
   [1, 'MAT-003', 'Aluno de Teste Três', 18, 'M', 'Inglês', '1', 'Observação B']
 ]), 'Lista');
-
-const selected = sandbox.selectWorksheet(workbook);
-assert.ok(selected, 'Deve encontrar uma folha com listas de alunos.');
-assert.equal(selected.sheetName, 'Lista', 'Não deve assumir a primeira folha do livro.');
-assert.equal(selected.result.groups.length, 2, 'Deve separar os dois blocos.');
-assert.equal(selected.result.students.length, 3, 'Deve contar os três alunos dos dois blocos.');
-
-const [first, second, third] = selected.result.students;
-assert.equal(first.enrollment, 'MAT-001', 'Deve preservar a matrícula na coluna B.');
-assert.equal(first.name, 'Aluno de Teste Um', 'Deve ler o nome na coluna C.');
+const synthetic = sandbox.selectWorksheet(workbook);
+assert.ok(synthetic, 'Deve encontrar uma folha com listas de alunos.');
+assert.equal(synthetic.sheetName, 'Lista');
+assert.equal(synthetic.result.groups.length, 2);
+assert.equal(synthetic.result.students.length, 3);
+const [first, second, third] = synthetic.result.students;
+assert.equal(first.enrollment, 'MAT-001');
+assert.equal(first.name, 'Aluno de Teste Um');
 assert.equal(first.age, 14);
 assert.equal(first.gender, 'M');
 assert.equal(first.language, 'Inglês');
@@ -54,12 +48,50 @@ assert.equal(second.gender, 'F');
 assert.equal(second.language, 'Francês');
 assert.equal(third.enrollment, 'MAT-003');
 
+// Testes de regressão nos ficheiros de referência mantidos na branch docs/modelos-exame.
+// A saída contém apenas contagens: nunca imprimir nomes, matrículas ou outros dados pessoais.
+const fixtureDir = path.join(process.cwd(), 'fixtures-listas', 'docs', 'modelos-exame');
+const fixtures = [
+  { file: '7ª 2026-2027.csv', groups: 18, students: 1046 },
+  { file: '8ª 2026-2027.csv', groups: 10, students: 573 },
+  { file: '9ª 2026-2027.csv', groups: 8, students: 521 },
+  { file: '1º Ano do EJA-2026-2027.csv', groups: 6, students: 194 },
+  { file: '2º Ano do EJA-2026-2027.csv', groups: 6, students: 175 },
+  { file: '8ª 2026-2027.xlsx', groups: 10, students: 573 }
+];
+const results = [];
+for (const expected of fixtures) {
+  const filePath = path.join(fixtureDir, expected.file);
+  assert.ok(fs.existsSync(filePath), `Ficheiro de referência em falta: ${expected.file}`);
+  const options = expected.file.toLowerCase().endsWith('.csv') ? { codepage: 1252 } : {};
+  const sourceWorkbook = XLSX.readFile(filePath, options);
+  const selected = sandbox.selectWorksheet(sourceWorkbook);
+  assert.ok(selected, `Não foi encontrada folha/lista reconhecível em ${expected.file}`);
+  assert.equal(selected.result.groups.length, expected.groups,
+    `Número de blocos incorrecto em ${expected.file}`);
+  assert.equal(selected.result.students.length, expected.students,
+    `Número de alunos incorrecto em ${expected.file}`);
+  for (const group of selected.result.groups) {
+    assert.ok(group.students.length > 0, `Bloco vazio em ${expected.file}`);
+    assert.equal(group.students[0].order, 1,
+      `A numeração não reinicia no bloco ${group.index} de ${expected.file}`);
+  }
+  for (const student of selected.result.students) {
+    assert.ok(student.name.trim(), `Nome vazio detectado em ${expected.file}`);
+    assert.ok(Number.isInteger(student.order) && student.order > 0,
+      `Ordem inválida detectada em ${expected.file}`);
+  }
+  results.push({
+    ficheiro: expected.file,
+    folha: selected.sheetName,
+    blocos: selected.result.groups.length,
+    alunos: selected.result.students.length,
+    reinicioNumeracao: 'validado'
+  });
+}
 console.log(JSON.stringify({
   resultado: 'PASSOU',
-  teste: 'selecção de folha e parsing de blocos num XLSX sintético',
-  folhaSeleccionada: selected.sheetName,
-  blocos: selected.result.groups.length,
-  alunos: selected.result.students.length,
-  camposVerificados: ['matrícula', 'nome', 'idade', 'género', 'língua', 'vez', 'observações'],
-  nota: 'Teste unitário sintético; não substitui a validação com os cinco ficheiros originais de entrada.'
+  testeSintetico: { folha: synthetic.sheetName, blocos: 2, alunos: 3 },
+  ficheirosReais: results,
+  nota: 'Apenas contagens e metadados estruturais; conteúdo pessoal omitido.'
 }, null, 2));
