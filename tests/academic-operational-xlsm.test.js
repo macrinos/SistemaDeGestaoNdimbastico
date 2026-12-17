@@ -353,6 +353,11 @@ test('reconcilia pela classificação oficial arredondada e preserva o valor dec
  assert.equal(result.results[0].corrections[0].original_value,9.4);
  assert.equal(result.results[0].corrections[0].proposed_value,10.4);
  assert.equal(mini[0].source_grade_value,9.4);
+ const corrected=result.corrected_mini_grades.find(g=>g.source_cell==='O15');
+ assert.equal(corrected.grade_value,10);
+ assert.equal(corrected.operational_value,10.4);
+ assert.equal(corrected.original_grade_value,9.4);
+ assert.equal(corrected.is_reconciled,true);
 });
 test('reconcilia a precisão interna mesmo quando os valores arredondam para a mesma classificação',()=>{
  const mini=[
