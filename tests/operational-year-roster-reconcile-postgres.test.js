@@ -98,6 +98,34 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(wrong)]));
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-wrong'")).rows[0].n,0);
 
+ // Ano 2026/2027: mantém a identidade histórica de quem transita,
+ // cria identidade independente para aluno novo e não copia notas do ano anterior.
+ await db.query("update public.academic_history_enrollments set final_status='aprovado' where id=$1",[nextEnrollment.id]);
+ await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',14)",[nextEnrollment.id]);
+ await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-9-roster','9a','regular','9')");
+ const ana2026=student({id:'roster-stu-2026',year:'2026/2027',classCode:'9',group:'A'});
+ const new2026=student({id:'roster-new-2026',year:'2026/2027',classCode:'7',group:'C',name:'Carla Nova'});
+ new2026.processo='P-003';new2026.matricula='MAT-003';
+ const third=payload({batch:'roster-2026',year:'2026/2027',items:[
+  item(ana2026,{previous:'roster-stu-2025'}),
+  item(new2026)
+ ]});
+ const thirdResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(third)]);
+ assert.equal(thirdResult.rows[0].result.status,'committed');
+ assert.equal(thirdResult.rows[0].result.students_created,2);
+ const ana2026Enrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2026/2027' and class_code='9'")).rows[0];
+ const new2026Enrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2026/2027' and class_code='7'")).rows[0];
+ assert.equal(ana2026Enrollment.academic_student_id,firstEnrollment.academic_student_id);
+ assert.notEqual(new2026Enrollment.academic_student_id,firstEnrollment.academic_student_id);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[ana2026Enrollment.id])).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[new2026Enrollment.id])).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.notas where data->>'alunoId' in ('roster-stu-2026','roster-new-2026')")).rows[0].n,0);
+ await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2025')"));
+
+ const thirdRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2026') as result");
+ assert.equal(thirdRollback.rows[0].result.status,'rolled_back');
+ await db.query("delete from public.academic_history_grades where enrollment_id=$1",[nextEnrollment.id]);
+
  // A reversão não pode apagar um aluno que já recebeu notas.
  await db.query("insert into public.notas(id,data) values('roster-note-later',jsonb_build_object('alunoId','roster-stu-2025'))");
  await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2025')"));
