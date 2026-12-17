@@ -505,7 +505,7 @@
       }
     }
     if(!best)return {supported:false,reason:'no_valid_integer_solution',debug:{leaves,equal_target_value:evaluateWithOverrides(equalTarget),official_target:target,linear},corrections:[]};
-    return {supported:true,method:'minimum_change_solver_0_1',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
+    return {supported:true,method:'minimum_change_solver_integer',corrections:leaves.map((ref,i)=>({grade:byCell.get(ref),value:best.values[i]}))};
   }
   function calculatedCellValue(rows,cell,stack=[],officialCellValues=new Map()){
     const key=String(cell||'').replace(/\$/g,'');
