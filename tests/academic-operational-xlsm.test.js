@@ -35,10 +35,11 @@ test('extrai componentes e fórmula de uma Mini-Pauta central',()=>{
  const sheet={
   D2:{v:'Nome do aluno'},E2:{v:'Matemática'},F2:{v:'Matemática'},G2:{v:'Matemática'},
   E3:{v:'MAC1'},F3:{v:'NPT1'},G3:{v:'MT1'},
-  D5:{v:'Ana Paula Silva'},E5:{v:6},F5:{v:8},G5:{v:7,f:'AVERAGE(E5,F5)'}
+  C5:{v:1},D5:{v:'Ana Paula Silva'},E5:{v:6},F5:{v:8},G5:{v:7,f:'AVERAGE(E5,F5)'}
  };
  const rows=parser.extractGradeRows('Mini-Pautas',sheet,{source_class_code:'7'},'central');
  assert.equal(rows.length,1);
+ assert.equal(rows[0].source_order_number,'1');
  assert.deepEqual(rows[0].grades.map(g=>g.grade_type),['MAC1','NPT1','MT1']);
  assert.equal(rows[0].grades[2].raw_formula,'AVERAGE(E5,F5)');
 });
