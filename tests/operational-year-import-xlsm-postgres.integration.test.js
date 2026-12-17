@@ -1,0 +1,145 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const assert=require('node:assert/strict');
+const {createRequire}=require('node:module');
+const {Client}=require('pg');
+const requireFromHere=createRequire(__filename);
+const XLSX=requireFromHere('xlsx');
+const history=require('../js/academic-history-xlsm.js');
+const matching=require('../js/academic-history-matching.js');
+const parser=require('../js/academic-operational-xlsm.js');
+const Import=require('../js/academic-operational-import.js');
+
+globalThis.XLSX=XLSX;
+global.window={XLSX,AcademicHistoryXLSM:history,AcademicHistoryMatching:matching};
+
+const db=new Client({connectionString:process.env.DATABASE_URL});
+const migration=fs.readFileSync('supabase/migrations/20261217100000_operational_year_import.sql','utf8');
+const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
+const admin='11111111-1111-4111-8111-111111111111';
+const dir=path.join(process.cwd(),'modelos-historico-escolar');
+
+function normalizeDate(value){
+  const raw=String(value||'').trim();
+  const iso=raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const dmy=raw.match(/^(\d{1,2})[\/. -](\d{1,2})[\/. -](\d{4})$/);
+  return iso?iso[1]+'-'+iso[2]+'-'+iso[3]:
+    dmy?dmy[3]+'-'+dmy[2].padStart(2,'0')+'-'+dmy[1].padStart(2,'0'):'';
+}
+const normalizeSex=value=>/^(f|fem|feminino)$/i.test(String(value||''))?'F':
+  /^(m|masc|masculino)$/i.test(String(value||''))?'M':'';
+
+function buildAnonymizers(parsedBooks){
+  const rows=parsedBooks.flatMap(book=>book.parsed.students);
+  const names=[...new Set(rows.map(row=>matching.normalizeStudentName(row.source_full_name)))].sort();
+  const processes=[...new Set(rows.map(row=>matching.normalizeProcessNumber(row.source_process_number)).filter(Boolean))].sort();
+  const births=[...new Set(rows.map(row=>normalizeDate(row.source_birth_date)).filter(Boolean))].sort();
+  return {
+    name:value=>'Aluno Teste Nome '+String(names.indexOf(matching.normalizeStudentName(value))+1).padStart(4,'0'),
+    process:value=>value?'PROC-TESTE-'+String(processes.indexOf(matching.normalizeProcessNumber(value))+1).padStart(4,'0'):'',
+    birth:value=>value?'2000-'+String(Math.floor(births.indexOf(normalizeDate(value))/28)+1).padStart(2,'0')+'-'+String((births.indexOf(normalizeDate(value))%28)+1).padStart(2,'0'):'',
+    sex:value=>normalizeSex(value)
+  };
+}
+function anonymizeAndMatch(parsedBooks,year,currentStudents,anon){
+  return parsedBooks.filter(book=>book.parsed.metadata.source_school_year===year).map(book=>{
+    const rows=book.parsed.students.map(row=>({
+      ...row,
+      source_full_name:anon.name(row.source_full_name),
+      source_process_number:row.source_process_number?anon.process(row.source_process_number):'',
+      source_birth_date:row.source_birth_date?anon.birth(row.source_birth_date):'',
+      source_sex:row.source_sex?anon.sex(row.source_sex):''
+    }));
+    book.parsed.students=parser.matchStudents(rows,currentStudents,[]);
+    return book;
+  });
+}
+function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].n));}
+
+(async()=>{
+  const files=fs.readdirSync(dir).filter(name=>/\.xlsm$/i.test(name)).sort();
+  assert.equal(files.length,10,'A simulação integral exige os dez livros XLSM.');
+  const parsedBooks=files.map(file=>{
+    const parsed=parser.parseWorkbookBuffer(fs.readFileSync(path.join(dir,file)),file,{XLSX});
+    return {fileName:file,parsed};
+  });
+  const anon=buildAnonymizers(parsedBooks);
+
+  const firstBooks=anonymizeAndMatch(parsedBooks,'2024/2025',[],anon);
+  const firstPreview=Import.buildPreview({
+    workbooks:firstBooks,existingStudents:[],schoolYear:'2024/2025',
+    existingYear:false,isFirstOperationalYear:true
+  });
+  assert.equal(firstPreview.can_commit,true,'2024/2025 deve passar sem bloqueios.');
+  assert.equal(firstPreview.summary.students,242);
+  assert.equal(firstPreview.summary.notes,3122);
+
+  await db.connect();
+  await db.query(fixture);
+  await db.query(migration);
+  await db.query("insert into auth.users(id) values($1)",[admin]);
+  await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  for(const [classCode,learningPath] of [['7','regular'],['8','regular'],['9','regular'],['EJA1','eja'],['EJA2','eja']]){
+    await db.query(
+      "insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values($1,$2,$3,$4)",
+      ['test-'+classCode,'Currículo de teste '+classCode,learningPath,classCode]
+    );
+  }
+
+  const committed=await db.query(
+    "select public.sge_commit_operational_year_import($1::jsonb) as result",
+    [JSON.stringify(firstPreview.payload)]
+  );
+  assert.equal(committed.rows[0].result.status,'committed');
+  assert.equal(Number(committed.rows[0].result.students_imported),242);
+  assert.equal(await countRows('select count(*)::int n from public.alunos'),242);
+  assert.equal(await countRows('select count(*)::int n from public.academic_history_enrollments'),242);
+  assert.equal(await countRows('select count(*)::int n from public.notas'),3122);
+
+  const firstYearStudents=firstPreview.payload.students.map(item=>item.student);
+  const secondBooks=anonymizeAndMatch(parsedBooks,'2025/2026',firstYearStudents,anon);
+  const secondPreview=Import.buildPreview({
+    workbooks:secondBooks,existingStudents:firstYearStudents,schoolYear:'2025/2026',
+    existingYear:false,isFirstOperationalYear:false
+  });
+  assert.equal(secondPreview.summary.students,264);
+  assert.equal(secondPreview.summary.matched_students,83,
+    'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
+  assert.equal(secondPreview.summary.new_students,181);
+  assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
+  assert.equal(secondPreview.errors.filter(error=>error.code!=='missing_final_row').length,0,
+    'Não devem surgir bloqueios de identidade ou reconciliação adicionais.');
+  assert.equal(secondPreview.can_commit,false,
+    '2025/2026 deve ficar bloqueado pelos nove alunos sem Pauta Final.');
+  assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
+  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0);
+
+  const rollback=await db.query(
+    "select public.sge_rollback_operational_year_import($1) as result",
+    [firstPreview.payload.id]
+  );
+  assert.equal(rollback.rows[0].result.status,'rolled_back');
+  for(const table of ['alunos','notas','academic_history_enrollments','academic_history_grades','academic_history_student_links','academic_history_students']){
+    assert.equal(await countRows('select count(*)::int n from public.'+table),0,
+      'A reversão deve repor a tabela '+table+' no estado inicial.');
+  }
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_batches where batch_id='"+firstPreview.payload.id+"' and status='rolled_back'"),1);
+  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2024/2025'"),0);
+
+  console.log(JSON.stringify({
+    simulation:'PASS',
+    books:files.length,
+    year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
+    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,blocked_missing_final_rows:9,committed:false},
+    final_database_state:'baseline_restored',
+    production_access:false,
+    pii_written_or_logged:false
+  }));
+  await db.end();
+})().catch(async error=>{
+  console.error(error);
+  try{await db.end()}catch{}
+  process.exit(1);
+});
