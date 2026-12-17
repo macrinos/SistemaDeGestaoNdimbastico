@@ -1,15 +1,10 @@
-name: Validar importação de listas XLSM
+name: Validar parser de importação de listas Excel
 
 on:
   pull_request:
     branches: [main]
     paths:
       - 'js/app.js'
-      - 'Pautas_da_7ª Classe - A.xlsm'
-      - 'Pautas_da_8ª Classe - A - Cópia.xlsm'
-      - '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm'
-      - 'Pauta_do_1º_Ano_-_EJA (4).xlsm'
-      - '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm'
       - 'scripts/test-importar-lista-xlsm.mjs'
       - '.github/workflows/validar-importar-lista-xlsm.yml'
   workflow_dispatch:
@@ -18,19 +13,19 @@ permissions:
   contents: read
 
 jobs:
-  parser-xlsm:
-    name: Testar parser com os cinco XLSM originais
+  parser:
+    name: Testar selecção de folha e separação de blocos
     runs-on: ubuntu-latest
     steps:
-      - name: Obter código e ficheiros de teste
+      - name: Obter código
         uses: actions/checkout@v4
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Instalar leitor XLSX
-        run: npm install --no-save xlsx
+      - name: Instalar a mesma versão do SheetJS usada na validação do projecto
+        run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz
       - name: Validar sintaxe da aplicação
         run: node --check js/app.js
-      - name: Executar parser nos cinco livros XLSM
+      - name: Testar selecção da folha e parsing dos blocos
         run: node scripts/test-importar-lista-xlsm.mjs
