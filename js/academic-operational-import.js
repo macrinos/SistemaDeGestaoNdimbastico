@@ -209,7 +209,6 @@
     }
     if(!students.length)errors.push({code:'no_operational_students',message:'Não existem alunos com classificações válidas para importar neste ano lectivo.'});
     const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
-    const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
