@@ -42,7 +42,7 @@ const PRECACHE_ASSETS = [
   '/js/utils.js',
   '/js/sge-comunicados.js',
   '/js/sge-app-patch.js',
-  '/js/sge-import-modelo.js',
+  '/js/sge-import-modelo.js?v=20261217-import-all-sticky1',
   '/js/sge-perf2.js',
   '/js/sge-auth.js',
   // Bibliotecas externas essenciais: ficam disponíveis no cache para arranque offline.
