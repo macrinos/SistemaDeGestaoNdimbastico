@@ -427,10 +427,12 @@
     $('im-go').addEventListener('click', executar);
     $('im-go-all').addEventListener('click', function () {
       estado.blocos.forEach(function (b) { b.usar = true; });
-      renderPrevia();
-      var all = $('im-go-all');
-      if (all && !all.disabled) executar();
-      else toast('Não é possível importar todas as listas: verifique classes/turmas repetidas ou a confirmação do ano lectivo.', 'warning', 7000);
+      if (problemasBlocos().length) {
+        renderPrevia();
+        toast('Não é possível importar todas as listas: existem classes/turmas inválidas ou repetidas. Corrija os blocos assinalados.', 'warning', 7000);
+        return;
+      }
+      executar();
     });
     var tb = $('im-corpo').querySelector('tbody');
     tb.addEventListener('change', onAlterar);
