@@ -42,6 +42,17 @@ test('roster_reconcile preserva ID actual, liga ao ano anterior e não prepara c
  assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
  assert.equal(p.students[0].student.academicRosterReview,undefined);
 });
+test('UUID do vínculo académico não é enviado como masterId legado',()=>{
+ const current={id:'current-legacy',academic_student_id:'00000000-0000-4000-8000-000000000001',
+  nome:'Ana Maria Silva',classe:'8',class_code:'8',turma:'A',anoLectivo:'2025/2026',school_year:'2025/2026'};
+ const book={fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
+  students:[{source_full_name:'Ana Maria Silva',source_order_number:'1',match_status:'auto_matched',
+   matched_student_id:'current-legacy',matched_scope:'current_year',source_row:16,source_sheet:'Lista dos alunos'}]}};
+ const p=Import.buildRosterPreview({workbooks:[book],existingStudents:[current],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.id,'current-legacy');
+ assert.equal(p.students[0].student.masterId,'');
+});
 test('IDs e fingerprint do roster mantêm-se estáveis entre pré-visualizações',()=>{
  const workbook={fileName:'7A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'7',source_group:'A',source_shift:'Manhã'},
   students:[{source_full_name:'Carla Nova',source_order_number:'4',source_enrollment_number:'MAT-004',source_process_number:'P-004',
