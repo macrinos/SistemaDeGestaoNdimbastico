@@ -456,7 +456,7 @@ begin
   if v_batch.operational_year_created then
     update public.operational_academic_years set status='rolled_back',last_import_batch_id=null
      where school_year=v_batch.school_year;
-  elsif v_batch.operational_year_before is not null then
+  elsif v_batch.operational_year_before->>'status'='rolled_back' then
     update public.operational_academic_years
        set status=v_batch.operational_year_before->>'status',
            is_first_operational_year=(v_batch.operational_year_before->>'is_first_operational_year')::boolean,
