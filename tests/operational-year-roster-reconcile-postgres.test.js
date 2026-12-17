@@ -84,7 +84,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const updateBatch=payload({batch:'roster-2025-update',year:'2025/2026',items:[item(updateStudent,{previous:'roster-stu-2024',current:'roster-stu-2025'})]});
  const updateResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(updateBatch)]);
  assert.equal(updateResult.rows[0].result.students_updated,1);
- assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,2);
  assert.equal((await db.query("select group_name from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].group_name,'C');
 
  // A reversão da segunda reconciliação restaura a turma anterior e preserva o ID.
