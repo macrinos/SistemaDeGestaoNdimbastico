@@ -10252,8 +10252,9 @@ function _impRenderPreview(){
   const warningRows=students.filter(s=>s.warnings.length).length;
   const maleCount=students.filter(s=>s.gender==='M').length;
   const femaleCount=students.filter(s=>s.gender==='F').length;
+  const genderMismatch=(group.expectedMale!==null&&group.expectedMale!==maleCount)||(group.expectedFemale!==null&&group.expectedFemale!==femaleCount);
   const groupStats=(group.expectedMale!==null||group.expectedFemale!==null)
-    ? '<p style="grid-column:1/-1;margin:0;color:var(--tx2)">Distribuição indicada na lista: Masculino '+(group.expectedMale??'—')+' / detectado '+maleCount+'; Feminino '+(group.expectedFemale??'—')+' / detectado '+femaleCount+'.</p>'
+    ? '<p style="grid-column:1/-1;margin:0;color:'+(genderMismatch?'var(--wa-c)':'var(--tx2)')+'">Distribuição indicada na lista: Masculino '+(group.expectedMale??'—')+' / detectado '+maleCount+'; Feminino '+(group.expectedFemale??'—')+' / detectado '+femaleCount+(genderMismatch?' — diferença a rever.': ' — coincide.')+'</p>'
     : '';
   const totalCheck=state.declaredTotal!==null
     ? '<p style="grid-column:1/-1;margin:0;color:'+(state.declaredTotal===state.groups.reduce((n,g)=>n+g.students.length,0)?'var(--tx2)':'var(--wa-c)')+'">Total declarado da classe: '+state.declaredTotal+' · Total detectado nos '+state.groups.length+' blocos: '+state.groups.reduce((n,g)=>n+g.students.length,0)+(state.declaredTotal===state.groups.reduce((n,g)=>n+g.students.length,0)?' (coincide)':' (diferença: '+(state.groups.reduce((n,g)=>n+g.students.length,0)-state.declaredTotal)+')')+'.</p>'
@@ -10269,11 +10270,9 @@ function _impRenderPreview(){
     groupStats+totalCheck+
     (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'')+
     (duplicates?'<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="imp-incluir-duplicados" style="width:16px;height:16px"> Incluir também os possíveis duplicados (requer revisão da lista).</label>':'');
-  const sample=students.slice(0,20);
-  table.innerHTML='<div class="tbl-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Linha</th><th>Matrícula</th><th>Nome</th><th>Idade</th><th>Género</th><th>Língua</th><th>Estado</th></tr></thead><tbody>'+
-    sample.map(s=>'<tr'+(s._duplicate?' style="background:rgba(239,68,68,.08)"':'')+'><td>'+s.sourceRow+'</td><td>'+_impEscapeHtml(s.enrollment||'—')+'</td><td>'+_impEscapeHtml(s.name)+'</td><td>'+(s.age??'—')+'</td><td>'+_impEscapeHtml(s.gender||'—')+'</td><td>'+_impEscapeHtml(s.language||'—')+'</td><td>'+_impEscapeHtml(s._duplicate?'Duplicado':(s.warnings.length?s.warnings.join('; '):'OK'))+'</td></tr>').join('')+
-    '</tbody></table></div>'+
-    (students.length>20?'<p style="font-size:11px;color:var(--tx2);margin:6px 0">A mostrar as primeiras 20 linhas. A validação abrange os '+students.length+' alunos deste bloco.</p>':'');
+  table.innerHTML='<div class="tbl-wrap" style="max-height:320px;overflow:auto"><table><thead><tr><th>Linha</th><th>Matrícula</th><th>Nome</th><th>Idade</th><th>Género</th><th>Língua</th><th>Vez</th><th>Observações</th><th>Estado</th></tr></thead><tbody>'+
+    students.map(s=>'<tr'+(s._duplicate?' style="background:rgba(239,68,68,.08)"':'')+'><td>'+s.sourceRow+'</td><td>'+_impEscapeHtml(s.enrollment||'—')+'</td><td>'+_impEscapeHtml(s.name)+'</td><td>'+(s.age??'—')+'</td><td>'+_impEscapeHtml(s.gender||'—')+'</td><td>'+_impEscapeHtml(s.language||'—')+'</td><td>'+_impEscapeHtml(s.turn||'—')+'</td><td>'+_impEscapeHtml(s.notes||'—')+'</td><td>'+_impEscapeHtml(s._duplicate?'Duplicado':(s.warnings.length?s.warnings.join('; '):'OK'))+'</td></tr>').join('')+
+    '</tbody></table></div>';
   area.style.display='block';
   const config=document.getElementById('imp-config');
   if(config) config.style.display='none';
