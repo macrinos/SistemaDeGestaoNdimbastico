@@ -484,6 +484,19 @@ begin
     if v_item.student_created and v_has_notes then
       raise exception 'O aluno % já tem notas operacionais; a reversão não pode apagar o registo.',v_item.student_id;
     end if;
+    if v_item.student_created and exists(
+      select 1 from public.academic_history_student_links l
+      where l.academic_student_id=v_item.academic_student_id
+        and l.current_school_year>v_batch.school_year
+    ) then
+      raise exception 'O aluno % já está associado a um ano posterior. Reverta primeiro os anos posteriores.',v_item.student_id;
+    end if;
+    if v_item.enrollment_created and exists(
+      select 1 from public.academic_history_enrollments e
+      where e.academic_student_id=v_item.academic_student_id and e.school_year>v_batch.school_year
+    ) then
+      raise exception 'A matrícula de % tem dependências em anos posteriores. Reverta primeiro os anos posteriores.',v_item.student_id;
+    end if;
 
     if v_item.enrollment_created then
       delete from public.academic_history_enrollments where id=v_item.enrollment_id;
