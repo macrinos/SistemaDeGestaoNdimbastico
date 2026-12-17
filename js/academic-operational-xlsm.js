@@ -236,7 +236,7 @@
       for(let c=0;c<maxColumns;c++){
         const cell=row[c]||null;
         let discipline=disciplineFromSheet;
-        if(header.disciplineRow>=0)discipline=classifyDiscipline(cellText(mergedHeader(sheet,header.disciplineRow,c)),learningPath)||discipline;
+        if(header.disciplineRow>=0&&!disciplineFromSheet)discipline=classifyDiscipline(cellText(mergedHeader(sheet,header.disciplineRow,c)),learningPath)||discipline;
         if(!discipline)continue;
         let type='';
         if(header.gradeRow>=0)type=classifyGradeType(cellText(mergedHeader(sheet,header.gradeRow,c)));
