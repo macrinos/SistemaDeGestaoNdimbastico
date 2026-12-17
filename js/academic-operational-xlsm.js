@@ -540,7 +540,6 @@
     const official=(finalRow?.grades||[]).filter(g=>['MT1','MT2','MT3','MFD'].includes(g.grade_type))
       .sort((a,b)=>({MT1:1,MT2:2,MT3:3,MFD:4}[a.grade_type]-{MT1:1,MT2:2,MT3:3,MFD:4}[b.grade_type]));
     const results=[];
-    const officialCellsBySheet=new Map();
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
       let mini=chooseMiniCandidate(miniBySlot.get(key));
@@ -549,51 +548,53 @@
         if(languageCandidates.length===1)mini=languageCandidates[0];
       }
       if(!mini){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
+          official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});
         continue;
       }
       const subjectRows=virtualRows.filter(g=>g.discipline_code===mini.discipline_code&&
         (g.discipline_variant||'')===(mini.discipline_variant||'')&&g.source_sheet===mini.source_sheet);
-      if(!officialCellsBySheet.has(mini.source_sheet))officialCellsBySheet.set(mini.source_sheet,new Map());
-      const officialCellValues=officialCellsBySheet.get(mini.source_sheet);
-      const calculated=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[],officialCellValues):mini.grade_value;
-      const calculatedValue=calculated===null||calculated===undefined?mini.grade_value:roundSystemGrade(calculated);
-      if(officialGrade.grade_type==='MFD'&&mini.raw_formula&&Number(calculatedValue)===Number(officialGrade.grade_value)){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:'MFD',mini_value:mini.grade_value,
-          calculated_value:calculatedValue,official_value:officialGrade.grade_value,
-          status:Number(mini.grade_value)===Number(officialGrade.grade_value)?'matched':'reconciled_by_trimester_adjustments',
-          reconciliation_method:'dependent_on_official_trimester_values',corrections:[]});
-        mini.grade_value=roundSystemGrade(officialGrade.grade_value);
-        if(mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
-        continue;
-      }
-      if(Number(calculatedValue)===Number(officialGrade.grade_value)){
+      const calculatedRaw=mini.raw_formula?calculatedCellValue(subjectRows,mini.source_cell,[]):
+        Number(mini.source_grade_value??mini.grade_value??0);
+      const officialRaw=Number(officialGrade.source_grade_value??officialGrade.grade_value);
+      const officialRounded=roundSystemGrade(officialGrade.grade_value);
+      const calculatedValue=calculatedRaw===null||calculatedRaw===undefined?mini.grade_value:roundSystemGrade(calculatedRaw);
+      const rawMatches=Number.isFinite(calculatedRaw)&&Number.isFinite(officialRaw)&&Math.abs(calculatedRaw-officialRaw)<=0.05;
+      if(rawMatches){
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
-          mini_value:mini.grade_value,calculated_value:calculatedValue,official_value:officialGrade.grade_value,status:'matched',corrections:[]});
-        mini.grade_value=roundSystemGrade(officialGrade.grade_value);
-        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
+          mini_value:mini.grade_value,calculated_raw:calculatedRaw,official_raw:officialRaw,
+          calculated_value:calculatedValue,official_value:officialRounded,
+          status:officialGrade.grade_type==='MFD'&&Number(mini.source_grade_value??mini.grade_value)!==officialRaw
+            ?'reconciled_by_trimester_adjustments':'matched',corrections:[]});
+        mini.grade_value=officialRounded;
+        mini.source_grade_value=officialRaw;
+        mini.is_blank=false;
         continue;
       }
       if(!mini.raw_formula&&mini.source_cell){
         const originalBlank=!!mini.is_blank;
         const originalValue=originalBlank?null:(mini.source_grade_value??mini.grade_value);
-        mini.grade_value=roundSystemGrade(officialGrade.grade_value);
+        mini.grade_value=officialRaw;
+        mini.source_grade_value=officialRaw;
         mini.is_blank=false;
-        if(['MT1','MT2','MT3'].includes(officialGrade.grade_type))officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
-          mini_value:calculatedValue,official_value:officialGrade.grade_value,status:'reconciled_proposal',
-          reconciliation_method:'direct_grade_cell',corrections:[{grade_type:mini.grade_type,source_sheet:mini.source_sheet,
-            source_cell:mini.source_cell,original_value:originalValue,original_blank:originalBlank,
-            proposed_value:roundSystemGrade(officialGrade.grade_value)}]});
+          mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
+          official_value:officialRounded,status:'reconciled_proposal',reconciliation_method:'direct_grade_cell',
+          corrections:[{grade_type:mini.grade_type,source_sheet:mini.source_sheet,source_cell:mini.source_cell,
+            original_value:originalValue,original_blank:originalBlank,proposed_value:officialRaw}]});
         continue;
       }
       const period=officialGrade.grade_type==='MT1'?'1':officialGrade.grade_type==='MT2'?'2':'3';
-      const proposal=proposeFormulaCorrection(subjectRows,mini,officialGrade.grade_value,{period,officialCellValues});
+      const hasOfficialTrimesters=official.some(g=>g.discipline_code===officialGrade.discipline_code&&
+        (g.discipline_variant||'')===(officialGrade.discipline_variant||'')&&['MT1','MT2','MT3'].includes(g.grade_type));
+      const allowMfdBalance=officialGrade.grade_type==='MFD'&&!hasOfficialTrimesters;
+      const proposal=proposeFormulaCorrection(subjectRows,mini,officialRaw,{period,allow_mfd_balance_period3:allowMfdBalance});
       if(!proposal.supported){
         const status=proposal.reason==='no_editable_formula_inputs'?'review_required_no_components':'review_required_formula';
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
-          mini_value:mini.grade_value,calculated_value:calculatedValue,official_value:officialGrade.grade_value,
-          status,formula:mini.raw_formula||'',formula_reason:proposal.reason,formula_debug:proposal.debug||null,corrections:[]});
+          mini_value:mini.grade_value,calculated_value:calculatedValue,calculated_raw:calculatedRaw,
+          official_value:officialRounded,official_raw:officialRaw,status,formula:mini.raw_formula||'',
+          formula_reason:proposal.reason,formula_debug:proposal.debug||null,corrections:[]});
         continue;
       }
       const corrections=proposal.corrections.map(item=>({grade_type:item.grade.grade_type,source_sheet:item.grade.source_sheet,
@@ -601,13 +602,14 @@
         original_blank:!!item.grade.is_blank,proposed_value:item.value}));
       for(const item of proposal.corrections){
         const virtual=virtualRows.find(g=>g.source_cell===item.grade.source_cell&&g.source_sheet===item.grade.source_sheet);
-        if(virtual){virtual.grade_value=item.value;virtual.is_blank=false;}
+        if(virtual){virtual.grade_value=item.value;virtual.source_grade_value=item.value;virtual.is_blank=false;}
       }
-      mini.grade_value=roundSystemGrade(officialGrade.grade_value);
+      mini.grade_value=officialRounded;
+      mini.source_grade_value=officialRaw;
       mini.is_blank=false;
-      if(['MT1','MT2','MT3'].includes(officialGrade.grade_type)&&mini.source_cell)officialCellValues.set(mini.source_cell,roundSystemGrade(officialGrade.grade_value));
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,
-        mini_value:calculatedValue,official_value:officialGrade.grade_value,status:'reconciled_proposal',
+        mini_value:calculatedValue,calculated_raw:calculatedRaw,official_raw:officialRaw,
+        official_value:officialRounded,status:'reconciled_proposal',
         formula:mini.raw_formula||'',reconciliation_method:proposal.method,corrections});
     }
     return {profile_key:profileKey,results,summary:{
