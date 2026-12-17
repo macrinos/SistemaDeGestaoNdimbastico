@@ -11,23 +11,6 @@ global.window={XLSX,AcademicHistoryXLSM:history,AcademicHistoryMatching:matching
 const dir=path.join(process.cwd(),'modelos-historico-escolar');
 const files=fs.readdirSync(dir).filter(name=>/\.xlsm$/i.test(name)).sort();
 let failed=0;
-function safeHeaders(buffer){
-  const wb=XLSX.read(buffer,{type:'array',bookSheets:false,cellFormula:true});
-  const output=[];
-  for(const name of wb.SheetNames){
-    const ws=wb.Sheets[name],cells=[];
-    for(const address of Object.keys(ws||{})){
-      if(address[0]==='!')continue;
-      const m=address.match(/^[A-Z]+(\d+)$/);if(!m||Number(m[1])>22)continue;
-      const value=ws[address]?.w??ws[address]?.v;
-      if(typeof value!=='string')continue;
-      const n=value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-      if(parser.classifyDiscipline(value,'regular')||parser.classifyDiscipline(value,'eja')||parser.classifyGradeType(value)||/nome|numero|n[.ºo]?|matricula|processo|idade|sexo|genero|turma|classe|ano lectivo|lista|pauta|mini|mac|npt|mfd|media|exame|nota|final|situacao|apt[oa]|transita/.test(n))cells.push(address+'='+value.slice(0,55));
-    }
-    if(cells.length)output.push({sheet:name,labels:cells.slice(0,100)});
-  }
-  return output;
-}
 for(const file of files){
   const buffer=fs.readFileSync(path.join(dir,file));
   try{
@@ -65,7 +48,7 @@ for(const file of files){
     if(!summary.students||!summary.finalRows||!summary.miniGradeCells)failed++;
   }catch(error){
     failed++;
-    console.error(JSON.stringify({file,error:error.message,stack:error.stack,headers:safeHeaders(buffer)}));
+    console.error(JSON.stringify({file,error:error.message,stack:error.stack}));
   }
 }
 console.log(JSON.stringify({books:files.length,failed}));
