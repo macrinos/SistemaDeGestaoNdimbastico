@@ -13992,6 +13992,25 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
 }
 
 async function abrirAnoDetalhe(ano) {
+  // Encerrar a sessão auditada também quando o administrador fecha o modal
+  // pelos botões X/Fechar, sem depender de navegar para outro ano.
+  document.querySelectorAll('[data-close="mo-ano-detalhe"]').forEach(closeButton=>{
+    if(closeButton.dataset.sgeCorrectionCloseBound==='1')return;
+    closeButton.dataset.sgeCorrectionCloseBound='1';
+    closeButton.addEventListener('click',async()=>{
+      if(_sessaoCorrecaoHistoricaId&&window.AcademicHistory?.closeHistoricalCorrectionSession){
+        try{
+          await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);
+          window.toast?.('Sessão histórica encerrada e auditada.','success');
+          _sessaoCorrecaoHistoricaId=null;
+        }catch(error){
+          console.warn('[Histórico Escolar] Não foi possível encerrar a sessão ao fechar o modal:',error);
+          window.toast?.('A sessão não foi encerrada no servidor; a edição local foi bloqueada e a sessão expira automaticamente.','warning',8000);
+        }
+      }
+      _modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';_anoDetalheAtual=null;
+    });
+  });
   if(_anoDetalheAtual!==ano){
     if(_sessaoCorrecaoHistoricaId&&window.AcademicHistory?.closeHistoricalCorrectionSession){
       try{await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);}
