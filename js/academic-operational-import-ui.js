@@ -31,7 +31,7 @@ function renderPreview(){
  const errors=$('sge-oper-import-errors');
  const warningHtml=(p.warnings||[]).map(w=>{
   const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
-  const label=w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':'Pauta Final prevalece';
+  const label=w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':w.code==='missing_final_row_included'?'Sem linha na Pauta Final — aluno incluído com Mini-Pautas':'Pauta Final prevalece';
   const details=(w.details||[]).map(d=>{
    const parts=[d.discipline_name||d.discipline_code,d.grade_type,
     d.mini_value!==undefined?'Mini-Pauta: '+d.mini_value:null,
