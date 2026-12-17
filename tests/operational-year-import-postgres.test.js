@@ -39,6 +39,9 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_import('batch-1')"));
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,1);
  await db.query("update public.notas set data=$1::jsonb where id='note-1'",[JSON.stringify(p.students[0].notes[0])]);
+ await db.query("update public.academic_history_grades set grade_value=grade_value+1 where enrollment_id in (select id from public.academic_history_enrollments)");
+ await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_import('batch-1')"));
+ await db.query("update public.academic_history_grades set grade_value=grade_value-1 where enrollment_id in (select id from public.academic_history_enrollments)");
  const rolled=await db.query("select public.sge_rollback_operational_year_import('batch-1') as result");
  assert.equal(rolled.rows[0].result.status,'rolled_back');
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,0);
