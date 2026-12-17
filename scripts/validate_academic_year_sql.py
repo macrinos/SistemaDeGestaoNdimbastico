@@ -37,7 +37,7 @@ def main() -> None:
     reopen = (ROOT / "supabase/migrations/20261214250000_reopen_academic_year_closure.sql").read_text(encoding="utf-8")
     manual = (ROOT / "supabase/migrations/20261215195000_manual_academic_history_term_edits.sql").read_text(encoding="utf-8")
 
-    core_compact = re.sub(r"\\s+", "", core.lower())
+    core_compact = re.sub(r"\s+", "", core.lower())
     operational_compact = re.sub(r"\\s+", "", operational.lower())
     checks = {
         "stable academic identity table": "academic_history_students" in core,
