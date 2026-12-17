@@ -54,12 +54,17 @@ async function apply(changeId,version=1){
     values('regular-7-test','7.ª Classe teste','regular','7') returning id`);
   const curr8=await db.query(`insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code)
     values('regular-8-test','8.ª Classe teste','regular','8') returning id`);
+  const curr9=await db.query(`insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code)
+    values('regular-9-test','9.ª Classe teste','regular','9') returning id`);
   const sourceEnrollment=await db.query(`insert into public.academic_history_enrollments
     (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
     values($1,$2,'2024/2025','7','A','1','Tarde','regular',1,'aprovado') returning id`,[academicStudent,curr7.rows[0].id]);
   const laterEnrollment=await db.query(`insert into public.academic_history_enrollments
     (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
     values($1,$2,'2025/2026','8','B','8','Manhã','regular',1,'aprovado') returning id`,[academicStudent,curr8.rows[0].id]);
+  const thirdEnrollment=await db.query(`insert into public.academic_history_enrollments
+    (academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,learning_path,attempt_number,final_status)
+    values($1,$2,'2026/2027','9','C','3','Tarde','regular',1,'aprovado') returning id`,[academicStudent,curr9.rows[0].id]);
   const sourceGrade=await db.query(`insert into public.academic_history_grades
     (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
     values($1,'matematica','Matemática','MT1',10,'10') returning id`,[sourceEnrollment.rows[0].id]);
@@ -67,12 +72,15 @@ async function apply(changeId,version=1){
     (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
     values($1,'matematica','Matemática','MT1',16,'16') returning id`,[laterEnrollment.rows[0].id]);
   await db.query("update public.academic_history_grades set grade_source='manual' where id=$1",[laterGrade.rows[0].id]);
+  const thirdGrade=await db.query(`insert into public.academic_history_grades
+    (enrollment_id,discipline_code,discipline_name,grade_type,grade_value,raw_value)
+    values($1,'matematica','Matemática','MT1',18,'18') returning id`,[thirdEnrollment.rows[0].id]);
   const closure=await db.query("insert into public.academic_year_closures(school_year,status) values('2024/2025','archived') returning id");
 
   const patch={enrollment:{group_name:'B',order_number:'12'},grades:[{grade_id:sourceGrade.rows[0].id,grade_value:14}]};
   const prepared=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
   assert.equal(prepared.status,'previewed');
-  assert.equal(prepared.impact.later_enrollments_affected,1);
+  assert.equal(prepared.impact.later_enrollments_affected,2);
   assert.equal(prepared.impact.manual_override_conflicts,1);
   assert.equal(prepared.impact.requires_council_review,true);
   const same=await preview(sourceEnrollment.rows[0].id,patch,'correction-1');
@@ -88,6 +96,8 @@ async function apply(changeId,version=1){
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[sourceGrade.rows[0].id])).rows[0].grade_value,14);
   assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id])).rows[0].group_name,'B');
   assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[laterGrade.rows[0].id])).rows[0].grade_value,16);
+  assert.equal((await db.query('select group_name from public.academic_history_enrollments where id=$1',[thirdEnrollment.rows[0].id])).rows[0].group_name,'C');
+  assert.equal((await db.query('select grade_value::int from public.academic_history_grades where id=$1',[thirdGrade.rows[0].id])).rows[0].grade_value,18);
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='opened' where id=$1",[closure.rows[0].id]));
 
   const rolled=await db.query(
