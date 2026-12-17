@@ -2026,7 +2026,7 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       }
     }
 
-    let total = 0;
+    let total = 0, falhas = 0;
     for (let i = 0; i < changed.length; i++) {
       if (_isQuotaExcedida()) break;
       const item = changed[i];
@@ -2034,7 +2034,7 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       try {
         if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
         // Sem confirmação da leitura remota, não assumir que o registo não existe.
-        if (falhaLeituraRemota.has(key)) continue;
+        if (falhaLeituraRemota.has(key)) { falhas++; continue; }
 
         _syncQueue.delete(key);
         if (!remotoExistente.has(key)) {
@@ -2049,10 +2049,10 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
           }).catch(() => {});
         }
       } catch(e) {
+        falhas++;
         console.warn('[sync] Erro reconciliação', key + ':', e.message || e);
       }
     }
-    const falhas = 0;
     setLastSyncAt(now);
     if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
