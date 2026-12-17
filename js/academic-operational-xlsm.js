@@ -345,12 +345,15 @@
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_no_components',corrections:[]});continue;
       }
       const formula=mini.raw_formula||'';
+      const refs=formulaRefs(formula);
+      const referencedComponents=componentCells.filter(component=>refs.includes(String(component.source_cell||'').replace(/\\$/g,'')));
+      const allRefsMapped=refs.length>0&&refs.every(ref=>referencedComponents.some(component=>String(component.source_cell||'').replace(/\\$/g,'')===ref));
       const evaluated=evaluateFormulaAtTarget(formula,Number(officialGrade.grade_value));
-      if(!evaluated.supported||Math.abs(evaluated.value-Number(officialGrade.grade_value))>0.000001){
-        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_formula',formula,formula_reason:evaluated.reason||'target_not_reproduced',corrections:[]});continue;
+      if(!allRefsMapped||!referencedComponents.length||!evaluated.supported||Math.abs(evaluated.value-Number(officialGrade.grade_value))>0.000001){
+        results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'review_required_formula',formula,formula_reason:!allRefsMapped?'formula_inputs_not_mapped':(evaluated.reason||'target_not_reproduced'),corrections:[]});continue;
       }
       results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'reconciled_proposal',formula,
-        corrections:componentCells.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
+        corrections:referencedComponents.map(component=>({grade_type:component.grade_type,source_sheet:component.source_sheet,source_cell:component.source_cell,original_value:component.grade_value,proposed_value:Number(officialGrade.grade_value)}))});
     }
     return {profile_key:profileKey,results,summary:{
       matched:results.filter(x=>x.status==='matched').length,
