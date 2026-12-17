@@ -1,0 +1,36 @@
+name: Validar importação de listas XLSM
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'js/app.js'
+      - 'Pautas_da_7ª Classe - A.xlsm'
+      - 'Pautas_da_8ª Classe - A - Cópia.xlsm'
+      - '9ª_Classe_A_-_Tarde_2025_a_2026_LIMPO.xlsm'
+      - 'Pauta_do_1º_Ano_-_EJA (4).xlsm'
+      - '2º_Ano_EJA_C_-_2025_a_2026_LIMPO.xlsm'
+      - 'scripts/test-importar-lista-xlsm.mjs'
+      - '.github/workflows/validar-importar-lista-xlsm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parser-xlsm:
+    name: Testar parser com os cinco XLSM originais
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código e ficheiros de teste
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar leitor XLSX
+        run: npm install --no-save xlsx
+      - name: Validar sintaxe da aplicação
+        run: node --check js/app.js
+      - name: Executar parser nos cinco livros XLSM
+        run: node scripts/test-importar-lista-xlsm.mjs
