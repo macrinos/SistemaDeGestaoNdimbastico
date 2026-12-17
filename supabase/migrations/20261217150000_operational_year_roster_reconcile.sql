@@ -178,6 +178,9 @@ begin
   end if;
   select * into v_operational_year from public.operational_academic_years where school_year=v_year for update;
   if found then
+    if v_operational_year.status in ('active','closed') then
+      raise exception 'O ano lectivo % está activo ou concluído. Para corrigir listas nominais, utilize primeiro a reabertura administrativa do ano.',v_year;
+    end if;
     v_operational_year_before:=to_jsonb(v_operational_year);
   else
     v_operational_year_created:=true;
