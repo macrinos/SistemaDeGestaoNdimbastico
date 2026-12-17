@@ -12304,6 +12304,7 @@ function bindEvents(){
   if (btnGotoDef) btnGotoDef.addEventListener('click',()=>showTab('definicoes'));
 
   // Atalho do Menu Principal para a importação operacional do ano lectivo.
+  // Abre explicitamente a sub-aba Sistema e garante a visibilidade do formulário.
   // Mantém a mesma restrição da área Definições do Sistema: administrador VIP.
   const btnGotoOperImport = document.getElementById('btn-goto-oper-import');
   if (btnGotoOperImport) btnGotoOperImport.addEventListener('click',()=>{
@@ -12312,13 +12313,29 @@ function bindEvents(){
       toast('A importação do ano lectivo está disponível apenas para o Administrador autorizado.','warning');
       return;
     }
+
     showTab('definicoes');
-    const sistemaTab = document.querySelector('[data-defsub="sistema"]');
-    if (sistemaTab) sistemaTab.click();
+
+    const sistemaTab = document.querySelector('#def-subtabs [data-defsub="sistema"]');
+    const sistemaDiv = document.getElementById('def-sub-sistema');
+    const escolaDiv = document.getElementById('def-sub-escola');
+
+    // Não depender apenas do click programático: manter o estado visual da sub-aba
+    // sincronizado com o conteúdo, mesmo quando a navegação vem do Menu Principal.
+    document.querySelectorAll('#def-subtabs [data-defsub]').forEach(tab=>{
+      tab.classList.toggle('active', tab === sistemaTab);
+    });
+    if (escolaDiv) escolaDiv.style.display = 'none';
+    if (sistemaDiv) sistemaDiv.classList.add('visible');
+
     setTimeout(()=>{
       const importCard = document.getElementById('sge-oper-import-card');
-      if (importCard) importCard.scrollIntoView({behavior:'smooth',block:'start'});
-    },100);
+      if (importCard && sistemaDiv && sistemaDiv.classList.contains('visible')) {
+        importCard.scrollIntoView({behavior:'smooth',block:'start'});
+      } else {
+        toast('Não foi possível apresentar a área de importação. Abra Definições do Sistema e tente novamente.','warning');
+      }
+    },180);
   });
   
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
