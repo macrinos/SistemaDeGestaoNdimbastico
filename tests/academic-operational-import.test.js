@@ -46,6 +46,14 @@ test('correspondência ambígua bloqueia confirmação',()=>{
  const p=Import.buildPreview({workbooks:[workbook([row({match_status:'manual_review',match_candidates:[{id:'x'}]})])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='identity_review'));
 });
+test('mantém alunos com correspondência ambígua na pré-visualização para revisão manual',()=>{
+ const source=row({match_status:'manual_review',match_candidates:[{id:'existing-1',name:'Ana Maria'}]});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.students.length,1);
+ assert.equal(p.students[0].match_status,'manual_review');
+ assert.equal(p.can_commit,false);
+ assert.ok(p.errors.some(e=>e.code==='identity_review'));
+});
 test('reconciliação impossível bloqueia confirmação',()=>{
  const r=row({reconciliation:{summary:{review:1},results:[{status:'review_required_formula'}]}});
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
