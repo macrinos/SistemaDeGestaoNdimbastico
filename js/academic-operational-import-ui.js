@@ -54,7 +54,8 @@ function rebuild(){
   if(x&&candidate){x.match_status='auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason='manual_admin_selection';}
  }
  const year=$('sge-oper-import-year').value;
- state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
+  existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
  renderPreview();
 }
 async function loadBooks(){
@@ -71,7 +72,8 @@ async function loadBooks(){
   const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),{matchStudents:true,currentStudents:state.existing,priorYearStudents:[]});
   state.books.push({fileName:file.name,parsed});
  }
- state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,existingYear:state.yearExists});
+ state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
+  existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
  renderPreview();
  setStatus('Pré-visualização concluída. Nenhuma alteração foi gravada.');
 }
