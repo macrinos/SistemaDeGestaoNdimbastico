@@ -162,12 +162,12 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
+  const identityReviews=secondPreview.students.filter(item=>item.match_status==='manual_review').length;
+  const newStudents=secondPreview.students.filter(item=>item.match_status==='new_student').length;
   assert.equal(secondPreview.summary.new_students,169,
     'A filtragem por progressão deve evitar candidatos de classes incompatíveis.');
   assert.equal(identityReviews,12,
     'Apenas os doze casos com coincidências parciais em classes compatíveis devem exigir revisão.');
-  const identityReviews=secondPreview.students.filter(item=>item.match_status==='manual_review').length;
-  const newStudents=secondPreview.students.filter(item=>item.match_status==='new_student').length;
   assert.equal(secondPreview.students.filter(item=>item.match_status==='auto_matched').length+
     identityReviews+newStudents,264,'Cada aluno deve ter exactamente um estado de correspondência.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
