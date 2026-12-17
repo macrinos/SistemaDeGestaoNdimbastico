@@ -353,6 +353,13 @@
     const previousClasses={
       '7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']
     };
+    const isFailed=status=>/(reprov|nao apto|nao transita)/.test(norm(status||''));
+    const isApproved=status=>/^(aprovado|apto|transita)$/.test(norm(status||''));
+    const candidateSummary=c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,
+      class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',
+      process_number:c.student.process_number||c.student.processo||'',
+      birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||'',
+      requires_transition_review:!!c.student.requires_transition_review});
     return sourceRows.map(source=>{
       const sourceClass=normalizeClass(source.source_class_code||source.class_code||'');
       const sourceYear=text(source.source_school_year||source.school_year||'');
@@ -361,32 +368,52 @@
       const scopedCandidates=candidates.filter(candidate=>{
         const candidateClass=normalizeClass(candidate.class_code||candidate.classe||candidate.class||'');
         const candidateYear=text(candidate.school_year||candidate.schoolYear||candidate.anoLectivo||'');
-        // Um candidato só participa se o ano e a classe forem conhecidos.
-        // Nunca misturar anos fora do ano seleccionado e do imediatamente anterior.
         if(!sourceClass||!candidateClass||!sourceYear||!candidateYear)return false;
         if(candidateYear===sourceYear)return candidateClass===sourceClass;
         if(candidateYear!==priorYear||!allowedPrevious.includes(candidateClass))return false;
-        // Só permitir progressão de classe com situação de transição aprovada.
-        // Repetentes podem manter a identidade na mesma classe.
         if(candidateClass!==sourceClass){
-          const status=norm(candidate.final_status||candidate.finalStatus||candidate.situation||'');
-          if(!/^(aprovado|apto|transita)$/.test(status))return false;
+          const status=candidate.final_status||candidate.finalStatus||candidate.situation||'';
+          if(!isApproved(status)&&!isFailed(status))return false;
         }
         return true;
+      }).map(candidate=>{
+        const candidateClass=normalizeClass(candidate.class_code||candidate.classe||candidate.class||'');
+        const status=candidate.final_status||candidate.finalStatus||candidate.situation||'';
+        return {...candidate,requires_transition_review:candidateYearOf(candidate)===priorYear&&candidateClass!==sourceClass&&isFailed(status)};
       });
+      const failedProgression=scopedCandidates.some(candidate=>candidate.requires_transition_review);
+      const reviewSource={
+        name:source.source_full_name,process_number:source.source_process_number,
+        birth_date:source.source_birth_date,sex:source.source_sex
+      };
       if(source.source_identity_status==='manual_review'){
-        const ambiguous=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
-          birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
-        return {...source,match_status:'manual_review',
-          match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''})),
-          match_reason:'ambiguous_source_workbook_identity'};
+        const ambiguous=matching.evaluateMatch(reviewSource,scopedCandidates);
+        return {...source,match_status:'manual_review',requires_transition_review:failedProgression,
+          match_candidates:(ambiguous.candidates||[]).map(candidateSummary),
+          match_reason:failedProgression?'failed_student_appears_promoted':'ambiguous_source_workbook_identity'};
       }
-      const result=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
-        birth_date:source.source_birth_date,sex:source.source_sex},scopedCandidates);
-      if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
-      if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason,class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',process_number:c.student.process_number||c.student.processo||'',birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||''}))};
-      return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
+      const result=matching.evaluateMatch(reviewSource,scopedCandidates);
+      if(result.decision==='auto_link'){
+        if(result.student.requires_transition_review){
+          return {...source,match_status:'manual_review',requires_transition_review:true,
+            match_candidates:[{student:result.student,score:1,reason:'failed_student_appears_promoted'}].map(candidateSummary),
+            match_reason:'failed_student_appears_promoted'};
+        }
+        return {...source,match_status:'auto_matched',matched_student_id:result.student.id,
+          matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
+      }
+      if(result.decision==='manual_review'){
+        const candidatesForReview=(result.candidates||[]);
+        return {...source,match_status:'manual_review',
+          requires_transition_review:failedProgression||candidatesForReview.some(c=>c.student?.requires_transition_review),
+          match_candidates:candidatesForReview.map(candidateSummary),
+          match_reason:failedProgression?'failed_student_appears_promoted':result.reason};
+      }
+      return {...source,match_status:'new_student',requires_transition_review:false,match_reason:'no_exact_or_review_candidate'};
     });
+    function candidateYearOf(candidate){
+      return text(candidate.school_year||candidate.schoolYear||candidate.anoLectivo||'');
+    }
   }
   function formulaRefs(formula){
     const refs=[];const re=/\$?([A-Z]{1,3})\$?(\d+)/gi;let m;
