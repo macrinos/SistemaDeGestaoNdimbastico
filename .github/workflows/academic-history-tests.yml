@@ -10,6 +10,7 @@ on:
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
       - 'js/app.js'
+      - 'sw.js'
       - 'js/certificados.js'
       - 'js/certificados-docx.js'
       - 'js/documents-models.js'
@@ -56,6 +57,7 @@ jobs:
       - run: node --check js/academic-operational-import.js
       - run: node --check js/academic-operational-import-ui.js
       - run: node --check js/app.js
+      - run: node --check sw.js
       - run: node --check js/certificados.js
       - run: node --check js/certificados-docx.js
       - run: node --check js/documents-models.js
