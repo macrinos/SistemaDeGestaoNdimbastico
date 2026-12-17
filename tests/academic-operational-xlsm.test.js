@@ -297,3 +297,13 @@ test('assinala MFD para revisão quando a fórmula depende de trimestres oficiai
  assert.equal(result.results[0].status,'review_required_formula');
  assert.equal(result.results[0].formula_reason,'no_independent_mfd_components');
 });
+
+test('corrige directamente uma MT3 antiga sem fórmula nem componentes editáveis',()=>{
+ const mini=[{discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:8,source_grade_value:8,source_cell:'O15',source_sheet:'Língua Portuguesa',is_blank:false}];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:10}]},'AY2425_REG7');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.equal(result.results[0].reconciliation_method,'direct_grade_cell');
+ assert.equal(result.results[0].corrections[0].source_cell,'O15');
+ assert.equal(result.results[0].corrections[0].original_value,8);
+ assert.equal(result.results[0].corrections[0].proposed_value,10);
+});
