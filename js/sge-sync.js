@@ -1269,7 +1269,8 @@
         const loteLeitura = tableItems.slice(offset, offset + 250);
         const ids = loteLeitura.map(item => String(item.id));
         try {
-          const snap = await fb.getDocs(fb.query(
+          const getFreshDocs = fb.getDocsFromServer || fb.getDocs;
+          const snap = await getFreshDocs(fb.query(
             fb.collection(fb.db, table),
             fb.where('id', 'in', ids)
           ));
@@ -1416,7 +1417,8 @@
         const ids = lote.map(item => String(item.recordId));
         let remoteById;
         try {
-          const snap = await fb.getDocs(fb.query(
+          const getFreshDocs = fb.getDocsFromServer || fb.getDocs;
+          const snap = await getFreshDocs(fb.query(
             fb.collection(fb.db, table),
             fb.where('id', 'in', ids)
           ));
