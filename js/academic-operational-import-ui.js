@@ -168,7 +168,10 @@ async function commit(){
 async function loadBatches(){
  const c=client();if(!c)return;
  const {data,error}=await c.from('operational_year_import_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20);
- if(error){setStatus('Não foi possível consultar os lotes: '+error.message,true);return;}
+ if(error){
+  if(isMissingOperationalTable(error)){$('sge-oper-import-batches').textContent='Migração SQL pendente; os lotes serão apresentados depois da aplicação autorizada.';return;}
+  setStatus('Não foi possível consultar os lotes: '+error.message,true);return;
+ }
  $('sge-oper-import-batches').innerHTML=(data||[]).map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('')||'Sem importações registadas.';
 }
 async function rollback(batch){
