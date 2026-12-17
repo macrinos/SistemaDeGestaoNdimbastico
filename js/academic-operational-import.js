@@ -60,7 +60,8 @@
         const match=statusOf(row);
         if(match==='manual_review'){
           errors.push({code:'identity_review',student:row.source_full_name,file:book.fileName||'',candidates:row.match_candidates||[]});
-          continue;
+          // Mantém a linha na pré-visualização para permitir decisão manual.
+          // A confirmação continua bloqueada até escolher identidade ou "novo aluno".
         }
         const rec=row.reconciliation||{};
         const review=(rec.summary?.review||0);
