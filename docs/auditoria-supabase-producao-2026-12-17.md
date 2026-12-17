@@ -180,3 +180,43 @@ Foram também lidos os corpos das funções privadas seguintes:
 - `private.teacher_has_council(text,text)`: valida o utilizador autenticado e compara a classe/turmas de Conselho no registo de utilizador.
 
 Nesta amostra, as funções de escrita do Histórico Escolar verificam autenticação e autorização antes das operações. A revisão é estática dos corpos, não um teste funcional nem uma auditoria de todos os chamadores, políticas ou dependências.
+
+
+## Constraints, relações, índices, RLS e privilégios — verificação de catálogo
+
+### Contagens confirmadas em 17/12/2026
+
+| Objecto | public | private | Total |
+|---|---:|---:|---:|
+| Tabelas base | — | — | 37 |
+| Constraints | 142 | 4 | 146 |
+| Chaves estrangeiras | 39 | 0 | 39 |
+| Índices | 82 | 3 | 85 |
+| Políticas RLS | 82 | 4 | 86 |
+| Triggers distintos | 61 | 0 | 61 |
+| Linhas de eventos de trigger | 143 | 0 | 143 |
+
+A contagem anterior de 143 triggers correspondia a linhas/eventos em `information_schema.triggers`. A contagem de triggers distintos é 61. Os 39 relacionamentos FK foram enumerados individualmente; as relações do Histórico Escolar e do Fecho do Ano usam predominantemente `ON DELETE RESTRICT`, enquanto referências a utilizadores Auth usam `ON DELETE SET NULL` e `profiles.id` usa `ON DELETE CASCADE`.
+
+### Cobertura RLS
+
+- Todas as tabelas próprias de `public` têm RLS activo e pelo menos uma política.
+- A única tabela própria sem RLS é `private.users_legacy_duplicates_backup_20261214`; não tem políticas e os papéis `anon`, `authenticated` e `service_role` não têm privilégios de tabela nela.
+- O esquema `private` não concede USAGE a `anon`; concede USAGE a `authenticated`. A tabela de cópia mantém apenas o alerta de defesa em profundidade já descrito.
+- As 86 políticas são permissivas. A política da tabela de cópia não existe; a tabela `private.conselho_decisoes` tem políticas separadas para SELECT/INSERT/UPDATE/DELETE. As tabelas operacionais gerais usam as políticas `active_staff_*` e `admin_delete`; Histórico Escolar e Fecho do Ano têm políticas próprias de administração.
+
+### Privilégios de anon — observação relevante
+
+O papel `anon` tem privilégios SQL de tabela (SELECT/INSERT/UPDATE/DELETE) em duas tabelas públicas: `certificado_medias_ciclo` e `estatisticas_escolares`. Também tem SELECT em `sge_system_reset_state`. Porém, as políticas RLS destas três tabelas estão explicitamente limitadas ao papel `authenticated`, e RLS está activo. Assim, a concessão SQL por si só **não demonstra acesso efectivo aos dados por sessões anónimas**; o filtro RLS não tem política aplicável a `anon` nestas tabelas. Continua a ser uma concessão excessiva e desnecessária a rever, mas não foi revogada nesta auditoria.
+
+O papel `anon` também apresenta privilégios SELECT/UPDATE em duas sequences de auditoria. Não foi demonstrado privilégio USAGE/UPDATE suficiente para consumir valores dessas sequences; avaliar os ACLs exactos das sequences antes de propor revogação.
+
+### Índices e extensões
+
+- 85 índices: 60 índices únicos em `public` e 3 índices únicos em `private`; 9 índices parciais em `public`.
+- Extensões instaladas: `pg_stat_statements 1.11`, `pg_trgm 1.6`, `pgcrypto 1.3`, `plpgsql 1.0`, `supabase_vault 0.3.2` e `uuid-ossp 1.1`.
+- Foram enumeradas as definições dos índices das tabelas operacionais principais; a extracção integral dos restantes índices e da expressão completa de todas as políticas deve ser preservada em lotes pequenos antes da reconstrução.
+
+### Decisão de segurança
+
+Não executar revogações, alterações RLS ou mudanças de grants em produção nesta fase. A eventual limpeza dos privilégios de `anon` exige primeiro verificar se algum fluxo legado depende de permissões SQL, mesmo que actualmente a política RLS não permita operações anónimas. A reconstrução do staging deve reproduzir o estado actual primeiro e separar melhorias de segurança numa migração posterior, testada.
