@@ -12302,6 +12302,25 @@ function bindEvents(){
   
   const btnGotoDef = document.getElementById('btn-goto-def');
   if (btnGotoDef) btnGotoDef.addEventListener('click',()=>showTab('definicoes'));
+
+  // Atalho do Menu Principal para a importação operacional do ano lectivo.
+  // Mantém a mesma restrição da área Definições do Sistema: administrador VIP.
+  const btnGotoOperImport = document.getElementById('btn-goto-oper-import');
+  if (btnGotoOperImport) btnGotoOperImport.addEventListener('click',()=>{
+    const isAdminOperImport = currentUser &&
+      [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+    if (!isAdminOperImport || !isVip) {
+      toast('A importação do ano lectivo está disponível apenas para o Administrador autorizado.','warning');
+      return;
+    }
+    showTab('definicoes');
+    const sistemaTab = document.querySelector('[data-defsub="sistema"]');
+    if (sistemaTab) sistemaTab.click();
+    setTimeout(()=>{
+      const importCard = document.getElementById('sge-oper-import-card');
+      if (importCard) importCard.scrollIntoView({behavior:'smooth',block:'start'});
+    },100);
+  });
   
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
   if (btnConcluirAno) btnConcluirAno.addEventListener('click', mostrarConcluirAno);
