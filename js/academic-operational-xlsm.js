@@ -343,7 +343,7 @@
     }
     const candidates=[...candidateMap.values()];
     const previousYear=year=>{
-      const match=String(year||'').match(/^(\\d{4})\\/(\\d{4})$/);
+      const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
       return match?String(Number(match[1])-1)+'/'+String(Number(match[2])-1):'';
     };
     const previousClasses={
