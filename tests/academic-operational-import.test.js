@@ -42,6 +42,16 @@ test('roster_reconcile preserva ID actual, liga ao ano anterior e não prepara c
  assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
  assert.equal(p.students[0].student.academicRosterReview,undefined);
 });
+test('IDs e fingerprint do roster mantêm-se estáveis entre pré-visualizações',()=>{
+ const workbook={fileName:'7A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'7',source_group:'A',source_shift:'Manhã'},
+  students:[{source_full_name:'Carla Nova',source_order_number:'4',source_enrollment_number:'MAT-004',source_process_number:'P-004',
+   source_birth_date:'2012-04-03',source_sex:'F',match_status:'new_student',source_row:19,source_sheet:'Lista dos alunos'}]}};
+ const first=Import.buildRosterPreview({workbooks:[workbook],existingStudents:[],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ const second=Import.buildRosterPreview({workbooks:[workbook],existingStudents:[],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(first.students[0].student.id,second.students[0].student.id);
+ assert.equal(first.payload.fingerprint,second.payload.fingerprint);
+ assert.notEqual(first.payload.batch_id,second.payload.batch_id);
+});
 test('roster_reconcile marca repetente e incrementa a tentativa sem copiar notas',()=>{
  const previous={id:'prior-repeat',masterId:'master-repeat',nome:'Bento Silva',classe:'7',turma:'A',anoLectivo:'2024/2025',
   class_code:'7',final_status:'reprovado',attempt_number:1,matricula:'MAT-002',processo:'P-002'};
