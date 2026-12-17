@@ -268,21 +268,21 @@
     for(const row of rows)for(const grade of row.grades){
       if(!grade.raw_formula||!grade.source_cell)continue;
       const sourceRow=Number(grade.source_row),refs=formulaRefs(grade.raw_formula);
-      if(!refs.length||!refs.every(ref=>Number(ref.match(/\\d+$/)?.[0])===sourceRow))continue;
-      const column=String(grade.source_cell).replace(/\\d+$/,'');
+      if(!refs.length||!refs.every(ref=>Number(ref.match(/\d+$/)?.[0])===sourceRow))continue;
+      const column=String(grade.source_cell).replace(/\d+$/,'');
       const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type,column].join('|');
-      const pattern=grade.raw_formula.replace(/(\\$?[A-Z]{1,3}\\$?)\\d+/g,(_,prefix)=>prefix+'{ROW}');
+      const pattern=grade.raw_formula.replace(/(\$?[A-Z]{1,3}\$?)\d+/g,(_,prefix)=>prefix+'{ROW}');
       const current=templates.get(key);
       if(!current)templates.set(key,{pattern,count:1});
       else if(current.pattern===pattern)current.count++;
     }
     for(const row of rows)for(const grade of row.grades){
       if(grade.raw_formula||!grade.source_cell)continue;
-      const column=String(grade.source_cell).replace(/\\d+$/,'');
+      const column=String(grade.source_cell).replace(/\d+$/,'');
       const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type,column].join('|');
       const template=templates.get(key);
       if(template?.count>=2){
-        grade.raw_formula=template.pattern.replace(/\\{ROW\\}/g,String(grade.source_row));
+        grade.raw_formula=template.pattern.replace(/\{ROW\}/g,String(grade.source_row));
         grade.formula_inferred=true;
       }
     }
