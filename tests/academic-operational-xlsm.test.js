@@ -351,10 +351,10 @@ test('reconcilia pela classificação oficial arredondada e preserva o valor dec
   grade_type:'MT3',grade_value:10,source_grade_value:10.4}]},'AY2425_REG7');
  assert.equal(result.results[0].status,'reconciled_proposal');
  assert.equal(result.results[0].corrections[0].original_value,9.4);
- assert.equal(result.results[0].corrections[0].proposed_value,10);
+ assert.equal(result.results[0].corrections[0].proposed_value,10.4);
  assert.equal(mini[0].source_grade_value,9.4);
 });
-test('não altera componentes quando os valores decimais arredondam para a classificação oficial',()=>{
+test('reconcilia a precisão interna mesmo quando os valores arredondam para a mesma classificação',()=>{
  const mini=[
   {discipline_code:'matematica',grade_type:'MAC1',grade_value:10,source_grade_value:9.6,source_cell:'E5',source_sheet:'Matemática'},
   {discipline_code:'matematica',grade_type:'NPT1',grade_value:10,source_grade_value:10.2,source_cell:'F5',source_sheet:'Matemática'},
