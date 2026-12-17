@@ -370,9 +370,28 @@
     if(!metadata.source_school_year)throw new Error('Não foi possível identificar o ano lectivo no nome do livro.');
     const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
     const learningPath=metadata.source_class_code.startsWith('EJA')?'eja':'regular';
-    const rosterRows=[];
-    const rosterSheets=workbook.SheetNames.filter(name=>/lista.*alun|lista.*nominal|relacao.*nominal|dados.*pessoais|dados.*alun/i.test(norm(name)));
+    let rosterRows=[];
+    const nominalSheets=workbook.SheetNames.filter(name=>/lista.*alun|lista.*nominal|relacao.*nominal/i.test(norm(name)));
+    const personalSheets=workbook.SheetNames.filter(name=>/dados.*pessoais|dados.*alun/i.test(norm(name)));
+    const rosterSheets=nominalSheets.length?nominalSheets:personalSheets.slice(0,1);
     for(const name of rosterSheets)rosterRows.push(...extractRosterSheet(name,workbook.Sheets[name],metadata));
+    // A folha de dados pessoais complementa a lista nominal; nunca é somada
+    // como uma segunda lista de alunos, para evitar duplicações de identidade.
+    if(nominalSheets.length&&personalSheets.length){
+      const personalRows=personalSheets.flatMap(name=>extractRosterSheet(name,workbook.Sheets[name],metadata));
+      const personalByName=new Map();
+      for(const row of personalRows){const key=row.source_name_normalized;if(!personalByName.has(key))personalByName.set(key,[]);personalByName.get(key).push(row);}
+      rosterRows=rosterRows.map(row=>{
+        const matches=personalByName.get(row.source_name_normalized)||[];
+        if(matches.length!==1)return row;
+        const personal=matches[0];
+        return {...row,source_age:row.source_age??personal.source_age,source_birth_date:row.source_birth_date||personal.source_birth_date,
+          source_sex:row.source_sex||personal.source_sex,source_process_number:row.source_process_number||personal.source_process_number,
+          foreign_language:row.foreign_language||personal.foreign_language,
+          raw_nominal_data:{...(personal.raw_nominal_data||{}),...(row.raw_nominal_data||{})},
+          personal_data_source:{sheet:personal.source_sheet,row:personal.source_row}};
+      });
+    }
     let finalRows=extractFinalRows(buffer,fileName,metadata,XLSX,workbook);
     if(!rosterRows.length){
       finalRows.forEach(row=>rosterRows.push({
@@ -384,7 +403,7 @@
     }
     const miniSheets=workbook.SheetNames.filter(name=>{
       const n=norm(name);
-      return !rosterSheets.includes(name)&&!/pauta final|termo|certificado|historico|resumo|estatistica|configuracao/.test(n);
+      return ![...rosterSheets,...personalSheets].includes(name)&&!/pauta final|termo|certificado|historico|resumo|estatistica|configuracao/.test(n);
     });
     const miniByStudent=new Map();
     let miniGradeCount=0;
