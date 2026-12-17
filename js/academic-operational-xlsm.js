@@ -67,6 +67,7 @@
         return {code,name:variant==='frances'?'Língua Francesa':variant==='ingles'?'Língua Inglesa':name,variant,applicable:true};
       }
       if(code==='empreendedorismo'&&learningPath!=='eja')return null;
+      if(learningPath==='eja'&&(code==='educacao_laboral'||code==='empreendedorismo'))return {code:'educacao_laboral_empreendedorismo',name:'Educação Laboral e Empreendedorismo',variant:'',applicable:true};
       return {code,name,variant:'',applicable:!(code==='educacao_fisica'&&learningPath==='eja')};
     }
     return null;
@@ -207,6 +208,16 @@
     });
     return hits;
   }
+  function detectPeriodForColumn(sheet,col,firstDataRow){
+    for(let r=Math.max(0,firstDataRow-12);r<firstDataRow;r++){
+      const n=norm(cellText(mergedHeader(sheet,r,col)));
+      if(!n)continue;
+      if(/(?:^|\\s)1(?:o|a)?\\s*(?:tri|trimestre)|primeiro trimestre/.test(n))return '1';
+      if(/(?:^|\\s)2(?:o|a)?\\s*(?:tri|trimestre)|segundo trimestre/.test(n))return '2';
+      if(/(?:^|\\s)3(?:o|a)?\\s*(?:tri|trimestre)|terceiro trimestre/.test(n))return '3';
+    }
+    return '';
+  }
   function extractGradeRows(sheetName,sheet,metadata,kind){
     const grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
     const disciplineFromSheet=classifyDiscipline(sheetName,learningPath);
@@ -227,6 +238,8 @@
         if(!discipline)continue;
         let type='';
         if(header.gradeRow>=0)type=classifyGradeType(cellText(mergedHeader(sheet,header.gradeRow,c)));
+        const period=detectPeriodForColumn(sheet,c,firstDataRow);
+        if(period&&/^(MAC|NPT|NPP|NP|MT)[123]?$/.test(type))type=type.replace(/[123]$/,'')+period;
         if(type==='MF'&&kind!=='final')type='MFD';
         if(!type){
           // Rótulos de componentes podem estar em linhas diferentes do cabeçalho curricular.
@@ -342,7 +355,11 @@
     const results=[];
     for(const officialGrade of official){
       const key=[officialGrade.discipline_code,officialGrade.discipline_variant||'',officialGrade.grade_type].join('|');
-      const mini=miniBySlot.get(key);
+      let mini=miniBySlot.get(key);
+      if(!mini&&officialGrade.discipline_code==='lingua_estrangeira'){
+        const languageCandidates=(miniRows||[]).filter(g=>g.discipline_code==='lingua_estrangeira'&&g.grade_type===officialGrade.grade_type);
+        if(languageCandidates.length===1)mini=languageCandidates[0];
+      }
       if(!mini){results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,official_value:officialGrade.grade_value,status:'missing_mini_grade',corrections:[]});continue;}
       if(Number(mini.grade_value)===Number(officialGrade.grade_value)){
         results.push({discipline_code:officialGrade.discipline_code,grade_type:officialGrade.grade_type,mini_value:mini.grade_value,official_value:officialGrade.grade_value,status:'matched',corrections:[]});continue;
