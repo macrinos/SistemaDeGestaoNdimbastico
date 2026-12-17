@@ -144,3 +144,27 @@ test('reversão chama RPC específica e não apaga registos no cliente',async()=
  assert.equal(call.name,'sge_rollback_operational_year_import');assert.equal(call.args.p_batch_id,'batch-1');
  assert.equal(result.rolled_back,true);
 });
+
+
+test('aluno repetente no ano seguinte mantém a mesma identidade e cria nova matrícula', () => {
+ const previous={id:'student-2024',masterId:'academic-person-1',nome:'Ana Maria',processo:'P001'};
+ const source=row({match_status:'auto_matched',matched_student_id:'student-2024',matched_identity_id:'academic-person-1'});
+ const nextBook=workbook([source],{source_school_year:'2025/2026',source_class_code:'8',source_group:'B'});
+ const p=Import.buildPreview({workbooks:[nextBook],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.masterId,'academic-person-1');
+ assert.notEqual(p.students[0].student.id,'student-2024');
+ assert.equal(p.students[0].student.classe,'8');
+ assert.equal(p.students[0].student.turma,'B');
+ assert.equal(p.students[0].student._operationalImport.matched_existing,true);
+});
+
+test('aluno repetente continua com identidade única mesmo que mude de turma', () => {
+ const previous={id:'student-2024',masterId:'academic-person-1',nome:'Ana Maria',turma:'A',classe:'7'};
+ const source=row({match_status:'auto_matched',matched_student_id:'student-2024',matched_identity_id:'academic-person-1'});
+ const nextBook=workbook([source],{source_school_year:'2025/2026',source_class_code:'7',source_group:'B'});
+ const p=Import.buildPreview({workbooks:[nextBook],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.masterId,'academic-person-1');
+ assert.equal(p.students[0].student.turma,'B');
+});
