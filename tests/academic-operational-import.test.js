@@ -114,10 +114,14 @@ test('divergência sem classificação correspondente na Pauta Final continua bl
  assert.equal(p.can_commit,false);
  assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
 });
-test('aluno sem linha na Pauta Final exige revisão e bloqueia confirmação',()=>{
+test('aluno com Mini-Pautas sem linha na Pauta Final é incluído e fica assinalado',()=>{
  const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
+ assert.equal(p.can_commit,true);assert.equal(p.students.length,1);
+ assert.equal(p.students[0].notes[0].mt1,11);
+ assert.ok(p.warnings.some(e=>e.code==='missing_final_row_included'));
+ assert.ok(!p.errors.some(e=>e.code==='missing_final_row'));
+ assert.equal(p.payload.students[0].source.final_row_present,false);
 });
 test('impede segunda importação do mesmo ano sem reversão prévia',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025',existingYear:true});
@@ -209,14 +213,14 @@ test('aluno sem classificações numéricas é ignorado e reportado',()=>{
  assert.ok(p.warnings.some(w=>w.code==='student_without_grades_ignored'));
 });
 
-test('aluno com Mini-Pautas mas sem linha na Pauta Final continua a bloquear',()=>{
- const source=row({diagnostics:{has_final:false,has_mini:true}});
+test('aluno com Mini-Pautas sem linha na Pauta Final mantém notas e pode integrar o ano',()=>{
+ const source=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
  const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);
- assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students.length,1);
+ assert.equal(p.students[0].notes[0].mt1,11);
+ assert.ok(p.warnings.some(e=>e.code==='missing_final_row_included'));
 });
-
-
 test('Pauta Final prevalece sobre uma indicação contraditória de desistente na lista',()=>{
  const source=row({source_status:'desistente',final_status:'aprovado',diagnostics:{has_final:true,has_mini:true}});
  const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
