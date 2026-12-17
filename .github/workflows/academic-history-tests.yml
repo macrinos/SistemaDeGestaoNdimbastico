@@ -5,6 +5,7 @@ on:
       - 'js/academic-history-xlsm.js'
       - 'js/academic-operational-xlsm.js'
       - 'js/academic-operational-import.js'
+      - 'js/academic-operational-import-ui.js'
       - 'tests/academic-operational-import.test.js'
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
@@ -52,6 +53,7 @@ jobs:
       - run: node --check js/academic-history.js
       - run: node --check js/academic-operational-xlsm.js
       - run: node --check js/academic-operational-import.js
+      - run: node --check js/academic-operational-import-ui.js
       - run: node --check js/app.js
       - run: node --check js/certificados.js
       - run: node --check js/certificados-docx.js
