@@ -383,7 +383,8 @@
       }).map(candidate=>{
         const candidateClass=normalizeClass(candidate.class_code||candidate.classe||candidate.class||'');
         const status=candidate.final_status||candidate.finalStatus||candidate.situation||'';
-        return {...candidate,requires_transition_review:candidateYearOf(candidate)===priorYear&&candidateClass!==sourceClass&&isFailed(status)};
+        return {...candidate,match_scope:candidateYearOf(candidate)===sourceYear?'current_year':'previous_year',
+          requires_transition_review:candidateYearOf(candidate)===priorYear&&candidateClass!==sourceClass&&isFailed(status)};
       });
       const failedProgression=scopedCandidates.some(candidate=>candidate.requires_transition_review);
       const reviewSource={
