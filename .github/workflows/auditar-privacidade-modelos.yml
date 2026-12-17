@@ -8,14 +8,20 @@ on:
       - 'scripts/audit-xlsm-privacy.mjs'
       - '.github/workflows/auditar-privacidade-modelos.yml'
       - '*.xlsm'
+      - '*.xlsx'
+      - '*.csv'
       - 'modelos/*.xlsm'
       - 'modelos-historico-escolar/*.xlsm'
       - 'docs/modelos-exame/*.xlsm'
+      - 'docs/modelos-exame/*.xlsx'
+      - 'docs/modelos-exame/*.csv'
   pull_request:
     paths:
       - 'scripts/audit-xlsm-privacy.mjs'
       - '.github/workflows/auditar-privacidade-modelos.yml'
       - '*.xlsm'
+      - '*.xlsx'
+      - '*.csv'
       - 'modelos-historico-escolar/*.xlsm'
       - 'docs/modelos-exame/*.xlsm'
   workflow_dispatch:
