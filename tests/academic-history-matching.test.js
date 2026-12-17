@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const matching = require('../js/academic-history-matching.js');
+const operationalXlsm = require('../js/academic-operational-xlsm.js');
+global.window = { AcademicHistoryMatching: matching };
 
 test('normaliza acentos, caixa e espaços no nome', () => {
  assert.equal(matching.normalizeStudentName(' João   da Conceição '),'JOAO DA CONCEICAO');
@@ -139,4 +141,126 @@ test('não associa contexto de uma linha a outra quando falta correspondência d
   [{row_id:'row-1',candidates:[],duplicates:[]}]
  );
  assert.equal(mapped[0].context,null);
+});
+
+
+test('nome exacto com número de processo divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',process_number:'PROC-001'},
+  [{id:'1',name:'Silva Ana Maria',process_number:'PROC-002'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'process_number_conflict');
+});
+
+test('nome exacto com data de nascimento divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',birth_date:'2009-03-12'},
+  [{id:'1',name:'Ana Maria Silva',birth_date:'2010-03-12'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'birth_date_conflict');
+});
+
+test('nome exacto com sexo divergente exige revisão', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',sex:'F'},
+  [{id:'1',name:'Ana Maria Silva',sex:'M'}]
+ );
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'sex_conflict');
+});
+
+test('número de processo e data compatíveis permitem associação exacta', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',process_number:'PROC-001',birth_date:'12/03/2009',sex:'F'},
+  [{id:'1',name:'Silva Ana Maria',process_number:'PROC-001',birth_date:'2009-03-12',sex:'F'}]
+ );
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.student.id,'1');
+});
+
+
+test('normaliza valores textuais de sexo sem criar falso conflito', () => {
+ const r=matching.evaluateMatch(
+  {name:'Ana Maria Silva',sex:'F'},
+  [{id:'1',name:'Ana Maria Silva',sexo:'Feminino'}]
+ );
+ assert.equal(r.decision,'auto_link');
+});
+
+
+test('fixture operacional fictícia respeita o contrato local e o envelope Supabase',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ assert.equal(fixture.local_records[0].id,'mat-2024-001');
+ assert.equal(fixture.local_records[0].anoLectivo,'2024/2025');
+ assert.equal(fixture.supabase_rows[0].data.nome,'Ana Maria Silva');
+ const unwrapped=matching.unwrapCurrentStudentRecord(fixture.supabase_rows[0]);
+ assert.equal(unwrapped.id,'mat-2024-001');
+ assert.equal(unwrapped.nome,'Ana Maria Silva');
+});
+
+test('casos de identidade da fixture fictícia produzem a decisão esperada',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ const roster2024=fixture.local_records.filter(student=>student.anoLectivo==='2024/2025').map(student=>({...student,name:student.nome,process_number:student.processo,birth_date:student.dnasc,sex:student.sexo}));
+ for(const item of fixture.source_identity_cases){
+  const result=matching.evaluateMatch(item,roster2024);
+  assert.equal(result.decision,item.expected,item.name+' / '+item.process_number);
+ }
+});
+
+test('mudança de classe e turma mantém a mesma identidade mestre entre anos',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const fixture=JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/operational-student-roster.json'),'utf8'));
+ const first=fixture.local_records.find(x=>x.id==='mat-2024-001');
+ const next=fixture.local_records.find(x=>x.id==='mat-2025-001');
+ assert.notEqual(first.id,next.id);
+ assert.notEqual(first.classe,next.classe);
+ assert.notEqual(first.turma,next.turma);
+ assert.equal(first.masterId,next.masterId);
+});
+
+
+test('não considera candidato de classe incompatível na transição do ano anterior',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'João Manuel Silva',source_class_code:'7',source_school_year:'2025/2026'}
+ ],[
+  {id:'old-8',nome:'João Manuel Costa',classe:'8.ª Classe',anoLectivo:'2024/2025'}
+ ],[]);
+ assert.equal(result[0].match_status,'new_student');
+ assert.equal(result[0].match_candidates,undefined);
+});
+
+test('mantém em revisão candidato parcial da classe anterior compatível',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'João Manuel Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'old-7',nome:'João Manuel Costa',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'aprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].match_candidates[0].id,'old-7');
+});
+
+test('não cruza classes diferentes dentro do mesmo ano lectivo',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'7',source_school_year:'2025/2026'}
+ ],[
+  {id:'same-year-8',nome:'Ana Maria Silva',classe:'8.ª Classe',anoLectivo:'2025/2026'}
+ ],[]);
+ assert.equal(result[0].match_status,'new_student');
+});
+
+test('permite transição do 1.º EJA para o 2.º EJA',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'EJA2',source_school_year:'2025/2026'}
+ ],[
+  {id:'eja1',nome:'Ana Maria Costa',classe:'1.º Ano EJA',anoLectivo:'2024/2025',final_status:'aprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].match_candidates[0].id,'eja1');
 });

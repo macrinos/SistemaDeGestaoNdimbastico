@@ -1,0 +1,203 @@
+(function(){
+'use strict';
+const $=id=>document.getElementById(id);
+const state={books:[],preview:null,existing:[],existingLoaded:false,yearExists:false,hasOperationalYears:false,previewOnly:false};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
+const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
+function applyPreviewOnlyLock(){
+ if(!state.previewOnly||!state.preview)return;
+ state.preview.errors.push({code:'migration_required',message:'Migração SQL da importação operacional ainda não aplicada. Esta pré-visualização é apenas de leitura; a confirmação permanece bloqueada.'});
+ state.preview.can_commit=false;
+ state.preview.summary.errors=state.preview.errors.length;
+}
+function isMissingOperationalTable(error){
+ const code=String(error?.code||'');
+ const message=String(error?.message||'');
+ return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches/i.test(message);
+}
+function invalidatePreview(){
+ state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
+ const confirmButton=$('sge-oper-import-confirm');if(confirmButton)confirmButton.disabled=true;
+ const wrap=$('sge-oper-import-students-wrap');if(wrap)wrap.style.display='none';
+ const summary=$('sge-oper-import-summary');if(summary)summary.textContent='';
+ const errors=$('sge-oper-import-errors');if(errors)errors.textContent='';
+ setStatus('A selecção do ano ou dos livros foi alterada. Volte a analisar antes de confirmar.');
+}
+function renderPreview(){
+ const p=state.preview;if(!p)return;
+ const summary=$('sge-oper-import-summary');
+ summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
+ const errors=$('sge-oper-import-errors');
+ const warningHtml=(p.warnings||[]).map(w=>{
+  const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
+  const label=w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':w.code==='missing_final_row_included'?'Sem linha na Pauta Final — aluno incluído com Mini-Pautas':'Pauta Final prevalece';
+  const details=(w.details||[]).map(d=>{
+   const parts=[d.discipline_name||d.discipline_code,d.grade_type,
+    d.mini_value!==undefined?'Mini-Pauta: '+d.mini_value:null,
+    d.official_value!==undefined?'Pauta Final: '+d.official_value:null,
+    d.official_source_sheet||null,d.official_source_cell||null].filter(Boolean);
+   return parts.join(' · ');
+  }).filter(Boolean).join(' | ');
+  return '<div style="padding:7px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(label)+'</b> — '+esc(context)+
+   '<div style="font-size:12px;color:var(--tx2)">'+esc(w.message||(w.count||0)+' classificação(ões) reconciliada(s) pela fonte oficial')+(details?' · '+esc(details):'')+'</div></div>';
+ }).join('');
+ const errorHtml=(p.errors||[]).map(e=>{
+  const context=[e.student,e.file,e.message].filter(Boolean).join(' · ')||'Requer revisão';
+  const count=e.count?'<div style="font-size:12px;color:var(--tx2)">'+esc(e.count)+' classificação(ões)/ocorrência(s) a rever</div>':'';
+  const details=(e.details||[]).map(d=>{
+   const parts=[d.discipline_name||d.discipline_code,d.grade_type,d.status,d.formula_reason].filter(Boolean);
+   return parts.join(' · ');
+  }).filter(Boolean).join(' | ');
+  return '<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(e.code)+'</b> — '+esc(context)+count+(details?'<div style="font-size:12px;color:var(--tx2);margin-top:3px">'+esc(details)+'</div>':'')+'</div>';
+ }).join('');
+ const ignoredHtml=(p.ignored_students||[]).map(item=>'<div style="padding:6px 8px;border-bottom:1px solid var(--bd)"><b>'+esc(item.reason==='desistente'?'Desistente ignorado':'Sem classificações')+'</b> — '+esc(item.student)+' · '+esc(item.file)+' · linha '+esc(item.source_row||'—')+' · ordem '+esc(item.order_number||'—')+'</div>').join('');
+ errors.innerHTML=(warningHtml?'<div class="alert a-warn"><b>Avisos e classificações oficiais</b></div>'+warningHtml:'')+
+  (ignoredHtml?'<div class="alert a-warn"><b>Registos excluídos da importação</b></div>'+ignoredHtml:'')+
+  (errorHtml||'<div class="alert a-ok">Sem bloqueios detectados.</div>');
+ const list=$('sge-oper-import-students');
+ list.innerHTML=p.students.map((x,i)=>{
+  const candidates=(x.source.match_candidates&&x.source.match_candidates.length)?x.source.match_candidates:state.existing.map(v=>({id:v.id,name:v.nome||v.name||v.full_name,class_code:v.classe||v.class_code||'',turma:v.turma||'',process_number:v.processo||v.process_number||'',birth_date:v.dnasc||v.birth_date||'',sex:v.sexo||v.sex||'',reason:'aluno existente'}));
+  const needs=x.match_status==='manual_review';
+  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
+   const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
+   const reason=c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
+   return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
+  }).join('')+'</select>':'';
+  const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
+  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
+ }).join('');
+ $('sge-oper-import-confirm').disabled=!p.can_commit||!state.existingLoaded||state.previewOnly;
+ $('sge-oper-import-confirm').textContent=state.previewOnly?'Pré-visualização apenas — migração pendente':p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
+ $('sge-oper-import-students-wrap').style.display='block';
+}
+function rebuild(){
+ for(const select of document.querySelectorAll('.sge-oper-match')){
+  const index=Number(select.dataset.index),id=select.value;
+  if(!id)continue;
+  const x=state.preview.students[index]?.source;
+  if(id==='__new__'){if(x){x.match_status='new_student';delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
+  const candidate=state.existing.find(s=>String(s.id)===String(id));
+  if(x&&candidate){x.match_status='auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason='manual_admin_selection';}
+ }
+ const year=$('sge-oper-import-year').value;
+ state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
+  existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ applyPreviewOnlyLock();
+ renderPreview();
+}
+function previousSchoolYear(year){
+ const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
+ return match?String(Number(match[1])-1)+'/'+String(Number(match[2])-1):'';
+}
+async function loadBooks(){
+ state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
+ const confirmButton=$('sge-oper-import-confirm');if(confirmButton)confirmButton.disabled=true;
+ const wrap=$('sge-oper-import-students-wrap');if(wrap)wrap.style.display='none';
+ const summary=$('sge-oper-import-summary');if(summary)summary.textContent='';
+ const errors=$('sge-oper-import-errors');if(errors)errors.textContent='';
+ const files=[...($('sge-oper-import-files').files||[])];if(!files.length)throw new Error('Seleccione os livros XLSM.');
+ const year=$('sge-oper-import-year').value;if(!year)throw new Error('Indique o ano lectivo.');
+ const parser=window.AcademicOperationalXLSM;if(!parser?.parseWorkbookBuffer)throw new Error('Parser XLSM não carregado.');
+ const c=client();if(!c)throw new Error('Ligação Supabase não disponível.');
+ state.existingLoaded=false;state.existing=[];state.previewOnly=false;
+ // A associação usa exclusivamente o roster operacional do ano anterior, nunca a cache local.
+ const {data:years,error:yearsError}=await c.from('operational_academic_years').select('school_year,status');
+ let operationalYears=[];
+ if(yearsError){
+  if(isMissingOperationalTable(yearsError)&&year==='2024/2025')state.previewOnly=true;
+  else throw yearsError;
+ }else operationalYears=(years||[]).filter(item=>item.status!=='rolled_back');
+ if(!state.previewOnly){
+  const {error:batchTableError}=await c.from('operational_year_import_batches').select('id').limit(1);
+  if(batchTableError){
+   if(isMissingOperationalTable(batchTableError)&&year==='2024/2025')state.previewOnly=true;
+   else throw batchTableError;
+  }
+ }
+ if(state.previewOnly&&year!=='2024/2025')
+  throw new Error('A migração SQL ainda não está aplicada. Para testar apenas a pré-visualização, seleccione o ano inicial 2024/2025.');
+ state.yearExists=state.previewOnly?false:operationalYears.some(item=>item.school_year===year);
+ state.hasOperationalYears=state.previewOnly?false:operationalYears.length>0;
+ if(state.yearExists)throw new Error('Este ano lectivo já foi importado. Utilize a reversão do lote antes de o substituir.');
+ let priorYearStudents=[];
+ if(!state.hasOperationalYears){
+  if(year!=='2024/2025')throw new Error('O primeiro ano operacional deve ser 2024/2025. Importe primeiro os cinco livros desse ano.');
+ }else{
+  const priorYear=previousSchoolYear(year);
+  if(!priorYear)throw new Error('O ano lectivo seleccionado não tem um formato válido.');
+  const {data:priorBatch,error:priorError}=await c.from('operational_year_import_batches')
+   .select('payload').eq('school_year',priorYear).eq('status','committed')
+   .order('created_at',{ascending:false}).limit(1).maybeSingle();
+  if(priorError)throw priorError;
+  const priorItems=priorBatch?.payload?.students;
+  if(!Array.isArray(priorItems)||!priorItems.length)
+   throw new Error('Não existe uma importação operacional confirmada para o ano anterior ('+priorYear+'). Importe primeiro esse ano.');
+  priorYearStudents=priorItems.map(item=>{
+   const student=item?.student||{};
+   const id=String(student.id||'');
+   const masterId=String(student.masterId||id);
+   return {...student,id,masterId,academic_student_id:masterId,school_year:priorYear,
+    class_code:student.class_code||student.classe||'',
+    final_status:item?.source?.final_status||''};
+  }).filter(student=>student.id);
+  if(!priorYearStudents.length)throw new Error('O lote do ano anterior não contém um roster operacional válido.');
+ }
+ state.existing=priorYearStudents;
+ state.existingLoaded=true;
+ state.books=[];
+ for(const file of files){
+  const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),file.name,
+   {matchStudents:true,currentStudents:[],priorYearStudents});
+  state.books.push({fileName:file.name,parsed});
+ }
+ state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:priorYearStudents,
+  schoolYear:year,existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
+ applyPreviewOnlyLock();
+ renderPreview();
+ setStatus(state.previewOnly?'Pré-visualização apenas: migração SQL pendente. Nenhum dado pode ser confirmado.':'Pré-visualização concluída com roster operacional '+(state.hasOperationalYears?'de '+previousSchoolYear(year):'vazio')+'. Nenhuma alteração foi gravada.');
+}
+async function commit(){
+ if(!state.existingLoaded)throw new Error('O roster operacional necessário não foi validado. Volte a analisar os livros antes de importar.');
+ if(!state.preview?.can_commit||state.previewOnly)throw new Error('A pré-visualização ainda contém bloqueios ou está em modo apenas de leitura.');
+ if(String($('sge-oper-import-year').value)!==String(state.preview.payload.school_year))throw new Error('O ano seleccionado mudou depois da pré-visualização. Analise novamente.');
+ if(!confirm('Confirmar a importação do ano '+$('sge-oper-import-year').value+'? A operação será transaccional e poderá ser revertida se não houver edições posteriores.'))return;
+ $('sge-oper-import-confirm').disabled=true;
+ const result=await window.AcademicOperationalImport.commitPreview(client(),state.preview);
+ setStatus('Importação concluída: '+result.students_imported+' alunos e '+result.notes_imported+' pautas. Lote: '+result.batch_id+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+ state.preview=null;await loadBatches();
+}
+async function loadBatches(){
+ const c=client();if(!c)return;
+ const {data,error}=await c.from('operational_year_import_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20);
+ if(error){
+  if(isMissingOperationalTable(error)){$('sge-oper-import-batches').textContent='Migração SQL pendente; os lotes serão apresentados depois da aplicação autorizada.';return;}
+  setStatus('Não foi possível consultar os lotes: '+error.message,true);return;
+ }
+ $('sge-oper-import-batches').innerHTML=(data||[]).map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('')||'Sem importações registadas.';
+}
+async function rollback(batch){
+ if(!confirm('Reverter integralmente o lote '+batch+'? Se algum aluno ou nota tiver sido alterado depois da importação, o servidor bloqueará a reversão.'))return;
+ const result=await window.AcademicOperationalImport.rollbackImport(client(),batch);
+ setStatus('Reversão concluída. Alunos removidos: '+result.students_deleted+'. Notas removidas: '+result.notes_deleted+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+ await loadBatches();
+}
+function init(){
+ if(!$('sge-oper-import-preview'))return;
+ $('sge-oper-import-year').addEventListener('change',invalidatePreview);
+ $('sge-oper-import-files').addEventListener('change',()=>{
+  const files=[...($('sge-oper-import-files').files||[])];
+  const selected=$('sge-oper-import-files-selected');
+  if(selected)selected.textContent=files.length
+   ?files.length+' ficheiro(s) seleccionado(s): '+files.map(file=>file.name).join(' · ')
+   :'Nenhum ficheiro seleccionado. Podes seleccionar vários livros de uma só vez.';
+  invalidatePreview();
+ });
+ $('sge-oper-import-preview').addEventListener('click',()=>loadBooks().catch(e=>setStatus(e.message||String(e),true)));
+ $('sge-oper-import-confirm').addEventListener('click',()=>commit().catch(e=>{setStatus(e.message||String(e),true);$('sge-oper-import-confirm').disabled=!(state.preview?.can_commit&&state.existingLoaded&&!state.previewOnly);}));
+ $('sge-oper-import-students').addEventListener('change',e=>{if(e.target.matches('.sge-oper-match'))rebuild();});
+ $('sge-oper-import-batches').addEventListener('click',e=>{const b=e.target.closest('.sge-oper-rollback');if(b)rollback(b.dataset.batch).catch(err=>setStatus(err.message||String(err),true));});
+ loadBatches().catch(()=>{});
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();

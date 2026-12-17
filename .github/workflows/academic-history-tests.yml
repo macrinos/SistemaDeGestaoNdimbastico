@@ -3,6 +3,10 @@ on:
   pull_request:
     paths:
       - 'js/academic-history-xlsm.js'
+      - 'js/academic-operational-xlsm.js'
+      - 'js/academic-operational-import.js'
+      - 'js/academic-operational-import-ui.js'
+      - 'tests/academic-operational-import.test.js'
       - 'js/academic-history.js'
       - 'js/academic-history-matching.js'
       - 'js/app.js'
@@ -16,7 +20,9 @@ on:
       - 'tests/conselho-document-generators.integration.test.js'
       - 'tests/academic-history-matching.test.js'
       - 'tests/academic-history-xlsm.test.js'
+      - 'tests/academic-operational-xlsm.test.js'
       - 'scripts/validate_docx_generation.mjs'
+      - 'scripts/validate_operational_year_identity.mjs'
       - 'js/academic-year-lifecycle.js'
       - 'index.html'
       - 'supabase/migrations/20261215*.sql'
@@ -46,12 +52,18 @@ jobs:
         with:
           node-version: 22
       - run: node --check js/academic-history.js
+      - run: node --check js/academic-operational-xlsm.js
+      - run: node --check js/academic-operational-import.js
+      - run: node --check js/academic-operational-import-ui.js
       - run: node --check js/app.js
       - run: node --check js/certificados.js
       - run: node --check js/certificados-docx.js
       - run: node --check js/documents-models.js
       - run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz jszip @xmldom/xmldom --audit
-      - run: node --test tests/academic-history-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js tests/academic-history-import-report.test.js tests/conselho-document-generators.integration.test.js
+      - run: node scripts/validate_operational_xlsm_parser.mjs
+      - run: node scripts/validate_operational_import_preview.mjs
+      - run: node scripts/validate_operational_year_identity.mjs
+      - run: node --test tests/academic-history-xlsm.test.js tests/academic-operational-xlsm.test.js tests/academic-operational-import.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js tests/academic-history-import-report.test.js tests/conselho-document-generators.integration.test.js
       - name: Generate and inspect both certificate DOCX models
         run: node scripts/validate_docx_generation.mjs
       - run: node --check js/academic-year-lifecycle.js
