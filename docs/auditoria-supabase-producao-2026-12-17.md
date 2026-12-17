@@ -220,3 +220,22 @@ O papel `anon` também apresenta privilégios SELECT/UPDATE em duas sequences de
 ### Decisão de segurança
 
 Não executar revogações, alterações RLS ou mudanças de grants em produção nesta fase. A eventual limpeza dos privilégios de `anon` exige primeiro verificar se algum fluxo legado depende de permissões SQL, mesmo que actualmente a política RLS não permita operações anónimas. A reconstrução do staging deve reproduzir o estado actual primeiro e separar melhorias de segurança numa migração posterior, testada.
+
+
+## Triggers e protecções transaccionais
+
+A relação de triggers foi normalizada por trigger distinto e função chamada. Os principais grupos são:
+
+- `sge_enforce_reset_generation`: 34 triggers em tabelas públicas. Executa antes de INSERT/UPDATE/DELETE e exige que o cabeçalho do cliente corresponda à geração actual; só contorna a validação quando `sge.allow_reset='on'` na transacção privilegiada do reset.
+- `private.guard_academic_year_test_scope_mutation`: 7 triggers em `alunos`, `cfg` e tabelas centrais do Histórico Escolar. Bloqueia alterações aos anos abrangidos por um teste reversível activo, excepto quando a transacção identifica explicitamente o fecho autorizado ou o reset.
+- `set_updated_at`: 13 triggers de actualização de timestamps em tabelas operacionais.
+- Protecção de perfis: trigger `protect_profile_privileges` em `profiles`; para utilizadores não-admin impede alteração de role, status, permissions e email, permitindo apenas os campos próprios autorizados.
+- Teste reversível do ano: triggers BEFORE/AFTER em `academic_year_closures` e `academic_year_identity_reviews` criam/actualizam snapshots e impedem substituir uma versão de teste antes da reversão.
+- Rotação do arquivo de importação: `private.rotate_academic_history_archive_batch` gera novo identificador de lote quando a assinatura SHA-256 é limpa para reimportação.
+- Reset: `sge_clear_school_statistics_on_reset` elimina estatísticas escolares quando a geração aumenta e inclui a contagem no relatório do reset.
+
+Foram lidos os corpos das funções de guarda e snapshot. As funções de teste reversível não são SECURITY DEFINER e usam `search_path=public, pg_temp`; as funções privilegiadas de reset/perfil usam `search_path` explícito. A revisão confirma a intenção estrutural, mas ainda não é um teste de execução de cenários concorrentes nem de rollback.
+
+## Próxima camada de reconstrução
+
+A estrutura relacional e os mecanismos de protecção próprios estão agora inventariados em contagem e em amostras de definições. Para tornar a réplica de staging reprodutível faltam: (1) extrair as colunas completas por tabela em blocos pequenos; (2) completar as expressões integrais das políticas e ACLs de funções/sequences; (3) inventariar publicação Realtime e objectos Storage; (4) comparar as definições actuais com as migrações versionadas no repositório para separar divergências reais de diferenças de timestamp/histórico.
