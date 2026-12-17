@@ -336,19 +336,22 @@
       if(!raw)continue;
       const payload=raw.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?{...raw.data,...raw}:raw;
       const identityId=String(payload.academic_student_id||payload.masterId||payload.id||'');
-      const candidate={...payload,id:payload.id||identityId,identity_id:identityId,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||''};
+      const candidate={...payload,id:payload.id||identityId,identity_id:identityId,name:payload.name||payload.full_name||payload.nome||payload.data?.nome||'',
+        process_number:payload.process_number||payload.processo||'',birth_date:payload.birth_date||payload.dnasc||'',sex:payload.sex||payload.sexo||''};
       const key=identityId||[norm(candidate.name),String(candidate.class_code||candidate.classe||'')].join('|');
       if(key&&!candidateMap.has(key))candidateMap.set(key,candidate);
     }
     const candidates=[...candidateMap.values()];
     return sourceRows.map(source=>{
       if(source.source_identity_status==='manual_review'){
-        const ambiguous=matching.evaluateMatch({name:source.source_full_name},candidates);
+        const ambiguous=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
+          birth_date:source.source_birth_date,sex:source.source_sex},candidates);
         return {...source,match_status:'manual_review',
           match_candidates:(ambiguous.candidates||[]).map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason})),
           match_reason:'ambiguous_source_workbook_identity'};
       }
-      const result=matching.evaluateMatch({name:source.source_full_name},candidates);
+      const result=matching.evaluateMatch({name:source.source_full_name,process_number:source.source_process_number,
+        birth_date:source.source_birth_date,sex:source.source_sex},candidates);
       if(result.decision==='auto_link')return {...source,match_status:'auto_matched',matched_student_id:result.student.id,matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
       if(result.decision==='manual_review')return {...source,match_status:'manual_review',match_candidates:result.candidates.map(c=>({id:c.student.id,name:c.student.name??c.student.full_name,score:c.score,reason:c.reason}))};
       return {...source,match_status:'new_student',match_reason:'no_exact_or_review_candidate'};
