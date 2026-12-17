@@ -134,6 +134,27 @@
     return 1 - current[b.length] / Math.max(a.length, b.length);
   }
 
+  function normalizeIdentityDate(value) {
+    const raw = String(value ?? '').trim();
+    let match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    if (match) return match[1] + '-' + match[2] + '-' + match[3];
+    match = raw.match(/^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/);
+    return match ? match[3] + '-' + match[2].padStart(2, '0') + '-' + match[1].padStart(2, '0') : '';
+  }
+
+  function identityConflict(source, candidate) {
+    const sourceProcess = normalizeProcessNumber(source?.process_number ?? source?.processNumber ?? source?.processo);
+    const candidateProcess = normalizeProcessNumber(candidate?.process_number ?? candidate?.processNumber ?? candidate?.processo);
+    if (sourceProcess && candidateProcess && sourceProcess !== candidateProcess) return 'process_number_conflict';
+    const sourceBirth = normalizeIdentityDate(source?.birth_date ?? source?.birthDate ?? source?.dnasc);
+    const candidateBirth = normalizeIdentityDate(candidate?.birth_date ?? candidate?.birthDate ?? candidate?.dnasc);
+    if (sourceBirth && candidateBirth && sourceBirth !== candidateBirth) return 'birth_date_conflict';
+    const sourceSex = String(source?.sex ?? source?.sexo ?? '').trim().toUpperCase();
+    const candidateSex = String(candidate?.sex ?? candidate?.sexo ?? '').trim().toUpperCase();
+    if (sourceSex && candidateSex && sourceSex !== candidateSex) return 'sex_conflict';
+    return '';
+  }
+
   function evaluateMatch(source, existingStudents, options) {
     const name = normalizeStudentName(source?.name ?? source?.full_name);
     if (!name) return { decision: 'manual_review', reason: 'missing_source_name', candidates: [] };
@@ -142,14 +163,19 @@
       .map(student => ({ student, name: normalizeStudentName(student.name ?? student.full_name) }))
       .filter(item => item.name);
     const exactNames = normalized.filter(item => compareNameTokens(name, item.name).sameName);
-    if (exactNames.length === 1) return { decision: 'auto_link', reason: 'exact_unique_name',
-      student: exactNames[0].student, candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }] };
+    if (exactNames.length === 1) {
+      const conflict = identityConflict(source, exactNames[0].student);
+      if (conflict) return { decision: 'manual_review', reason: conflict,
+        candidates: [{ student: exactNames[0].student, score: 1, reason: conflict }] };
+      return { decision: 'auto_link', reason: 'exact_unique_name',
+        student: exactNames[0].student, candidates: [{ student: exactNames[0].student, score: 1, reason: 'exact_unique_name' }] };
+    }
     if (exactNames.length > 1) return { decision: 'manual_review', reason: 'duplicate_exact_names',
       candidates: exactNames.map(item => ({ student: item.student, score: 1, reason: 'duplicate_exact_names' })) };
     const candidates = normalized.map(item => ({ ...item, comparison: compareNameTokens(name, item.name) }))
       .filter(item => item.comparison.matchedTokens >= 2)
       .map(item => ({ student: item.student, score: item.comparison.coverage,
-        reason: 'at_least_two_name_tokens_match', comparison: item.comparison }))
+        reason: identityConflict(source, item.student) || 'at_least_two_name_tokens_match', comparison: item.comparison }))
       .sort((a, b) => b.score - a.score);
     if (candidates.length) return { decision: 'manual_review', reason: 'at_least_two_name_tokens_match', candidates };
     return { decision: 'no_candidate', reason: 'fewer_than_two_name_tokens_match', candidates: [] };
