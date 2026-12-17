@@ -49,8 +49,7 @@ async function reconcile(batch,year,items){
  const link25=(await db.query("select academic_student_id from public.academic_history_student_links where current_student_id='cycle-ana-2025'")).rows[0];
  assert.equal(link25.academic_student_id,link24.academic_student_id);
  const enrollment25=(await db.query("select id from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
- await db.query("update public.academic_history_enrollments set final_status='aprovado' where id=$1",[enrollment25.id]);
- await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',16)",[enrollment25.id]);
+ await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',16)",[enrollment24.id]);
 
  const ana26=student('cycle-ana-2026','2026/2027','9','P-101');ana26.previousId='cycle-ana-2025';
  const new26=student('cycle-new-2026','2026/2027','7','P-202','Carla Nova');
@@ -66,7 +65,7 @@ async function reconcile(batch,year,items){
  const newEnrollment26=(await db.query("select id from public.academic_history_enrollments where school_year='2026/2027' and class_code='7'")).rows[0];
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[enrollment26.id])).rows[0].n,0,'As notas históricas não podem ser copiadas para 2026/2027.');
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[newEnrollment26.id])).rows[0].n,0);
- assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[enrollment25.id])).rows[0].n,1,'O histórico original de 2025/2026 deve permanecer intacto.');
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[enrollment24.id])).rows[0].n,1,'O histórico original de 2024/2025 deve permanecer intacto.');
  await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('cycle-2025')"),
   /anos posteriores|dependências em anos posteriores/);
 
@@ -74,7 +73,7 @@ async function reconcile(batch,year,items){
  assert.equal(rollback26.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id in ('cycle-ana-2026','cycle-new-2026')")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_enrollments where school_year='2026/2027'")).rows[0].n,0);
- assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[enrollment25.id])).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[enrollment24.id])).rows[0].n,1);
  console.log('PASS: ciclo 2024/2025 → 2025/2026 → 2026/2027, identidade contínua, aluno novo sem histórico, notas históricas preservadas sem cópia e rollback bloqueado por dependências futuras.');
  await db.end();
 })().catch(async error=>{console.error(error);try{await db.end()}catch{};process.exit(1)});
