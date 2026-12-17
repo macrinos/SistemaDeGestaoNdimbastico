@@ -149,8 +149,14 @@
     const sourceBirth = normalizeIdentityDate(source?.birth_date ?? source?.birthDate ?? source?.dnasc);
     const candidateBirth = normalizeIdentityDate(candidate?.birth_date ?? candidate?.birthDate ?? candidate?.dnasc);
     if (sourceBirth && candidateBirth && sourceBirth !== candidateBirth) return 'birth_date_conflict';
-    const sourceSex = String(source?.sex ?? source?.sexo ?? '').trim().toUpperCase();
-    const candidateSex = String(candidate?.sex ?? candidate?.sexo ?? '').trim().toUpperCase();
+    const normalizeSex = value => {
+      const sex = String(value ?? '').trim().toLocaleLowerCase('pt-PT');
+      if (/^(f|fem|feminino)$/.test(sex)) return 'F';
+      if (/^(m|masc|masculino)$/.test(sex)) return 'M';
+      return '';
+    };
+    const sourceSex = normalizeSex(source?.sex ?? source?.sexo);
+    const candidateSex = normalizeSex(candidate?.sex ?? candidate?.sexo);
     if (sourceSex && candidateSex && sourceSex !== candidateSex) return 'sex_conflict';
     return '';
   }
