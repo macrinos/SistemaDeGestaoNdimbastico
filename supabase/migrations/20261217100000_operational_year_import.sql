@@ -562,3 +562,5 @@ revoke all on function public.sge_commit_operational_year_import(jsonb) from pub
 revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
 grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
 grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
+
+-- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
