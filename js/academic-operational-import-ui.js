@@ -61,7 +61,7 @@ function renderPreview(){
   const needs=x.match_status==='manual_review';
   const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
    const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
-   const reason=c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
+   const reason=c.requires_transition_review?'Reprovado no ano anterior — VERIFICAR ALUNO':c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
   }).join('')+'</select>':'';
   const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
@@ -77,9 +77,9 @@ function rebuild(){
   const index=Number(select.dataset.index),id=select.value;
   if(!id)continue;
   const x=state.preview.students[index]?.source;
-  if(id==='__new__'){if(x){x.match_status='new_student';delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
+  if(id==='__new__'){if(x){x.match_status='new_student';x.requires_transition_review=false;delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
   const candidate=state.existing.find(s=>String(s.id)===String(id));
-  if(x&&candidate){x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';}
+  if(x&&candidate){x.requires_transition_review=!!candidate.requires_transition_review;x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';}
  }
  const year=$('sge-oper-import-year').value;
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
