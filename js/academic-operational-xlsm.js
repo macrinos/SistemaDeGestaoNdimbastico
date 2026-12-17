@@ -639,17 +639,21 @@
       const order=String(roster.source_order_number||'').trim();
       const finalCandidates=finalByStudent.get(key)||[];
       const finalByOrder=order?finalCandidates.filter(row=>String(row.source_order_number||'').trim()===order):[];
-      const finalRow=duplicateName?(finalByOrder.length===1?finalByOrder[0]:null):(finalCandidates.length===1?finalCandidates[0]:null);
+      const finalRow=finalCandidates.length===1?finalCandidates[0]:finalByOrder.length===1?finalByOrder[0]:null;
       const miniCandidates=miniByStudent.get(key)||[];
+      const miniCountsBySheet=new Map();for(const row of miniCandidates)miniCountsBySheet.set(row.source_sheet,(miniCountsBySheet.get(row.source_sheet)||0)+1);
+      const hasDuplicateMiniRows=[...miniCountsBySheet.values()].some(count=>count>1);
       const miniByOrder=order?miniCandidates.filter(row=>row.source_order_number===order):[];
-      const selectedMiniRows=duplicateName?(miniByOrder.length?miniByOrder:[]):miniCandidates;
+      const selectedMiniRows=(duplicateName||hasDuplicateMiniRows)?(miniByOrder.length?miniByOrder:[]):miniCandidates;
       const miniSheetCounts=new Map();for(const row of selectedMiniRows)miniSheetCounts.set(row.source_sheet,(miniSheetCounts.get(row.source_sheet)||0)+1);
       const duplicateMiniSheet=[...miniSheetCounts.values()].some(count=>count>1);
       const miniGrades=duplicateMiniSheet?[]:selectedMiniRows.flatMap(row=>row.grades||[]);
-      const identityAmbiguous=duplicateName&&(!order||rosterRows.filter(row=>row.source_name_normalized===key&&String(row.source_order_number||'').trim()===order).length!==1||!miniByOrder.length||finalByOrder.length!==1||duplicateMiniSheet);
+      const duplicateRosterOrder=duplicateName&&order&&rosterRows.filter(row=>row.source_name_normalized===key&&String(row.source_order_number||'').trim()===order).length!==1;
+      const identityAmbiguous=(duplicateName&&(!order||duplicateRosterOrder||!miniByOrder.length||finalByOrder.length!==1))||
+        (finalCandidates.length>1&&finalByOrder.length!==1)||(hasDuplicateMiniRows&&(!order||!miniByOrder.length||duplicateMiniSheet));
       const profileKey=FORMULA_PROFILES[metadata.source_school_year]?.[metadata.source_class_code]||'UNMAPPED_PROFILE';
       const reconciliation=finalRow?reconcileStudentGrades(miniGrades,finalRow,profileKey):{profile_key:profileKey,results:[],summary:{matched:0,proposals:0,review:0}};
-      return {...roster,source_identity_status:identityAmbiguous?'manual_review':duplicateName?'matched_by_name_and_order':'unique_name',
+      return {...roster,source_identity_status:identityAmbiguous?'manual_review':(duplicateName||finalCandidates.length>1||hasDuplicateMiniRows)?'matched_by_name_and_order':'unique_name',
         final_status:finalRow?.final_status||'',final_grades:finalRow?.grades||[],mini_grades:miniGrades,reconciliation,
         diagnostics:{has_final:!!finalRow,has_mini:miniGrades.length>0,identity_ambiguous:identityAmbiguous,
           final_grade_count:finalRow?.grades?.length||0,mini_grade_count:miniGrades.length}};
