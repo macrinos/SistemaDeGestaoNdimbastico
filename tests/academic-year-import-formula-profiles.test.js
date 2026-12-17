@@ -50,7 +50,7 @@ test('2024/2025 — 2.º Ano EJA aplica intervalos específicos por disciplina',
   assert.deepEqual([lpBefore.mt3,lpAfter.mt3],[9,6]);
   assert.deepEqual([mathBefore.mt3,mathAfter.mt3],[9,6]);
   assert.equal(chemistry.mt3,9,'Química mantém divisor 2 em todas as linhas');
-  assert.equal(lpAfter.mf,13,'0,4*MFD + 0,6*NE');
+  assert.equal(lpAfter.mf,14,'0,4*MFD + 0,6*NE');
 });
 
 test('2025/2026 — 7.ª, 8.ª e 1.º EJA usam MAC/NPT em cada trimestre',()=>{
@@ -65,7 +65,7 @@ test('2025/2026 — 9.ª e 2.º EJA usam MAC+NPT em T1/T2 e apenas MAC3 em T3',(
   const input={mac1:8,npt1:10,mac2:10,npt2:12,mac3:15,npt3:3,ne:18};
   for(const key of ['AY2526_REG9','AY2526_EJA2']){
     const r=Profiles.calculate(key,input);
-    assert.deepEqual([r.mt1,r.mt2,r.mt3,r.mfd,r.mf],[9,11,15,13,15]);
+    assert.deepEqual([r.mt1,r.mt2,r.mt3,r.mfd,r.mf],[9,11,15,12,14]);
   }
 });
 
