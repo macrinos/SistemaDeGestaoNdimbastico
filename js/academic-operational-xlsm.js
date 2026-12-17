@@ -399,7 +399,7 @@
             match_candidates:[{student:result.student,score:1,reason:'failed_student_appears_promoted'}].map(candidateSummary),
             match_reason:'failed_student_appears_promoted'};
         }
-        return {...source,match_status:'auto_matched',matched_student_id:result.student.id,
+        return {...source,match_status:'auto_matched',requires_transition_review:false,matched_student_id:result.student.id,
           matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
       }
       if(result.decision==='manual_review'){
