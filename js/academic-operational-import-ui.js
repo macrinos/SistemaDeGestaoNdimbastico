@@ -27,11 +27,11 @@ function invalidatePreview(){
 function renderPreview(){
  const p=state.preview;if(!p)return;
  const summary=$('sge-oper-import-summary');
- summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
+ summary.innerHTML='<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
  const errors=$('sge-oper-import-errors');
  const warningHtml=(p.warnings||[]).map(w=>{
   const context=[w.student,w.file].filter(Boolean).join(' · ')||'Classificação oficial aplicada';
-  const label=w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':w.code==='missing_final_row_included'?'Sem linha na Pauta Final — aluno incluído com Mini-Pautas':'Pauta Final prevalece';
+  const label=w.code==='failed_student_appears_promoted'?'⚠ Verificar Aluno':w.code==='desistente_ignored'?'Desistente ignorado':w.code==='student_without_grades_ignored'?'Sem classificações — ignorado':w.code==='official_final_only'?'Pauta Final usada sem Mini-Pauta':w.code==='missing_final_row_included'?'Sem linha na Pauta Final — aluno incluído com Mini-Pautas':'Pauta Final prevalece';
   const details=(w.details||[]).map(d=>{
    const parts=[d.discipline_name||d.discipline_code,d.grade_type,
     d.mini_value!==undefined?'Mini-Pauta: '+d.mini_value:null,
@@ -65,7 +65,8 @@ function renderPreview(){
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
   }).join('')+'</select>':'';
   const identity=[x.source.source_process_number?('Processo: '+x.source.source_process_number):'Processo: —',x.source.source_birth_date?('Nascimento: '+x.source.source_birth_date):'Nascimento: —',x.source.source_sex?('Sexo: '+x.source.source_sex):'Sexo: —'].join(' · ');
-  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+esc(x.match_status)+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
+  const status=x.source.requires_transition_review?'<span style="color:#b42318;font-weight:800">⚠ VERIFICAR ALUNO</span>':esc(x.match_status);
+  return '<tr><td>'+esc(x.source.source_full_name)+'</td><td>'+esc(x.student.classe)+' '+esc(x.student.turma)+'</td><td style="min-width:220px;font-size:11px">'+esc(identity)+'</td><td>'+status+'</td><td>'+select+'</td><td>'+x.notes.length+'</td></tr>';
  }).join('');
  $('sge-oper-import-confirm').disabled=!p.can_commit||!state.existingLoaded||state.previewOnly;
  $('sge-oper-import-confirm').textContent=state.previewOnly?'Pré-visualização apenas — migração pendente':p.can_commit?'Confirmar importação transaccional':'Resolver bloqueios para confirmar';
@@ -78,7 +79,7 @@ function rebuild(){
   const x=state.preview.students[index]?.source;
   if(id==='__new__'){if(x){x.match_status='new_student';delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
   const candidate=state.existing.find(s=>String(s.id)===String(id));
-  if(x&&candidate){x.match_status='auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason='manual_admin_selection';}
+  if(x&&candidate){x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';}
  }
  const year=$('sge-oper-import-year').value;
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
