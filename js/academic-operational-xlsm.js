@@ -264,7 +264,7 @@
     const sheet=workbook.Sheets[name],grid=gridFor(sheet),learningPath=/EJA/.test(metadata.source_class_code)?'eja':'regular';
     const headers=sheetHeaderRows(grid,learningPath,sheet);
     if(headers.disciplineRow<0||headers.gradeRow<0)throw new Error('Cabeçalhos de disciplina/classificação não reconhecidos na Pauta Final.');
-    const names=getNameColumns(grid),nameHeader=names.sort((a,b)=>b.row-a.row)[0];
+    const names=getNameColumns(grid),nameHeader=names.sort((a,b)=>a.row-b.row)[0];
     if(!nameHeader)throw new Error('Coluna de nomes não encontrada na Pauta Final.');
     const rows=[];
     for(let r=nameHeader.row+1;r<grid.length;r++){
@@ -367,7 +367,7 @@
     const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true,cellNF:true,raw:true});
     const learningPath=metadata.source_class_code.startsWith('EJA')?'eja':'regular';
     const rosterRows=[];
-    const rosterSheets=workbook.SheetNames.filter(name=>/lista.*alun|relacao.*nominal|dados.*pessoais|dados.*alun/i.test(norm(name)));
+    const rosterSheets=workbook.SheetNames.filter(name=>/lista.*alun|lista.*nominal|relacao.*nominal|dados.*pessoais|dados.*alun/i.test(norm(name)));
     for(const name of rosterSheets)rosterRows.push(...extractRosterSheet(name,workbook.Sheets[name],metadata));
     let finalRows=extractFinalRows(buffer,fileName,metadata,XLSX,workbook);
     if(!rosterRows.length){
