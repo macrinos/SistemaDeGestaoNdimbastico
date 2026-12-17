@@ -72,7 +72,7 @@ create policy operational_academic_years_admin_read on public.operational_academ
   for select to authenticated using (private.can_manage_operational_year_import());
 drop policy if exists operational_year_import_batches_admin_read on public.operational_year_import_batches;
 create policy operational_year_import_batches_admin_read on public.operational_year_import_batches
-  for select to authenticated using (private.can_manage_academic_history());
+  for select to authenticated using (private.can_manage_operational_year_import());
 
 create or replace function public.sge_commit_operational_year_import(p_payload jsonb)
 returns jsonb
@@ -311,8 +311,8 @@ declare
   v_identity uuid;
   v_current_snapshot jsonb;
 begin
-  if auth.uid() is null or not private.can_manage_academic_history() then
-    raise exception 'Apenas Administração/Secretaria podem reverter importações.' using errcode='42501';
+  if auth.uid() is null or not private.can_manage_operational_year_import() then
+    raise exception 'Apenas administradores activos podem reverter importações.' using errcode='42501';
   end if;
   select * into v_batch from public.operational_year_import_batches where batch_id=p_batch_id for update;
   if not found then raise exception 'Importação não encontrada.'; end if;
