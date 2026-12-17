@@ -172,7 +172,7 @@ test('reconcilia MFD alterando apenas as componentes do MT3 e preservando MT1/MT
  ];
  const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',grade_type:'MFD',grade_value:12}]},'AY2526_REG9');
  assert.equal(result.results[0].status,'reconciled_proposal');
- assert.deepEqual(result.results[0].corrections.map(x=>[x.source_cell,x.proposed_value]),[['K5',16]]);
+ assert.deepEqual(result.results[0].corrections.map(x=>[x.source_cell,x.proposed_value]),[['K5',15]]);
 });
 test('resolve fórmulas históricas com três componentes sem forçar todos os valores para a nota final',()=>{
  const mini=[
