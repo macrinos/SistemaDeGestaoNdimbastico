@@ -33,6 +33,8 @@ create table if not exists public.operational_year_roster_reconcile_items (
   identity_created boolean not null default false,
   link_id uuid not null references public.academic_history_student_links(id) on delete restrict,
   link_created boolean not null default false,
+  previous_link_id uuid references public.academic_history_student_links(id) on delete restrict,
+  previous_link_created boolean not null default false,
   enrollment_id uuid not null references public.academic_history_enrollments(id) on delete restrict,
   enrollment_created boolean not null default false,
   before_enrollment jsonb,
@@ -78,6 +80,8 @@ declare
   v_identity_created boolean;
   v_link public.academic_history_student_links%rowtype;
   v_link_created boolean;
+  v_previous_link_id uuid;
+  v_previous_link_created boolean:=false;
   v_enrollment public.academic_history_enrollments%rowtype;
   v_before_enrollment jsonb;
   v_after_enrollment jsonb;
@@ -169,6 +173,8 @@ begin
 
     v_previous_data:=null;
     v_current_data:=null;
+    v_previous_link_id:=null;
+    v_previous_link_created:=false;
     if v_previous_id is not null then
       if v_year='2024/2025' then raise exception 'O primeiro ano operacional não pode associar alunos a anos anteriores.'; end if;
       select data into v_previous_data from public.alunos
@@ -209,7 +215,8 @@ begin
         v_identity_created:=true;
         insert into public.academic_history_student_links(
           academic_student_id,current_student_id,current_school_year,linked_by,link_method
-        ) values(v_academic_id,v_previous_id,v_prior,auth.uid(),'migration');
+        ) values(v_academic_id,v_previous_id,v_prior,auth.uid(),'migration') returning id into v_previous_link_id;
+        v_previous_link_created:=true;
       end if;
     elsif v_current_data is not null then
       select l.academic_student_id into v_academic_id from public.academic_history_student_links l
@@ -327,11 +334,11 @@ begin
 
     insert into public.operational_year_roster_reconcile_items(
       batch_id,student_id,student_created,before_student_data,after_student_data,
-      academic_student_id,identity_created,link_id,link_created,enrollment_id,enrollment_created,
-      before_enrollment,after_enrollment
+      academic_student_id,identity_created,link_id,link_created,previous_link_id,previous_link_created,
+      enrollment_id,enrollment_created,before_enrollment,after_enrollment
     ) values(v_batch,v_student_id,v_current_data is null,v_before_data,v_after_data,
-      v_academic_id,v_identity_created,v_link.id,v_link_created,v_enrollment.id,v_enrollment_created,
-      v_before_enrollment,v_after_enrollment);
+      v_academic_id,v_identity_created,v_link.id,v_link_created,v_previous_link_id,v_previous_link_created,
+      v_enrollment.id,v_enrollment_created,v_before_enrollment,v_after_enrollment);
 
     insert into public.academic_history_audit_log(
       entity_type,entity_id,action,before_data,after_data,reason,actor_id
@@ -339,6 +346,10 @@ begin
       case when v_current_data is null then 'created' else 'updated' end,
       v_before_data,v_after_data,'Reconciliação nominal do ano lectivo '||v_year,auth.uid());
 
+    if coalesce(v_item->>'requires_transition_review','false')='true'
+       or coalesce(v_enrollment.final_observation,'') ilike '%VERIFICAR ALUNO%' then
+      v_review:=v_review+1;
+    end if;
     v_return_students:=v_return_students||jsonb_build_array(v_after_data);
   end loop;
 
@@ -346,9 +357,10 @@ begin
     insert into public.operational_academic_years(
       school_year,status,is_first_operational_year,source_fingerprint,imported_by,last_import_batch_id
     ) values(v_year,'imported',v_year='2024/2025',v_fingerprint,auth.uid(),v_batch);
-  else
+  elsif v_operational_year.status='rolled_back' then
     update public.operational_academic_years
-       set source_fingerprint=v_fingerprint,last_import_batch_id=v_batch
+       set status='imported',is_first_operational_year=(v_year='2024/2025'),
+           source_fingerprint=v_fingerprint,last_import_batch_id=null
      where school_year=v_year;
   end if;
 
@@ -420,6 +432,9 @@ begin
 
     if v_item.link_created then
       delete from public.academic_history_student_links where id=v_item.link_id;
+    end if;
+    if v_item.previous_link_created and v_item.previous_link_id is not null then
+      delete from public.academic_history_student_links where id=v_item.previous_link_id;
     end if;
     if v_item.identity_created and not exists(
       select 1 from public.academic_history_student_links l where l.academic_student_id=v_item.academic_student_id
