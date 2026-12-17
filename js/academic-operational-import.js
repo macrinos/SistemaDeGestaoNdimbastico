@@ -34,7 +34,7 @@
     };
     return aliases[n]||text(name);
   };
-  const noteId=(studentId,discipline,year)=>studentId+'__'+discipline+'__'+String(year||'').replace(/\\//g,'_');
+  const noteId=(studentId,discipline,year)=>studentId+'__'+discipline+'__'+String(year||'').replaceAll('/','_');
   const unwrapStudent=raw=>{
     const data=raw?.data&&typeof raw.data==='object'&&!Array.isArray(raw.data)?raw.data:{};
     return {...data,...(raw||{}),nome:raw?.nome||raw?.name||raw?.full_name||data.nome||data.name||data.full_name||''};
