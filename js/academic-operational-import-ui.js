@@ -1,7 +1,7 @@
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
-const state={books:[],preview:null,existing:[],yearExists:false};
+const state={books:[],preview:null,existing:[],yearExists:false,hasOperationalYears:false};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
@@ -32,7 +32,7 @@ function rebuild(){
   if(x&&candidate){x.match_status='auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason='manual_admin_selection';}
  }
  const year=$('sge-oper-import-year').value;
- state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,existingYear:state.yearExists});
+ state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,existingYear:state.yearExists,isFirstOperationalYear:!state.hasOperationalYears});
  renderPreview();
 }
 async function loadBooks(){
@@ -43,7 +43,7 @@ async function loadBooks(){
  const c=client();if(!c)throw new Error('Ligação Supabase não disponível.');
  const {data:years,error}=await c.from('operational_academic_years').select('school_year').limit(100);
  if(error)throw error;
- state.yearExists=(years||[]).some(x=>x.school_year===year);
+ state.yearExists=(years||[]).some(x=>x.school_year===year);state.hasOperationalYears=(years||[]).length>0;
  state.books=[];
  for(const file of files){
   const parsed=await parser.parseWorkbookBuffer(await file.arrayBuffer(),{matchStudents:true,currentStudents:state.existing,priorYearStudents:[]});
