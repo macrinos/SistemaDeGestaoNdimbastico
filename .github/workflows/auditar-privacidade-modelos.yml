@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/pauta-xlsm-correccoes
+      - security/audit-school-data
     paths:
       - 'scripts/audit-xlsm-privacy.mjs'
       - '.github/workflows/auditar-privacidade-modelos.yml'
