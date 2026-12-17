@@ -215,7 +215,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     simulation:'PASS',
     books:files.length,
     year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
-    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,blocked_missing_final_rows:9,committed:false},
+    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,included_missing_final_rows:9,blocked_identity_reviews:identityReviews,committed:false},
     final_database_state:'baseline_restored',
     production_access:false,
     pii_written_or_logged:false
