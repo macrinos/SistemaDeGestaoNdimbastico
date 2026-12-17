@@ -10120,6 +10120,16 @@ function _impParseWorkbookRows(rows){
         turn:_impFindHeaderIndex(row,aliases.turn),
         notes:_impFindHeaderIndex(row,aliases.notes)
       };
+      // Layout oficial das listas do SGE: Ordem=A, Matrícula=B, Nome=C,
+      // Idade=D, Género=E, Língua=F, Vez=G e Observações=H.
+      if(map.name===2 && map.age===3){
+        if(map.order<0) map.order=0;
+        if(map.enrollment<0) map.enrollment=1;
+        if(map.gender<0) map.gender=4;
+        if(map.language<0) map.language=5;
+        if(map.turn<0) map.turn=6;
+        if(map.notes<0) map.notes=7;
+      }
       // Nas listas oficiais, "Matrícula" aparece na linha imediatamente abaixo
       // de "Número / Nome / Idade / Género".
       const next=rows[i+1]||[];
@@ -10188,7 +10198,7 @@ function _impMarkDuplicates(students){
     const mat=String(student.enrollment||'').trim().toLowerCase();
     const name=_normalizarNomeComparacao(student.name);
     const key=mat?'mat:'+mat:'nome:'+name;
-    if((mat && seenEnrollment.has(mat)) || (!mat && seenName.has(name))){
+    if((mat && seenEnrollment.has(mat)) || seenName.has(name)){
       student._duplicate=true;
       student.warnings.push('Possível duplicado dentro do ficheiro');
       duplicateCount++;
@@ -10218,7 +10228,8 @@ function _impRenderPreview(){
     '<div><strong>'+duplicates+'</strong><span>Possíveis duplicados</span></div>'+
     '<div><strong>'+warningRows+'</strong><span>Com avisos</span></div>'+
     '<p style="grid-column:1/-1;margin:4px 0 0;color:var(--tx2)">Ficheiro: '+_impEscapeHtml(state.fileName)+' · '+state.headerBlocks+' cabeçalhos/blocos detectados.</p>'+
-    (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'');
+    (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'')+
+    (duplicates?'<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="imp-incluir-duplicados" style="width:16px;height:16px"> Incluir também os possíveis duplicados (requer revisão da lista).</label>':'');
   const sample=state.students.slice(0,20);
   table.innerHTML='<div class="tbl-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Linha</th><th>Matrícula</th><th>Nome</th><th>Idade</th><th>Género</th><th>Língua</th><th>Estado</th></tr></thead><tbody>'+
     sample.map(s=>'<tr'+(s._duplicate?' style="background:rgba(239,68,68,.08)"':'')+'><td>'+s.sourceRow+'</td><td>'+_impEscapeHtml(s.enrollment||'—')+'</td><td>'+_impEscapeHtml(s.name)+'</td><td>'+(s.age??'—')+'</td><td>'+_impEscapeHtml(s.gender||'—')+'</td><td>'+_impEscapeHtml(s.language||'—')+'</td><td>'+_impEscapeHtml(s._duplicate?'Duplicado':(s.warnings.length?s.warnings.join('; '):'OK'))+'</td></tr>').join('')+
@@ -10227,8 +10238,15 @@ function _impRenderPreview(){
   area.style.display='block';
   choose.style.display='none';
   confirm.style.display='';
-  confirm.disabled=!valid.length;
-  confirm.textContent=valid.length?'✅ Confirmar importação ('+valid.length+')':'Sem registos elegíveis';
+  const toggle=document.getElementById('imp-incluir-duplicados');
+  const countToImport=valid.length+(toggle&&toggle.checked?duplicates:0);
+  if(toggle) toggle.addEventListener('change',()=>{
+    const n=valid.length+(toggle.checked?duplicates:0);
+    confirm.disabled=!n;
+    confirm.textContent=n?'✅ Confirmar importação ('+n+')':'Sem registos elegíveis';
+  });
+  confirm.disabled=!countToImport;
+  confirm.textContent=countToImport?'✅ Confirmar importação ('+countToImport+')':'Sem registos elegíveis';
 }
 
 async function processarExcel(file){
@@ -10244,6 +10262,21 @@ async function processarExcel(file){
       const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
       const result=_impParseWorkbookRows(rows);
       const duplicateCount=_impMarkDuplicates(result.students);
+      const existing=await getAllAlunosAno();
+      const existingNames=new Set(existing
+        .filter(a=>a.anoLectivo===S.ano && a.classe===c && a.turma===t)
+        .map(a=>_normalizarNomeComparacao(a.nome)));
+      const existingMats=new Set(existing
+        .filter(a=>a.anoLectivo===S.ano && a.classe===c && a.turma===t && a.matricula)
+        .map(a=>String(a.matricula).trim().toLowerCase()));
+      for(const student of result.students){
+        const nameKey=_normalizarNomeComparacao(student.name);
+        const matKey=String(student.enrollment||'').trim().toLowerCase();
+        if(!student._duplicate && (existingNames.has(nameKey) || (matKey && existingMats.has(matKey)))){
+          student._duplicate=true;
+          student.warnings.push('Já existe nesta classe/turma/ano lectivo');
+        }
+      }
       _impExcelPreview={
         fileName:file.name||'Ficheiro Excel',
         classCode:c, turma:t, periodo:gv('imp-per'), lingua:gv('imp-lng'),
@@ -10280,10 +10313,11 @@ async function confirmarImportacaoExcel(){
       .map(a=>String(a.matricula).trim().toLowerCase()));
     let cnt=0, skipped=0;
     for(const student of state.students){
-      if(student._duplicate){ skipped++; continue; }
+      const includeDuplicates=!!document.getElementById('imp-incluir-duplicados')?.checked;
+      if(student._duplicate && !includeDuplicates){ skipped++; continue; }
       const nameKey=_normalizarNomeComparacao(student.name);
       const matKey=String(student.enrollment||'').trim().toLowerCase();
-      if(nomesExistentes.has(nameKey) || (matKey && matriculasExistentes.has(matKey))){
+      if(!includeDuplicates && (nomesExistentes.has(nameKey) || (matKey && matriculasExistentes.has(matKey)))){
         skipped++;
         continue;
       }
