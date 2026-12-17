@@ -81,6 +81,11 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const closedBatch=payload({batch:'roster-closed-year',year:'2025/2026',items:[item(closedStudent,{previous:'roster-stu-2024',current:'roster-stu-2025'})]});
  await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(closedBatch)]),/ano lectivo .* activo ou concluído/i);
  await db.query("update public.operational_academic_years set status='imported' where school_year='2025/2026'");
+ const conflictingMaster=student({id:'roster-master-conflict',year:'2025/2026',classCode:'8'});
+ conflictingMaster.masterId='master-inventado';
+ const conflictBatch=payload({batch:'roster-master-conflict',year:'2025/2026',items:[item(conflictingMaster,{previous:'roster-stu-2024'})]});
+ await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(conflictBatch)]),/masterId do payload diverge/i);
+ assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-master-conflict'")).rows[0].n,0);
 
  // A mesma lista/fingerprint é idempotente.
  const duplicate=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
