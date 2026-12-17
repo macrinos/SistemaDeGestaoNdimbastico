@@ -10294,6 +10294,30 @@ function _impRenderPreview(){
   confirm.disabled=!countToImport;
   confirm.textContent=countToImport?'✅ Confirmar importação ('+countToImport+')':'Sem registos elegíveis';
 }
+function _impSelectWorksheet(workbook){
+  const names=Array.isArray(workbook&&workbook.SheetNames)?workbook.SheetNames:[];
+  const candidates=[];
+  const ordered=names.map((name,index)=>({name,index}))
+    .sort((a,b)=>{
+      const an=_impNormHeader(a.name),bn=_impNormHeader(b.name);
+      const ap=an==='lista'||an==='listas'?0:1;
+      const bp=bn==='lista'||bn==='listas'?0:1;
+      return ap-bp||a.index-b.index;
+    });
+  for(const item of ordered){
+    const sheet=workbook.Sheets[item.name];
+    if(!sheet) continue;
+    const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:false});
+    const result=_impParseWorkbookRows(rows);
+    if(result.groups.length){
+      candidates.push({sheetName:item.name,rows,result,priority:_impNormHeader(item.name)==='lista'||_impNormHeader(item.name)==='listas'?1:0,index:item.index});
+    }
+  }
+  candidates.sort((a,b)=>b.result.groups.length-a.result.groups.length||
+    b.result.students.length-a.result.students.length||b.priority-a.priority||a.index-b.index);
+  return candidates[0]||null;
+}
+
 async function processarExcel(file){
   cancelarPreviewExcel();
   const c=gv('imp-cls'),t=gv('imp-trm');
@@ -10302,11 +10326,10 @@ async function processarExcel(file){
   reader.onload=async e=>{
     try{
       const wb=XLSX.read(e.target.result,{type:'array',cellDates:false});
-      const firstSheet=wb.SheetNames[0];
-      if(!firstSheet) throw new Error('O ficheiro não contém folhas de cálculo.');
-      const ws=wb.Sheets[firstSheet];
-      const rows=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false});
-      const result=_impParseWorkbookRows(rows);
+      if(!wb.SheetNames.length) throw new Error('O ficheiro não contém folhas de cálculo.');
+      const selectedSheet=_impSelectWorksheet(wb);
+      if(!selectedSheet) throw new Error('Não foi encontrada nenhuma folha com listas de alunos reconhecíveis (Nome e Idade).');
+      const {sheetName,rows,result}=selectedSheet;
       if(!result.groups.length){
         _impExcelPreview={fileName:file.name||'Ficheiro Excel',groups:[],issues:result.issues,headerBlocks:result.headerBlocks};
         (window.toast||function(){})('Não foi possível identificar listas de alunos neste ficheiro.','error');
@@ -10321,7 +10344,7 @@ async function processarExcel(file){
         .filter(a=>a.anoLectivo===S.ano&&a.classe===c&&a.turma===t&&a.matricula)
         .map(a=>String(a.matricula).trim().toLowerCase()));
       _impExcelPreview={
-        fileName:file.name||'Ficheiro Excel',
+        fileName:file.name||'Ficheiro Excel',sheetName,
         classCode:c,turma:t,periodo:gv('imp-per'),lingua:gv('imp-lng'),
         groups:result.groups,issues:result.issues,headerBlocks:result.headerBlocks,
         selectedGroupIndex:0,existingNames,existingMats,declaredTotal:result.declaredTotal
