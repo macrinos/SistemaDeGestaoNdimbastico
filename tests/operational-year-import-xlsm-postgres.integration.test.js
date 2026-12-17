@@ -97,6 +97,8 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(await countRows('select count(*)::int n from public.alunos'),242);
   assert.equal(await countRows('select count(*)::int n from public.academic_history_enrollments'),242);
   assert.equal(await countRows('select count(*)::int n from public.notas'),3122);
+  assert.ok(await countRows("select count(*)::int n from public.academic_history_grades where grade_type='OTHER' and assessment_period='MF'" )>0,
+    'As classificações MF pós-exame devem ser preservadas como OTHER/MF, sem se confundirem com MFD.');
 
   const firstYearStudents=firstPreview.payload.students.map(item=>item.student);
   const secondBooks=anonymizeAndMatch(parsedBooks,'2025/2026',firstYearStudents,anon);
