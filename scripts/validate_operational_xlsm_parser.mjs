@@ -14,14 +14,14 @@ let failed=0;
 for(const file of files){
   const buffer=fs.readFileSync(path.join(dir,file));
   try{
-    if(/2024\\s*a\\s*2025/i.test(file)){
+    if(/2024\s*a\s*2025/i.test(file)){
       const wb=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true});
       for(const sheetName of wb.SheetNames){
         if(!parser.classifyDiscipline(sheetName,'regular')&&!parser.classifyDiscipline(sheetName,'eja'))continue;
         const ws=wb.Sheets[sheetName],labels=[],formulas=[];
         for(const address of Object.keys(ws||{})){
           if(address[0]==='!')continue;
-          const m=address.match(/^([A-Z]+)(\\d+)$/);if(!m)continue;
+          const m=address.match(/^([A-Z]+)(\d+)$/);if(!m)continue;
           const row=Number(m[2]);
           if(row<=15){
             const value=ws[address]?.w??ws[address]?.v;
