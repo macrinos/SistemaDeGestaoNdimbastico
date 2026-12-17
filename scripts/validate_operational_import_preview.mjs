@@ -1,0 +1,58 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const require=createRequire(import.meta.url);
+const XLSX=require('xlsx');
+const history=require('../js/academic-history-xlsm.js');
+const matching=require('../js/academic-history-matching.js');
+const parser=require('../js/academic-operational-xlsm.js');
+const Import=require('../js/academic-operational-import.js');
+globalThis.XLSX=XLSX;
+global.window={XLSX,AcademicHistoryXLSM:history,AcademicHistoryMatching:matching};
+const dir=path.join(process.cwd(),'modelos-historico-escolar');
+const files=fs.readdirSync(dir).filter(name=>/\\.xlsm$/i.test(name)).sort();
+assert.equal(files.length,10,`Esperados 10 livros operacionais; encontrados ${files.length}.`);
+const groups=new Map();
+for(const file of files){
+  const buffer=fs.readFileSync(path.join(dir,file));
+  const parsed=parser.parseWorkbookBuffer(buffer,file,{XLSX,matchStudents:true,currentStudents:[],priorYearStudents:[]});
+  const year=parsed.metadata.source_school_year;
+  assert.ok(['2024/2025','2025/2026'].includes(year),`Ano não suportado em ${file}: ${year}`);
+  assert.ok(parsed.formula_profile_key&&parsed.formula_profile_key!=='UNMAPPED_PROFILE',`Perfil de fórmulas em falta: ${file}`);
+  assert.ok(parsed.students.length>0,`Lista nominal vazia: ${file}`);
+  if(!groups.has(year))groups.set(year,[]);
+  groups.get(year).push({fileName:file,parsed});
+}
+assert.equal(groups.size,2,'Os livros devem estar separados em exactamente dois anos lectivos.');
+for(const year of ['2024/2025','2025/2026']){
+  const workbooks=groups.get(year)||[];
+  assert.equal(workbooks.length,5,`Esperados cinco livros em ${year}; encontrados ${workbooks.length}.`);
+  const preview=Import.buildPreview({
+    workbooks,
+    existingStudents:[],
+    schoolYear:year,
+    existingYear:false,
+    isFirstOperationalYear:year==='2024/2025'
+  });
+  assert.equal(preview.payload.school_year,year);
+  assert.equal(preview.summary.students,workbooks.reduce((n,b)=>n+b.parsed.students.length,0));
+  assert.ok(preview.errors.length>0,`A pré-visualização de ${year} não detectou os bloqueios conhecidos; exige revisão.`);
+  const errorsByCode={};
+  for(const error of preview.errors)errorsByCode[error.code]=(errorsByCode[error.code]||0)+1;
+  const byClass={};
+  for(const item of preview.students)byClass[item.student.classe]=(byClass[item.student.classe]||0)+1;
+  // Não escrever nomes, números de processo ou classificações nos logs de CI.
+  console.log(JSON.stringify({
+    year,
+    books:workbooks.length,
+    students:preview.summary.students,
+    classes:byClass,
+    notes:preview.summary.notes,
+    errors:preview.summary.errors,
+    can_commit:preview.can_commit,
+    errors_by_code:errorsByCode
+  }));
+  assert.equal(preview.can_commit,false,`A importação de ${year} não pode ser confirmada enquanto houver divergências.`);
+}
+console.log('PASS: pré-visualização operacional isolada dos 10 livros, por ano lectivo, sem escrita.');
