@@ -136,9 +136,9 @@
 
   function normalizeIdentityDate(value) {
     const raw = String(value ?? '').trim();
-    let match = raw.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+    let match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (match) return match[1] + '-' + match[2] + '-' + match[3];
-    match = raw.match(/^(\\d{1,2})[\\/. -](\\d{1,2})[\\/. -](\\d{4})$/);
+    match = raw.match(/^(\d{1,2})[\/. -](\d{1,2})[\/. -](\d{4})$/);
     return match ? match[3] + '-' + match[2].padStart(2, '0') + '-' + match[1].padStart(2, '0') : '';
   }
 
