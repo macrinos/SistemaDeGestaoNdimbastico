@@ -93,6 +93,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2025'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_enrollments where school_year='2025/2026'")).rows[0].n,0);
 
+ const firstSnapshot=(await db.query("select after_enrollment from public.operational_year_roster_reconcile_items where batch_id='roster-2024'")).rows[0].after_enrollment;
+ await db.query("update public.academic_history_enrollments set final_status=$2,final_observation=$3,updated_at=$4::timestamptz where id=$1",
+  [firstEnrollment.id,firstSnapshot.final_status,firstSnapshot.final_observation,firstSnapshot.updated_at]);
  await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024')"));
  await db.query("delete from public.academic_history_grades where enrollment_id=$1",[firstEnrollment.id]);
  const firstRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024') as result");
