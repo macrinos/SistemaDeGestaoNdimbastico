@@ -52,9 +52,13 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from pglast import parse_sql
-          path = Path("supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql")
-          statements = parse_sql(path.read_text(encoding="utf-8"))
-          print(f"PASS: {path.name} — {len(statements)} PostgreSQL statements parsed.")
+          paths = [
+              Path("supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql"),
+              Path("supabase/migrations/20261217130000_academic_history_correction_sessions.sql"),
+          ]
+          for path in paths:
+              statements = parse_sql(path.read_text(encoding="utf-8"))
+              print(f"PASS: {path.name} — {len(statements)} PostgreSQL statements parsed.")
           PY
       - name: Create Supabase-compatible test roles
         run: |
