@@ -226,7 +226,7 @@
     const nameHeader=nameHeaders.sort((a,b)=>a.row-b.row)[0];
     let nameCol=nameHeader?.col??2,firstDataRow=nameHeader?nameHeader.row+1:15;
     if(nameHeader&&nameHeader.row>25)firstDataRow=16;
-    const hasExplicitMFD=grid.slice(0,Math.min(grid.length,Math.max(1,firstDataRow))).some(row=>(row||[]).some(cell=>classifyGradeType(cellText(cell))==='MFD'));
+    const hasExplicitMFD=grid.slice(0,Math.min(grid.length,Math.max(1,firstDataRow+1))).some(row=>(row||[]).some(cell=>classifyGradeType(cellText(cell))==='MFD'));
     const rows=[];
     for(let r=firstDataRow;r<grid.length;r++){
       const row=grid[r]||[],name=cellText(row[nameCol]);
