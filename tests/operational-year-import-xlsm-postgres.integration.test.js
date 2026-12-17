@@ -122,6 +122,14 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
 
   const firstYearStudents=firstPreview.payload.students.map(item=>item.student);
   const secondBooks=anonymizeAndMatch(parsedBooks,'2025/2026',firstYearStudents,anon);
+  console.log('SECOND_YEAR_MATCH_BY_FILE',JSON.stringify(secondBooks.map(book=>({
+    file:book.fileName,
+    total:book.parsed.students.length,
+    auto:book.parsed.students.filter(row=>row.match_status==='auto_matched').length,
+    new:book.parsed.students.filter(row=>row.match_status==='new_student').length,
+    manual:book.parsed.students.filter(row=>row.match_status==='manual_review').length,
+    reasons:[...new Set(book.parsed.students.filter(row=>row.match_status==='manual_review').flatMap(row=>(row.match_candidates||[]).map(candidate=>candidate.reason)))]
+  }))));
   const secondPreview=Import.buildPreview({
     workbooks:secondBooks,existingStudents:firstYearStudents,schoolYear:'2025/2026',
     existingYear:false,isFirstOperationalYear:false
