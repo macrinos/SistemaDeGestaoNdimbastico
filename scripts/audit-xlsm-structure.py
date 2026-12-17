@@ -1,6 +1,6 @@
 from pathlib import Path
 from openpyxl import load_workbook
-import json, re, sys
+import json
 
 ROOT = Path(".")
 files = sorted(list(ROOT.glob("*.xlsm")) + list((ROOT / "modelos-historico-escolar").glob("*.xlsm")))
@@ -8,44 +8,33 @@ report = []
 for path in files:
     item = {"file": str(path), "size": path.stat().st_size, "sheets": []}
     try:
-        wb_formula = load_workbook(path, read_only=False, data_only=False, keep_vba=True)
-        wb_values = load_workbook(path, read_only=True, data_only=True, keep_vba=True)
-        item["defined_names"] = list(wb_formula.defined_names.keys())[:40]
-        for ws in wb_formula.worksheets:
-            wsv = wb_values[ws.title]
-            formulas = []
-            for row in ws.iter_rows():
-                for cell in row:
-                    if isinstance(cell.value, str) and cell.value.startswith("="):
-                        formulas.append({"cell": cell.coordinate, "formula": cell.value[:180], "cached": wsv[cell.coordinate].value})
-            nonempty = []
-            for row in ws.iter_rows():
+        wf = load_workbook(path, read_only=True, data_only=False, keep_vba=True)
+        wv = load_workbook(path, read_only=True, data_only=True, keep_vba=True)
+        item["defined_names"] = list(wf.defined_names.keys())[:40]
+        for ws in wf.worksheets:
+            vs = wv[ws.title]
+            samples, formulas = [], []
+            max_row, max_col = ws.max_row or 0, ws.max_column or 0
+            scan_rows, scan_cols = min(max_row, 350), min(max_col, 45)
+            for row_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=scan_rows, min_col=1, max_col=scan_cols), 1):
                 cells = []
                 for cell in row:
                     if cell.value is not None:
-                        val = cell.value
-                        if isinstance(val, str):
-                            val = val[:100]
-                        cells.append([cell.coordinate, val])
-                if cells:
-                    nonempty.append(cells)
-            sample = nonempty[:24]
-            if len(nonempty) > 24:
-                sample += nonempty[24:30]
+                        value = cell.value[:100] if isinstance(cell.value, str) else cell.value
+                        cells.append([cell.coordinate, value])
+                    if isinstance(cell.value, str) and cell.value.startswith("=") and len(formulas) < 35:
+                        formulas.append({"cell": cell.coordinate, "formula": cell.value[:180], "cached": vs[cell.coordinate].value})
+                if cells and len(samples) < 45:
+                    samples.append(cells)
             item["sheets"].append({
-                "name": ws.title,
-                "state": ws.sheet_state,
-                "max_row": ws.max_row,
-                "max_column": ws.max_column,
-                "freeze_panes": str(ws.freeze_panes) if ws.freeze_panes else None,
-                "merged_ranges": [str(x) for x in list(ws.merged_cells.ranges)[:25]],
-                "nonempty_row_count": len(nonempty),
-                "sample_rows": sample,
-                "formula_count": len(formulas),
-                "formula_examples": formulas[:18],
+                "name": ws.title, "state": ws.sheet_state,
+                "max_row": max_row, "max_column": max_col,
+                "scan_limit": [scan_rows, scan_cols],
+                "sample_rows": samples,
+                "formula_examples_first_350_rows": formulas,
+                "formula_scan_truncated": max_row > scan_rows or max_col > scan_cols,
             })
-        wb_formula.close()
-        wb_values.close()
+        wf.close(); wv.close()
     except Exception as exc:
         item["error"] = repr(exc)
     report.append(item)
