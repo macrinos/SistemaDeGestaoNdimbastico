@@ -223,6 +223,12 @@ begin
       select data into v_current_data from public.alunos
        where id=v_current_id and data->>'anoLectivo'=v_year for update;
       if not found then raise exception 'O aluno existente % não pertence ao ano de destino (%).',v_current_id,v_year; end if;
+      if v_previous_data is not null
+         and nullif(v_current_data->>'masterId','') is not null
+         and nullif(v_previous_data->>'masterId','') is not null
+         and v_current_data->>'masterId'<>v_previous_data->>'masterId' then
+        raise exception 'O ID actual e o candidato do ano anterior têm masterId diferentes. Revisão manual obrigatória.';
+      end if;
     else
       select data into v_current_data from public.alunos where id=v_student_id for update;
       if found and v_current_data->>'anoLectivo' is distinct from v_year then
