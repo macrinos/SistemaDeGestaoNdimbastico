@@ -237,7 +237,7 @@ begin
        from public.academic_history_student_links l
        where l.current_student_id=v_previous_id and l.current_school_year=v_prior;
       if v_academic_id is null and nullif(v_previous_data->>'masterId','') is not null then
-        select count(*)::integer,min(s.id) into v_identity_count,v_academic_id
+        select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
         from public.academic_history_students s
         where s.identity_data->>'masterId'=v_previous_data->>'masterId';
         if v_identity_count>1 then
@@ -247,7 +247,7 @@ begin
       if v_academic_id is null then
         v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_previous_data->>'processo','')),'[^a-z0-9]','','g'),'');
         if v_process_normalized is not null then
-          select count(*)::integer,min(s.id) into v_identity_count,v_academic_id
+          select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
           from public.academic_history_students s
           where s.process_number_normalized=v_process_normalized;
           if v_identity_count>1 then
@@ -276,6 +276,14 @@ begin
       on conflict(current_student_id,current_school_year) do nothing
       returning id into v_previous_link_id;
       v_previous_link_created:=v_previous_link_id is not null;
+      if v_previous_link_id is null then
+        select * into v_link from public.academic_history_student_links l
+         where l.current_student_id=v_previous_id and l.current_school_year=v_prior;
+        if not found or v_link.academic_student_id<>v_academic_id then
+          raise exception 'Conflito de identidade no vínculo do ano anterior para %.',v_previous_id;
+        end if;
+        v_previous_link_id:=v_link.id;
+      end if;
     elsif v_current_data is not null then
       select l.academic_student_id into v_academic_id from public.academic_history_student_links l
        where l.current_student_id=v_student_id and l.current_school_year=v_year;
