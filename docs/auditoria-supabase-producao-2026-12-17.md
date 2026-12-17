@@ -261,3 +261,35 @@ Não foram consultados nomes de ficheiros nem conteúdos de objectos Storage. O 
 O catálogo devolveu 65 funções/procedures em `public/private`. Foram identificadas 9 funções `SECURITY DEFINER` privadas e 5 públicas; as restantes rotinas são invoker/trigger helpers. A função `private.can_manage_academic_history()` é invoker (não SECURITY DEFINER), usa `search_path='' ` e é usada pelas rotinas privadas de escrita para validar o perfil da sessão. A função de protecção de perfis é trigger-only e não tem EXECUTE directo concedido aos papéis verificados.
 
 O inventário inclui ainda as rotinas de Conselho (`sge_conselho_guardar_voto`, `sge_conselho_concluir`, `sge_conselho_decisoes_ano`), transição/fecho do ano, Histórico Escolar, snapshots reversíveis, sincronização de geração e reset. A análise funcional integral das 65 rotinas ainda não foi concluída; o objectivo desta fase é preservar assinaturas, permissões, dependências e definições, sem as executar.
+
+
+## ACL e privilégios predefinidos — aprofundamento
+
+### Privilégios predefinidos para novos objectos
+
+Foram confirmadas entradas `pg_default_acl` para os roles criadores `postgres` e `supabase_admin` no esquema `public`:
+
+- Novas tabelas: privilégios SQL amplos para `anon`, `authenticated`, `postgres` e `service_role` (incluindo SELECT/INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER e MAINTAIN).
+- Novas sequences: SELECT/USAGE/UPDATE para os mesmos papéis.
+- Novas funções: EXECUTE para os mesmos papéis.
+
+Isto é compatível com o modelo habitual de permissões da Data API Supabase, em que RLS deve restringir o acesso efectivo. Na produção actual, todas as 35 tabelas próprias públicas têm RLS activo. O risco é de regressão futura: uma tabela pública criada sem RLS herdará privilégios SQL para `anon`. Portanto, todas as futuras migrações devem activar RLS e criar políticas explícitas na mesma migração, antes de disponibilizar a tabela.
+
+### Execução de funções por anon
+
+Foram identificadas funções com EXECUTE para `anon` e/ou PUBLIC. As duas funções de escrita do Fecho do Ano com EXECUTE para anon são invoker (não SECURITY DEFINER) e começam por validar `auth.uid()` e `private.is_admin()` antes de qualquer escrita:
+
+- `public.begin_academic_year_closure(text,text)`
+- `public.consolidate_academic_year_results(uuid,text,text,jsonb,jsonb,jsonb)`
+
+Assim, a concessão de EXECUTE não permite a um pedido anónimo iniciar ou consolidar um fecho, dado o controlo de autorização explícito. Ainda assim, a permissão é desnecessária e deve ser revista numa futura migração de hardening, após verificar os chamadores do frontend.
+
+Outras permissões EXECUTE para anon correspondem a funções trigger-only (`set_updated_at`, `sge_enforce_reset_generation`, `sge_clear_school_statistics_on_reset`) ou à leitura do contador `sge_get_reset_generation()`. Funções trigger-only não são invocáveis como funções SQL normais; `sge_get_reset_generation()` expõe apenas o contador de geração.
+
+### Sequências de auditoria
+
+Ao contrário da leitura inicial por `information_schema.role_table_grants`, a verificação directa de ACLs confirmou que anon tem SELECT/USAGE/UPDATE nas duas sequences de auditoria (`academic_history_audit_log_id_seq` e `academic_year_audit_log_id_seq`). É uma consequência dos privilégios predefinidos; não concede por si só acesso aos registos de auditoria. Recomenda-se restringir o acesso directo às sequences numa migração de hardening, depois de validar o uso por funções e clientes.
+
+### Snapshot de privilégios predefinidos
+
+O ficheiro `docs/auditoria-supabase/snapshot-default-privileges-2026-12-17.sql` contém as 24 entradas observadas em `pg_default_acl`. É um registo do estado de produção, não uma recomendação para copiar cegamente para staging ou produção.
