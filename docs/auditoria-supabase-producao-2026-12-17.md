@@ -147,3 +147,21 @@
 - Os metadados das colunas foram contados e inspeccionados, mas a exportação integral de todas as definições de colunas, constraints, índices e políticas foi demasiado extensa para ser validada num único retorno. A extração deve continuar por tabela/lotes pequenos.
 - Os corpos das 14 funções `SECURITY DEFINER` ainda não foram auditados; é necessário rever `search_path`, verificação de identidade/autorização e privilégios de execução antes de considerar a réplica funcional.
 - Nenhuma alteração foi executada na base de dados de produção ou no projecto Testes.
+
+
+## Revisão inicial das funções SECURITY DEFINER
+
+Foram inspeccionadas as definições das cinco funções `SECURITY DEFINER` do esquema `public`:
+
+- `find_academic_history_import_by_sha256(text)`: exige `auth.uid()` e valida `private.can_manage_academic_history()`; valida o formato SHA-256 antes da consulta. Executável por authenticated, não por anon.
+- `handle_new_auth_user()`: trigger de criação de perfil; atribui perfil inicial de administrador apenas quando ainda não existe administrador activo e o email corresponde ao endereço inicial configurado. Não é executável directamente por anon/authenticated (função trigger).
+- `sge_enforce_reset_generation()`: trigger de protecção das escritas; valida o cabeçalho de geração. A função tem EXECUTE concedido a anon/authenticated, mas é uma função trigger, não invocável como função SQL normal. Rever futuramente a necessidade de revogar EXECUTE a PUBLIC por higiene de privilégios.
+- `sge_execute_system_reset(uuid)`: executável apenas por `service_role` entre os papéis testados; valida se o UUID recebido corresponde a um perfil admin activo antes de executar a limpeza transaccional. Não está executável por anon/authenticated. O backend que a invoca continua a ser parte crítica do perímetro de segurança.
+- `sge_get_reset_generation()`: executável por anon/authenticated/service_role; devolve apenas o número da geração, não dados escolares. A exposição parece intencional para validação do cliente, mas deve ser confirmada com a implementação do frontend.
+
+Todas as cinco funções usam `search_path` definido explicitamente. Nas funções privadas SECURITY DEFINER também foi confirmado `search_path='' ` (lista vazia), o que reduz risco de resolução de objectos por schemas não confiáveis. Os corpos das nove funções privadas ainda não foram analisados individualmente.
+
+### Conclusão provisória de segurança
+- Não foi detectada, nesta amostra, uma função de reset executável por anon/authenticated.
+- A função de geração expõe apenas um contador; o trigger de guarda tem ACL de execução ampla, mas não é directamente invocável como função comum.
+- Esta revisão não substitui auditoria integral de grants, dependências, políticas e corpos das funções privadas.
