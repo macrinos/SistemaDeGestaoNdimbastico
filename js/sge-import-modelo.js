@@ -416,10 +416,10 @@
 
     h += '<div id="im-prog" style="display:none;margin:8px 0"><progress id="im-bar" max="100" value="0" style="width:100%"></progress><div id="im-prog-t" style="font-size:11px"></div></div>';
     var totalTodas = blocos.reduce(function (n, b) { return n + b.alunos.length; }, 0);
-    h += '<div class="mo-ft" style="flex-wrap:wrap"><button class="btn btn-s" id="im-outro" type="button">📁 Outro ficheiro</button>' +
+    h += '<div class="mo-ft" style="flex-wrap:wrap;position:sticky;bottom:0;z-index:5;background:var(--bg1);margin:18px -24px -24px;padding:14px 24px 24px;box-shadow:0 -8px 18px rgba(0,0,0,.08)"><button class="btn btn-s" id="im-outro" type="button">📁 Outro ficheiro</button>' +
       '<button class="btn btn-s" id="im-cancel" type="button">Cancelar</button>' +
-      '<button class="btn btn-p" id="im-go" type="button">✅ Importar listas seleccionadas</button>' +
-      '<button class="btn btn-p" id="im-go-all" type="button">📚 Importar todas as listas (' + blocos.length + ' · ' + totalTodas + ' alunos)</button></div>';
+      '<button class="btn btn-p" id="im-go" type="button" style="flex:1 1 220px;min-height:42px;white-space:normal">✅ Importar listas seleccionadas</button>' +
+      '<button class="btn btn-p" id="im-go-all" type="button" style="flex:1 1 220px;min-height:42px;white-space:normal">📚 Importar todas as listas (' + blocos.length + ' · ' + totalTodas + ' alunos)</button></div>';
     $('im-corpo').innerHTML = h;
 
     $('im-outro').addEventListener('click', function () { $('im-input').click(); });
