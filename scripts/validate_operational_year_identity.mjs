@@ -162,7 +162,7 @@ for(let i=0;i<matched.length;i++){
     const previous=identity.rows.find(row=>row.year==='2024/2025');
     const current=identity.rows.find(row=>row.year==='2025/2026');
     if(previous&&current&&previous.class_code!==current.class_code)
-      assert.match(String(previous.final_status||'').normalize('NFD').replace(/\\p{M}/gu,'').toLowerCase(),/^(aprovado|apto|transita)$/,'Não pode haver progressão automática de reprovados.');
+      assert.match(String(previous.final_status||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase(),/^(aprovado|apto|transita)$/,'Não pode haver progressão automática de reprovados.');
   }else if(result.match_status!=='manual_review'&&result.match_status!=='new_student'){
     assert.fail('Estado de correspondência inesperado.');
   }
