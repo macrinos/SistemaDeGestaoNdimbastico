@@ -80,7 +80,8 @@ begin
 
       if v_current_value is not distinct from v_new_value then
         continue;
-      elsif v_current_value is not distinct from v_old_value then
+      elsif (not (v_before ? v_data_key) and v_old_value is not null)
+         or v_current_value is not distinct from v_old_value then
         v_after:=v_after||jsonb_build_object(v_data_key,v_new_value);
         v_changed_fields:=v_changed_fields+1;
       else
