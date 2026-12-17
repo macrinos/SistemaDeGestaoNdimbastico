@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-operational-xlsm-parser3-operational-mfd9';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-operational-xlsm-parser3-operational-mfd10';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -21,7 +21,7 @@ const PRECACHE_ASSETS = [
   '/js/academic-history.js',
   '/js/academic-history-xlsm.js',
   '/js/academic-operational-xlsm.js?v=20261217-parser4',
-  '/js/academic-operational-import.js?v=20261217-import7',
+  '/js/academic-operational-import.js?v=20261217-import8',
   '/js/academic-operational-import-ui.js?v=20261217-ui2',
   '/js/academic-history-matching.js?v=20261217-operational-identity1',
   '/js/certificados.js?v=20261217-operational-mfd1',

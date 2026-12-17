@@ -215,3 +215,12 @@ test('aluno com Mini-Pautas mas sem linha na Pauta Final continua a bloquear',()
  assert.equal(p.can_commit,false);
  assert.ok(p.errors.some(e=>e.code==='missing_final_row'));
 });
+
+
+test('Pauta Final prevalece sobre uma indicação contraditória de desistente na lista',()=>{
+ const source=row({source_status:'desistente',final_status:'aprovado',diagnostics:{has_final:true,has_mini:true}});
+ const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students.length,1);
+ assert.equal(p.ignored_students.length,0);
+});

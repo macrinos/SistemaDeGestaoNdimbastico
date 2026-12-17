@@ -60,7 +60,7 @@
         const officialGrades=row.final_grades||[];
         const gradeValues=[...(row.mini_grades||[]),...officialGrades];
         const hasAnyGrade=gradeValues.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&g.grade_value!==''&&Number.isFinite(Number(g.grade_value)));
-        const sourceStatus=norm(row.source_status||row.final_status||'');
+        const sourceStatus=norm(row.diagnostics?.has_final?row.final_status:(row.source_status||row.final_status||''));
         const ignoredReason=/desist/.test(sourceStatus)?'desistente':(!hasAnyGrade?'sem_classificacoes':'');
         if(ignoredReason){
           const ignored={student:row.source_full_name,file:book.fileName||meta.file_name||'',
