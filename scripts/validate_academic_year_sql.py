@@ -38,11 +38,11 @@ def main() -> None:
     manual = (ROOT / "supabase/migrations/20261215195000_manual_academic_history_term_edits.sql").read_text(encoding="utf-8")
 
     core_compact = re.sub(r"\s+", "", core.lower())
-    operational_compact = re.sub(r"\\s+", "", operational.lower())
+    operational_compact = re.sub(r"\s+", "", operational.lower())
     checks = {
         "stable academic identity table": "academic_history_students" in core,
-        "annual identity link uniqueness": "academic_history_student_links" in core and "unique(current_student_id,current_school_year)" in core_compact,
-        "annual enrollment uniqueness": "academic_history_enrollments" in core and "unique(academic_student_id,class_code,school_year)" in core_compact,
+        "annual identity link uniqueness": "academic_history_student_links" in core and "academic_history_student_links_current_unique" in core_compact and "current_student_id,current_school_year" in core_compact,
+        "annual enrollment uniqueness": "academic_history_enrollments" in core and "academic_history_enrollments_student_class_year_unique" in core_compact and "academic_student_id,class_code,school_year" in core_compact,
         "operational import remains transactional RPC": "sge_commit_operational_year_import" in operational_compact,
         "operational import has rollback RPC": "sge_rollback_operational_year_import" in operational_compact,
         "remote-year reopen guard is explicitly present for review": "v_active_year" in reopen and "reopen_academic_year_closure" in reopen,
