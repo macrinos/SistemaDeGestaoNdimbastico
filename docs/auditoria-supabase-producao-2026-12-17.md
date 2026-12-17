@@ -239,3 +239,25 @@ Foram lidos os corpos das funções de guarda e snapshot. As funções de teste 
 ## Próxima camada de reconstrução
 
 A estrutura relacional e os mecanismos de protecção próprios estão agora inventariados em contagem e em amostras de definições. Para tornar a réplica de staging reprodutível faltam: (1) extrair as colunas completas por tabela em blocos pequenos; (2) completar as expressões integrais das políticas e ACLs de funções/sequences; (3) inventariar publicação Realtime e objectos Storage; (4) comparar as definições actuais com as migrações versionadas no repositório para separar divergências reais de diferenças de timestamp/histórico.
+
+
+## Realtime, Storage e inventário de rotinas
+
+### Realtime
+
+A publicação `supabase_realtime` contém 14 tabelas públicas: `alunos`, `cfg`, `chat_comunicados`, `comunicados_store`, `config`, `conversas_privadas`, `historico`, `msgs_conversas`, `notas`, `profiles`, `school_settings`, `teacher_permissions`, `typing_indicators` e `users`. As tabelas de Histórico Escolar e Fecho do Ano não estão nesta publicação. A reconstrução deve manter esta selecção exacta até existir decisão funcional em contrário.
+
+### Storage
+
+Foram encontrados dois buckets:
+
+- `academic-year-archives`: privado, limite 100 MiB, apenas ZIP. As políticas de `storage.objects` restringem leitura/inserção a utilizadores autenticados administradores; a eliminação só é permitida para objectos órfãos (sem registo correspondente em `academic_year_archives`).
+- `school-assets`: público, limite 5 MiB, formatos PNG/JPEG/WebP/GIF/SVG. A leitura pública é intencional segundo a política `school_assets_public_read`; inserção/actualização/eliminação estão limitadas a administradores activos autenticados.
+
+Não foram consultados nomes de ficheiros nem conteúdos de objectos Storage. O inventário registou apenas metadados dos buckets e políticas.
+
+### Rotinas SQL
+
+O catálogo devolveu 65 funções/procedures em `public/private`. Foram identificadas 9 funções `SECURITY DEFINER` privadas e 5 públicas; as restantes rotinas são invoker/trigger helpers. A função `private.can_manage_academic_history()` é invoker (não SECURITY DEFINER), usa `search_path='' ` e é usada pelas rotinas privadas de escrita para validar o perfil da sessão. A função de protecção de perfis é trigger-only e não tem EXECUTE directo concedido aos papéis verificados.
+
+O inventário inclui ainda as rotinas de Conselho (`sge_conselho_guardar_voto`, `sge_conselho_concluir`, `sge_conselho_decisoes_ano`), transição/fecho do ano, Histórico Escolar, snapshots reversíveis, sincronização de geração e reset. A análise funcional integral das 65 rotinas ainda não foi concluída; o objectivo desta fase é preservar assinaturas, permissões, dependências e definições, sem as executar.
