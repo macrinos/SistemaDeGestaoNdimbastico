@@ -54,6 +54,7 @@ jobs:
       - run: node --check js/certificados-docx.js
       - run: node --check js/documents-models.js
       - run: npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz jszip @xmldom/xmldom --audit
+      - run: node scripts/validate_operational_xlsm_parser.mjs
       - run: node --test tests/academic-history-xlsm.test.js tests/academic-operational-xlsm.test.js tests/academic-history-matching.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js tests/academic-history-import-report.test.js tests/conselho-document-generators.integration.test.js
       - name: Generate and inspect both certificate DOCX models
         run: node scripts/validate_docx_generation.mjs
