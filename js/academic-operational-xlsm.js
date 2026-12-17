@@ -261,6 +261,31 @@
       }
       if(grades.length)rows.push({source_full_name:name,source_name_normalized:norm(name).toUpperCase(),source_sheet:sheetName,source_row:r+1,grades});
     }
+    // Alguns livros antigos têm a primeira linha de alunos preenchida manualmente,
+    // enquanto as linhas seguintes usam fórmulas. Inferimos apenas fórmulas
+    // relativas à mesma linha quando o mesmo padrão aparece repetidamente.
+    const templates=new Map();
+    for(const row of rows)for(const grade of row.grades){
+      if(!grade.raw_formula||!grade.source_cell)continue;
+      const sourceRow=Number(grade.source_row),refs=formulaRefs(grade.raw_formula);
+      if(!refs.length||!refs.every(ref=>Number(ref.match(/\\d+$/)?.[0])===sourceRow))continue;
+      const column=String(grade.source_cell).replace(/\\d+$/,'');
+      const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type,column].join('|');
+      const pattern=grade.raw_formula.replace(/(\\$?[A-Z]{1,3}\\$?)\\d+/g,(_,prefix)=>prefix+'{ROW}');
+      const current=templates.get(key);
+      if(!current)templates.set(key,{pattern,count:1});
+      else if(current.pattern===pattern)current.count++;
+    }
+    for(const row of rows)for(const grade of row.grades){
+      if(grade.raw_formula||!grade.source_cell)continue;
+      const column=String(grade.source_cell).replace(/\\d+$/,'');
+      const key=[grade.discipline_code,grade.discipline_variant||'',grade.grade_type,column].join('|');
+      const template=templates.get(key);
+      if(template?.count>=2){
+        grade.raw_formula=template.pattern.replace(/\\{ROW\\}/g,String(grade.source_row));
+        grade.formula_inferred=true;
+      }
+    }
     return rows;
   }
   function extractFinalRows(buffer,fileName,metadata,XLSX,workbook){
@@ -389,9 +414,16 @@
     };
     let leaves=[];
     if(options?.period==='3'){
-      const mt3=(miniRows||[]).find(g=>g.discipline_code===targetRecord.discipline_code&&
-        (g.discipline_variant||'')===(targetRecord.discipline_variant||'')&&g.grade_type==='MT3');
-      if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
+      const directThirdTermInputs=formulaRefs(targetRecord.raw_formula||'')
+        .map(ref=>byCell.get(ref))
+        .filter(grade=>grade&&['MAC3','NPT3','NPP3','NP3'].includes(grade.grade_type));
+      if(directThirdTermInputs.length){
+        leaves=[...new Set(directThirdTermInputs.flatMap(grade=>getLeaves(grade.source_cell,new Set())))];
+      }else{
+        const mt3=(miniRows||[]).find(g=>g.discipline_code===targetRecord.discipline_code&&
+          (g.discipline_variant||'')===(targetRecord.discipline_variant||'')&&g.grade_type==='MT3');
+        if(mt3?.source_cell)leaves=getLeaves(mt3.source_cell,new Set());
+      }
     }
     if(!leaves.length&&targetRecord.source_cell)leaves=getLeaves(targetRecord.source_cell,new Set());
     leaves=[...new Set(leaves)];
