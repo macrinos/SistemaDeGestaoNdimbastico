@@ -666,11 +666,20 @@ begin
   if new.status='opened' and old.status is distinct from new.status
      and exists(
        select 1 from public.academic_history_change_sets c
-       where c.school_year=new.school_year
-         and c.status='applied'
+       where c.status='applied'
          and c.council_review_status='pending'
+         and (
+           c.school_year=new.school_year
+           or exists(
+             select 1 from public.academic_history_change_dependencies d
+             where d.change_set_id=c.id
+               and d.school_year=new.school_year
+               and d.dependency_type='later_enrollment'
+               and d.dependency_status='affected'
+           )
+         )
      ) then
-    raise exception 'Existem correcções históricas pendentes de ratificação do Conselho para o ano lectivo %.',new.school_year;
+    raise exception 'Existem correcções históricas pendentes de ratificação do Conselho que afectam o ano lectivo %.',new.school_year;
   end if;
   return new;
 end;
