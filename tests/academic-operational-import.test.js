@@ -202,7 +202,7 @@ test('desistente sem Pauta Final é ignorado e fica no relatório de auditoria',
 
 test('aluno sem classificações numéricas é ignorado e reportado',()=>{
  const source=row({mini_grades:[],final_grades:[],diagnostics:{has_final:false,has_mini:false}});
- const p=Import.buildPreview({workbooks:[workbook([source,row()])],schoolYear:'2024/2025'});
+ const p=Import.buildPreview({workbooks:[workbook([source,row({source_full_name:'Beatriz Manuel',source_name_normalized:'BEATRIZ MANUEL',source_order_number:'2',source_process_number:'P002'})])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);
  assert.equal(p.students.length,1);
  assert.equal(p.ignored_students[0].reason,'sem_classificacoes');
