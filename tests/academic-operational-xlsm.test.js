@@ -388,3 +388,26 @@ test('recalcula MFD de 2025/2026 usando os MT oficiais já reconciliados',()=>{
  assert.equal(result.results.at(-1).status,'matched');
  assert.equal(result.results.at(-1).calculated_value,10);
 });
+
+test('isola referências de fórmulas entre folhas com as mesmas coordenadas Excel',()=>{
+ const mini=[];
+ const add=(discipline,sheet,values)=>{
+  const cells=['E15','F15','G15','H15','I15','J15','K15','L15','M15','O15'];
+  const types=['MAC1','NPT1','MT1','MAC2','NPT2','MT2','MAC3','NPT3','MT3','MFD'];
+  const formulas=['','','(E15+F15)/2','','','(H15+I15)/2','','','(K15+L15)/2','(G15+J15+M15)/3'];
+  types.forEach((type,i)=>mini.push({discipline_code:discipline,grade_type:type,grade_value:values[i],
+   source_grade_value:values[i],source_cell:cells[i],source_sheet:sheet,raw_formula:formulas[i]}));
+ };
+ add('lingua_portuguesa','Língua Portuguesa',[10,10,10,10,10,10,10,10,10,10]);
+ add('matematica','Matemática',[4,4,4,4,4,4,4,4,4,4]);
+ const grades=[];
+ for(const discipline of ['lingua_portuguesa','matematica']){
+  for(const [type,value] of [['MT1',discipline==='lingua_portuguesa'?10:4],['MT2',discipline==='lingua_portuguesa'?10:4],
+   ['MT3',discipline==='lingua_portuguesa'?10:4],['MFD',discipline==='lingua_portuguesa'?10:4]])
+   grades.push({discipline_code:discipline,grade_type:type,grade_value:value});
+ }
+ const result=parser.reconcileStudentGrades(mini,{grades},'AY2526_REG7');
+ const mfd=result.results.filter(x=>x.grade_type==='MFD');
+ assert.deepEqual(mfd.map(x=>x.status),['matched','matched']);
+ assert.deepEqual(mfd.map(x=>x.calculated_value),[10,4]);
+});
