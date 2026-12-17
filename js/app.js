@@ -14022,7 +14022,7 @@ async function abrirAnoDetalhe(ano) {
     try{closure=await window.AcademicHistory.getYearClosureStatus(ano);}
     catch(error){console.warn('[Histórico Escolar] Não foi possível verificar o fecho do ano:',error);}
   }
-  const canEditYear=!!(closure&&['archived','opened'].includes(closure.status));
+  const canEditYear=!!(closure&&['archived','opened','reopened'].includes(closure.status));
   const isVipUser=!!(currentUser&&currentUser.role==='admin'&&canEditYear&&_modoEdicaoAnoAnt);
   if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.listRetroactiveCorrections==='function'){
     try{corrections=await window.AcademicHistory.listRetroactiveCorrections(ano)||[];}
@@ -14051,7 +14051,7 @@ async function abrirAnoDetalhe(ano) {
         <div>${escHTML(change.reason||'')}</div>
         <div class="muted">Matrículas posteriores: ${Number(impact.later_enrollments_affected||0)} · Conflitos manuais: ${Number(impact.manual_override_conflicts||0)} · Conselho: ${escHTML(change.council_review_status||'n/a')}</div>
         ${pending?'<button class="btn btn-s btn-xs btn-ratificar-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Ratificar após Conselho</button>':''}
-        ${canRollback?'<button class="btn btn-s btn-xs btn-reverter-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Reverter correcção</button>':''}
+        ${canRollback&&isVipUser?'<button class="btn btn-s btn-xs btn-reverter-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Reverter correcção</button>':''}
       </div>`;
     });
     html+='</div>';
@@ -14099,13 +14099,26 @@ async function abrirAnoDetalhe(ano) {
     btn.addEventListener('click', () => imprimirTermoUnicoAnoAnt(btn.dataset.id, ano));
   });
   const reopenButton=detalheBody.querySelector('#btn-reabrir-edicao-ano-ant');
-  if(reopenButton)reopenButton.addEventListener('click',()=>{
-    if(_modoEdicaoAnoAnt){_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';abrirAnoDetalhe(ano);return;}
-    const reason=window.prompt('Indique o motivo para reabrir '+ano+' para correcções históricas (mínimo 10 caracteres).');
-    if(reason===null)return;
-    if(String(reason).trim().length<10){window.toast?.('O motivo deve ter pelo menos 10 caracteres.','error');return;}
-    if(!window.confirm('Abrir uma sessão de correcção auditada para '+ano+'? O Ano Lectivo activo não será alterado.'))return;
-    _motivoEdicaoAnoAnt=String(reason).trim();_modoEdicaoAnoAnt=true;abrirAnoDetalhe(ano);
+  if(reopenButton)reopenButton.addEventListener('click',async()=>{
+    reopenButton.disabled=true;
+    try{
+      if(_modoEdicaoAnoAnt){
+        if(_sessaoCorrecaoHistoricaId)await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);
+        _sessaoCorrecaoHistoricaId=null;_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';
+        window.toast?.('Sessão histórica encerrada e auditada.','success');
+        await abrirAnoDetalhe(ano);return;
+      }
+      const reason=window.prompt('Indique o motivo para reabrir '+ano+' para correcções históricas (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason).trim().length<10)throw new Error('O motivo deve ter pelo menos 10 caracteres.');
+      if(!window.confirm('Abrir uma sessão de correcção auditada para '+ano+'? O Ano Lectivo activo e cfg/main não serão alterados.'))return;
+      const session=await window.AcademicHistory.openHistoricalCorrectionSession(closure.id,String(reason).trim());
+      _sessaoCorrecaoHistoricaId=session.session_id;
+      _motivoEdicaoAnoAnt=String(reason).trim();_modoEdicaoAnoAnt=true;
+      window.toast?.('Sessão de correcção histórica aberta no servidor. Expira às '+new Date(session.expires_at).toLocaleTimeString('pt-PT')+'.','success');
+      await abrirAnoDetalhe(ano);
+    }catch(error){window.toast?.(error.message||String(error),'error');}
+    finally{reopenButton.disabled=false;}
   });
   detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn=>{
     btn.addEventListener('click',()=>editarHistoricoCentralAno(btn.dataset.enrollmentId,ano).catch(error=>window.toast?.(error.message||String(error),'error')));
