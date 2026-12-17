@@ -157,3 +157,33 @@ test('normaliza Educação Laboral para o currículo EJA sem misturar currículo
  assert.equal(parser.classifyDiscipline('Educação Laboral','eja').code,'educacao_laboral_empreendedorismo');
  assert.equal(parser.classifyDiscipline('Educação Laboral','regular').code,'educacao_laboral');
 });
+
+test('reconcilia MFD alterando apenas as componentes do MT3 e preservando MT1/MT2',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MAC1',grade_value:8,source_cell:'E5'},
+  {discipline_code:'matematica',grade_type:'NPT1',grade_value:12,source_cell:'F5'},
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:10,source_cell:'G5',raw_formula:'AVERAGE(E5,F5)'},
+  {discipline_code:'matematica',grade_type:'MAC2',grade_value:10,source_cell:'H5'},
+  {discipline_code:'matematica',grade_type:'NPT2',grade_value:10,source_cell:'I5'},
+  {discipline_code:'matematica',grade_type:'MT2',grade_value:10,source_cell:'J5',raw_formula:'AVERAGE(H5,I5)'},
+  {discipline_code:'matematica',grade_type:'MAC3',grade_value:10,source_cell:'K5'},
+  {discipline_code:'matematica',grade_type:'MT3',grade_value:10,source_cell:'M5',raw_formula:'K5'},
+  {discipline_code:'matematica',grade_type:'MFD',grade_value:10,source_cell:'N5',raw_formula:'AVERAGE(G5,J5,M5)'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',grade_type:'MFD',grade_value:12}]},'AY2526_REG9');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.deepEqual(result.results[0].corrections.map(x=>[x.source_cell,x.proposed_value]),[['K5',16]]);
+});
+test('resolve fórmulas históricas com três componentes sem forçar todos os valores para a nota final',()=>{
+ const mini=[
+  {discipline_code:'matematica',grade_type:'MAC1',grade_value:6,source_cell:'E5'},
+  {discipline_code:'matematica',grade_type:'NPP1',grade_value:8,source_cell:'F5'},
+  {discipline_code:'matematica',grade_type:'NPT1',grade_value:9,source_cell:'G5'},
+  {discipline_code:'matematica',grade_type:'MT1',grade_value:12,source_cell:'H5',raw_formula:'(E5+F5+G5)/2'}
+ ];
+ const result=parser.reconcileStudentGrades(mini,{grades:[{discipline_code:'matematica',grade_type:'MT1',grade_value:10}]},'AY2425_REG7');
+ assert.equal(result.results[0].status,'reconciled_proposal');
+ assert.equal(result.results[0].corrections.length,3);
+ const proposed=result.results[0].corrections.reduce((sum,x)=>sum+x.proposed_value,0);
+ assert.equal(parser.roundSystemGrade(proposed/2),10);
+});
