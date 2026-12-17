@@ -68,7 +68,13 @@ for (const item of cases) {
           candidates.push({ linha: index + 1, cabecalhos: headers, seguintes: sheetRows.slice(index + 1, index + 4).map(nextRow => nextRow.slice(0, 8).map((value, col) => ({ coluna: col + 1, preenchida: String(value ?? '').trim() !== '', numerica: /^\\d+$/.test(String(value ?? '').trim()) }))) });
         }
       });
-      return { folha: sheetName, grupos: parsedSheet.groups.length, alunos: parsedSheet.students.length, candidatos: candidates };
+      const columnStats = Array.from({ length: 8 }, (_, column) => ({
+        coluna: column + 1,
+        preenchidas: sheetRows.filter(row => String(row[column] ?? '').trim() !== '').length,
+        numericas: sheetRows.filter(row => /^\\d+$/.test(String(row[column] ?? '').trim())).length
+      }));
+      const sampleRows = sheetRows.map((row, index) => ({ linha: index + 1, cells: row.slice(0, 8).map((value, column) => String(value ?? '').trim() !== '' ? { coluna: column + 1, tipo: typeof value, numerica: /^\\d+$/.test(String(value).trim()), tamanho: String(value).length } : null).filter(Boolean) })).filter(x => x.cells.length).slice(0, 24);
+      return { folha: sheetName, grupos: parsedSheet.groups.length, alunos: parsedSheet.students.length, candidatos: candidates, columnStats, sampleRows };
     });
     console.log(JSON.stringify({ ficheiro: item.file, diagnostico: diagnostics.filter(x => x.candidatos.length || x.grupos) }, null, 2));
     throw new Error('Nenhuma folha com listas de alunos reconhecíveis: ' + item.file);
