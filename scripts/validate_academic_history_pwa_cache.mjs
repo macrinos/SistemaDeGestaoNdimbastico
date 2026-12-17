@@ -9,5 +9,5 @@ for(const asset of ['js/app.js','js/academic-history.js']){
   assert.ok(html.includes(url),'index.html must load '+url);
   assert.ok(sw.includes('/'+url),'Service Worker must precache /'+url);
 }
-assert.match(sw,/const SW_VERSION = '[^']*retroactive-history-sessions1'/,'Service Worker cache version must be bumped');
+assert.match(sw,/const SW_VERSION = '[^']*roster-reconcile-20261217-1'/,'Service Worker cache version must be bumped for roster reconciliation.');
 console.log('PASS: index.html and Service Worker precache the same version of the retroactive-history modules.');
