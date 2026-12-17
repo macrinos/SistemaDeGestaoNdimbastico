@@ -109,10 +109,12 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(secondPreview.summary.students,264);
   assert.equal(secondPreview.summary.matched_students,83,
     'Os 83 nomes únicos comuns entre anos devem preservar a identidade mestre.');
-  assert.equal(secondPreview.summary.new_students,181);
+  assert.equal(secondPreview.students.filter(item=>item.match_status==='manual_review').length,181,
+    'Os 181 casos sem correspondência inequívoca devem permanecer em revisão manual, nunca ser declarados novos automaticamente.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,9);
-  assert.equal(secondPreview.errors.filter(error=>error.code!=='missing_final_row').length,0,
-    'Não devem surgir bloqueios de identidade ou reconciliação adicionais.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,181);
+  assert.equal(secondPreview.errors.filter(error=>!['missing_final_row','identity_review'].includes(error.code)).length,0,
+    'Não devem surgir bloqueios de reconciliação adicionais.');
   assert.equal(secondPreview.can_commit,false,
     '2025/2026 deve ficar bloqueado pelos nove alunos sem Pauta Final.');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
