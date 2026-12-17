@@ -125,6 +125,11 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const thirdRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2026') as result");
  assert.equal(thirdRollback.rows[0].result.status,'rolled_back');
  await db.query("delete from public.academic_history_grades where enrollment_id=$1",[nextEnrollment.id]);
+ const secondSnapshots=(await db.query("select enrollment_id,after_enrollment from public.operational_year_roster_reconcile_items where batch_id='roster-2025'")).rows;
+ for(const snap of secondSnapshots){
+  await db.query("update public.academic_history_enrollments set final_status=$2,final_observation=$3,attempt_number=$4,updated_at=$5::timestamptz where id=$1",
+   [snap.enrollment_id,snap.after_enrollment.final_status,snap.after_enrollment.final_observation,snap.after_enrollment.attempt_number,snap.after_enrollment.updated_at]);
+ }
 
  // A reversão não pode apagar um aluno que já recebeu notas.
  await db.query("insert into public.notas(id,data) values('roster-note-later',jsonb_build_object('alunoId','roster-stu-2025'))");
