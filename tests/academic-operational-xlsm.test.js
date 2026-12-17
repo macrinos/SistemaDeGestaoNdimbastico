@@ -434,7 +434,7 @@ test('exclui candidatos sem ano/classe e candidatos de anos não autorizados',()
 }finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 
-test('não promove automaticamente um reprovado da classe anterior',()=>{
+test('reprovado que aparece na classe seguinte exige revisão e alerta Verificar Aluno',()=>{
  const previous=global.window;global.window={AcademicHistoryMatching:matching};
  try{
  const result=parser.matchStudents([
@@ -442,7 +442,22 @@ test('não promove automaticamente um reprovado da classe anterior',()=>{
  ],[
   {id:'failed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
  ],[]);
- assert.equal(result[0].match_status,'new_student');
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].requires_transition_review,true);
+ assert.equal(result[0].match_reason,'failed_student_appears_promoted');
+ assert.equal(result[0].match_candidates[0].requires_transition_review,true);
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
+});
+test('aluno aprovado na classe anterior pode ser associado à classe seguinte',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
+ const result=parser.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'passed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'aprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'auto_matched');
+ assert.equal(result[0].requires_transition_review,false);
 }finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 
