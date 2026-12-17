@@ -246,6 +246,21 @@ Executar em PostgreSQL temporário e fixtures, nunca em produção:
 - Testar reversão, permissões e offline.
 - Só depois preparar migração e publicação; produção requer autorização explícita.
 
+
+## 18. Resultado da auditoria técnica e contratos
+
+A auditoria das migrações, RPCs, interfaces e consumo documental está concluída ao nível de especificação. O contrato complementar está em [`docs/contrato-tecnico-reconciliacao-e-propagacao-historica.md`](contrato-tecnico-reconciliacao-e-propagacao-historica.md).
+
+Conclusões vinculativas:
+- Reutilizar as tabelas e RPCs centrais de identidade, matrícula, fecho, transição, arquivo e auditoria já existentes.
+- Não usar a reabertura actual de encerramento para editar um ano remoto; a sua validação depende do ano activo e não implementa edição.
+- Criar um fluxo separado de correcção retroactiva do Histórico Escolar, sem alterar `cfg/main`, com change sets, snapshots, impacto, versionamento, auditoria e reversão condicional.
+- Criar um modo `roster_reconcile` para a lista de 2026/2027; a RPC de importação XLSM actual só insere novos IDs e rejeita anos já importados.
+- Tratar a matrícula histórica central como fonte de Termos e Certificados; propagar a correcção aos documentos derivados, sem reescrever notas próprias dos anos posteriores.
+- Situações oficiais do Conselho exigem revalidação formal; não se recalculam decisões oficiais apenas porque uma nota foi corrigida.
+
+**Estado:** Fase A (auditoria e contratos técnicos) concluída. A implementação ainda não foi iniciada nem declarada pronta. As próximas fases devem ser desenvolvidas e testadas em PostgreSQL temporário, sem aplicar migrações ou alterar dados de produção.
+
 ## 12. Critério de conclusão
 
 A funcionalidade só pode ser considerada concluída quando os testes 1–16 passarem em base de dados temporária, as exportações/Termos/Certificados forem coerentes e a reversão estiver demonstrada. Uma simples mudança de `S.ano`, uma vista de consulta ou uma edição apenas em IndexedDB não satisfazem esta especificação.
