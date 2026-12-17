@@ -293,3 +293,29 @@ Ao contrário da leitura inicial por `information_schema.role_table_grants`, a v
 ### Snapshot de privilégios predefinidos
 
 O ficheiro `docs/auditoria-supabase/snapshot-default-privileges-2026-12-17.sql` contém as 24 entradas observadas em `pg_default_acl`. É um registo do estado de produção, não uma recomendação para copiar cegamente para staging ou produção.
+
+
+## Validação estrutural final desta ronda
+
+- 146/146 constraints validadas; nenhuma constraint NOT VALID e nenhuma DEFERRABLE.
+- 85/85 índices válidos e prontos; 63 únicos e 9 parciais.
+- 2 sequences de identidade, correspondentes às colunas identity dos dois logs de auditoria; não existem colunas geradas.
+- Não foram encontrados outros objectos de tabela particionada ou views nos esquemas próprios nesta verificação.
+
+## Artefactos técnicos extraídos do catálogo de produção
+
+Os ficheiros seguintes foram criados na branch isolada `audit/producao-schema-inventory`. São snapshots documentais do catálogo, não migrações aprovadas nem instruções para executar em produção:
+
+1. [Tabelas, constraints e índices](auditoria-supabase/snapshot-tabelas-constraints-indices-2026-12-17.sql) — 37 tabelas, 146 constraints e 30 índices adicionais (os índices de PK/UNIQUE são gerados pelas constraints).
+2. [Políticas RLS](auditoria-supabase/snapshot-rls-policies-2026-12-17.sql) — 36 tabelas com RLS activo e 86 políticas.
+3. [Triggers](auditoria-supabase/snapshot-triggers-2026-12-17.sql) — 61 triggers distintos.
+4. [Funções e procedures](auditoria-supabase/snapshot-funcoes-2026-12-17.sql) — 65 definições, 219.952 bytes, sem correspondências aos padrões de tokens/chaves/passwords pesquisados.
+5. [Privilégios predefinidos](auditoria-supabase/snapshot-default-privileges-2026-12-17.sql) — 24 entradas de default ACL para os roles criadores observados.
+
+### Limitação de aplicação
+
+Os snapshots foram extraídos directamente do catálogo e têm consistência estrutural, mas ainda não foram aplicados nem validados num PostgreSQL de staging. A ordem das funções, ownership, ACLs directos, políticas de Storage, publicação Realtime, extensões e dependências entre esquemas têm de ser orquestradas antes de uma reconstrução. Em particular, o ficheiro de funções está ordenado por schema/nome para facilitar auditoria, não por dependência de criação; não deve ser executado como script único sem reordenar.
+
+### Próxima etapa técnica
+
+Comparar estes snapshots com as 61 migrações versionadas em `main/supabase/migrations` e as 71 migrações registadas no Supabase, associando cada objecto à migração que o introduziu/alterou. Depois gerar um plano de reconstrução para o projecto Testes, com ordem de criação, ACLs, políticas, Storage e Realtime. O projecto Testes permanece intocado nesta fase.
