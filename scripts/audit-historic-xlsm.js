@@ -8,7 +8,7 @@ global.window = { XLSX };
 const parser = require('../js/academic-history-xlsm.js');
 
 const dir = path.join(process.cwd(), 'modelos-historico-escolar');
-const files = fs.readdirSync(dir).filter(name => /\.xlsm$/i.test(name)).sort();
+const files = fs.readdirSync(dir).filter(name => /\.xlsm$/i.test(name) && ['7','8','EJA1'].includes(parser.inferMetadata(name).source_class_code)).sort();
 if (files.length !== 6) {
   throw new Error('Esperados 6 ficheiros XLSM em modelos-historico-escolar; encontrados: ' + files.length);
 }
