@@ -191,9 +191,9 @@ test('mantém MFD, MF e REC como classificações distintas da Pauta Final',()=>
 
 test('desistente sem Pauta Final é ignorado e fica no relatório de auditoria',()=>{
  const source=row({source_status:'desistente',final_grades:[],diagnostics:{has_final:false,has_mini:true}});
- const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ const p=Import.buildPreview({workbooks:[workbook([source,row()])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);
- assert.equal(p.students.length,0);
+ assert.equal(p.students.length,1);
  assert.equal(p.ignored_students.length,1);
  assert.equal(p.ignored_students[0].reason,'desistente');
  assert.ok(p.warnings.some(w=>w.code==='desistente_ignored'));
@@ -202,9 +202,9 @@ test('desistente sem Pauta Final é ignorado e fica no relatório de auditoria',
 
 test('aluno sem classificações numéricas é ignorado e reportado',()=>{
  const source=row({mini_grades:[],final_grades:[],diagnostics:{has_final:false,has_mini:false}});
- const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
+ const p=Import.buildPreview({workbooks:[workbook([source,row()])],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);
- assert.equal(p.students.length,0);
+ assert.equal(p.students.length,1);
  assert.equal(p.ignored_students[0].reason,'sem_classificacoes');
  assert.ok(p.warnings.some(w=>w.code==='student_without_grades_ignored'));
 });

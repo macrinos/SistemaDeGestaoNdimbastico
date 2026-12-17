@@ -207,6 +207,8 @@
         students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,fileName:book.fileName||meta.file_name||''});
       }
     }
+    if(!students.length)errors.push({code:'no_operational_students',message:'Não existem alunos com classificações válidas para importar neste ano lectivo.'});
+    const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
     const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
