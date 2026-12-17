@@ -138,6 +138,36 @@ for(const identity of ordered){
   const years=new Set(identity.rows.map(row=>row.year));
   if(years.size===2)repeatedAcrossYears++;
 }
+
+const byName=new Map(),byProcess=new Map();
+for(const row of sourceRows){
+  const name=matching.normalizeStudentName(row.source_full_name);
+  if(!byName.has(name))byName.set(name,new Set());
+  byName.get(name).add(row.year);
+  const process=matching.normalizeProcessNumber(row.source_process_number);
+  if(process){
+    if(!byProcess.has(process))byProcess.set(process,new Set());
+    byProcess.get(process).add(row.year);
+  }
+}
+const namesAcrossYears=[...byName.values()].filter(years=>years.size===2).length;
+const processNumbersAcrossYears=[...byProcess.values()].filter(years=>years.size===2).length;
+const identifierCoverage={
+  process_number:sourceRows.filter(row=>matching.normalizeProcessNumber(row.source_process_number)).length,
+  birth_date:sourceRows.filter(row=>String(row.source_birth_date||'').trim()).length,
+  sex:sourceRows.filter(row=>normalizeSex(row.source_sex)).length
+};
+const sourceManualReview=sourceRows.filter(row=>row.source_identity_status==='manual_review').length;
+const manualCandidateReasons={};
+for(const result of matched.filter(row=>row.match_status==='manual_review')){
+  if(result.match_reason==='ambiguous_source_workbook_identity'){
+    manualCandidateReasons.source_workbook_ambiguity=(manualCandidateReasons.source_workbook_ambiguity||0)+1;
+    continue;
+  }
+  const reasons=[...new Set((result.match_candidates||[]).map(candidate=>candidate.reason||'unspecified'))];
+  const key=reasons.join('+')||'no_candidate_detail';
+  manualCandidateReasons[key]=(manualCandidateReasons[key]||0)+1;
+}
 assert.ok(counts.auto_matched>0,'Nenhuma associação automática foi validada.');
 
 console.log(JSON.stringify({
@@ -146,6 +176,11 @@ console.log(JSON.stringify({
   source_students:sourceRows.length,
   synthetic_identities:syntheticRoster.length,
   repeated_identities_across_years:repeatedAcrossYears,
+  normalized_names_present_in_both_years:namesAcrossYears,
+  process_numbers_present_in_both_years:processNumbersAcrossYears,
+  identifier_coverage:identifierCoverage,
+  source_rows_already_flagged_for_manual_review:sourceManualReview,
+  manual_review_reasons:manualCandidateReasons,
   same_year_identity_collisions_manual_review:sameYearCollisions,
   auto_matched:counts.auto_matched,
   manual_review:counts.manual_review,
