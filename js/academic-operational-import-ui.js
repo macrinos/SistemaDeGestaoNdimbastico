@@ -103,8 +103,14 @@ function rebuild(){
   const candidate=state.existing.find(s=>String(s.id)===String(id));
   const candidateMeta=(x?.match_candidates||[]).find(item=>String(item.id)===String(id));
   if(x&&candidate){
-    x.matched_scope=candidateMeta?.match_scope||(String(candidate.anoLectivo||candidate.school_year)===String(year)?'current_year':'previous_year');
-    x.requires_transition_review=!!candidateMeta?.requires_transition_review;
+    const candidateYear=String(candidate.anoLectivo||candidate.school_year||'');
+    const candidateClass=String(candidate.classe||candidate.class_code||'').toUpperCase().replace(/\s+/g,'');
+    const targetClass=String(state.preview.students[index]?.student?.classe||'').toUpperCase().replace(/\s+/g,'');
+    const candidateStatus=String(candidate.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    x.matched_scope=candidateMeta?.match_scope||(candidateYear===String(year)?'current_year':'previous_year');
+    x.requires_transition_review=candidateMeta
+      ?!!candidateMeta.requires_transition_review
+      :(candidateYear===previousSchoolYear(year)&&candidateClass!==targetClass&&/reprov|nao apto|nao transita/.test(candidateStatus));
     x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';
     x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.academic_student_id||candidate.id;
     x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';
