@@ -385,7 +385,7 @@ test('recalcula MFD de 2025/2026 usando os MT oficiais já reconciliados',()=>{
   {discipline_code:'lingua_portuguesa',grade_type:'MT3',grade_value:12,source_grade_value:12},
   {discipline_code:'lingua_portuguesa',grade_type:'MFD',grade_value:10,source_grade_value:9.75}
  ]},'AY2526_EJA1');
- assert.equal(result.results.at(-1).status,'matched');
+ assert.equal(result.results.at(-1).status,'reconciled_by_trimester_adjustments');
  assert.equal(result.results.at(-1).calculated_value,10);
 });
 
