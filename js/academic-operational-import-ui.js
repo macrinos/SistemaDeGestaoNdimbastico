@@ -79,7 +79,14 @@ function rebuild(){
   const x=state.preview.students[index]?.source;
   if(id==='__new__'){if(x){x.match_status='new_student';x.requires_transition_review=false;delete x.matched_student_id;delete x.matched_identity_id;x.match_reason='manual_admin_new_student';}continue;}
   const candidate=state.existing.find(s=>String(s.id)===String(id));
-  if(x&&candidate){x.requires_transition_review=!!candidate.requires_transition_review;x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.id;x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';}
+  const candidateMeta=(x?.match_candidates||[]).find(item=>String(item.id)===String(id));
+  if(x&&candidate){
+    x.matched_scope=candidateMeta?.match_scope||(String(candidate.anoLectivo||candidate.school_year)===String(year)?'current_year':'previous_year');
+    x.requires_transition_review=!!candidateMeta?.requires_transition_review;
+    x.match_status=x.requires_transition_review?'reviewed_candidate':'auto_matched';
+    x.matched_student_id=candidate.id;x.matched_identity_id=candidate.masterId||candidate.academic_student_id||candidate.id;
+    x.match_reason=x.requires_transition_review?'manual_admin_selection_verificar_aluno':'manual_admin_selection';
+  }
  }
  const year=$('sge-oper-import-year').value;
  state.preview=window.AcademicOperationalImport.buildPreview({workbooks:state.books,existingStudents:state.existing,schoolYear:year,
