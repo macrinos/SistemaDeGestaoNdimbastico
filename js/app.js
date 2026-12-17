@@ -2009,7 +2009,8 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       for (let offset = 0; offset < ids.length; offset += 250) {
         const loteIds = [...new Set(ids.slice(offset, offset + 250))];
         try {
-          const snap = await SB.getDocs(SB.query(
+          const getFreshDocs = SB.getDocsFromServer || SB.getDocs;
+          const snap = await getFreshDocs(SB.query(
             SB.collection(SB.db, col),
             SB.where('id', 'in', loteIds)
           ));
