@@ -332,3 +332,14 @@ test('não associa automaticamente uma identidade ambígua detectada no livro de
   if(previous===undefined)delete global.window;else global.window=previous;
  }
 });
+
+test('preserva a disciplina do nome da folha quando o cabeçalho apresenta apenas Física',()=>{
+ const sheet={
+  D2:{v:'Nome do aluno'},E2:{v:'Física'},
+  E3:{v:'MAC1'},F3:{v:'NPP1'},G3:{v:'NPT1'},H3:{v:'MT1'},
+  C5:{v:1},D5:{v:'Ana Paula Silva'},E5:{v:10},F5:{v:11},G5:{v:7},H5:{v:9,f:'(E5+F5+G5)/3'}
+ };
+ const rows=parser.extractGradeRows('Educação Física',sheet,{source_class_code:'7'},'subject');
+ assert.equal(rows[0].grades.every(g=>g.discipline_code==='educacao_fisica'),true);
+ assert.equal(rows[0].source_order_number,'1');
+});
