@@ -632,7 +632,7 @@ function _renderPaginaAlunos() {
     return '<tr style="border-bottom:1px solid var(--br)">'
       + '<td style="padding:6px 8px;text-align:center">'+num+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(a.processo||'')+'</td>'
-      + '<td style="padding:6px 8px;font-weight:600">'+escHTML(a.nome||'')+'</td>'
+      + '<td style="padding:6px 8px;font-weight:600">'+escHTML(a.nome||'')+(a.academicRosterReview==='VERIFICAR ALUNO'?'<div style="font-size:10px;color:#b42318;font-weight:800;margin-top:3px">⚠ VERIFICAR ALUNO</div>':'')+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(a.sexo||'')+'</td>'
       + '<td style="padding:6px 8px">'+dn+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(cls(a.classe)||a.classe||'')+'</td>'
