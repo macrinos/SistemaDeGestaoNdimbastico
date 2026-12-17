@@ -10266,7 +10266,7 @@ function _impRenderPreview(){
     '<div><strong>'+valid.length+'</strong><span>Elegíveis para importar</span></div>'+
     '<div><strong>'+duplicates+'</strong><span>Possíveis duplicados</span></div>'+
     '<div><strong>'+warningRows+'</strong><span>Com avisos</span></div>'+
-    '<p style="grid-column:1/-1;margin:4px 0 0;color:var(--tx2)">Ficheiro: '+_impEscapeHtml(state.fileName)+' · '+state.groups.length+' listas/blocos detectados · cabeçalho na linha '+group.headerRow+'.</p>'+
+    '<p style="grid-column:1/-1;margin:4px 0 0;color:var(--tx2)">Ficheiro: '+_impEscapeHtml(state.fileName)+' · Folha: '+_impEscapeHtml(state.sheetName||'Lista')+' · '+state.groups.length+' listas/blocos detectados · cabeçalho na linha '+group.headerRow+'.</p>'+
     groupStats+totalCheck+
     (state.issues.length?'<p style="grid-column:1/-1;color:var(--wa-c);margin:4px 0 0">'+state.issues.map(_impEscapeHtml).join('<br>')+'</p>':'')+
     (duplicates?'<label style="grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:12px"><input type="checkbox" id="imp-incluir-duplicados" style="width:16px;height:16px"> Incluir também os possíveis duplicados (requer revisão da lista).</label>':'');
