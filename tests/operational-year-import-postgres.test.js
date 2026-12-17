@@ -47,6 +47,12 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  assert.equal((await db.query('select count(*)::int n from public.alunos')).rows[0].n,0);
  assert.equal((await db.query('select count(*)::int n from public.notas')).rows[0].n,0);
  assert.equal((await db.query('select count(*)::int n from public.academic_history_enrollments')).rows[0].n,0);
+ // Apenas administradores activos podem importar; secretaria não pode chamar a RPC.
+ await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
+ const denied=payload({batch:'batch-denied',fingerprint:'fingerprint-denied',studentId:'student-denied',noteId:'note-denied'});
+ await assert.rejects(()=>db.query("select public.sge_commit_operational_year_import($1::jsonb)",[JSON.stringify(denied)]));
+ assert.equal((await db.query("select count(*)::int n from public.alunos where id='student-denied'")).rows[0].n,0);
+ await db.query("update public.profiles set role='admin' where id=$1",[admin]);
  // Falha no segundo aluno deve reverter também o primeiro e o registo do lote.
  await db.query("insert into public.notas(id,data) values('taken', '{}'::jsonb)");
  const p2=payload({batch:'batch-atomic',fingerprint:'fingerprint-atomic',studentId:'student-atomic-1',noteId:'note-atomic-1'});
