@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const matching = require('../js/academic-history-matching.js');
+const operationalXlsm = require('../js/academic-operational-xlsm.js');
+global.window = { AcademicHistoryMatching: matching };
 
 test('normaliza acentos, caixa e espaços no nome', () => {
  assert.equal(matching.normalizeStudentName(' João   da Conceição '),'JOAO DA CONCEICAO');
@@ -221,4 +223,44 @@ test('mudança de classe e turma mantém a mesma identidade mestre entre anos',(
  assert.notEqual(first.classe,next.classe);
  assert.notEqual(first.turma,next.turma);
  assert.equal(first.masterId,next.masterId);
+});
+
+
+test('não considera candidato de classe incompatível na transição do ano anterior',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'João Manuel Silva',source_class_code:'7',source_school_year:'2025/2026'}
+ ],[
+  {id:'old-8',nome:'João Manuel Costa',classe:'8.ª Classe',anoLectivo:'2024/2025'}
+ ],[]);
+ assert.equal(result[0].match_status,'new_student');
+ assert.equal(result[0].match_candidates,undefined);
+});
+
+test('mantém em revisão candidato parcial da classe anterior compatível',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'João Manuel Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'old-7',nome:'João Manuel Costa',classe:'7.ª Classe',anoLectivo:'2024/2025'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].match_candidates[0].id,'old-7');
+});
+
+test('não cruza classes diferentes dentro do mesmo ano lectivo',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'7',source_school_year:'2025/2026'}
+ ],[
+  {id:'same-year-8',nome:'Ana Maria Silva',classe:'8.ª Classe',anoLectivo:'2025/2026'}
+ ],[]);
+ assert.equal(result[0].match_status,'new_student');
+});
+
+test('permite transição do 1.º EJA para o 2.º EJA',()=>{
+ const result=operationalXlsm.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'EJA2',source_school_year:'2025/2026'}
+ ],[
+  {id:'eja1',nome:'Ana Maria Costa',classe:'1.º Ano EJA',anoLectivo:'2024/2025'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].match_candidates[0].id,'eja1');
 });
