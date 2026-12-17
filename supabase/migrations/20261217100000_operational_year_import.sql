@@ -43,14 +43,14 @@ language sql
 stable
 security invoker
 set search_path = ''
-as $
+as $function$
   select exists (
     select 1 from public.profiles p
     where p.id=(select auth.uid())
       and p.status='active'
       and lower(coalesce(p.role,''))='admin'
   );
-$;
+$function$;
 revoke all on function private.can_manage_operational_year_import() from public,anon;
 grant execute on function private.can_manage_operational_year_import() to authenticated;
 
