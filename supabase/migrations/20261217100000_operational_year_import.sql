@@ -201,7 +201,7 @@ begin
       for v_grade in select value from jsonb_array_elements(coalesce(v_note->'_sourceGrades','[]'::jsonb))
       loop
         v_grade_type := upper(coalesce(v_grade->>'grade_type',''));
-        if v_grade_type !~ '^(MAC[123]|NPT[123]|NPP[123]|NP[123]|MT[123]|MFD|NE|REC)          continue;
+        if v_grade_type !~ '^(MAC[123]|NPT[123]|NPP[123]|NP[123]|MT[123]|MFD|NE|REC)$' then
         end if;
         v_grade_value := nullif(v_grade->>'grade_value','')::numeric;
         if v_grade_value is null then continue; end if;
