@@ -106,6 +106,7 @@ declare
   v_name text;
   v_process text;
   v_process_normalized text;
+  v_identity_count integer;
   v_birth date;
   v_sex text;
   v_master text;
@@ -235,6 +236,25 @@ begin
       select l.academic_student_id into v_academic_id
        from public.academic_history_student_links l
        where l.current_student_id=v_previous_id and l.current_school_year=v_prior;
+      if v_academic_id is null and nullif(v_previous_data->>'masterId','') is not null then
+        select count(*)::integer,min(s.id) into v_identity_count,v_academic_id
+        from public.academic_history_students s
+        where s.identity_data->>'masterId'=v_previous_data->>'masterId';
+        if v_identity_count>1 then
+          raise exception 'O masterId do aluno % está associado a várias identidades históricas. Revisão manual obrigatória.',v_previous_id;
+        end if;
+      end if;
+      if v_academic_id is null then
+        v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_previous_data->>'processo','')),'[^a-z0-9]','','g'),'');
+        if v_process_normalized is not null then
+          select count(*)::integer,min(s.id) into v_identity_count,v_academic_id
+          from public.academic_history_students s
+          where s.process_number_normalized=v_process_normalized;
+          if v_identity_count>1 then
+            raise exception 'O número de processo do aluno % está associado a várias identidades históricas.',v_previous_id;
+          end if;
+        end if;
+      end if;
       if v_academic_id is null then
         insert into public.academic_history_students(
           process_number,process_number_normalized,full_name,full_name_normalized,birth_date,sex,identity_data,created_by
@@ -249,11 +269,13 @@ begin
           auth.uid()
         ) returning id into v_academic_id;
         v_identity_created:=true;
-        insert into public.academic_history_student_links(
-          academic_student_id,current_student_id,current_school_year,linked_by,link_method
-        ) values(v_academic_id,v_previous_id,v_prior,auth.uid(),'migration') returning id into v_previous_link_id;
-        v_previous_link_created:=true;
       end if;
+      insert into public.academic_history_student_links(
+        academic_student_id,current_student_id,current_school_year,linked_by,link_method
+      ) values(v_academic_id,v_previous_id,v_prior,auth.uid(),'migration')
+      on conflict(current_student_id,current_school_year) do nothing
+      returning id into v_previous_link_id;
+      v_previous_link_created:=v_previous_link_id is not null;
     elsif v_current_data is not null then
       select l.academic_student_id into v_academic_id from public.academic_history_student_links l
        where l.current_student_id=v_student_id and l.current_school_year=v_year;
