@@ -10,7 +10,7 @@ const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshTok
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 function mirror(p:any,x:any={}){return {id:p.id,nome:p.full_name||p.email,email:p.email,cargo:labels[p.role]||"Utilizador",role:p.role,status:p.status==="active"?"approved":p.status,disciplinas:p.disciplinas||[],classes:x.classes||[],turmas:x.turmas||[],permissions:p.permissions||{},createdAt:p.created_at,updatedAt:p.updated_at};}
-async function requireAdmin(req:Request){
+async function requireAdmin(req:Request, action:string){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
@@ -19,10 +19,17 @@ async function requireAdmin(req:Request){
  const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
  if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
  const generation=Number(resetState.generation);
- const clientInfo=req.headers.get("x-client-info")||"";
- const match=clientInfo.match(/sge-generation=(\d+)/);
- if(!Number.isSafeInteger(generation)||generation<0||!match||Number(match[1])!==generation)
-  throw new Error("O módulo está desactualizado após uma alteração de segurança. Feche e reabra «Gerir Professores».");
+ // Consultas sem efeitos laterais não dependem da geração enviada pelo browser.
+ // Todas as acções que alteram dados continuam estritamente protegidas.
+ const readOnlyActions=new Set(["get_teacher_roster","list"]);
+ if(!Number.isSafeInteger(generation)||generation<0)
+  throw new Error("Geração de segurança inválida no servidor.");
+ if(!readOnlyActions.has(action)){
+  const clientInfo=req.headers.get("x-client-info")||"";
+  const match=clientInfo.match(/sge-generation=(\d+)/);
+  if(!match||Number(match[1])!==generation)
+   throw new Error("A sessão está desactualizada após uma alteração de segurança. Recarregue a aplicação antes de efectuar alterações.");
+ }
  const requestDb=createClient(url,service,{
   global:{headers:{"x-client-info":"sge-manage-users/1 sge-generation="+generation}},
   auth:{persistSession:false,autoRefreshToken:false}
@@ -144,7 +151,8 @@ Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return response(405,{error:"Método não permitido."});
  try{
-  const {actor,db}=await requireAdmin(req), b=await req.json(), action=str(b.action,30);
+  const b=await req.json().catch(()=>({})), action=str(b.action,30);
+  const {actor,db}=await requireAdmin(req,action);
 
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
