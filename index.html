@@ -2251,16 +2251,25 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 </div>
 
 <div class="mo" id="mo-imp">
-  <div class="mo-box sm">
-    <div class="mo-hd"><div class="mo-title">📥 Importar Lista (Excel)</div><button class="mo-close" data-close="mo-imp">✕</button></div>
-    <div class="fg"><label class="fl">Classe *</label><select class="fc" id="imp-cls"><option value="">-- Selec --</option></select></div>
-    <div class="fg"><label class="fl">Turma *</label><select class="fc" id="imp-trm"><option value="">-- Selec --</option></select></div>
-    <div class="fg"><label class="fl">Período</label><select class="fc" id="imp-per"><option value="Manhã">Manhã</option><option value="Tarde">Tarde</option><option value="Noite">Noite</option></select></div>
-    <div class="fg"><label class="fl">Língua</label><select class="fc" id="imp-lng"><option value="Inglês">Inglesa</option><option value="Francês">Francesa</option></select></div>
-    <div class="alert a-in">ℹ️ Formato: <strong>Nº | Nome | Idade | Sexo</strong></div>
+  <div class="mo-box" style="max-width:960px;max-height:90vh;overflow:auto">
+    <div class="mo-hd"><div class="mo-title">📥 Importar Lista (Excel)</div><button class="mo-close" data-close="mo-imp" onclick="cancelarPreviewExcel()">✕</button></div>
+    <div class="g2" id="imp-config">
+      <div class="fg"><label class="fl">Classe *</label><select class="fc" id="imp-cls"><option value="">-- Selec --</option></select></div>
+      <div class="fg"><label class="fl">Turma *</label><select class="fc" id="imp-trm"><option value="">-- Selec --</option></select></div>
+      <div class="fg"><label class="fl">Período</label><select class="fc" id="imp-per"><option value="Manhã">Manhã</option><option value="Tarde">Tarde</option><option value="Noite">Noite</option></select></div>
+      <div class="fg"><label class="fl">Língua predefinida</label><select class="fc" id="imp-lng"><option value="Inglês">Inglesa</option><option value="Francês">Francesa</option></select></div>
+    </div>
+    <div class="alert a-in">ℹ️ O sistema detecta as colunas e os cabeçalhos repetidos. A matrícula pode estar vazia. Nenhum aluno será gravado antes da confirmação.</div>
+    <div id="imp-preview" style="display:none;margin-top:12px">
+      <div id="imp-preview-summary" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:10px 0"></div>
+      <div id="imp-preview-table"></div>
+    </div>
     <div class="mo-ft">
-      <button class="btn btn-s" data-close="mo-imp">Cancelar</button>
-      <button class="btn btn-p" id="btn-imp-go">📁 Selec. Ficheiro</button>
+      <button class="btn btn-s" id="btn-imp-cancel-preview" type="button">Cancelar pré-visualização</button>
+      <button class="btn btn-s" data-close="mo-imp">Fechar</button>
+      <button class="btn btn-p" id="btn-imp-go">📁 Seleccionar ficheiro</button>
+      <button class="btn btn-g" id="btn-imp-confirm" type="button" style="display:none">✅ Confirmar importação</button>
+      <input type="file" id="excel-input" accept=".xlsx,.xls" style="display:none">
     </div>
   </div>
 </div>
