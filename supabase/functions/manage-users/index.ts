@@ -26,7 +26,7 @@ async function requireAdmin(req:Request, action:string){
   throw new Error("Geração de segurança inválida no servidor.");
  if(!readOnlyActions.has(action)){
   const clientInfo=req.headers.get("x-client-info")||"";
-  const match=clientInfo.match(/sge-generation=(\\d+)/);
+  const match=clientInfo.match(/sge-generation=(\d+)/);
   if(!match||Number(match[1])!==generation)
    throw new Error("A sessão está desactualizada após uma alteração de segurança. Recarregue a aplicação antes de efectuar alterações.");
  }
