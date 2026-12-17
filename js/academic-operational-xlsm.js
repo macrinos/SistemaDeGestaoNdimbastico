@@ -363,7 +363,7 @@
       class_code:c.student.class_code||c.student.classe||'',turma:c.student.turma||'',
       process_number:c.student.process_number||c.student.processo||'',
       birth_date:c.student.birth_date||c.student.dnasc||'',sex:c.student.sex||c.student.sexo||'',
-      requires_transition_review:!!c.student.requires_transition_review});
+      requires_transition_review:!!c.student.requires_transition_review,school_year:c.student.school_year||c.student.anoLectivo||'',match_scope:c.student.match_scope||''});
     return sourceRows.map(source=>{
       const sourceClass=normalizeClass(source.source_class_code||source.class_code||'');
       const sourceYear=text(source.source_school_year||source.school_year||'');
@@ -399,12 +399,13 @@
       const result=matching.evaluateMatch(reviewSource,scopedCandidates);
       if(result.decision==='auto_link'){
         if(result.student.requires_transition_review){
-          return {...source,match_status:'manual_review',requires_transition_review:true,
-            match_candidates:[{student:result.student,score:1,reason:'failed_student_appears_promoted'}].map(candidateSummary),
+          return {...source,match_status:'manual_review',requires_transition_review:true,matched_scope:'previous_year',
+            match_candidates:[{student:{...result.student,match_scope:'previous_year'},score:1,reason:'failed_student_appears_promoted'}].map(candidateSummary),
             match_reason:'failed_student_appears_promoted'};
         }
         return {...source,match_status:'auto_matched',requires_transition_review:false,matched_student_id:result.student.id,
-          matched_identity_id:result.student.identity_id||result.student.id,match_reason:result.reason};
+          matched_identity_id:result.student.identity_id||result.student.id,
+          matched_scope:candidateYearOf(result.student)===sourceYear?'current_year':'previous_year',match_reason:result.reason};
       }
       if(result.decision==='manual_review'){
         const candidatesForReview=(result.candidates||[]);
