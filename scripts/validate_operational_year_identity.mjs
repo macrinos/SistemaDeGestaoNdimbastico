@@ -103,7 +103,7 @@ for(const [name,rows] of nameGroups){
 const ordered=identities.sort((a,b)=>a.key.localeCompare(b.key));
 const normalizedNames=[...nameGroups.keys()];
 const fakeNameBySourceName=new Map(normalizedNames.sort().map((name,index)=>
-  [name,'Aluno'+String(index+1).padStart(4,'0')]));
+  [name,'Aluno'+String(index+1).padStart(4,'0')+' Pessoa'+String(index+1).padStart(4,'0')]));
 const syntheticRoster=ordered.flatMap((identity,index)=>{
   const n=String(index+1).padStart(4,'0');
   const birth=new Date(Date.UTC(2000,0,1+index%365)).toISOString().slice(0,10);
