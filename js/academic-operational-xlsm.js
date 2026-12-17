@@ -388,9 +388,9 @@
       };
       if(source.source_identity_status==='manual_review'){
         const ambiguous=matching.evaluateMatch(reviewSource,scopedCandidates);
-        return {...source,match_status:'manual_review',requires_transition_review:failedProgression,
+        return {...source,match_status:'manual_review',requires_transition_review:false,
           match_candidates:(ambiguous.candidates||[]).map(candidateSummary),
-          match_reason:failedProgression?'failed_student_appears_promoted':'ambiguous_source_workbook_identity'};
+          match_reason:'ambiguous_source_workbook_identity'};
       }
       const result=matching.evaluateMatch(reviewSource,scopedCandidates);
       if(result.decision==='auto_link'){
@@ -404,10 +404,8 @@
       }
       if(result.decision==='manual_review'){
         const candidatesForReview=(result.candidates||[]);
-        return {...source,match_status:'manual_review',
-          requires_transition_review:failedProgression||candidatesForReview.some(c=>c.student?.requires_transition_review),
-          match_candidates:candidatesForReview.map(candidateSummary),
-          match_reason:failedProgression?'failed_student_appears_promoted':result.reason};
+        return {...source,match_status:'manual_review',requires_transition_review:false,
+          match_candidates:candidatesForReview.map(candidateSummary),match_reason:result.reason};
       }
       return {...source,match_status:'new_student',requires_transition_review:false,match_reason:'no_exact_or_review_candidate'};
     });
