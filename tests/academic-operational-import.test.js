@@ -235,3 +235,12 @@ test('fingerprint inclui MFD e MF oficiais para distinguir alterações da Pauta
  const second=Import.buildPreview({workbooks:[workbook([make(11)])],schoolYear:'2024/2025'});
  assert.notEqual(first.payload.fingerprint,second.payload.fingerprint);
 });
+
+
+test('fingerprint distingue associações manuais a identidades diferentes',()=>{
+ const source=row({match_status:'auto_matched',matched_student_id:'old-a',matched_identity_id:'master-a'});
+ const a=Import.buildPreview({workbooks:[workbook([source])],existingStudents:[{id:'old-a',masterId:'master-a',nome:source.source_full_name}],schoolYear:'2024/2025'});
+ const other=row({match_status:'auto_matched',matched_student_id:'old-b',matched_identity_id:'master-b'});
+ const b=Import.buildPreview({workbooks:[workbook([other])],existingStudents:[{id:'old-b',masterId:'master-b',nome:other.source_full_name}],schoolYear:'2024/2025'});
+ assert.notEqual(a.payload.fingerprint,b.payload.fingerprint);
+});
