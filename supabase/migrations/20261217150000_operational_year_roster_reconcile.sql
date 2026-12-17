@@ -107,6 +107,7 @@ declare
   v_process text;
   v_process_normalized text;
   v_identity_count integer;
+  v_academic_master text;
   v_birth date;
   v_sex text;
   v_master text;
@@ -309,6 +310,31 @@ begin
        where l.current_student_id=v_student_id and l.current_school_year=v_year;
     end if;
 
+    -- Um registo já existente no ano de destino pode ainda não ter link central.
+    -- Recuperar a identidade por masterId/processo antes de considerar criar uma nova.
+    if v_academic_id is null and v_current_data is not null then
+      v_master:=coalesce(v_master,nullif(v_current_data->>'masterId',''));
+      if v_master is not null then
+        select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
+          from public.academic_history_students s
+         where s.identity_data->>'masterId'=v_master;
+        if v_identity_count>1 then
+          raise exception 'O masterId do aluno actual % está associado a várias identidades históricas.',v_student_id;
+        end if;
+      end if;
+      if v_academic_id is null then
+        v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_process,'')),'[^a-z0-9]','','g'),'');
+        if v_process_normalized is not null then
+          select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
+            from public.academic_history_students s
+           where s.process_number_normalized=v_process_normalized;
+          if v_identity_count>1 then
+            raise exception 'O número de processo do aluno actual % está associado a várias identidades históricas.',v_student_id;
+          end if;
+        end if;
+      end if;
+    end if;
+
     if v_academic_id is null then
       v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_process,'')),'[^a-z0-9]','','g'),'');
       if v_process_normalized is not null and exists(
@@ -336,9 +362,18 @@ begin
       end if;
     end if;
 
+    select s.identity_data->>'masterId' into v_academic_master
+      from public.academic_history_students s where s.id=v_academic_id;
+    if v_master is not null and v_academic_master is not null and v_master<>v_academic_master then
+      raise exception 'O masterId do payload diverge da identidade histórica central. Revisão manual obrigatória.';
+    end if;
     v_master:=coalesce(v_master,
       case when v_previous_data is not null then nullif(v_previous_data->>'masterId','') end,
-      v_academic_id::text);
+      case when v_current_data is not null then nullif(v_current_data->>'masterId','') end,
+      v_academic_master,v_academic_id::text);
+    update public.academic_history_students
+       set identity_data=coalesce(identity_data,'{}'::jsonb)||jsonb_build_object('masterId',v_master)
+     where id=v_academic_id and nullif(identity_data->>'masterId','') is null;
     v_before_data:=v_current_data;
     v_after_data:=(coalesce(v_current_data,'{}'::jsonb)-'academicRosterReview')||jsonb_strip_nulls(jsonb_build_object(
       'id',v_student_id,'masterId',v_master,'nome',v_name,'processo',v_process,'sexo',v_sex,
