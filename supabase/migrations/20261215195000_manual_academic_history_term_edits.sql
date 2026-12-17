@@ -78,8 +78,8 @@ begin
 
   v_class_code := nullif(trim(p_enrollment->>'class_code'),'');
   v_school_year := nullif(trim(p_enrollment->>'school_year'),'');
-  if v_class_code is null or v_class_code not in ('7','8','EJA1') then
-    raise exception 'Só é possível editar o histórico da 7.ª Classe, 8.ª Classe ou 1.º Ano EJA.';
+  if v_class_code is null or v_class_code not in ('7','8','9','EJA1','EJA2') then
+    raise exception 'Só é possível editar o histórico da 7.ª, 8.ª, 9.ª Classe ou 1.º/2.º Ano EJA.';
   end if;
   if v_school_year is null then
     raise exception 'Indique o ano lectivo da matrícula histórica.';
