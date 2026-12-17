@@ -17,14 +17,26 @@ assert.equal(files.length,10,`Esperados 10 livros; encontrados ${files.length}.`
 
 const sourceRows=[];
 const yearCounts=new Map();
+const rosterHeaders=new Set();
 for(const file of files){
-  const parsed=parser.parseWorkbookBuffer(fs.readFileSync(path.join(dir,file)),file,{XLSX});
+  const buffer=fs.readFileSync(path.join(dir,file));
+  const parsed=parser.parseWorkbookBuffer(buffer,file,{XLSX});
+  const workbook=XLSX.read(buffer,{type:'array',cellFormula:true,cellDates:true});
+  const headerAliases=new Set(['nome','nome do aluno','nome completo','matricula','n processo','numero de processo','processo','data de nascimento','nascimento','genero','sexo','n','ord','ordem']);
+  for(const sheetName of parsed.diagnostics.roster_sheets||[]){
+    const rows=XLSX.utils.sheet_to_json(workbook.Sheets[sheetName],{header:1,blankrows:false});
+    for(const row of rows.slice(0,45))for(const cell of row||[]){
+      const label=String(cell??'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+      if(headerAliases.has(label))rosterHeaders.add(label);
+    }
+  }
   const year=parsed.metadata.source_school_year;
   assert.ok(['2024/2025','2025/2026'].includes(year),`Ano inválido em ${file}.`);
   yearCounts.set(year,(yearCounts.get(year)||0)+1);
   for(const student of parsed.students){
     sourceRows.push({
       file,year,
+      class_code:parsed.metadata.source_class_code,
       source_row:student.source_row,
       source_identity_status:student.source_identity_status,
       source_full_name:student.source_full_name,
@@ -93,9 +105,9 @@ const syntheticRoster=ordered.map((identity,index)=>{
     id:'matricula-teste-'+n,
     masterId:'identidade-teste-'+n,
     name:fakeNameBySourceName.get(matching.normalizeStudentName(identity.rows[0].source_full_name)),
-    process_number:'PROC-TESTE-'+n,
-    birth_date:birth,
-    sex
+    process_number:identity.rows.some(row=>matching.normalizeProcessNumber(row.source_process_number))?'PROC-TESTE-'+n:'',
+    birth_date:identity.rows.some(row=>normalizeDate(row.source_birth_date))?birth:'',
+    sex:identity.rows.some(row=>normalizeSex(row.source_sex))?sex:''
   };
   return identity.synthetic;
 });
@@ -107,9 +119,9 @@ const syntheticRows=sourceRows.map(row=>{
   return {
     ...row,
     source_full_name:fakeNameBySourceName.get(matching.normalizeStudentName(row.source_full_name)),
-    source_process_number:fake.process_number,
-    source_birth_date:fake.birth_date,
-    source_sex:fake.sex,
+    source_process_number:row.source_process_number?fake.process_number:'',
+    source_birth_date:row.source_birth_date?fake.birth_date:'',
+    source_sex:row.source_sex?fake.sex:'',
     source_identity_status:identity.manualReview?'manual_review':row.source_identity_status
   };
 });
@@ -130,6 +142,15 @@ for(let i=0;i<matched.length;i++){
 
 const repeatedAcrossYears=ordered.filter(identity=>
   new Set(identity.rows.map(row=>row.year)).size===2).length;
+const transitionCounts={};
+for(const identity of ordered){
+  const previous=identity.rows.find(row=>row.year==='2024/2025');
+  const current=identity.rows.find(row=>row.year==='2025/2026');
+  if(previous&&current){
+    const transition=String(previous.class_code||'?')+'->'+String(current.class_code||'?');
+    transitionCounts[transition]=(transitionCounts[transition]||0)+1;
+  }
+}
 const byName=new Map(),byProcess=new Map();
 for(const row of sourceRows){
   const name=matching.normalizeStudentName(row.source_full_name);
@@ -159,7 +180,9 @@ console.log(JSON.stringify({
   repeated_identities_across_years:repeatedAcrossYears,
   normalized_names_present_in_both_years:namesAcrossYears,
   process_numbers_present_in_both_years:processNumbersAcrossYears,
+  roster_headers_detected:[...rosterHeaders].sort(),
   identifier_coverage:identifierCoverage,
+  class_transitions:transitionCounts,
   conflicting_name_groups_manual_review:conflictingNameGroups,
   duplicate_name_groups_within_year_manual_review:sameYearDuplicateGroups,
   source_rows_already_flagged_for_manual_review:sourceManualReview,
