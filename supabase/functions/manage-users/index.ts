@@ -318,7 +318,7 @@ Deno.serve(async(req:Request)=>{
     if(ids.has(String(t.id)))return response(400,{error:"Existem identificadores duplicados na lista de professores."});
     ids.add(String(t.id));
    }
-   const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
    const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
@@ -326,8 +326,16 @@ Deno.serve(async(req:Request)=>{
    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
-   const result=await syncTeacherRoster(db,roster,false);
-   return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
+   try{
+    const result=await syncTeacherRoster(db,roster,false);
+    return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
+   }catch(syncError){
+    const rollback=old
+     ?await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"})
+     :await db.from("teachers").delete().eq("id","main");
+    if(rollback.error)throw new Error("A sincronização falhou e não foi possível repor o roster anterior: "+rollback.error.message);
+    throw syncError;
+   }
   }
   if(action==="sync_teachers"){
    const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
