@@ -211,8 +211,13 @@ begin
     v_child_payload:=jsonb_set(v_child_payload,'{partial_child_of}',to_jsonb(v_batch),true);
     begin
       if coalesce(v_item->>'match_status','')='manual_review' then
-        raise exception using errcode='P0001',
-          message='IDENTITY_REVIEW_REQUIRED: a identidade deste aluno exige decisão administrativa.';
+        if coalesce(v_item->>'admin_review_reason','') like 'IDENTITY_REVIEW_REQUIRED:%' then
+          raise exception using errcode='P0001',
+            message='IDENTITY_REVIEW_REQUIRED: '||coalesce(v_item->>'admin_review_reason','Identidade ambígua.');
+        else
+          raise exception using errcode='P0001',
+            message='ROSTER_REVIEW_REQUIRED: '||coalesce(v_item->>'admin_review_reason','Associação insegura.');
+        end if;
       end if;
       v_result:=public.sge_reconcile_operational_year_roster_single_student(v_child_payload);
       update public.operational_year_roster_reconcile_batches
