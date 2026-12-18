@@ -187,21 +187,23 @@ test('importação não elimina perfis existentes nem altera vínculos de Direct
   assert.deepEqual(h.db.dtm, beforeDtm);
 });
 
-test('os dois pares de Segurança Social repetidos são deixados em branco', async () => {
+test('os dois pares reais de Segurança Social repetidos são deixados em branco', async () => {
   const h = createHarness();
   const records = [
-    ['Funcionário Direcção Um', '001085718'],
-    ['Funcionário Direcção Dois', '001085718'],
-    ['Funcionário Administrativo 1', '004357917'],
-    ['Funcionário Administrativo 2', '004357917']
+    ['Funcionário Direcção Um', 'João Baptista Pedro Oliveira', '001085718'],
+    ['Funcionário Direcção Dois', 'João Chimongala Camoli Sipecua', '001085718'],
+    ['Funcionário Administrativo 1', 'Macrino Gregório Ndimba Salvador', '004357917'],
+    ['Funcionário Administrativo 2', 'Maurício Alfredo Lucindo', '004357917']
   ];
-  records.forEach(([name, number]) => {
-    const row = h.rows.find(r => Array.isArray(r) && r[3] === name);
-    assert.ok(row, 'Registo de teste em falta: ' + name);
+  records.forEach(([fixtureName, sourceName, number]) => {
+    const row = h.rows.find(r => Array.isArray(r) && r[3] === fixtureName);
+    assert.ok(row, 'Registo de teste em falta: ' + fixtureName);
+    row[3] = sourceName;
     row[2] = number;
+    row[12] = 'TEST_DUPLICATE_SS_PAIR';
   });
   await h.importAgain();
-  const affected = h.db.forcaTrabalho.filter(r => records.some(([name]) => name === r.nome));
+  const affected = h.db.forcaTrabalho.filter(r => r.observacoes === 'TEST_DUPLICATE_SS_PAIR');
   assert.equal(affected.length, 4);
   assert.deepEqual(Array.from(affected, r => r.segurançaSocial), ['', '', '', '']);
   assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 2);
