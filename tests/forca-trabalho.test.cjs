@@ -593,3 +593,62 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
   assert.match(auth, /action: 'check_admin_vip'/, 'A sessão Supabase deve obter o estatuto VIP através do servidor.');
 });
+
+
+test('autorização do servidor bloqueia admin não VIP nas operações exclusivas do VIP', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function isActiveVipProfile(');
+  const end = source.indexOf('async function requireAdmin(', start);
+  assert.ok(start >= 0 && end > start, 'Helpers de autorização não encontrados.');
+  const sandbox = {};
+  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  const admin = { id: 'admin-2', role: 'admin', status: 'active' };
+  for (const action of ['list', 'invite', 'update', 'delete', 'restore_first_access', 'generate_teacher_accounts']) {
+    let denied = false;
+    try { sandbox.assertAdminActionAccess(admin, false, action); } catch (error) { denied = /Apenas o Administrador VIP/.test(error.message); }
+    assert.equal(denied, true, 'Admin não VIP não pode executar: ' + action);
+  }
+  for (const action of ['get_teacher_roster', 'save_teacher_roster', 'sync_teachers', 'check_admin_vip']) {
+    assert.equal(sandbox.assertAdminActionAccess(admin, false, action), true, 'Admin não VIP deve poder executar: ' + action);
+  }
+  let inactiveDenied = false;
+  try { sandbox.assertAdminActionAccess({ ...admin, status: 'blocked' }, false, 'save_teacher_roster'); } catch (error) { inactiveDenied = /Administrador activo/.test(error.message); }
+  assert.equal(inactiveDenied, true, 'Um admin bloqueado não pode executar operações.');
+});
+
+test('estatuto VIP exige que o primeiro perfil seja admin activo', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function isActiveVipProfile(');
+  const end = source.indexOf('async function requireAdmin(', start);
+  const sandbox = {};
+  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'vip-1'), true);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'blocked' }, 'vip-1'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'teacher', status: 'active' }, 'vip-1'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'admin-2'), false);
+});
+
+test('sincronização suspende alterações de e-mail e exige igualdade entre perfil e Auth', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('async function syncTeacherRoster(');
+  const end = source.indexOf('Deno.serve(', start);
+  const sync = source.slice(start, end);
+  assert.match(sync, /const profileEmail=str\(existing\.email,254\)\.toLowerCase\(\)/);
+  assert.match(sync, /rosterEmail!==profileEmail/);
+  assert.match(sync, /db\.auth\.admin\.getUserById\(String\(t\.authUserId\)\)/);
+  assert.match(sync, /authEmail!==profileEmail/);
+  assert.match(sync, /upsertTeacherProfile\(db,t,String\(t\.authUserId\),profileEmail,true\)/);
+  const saveStart = source.indexOf('if(action==="save_teacher_roster"){');
+  const saveEnd = source.indexOf('if(action==="sync_teachers"){', saveStart);
+  assert.match(source.slice(saveStart, saveEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
+});
+
+test('sessão offline não herda o estatuto VIP guardado em cache', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-auth.js'), 'utf8');
+  const start = source.indexOf('async function enterOfflineSession(');
+  const end = source.indexOf('function showConnectionStatus(', start);
+  assert.ok(start >= 0 && end > start, 'Fluxo de sessão offline não encontrado.');
+  const body = source.slice(start, end);
+  assert.match(body, /offlineProfile = \{ \.\.\.cached\.profile, isVip: false \}/);
+  assert.match(body, /_sgeSetAuthUser\(user\)/);
+});
