@@ -51,11 +51,16 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  // Ano inicial: cria identidade, link, matrícula e aluno, sem qualquer nota.
  const bentoFirst=student({id:'roster-stu-2024-bento',year:'2024/2025',classCode:'7',name:'Bento Silva'});
  bentoFirst.masterId='master-bento';bentoFirst.processo='P-002';bentoFirst.matricula='MAT-002';
- const first=payload({batch:'roster-2024',year:'2024/2025',items:[item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'})),item(bentoFirst,{row:17})]});
+ const charlieFirst=student({id:'roster-stu-2024-charlie',year:'2024/2025',classCode:'7',name:'Carlos Manuel'});
+ charlieFirst.masterId='master-charlie';charlieFirst.processo='P-003';charlieFirst.matricula='MAT-003';
+ const first=payload({batch:'roster-2024',year:'2024/2025',items:[
+  item(student({id:'roster-stu-2024',year:'2024/2025',classCode:'7'})),
+  item(bentoFirst,{row:17}),item(charlieFirst,{row:18})
+ ]});
  const firstResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(first)]);
  assert.equal(firstResult.rows[0].result.status,'committed');
- assert.equal(firstResult.rows[0].result.students_created,2);
- assert.equal((await db.query("select count(*)::int n from public.academic_history_student_links where current_school_year='2024/2025'")).rows[0].n,2);
+ assert.equal(firstResult.rows[0].result.students_created,3);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_student_links where current_school_year='2024/2025'")).rows[0].n,3);
  assert.ok((await db.query("select 1 from public.academic_history_student_links where current_student_id='roster-stu-2024-bento' and current_school_year='2024/2025'")).rowCount===1);
  assert.equal((await db.query("select count(*)::int n from public.notas")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_grades")).rows[0].n,0);
@@ -110,12 +115,11 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-unconfirmed-promotion')");
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-unconfirmed-student'")).rows[0].n,0);
  repeaterStudent.masterId=bentoFirst.masterId;repeaterStudent.processo='P-002';repeaterStudent.matricula='MAT-002';
- const ambiguousStudent=student({id:'roster-manual-review-2025',year:'2025/2026',classCode:'8',group:'B',name:'Ana Maria Silva'});
+ const ambiguousStudent=student({id:'roster-manual-review-2025',year:'2025/2026',classCode:'8',group:'B',name:'Carlos Manuel'});
  const ambiguousItem=item(ambiguousStudent,{row:18});
  ambiguousItem.match_status='manual_review';
  ambiguousItem.admin_review_reason='IDENTITY_REVIEW_REQUIRED: correspondência ambígua.';
- ambiguousItem.requires_transition_review=true;
- ambiguousItem.source.match_candidates=[{id:'roster-stu-2024',name:'Ana Maria Silva',class_code:'7',match_scope:'previous_year',masterId:'master-ana'}];
+ ambiguousItem.source.match_candidates=[{id:'roster-stu-2024-charlie',name:'Carlos Manuel',class_code:'7',match_scope:'previous_year',masterId:'master-charlie'}];
  const explicitNewStudent=student({id:'roster-manual-new-2025',year:'2025/2026',classCode:'8',group:'B',name:'Aluno Novo Confirmado'});
  explicitNewStudent.masterId='master-explicit-new';explicitNewStudent.processo='P-NEW';explicitNewStudent.matricula='MAT-NEW';
  const explicitNew=item(explicitNewStudent,{row:19});
@@ -145,7 +149,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.ok(newStudentPending,'A identidade ambígua sem candidato deve permitir confirmação explícita de novo aluno.');
  const rosterResolved=await db.query(
   "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb) result",
-  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024',scope:'previous_year',transition_approved:true})]
+  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024-charlie',scope:'previous_year',transition_approved:false})]
  );
  assert.equal(rosterResolved.rows[0].result.status,'resolved');
  assert.equal(rosterResolved.rows[0].result.students.length,1);
@@ -161,7 +165,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='pending'")).rows[0].n,1);
  const resolveAgain=await db.query(
   "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb) result",
-  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024',scope:'previous_year',transition_approved:true})]
+  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024-charlie',scope:'previous_year',transition_approved:false})]
  );
  assert.equal(resolveAgain.rows[0].result.status,'already_resolved');
  const nextEnrollment=(await db.query("select id,academic_student_id,attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
@@ -253,7 +257,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
 
  const firstRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024') as result");
  assert.equal(firstRollback.rows[0].result.status,'rolled_back');
- assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2024'")).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.alunos where id in ('roster-stu-2024','roster-stu-2024-bento','roster-stu-2024-charlie')")).rows[0].n,0);
  assert.equal((await db.query("select status from public.operational_academic_years where school_year='2024/2025'")).rows[0].status,'rolled_back');
 
  // Regressão: não remover um vínculo de ano intermédio que já sustenta um ano posterior
