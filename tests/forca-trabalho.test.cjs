@@ -454,6 +454,7 @@ test('gerador cria contas para professores, Direcção e pessoal administrativo'
   const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(fn, /roster\.forcaTrabalho[\s\S]*?Direcção do Colégio[\s\S]*?Pessoal administrativo/, 'A geração deve incluir os funcionários do mapa.');
   assert.match(fn, /role=t\.grupo==="Direcção do Colégio"\?"director":"secretario_administrativo"/, 'Os funcionários devem receber perfis funcionais não-admin.');
+  assert.match(fn, /\["Direcção do Colégio","Pessoal administrativo"\]\.includes\(t\.grupo\)/, 'Apenas Direcção e pessoal administrativo recebem contas; sem horários e doentes ficam de fora.');
   assert.match(fn, /upsertStaffProfile/, 'O perfil não docente deve ser separado do perfil pedagógico.');
 });
 
