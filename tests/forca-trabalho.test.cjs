@@ -547,6 +547,19 @@ test('sincronização de funcionário remove permissões pedagógicas antigas e 
 });
 
 
+
+test('save_teacher_roster repõe o roster anterior quando a sincronização global falha', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="save_teacher_roster"){');
+  const end = source.indexOf('if(action==="sync_teachers"){', start);
+  assert.ok(start >= 0 && end > start, 'Operação save_teacher_roster não encontrada.');
+  const branch = source.slice(start, end);
+  assert.match(branch, /select\("data,updated_at"\)/);
+  assert.match(branch, /catch\(syncError\)/);
+  assert.match(branch, /data:old\.data,updated_at:old\.updated_at/);
+  assert.match(branch, /teachers.*delete\(\).*eq\("id","main"\)/s);
+});
+
 test('listagem identifica perfis sem conta Auth e contas Auth sem perfil', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   const start = source.indexOf('if(action==="list"){');
