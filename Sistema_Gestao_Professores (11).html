@@ -297,7 +297,7 @@ async function importarForca(inp){
   const warningLines=[
    'Pré-validação do ficheiro: '+rows.length+' registos (72 professores operacionais + 17 outros funcionários).',
    'Correspondências: '+matches.agente+' por nº de agente; '+matches.nome+' por nome exacto; '+matches.novos+' novos perfis.',
-   'Nº de Segurança Social repetidos detectados: '+dupSS.length+'. Todos os valores afectados foram deixados em branco ('+dupSS.join(', ')+').',
+   'Nº de Segurança Social repetidos detectados: '+dupSS.length+'. Todos os valores afectados foram deixados em branco.',
    'Registos com pelo menos uma data vazia ou inválida: '+dateWarnings+'.',
    '',
    'A importação NÃO elimina perfis existentes, não altera Directores de Turma e não converte funcionários não docentes em professores.',
@@ -323,7 +323,7 @@ async function importarForca(inp){
    }
   });
   DB.forcaTrabalho=rows;DB.forcaModeloVersion=2;
-  DB.forcaTrabalhoMeta={modelo:'ACTUALIZADO (2)',ficheiro:file.name||'modelo-forca-trabalho.xlsx',importadoEm:new Date().toISOString(),total:rows.length,porCategoria:counts,correspondenciasPorAgente:matches.agente,correspondenciasPorNome:matches.nome,novosProfessores:matches.novos,segurancasSociaisRepetidas:dupSS,registosComDatasEmFaltaOuInvalidas:dateWarnings};
+  DB.forcaTrabalhoMeta={modelo:'ACTUALIZADO (2)',ficheiro:file.name||'modelo-forca-trabalho.xlsx',importadoEm:new Date().toISOString(),total:rows.length,porCategoria:counts,correspondenciasPorAgente:matches.agente,correspondenciasPorNome:matches.nome,novosProfessores:matches.novos,segurancasSociaisRepetidas:dupSS.length,registosComDatasEmFaltaOuInvalidas:dateWarnings};
   save();show();
   alert('Importação concluída: 89 registos.\nPerfis docentes correspondidos por agente: '+matches.agente+'; por nome exacto: '+matches.nome+'; novos: '+matches.novos+'.\nOs 17 funcionários não docentes foram mantidos exclusivamente na Força de Trabalho. Não foram removidos perfis nem vínculos de Director de Turma.');
  }catch(e){alert('Não foi possível importar a Força de Trabalho: '+(e.message||String(e)));console.error('[SGE-FORCA]',e);}
