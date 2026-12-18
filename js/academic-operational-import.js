@@ -289,41 +289,68 @@
         const candidateId=text(row.matched_student_id);
         const candidate=match==='auto_matched'||match==='reviewed_candidate'
           ?existingStudents.map(unwrapStudent).find(s=>String(s.id)===candidateId):null;
+        let forceManualReview=false,reviewReason='';
         if((match==='auto_matched'||match==='reviewed_candidate')&&!candidate){
-          errors.push({code:'matched_student_not_found',student:name,file:book.fileName||''});continue;
+          forceManualReview=true;reviewReason='O candidato automático já não foi encontrado no roster operacional.';
         }
         const scope=text(row.matched_scope||candidate?.match_scope||
           (candidate&&text(candidate.anoLectivo||candidate.school_year)===year?'current_year':'previous_year'));
         if(candidate&&scope==='previous_year'){
-          if(isFirstOperationalYear)errors.push({code:'initial_year_association',student:name,file:book.fileName||'',message:'No ano operacional inicial não são permitidas associações a anos anteriores.'});
-          if(text(candidate.anoLectivo||candidate.school_year)!==priorYear)
-            errors.push({code:'candidate_outside_previous_year',student:name,file:book.fileName||'',message:'A associação só pode usar o ano operacional imediatamente anterior.'});
+          if(isFirstOperationalYear){forceManualReview=true;reviewReason='No ano operacional inicial não são permitidas associações a anos anteriores; confirme a identidade manualmente.';}
+          if(text(candidate.anoLectivo||candidate.school_year)!==priorYear){
+            forceManualReview=true;reviewReason='O candidato não pertence ao ano operacional imediatamente anterior.';
+          }
         }
-        if(candidate&&scope==='current_year'&&text(candidate.anoLectivo||candidate.school_year)!==year)
-          errors.push({code:'candidate_outside_current_year',student:name,file:book.fileName||''});
+        if(candidate&&scope==='current_year'&&text(candidate.anoLectivo||candidate.school_year)!==year){
+          forceManualReview=true;reviewReason='O candidato não pertence ao ano de destino seleccionado.';
+        }
         const candidateClass=text(candidate?.class_code||candidate?.classe).toUpperCase().replace(/\s+/g,'');
         const targetClass=classCode.toUpperCase().replace(/\s+/g,'');
         const allowedPreviousClasses={'7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']};
         if(candidate&&scope==='current_year'&&candidateClass!==targetClass){
-          errors.push({code:'candidate_class_mismatch',student:name,file:book.fileName||'',message:'O candidato do ano de destino pertence a outra classe.'});
-          continue;
+          forceManualReview=true;reviewReason='O candidato do ano de destino pertence a outra classe.';
         }
         if(candidate&&scope==='previous_year'){
           const allowed=allowedPreviousClasses[targetClass]||[];
           if(!allowed.includes(candidateClass)){
-            errors.push({code:'candidate_previous_class_not_allowed',student:name,file:book.fileName||'',message:'A classe do candidato não é compatível com a transição do ano anterior.'});
-            continue;
+            forceManualReview=true;reviewReason='A classe do candidato não é compatível com a transição do ano anterior.';
           }
           if(candidateClass!==targetClass){
             const status=norm(candidate.final_status||candidate.finalStatus||candidate.situation||'');
             if(!/^(aprovado|apto|transita)$/.test(status)&&!/reprov|nao apto|nao transita/.test(status)){
-              errors.push({code:'candidate_previous_status_unresolved',student:name,file:book.fileName||'',message:'A situação do candidato do ano anterior não está resolvida.'});
-              continue;
+              forceManualReview=true;reviewReason='A situação do candidato do ano anterior não está resolvida.';
             }
           }
         }
-        if(candidate&&scope!=='current_year'&&scope!=='previous_year')
-          errors.push({code:'candidate_scope_invalid',student:name,file:book.fileName||''});
+        if(candidate&&scope!=='current_year'&&scope!=='previous_year'){
+          forceManualReview=true;reviewReason='O âmbito da associação não foi identificado com segurança.';
+        }
+        if(forceManualReview){
+          const reviewId='review_'+stableFingerprint({year,classCode,group,name:norm(name),
+            process:text(row.source_process_number),enrollment:text(row.source_enrollment_number),
+            birth:text(row.source_birth_date),sex:text(row.source_sex),order});
+          const reviewStudent={
+            id:reviewId,masterId:reviewId,nome:name,processo:text(row.source_process_number),
+            sexo:text(row.source_sex),dnasc:text(row.source_birth_date),
+            idadeFicheiro:row.source_age??0,classe:classCode,turma:group,periodo:shift,
+            lingua:row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':'',
+            anoLectivo:year,matricula:text(row.source_enrollment_number),vez:'1ª',
+            _operationalImport:{mode:'roster_reconcile',source_file:book.fileName||'',
+              source_sheet:row.source_sheet||'',source_row:row.source_row||null,
+              matched_scope:'manual_review',match_reason:row.match_reason||''}
+          };
+          const matchCandidates=row.match_candidates?.length?row.match_candidates:(candidate?[{
+            id:candidate.id,name:candidate.nome||candidate.name||candidate.full_name||'',
+            class_code:candidate.classe||candidate.class_code||'',turma:candidate.turma||'',
+            match_scope:scope,masterId:candidate.masterId||candidate.academic_student_id||null
+          }]:[]);
+          students.push({source:{...row,match_candidates:matchCandidates},student:reviewStudent,notes:[],
+            match_status:'manual_review',matched_previous_student_id:null,existing_current_student_id:null,
+            requires_transition_review:!!row.requires_transition_review,fileName:book.fileName||''});
+          warnings.push({code:'identity_pending_review',student:name,file:book.fileName||'',
+            candidates:matchCandidates,reason:reviewReason,message:reviewReason+' Este aluno ficará pendente; os restantes podem ser reconciliados.'});
+          continue;
+        }
         const currentMatch=!!candidate&&scope==='current_year';
         const previousMatch=!!candidate&&scope==='previous_year';
         const identityKey=previousMatch?text(candidate.academic_student_id||candidate.masterId||candidate.id):
