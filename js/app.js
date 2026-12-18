@@ -300,9 +300,11 @@ async function initDB() {
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
+        const legacyCommunicationStores = ['comunicados_store','conversas_store','chat_store','conv_msgs_store'];
         const result = {
           version: db.version,
-          missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name))
+          missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name)),
+          hasLegacyCommunicationStores: legacyCommunicationStores.some(name => db.objectStoreNames.contains(name))
         };
         db.close();
         resolve(result);
@@ -311,8 +313,9 @@ async function initDB() {
       probe.onblocked = () => reject(new Error('A base de dados está bloqueada por outro separador.'));
     });
 
-    // Se faltar algum store, força upgrade antes de permitir leituras/escritas.
-    const targetVersion = Math.max(10, info.version + (info.missing.length ? 1 : 0));
+    // Forçar upgrade se faltar algum store ou se ainda existirem stores legados de Comunicados.
+    const needsUpgrade = info.missing.length > 0 || info.hasLegacyCommunicationStores;
+    const targetVersion = Math.max(10, info.version + (needsUpgrade ? 1 : 0));
     const db = await _openDB(targetVersion);
     const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
     if (missing.length) {
