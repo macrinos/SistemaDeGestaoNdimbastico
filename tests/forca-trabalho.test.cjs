@@ -492,6 +492,8 @@ test('gerador cria contas para professores, Direcção e pessoal administrativo'
   assert.match(fn, /action==="check_admin_vip"/, 'A autenticação deve poder validar o estatuto VIP no servidor.');
   assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role==="teacher"/, 'Contas existentes de professores exigem perfil inequívoco.');
   assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role===role&&profile\.teacher_id==null/, 'Contas existentes de funcionários exigem perfil inequívoco.');
+  assert.match(fn, /if\(isVip&&removes\)throw new Error\("O Administrador VIP não pode ser bloqueado, desactivado ou rebaixado\."\)/, 'A identidade VIP deve ser protegida contra bloqueio, desactivação ou rebaixamento.');
+  assert.match(fn, /String\(existing\.teacher_id\|\|""\)!==String\(t\.id\)/, 'A sincronização não pode associar uma conta a outro identificador docente.');
   assert.match(fn, /direction\.length!==3\|\|administrative\.length!==9/, 'A geração deve validar os 3 membros da Direcção e os 9 administrativos.');
   assert.match(fn, /direction=force\.filter\(\(t:any\)=>t&&t\.grupo==="Direcção do Colégio"\),administrative=force\.filter\(\(t:any\)=>t&&t\.grupo==="Pessoal administrativo"\),staff=\[\.\.\.direction,\.\.\.administrative\]/, 'Apenas Direcção e pessoal administrativo recebem contas; sem horários e doentes ficam de fora.');
   assert.match(fn, /upsertStaffProfile/, 'O perfil não docente deve ser separado do perfil pedagógico.');
