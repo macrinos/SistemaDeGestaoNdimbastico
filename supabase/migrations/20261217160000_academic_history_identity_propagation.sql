@@ -191,14 +191,14 @@ begin
       end if;
       v_before:=v_snapshot.before_data;
       v_after:=v_snapshot.after_data;
-      v_action:='identity_propagated';
+      v_action:='updated';
     else
       if v_current is distinct from v_snapshot.after_data then
         raise exception 'O registo operacional % foi novamente alterado depois da correcção. Reversão bloqueada.',v_snapshot.target_student_id;
       end if;
       v_before:=v_snapshot.after_data;
       v_after:=v_snapshot.before_data;
-      v_action:='identity_propagation_rolled_back';
+      v_action:='updated';
     end if;
 
     update public.alunos set data=v_after,updated_at=now()
