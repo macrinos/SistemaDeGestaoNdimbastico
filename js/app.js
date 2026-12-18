@@ -5691,8 +5691,15 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
     const nome = parentNorm(a.nome);
     const nascimento = String(a.dnasc || '').trim();
     const filiacao = [a.pai, a.mae, a.enc].map(parentNorm).filter(Boolean).join('|');
-    if (mid) tokens.push('mid:' + mid);
+    // masterId não é usado isoladamente: algumas rotas antigas atribuem-no
+    // apenas pela coincidência do nome, o que pode fundir homónimos.
     if (bi) tokens.push('bi:' + bi);
+    if (mid && bi) tokens.push('mid:' + mid + '|bi:' + bi);
+    if (mid && nascimento) tokens.push('mid:' + mid + '|dn:' + nascimento);
+    if (nome && nascimento) {
+      const sexo = String(a.sexo || '').trim().toUpperCase();
+      tokens.push('nome-dn:' + [nome, nascimento, sexo].join('|'));
+    }
     if (nome && nascimento && filiacao) tokens.push('comp:' + [nome, nascimento, filiacao].join('|'));
     return tokens;
   };
@@ -5772,8 +5779,11 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
     const listas = [...new Set(grupo.map(listaKey))];
     if (listas.length < 2) return;
     const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
-    const fundamento = grupo.some(a => String(a.masterId || '').trim()) ? 'identificador interno' :
-      grupo.some(a => String(a.bi || '').trim()) ? 'BI' : 'nome, nascimento e filiação';
+    const temBI = grupo.some(a => String(a.bi || '').trim());
+    const temMidComData = grupo.some(a => String(a.masterId || '').trim() && String(a.dnasc || '').trim());
+    const temFiliacao = grupo.some(a => [a.pai,a.mae,a.enc].some(v => String(v || '').trim()));
+    const fundamento = temBI ? 'BI' : temMidComData ? 'identificador interno e data de nascimento' :
+      temFiliacao ? 'nome, nascimento e filiação' : 'nome, nascimento e sexo';
     grupo.forEach(a => {
       const item = porId.get(String(a.id));
       const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
