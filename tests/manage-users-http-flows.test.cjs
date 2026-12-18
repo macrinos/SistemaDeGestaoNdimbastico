@@ -13,6 +13,7 @@ assert.ok(helperStart >= 0 && helperEnd > helperStart && serveStart > helperEnd,
 function stripTypes(code) {
   return code
     .replace(/\s+as const\b/g, '')
+    .replace(/\s+as\s+string\[\]\[\]/g, '')
     .replace(/:any\[\]/g, '')
     .replace(/:string\[\]\[\]/g, '')
     .replace(/:string\[\]/g, '')
