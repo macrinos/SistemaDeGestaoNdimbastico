@@ -112,6 +112,17 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   await db.query("insert into auth.users(id) values($1)",[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  const security=await db.query(`
+    select
+      (select relrowsecurity from pg_class where oid='public.operational_year_import_pending_reviews'::regclass) as rls_enabled,
+      has_table_privilege('authenticated','public.operational_year_import_pending_reviews','SELECT') as authenticated_can_read,
+      has_function_privilege('authenticated','public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean)','EXECUTE') as authenticated_can_resolve,
+      has_function_privilege('anon','public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean)','EXECUTE') as anon_can_resolve
+  `);
+  assert.equal(security.rows[0].rls_enabled,true,'A fila de revisão tem de ter RLS activo.');
+  assert.equal(security.rows[0].authenticated_can_read,true,'O cliente autenticado deve conseguir consultar a fila, sujeito à política administrativa.');
+  assert.equal(security.rows[0].authenticated_can_resolve,true,'A função de resolução deve estar concedida ao utilizador autenticado.');
+  assert.equal(security.rows[0].anon_can_resolve,false,'Utilizadores anónimos não podem resolver pendências.');
   for(const [classCode,learningPath] of [['7','regular'],['8','regular'],['9','regular'],['EJA1','eja'],['EJA2','eja']]){
     await db.query(
       "insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values($1,$2,$3,$4)",
