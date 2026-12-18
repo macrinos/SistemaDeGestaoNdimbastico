@@ -107,12 +107,12 @@ function authUserIsBanned(user:any){
  const until=Date.parse(String(user?.banned_until||""));
  return Number.isFinite(until)&&until>Date.now();
 }
-function authBanRestoreDuration(user){
+function authBanRestoreDuration(user:any){
  const until=Date.parse(String(user?.banned_until||""));
  if(!Number.isFinite(until)||until<=Date.now())return "none";
  return Math.max(1,Math.ceil((until-Date.now())/1000))+"s";
 }
-async function listAllAuthUsers(authAdmin,perPage=1000){
+async function listAllAuthUsers(authAdmin:any,perPage=1000){
  const users=[];
  for(let page=1;page<=10000;page++){
   const {data,error}=await authAdmin.listUsers({page,perPage});
@@ -123,7 +123,7 @@ async function listAllAuthUsers(authAdmin,perPage=1000){
  }
  throw new Error("A paginação Auth excedeu o limite de segurança de 10000 páginas.");
 }
-async function listAllRows(db,table,columns,orderBy="id",pageSize=500){
+async function listAllRows(db:any,table:string,columns:string,orderBy="id",pageSize=500){
  const rows=[];
  for(let from=0;from<5000000;from+=pageSize){
   let query=db.from(table).select(columns).order(orderBy,{ascending:true});
