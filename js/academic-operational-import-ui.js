@@ -328,7 +328,7 @@ async function loadBatches(){
    return '<option value="'+esc(candidate.id)+'|'+esc(scope)+'">'+esc(candidate.name||candidate.nome||candidate.full_name||candidate.id)+' · '+esc(candidate.class_code||candidate.classe||'')+' '+esc(candidate.turma||'')+' · '+(scope==='previous_year'?'ano anterior':'ano de destino')+'</option>';
   }).join('');
   const identityOnly=String(r.error_message||'').startsWith('IDENTITY_REVIEW_REQUIRED:');
-  const transition=!!r.item?.requires_transition_review;
+  const transition=!!r.item?.requires_transition_review||/progressão|reprovado/i.test(String(r.error_message||''));
   return '<div style="padding:9px;border-bottom:1px solid var(--bd)"><b>'+esc(r.student_name)+'</b> · '+esc(r.class_code)+' '+esc(r.group_name)+' · '+esc(r.school_year)+
    '<div style="font-size:12px;color:var(--tx2)">'+esc(r.error_message||'Requer revisão administrativa')+' · '+esc(r.file_name)+'</div>'+
    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><select class="fc sge-roster-review-choice" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'" style="min-width:240px"><option value="">Seleccionar resolução…</option>'+options+(identityOnly?'<option value="__new__">Confirmar explicitamente como aluno novo</option>':'')+'</select>'+
