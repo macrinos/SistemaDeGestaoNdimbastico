@@ -305,7 +305,8 @@ async function loadBatches(){
  const batchesHtml=rows.map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+(b.kind==='roster'?'Listas nominais':'Pautas')+' · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-kind="'+b.kind+'" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('');
  const pendingHtml=pendingRows.map(r=>{
   const options=(r.candidates||[]).map(candidate=>'<option value="'+esc(candidate.id)+'">'+esc(candidate.name||candidate.nome||candidate.full_name||candidate.id)+' · '+esc(candidate.class_code||candidate.classe||'')+' '+esc(candidate.turma||'')+'</option>').join('');
-  const existingMatch=r.item?.matched_existing_id?'<option value="__existing__">Confirmar associação existente e valores disponíveis</option>':'';
+  const transitionPending=(r.reasons||[]).some(reason=>reason.code==='failed_student_appears_promoted');
+  const existingMatch=r.item?.matched_existing_id?'<option value="__existing__">'+(transitionPending?'Confirmar identidade e progressão sinalizada':'Confirmar associação existente e valores disponíveis')+'</option>':'';
   const reasons=(r.reasons||[]).map(reason=>reason.message||reason.code||'Revisão administrativa').join('; ');
   return '<div style="padding:9px;border-bottom:1px solid var(--bd)"><b>'+esc(r.student_name)+'</b> · '+esc(r.class_code)+' '+esc(r.group_name)+' · '+esc(r.school_year)+
    '<div style="font-size:12px;color:var(--tx2)">'+esc(reasons)+' · '+esc(r.file_name)+'</div>'+
