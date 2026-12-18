@@ -82,7 +82,7 @@ begin
       t||'_admin_read',t
     );
   end loop;
-end
+end;
 $rls$;
 
 create or replace function public.preview_academic_history_correction(
