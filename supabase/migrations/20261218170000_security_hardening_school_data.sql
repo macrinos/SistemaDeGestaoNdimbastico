@@ -46,7 +46,16 @@ create policy cfg_authorized_delete
 -- HISTORICO: registos de auditoria são append-only.
 drop policy if exists active_staff_update on public.historico;
 drop policy if exists admin_delete on public.historico;
-revoke update, delete on table public.historico from anon, authenticated;
+
+-- Revogar alterações, eliminações e esvaziamento integral da tabela
+-- para os papéis da API e para PUBLIC. A auditoria mantém-se append-only.
+revoke update, delete
+  on table public.historico
+  from anon, authenticated, public;
+
+revoke truncate
+  on table public.historico
+  from anon, authenticated, public;
 
 -- COMUNICADOS: todos os funcionários activos podem actualizar apenas
 -- metadados de utilização (leituras/reacções); conteúdo só pelo autor/Admin.
