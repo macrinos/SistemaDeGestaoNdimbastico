@@ -5834,6 +5834,18 @@ async function loadAlunos(){
   let todos = await getAllAlunosAno();
   const _anomaliasAlunos = _sgeAnalisarAnomaliasAlunos(todos);
   const _filtroAnomalia = gv('al-anomalia');
+  // Conta alunos afectados sem duplicar quem apresenta mais de uma anomalia.
+  const _alunosComTurmaAnomalia = todos.filter(a => a && a.turma && String(a.turma).trim() !== '');
+  const _totalCasosAnomalia = _alunosComTurmaAnomalia.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    if (!item) return false;
+    if (_filtroAnomalia === 'processo') return item.processo;
+    if (_filtroAnomalia === 'sem-processo') return item.semProcesso;
+    if (_filtroAnomalia === 'multi-lista') return item.multiLista;
+    return item.processo || item.semProcesso || item.multiLista;
+  }).length;
+  const _anomaliaCountEl = document.getElementById('al-anomalia-count');
+  if (_anomaliaCountEl) _anomaliaCountEl.textContent = _totalCasosAnomalia + (_totalCasosAnomalia === 1 ? ' caso' : ' casos');
   // Actualizar badge sem-turma
   const semTurmaCount = todos.filter(a=>!a.turma||a.turma.trim()==='').length;
   const badge = document.getElementById('st-badge');
