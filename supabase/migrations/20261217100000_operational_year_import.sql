@@ -718,7 +718,7 @@ begin
 end;
 $resolve$;
 revoke all on function public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean) from public,anon;
-grant execute on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) to authenticated;
+grant execute on function public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean) to authenticated;
 
 revoke all on function public.sge_commit_operational_year_import(jsonb) from public,anon;
 revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
