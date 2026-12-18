@@ -187,25 +187,21 @@ test('importação não elimina perfis existentes nem altera vínculos de Direct
   assert.deepEqual(h.db.dtm, beforeDtm);
 });
 
-test('os dois pares reais de Segurança Social repetidos são deixados em branco', async () => {
+test('os dois pares de Segurança Social repetidos são deixados em branco', async () => {
   const h = createHarness();
-  const names = [
-    ['Funcionário Direcção Um', 'João Baptista Pedro Oliveira'],
-    ['Funcionário Direcção Dois', 'João Chimongala Camoli Sipecua'],
-    ['Funcionário Administrativo 1', 'Macrino Gregório Ndimba Salvador'],
-    ['Funcionário Administrativo 2', 'Maurício Alfredo Lucindo']
+  const records = [
+    ['Funcionário Direcção Um', '001085718'],
+    ['Funcionário Direcção Dois', '001085718'],
+    ['Funcionário Administrativo 1', '004357917'],
+    ['Funcionário Administrativo 2', '004357917']
   ];
-  names.forEach(([fixtureName, sourceName]) => {
-    const row = h.rows.find(r => Array.isArray(r) && r[3] === fixtureName);
-    assert.ok(row, 'Registo de teste em falta: ' + fixtureName);
-    row[3] = sourceName;
+  records.forEach(([name, number]) => {
+    const row = h.rows.find(r => Array.isArray(r) && r[3] === name);
+    assert.ok(row, 'Registo de teste em falta: ' + name);
+    row[2] = number;
   });
-  h.rows.find(r => Array.isArray(r) && r[3] === 'João Baptista Pedro Oliveira')[2] = '001085718';
-  h.rows.find(r => Array.isArray(r) && r[3] === 'João Chimongala Camoli Sipecua')[2] = '001085718';
-  h.rows.find(r => Array.isArray(r) && r[3] === 'Macrino Gregório Ndimba Salvador')[2] = '004357917';
-  h.rows.find(r => Array.isArray(r) && r[3] === 'Maurício Alfredo Lucindo')[2] = '004357917';
   await h.importAgain();
-  const affected = h.db.forcaTrabalho.filter(r => names.some(([,name]) => name === r.nome));
+  const affected = h.db.forcaTrabalho.filter(r => records.some(([name]) => name === r.nome));
   assert.equal(affected.length, 4);
   assert.deepEqual(Array.from(affected, r => r.segurançaSocial), ['', '', '', '']);
   assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 2);
@@ -260,7 +256,7 @@ test('reimportação não cria perfis operacionais duplicados', async () => {
 test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots e restantes tabelas', async () => {
   const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
   const fnSource = fs.readFileSync(fnPath, 'utf8');
-  const start = fnSource.indexOf('async function syncTeacherRoster(db:any,roster:any){');
+  const start = fnSource.indexOf('async function syncTeacherRoster(');
   const end = fnSource.indexOf('Deno.serve(', start);
   assert.ok(start >= 0 && end > start, 'Função syncTeacherRoster não encontrada.');
 
