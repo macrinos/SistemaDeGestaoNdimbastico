@@ -406,6 +406,8 @@ Deno.serve(async(req:Request)=>{
     const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
     if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
     const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
+    const authWasBanned=authUserIsBanned(authData.user);
+    let authBanChangeAttempted=false;
     try{
      const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
      const oldPermission=snapshots[1].row;
@@ -416,6 +418,7 @@ Deno.serve(async(req:Request)=>{
      const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
      await saveMirror(db,p,extra);
      if(shouldChangeBan){
+      authBanChangeAttempted=true;
       const {error:banError}=await db.auth.admin.updateUserById(id,{ban_duration:patch.status==="blocked"?"876000h":"none"});
       if(banError){
        const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
@@ -425,8 +428,15 @@ Deno.serve(async(req:Request)=>{
      }
      return response(200,{user:{...mirror(p,extra),profileRole:p.role,status:p.status,classes:extra.classes||[],turmas:extra.turmas||[]}});
     }catch(e){
+     const authRollback:any[]=[];
+     if(authBanChangeAttempted){
+      const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authWasBanned?"876000h":"none"});
+      const {data:authRestoreData,error:authVerifyError}=await db.auth.admin.getUserById(id);
+      if(authVerifyError||!authRestoreData?.user||authUserIsBanned(authRestoreData.user)!==authWasBanned)
+       authRollback.push("Auth: não foi possível confirmar a reposição do estado anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
+     }
      const rollback=await restoreAccountSnapshots(db,snapshots,id);
-     if(rollback.length)throw new Error("Falha ao actualizar a conta e reposição incompleta dos dados: "+rollback.join("; "));
+     if(rollback.length||authRollback.length)throw new Error("Falha ao actualizar a conta e reposição incompleta dos dados: "+[...authRollback,...rollback].join("; "));
      throw e;
     }
    }
