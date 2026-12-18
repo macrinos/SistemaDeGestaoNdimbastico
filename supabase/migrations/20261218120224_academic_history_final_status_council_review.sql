@@ -115,15 +115,12 @@ begin
     raise exception 'A matrícula foi alterada depois da pré-visualização. Faça nova análise.';
   end if;
   perform public.apply_academic_history_correction(p_change_set_id,p_expected_version);
-  update public.academic_history_enrollments set final_status=v_final_status,updated_at=now()
-   where id=v_change.enrollment_id;
-  select to_jsonb(e) into v_after from public.academic_history_enrollments e where e.id=v_change.enrollment_id;
-  update public.academic_history_change_snapshots set after_data=v_after,after_hash=md5(v_after::text)
-   where id=v_snapshot.id;
+  -- A situação oficial mantém-se inalterada enquanto aguarda ratificação do Conselho.
+  -- A RPC genérica aplica apenas o change set e actualiza os snapshots de controlo.
   insert into public.academic_history_audit_log(entity_type,entity_id,action,before_data,after_data,reason,actor_id)
-  values('academic_history_final_status_correction',p_change_set_id::text,'corrected',
+  values('academic_history_final_status_correction',p_change_set_id::text,'updated',
     jsonb_build_object('final_status',v_snapshot.before_data->'final_status'),
-    jsonb_build_object('final_status',v_final_status,'council_review_status','pending'),
+    jsonb_build_object('proposed_final_status',v_final_status,'council_review_status','pending'),
     v_change.reason,auth.uid());
   return jsonb_build_object('change_set_id',p_change_set_id,'status','applied',
     'version',v_change.version+1,'final_status',v_final_status,
@@ -165,6 +162,96 @@ begin
     'version',v_change.version+1,'final_status',v_previous_status);
 end;
 $$;
+
+create or replace function private.apply_ratified_academic_history_final_status()
+returns trigger
+language plpgsql
+security definer
+set search_path=''
+as $
+declare
+  v_enrollment public.academic_history_enrollments%rowtype;
+  v_snapshot public.academic_history_change_snapshots%rowtype;
+  v_final_status text;
+  v_next_class text;
+  v_next_year text;
+  v_link record;
+  v_before jsonb;
+  v_after jsonb;
+begin
+  if old.council_review_status is distinct from 'ratified'
+     and new.council_review_status='ratified'
+     and coalesce((new.patch->'enrollment') ? 'final_status',false) then
+    v_final_status:=new.patch->'enrollment'->>'final_status';
+    select * into v_enrollment from public.academic_history_enrollments
+     where id=new.enrollment_id for update;
+    if not found then raise exception 'Matrícula histórica da proposta ratificada não encontrada.'; end if;
+
+    update public.academic_history_enrollments
+       set final_status=v_final_status,updated_at=now()
+     where id=v_enrollment.id;
+
+    select * into v_snapshot from public.academic_history_change_snapshots
+     where change_set_id=new.id and target_type='enrollment' for update;
+    select to_jsonb(e) into v_after from public.academic_history_enrollments e where e.id=v_enrollment.id;
+    update public.academic_history_change_snapshots
+       set after_data=v_after,after_hash=md5(v_after::text)
+     where id=v_snapshot.id;
+
+    v_next_class:=case v_enrollment.class_code
+      when '7' then '8' when '8' then '9' when 'EJA1' then 'EJA2' else null end;
+    v_next_year:=((substring(v_enrollment.school_year from '^[0-9]{4}')::integer+1)::text)
+      ||'/'||((substring(v_enrollment.school_year from '^[0-9]{4}')::integer+2)::text);
+
+    for v_link in
+      select l.current_student_id,l.current_school_year,a.data
+        from public.academic_history_student_links l
+        join public.alunos a on a.id=l.current_student_id
+       where l.academic_student_id=v_enrollment.academic_student_id
+         and l.current_school_year=v_next_year
+       for update of a
+    loop
+      v_before:=coalesce(v_link.data,'{}'::jsonb);
+      if v_final_status='reprovado' and v_next_class is not null then
+        v_after:=jsonb_set(v_before,'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true);
+      elsif v_before->>'academicRosterReview'='VERIFICAR ALUNO' then
+        v_after:=v_before-'academicRosterReview';
+      else
+        v_after:=v_before;
+      end if;
+      if v_after is distinct from v_before then
+        update public.alunos set data=v_after where id=v_link.current_student_id;
+        insert into public.academic_history_audit_log(
+          entity_type,entity_id,action,before_data,after_data,reason,actor_id
+        ) values(
+          'academic_history_final_status_alert',v_link.current_student_id,'updated',
+          jsonb_build_object('school_year',v_link.current_school_year,'data',v_before),
+          jsonb_build_object('school_year',v_link.current_school_year,'data',v_after),
+          'Actualização do alerta de progressão após ratificação da situação final pelo Conselho.',auth.uid()
+        );
+      end if;
+    end loop;
+
+    insert into public.academic_history_audit_log(
+      entity_type,entity_id,action,before_data,after_data,reason,actor_id
+    ) values(
+      'academic_history_final_status_correction',new.id::text,'corrected',
+      jsonb_build_object('final_status',v_enrollment.final_status,'council_review_status','pending'),
+      jsonb_build_object('final_status',v_final_status,'council_review_status','ratified'),
+      'Aplicação oficial após ratificação do Conselho.',auth.uid()
+    );
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists academic_history_apply_ratified_final_status
+  on public.academic_history_change_sets;
+create trigger academic_history_apply_ratified_final_status
+after update of council_review_status on public.academic_history_change_sets
+for each row execute function private.apply_ratified_academic_history_final_status();
+
+revoke all on function private.apply_ratified_academic_history_final_status() from public,anon;
 
 revoke all on function public.preview_academic_history_final_status_correction(uuid,text,text,text) from public,anon;
 revoke all on function public.apply_academic_history_final_status_correction(uuid,integer) from public,anon;
