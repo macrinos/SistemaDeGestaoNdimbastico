@@ -83,6 +83,30 @@ async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
  if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
 }
 async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
+async function readAccountSnapshots(db:any,id:string){
+ const tables=[["profiles","id"],["teacher_permissions","user_id"],["users","id"]] as const;
+ const snapshots:any[]=[];
+ for(const [table,key] of tables){
+  const {data,error}=await db.from(table).select("*").eq(key,id).maybeSingle();
+  if(error)throw error;
+  snapshots.push({table,key,row:data||null});
+ }
+ return snapshots;
+}
+async function restoreAccountSnapshots(db:any,snapshots:any[],id:string){
+ const failures:string[]=[];
+ for(const item of snapshots){
+  const result=item.row
+   ?await db.from(item.table).upsert(item.row,{onConflict:item.key})
+   :await db.from(item.table).delete().eq(item.key,id);
+  if(result.error)failures.push(item.table+": "+result.error.message);
+ }
+ return failures;
+}
+function authUserIsBanned(user:any){
+ const until=Date.parse(String(user?.banned_until||""));
+ return Number.isFinite(until)&&until>Date.now();
+}
 
 function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
 function normalizedPersonName(v:string){return str(v,160).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
@@ -369,31 +393,73 @@ Deno.serve(async(req:Request)=>{
    return response(200,{restored:true,userId:id,temporaryPassword:identity.password,message:"Primeiro acesso restaurado. O professor terá de definir uma nova palavra-passe."});
   }
   if(action==="update"){
-   const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});await protectLastAdmin(db,id,b.role,b.status);
-   if(id===actor.id&&((b.role&&b.role!=="admin")||b.status==="blocked"))return response(400,{error:"Não pode rebaixar ou bloquear a sua própria conta."});
-   const patch:any={updated_at:new Date().toISOString()};
-   if(b.full_name!==undefined)patch.full_name=str(b.full_name);
-   if(b.role!==undefined){if(!roles.has(str(b.role,60)))return response(400,{error:"Cargo inválido."});patch.role=str(b.role,60);}
-   if(b.status!==undefined){if(!["pending","active","blocked"].includes(str(b.status,30)))return response(400,{error:"Estado inválido."});patch.status=str(b.status,30);}
-   if(b.disciplinas!==undefined)patch.disciplinas=arr(b.disciplinas);
-   if(b.permissions!==undefined)patch.permissions=b.permissions&&typeof b.permissions==="object"?b.permissions:{};
-   const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
-   const {data:old,error:oe}=await db.from("teacher_permissions").select("data").eq("user_id",id).maybeSingle();if(oe)throw oe;
-   const extra:any=old?.data||{};if(b.classes!==undefined)extra.classes=arr(b.classes);if(b.turmas!==undefined)extra.turmas=arr(b.turmas);if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
-   const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;await saveMirror(db,p,extra);
-   if(patch.status==="blocked"){const {error:banError}=await db.auth.admin.updateUserById(id,{ban_duration:"876000h"});if(banError)throw banError;}
-   if(patch.status==="active"){const {error:unbanError}=await db.auth.admin.updateUserById(id,{ban_duration:"none"});if(unbanError)throw unbanError;}
-   return response(200,{user:{...mirror(p,extra),profileRole:p.role,status:p.status,classes:extra.classes||[],turmas:extra.turmas||[]}});
-  }
-  if(action==="delete"){
-   const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});if(id===actor.id)return response(400,{error:"Não pode eliminar a sua própria conta."});
-   await protectLastAdmin(db,id,"deleted","deleted");
-   const {error:de}=await db.auth.admin.deleteUser(id);if(de)throw de;
-   const {error:pe}=await db.from("teacher_permissions").delete().eq("user_id",id);if(pe)throw pe;
-   const {error:pr}=await db.from("profiles").delete().eq("id",id);if(pr)throw pr;
-   const {error:le}=await db.from("users").delete().eq("id",id);if(le)throw le;
-   return response(200,{deleted:id,message:"Conta e perfil removidos do Supabase Auth e da base de dados."});
-  }
-  return response(400,{error:"Acção desconhecida."});
+    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});await protectLastAdmin(db,id,b.role,b.status);
+    if(id===actor.id&&((b.role&&b.role!=="admin")||b.status==="blocked"))return response(400,{error:"Não pode rebaixar ou bloquear a sua própria conta."});
+    const patch:any={updated_at:new Date().toISOString()};
+    if(b.full_name!==undefined)patch.full_name=str(b.full_name);
+    if(b.role!==undefined){if(!roles.has(str(b.role,60)))return response(400,{error:"Cargo inválido."});patch.role=str(b.role,60);}
+    if(b.status!==undefined){if(!["pending","active","blocked"].includes(str(b.status,30)))return response(400,{error:"Estado inválido."});patch.status=str(b.status,30);}
+    if(b.disciplinas!==undefined)patch.disciplinas=arr(b.disciplinas);
+    if(b.permissions!==undefined)patch.permissions=b.permissions&&typeof b.permissions==="object"?b.permissions:{};
+    const snapshots=await readAccountSnapshots(db,id);
+    if(!snapshots[0].row)throw new Error("Perfil não encontrado.");
+    const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
+    if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
+    const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
+    try{
+     const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
+     const oldPermission=snapshots[1].row;
+     const extra:any=oldPermission?.data||{};
+     if(b.classes!==undefined)extra.classes=arr(b.classes);
+     if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
+     if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
+     const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+     await saveMirror(db,p,extra);
+     if(shouldChangeBan){
+      const {error:banError}=await db.auth.admin.updateUserById(id,{ban_duration:patch.status==="blocked"?"876000h":"none"});
+      if(banError){
+       const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
+       if(verifyError||!verifyData?.user||authUserIsBanned(verifyData.user)!==(patch.status==="blocked"))
+        throw new Error("Falha ao actualizar o estado Auth"+(verifyError?"; não foi possível confirmar o estado final: "+verifyError.message:"; estado Auth não corresponde ao perfil: "+banError.message));
+      }
+     }
+     return response(200,{user:{...mirror(p,extra),profileRole:p.role,status:p.status,classes:extra.classes||[],turmas:extra.turmas||[]}});
+    }catch(e){
+     const rollback=await restoreAccountSnapshots(db,snapshots,id);
+     if(rollback.length)throw new Error("Falha ao actualizar a conta e reposição incompleta dos dados: "+rollback.join("; "));
+     throw e;
+    }
+   }
+   if(action==="delete"){
+    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});if(id===actor.id)return response(400,{error:"Não pode eliminar a sua própria conta."});
+    await protectLastAdmin(db,id,"deleted","deleted");
+    const snapshots=await readAccountSnapshots(db,id);
+    if(!snapshots[0].row)throw new Error("Perfil não encontrado.");
+    const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
+    if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; eliminação cancelada.");
+    try{
+     for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
+      const result=await db.from(item.table).delete().eq(item.key,id);
+      if(result.error)throw result.error;
+     }
+    }catch(e){
+     const rollback=await restoreAccountSnapshots(db,snapshots,id);
+     if(rollback.length)throw new Error("Falha ao remover os registos e reposição incompleta: "+rollback.join("; "));
+     throw e;
+    }
+    const {error:deleteError}=await db.auth.admin.deleteUser(id);
+    if(deleteError){
+     const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
+     if(verifyData?.user){
+      const rollback=await restoreAccountSnapshots(db,snapshots,id);
+      if(rollback.length)throw new Error("A eliminação Auth falhou e a reposição dos registos também falhou: "+rollback.join("; "));
+      throw deleteError;
+     }
+     if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found"))
+      throw new Error("Resultado da eliminação Auth indeterminado; os registos da base de dados já foram removidos. Verifique a conta Auth antes de repetir: "+verifyError.message);
+    }
+    return response(200,{deleted:id,message:"Conta e perfil removidos do Supabase Auth e da base de dados."});
+   }
+   return response(400,{error:"Acção desconhecida."});
  }catch(e){const message=e instanceof Error?e.message:"Erro interno.";console.error("[manage-users]",message);return response(/Sessão|Administrador|autenticada|expirada/i.test(message)?403:400,{error:message});}
 });
