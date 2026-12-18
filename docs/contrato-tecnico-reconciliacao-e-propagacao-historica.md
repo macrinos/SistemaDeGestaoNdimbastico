@@ -1,6 +1,6 @@
 # Contrato técnico — Reconciliação de listas e correcção retroactiva do Histórico Escolar
 
-Data da auditoria: 17/12/2026. Base: branch `spec/academic-year-lifecycle-and-reopen`.
+Auditoria original: 17/12/2026, inicialmente documentada na branch `spec/academic-year-lifecycle-and-reopen`. Consolidação documental: 18/12/2026, na branch isolada `docs/consolidacao-ciclo-academico-20261218`. O texto técnico e os 20 casos de teste foram preservados e harmonizados com a especificação principal.
 
 ## 1. Modelo existente confirmado
 
@@ -146,3 +146,10 @@ G. Só depois preparar PR de implementação; nenhuma migração ou operação e
 - Não tratar cache local como prova de que o roster remoto está completo.
 - Não propagar alterações a notas próprias de anos posteriores.
 - Não substituir decisões oficiais do Conselho sem fluxo formal.
+
+
+## 10. Estado da consolidação documental
+
+Este contrato é complementar à [especificação do ciclo de vida dos anos lectivos](especificacao-ciclo-vida-anos-lectivos.md). Os 20 casos de teste deste contrato e da especificação principal formam um único conjunto de aceitação; a especificação principal deve permanecer alinhada com esta lista sempre que um requisito for alterado.
+
+A autorização de edição integral de arquivo, propagação e reversão é exclusivamente admin, validada no servidor. A Secretaria conserva apenas as permissões já existentes de edição de Termos. Nenhuma das alterações documentais constitui autorização para aplicar migrações, alterar dados de produção, integrar branches ou publicar a aplicação.
