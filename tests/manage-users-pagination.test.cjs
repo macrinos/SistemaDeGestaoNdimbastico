@@ -10,8 +10,8 @@ const end = source.indexOf('\nfunction normalizedNamePart(', start);
 assert.ok(start >= 0 && end > start, 'Helpers de paginação/ban não encontrados.');
 const sandbox = { Date, Math, Number, Array, String, Error, Promise };
 const helperCode = source.slice(start, end)
-  .replace(/:any\\b/g, '')
-  .replace(/:string\\b/g, '');
+  .replace(/:any\b/g, '')
+  .replace(/:string\b/g, '');
 vm.createContext(sandbox);
 vm.runInContext(helperCode, sandbox, { timeout: 5000 });
 
