@@ -559,7 +559,7 @@ begin
     select data into v_candidate_data from public.alunos where id=p_matched_student_id;
     if not found then raise exception 'O aluno seleccionado já não existe.'; end if;
     v_candidate_year:=coalesce(v_candidate_data->>'anoLectivo','');
-    v_candidate_class:=upper(regexp_replace(coalesce(v_candidate_data->>'classe',v_candidate_data->>'class_code',''),'\\s+','','g'));
+    v_candidate_class:=upper(regexp_replace(coalesce(v_candidate_data->>'classe',v_candidate_data->>'class_code',''),'[[:space:]]+','','g'));
     if v_candidate_year=v_batch.school_year then
       if v_candidate_class<>upper(v_class) then
         raise exception 'O candidato do ano de destino pertence a outra classe.';
