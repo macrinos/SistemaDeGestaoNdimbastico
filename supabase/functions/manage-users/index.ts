@@ -157,8 +157,8 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  for(const t of liveTeachers){
   if(!t.authUserId)continue;
   try{
-   const {data:existing,error:xe}=await db.from("profiles").select("id,role,email").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
-   if(!existing||existing.role!=="teacher")continue;
+   const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
+   if(!existing||existing.role!=="teacher"||String(existing.teacher_id||"")!==String(t.id)){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
    await upsertTeacherProfile(db,t,String(t.authUserId),str(t.email||existing.email,254).toLowerCase(),true);
    synced++;
   }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
@@ -196,6 +196,20 @@ Deno.serve(async(req:Request)=>{
     const incoming=new Set(roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
     const removed=[...previous].filter(id=>!incoming.has(id));
     if(removed.length)return response(403,{error:"Apenas o Administrador VIP pode remover professores ou contas da lista operacional. Os restantes campos podem ser editados sem remover contas."});
+    const previousRows=old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+    const incomingById=new Map(incomingRows.map((t:any)=>[String(t.id),t]));
+    const previousById=new Map(previousRows.map((t:any)=>[String(t.id),t]));
+    for(const previousRow of previousRows){
+     if(!previousRow.authUserId)continue;
+     const next=incomingById.get(String(previousRow.id));
+     if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))return response(403,{error:"Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes."});
+    }
+    for(const next of incomingRows){
+     if(!next.authUserId)continue;
+     const previousRow=previousById.get(String(next.id));
+     if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))return response(403,{error:"Apenas o Administrador VIP pode associar contas existentes a professores."});
+    }
    }
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
