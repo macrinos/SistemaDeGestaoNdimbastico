@@ -265,7 +265,7 @@
         }
         const match=text(row.match_status||'new_student');
         if(match==='manual_review'){
-          errors.push({code:'identity_review',student:name,file:book.fileName||'',candidates:row.match_candidates||[],reason:row.match_reason||''});
+          warnings.push({code:'identity_pending_review',student:name,file:book.fileName||'',candidates:row.match_candidates||[],reason:row.match_reason||'Identidade ambígua',message:'Este aluno ficará pendente de revisão administrativa; os restantes alunos podem ser reconciliados.'});
           // Manter a linha visível na grelha para o administrador poder escolher
           // um candidato ou confirmar explicitamente que se trata de um aluno novo.
           const reviewId='review_'+stableFingerprint({year,classCode,group,name:norm(name),
@@ -386,7 +386,8 @@
       fingerprint:stableFingerprint({school_year:year,rows:fingerprintRows,ignored:ignoredStudents}),
       created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,source:{file:x.fileName,sheet:x.source.source_sheet||'',
-        row:x.source.source_row||null,order_number:x.source.source_order_number||''},
+        row:x.source.source_row||null,order_number:x.source.source_order_number||'',
+        match_candidates:x.source.match_candidates||[]},
         matched_previous_student_id:x.matched_previous_student_id,
         existing_current_student_id:x.existing_current_student_id,
         match_status:x.match_status,requires_transition_review:x.requires_transition_review})),
@@ -396,6 +397,7 @@
         previous_matches:students.filter(x=>x.matched_previous_student_id).length,
         current_updates:students.filter(x=>x.existing_current_student_id).length,
         needs_transition_review:students.filter(x=>x.requires_transition_review).length,
+        pending_review:students.filter(x=>x.match_status==='manual_review').length,
         ignored_students:ignoredStudents.length,errors:errors.length,warnings:warnings.length}};
   }
   async function commitRosterPreview(client,preview){
@@ -413,6 +415,21 @@
       window.__SGE_SUPPRESS_AUTO_SYNC=true;
       try{for(const student of data.students)await window.dbPut('alunos',student);localCacheSynced=true;}
       catch(cacheError){localCacheSynced=false;console.warn('[Roster reconcile] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
+      finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
+    }
+    return {...(data||{}),local_cache_synced:localCacheSynced};
+  }
+  async function resolveRosterReview(client,batchId,reviewId,resolution){
+    if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
+    const {data,error}=await client.rpc('sge_resolve_operational_year_roster_review',{
+      p_batch_id:String(batchId||''),p_review_id:String(reviewId||''),p_resolution:resolution||{}
+    });
+    if(error)throw error;
+    let localCacheSynced=null;
+    if(data?.status==='resolved'&&Array.isArray(data.students)&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
+      const previous=window.__SGE_SUPPRESS_AUTO_SYNC;window.__SGE_SUPPRESS_AUTO_SYNC=true;
+      try{for(const student of data.students)await window.dbPut('alunos',student);localCacheSynced=true;}
+      catch(cacheError){localCacheSynced=false;console.warn('[Roster review] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
       finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
     }
     return {...(data||{}),local_cache_synced:localCacheSynced};
@@ -476,5 +493,5 @@
     }
     return {...(data||{}),local_cache_synced:localCacheSynced};
   }
-  return Object.freeze({buildPreview,buildRosterPreview,commitPreview,commitRosterPreview,rollbackRosterReconcile,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
+  return Object.freeze({buildPreview,buildRosterPreview,commitPreview,commitRosterPreview,resolveRosterReview,rollbackRosterReconcile,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
 });
