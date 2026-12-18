@@ -5691,16 +5691,19 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
     const nome = parentNorm(a.nome);
     const nascimento = String(a.dnasc || '').trim();
     const filiacao = [a.pai, a.mae, a.enc].map(parentNorm).filter(Boolean).join('|');
-    // masterId não é usado isoladamente: algumas rotas antigas atribuem-no
-    // apenas pela coincidência do nome, o que pode fundir homónimos.
+    // Critério deliberadamente conservador: BI completo; ou identificador
+    // interno + nome + data de nascimento; ou nome + nascimento + pai e mãe.
+    // Não associar por nome/data/sexo, nem por apenas um campo de filiação.
+    // O masterId isolado nunca é suficiente devido a dados legados.
     if (bi) tokens.push('bi:' + bi);
-    if (mid && bi) tokens.push('mid:' + mid + '|bi:' + bi);
-    if (mid && nascimento) tokens.push('mid:' + mid + '|dn:' + nascimento);
-    if (nome && nascimento) {
-      const sexo = String(a.sexo || '').trim().toUpperCase();
-      tokens.push('nome-dn:' + [nome, nascimento, sexo].join('|'));
+    if (mid && nome && nascimento) {
+      tokens.push('mid-nome-dn:' + [mid, nome, nascimento].join('|'));
     }
-    if (nome && nascimento && filiacao) tokens.push('comp:' + [nome, nascimento, filiacao].join('|'));
+    const pai = parentNorm(a.pai);
+    const mae = parentNorm(a.mae);
+    if (nome && nascimento && pai && mae) {
+      tokens.push('comp-pais:' + [nome, nascimento, pai, mae].join('|'));
+    }
     return tokens;
   };
 
