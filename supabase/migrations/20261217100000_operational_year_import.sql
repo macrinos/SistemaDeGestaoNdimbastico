@@ -633,12 +633,14 @@ begin
     when lower(coalesce(v_student->>'lingua','')) ~ 'ingl' then 'ingles' else null end;
   insert into public.academic_history_enrollments(
     academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,shift,
-    learning_path,foreign_language,attempt_number,final_status,source_file_name,source_sheet,source_row,source_record_key,created_by
+    learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,source_record_key,created_by
   ) values(
     v_academic_id,v_curriculum_id,v_batch.school_year,v_class,nullif(v_student->>'turma',''),
     nullif(v_item->'source'->>'order_number',''),nullif(v_student->>'periodo',''),v_path,v_language,
     greatest(1,coalesce(nullif(regexp_replace(coalesce(v_student->>'vez',''),'[^0-9]','','g'),'')::integer,1)),
-    v_final_status,nullif(v_item->'source'->>'file',''),nullif(v_item->'source'->>'sheet',''),
+    case when coalesce(v_item->>'requires_transition_review','false')='true' then 'por_apurar' else v_final_status end,
+    case when coalesce(v_item->>'requires_transition_review','false')='true' then 'VERIFICAR ALUNO' else null end,
+    nullif(v_item->'source'->>'file',''),nullif(v_item->'source'->>'sheet',''),
     nullif(v_item->'source'->>'row','')::integer,p_batch_id||':'||v_student_id,auth.uid()
   ) returning id into v_enrollment_id;
 
