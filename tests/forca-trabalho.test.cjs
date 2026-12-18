@@ -20,6 +20,17 @@ assert.ok(importerStart >= 0 && importerEnd > importerStart, 'Função importarF
 const importCode = html.slice(helperStart, helperEnd) + '\n' +
   html.slice(importerStart, importerEnd);
 
+
+function stripManageUsersTypes(code) {
+  return code
+    .replace(new RegExp('\\?:string', 'g'), '')
+    .replace(new RegExp(':any\\[\\]', 'g'), '')
+    .replace(new RegExp(':any', 'g'), '')
+    .replace(new RegExp(':string', 'g'), '')
+    .replace(new RegExp('<string,any>', 'g'), '')
+    .replace(new RegExp(':\\[string,any\\]', 'g'), '');
+}
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -601,7 +612,7 @@ test('autorização do servidor bloqueia admin não VIP nas operações exclusiv
   const end = source.indexOf('async function requireAdmin(', start);
   assert.ok(start >= 0 && end > start, 'Helpers de autorização não encontrados.');
   const sandbox = {};
-  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const admin = { id: 'admin-2', role: 'admin', status: 'active' };
   for (const action of ['list', 'invite', 'update', 'delete', 'restore_first_access', 'generate_teacher_accounts']) {
     let denied = false;
