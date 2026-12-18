@@ -361,7 +361,10 @@ test('manage-users preserva todas as contas ausentes do roster e sinaliza candid
   const end = fnSource.indexOf('Deno.serve(', start);
   assert.ok(start >= 0 && end > start, 'Função syncTeacherRoster não encontrada.');
 
-  const code = stripManageUsersTypes(fnSource.slice(start, end));
+  const helpersStart = fnSource.indexOf('async function listAllAuthUsers(');
+  const helpersEnd = fnSource.indexOf('\nfunction normalizedNamePart(', helpersStart);
+  assert.ok(helpersStart >= 0 && helpersEnd > helpersStart, 'Helpers de paginação não encontrados.');
+  const code = stripManageUsersTypes(fnSource.slice(helpersStart, helpersEnd) + '\n' + fnSource.slice(start, end));
 
   const initialProfiles = [
     { id: 'auth-operacional', teacher_id: 'op-1', role: 'teacher' },
@@ -392,9 +395,19 @@ test('manage-users preserva todas as contas ausentes do roster e sinaliza candid
 
     const filters = [];
     let deleting = false;
+    let pageRange = null;
 
     const builder = {
       select() {
+        return this;
+      },
+
+      order() {
+        return this;
+      },
+
+      range(from, to) {
+        pageRange = [from, to];
         return this;
       },
 
@@ -418,7 +431,8 @@ test('manage-users preserva todas as contas ausentes do roster e sinaliza candid
       then(resolve, reject) {
         try {
           const rows = tables[table];
-          const matching = rows.filter(row => filters.every(filter => filter(row)));
+          const matchingAll = rows.filter(row => filters.every(filter => filter(row)));
+          const matching = pageRange ? matchingAll.slice(pageRange[0], pageRange[1] + 1) : matchingAll;
 
           if (deleting) {
             const ids = matching.map(row => row.id ?? row.user_id);
@@ -516,6 +530,20 @@ test('sincronização de perfil repõe os dados anteriores se uma escrita interm
   assert.match(fn, /await restore\("teacher_permissions","user_id",oldPermission\)/);
   assert.match(fn, /await restore\("profiles","id",oldProfile\)/);
   assert.match(fn, /reposi[cç][aã]o dos dados anteriores/);
+});
+
+
+test('sincronização de funcionário remove permissões pedagógicas antigas e inclui rollback', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('async function upsertStaffProfile(');
+  const end = source.indexOf('function validatedTeacherEmail(', start);
+  assert.ok(start >= 0 && end > start, 'upsertStaffProfile não encontrada.');
+  const fn = source.slice(start, end);
+  assert.match(fn, /teacher_permissions/);
+  assert.match(fn, /permissionDeleteError/);
+  assert.match(fn, /oldPermission/);
+  assert.match(fn, /permissionResult/);
+  assert.match(fn, /teacher_permissions: /);
 });
 
 test('update repõe profiles, permissões e espelho se uma etapa falhar', () => {
@@ -688,7 +716,7 @@ test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   const start = source.indexOf('async function syncTeacherRoster(');
   const end = source.indexOf('Deno.serve(', start);
   const sync = source.slice(start, end);
-  assert.ok(sync.includes('db.auth.admin.listUsers({page:1,perPage:1000})'), 'A sincronização deve carregar os utilizadores Auth em lote.');
+  assert.ok(sync.includes('listAllAuthUsers(db.auth.admin,1000)'), 'A sincronização deve carregar todas as páginas Auth.');
   assert.ok(sync.includes('authById.get(String(t.authUserId))'), 'A sincronização deve resolver o utilizador Auth pelo ID.');
   assert.ok(sync.includes('validatedTeacherEmail(existing.email,authRecord?.email,t.email)'), 'A sincronização deve validar os três e-mails.');
   assert.ok(sync.includes('upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true)'), 'O perfil deve ser actualizado com o e-mail validado.');
