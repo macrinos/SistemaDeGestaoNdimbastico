@@ -15,13 +15,17 @@ async function requireAdmin(req:Request, action:string){
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
  const {data:p,error:e}=await dbRead.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
- if(e||!p||p.role!=="admin"||p.status!=="active")throw new Error("Apenas o Administrador activo pode gerir utilizadores.");
+ if(e||!p||p.role!=="admin"||p.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
+ const {data:firstProfiles,error:vipError}=await dbRead.from("profiles").select("id").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=!!(firstProfiles&&firstProfiles.length&&String(firstProfiles[0].id)===String(data.user.id));
+ const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
+ if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
  if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
  const generation=Number(resetState.generation);
  // Consultas sem efeitos laterais não dependem da geração enviada pelo browser.
  // Todas as acções que alteram dados continuam estritamente protegidas.
- const readOnlyActions=new Set(["get_teacher_roster","list"]);
+ const readOnlyActions=new Set(["get_teacher_roster","list","check_admin_vip"]);
  if(!Number.isSafeInteger(generation)||generation<0)
   throw new Error("Geração de segurança inválida no servidor.");
  if(!readOnlyActions.has(action)){
@@ -34,7 +38,7 @@ async function requireAdmin(req:Request, action:string){
   global:{headers:{"x-client-info":"sge-manage-users/1 sge-generation="+generation}},
   auth:{persistSession:false,autoRefreshToken:false}
  });
- return {actor:data.user,db:requestDb};
+ return {actor:data.user,db:requestDb,isVip};
 }
 async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
  const {data:p,error}=await db.from("profiles").select("id,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
@@ -44,6 +48,7 @@ async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
 async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
 
 function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
+function normalizedPersonName(v:string){return str(v,160).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
 function teacherIdentity(name:string){
  const parts=str(name,160).split(/\s+/).filter(Boolean);
  if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
@@ -167,8 +172,9 @@ Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return response(405,{error:"Método não permitido."});
  try{
   const b=await req.json().catch(()=>({})), action=str(b.action,30);
-  const {actor,db}=await requireAdmin(req,action);
+  const {actor,db,isVip}=await requireAdmin(req,action);
 
+  if(action==="check_admin_vip")return response(200,{isVip});
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
@@ -212,8 +218,8 @@ Deno.serve(async(req:Request)=>{
      let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      if(profile&&profile.role!=="teacher"){conflicts.push({name,email,reason:"Este e-mail já pertence a uma conta que não é de professor."});continue;}
-      if(profile?.teacher_id&&String(profile.teacher_id)!==teacherId){conflicts.push({name,email,reason:"A conta já está associada a outro professor."});continue;}
+      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
+      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
       authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
@@ -223,13 +229,14 @@ Deno.serve(async(req:Request)=>{
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
    for(const t of staff){
-    const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"secretario_administrativo",cargo=labels[role];
+    const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"admin",cargo=labels[role];
     try{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
      let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      if((profile&&(profile.role!==role||profile.teacher_id||String(profile.full_name||'').trim().toLowerCase()!==name.toLowerCase()))||(!profile&&String(authUser.user_metadata?.full_name||'').trim()&&String(authUser.user_metadata.full_name).trim().toLowerCase()!==name.toLowerCase())){conflicts.push({name,email,reason:"Este e-mail já pertence a outra pessoa ou a uma conta com outro perfil."});continue;}
+      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
+      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
       authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
