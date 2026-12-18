@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync as readFileSyncRaw } from 'node:fs';
+
+// Os ficheiros do projecto podem estar em CRLF no Windows; os contratos usam LF.
+const readFileSync = (path, encoding = 'utf8') => readFileSyncRaw(path, encoding).replace(/\r\n/g, '\n');
 import { JSDOM } from 'jsdom';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -46,9 +49,15 @@ for (const id of [...requiredIds,...tabs.map(x=>'tab-'+x),...dashboardIds]) {
   assert.equal(document.querySelectorAll('#'+id).length, 1, 'ID deve existir uma única vez: #'+id);
 }
 const dashboardShortcuts = [...document.querySelectorAll('#tab-dashboard [data-dash-shortcut]')];
-assert.ok(dashboardShortcuts.length >= 7, 'O dashboard deve disponibilizar os sete atalhos principais por categoria.');
-for (const shortcut of dashboardShortcuts) {
-  assert.equal(shortcut.dataset.tab, shortcut.dataset.dashShortcut, 'Cada atalho deve apontar para o separador declarado.');
+const tabShortcuts = dashboardShortcuts.filter(shortcut => shortcut.dataset.dashShortcut !== 'oper-import');
+const operationalImportShortcut = document.getElementById('btn-goto-oper-import');
+assert.equal(tabShortcuts.length, 7, 'O dashboard deve disponibilizar os sete atalhos de navegação principais.');
+assert.equal(operationalImportShortcut?.dataset.dashShortcut, 'oper-import', 'A importação operacional deve manter o seu atalho próprio.');
+assert.equal(operationalImportShortcut?.dataset.tab, undefined, 'A importação operacional não é um separador de navegação.');
+assert.ok(operationalImportShortcut?.classList.contains('admin-only'), 'A importação operacional deve permanecer restrita ao administrador.');
+assert.equal(document.querySelectorAll('#sge-oper-import-card').length, 1, 'O destino do atalho operacional deve existir.');
+for (const shortcut of tabShortcuts) {
+  assert.equal(shortcut.dataset.tab, shortcut.dataset.dashShortcut, 'Cada atalho de navegação deve apontar para o separador declarado.');
   assert.equal(document.querySelectorAll('#tab-'+shortcut.dataset.tab).length, 1, 'O destino do atalho deve existir: '+shortcut.dataset.tab);
   assert.ok(shortcut.classList.contains('nav-btn'), 'Os atalhos devem reutilizar o contrato de navegação existente.');
 }
@@ -165,11 +174,13 @@ async function flushMutationObservers(window) {
   await new Promise(resolve => window.setTimeout(resolve, 0));
 }
 
-// Contrato actual do dashboard: sete atalhos principais, com Definições restritas ao administrador.
+// Contrato actual do dashboard: sete atalhos de navegação e uma acção operacional administrativa.
 const shortcutButtons = [...document.querySelectorAll('#tab-dashboard .dash-shortcut')];
-assert.equal(shortcutButtons.length, 7, 'O dashboard deve apresentar os sete atalhos principais.');
-for (const shortcut of shortcutButtons) {
-  assert.ok(shortcut.dataset.tab, 'Cada atalho deve declarar o separador de destino.');
+const navigationalShortcutButtons = shortcutButtons.filter(shortcut => shortcut.dataset.tab);
+assert.equal(shortcutButtons.length, 8, 'O dashboard deve apresentar sete atalhos de navegação e o atalho operacional.');
+assert.equal(navigationalShortcutButtons.length, 7, 'Os sete atalhos principais devem declarar separadores de destino.');
+for (const shortcut of navigationalShortcutButtons) {
+  assert.ok(shortcut.dataset.tab, 'Cada atalho de navegação deve declarar o separador de destino.');
   assert.equal(shortcut.dataset.dashShortcut, shortcut.dataset.tab, 'O identificador do atalho deve corresponder ao separador.');
   assert.ok(document.querySelector('#tab-' + shortcut.dataset.tab), 'O destino do atalho deve existir: ' + shortcut.dataset.tab);
 }

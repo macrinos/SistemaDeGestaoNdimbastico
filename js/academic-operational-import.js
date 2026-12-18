@@ -79,6 +79,10 @@
           // Mantém a linha na pré-visualização para permitir decisão manual.
           // A confirmação continua bloqueada até escolher identidade ou "novo aluno".
         }
+        if(row.requires_transition_review){
+          warnings.push({code:'failed_student_appears_promoted',student:row.source_full_name,file:book.fileName||'',
+            message:'O registo anterior indica reprovação, mas a lista actual coloca o aluno numa classe superior. Confirmar administrativamente antes de validar a progressão.'});
+        }
         const rec=row.reconciliation||{};
         const officialBySlot=new Map(officialGrades.map(g=>[[g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g]));
         const reviewResults=(rec.results||[]).filter(result=>String(result.status||'').startsWith('review')||result.status==='missing_mini_grade');
@@ -103,18 +107,19 @@
           warnings.push({code:'official_final_only',student:row.source_full_name,file:book.fileName||'',count:officialGrades.length,
             message:'Mini-Pauta ausente; foram preparadas apenas as classificações existentes na Pauta Final.'});
         }
-        const matched=match==='auto_matched'?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
-        if(match==='auto_matched'&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
+        const matched=['auto_matched','reviewed_candidate'].includes(match)?existingStudents.map(unwrapStudent).find(s=>String(s.id)===String(row.matched_student_id)||String(s.masterId||'')===String(row.matched_identity_id||'')):null;
+        if(['auto_matched','reviewed_candidate'].includes(match)&&!matched)errors.push({code:'matched_student_not_found',student:row.source_full_name});
         const source=matched||{};
         const studentId=uid();
         const masterId=matched?(source.masterId||source.id):studentId;
         const student={
-          id:studentId,masterId,nome:text(row.source_full_name),processo:text(row.source_process_number||source.processo),
+          id:studentId,masterId,nome:text(row.source_full_name),processo:text(row.source_process_number||source.processo),matricula:text(row.source_enrollment_number||source.matricula),
           sexo:text(row.source_sex||source.sexo),dnasc:text(row.source_birth_date||source.dnasc),
           idadeFicheiro:row.source_age??source.idadeFicheiro??0,
           classe:classCode,turma:text(meta.source_group),periodo:text(meta.source_shift),
           anoLectivo:year,lingua:text(row.foreign_language||source.lingua),
           vez:source.vez||'1ª',repetente:source.repetente||false,
+          ...(row.requires_transition_review?{academicRosterReview:'VERIFICAR ALUNO'}:{}),
           _operationalImport:{source_file:book.fileName||meta.file_name||'',source_sheet:row.source_sheet||'',source_row:row.source_row||null,
             matched_existing:!!matched,source_identity_status:row.source_identity_status||'',match_reason:row.match_reason||''}
         };
@@ -212,13 +217,209 @@
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
-    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
+    const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',requires_transition_review:!!x.source.requires_transition_review,final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
     const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource,ignored:ignoredStudents}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
       students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,
-        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id})),
+        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id,match_status:x.match_status,requires_transition_review:!!x.source.requires_transition_review})),
       ignored_students:ignoredStudents,
       diagnostics:{student_count:students.length,ignored_count:ignoredStudents.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
-    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>x.match_status==='auto_matched').length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
+    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>['auto_matched','reviewed_candidate'].includes(x.match_status)).length,needs_transition_review:students.filter(x=>x.source.requires_transition_review).length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
+  }
+  function previousSchoolYear(year){
+    const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
+    return match?String(Number(match[1])-1)+'/'+String(Number(match[1])):'';
+  }
+  function buildRosterPreview({workbooks,existingStudents=[],schoolYear,isFirstOperationalYear=false}={}){
+    if(!Array.isArray(workbooks)||!workbooks.length)throw new Error('Adicione pelo menos uma lista nominal XLSM/XLSX.');
+    const year=text(schoolYear),priorYear=previousSchoolYear(year);
+    const errors=[],warnings=[],students=[],ignoredStudents=[],seenRows=new Set(),seenIdentities=new Set(),seenNumbers=new Set();
+    if(!/^\d{4}\/\d{4}$/.test(year))errors.push({code:'year_invalid',message:'O ano lectivo seleccionado não é válido.'});
+    for(const book of workbooks){
+      const parsed=book.parsed||book,meta=parsed.metadata||{};
+      if(parsed.read_only!==true)errors.push({code:'parser_contract',file:book.fileName||'',message:'O parser não declarou o resultado como leitura apenas.'});
+      if(text(meta.source_school_year)!==year)errors.push({code:'year_mismatch',file:book.fileName||'',message:'O ano lectivo do ficheiro não coincide com o ano seleccionado.'});
+      const classCode=text(meta.source_class_code),group=text(meta.source_group),shift=text(meta.source_shift);
+      if(!classCode)errors.push({code:'class_missing',file:book.fileName||'',message:'Classe não identificada no nome do ficheiro.'});
+      if(!group)errors.push({code:'group_missing',file:book.fileName||'',message:'Turma não identificada no nome do ficheiro.'});
+      if(!shift)errors.push({code:'shift_missing',file:book.fileName||'',message:'Turno não identificado no nome do ficheiro.'});
+      if(!Array.isArray(parsed.students))errors.push({code:'students_missing',file:book.fileName||'',message:'A lista nominal não contém alunos interpretáveis.'});
+      for(const row of parsed.students||[]){
+        const name=text(row.source_full_name),order=text(row.source_order_number);
+        const rowKey=[year,classCode,group,norm(name),order].join('|');
+        if(seenRows.has(rowKey)){errors.push({code:'duplicate_source_row',student:name,file:book.fileName||''});continue;}
+        seenRows.add(rowKey);
+        if(!name){errors.push({code:'name_missing',file:book.fileName||''});continue;}
+        if(norm(row.source_status)==='desistente'){
+          ignoredStudents.push({student:name,file:book.fileName||'',row:row.source_row,reason:'desistente'});
+          warnings.push({code:'desistente_ignored',student:name,file:book.fileName||'',message:'Aluno desistente excluído do roster operacional; permanece no relatório.'});
+          continue;
+        }
+        const match=text(row.match_status||'new_student');
+        if(match==='manual_review'){
+          errors.push({code:'identity_review',student:name,file:book.fileName||'',candidates:row.match_candidates||[],reason:row.match_reason||''});
+          // Manter a linha visível na grelha para o administrador poder escolher
+          // um candidato ou confirmar explicitamente que se trata de um aluno novo.
+          const reviewId='review_'+stableFingerprint({year,classCode,group,name:norm(name),
+            process:text(row.source_process_number),enrollment:text(row.source_enrollment_number),
+            birth:text(row.source_birth_date),sex:text(row.source_sex),order});
+          const reviewStudent={
+            id:reviewId,masterId:reviewId,nome:name,processo:text(row.source_process_number),
+            sexo:text(row.source_sex),dnasc:text(row.source_birth_date),
+            idadeFicheiro:row.source_age??0,classe:classCode,turma:group,periodo:shift,
+            lingua:row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':'',
+            anoLectivo:year,matricula:text(row.source_enrollment_number),vez:'1ª',
+            _operationalImport:{mode:'roster_reconcile',source_file:book.fileName||'',
+              source_sheet:row.source_sheet||'',source_row:row.source_row||null,
+              matched_scope:'manual_review',match_reason:row.match_reason||''}
+          };
+          students.push({source:row,student:reviewStudent,notes:[],match_status:'manual_review',
+            matched_previous_student_id:null,existing_current_student_id:null,
+            requires_transition_review:!!row.requires_transition_review,fileName:book.fileName||''});
+          continue;
+        }
+        const candidateId=text(row.matched_student_id);
+        const candidate=match==='auto_matched'||match==='reviewed_candidate'
+          ?existingStudents.map(unwrapStudent).find(s=>String(s.id)===candidateId):null;
+        if((match==='auto_matched'||match==='reviewed_candidate')&&!candidate){
+          errors.push({code:'matched_student_not_found',student:name,file:book.fileName||''});continue;
+        }
+        const scope=text(row.matched_scope||candidate?.match_scope||
+          (candidate&&text(candidate.anoLectivo||candidate.school_year)===year?'current_year':'previous_year'));
+        if(candidate&&scope==='previous_year'){
+          if(isFirstOperationalYear)errors.push({code:'initial_year_association',student:name,file:book.fileName||'',message:'No ano operacional inicial não são permitidas associações a anos anteriores.'});
+          if(text(candidate.anoLectivo||candidate.school_year)!==priorYear)
+            errors.push({code:'candidate_outside_previous_year',student:name,file:book.fileName||'',message:'A associação só pode usar o ano operacional imediatamente anterior.'});
+        }
+        if(candidate&&scope==='current_year'&&text(candidate.anoLectivo||candidate.school_year)!==year)
+          errors.push({code:'candidate_outside_current_year',student:name,file:book.fileName||''});
+        const candidateClass=text(candidate?.class_code||candidate?.classe).toUpperCase().replace(/\s+/g,'');
+        const targetClass=classCode.toUpperCase().replace(/\s+/g,'');
+        const allowedPreviousClasses={'7':['7'],'8':['7','8'],'9':['8','9'],'EJA1':['EJA1'],'EJA2':['EJA1','EJA2']};
+        if(candidate&&scope==='current_year'&&candidateClass!==targetClass){
+          errors.push({code:'candidate_class_mismatch',student:name,file:book.fileName||'',message:'O candidato do ano de destino pertence a outra classe.'});
+          continue;
+        }
+        if(candidate&&scope==='previous_year'){
+          const allowed=allowedPreviousClasses[targetClass]||[];
+          if(!allowed.includes(candidateClass)){
+            errors.push({code:'candidate_previous_class_not_allowed',student:name,file:book.fileName||'',message:'A classe do candidato não é compatível com a transição do ano anterior.'});
+            continue;
+          }
+          if(candidateClass!==targetClass){
+            const status=norm(candidate.final_status||candidate.finalStatus||candidate.situation||'');
+            if(!/^(aprovado|apto|transita)$/.test(status)&&!/reprov|nao apto|nao transita/.test(status)){
+              errors.push({code:'candidate_previous_status_unresolved',student:name,file:book.fileName||'',message:'A situação do candidato do ano anterior não está resolvida.'});
+              continue;
+            }
+          }
+        }
+        if(candidate&&scope!=='current_year'&&scope!=='previous_year')
+          errors.push({code:'candidate_scope_invalid',student:name,file:book.fileName||''});
+        const currentMatch=!!candidate&&scope==='current_year';
+        const previousMatch=!!candidate&&scope==='previous_year';
+        const identityKey=previousMatch?text(candidate.academic_student_id||candidate.masterId||candidate.id):
+          currentMatch?text(candidate.academic_student_id||candidate.masterId||candidate.id):'';
+        if(identityKey){
+          if(seenIdentities.has(identityKey))errors.push({code:'identity_in_multiple_target_classes',student:name,file:book.fileName||'',message:'A mesma identidade aparece em mais de uma lista/classe deste ano.'});
+          seenIdentities.add(identityKey);
+        }
+        const enrollment=text(row.source_enrollment_number||candidate?.matricula||'');
+        const process=text(row.source_process_number||candidate?.processo||'');
+        const uniqueNumber=process?('P:'+process.toLowerCase()):enrollment?('M:'+enrollment.toLowerCase()):'';
+        if(uniqueNumber){
+          if(seenNumbers.has(uniqueNumber))errors.push({code:'duplicate_identity_number',student:name,file:book.fileName||'',message:'Número de processo/matrícula repetido em mais de uma lista.'});
+          seenNumbers.add(uniqueNumber);
+        }
+        const identitySeed=previousMatch
+          ?{year,previous_student_id:String(candidate.id)}
+          :{year,classCode,group,process:process||'',enrollment:enrollment||'',
+            name:norm(name),birth_date:text(row.source_birth_date||candidate?.dnasc||''),
+            sex:text(row.source_sex||candidate?.sexo||''),order:process||enrollment?'':order};
+        const studentId=currentMatch?String(candidate.id):'roster_'+stableFingerprint(identitySeed);
+        const masterId=candidate?String(candidate.masterId||''):studentId;
+        const language=row.foreign_language==='frances'?'Francês':row.foreign_language==='ingles'?'Inglês':text(candidate?.lingua||'');
+        const priorClassRaw=previousMatch?(candidate?.class_code||candidate?.classe||''):(candidate?.previous_class_code||'');
+        const priorClassMatch=String(priorClassRaw).toUpperCase().match(/EJA\s*[12]|[789]/);
+        const priorClass=priorClassMatch?priorClassMatch[0].replace(/\s/g,''):'';
+        const priorStatus=norm(previousMatch?candidate?.final_status:(candidate?.previous_final_status||''));
+        const isRepeater=!!candidate&&priorClass===classCode&&/reprov/.test(priorStatus);
+        const priorAttempt=Number(previousMatch?candidate?.attempt_number:candidate?.previous_attempt_number)||1;
+        const currentAttempt=Number(String(candidate?.vez||'').match(/\d+/)?.[0])||1;
+        const attemptNumber=isRepeater?priorAttempt+1:currentAttempt;
+        const requiresReview=!!row.requires_transition_review;
+        const student={
+          id:studentId,masterId,nome:name,processo:process,
+          sexo:text(row.source_sex||candidate?.sexo||''),dnasc:text(row.source_birth_date||candidate?.dnasc||''),
+          idadeFicheiro:row.source_age??candidate?.idadeFicheiro??0,
+          classe:classCode,turma:group,periodo:shift,lingua:language,anoLectivo:year,
+          matricula:enrollment,vez:attemptNumber+'ª',
+          repetente:isRepeater,
+          ...(requiresReview?{academicRosterReview:'VERIFICAR ALUNO'}:{}),
+          _operationalImport:{mode:'roster_reconcile',source_file:book.fileName||meta.file_name||'',
+            source_sheet:row.source_sheet||'',source_row:row.source_row||null,
+            matched_scope:scope,match_reason:row.match_reason||'',requires_transition_review:requiresReview}
+        };
+        if(requiresReview)warnings.push({code:'failed_student_appears_promoted',student:name,file:book.fileName||'',
+          message:'O ano anterior indica reprovação e a lista actual coloca o aluno numa classe superior. Verificar a progressão antes de validar.'});
+        row.requires_transition_review=requiresReview;
+        students.push({source:row,student,notes:[],match_status:match,
+          matched_previous_student_id:previousMatch?candidate.id:(currentMatch?candidate.previous_student_id||null:null),
+          existing_current_student_id:currentMatch?candidate.id:null,
+          requires_transition_review:requiresReview,fileName:book.fileName||meta.file_name||''});
+      }
+    }
+    if(!students.length)errors.push({code:'no_roster_students',message:'Não existem alunos válidos para reconciliar.'});
+    const fingerprintRows=students.map(x=>({id:x.student.id,name:norm(x.student.nome),class:x.student.classe,group:x.student.turma,
+      order:x.source.source_order_number||'',previous_id:x.matched_previous_student_id||'',
+      requires_transition_review:x.requires_transition_review,matricula:x.student.matricula,processo:x.student.processo,
+      shift:x.student.periodo,language:x.student.lingua,birth_date:x.student.dnasc,sex:x.student.sexo,vez:x.student.vez}));
+    const payload={mode:'roster_reconcile',batch_id:uid(),school_year:year,previous_school_year:priorYear,
+      fingerprint:stableFingerprint({school_year:year,rows:fingerprintRows,ignored:ignoredStudents}),
+      created_at:new Date().toISOString(),
+      students:students.map(x=>({student:x.student,source:{file:x.fileName,sheet:x.source.source_sheet||'',
+        row:x.source.source_row||null,order_number:x.source.source_order_number||''},
+        matched_previous_student_id:x.matched_previous_student_id,
+        existing_current_student_id:x.existing_current_student_id,
+        match_status:x.match_status,requires_transition_review:x.requires_transition_review})),
+      ignored_students:ignoredStudents};
+    return {payload,students,ignored_students:ignoredStudents,warnings,errors,can_commit:errors.length===0,
+      summary:{students:students.length,new_students:students.filter(x=>!x.matched_previous_student_id&&!x.existing_current_student_id).length,
+        previous_matches:students.filter(x=>x.matched_previous_student_id).length,
+        current_updates:students.filter(x=>x.existing_current_student_id).length,
+        needs_transition_review:students.filter(x=>x.requires_transition_review).length,
+        ignored_students:ignoredStudents.length,errors:errors.length,warnings:warnings.length}};
+  }
+  async function commitRosterPreview(client,preview){
+    if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
+    if(!preview?.can_commit||preview.payload?.mode!=='roster_reconcile')throw new Error('A pré-visualização do roster contém bloqueios.');
+    const {data,error}=await client.rpc('sge_reconcile_operational_year_roster',{p_payload:preview.payload});
+    if(error)throw error;
+    let localCacheSynced=null;
+    if(['committed','already_reconciled'].includes(data?.status)&&Array.isArray(data.students)&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
+      const previous=window.__SGE_SUPPRESS_AUTO_SYNC;
+      window.__SGE_SUPPRESS_AUTO_SYNC=true;
+      try{for(const student of data.students)await window.dbPut('alunos',student);localCacheSynced=true;}
+      catch(cacheError){localCacheSynced=false;console.warn('[Roster reconcile] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
+      finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
+    }
+    return {...(data||{}),local_cache_synced:localCacheSynced};
+  }
+  async function rollbackRosterReconcile(client,batchId){
+    if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
+    const {data,error}=await client.rpc('sge_rollback_operational_year_roster_reconcile',{p_batch_id:String(batchId||'')});
+    if(error)throw error;
+    let localCacheSynced=null;
+    if(data?.status==='rolled_back'&&typeof window!=='undefined'){
+      const previous=window.__SGE_SUPPRESS_REMOTE_APPLY;
+      window.__SGE_SUPPRESS_REMOTE_APPLY=true;
+      try{
+        for(const id of data.deleted_student_ids||[])await window.dbDel('alunos',id);
+        for(const student of data.restored_students||[])await window.dbPut('alunos',student);
+        localCacheSynced=true;
+      }catch(cacheError){localCacheSynced=false;console.warn('[Roster reconcile] Reversão remota concluída; cache local aguarda sincronização.',cacheError);}
+      finally{window.__SGE_SUPPRESS_REMOTE_APPLY=previous||false;}
+    }
+    return {...(data||{}),local_cache_synced:localCacheSynced};
   }
   async function commitPreview(client,preview){
     if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
@@ -262,5 +463,5 @@
     }
     return {...(data||{}),local_cache_synced:localCacheSynced};
   }
-  return Object.freeze({buildPreview,commitPreview,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
+  return Object.freeze({buildPreview,buildRosterPreview,commitPreview,commitRosterPreview,rollbackRosterReconcile,rollbackImport,canonicalDiscipline,gradeField,noteId,round,stableFingerprint});
 });

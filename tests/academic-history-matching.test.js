@@ -51,6 +51,29 @@ test('um único nome coincidente não basta, mesmo quando é igual',()=>{
  const r=matching.evaluateMatch({name:'Salvador'},[{id:'1',name:'Salvador'}]);
  assert.equal(r.decision,'no_candidate');
 });
+test('matrícula exacta associa aluno mesmo com pequena variação no nome',()=>{
+ const r=matching.evaluateMatch({name:'Ana Paula Silva',enrollment_number:'MAT-2025-001'},[
+  {id:'1',name:'Ana P. Silva',matricula:'MAT-2025-001',processo:'P-001'}
+ ]);
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.reason,'exact_enrollment_number');
+ assert.equal(r.student.id,'1');
+});
+test('matrícula divergente impede associação automática por nome exacto',()=>{
+ const r=matching.evaluateMatch({name:'Ana Paula Silva',enrollment_number:'MAT-NEW'},[
+  {id:'1',name:'Ana Paula Silva',matricula:'MAT-OLD'}
+ ]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'enrollment_number_conflict');
+});
+test('matrícula duplicada exige revisão manual',()=>{
+ const r=matching.evaluateMatch({name:'Ana Paula Silva',enrollment_number:'MAT-001'},[
+  {id:'1',name:'Ana Paula Silva',matricula:'MAT-001'},
+  {id:'2',name:'Ana Paula Silva',matricula:'MAT-001'}
+ ]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.reason,'duplicate_enrollment_numbers');
+});
 test('nome em falta bloqueia associação',()=>{
  const r=matching.evaluateMatch({name:''},[]);
  assert.equal(r.decision,'manual_review');

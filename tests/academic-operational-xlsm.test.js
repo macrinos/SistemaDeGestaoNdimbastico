@@ -31,6 +31,17 @@ test('extrai lista nominal com idade, género, processo e data de nascimento',()
  assert.equal(rows[0].source_sex,'F');
  assert.match(rows[0].source_birth_date,/^2005-/);
 });
+test('não confunde matrícula da coluna B com número de processo na lista nominal',()=>{
+ const sheet={
+  A15:{v:'N.º'},B15:{v:'Matrícula'},C15:{v:'Nome do Aluno'},D15:{v:'Idade'},E15:{v:'Sexo'},
+  A16:{v:1},B16:{v:'MAT-2025-001'},C16:{v:'Ana Paula Silva'},D16:{v:15},E16:{v:'F'}
+ };
+ const rows=parser.extractRosterSheet('Lista dos alunos',sheet,{source_class_code:'8'});
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].source_order_number,'1');
+ assert.equal(rows[0].source_enrollment_number,'MAT-2025-001');
+ assert.equal(rows[0].source_process_number,'');
+});
 test('extrai componentes e fórmula de uma Mini-Pauta central',()=>{
  const sheet={
   D2:{v:'Nome do aluno'},E2:{v:'Matemática'},F2:{v:'Matemática'},G2:{v:'Matemática'},
@@ -434,7 +445,7 @@ test('exclui candidatos sem ano/classe e candidatos de anos não autorizados',()
 }finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 
-test('não promove automaticamente um reprovado da classe anterior',()=>{
+test('reprovado que aparece na classe seguinte exige revisão e alerta Verificar Aluno',()=>{
  const previous=global.window;global.window={AcademicHistoryMatching:matching};
  try{
  const result=parser.matchStudents([
@@ -442,7 +453,37 @@ test('não promove automaticamente um reprovado da classe anterior',()=>{
  ],[
   {id:'failed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'reprovado'}
  ],[]);
- assert.equal(result[0].match_status,'new_student');
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].requires_transition_review,true);
+ assert.equal(result[0].match_reason,'failed_student_appears_promoted');
+ assert.equal(result[0].match_candidates[0].requires_transition_review,true);
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
+});
+test('ID já existente no ano destino mantém alerta se o ano anterior foi reprovado',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
+ const result=parser.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'current-8',masterId:'master-1',nome:'Ana Maria Silva',classe:'8',anoLectivo:'2025/2026',
+   previous_student_id:'prior-7',previous_class_code:'7',previous_final_status:'reprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'manual_review');
+ assert.equal(result[0].requires_transition_review,true);
+ assert.equal(result[0].matched_scope,'current_year');
+ assert.equal(result[0].match_candidates[0].previous_student_id,'prior-7');
+}finally{if(previous===undefined)delete global.window;else global.window=previous;}
+});
+test('aluno aprovado na classe anterior pode ser associado à classe seguinte',()=>{
+ const previous=global.window;global.window={AcademicHistoryMatching:matching};
+ try{
+ const result=parser.matchStudents([
+  {source_full_name:'Ana Maria Silva',source_class_code:'8',source_school_year:'2025/2026'}
+ ],[
+  {id:'passed-7',nome:'Ana Maria Silva',classe:'7.ª Classe',anoLectivo:'2024/2025',final_status:'aprovado'}
+ ],[]);
+ assert.equal(result[0].match_status,'auto_matched');
+ assert.equal(result[0].requires_transition_review,false);
 }finally{if(previous===undefined)delete global.window;else global.window=previous;}
 });
 

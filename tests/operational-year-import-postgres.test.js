@@ -4,6 +4,7 @@ const {Client}=require('pg');
 const assert=require('node:assert/strict');
 const db=new Client({connectionString:process.env.DATABASE_URL});
 const migration=fs.readFileSync('supabase/migrations/20261217100000_operational_year_import.sql','utf8');
+const transitionMigration=fs.readFileSync('supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql','utf8');
 const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','utf8');
 const admin='11111111-1111-4111-8111-111111111111';
 function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student-1',noteId='note-1'}={}){
@@ -29,6 +30,7 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  await db.connect();
  await db.query(fixture);
  await db.query(migration);
+ await db.query(transitionMigration);
  await db.query("insert into auth.users(id) values($1)",[admin]);
  await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
@@ -83,6 +85,33 @@ function payload({batch='batch-1',fingerprint='fingerprint-1',studentId='student
  await assert.rejects(()=>db.query("select public.sge_commit_operational_year_import($1::jsonb)",[JSON.stringify(p2)]));
  assert.equal((await db.query("select count(*)::int n from public.alunos where id like 'student-atomic-%'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.operational_year_import_batches where batch_id='batch-atomic'")).rows[0].n,0);
- console.log('PASS: commit, idempotência, bloqueio de reversão com edição posterior, rollback integral e atomicidade perante falha.');
+
+ // Cenário 2024/25 -> 2025/26: um reprovado que surge na classe seguinte
+ // mantém a identidade, não recebe notas antigas e fica marcado para verificação.
+ await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-8-v1','8a','regular','8')");
+ const failedFirst=payload({batch:'batch-failed-1',fingerprint:'fingerprint-failed-1',studentId:'student-failed-1',noteId:'note-failed-1'});
+ failedFirst.students[0].notes=[];
+ failedFirst.students[0].source.final_status='Reprovado';
+ await db.query("select public.sge_commit_operational_year_import($1::jsonb)",[JSON.stringify(failedFirst)]);
+ const previousEnrollment=(await db.query("select id,academic_student_id from public.academic_history_enrollments where school_year='2024/2025' and class_code='7'")).rows[0];
+ await db.query("insert into public.academic_history_grades(enrollment_id,discipline_code,discipline_name,grade_type,grade_value) values($1,'matematica','Matemática','MT1',8)",[previousEnrollment.id]);
+ const advanced=payload({batch:'batch-failed-2',fingerprint:'fingerprint-failed-2',studentId:'student-failed-2',noteId:'note-failed-2'});
+ advanced.school_year='2025/2026';
+ advanced.is_first_operational_year=false;
+ advanced.students[0].student.classe='8';
+ advanced.students[0].student.anoLectivo='2025/2026';
+ advanced.students[0].student.turma='B';
+ advanced.students[0].student.academicRosterReview='VERIFICAR ALUNO';
+ advanced.students[0].notes=[];
+ advanced.students[0].source.final_status='Aprovado';
+ advanced.students[0].matched_existing_id='student-failed-1';
+ await db.query("select public.sge_commit_operational_year_import($1::jsonb)",[JSON.stringify(advanced)]);
+ const advancedEnrollment=(await db.query("select id,academic_student_id,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
+ assert.equal(advancedEnrollment.academic_student_id,previousEnrollment.academic_student_id);
+ assert.equal(advancedEnrollment.final_status,'por_apurar');
+ assert.match(advancedEnrollment.final_observation,/VERIFICAR ALUNO/);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_grades where enrollment_id=$1",[advancedEnrollment.id])).rows[0].n,0);
+ assert.equal((await db.query("select data->>'academicRosterReview' as flag from public.alunos where id='student-failed-2'")).rows[0].flag,'VERIFICAR ALUNO');
+ console.log('PASS: commit, idempotência, rollback integral, atomicidade, progressão de reprovado sinalizada e ausência de cópia de notas.');
  await db.end();
 })().catch(async e=>{console.error(e);try{await db.end()}catch{};process.exit(1)});

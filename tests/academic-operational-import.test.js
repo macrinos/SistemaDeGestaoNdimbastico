@@ -26,6 +26,105 @@ const row=(overrides={})=>({
 const workbook=(students=[row()],meta={})=>({fileName:'7.ª Classe A - Tarde 2024 a 2025.xlsm',parsed:{
  read_only:true,metadata:{source_school_year:'2024/2025',source_class_code:'7',source_group:'A',source_shift:'Tarde',...meta},students
 }});
+test('roster_reconcile preserva ID actual, liga ao ano anterior e não prepara classificações',()=>{
+ const current={id:'current-8',masterId:'master-1',nome:'Ana Maria',classe:'8',turma:'B',anoLectivo:'2025/2026',academic_student_id:'academic-1',previous_student_id:'prior-7'};
+ const prior={id:'prior-7',masterId:'master-1',nome:'Ana Maria',classe:'7',turma:'A',anoLectivo:'2024/2025',academic_student_id:'academic-1'};
+ const workbooks=[{fileName:'8B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'B',source_shift:'Manhã'},
+  students:[{source_full_name:'Ana Maria',source_order_number:'3',source_enrollment_number:'MAT-001',source_process_number:'P-001',
+   source_birth_date:'2012-01-02',source_sex:'F',foreign_language:'ingles',match_status:'auto_matched',matched_student_id:'current-8',
+   matched_scope:'current_year',source_row:16,source_sheet:'Lista dos alunos'}]}}];
+ const p=Import.buildRosterPreview({workbooks,existingStudents:[current,prior],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.current_updates,1);
+ assert.equal(p.students[0].student.id,'current-8');
+ assert.equal(p.payload.students[0].existing_current_student_id,'current-8');
+ assert.equal(p.payload.students[0].matched_previous_student_id,'prior-7');
+ assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
+ assert.equal(p.students[0].student.academicRosterReview,undefined);
+});
+test('UUID do vínculo académico não é enviado como masterId legado',()=>{
+ const current={id:'current-legacy',academic_student_id:'00000000-0000-4000-8000-000000000001',
+  nome:'Ana Maria Silva',classe:'8',class_code:'8',turma:'A',anoLectivo:'2025/2026',school_year:'2025/2026'};
+ const book={fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
+  students:[{source_full_name:'Ana Maria Silva',source_order_number:'1',match_status:'auto_matched',
+   matched_student_id:'current-legacy',matched_scope:'current_year',source_row:16,source_sheet:'Lista dos alunos'}]}};
+ const p=Import.buildRosterPreview({workbooks:[book],existingStudents:[current],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.id,'current-legacy');
+ assert.equal(p.students[0].student.masterId,'');
+});
+test('IDs e fingerprint do roster mantêm-se estáveis entre pré-visualizações',()=>{
+ const workbook={fileName:'7A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'7',source_group:'A',source_shift:'Manhã'},
+  students:[{source_full_name:'Carla Nova',source_order_number:'4',source_enrollment_number:'MAT-004',source_process_number:'P-004',
+   source_birth_date:'2012-04-03',source_sex:'F',match_status:'new_student',source_row:19,source_sheet:'Lista dos alunos'}]}};
+ const first=Import.buildRosterPreview({workbooks:[workbook],existingStudents:[],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ const second=Import.buildRosterPreview({workbooks:[workbook],existingStudents:[],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(first.students[0].student.id,second.students[0].student.id);
+ assert.equal(first.payload.fingerprint,second.payload.fingerprint);
+ assert.notEqual(first.payload.batch_id,second.payload.batch_id);
+});
+test('roster_reconcile marca repetente e incrementa a tentativa sem copiar notas',()=>{
+ const previous={id:'prior-repeat',masterId:'master-repeat',nome:'Bento Silva',classe:'7',turma:'A',anoLectivo:'2024/2025',
+  class_code:'7',final_status:'reprovado',attempt_number:1,matricula:'MAT-002',processo:'P-002'};
+ const workbooks=[{fileName:'7B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'7',source_group:'B',source_shift:'Tarde'},
+  students:[{source_full_name:'Bento Silva',source_order_number:'2',source_enrollment_number:'MAT-002',source_process_number:'P-002',
+   match_status:'auto_matched',matched_student_id:'prior-repeat',matched_scope:'previous_year',source_row:17,source_sheet:'Lista dos alunos'}]}}];
+ const p=Import.buildRosterPreview({workbooks,existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.students[0].student.repetente,true);
+ assert.equal(p.students[0].student.vez,'2ª');
+ assert.equal(p.payload.students[0].matched_previous_student_id,'prior-repeat');
+ assert.equal(Object.hasOwn(p.payload.students[0],'notes'),false);
+});
+test('linhas em revisão manual permanecem visíveis e podem ser confirmadas com aviso de progressão',()=>{
+ const previous={id:'failed-previous',masterId:'master-failed',nome:'Bento Silva',classe:'7',class_code:'7',turma:'A',
+  anoLectivo:'2024/2025',school_year:'2024/2025',final_status:'reprovado',attempt_number:1,matricula:'MAT-002',processo:'P-002'};
+ const row={source_full_name:'Bento Silva',source_order_number:'2',source_enrollment_number:'MAT-002',
+  source_process_number:'P-002',match_status:'manual_review',matched_scope:'previous_year',
+  match_candidates:[{id:'failed-previous',name:'Bento Silva',class_code:'7',match_scope:'previous_year',requires_transition_review:true}],
+  match_reason:'failed_student_appears_promoted',requires_transition_review:true,source_row:17,source_sheet:'Lista dos alunos'};
+ const book={fileName:'8B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'B',source_shift:'Tarde'},students:[row]}};
+ const first=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(first.students.length,1,'A linha em revisão deve continuar visível na grelha.');
+ assert.equal(first.students[0].match_status,'manual_review');
+ assert.equal(first.can_commit,false);
+ row.match_status='reviewed_candidate';row.matched_student_id='failed-previous';row.matched_scope='previous_year';
+ const confirmed=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(confirmed.can_commit,true,'A escolha administrativa explícita pode prosseguir com aviso.');
+ assert.equal(confirmed.students[0].requires_transition_review,true);
+ assert.ok(confirmed.warnings.some(w=>w.code==='failed_student_appears_promoted'));
+});
+test('roster_reconcile bloqueia associação manual a classe não permitida do ano anterior',()=>{
+ const previous={id:'wrong-class',masterId:'master-wrong',nome:'Ana Maria Silva',classe:'6',class_code:'6',turma:'A',
+  anoLectivo:'2024/2025',school_year:'2024/2025',final_status:'aprovado',attempt_number:1,matricula:'MAT-006',processo:'P-006'};
+ const workbooks=[{fileName:'8B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'B',source_shift:'Tarde'},
+  students:[{source_full_name:'Ana Maria Silva',source_order_number:'2',source_enrollment_number:'MAT-006',source_process_number:'P-006',
+   match_status:'reviewed_candidate',matched_student_id:'wrong-class',matched_scope:'previous_year',source_row:17,source_sheet:'Lista dos alunos'}]}}];
+ const p=Import.buildRosterPreview({workbooks,existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,false);
+ assert.ok(p.errors.some(e=>e.code==='candidate_previous_class_not_allowed'));
+});
+test('roster_reconcile bloqueia candidatos que não pertencem ao ano imediatamente anterior',()=>{
+ const candidate={id:'old-7',masterId:'old-master',nome:'João Silva',classe:'7',anoLectivo:'2023/2024',school_year:'2023/2024'};
+ const workbooks=[{fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
+  students:[{source_full_name:'João Silva',source_order_number:'1',match_status:'auto_matched',matched_student_id:'old-7',
+   matched_scope:'previous_year',source_row:16,source_sheet:'Lista dos alunos'}]}}];
+ const p=Import.buildRosterPreview({workbooks,existingStudents:[candidate],schoolYear:'2025/2026',isFirstOperationalYear:false});
+ assert.equal(p.can_commit,false);
+ assert.equal(p.errors.some(e=>e.code==='candidate_outside_previous_year'),true);
+});
+test('preserva associação confirmada e alerta Verificar Aluno para reprovado na classe seguinte',()=>{
+ const source=row({match_status:'reviewed_candidate',matched_student_id:'prior-7',matched_identity_id:'master-7',requires_transition_review:true});
+ const p=Import.buildPreview({workbooks:[workbook([source],{source_school_year:'2025/2026',source_class_code:'8',source_group:'B'})],
+  schoolYear:'2025/2026',existingStudents:[{id:'prior-7',masterId:'master-7',nome:'Ana Maria',classe:'7',anoLectivo:'2024/2025'}]});
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.needs_transition_review,1);
+ assert.equal(p.summary.matched_students,1);
+ assert.equal(p.warnings.some(w=>w.code==='failed_student_appears_promoted'),true);
+ assert.equal(p.students[0].student.masterId,'master-7');
+ assert.equal(p.students[0].student.academicRosterReview,'VERIFICAR ALUNO');
+ assert.equal(p.payload.students[0].requires_transition_review,true);
+});
 test('pré-visualiza e prepara aluno, matrícula e notas sem gravar',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025'});
  assert.equal(p.can_commit,true);assert.equal(p.summary.students,1);assert.equal(p.summary.notes,1);
