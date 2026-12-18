@@ -167,21 +167,23 @@ begin
       ),
       '{students}',jsonb_build_array(v_item),true
     );
+    v_child_payload:=jsonb_set(v_child_payload,'{partial_child_of}',to_jsonb(v_batch),true);
     begin
       if coalesce(v_item->>'match_status','')='manual_review' then
         raise exception using errcode='P0001',
           message='IDENTITY_REVIEW_REQUIRED: a identidade deste aluno exige decisão administrativa.';
       end if;
       v_result:=public.sge_reconcile_operational_year_roster_single_student(v_child_payload);
+      update public.operational_year_roster_reconcile_batches
+       set payload=jsonb_set(payload,'{partial_child_batch_ids}',
+         coalesce(payload->'partial_child_batch_ids','[]'::jsonb)||jsonb_build_array(v_child_id),true)
+       where batch_id=v_batch;
       v_child_ids:=v_child_ids||jsonb_build_array(v_child_id);
       v_students:=v_students||coalesce(v_result->'students','[]'::jsonb);
       v_created:=v_created+coalesce((v_result->>'students_created')::integer,0);
       v_updated:=v_updated+coalesce((v_result->>'students_updated')::integer,0);
       v_linked:=v_linked+coalesce((v_result->>'identities_linked')::integer,0);
       v_review:=v_review+coalesce((v_result->>'verificar_aluno')::integer,0);
-      update public.operational_year_roster_reconcile_batches
-       set payload=jsonb_set(payload,'{partial_child_batch_ids}',v_child_ids,true)
-       where batch_id=v_batch;
     exception when others then
       get stacked diagnostics v_sqlstate=returned_sqlstate,v_message=message_text;
       v_name:=coalesce(nullif(trim(v_student->>'nome'),''),'Aluno sem nome');
@@ -283,10 +285,12 @@ begin
 
   v_child_id:=left(p_batch_id||'__review_'||replace(p_review_id::text,'-',''),240);
   v_fingerprint:=v_parent.fingerprint||'_review_'||replace(p_review_id::text,'-','');
+  v_item:=jsonb_set(v_item,'{partial_child_of}',to_jsonb(p_batch_id),true);
   v_result:=public.sge_reconcile_operational_year_roster_single_student(
-    jsonb_set(jsonb_set(jsonb_set(v_parent.payload,'{batch_id}',to_jsonb(v_child_id),true),
+    jsonb_set(jsonb_set(jsonb_set(jsonb_set(v_parent.payload,'{batch_id}',to_jsonb(v_child_id),true),
       '{fingerprint}',to_jsonb(v_fingerprint),true),
-      '{students}',jsonb_build_array(v_item),true)
+      '{students}',jsonb_build_array(v_item),true),
+      '{partial_child_of}',to_jsonb(p_batch_id),true)
   );
   update public.operational_year_roster_reconcile_batches
    set payload=jsonb_set(payload,'{partial_child_batch_ids}',
