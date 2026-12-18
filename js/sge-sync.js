@@ -24,7 +24,7 @@
   'use strict';
 
   // ── Colecções ────────────────────────────────────────────────────
-  const COLECCOES = ['alunos','notas','users','cfg','config','historico','comunicados_store','chat_comunicados'];
+  const COLECCOES = ['alunos','notas','users','cfg','config','historico'];
 
   // ── Estado interno ───────────────────────────────────────────────
   const _unsubscribes    = {};
@@ -91,7 +91,6 @@
       estatistica: ['loadEst'],
       boletim:     ['loadBol'],
       users:       ['loadUsers'],
-      comunicados: ['loadComunicados'],
     };
     const tabs = tabIds || [tab];
     tabs.forEach(t => {
@@ -216,9 +215,7 @@
       // ETAPA 2 — Enviar alterações pendentes em lotes controlados.
       // _sendLocalRecords confirma cada lote e só remove _syncPending após sucesso.
       // ────────────────────────────────────────────────────────────
-      const STORES_UP = ['alunos','notas','users','cfg','historico',
-                         'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
-      const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
+      const STORES_UP = ['alunos','notas','users','cfg','historico'];
       const pendentes = [];
       for (const store of STORES_UP) {
         const todos = await _dbAll(store).catch(() => []);
@@ -250,34 +247,25 @@
 
       // Carregar IDs locais em BATCH (um _dbAll → Set → lookup O(1))
       // MUITO mais rápido que um _dbGet por documento
-      const [setAlunos, setNotas, setUsers, setCom, setConv, setMsgs] = await Promise.all([
+      const [setAlunos, setNotas, setUsers] = await Promise.all([
         _dbAll('alunos').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('notas' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('users' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('comunicados_store').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('conversas_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('conv_msgs_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
       ]);
 
       // Buscar servidor em paralelo (todas as colecções de uma vez)
-      const [
-        alunosSnap, notasSnap, usersSnap, cfgSnap,
-        configSnap, comSnap, convSnap, msgsSnap
-      ] = await Promise.all([
+      const [alunosSnap, notasSnap, usersSnap, cfgSnap, configSnap] = await Promise.all([
         _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
         _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
         _fetch('users'),
         _fetch('cfg'),
         _fetch('config'),
-        _fetch('comunicados_store'),
-        _fetch('conversas_privadas'),
-        _fetch('msgs_conversas'),
       ]);
 
       // Contagem total do servidor
       const totalSrv =
         (alunosSnap.docs||[]).length + (notasSnap.docs||[]).length +
-        (usersSnap.docs||[]).length  + (comSnap.docs||[]).length;
+        (usersSnap.docs||[]).length;
 
       if (totalSrv === 0) {
         _syncLog('ℹ️', 'Servidor verificado — nenhum dado novo encontrado.', 'info');
@@ -311,13 +299,10 @@
         return novos;
       };
 
-      const [nAlunos, nNotas, nUsers, nCom, nConv, nMsgs] = await Promise.all([
-        _salvarBatch('alunos',            alunosSnap, setAlunos),
-        _salvarBatch('notas',             notasSnap,  setNotas),
-        _salvarBatch('users',             usersSnap,  setUsers),
-        _salvarBatch('comunicados_store', comSnap,    setCom),
-        _salvarBatch('conversas_store',   convSnap,   setConv),
-        _salvarBatch('conv_msgs_store',   msgsSnap,   setMsgs),
+      const [nAlunos, nNotas, nUsers] = await Promise.all([
+        _salvarBatch('alunos', alunosSnap, setAlunos),
+        _salvarBatch('notas', notasSnap, setNotas),
+        _salvarBatch('users', usersSnap, setUsers),
       ]);
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -739,80 +724,6 @@
     }
   }
 
-  // ── Listener: COMUNICADOS ────────────────────────────────────────
-  function _iniciarListenerComunicados() {
-    const fb = _SB();
-    if (!fb) return;
-    _pararListener('comunicados_store');
-    const { db, collection, onSnapshot } = fb;
-
-    _unsubscribes['comunicados_store'] = onSnapshot(collection(db,'comunicados_store'), async (snap) => {
-      for (const ch of snap.docChanges()) {
-        const data = ch.doc.data ? ch.doc.data() : ch.doc;
-        const id   = (data && data.id) ? data.id : ch.doc.id;
-        if (!id) continue;
-        if (ch.type === 'removed') await _dbDel('comunicados_store', id).catch(() => {});
-        else                       await _dbPut('comunicados_store', { ...data, id }).catch(() => {});
-      }
-      if (_activeTabId() === 'comunicados' && typeof window.loadComunicados === 'function') {
-        window.loadComunicados();
-      }
-    }, err => console.warn('[SGE-SYNC] Listener comunicados:', err.message));
-  }
-
-  // ── Listeners de conversas/mensagens ─────────────────────────────
-  let _convGlobalListener = null;
-  let _msgsGlobalListener = null;
-
-  function _iniciarListenerConversasPrivadas() {
-    const fb = _SB();
-    if (!fb) return;
-    if (_convGlobalListener) try { _convGlobalListener(); } catch(e) {}
-    try {
-      const { db, collection, onSnapshot, query, where } = fb;
-      const me = _currentUser();
-      if (!me) return;
-      _convGlobalListener = onSnapshot(
-        query(collection(db,'conversas_privadas'), where('membros','array-contains', me.id)),
-        (snap) => {
-          let mudou = false;
-          snap.docChanges().forEach(ch => {
-            const data = { id: ch.doc.id, ...(ch.doc.data ? ch.doc.data() : ch.doc) };
-            if (ch.type !== 'removed') { _dbPut('conversas_store', data).catch(() => {}); mudou = true; }
-          });
-          if (mudou && _activeTabId() === 'comunicados') {
-            if (typeof window.loadConversas === 'function') window.loadConversas();
-          }
-        },
-        err => console.warn('[SGE-SYNC] Listener conversas:', err.message)
-      );
-    } catch(e) {}
-  }
-
-  function _iniciarListenerMensagensGlobais() {
-    const fb = _SB();
-    if (!fb) return;
-    if (_msgsGlobalListener) try { _msgsGlobalListener(); } catch(e) {}
-    try {
-      const { db, collection, onSnapshot } = fb;
-      _msgsGlobalListener = onSnapshot(collection(db,'msgs_conversas'), (snap) => {
-        const me = _currentUser();
-        if (!me) return;
-        snap.docChanges().forEach(ch => {
-          if (ch.type === 'removed') return;
-          const m = ch.doc.data ? ch.doc.data() : ch.doc;
-          if (!m || !m.id) return;
-          // Este listener serve apenas para manter o cache local actualizado.
-          // Não incrementar badges a partir de docChanges: o snapshot inicial
-          // também entrega registos antigos como "added" e criava notificações
-          // fantasma. O módulo de Comunicados calcula o total real a partir de
-          // mensagens não lidas e conversas a que o utilizador pertence.
-          _dbPut('conv_msgs_store', m).catch(() => {});
-        });
-      });
-    } catch(e) {}
-  }
-
   // ════════════════════════════════════════════════════════════════
   // INICIAR TODOS OS LISTENERS
   // ════════════════════════════════════════════════════════════════
@@ -829,9 +740,6 @@
     _iniciarListenerUsersPendentes();
     _iniciarListenerCfg();
     _iniciarListenerPermissoes();
-    _iniciarListenerComunicados();
-    _iniciarListenerConversasPrivadas();
-    _iniciarListenerMensagensGlobais();
     console.log('[SGE-SYNC] ✅ Todos os listeners activos.');
   }
 
@@ -983,10 +891,6 @@
     users: 'users',
     cfg: 'cfg',
     historico: 'historico',
-    comunicados_store: 'comunicados_store',
-    conversas_store: 'conversas_privadas',
-    conv_msgs_store: 'msgs_conversas',
-    chat_store: 'chat_comunicados'
   };
   const _localWriteQueue = new Map();
   let _localWriteTimer = null;
@@ -1102,8 +1006,7 @@
         _localWriteQueue.clear();
 
         const stores = [
-          'alunos','notas','users','cfg','historico','comunicados_store',
-          'conversas_store','conv_msgs_store','chat_store','sync_deletions',
+          'alunos','notas','users','cfg','historico','sync_deletions',
           'teachers','teacher_permissions','academic_history_students',
           'academic_history_grades','academic_history_enrollments',
           'academic_history_imports','academic_history_import_rows',
