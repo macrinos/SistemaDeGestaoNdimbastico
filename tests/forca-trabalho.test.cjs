@@ -652,3 +652,83 @@ test('sessão offline não herda o estatuto VIP guardado em cache', () => {
   assert.match(body, /offlineProfile = \{ \.\.\.cached\.profile, isVip: false \}/);
   assert.match(body, /_sgeSetAuthUser\(user\)/);
 });
+
+
+test('admin não VIP pode editar dados permitidos, mas não remover professores nem alterar vínculos', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function assertNonVipRosterIntegrity(');
+  const end = source.indexOf('async function requireAdmin(', start);
+  assert.ok(start >= 0 && end > start, 'Validador de integridade do roster não encontrado.');
+  const sandbox = {};
+  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  const previous = [
+    { id: 'teacher-1', nome: 'Nome original', authUserId: 'auth-1', email: 'professor@example.com' },
+    { id: 'teacher-2', nome: 'Outro professor', authUserId: null, email: '' }
+  ];
+  const edited = [
+    { ...previous[0], nome: 'Nome corrigido', disciplinas: ['Matemática'] },
+    { ...previous[1], nome: 'Outro nome corrigido' }
+  ];
+  assert.equal(sandbox.assertNonVipRosterIntegrity(previous, edited), undefined);
+  assert.equal(sandbox.assertRosterAccountEmailsStable(previous, edited), undefined);
+  let removalDenied = false;
+  try { sandbox.assertNonVipRosterIntegrity(previous, [edited[0]]); } catch (error) { removalDenied = /remover professores/.test(error.message); }
+  assert.equal(removalDenied, true, 'Admin não VIP não pode remover professor operacional.');
+  let relinkDenied = false;
+  try { sandbox.assertNonVipRosterIntegrity(previous, [{ ...edited[0], authUserId: 'auth-other' }, edited[1]]); } catch (error) { relinkDenied = /vínculos/.test(error.message); }
+  assert.equal(relinkDenied, true, 'Admin não VIP não pode alterar authUserId.');
+  let attachDenied = false;
+  try { sandbox.assertNonVipRosterIntegrity(previous, [edited[0], { ...edited[1], authUserId: 'auth-new' }]); } catch (error) { attachDenied = /associar contas/.test(error.message); }
+  assert.equal(attachDenied, true, 'Admin não VIP não pode associar conta existente.');
+});
+
+test('alteração de e-mail de conta ligada é bloqueada para qualquer admin', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function assertRosterAccountEmailsStable(');
+  const end = source.indexOf('async function requireAdmin(', start);
+  const sandbox = {};
+  vm.runInNewContext('const str=(v,n=160)=>String(v??"").trim().slice(0,n);\n' + source.slice(start, end), sandbox, { timeout: 3000 });
+  const previous = [{ id: 'teacher-1', authUserId: 'auth-1', email: 'old@example.com' }];
+  assert.equal(sandbox.assertRosterAccountEmailsStable(previous, [{ ...previous[0], nome: 'Nome alterado' }]), undefined);
+  let denied = false;
+  try { sandbox.assertRosterAccountEmailsStable(previous, [{ ...previous[0], email: 'new@example.com' }]); } catch (error) { denied = /e-mail de uma conta ligada/.test(error.message); }
+  assert.equal(denied, true, 'Nem o Admin VIP pode deixar o roster divergente de Auth.');
+});
+
+test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function isActiveVipProfile(');
+  const end = source.indexOf('async function saveMirror(', start);
+  assert.ok(start >= 0 && end > start, 'Protecção da conta VIP não encontrada.');
+  const sandbox = {};
+  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  const profiles = [
+    { id: 'vip-1', role: 'admin', status: 'active', created_at: '2020-01-01' },
+    { id: 'admin-2', role: 'admin', status: 'active', created_at: '2021-01-01' }
+  ];
+  const db = {
+    from(table) {
+      assert.equal(table, 'profiles');
+      let filters = [];
+      return {
+        select() { return this; },
+        eq(column, value) { filters.push(row => row[column] === value); return this; },
+        order() { return this; },
+        limit() { return this; },
+        async maybeSingle() { return { data: profiles.find(row => filters.every(fn => fn(row))) || null, error: null }; },
+        then(resolve, reject) {
+          const rows = profiles.filter(row => filters.every(fn => fn(row)));
+          return Promise.resolve({ data: rows, count: rows.length, error: null }).then(resolve, reject);
+        }
+      };
+    }
+  };
+  let vipDenied = false;
+  try { await sandbox.protectLastAdmin(db, 'vip-1', 'teacher', 'active'); } catch (error) { vipDenied = /Administrador VIP não pode/.test(error.message); }
+  assert.equal(vipDenied, true, 'O VIP não pode rebaixar a própria conta.');
+  let vipBlocked = false;
+  try { await sandbox.protectLastAdmin(db, 'vip-1', 'admin', 'blocked'); } catch (error) { vipBlocked = /Administrador VIP não pode/.test(error.message); }
+  assert.equal(vipBlocked, true, 'O VIP não pode bloquear a própria conta.');
+  assert.equal(await sandbox.protectLastAdmin(db, 'admin-2', 'teacher', 'active'), undefined,
+    'Um admin não VIP pode ser rebaixado quando existe outro admin activo.');
+});
