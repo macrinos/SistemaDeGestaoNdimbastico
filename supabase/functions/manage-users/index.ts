@@ -344,7 +344,17 @@ Deno.serve(async(req:Request)=>{
     const {data:p,error:pe}=await db.from("profiles").upsert({id:inv.user.id,full_name:name,email,role,status:"pending",disciplinas:disc,permissions:{}},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
     const extra={disciplinas:disc,classes,turmas};const {error:te}=await db.from("teacher_permissions").upsert({user_id:p.id,data:extra},{onConflict:"user_id"});if(te)throw te;
     await saveMirror(db,p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes,turmas},message:"Convite enviado; o utilizador define a própria palavra-passe."});
-   }catch(e){await db.auth.admin.deleteUser(inv.user.id);throw e;}
+   }catch(e){
+    const cleanupErrors:any[]=[];
+    for(const [table,key] of [["users","id"],["teacher_permissions","user_id"],["profiles","id"]] as string[][]){
+     const cleanup=await db.from(table).delete().eq(key,inv.user.id);
+     if(cleanup.error)cleanupErrors.push(table+": "+cleanup.error.message);
+    }
+    const authCleanup=await db.auth.admin.deleteUser(inv.user.id);
+    if(authCleanup.error)cleanupErrors.push("auth: "+authCleanup.error.message);
+    if(cleanupErrors.length)throw new Error("Falha ao concluir o convite e limpeza incompleta dos registos: "+cleanupErrors.join("; "));
+    throw e;
+   }
   }
   if(action==="restore_first_access"){
    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});
