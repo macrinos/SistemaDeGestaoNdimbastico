@@ -243,12 +243,10 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
-   if(Array.isArray(old?.data?.profs)){
-    const previousRows=old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-    const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-    assertRosterAccountEmailsStable(previousRows,incomingRows);
-    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
-   }
+   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
+   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   assertRosterAccountEmailsStable(previousRows,incomingRows);
+   if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
    const result=await syncTeacherRoster(db,roster,isVip);
