@@ -23,17 +23,17 @@ const importCode = html.slice(helperStart, helperEnd) + '\n' +
 
 function stripManageUsersTypes(code) {
   return code
-    .replace(/\\?:string\\b/g, '')
-    .replace(/\\?:boolean\\b/g, '')
-    .replace(/\\?:number\\b/g, '')
-    .replace(/:any\\[\\]/g, '')
-    .replace(/:any\\b/g, '')
-    .replace(/:string\\b/g, '')
-    .replace(/:boolean\\b/g, '')
-    .replace(/:number\\b/g, '')
-    .replace(/<string,\\s*any>/g, '')
+    .replace(/\?:string\b/g, '')
+    .replace(/\?:boolean\b/g, '')
+    .replace(/\?:number\b/g, '')
+    .replace(/:any\[\]/g, '')
+    .replace(/:any\b/g, '')
+    .replace(/:string\b/g, '')
+    .replace(/:boolean\b/g, '')
+    .replace(/:number\b/g, '')
+    .replace(/<string,\s*any>/g, '')
     .replace(/<string>/g, '')
-    .replace(/:\\s*\\[string,\\s*any\\]/g, '');
+    .replace(/:\s*\[string,\s*any\]/g, '');
 }
 
 function clone(value) {
