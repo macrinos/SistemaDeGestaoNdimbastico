@@ -49,7 +49,7 @@ create table if not exists public.operational_year_import_pending_reviews (
   reasons jsonb not null default '[]'::jsonb,
   candidates jsonb not null default '[]'::jsonb,
   item jsonb not null,
-  status text not null default 'pending' check (status in ('pending','resolved','cancelled')),
+  status text not null default 'pending' check (status in ('pending','resolved','cancelled','rolled_back')),
   resolution jsonb,
   resolved_student_id text,
   created_at timestamptz not null default now(),
@@ -57,6 +57,11 @@ create table if not exists public.operational_year_import_pending_reviews (
   resolved_by uuid references auth.users(id) on delete set null,
   primary key(batch_id,review_id)
 );
+alter table public.operational_year_import_pending_reviews
+  drop constraint if exists operational_year_import_pending_reviews_status_check;
+alter table public.operational_year_import_pending_reviews
+  add constraint operational_year_import_pending_reviews_status_check
+  check (status in ('pending','resolved','cancelled','rolled_back'));
 create index if not exists operational_year_import_pending_reviews_batch_idx
   on public.operational_year_import_pending_reviews(batch_id,status,created_at);
 create index if not exists operational_year_import_pending_reviews_year_idx
@@ -65,6 +70,29 @@ create index if not exists operational_year_import_pending_reviews_year_idx
 -- As componentes MAC/NPT/NPP/NP são armazenadas como OTHER e distinguidas
 -- pelo assessment_period (ex.: MAC1, NPT1). A chave anterior perdia essa
 -- distinção e provocava colisões entre componentes da mesma disciplina.
+-- Detectar duplicados antes de substituir a chave. A migração deve falhar
+-- sem remover dados caso já existam registos incompatíveis com a nova unicidade.
+do $$
+declare v_duplicates bigint;
+begin
+  select count(*) into v_duplicates
+  from (
+    select 1
+    from public.academic_history_grades
+    where enrollment_id is not null
+      and discipline_code is not null
+      and discipline_variant is not null
+      and grade_type is not null
+      and assessment_period is not null
+    group by enrollment_id,discipline_code,discipline_variant,grade_type,assessment_period
+    having count(*)>1
+  ) duplicates;
+  if v_duplicates>0 then
+    raise exception 'Migração bloqueada: existem % combinações duplicadas em academic_history_grades para a nova chave de unicidade.',v_duplicates;
+  end if;
+end;
+$$;
+
 alter table public.academic_history_grades
   drop constraint if exists academic_history_grades_unique;
 alter table public.academic_history_grades
@@ -433,6 +461,10 @@ begin
   delete from public.alunos where id=any(v_batch.created_student_ids);
   get diagnostics v_deleted_students = row_count;
 
+  -- Pendências ainda não tratadas são canceladas; as já resolvidas
+  -- ficam auditáveis como revertidas, sem aparentar que continuam válidas.
+  update public.operational_year_import_pending_reviews set status='rolled_back'
+    where batch_id=p_batch_id and status='resolved';
   update public.operational_year_import_pending_reviews set status='cancelled'
     where batch_id=p_batch_id and status='pending';
   update public.operational_year_import_batches set status='rolled_back',rolled_back_at=now(),rolled_back_by=auth.uid(),

@@ -7,7 +7,8 @@ const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','
 const migrations=[
  'supabase/migrations/20261217100000_operational_year_import.sql',
  'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql',
- 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql'
+ 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql',
+ 'supabase/migrations/20261217160000_operational_year_roster_partial_review.sql'
 ].map(path=>fs.readFileSync(path,'utf8'));
 const admin='11111111-1111-4111-8111-111111111111';
 function student(id,year,classCode,process,name='Ana Maria Silva'){

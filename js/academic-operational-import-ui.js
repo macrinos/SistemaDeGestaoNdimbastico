@@ -5,6 +5,7 @@ const state={books:[],preview:null,existing:[],currentYearStudents:[],priorYearS
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
+const cacheStatus=value=>value===true?'actualizada':value===false?'aguarda sincronização':'não confirmada';
 function applyPreviewOnlyLock(){
  if(!state.previewOnly||!state.preview)return;
  state.preview.errors.push({code:'migration_required',message:'Migração SQL da importação operacional ainda não aplicada. Esta pré-visualização é apenas de leitura; a confirmação permanece bloqueada.'});
@@ -14,7 +15,7 @@ function applyPreviewOnlyLock(){
 function isMissingOperationalTable(error){
  const code=String(error?.code||'');
  const message=String(error?.message||'');
- return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|academic_history_student_links|academic_history_enrollments/i.test(message);
+ return (code==='PGRST205'||code==='PGRST204'||code==='42P01'||code==='42703')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|operational_year_roster_reconcile_pending_reviews|partial_parent|partial_child_of|academic_history_student_links|academic_history_enrollments/i.test(message);
 }
 function invalidatePreview(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
@@ -29,7 +30,7 @@ function renderPreview(){
  const summary=$('sge-oper-import-summary');
  const isRoster=state.mode==='roster_reconcile';
  summary.innerHTML=isRoster
-  ?'<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.previous_matches+'</b> associados ao ano anterior · <b>'+p.summary.current_updates+'</b> IDs actuais preservados · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> desistentes excluídos · <b>'+p.summary.errors+'</b> bloqueios'
+  ?'<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.previous_matches+'</b> associados ao ano anterior · <b>'+p.summary.current_updates+'</b> IDs actuais preservados · <b>'+(p.summary.pending_review||0)+'</b> <span style="color:#b54708">pendentes de revisão</span> · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> desistentes excluídos · <b>'+p.summary.errors+'</b> bloqueios'
   :'<b>'+p.summary.students+'</b> alunos · <b>'+p.summary.importable_students+'</b> importáveis · <b>'+p.summary.new_students+'</b> novos · <b>'+p.summary.matched_students+'</b> associados · <b>'+p.summary.notes+'</b> mini-pautas · <b>'+(p.summary.pending_review||0)+'</b> <span style="color:#b54708">pendentes de revisão</span> · <b>'+(p.summary.needs_transition_review||0)+'</b> <span style="color:#b42318">Verificar Aluno</span> · <b>'+(p.summary.ignored_students||0)+'</b> ignorados · <b>'+p.summary.errors+'</b> bloqueios';
  const errors=$('sge-oper-import-errors');
  const warningHtml=(p.warnings||[]).map(w=>{
@@ -79,7 +80,9 @@ function renderPreview(){
     requires_transition_review:/reprov|nao apto|nao transita/.test(String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())&&String(v.classe||v.class_code||'').toUpperCase().replace(/\s+/g,'')!==targetClass,
     reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
-  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
+  const allowNew=String(x.admin_review_reason||'').startsWith('IDENTITY_REVIEW_REQUIRED:');
+  const newOption=allowNew?'<option value="__new__">Registar como aluno novo</option>':'';
+  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option>'+newOption+candidates.map(c=>{
    const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.enrollment_number?('Matrícula '+c.enrollment_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
    const reason=c.requires_transition_review?'Reprovado no ano anterior — VERIFICAR ALUNO':c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='enrollment_number_conflict'?'Matrícula divergente — confirmar':c.reason==='duplicate_enrollment_numbers'?'Matrícula duplicada — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
@@ -224,8 +227,11 @@ async function loadBooks(){
    workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasOperationalYears
   });
   const {error:rosterBatchError}=await c.from('operational_year_roster_reconcile_batches').select('batch_id').limit(1);
-  if(rosterBatchError&&isMissingOperationalTable(rosterBatchError))state.previewOnly=true;
+  const {error:rosterReviewError}=await c.from('operational_year_roster_reconcile_pending_reviews').select('review_id').limit(1);
+  if((rosterBatchError&&isMissingOperationalTable(rosterBatchError))||
+     (rosterReviewError&&isMissingOperationalTable(rosterReviewError)))state.previewOnly=true;
   else if(rosterBatchError)throw rosterBatchError;
+  else if(rosterReviewError)throw rosterReviewError;
   applyPreviewOnlyLock();renderPreview();
   setStatus(state.previewOnly?'Pré-visualização de roster apenas: migração SQL pendente. Nenhum dado foi gravado.':
    'Reconciliação nominal preparada. IDs actuais serão preservados; classificações anteriores não serão copiadas.');
@@ -277,30 +283,36 @@ async function commit(){
  if(String($('sge-oper-import-year').value)!==String(state.preview.payload.school_year))throw new Error('O ano seleccionado mudou depois da pré-visualização. Analise novamente.');
  const pendingCount=state.mode==='grade_import'?(state.preview.summary.pending_review||0):0;
  const confirmMessage=state.mode==='roster_reconcile'
-  ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'+(state.preview.summary.needs_transition_review?'\n\nATENÇÃO: existem '+state.preview.summary.needs_transition_review+' aluno(s) com progressão irregular. Ao confirmar, o administrador declara que analisou estes casos e autoriza a sua inclusão, mantendo-os assinalados como VERIFICAR ALUNO.':'')
+  ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'+(state.preview.summary.pending_review?'\n\nExistem '+state.preview.summary.pending_review+' identidade(s) ambígua(s) que ficarão pendentes de revisão administrativa.':'')+(state.preview.summary.needs_transition_review?'\n\nATENÇÃO: existem '+state.preview.summary.needs_transition_review+' aluno(s) com progressão irregular. Ao confirmar, o administrador declara que analisou estes casos e autoriza a sua inclusão, mantendo-os assinalados como VERIFICAR ALUNO.':'')
   :'Confirmar a importação do ano '+$('sge-oper-import-year').value+'?'+(pendingCount?' Existem '+pendingCount+' registo(s) que ficarão pendentes de revisão administrativa; os restantes serão importados normalmente.':'')+' A operação será transaccional e poderá ser revertida se não houver edições posteriores.';
  if(!confirm(confirmMessage))return;
  $('sge-oper-import-confirm').disabled=true;
  if(state.mode==='roster_reconcile'){
   const result=await window.AcademicOperationalImport.commitRosterPreview(client(),state.preview);
-  setStatus('Reconciliação nominal concluída: '+result.students_created+' novos, '+result.students_updated+' IDs preservados, '+result.identities_linked+' vínculos criados e '+result.verificar_aluno+' casos «Verificar Aluno». Lote: '+result.batch_id+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+  setStatus('Reconciliação nominal concluída: '+result.students_created+' novos, '+result.students_updated+' IDs preservados, '+result.identities_linked+' vínculos criados, '+(result.pending_review_count||0)+' pendentes de revisão e '+result.verificar_aluno+' casos «Verificar Aluno». Lote: '+result.batch_id+'. Cache local: '+cacheStatus(result.local_cache_synced));
  }else{
   const result=await window.AcademicOperationalImport.commitPreview(client(),state.preview);
-  setStatus('Importação concluída: '+result.students_imported+' alunos e '+result.notes_imported+' pautas. Pendentes de revisão administrativa: '+(result.pending_review_count||0)+'. Lote: '+result.batch_id+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+  setStatus('Importação concluída: '+result.students_imported+' alunos e '+result.notes_imported+' pautas. Pendentes de revisão administrativa: '+(result.pending_review_count||0)+'. Lote: '+result.batch_id+'. Cache local: '+cacheStatus(result.local_cache_synced));
  }
  state.preview=null;await loadBatches();
 }
 async function loadBatches(){
  const c=client();if(!c)return;
- const [gradeResult,rosterResult,pendingResult]=await Promise.all([
+ const [gradeResult,rosterResult,rosterParentResult,pendingResult,rosterPendingResult]=await Promise.all([
   c.from('operational_year_import_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20),
-  c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20),
-  c.from('operational_year_import_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200)
+  c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at,partial_parent,partial_child_of').eq('partial_parent',false).order('created_at',{ascending:false}).limit(100),
+  c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at,partial_parent').eq('partial_parent',true).order('created_at',{ascending:false}).limit(20),
+  c.from('operational_year_import_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200),
+  c.from('operational_year_roster_reconcile_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,error_code,error_message,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200)
  ]);
  const gradeRows=gradeResult.error?(isMissingOperationalTable(gradeResult.error)?[]:(()=>{throw gradeResult.error;})()):(gradeResult.data||[]);
  const rosterRows=rosterResult.error?(isMissingOperationalTable(rosterResult.error)?[]:(()=>{throw rosterResult.error;})()):(rosterResult.data||[]);
+ const rosterParentRows=rosterParentResult.error?(isMissingOperationalTable(rosterParentResult.error)?[]:(()=>{throw rosterParentResult.error;})()):(rosterParentResult.data||[]);
+ const rosterPendingRows=rosterPendingResult.error?(isMissingOperationalTable(rosterPendingResult.error)?[]:(()=>{throw rosterPendingResult.error;})()):(rosterPendingResult.data||[]);
  const pendingRows=pendingResult.error?(isMissingOperationalTable(pendingResult.error)?[]:(()=>{throw pendingResult.error;})()):(pendingResult.data||[]);
- const rows=[...gradeRows.map(b=>({...b,kind:'grades'})),...rosterRows.map(b=>({...b,kind:'roster'}))]
+ const rows=[...gradeRows.map(b=>({...b,kind:'grades'})),
+  ...rosterRows.filter(b=>!b.partial_child_of).map(b=>({...b,kind:'roster'})),
+  ...rosterParentRows.map(b=>({...b,kind:'roster'}))]
   .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,30);
  const batchesHtml=rows.map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+(b.kind==='roster'?'Listas nominais':'Pautas')+' · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-kind="'+b.kind+'" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('');
  const pendingHtml=pendingRows.map(r=>{
@@ -313,8 +325,33 @@ async function loadBatches(){
    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><select class="fc sge-oper-review-choice" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'" style="min-width:240px"><option value="">Escolher resolução…</option>'+existingMatch+options+'<option value="__new__">Confirmar como aluno novo</option></select>'+
    '<button class="btn btn-p btn-sm sge-oper-review-resolve" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'">Resolver pendência</button></div></div>';
  }).join('');
- $('sge-oper-import-batches').innerHTML=(pendingRows.length?'<div class="alert a-warn"><b>'+pendingRows.length+' registo(s) pendente(s) de revisão administrativa</b></div>'+pendingHtml:'')+
+ const rosterPendingHtml=rosterPendingRows.map(r=>{
+  const options=(r.candidates||[]).map(candidate=>{
+   const scope=candidate.match_scope||candidate.scope||(String(candidate.anoLectivo||candidate.school_year)===String(r.school_year)?'current_year':'previous_year');
+   return '<option value="'+esc(candidate.id)+'|'+esc(scope)+'">'+esc(candidate.name||candidate.nome||candidate.full_name||candidate.id)+' · '+esc(candidate.class_code||candidate.classe||'')+' '+esc(candidate.turma||'')+' · '+(scope==='previous_year'?'ano anterior':'ano de destino')+'</option>';
+  }).join('');
+  const identityOnly=String(r.error_message||'').startsWith('IDENTITY_REVIEW_REQUIRED:');
+  const transition=!!r.item?.requires_transition_review||/progressão|reprovado/i.test(String(r.error_message||''));
+  return '<div style="padding:9px;border-bottom:1px solid var(--bd)"><b>'+esc(r.student_name)+'</b> · '+esc(r.class_code)+' '+esc(r.group_name)+' · '+esc(r.school_year)+
+   '<div style="font-size:12px;color:var(--tx2)">'+esc(r.error_message||'Requer revisão administrativa')+' · '+esc(r.file_name)+'</div>'+
+   '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><select class="fc sge-roster-review-choice" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'" style="min-width:240px"><option value="">Seleccionar resolução…</option>'+options+(identityOnly?'<option value="__new__">Confirmar explicitamente como aluno novo</option>':'')+'</select>'+
+   (transition?'<label style="display:flex;gap:5px;align-items:center;font-size:12px"><input type="checkbox" class="sge-roster-transition-approval" data-review="'+esc(r.review_id)+'"> Confirmo a progressão irregular</label>':'')+
+   '<button class="btn btn-p btn-sm sge-roster-review-resolve" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'">Resolver pendência</button></div></div>';
+ }).join('');
+ $('sge-oper-import-batches').innerHTML=(pendingRows.length?'<div class="alert a-warn"><b>'+pendingRows.length+' registo(s) pendente(s) da importação de pautas</b></div>'+pendingHtml:'')+
+  (rosterPendingRows.length?'<div class="alert a-warn"><b>'+rosterPendingRows.length+' registo(s) pendente(s) da reconciliação nominal</b></div>'+rosterPendingHtml:'')+
   (batchesHtml||'Sem importações ou reconciliações registadas.');
+}
+async function resolveRosterPendingReview(batchId,reviewId,choice,transitionApproved){
+ const resolution={action:choice==='__new__'?'confirm_new':'approve_existing',transition_approved:!!transitionApproved};
+ if(choice&&choice!=='__new__'){
+  const [candidateId,scope]=choice.split('|');
+  resolution.candidate_id=candidateId;resolution.scope=scope;
+ }
+ const result=await window.AcademicOperationalImport.resolveRosterReview(client(),batchId,reviewId,resolution);
+ setStatus(result.status==='already_resolved'?'Esta pendência nominal já tinha sido resolvida.':
+  'Pendência nominal resolvida. Cache local: '+cacheStatus(result.local_cache_synced));
+ await loadBatches();
 }
 async function resolvePendingReview(batchId,reviewId,choice){
  if(!choice)throw new Error('Seleccione um aluno existente ou confirme explicitamente um aluno novo.');
@@ -335,7 +372,7 @@ async function resolvePendingReview(batchId,reviewId,choice){
   }catch(cacheError){localCacheSynced=false;console.warn('[Revisão administrativa] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
   finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
  }
- setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados. Cache local: '+(localCacheSynced===false?'aguarda sincronização':'actualizada'));
+ setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados. Cache local: '+cacheStatus(localCacheSynced));
  await loadBatches();
 }
 async function rollback(batch,kind='grades'){
@@ -343,8 +380,8 @@ async function rollback(batch,kind='grades'){
  const result=kind==='roster'
   ?await window.AcademicOperationalImport.rollbackRosterReconcile(client(),batch)
   :await window.AcademicOperationalImport.rollbackImport(client(),batch);
- if(kind==='roster')setStatus('Reconciliação revertida. Alunos novos removidos: '+(result.deleted_student_ids||[]).length+'. Dados dos alunos existentes restaurados: '+(result.restored_students||[]).length+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
- else setStatus('Reversão concluída. Alunos removidos: '+result.students_deleted+'. Notas removidas: '+result.notes_deleted+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+ if(kind==='roster')setStatus('Reconciliação revertida. Alunos novos removidos: '+(result.deleted_student_ids||[]).length+'. Dados dos alunos existentes restaurados: '+(result.restored_students||[]).length+'. Cache local: '+cacheStatus(result.local_cache_synced));
+ else setStatus('Reversão concluída. Alunos removidos: '+result.students_deleted+'. Notas removidas: '+result.notes_deleted+'. Cache local: '+cacheStatus(result.local_cache_synced));
  await loadBatches();
 }
 function init(){
@@ -367,6 +404,15 @@ function init(){
  $('sge-oper-import-confirm').addEventListener('click',()=>commit().catch(e=>{setStatus(e.message||String(e),true);$('sge-oper-import-confirm').disabled=!(state.preview?.can_commit&&state.existingLoaded&&!state.previewOnly);}));
  $('sge-oper-import-students').addEventListener('change',e=>{if(e.target.matches('.sge-oper-match'))rebuild();});
  $('sge-oper-import-batches').addEventListener('click',e=>{
+  const rosterResolve=e.target.closest('.sge-roster-review-resolve');
+  if(rosterResolve){
+   const wrap=$('sge-oper-import-batches');
+   const choice=wrap.querySelector('.sge-roster-review-choice[data-review="'+rosterResolve.dataset.review+'"]')?.value||'';
+   const transition=!!wrap.querySelector('.sge-roster-transition-approval[data-review="'+rosterResolve.dataset.review+'"]')?.checked;
+   resolveRosterPendingReview(rosterResolve.dataset.batch,rosterResolve.dataset.review,choice,transition)
+    .catch(err=>setStatus(err.message||String(err),true));
+   return;
+  }
   const resolve=e.target.closest('.sge-oper-review-resolve');
   if(resolve){
    const choice=$('sge-oper-import-batches').querySelector('.sge-oper-review-choice[data-review="'+resolve.dataset.review+'"]')?.value||'';
