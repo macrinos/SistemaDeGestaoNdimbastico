@@ -1,0 +1,310 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const htmlPath = path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html');
+const html = fs.readFileSync(htmlPath, 'utf8');
+const d0Match = html.match(/const D0=(\{[\s\S]*?\});\nconst KEY=/);
+assert.ok(d0Match, 'Não foi possível localizar o snapshot D0 do módulo.');
+const D0 = JSON.parse(d0Match[1]);
+
+const helperStart = html.indexOf('function forcaNorm(');
+const helperEnd = html.indexOf('\nfunction forcaView(', helperStart);
+const importerStart = html.indexOf('async function importarForca(inp){');
+const importerEnd = html.indexOf('\n\nconst dmy=', importerStart);
+assert.ok(helperStart >= 0 && helperEnd > helperStart, 'Funções auxiliares da Força de Trabalho não encontradas.');
+assert.ok(importerStart >= 0 && importerEnd > importerStart, 'Função importarForca não encontrada.');
+
+const importCode = html.slice(helperStart, helperEnd) + '\n' +
+  html.slice(importerStart, importerEnd);
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function buildRows(db, options = {}) {
+  const rows = [];
+  function addGroup(label, employees) {
+    rows.push([label]);
+    employees.forEach((employee, index) => {
+      const values = [
+        String(index + 1),
+        employee.agente || '',
+        '',
+        employee.nome,
+        employee.categoria || '',
+        employee.habilitacoes || '',
+        employee.especialidade || '',
+        employee.instituicao || '',
+        '',
+        '',
+        '',
+        employee.sexo || '',
+        ''
+      ];
+      rows.push(values);
+    });
+  }
+
+  const uniqueByAgent = [];
+  const usedAgents = new Set();
+  for (const p of db.profs) {
+    const agent = String(p.ag || '').trim();
+    if (agent && !usedAgents.has(agent)) {
+      usedAgents.add(agent);
+      uniqueByAgent.push(p);
+    }
+  }
+  assert.ok(uniqueByAgent.length >= 65, 'O D0 deixou de conter 65 agentes únicos.');
+  const teacherRows = uniqueByAgent.slice(0, 65).map(p => ({
+    nome: p.nome,
+    agente: p.ag,
+    categoria: 'Professor',
+    sexo: p.sexo
+  }));
+
+  for (const id of [25, 46]) {
+    const p = db.profs.find(item => item.id === id);
+    assert.ok(p, 'Perfil de teste por nome exacto em falta: ' + id);
+    assert.equal(String(p.ag || '').trim(), '', 'O perfil por nome exacto deve não ter agente.');
+    teacherRows.push({ nome: p.nome, agente: '', categoria: 'Professor', sexo: p.sexo });
+  }
+
+  [
+    'Feliciano Celso Chingando',
+    'Novo Professor Teste Dois',
+    'Novo Professor Teste Três',
+    'Novo Professor Teste Quatro',
+    'Novo Professor Teste Cinco'
+  ].forEach(nome => teacherRows.push({ nome, agente: '', categoria: 'Professor', sexo: 'M' }));
+  assert.equal(teacherRows.length, 72);
+
+  const direction = [
+    { nome: 'Funcionário Direcção Um', agente: '', categoria: 'Direcção' },
+    { nome: 'Funcionário Direcção Dois', agente: '', categoria: 'Direcção' },
+    { nome: 'Funcionário Direcção Três', agente: '', categoria: 'Direcção' }
+  ];
+  if (options.snapshotEmployee) {
+    const p = db.profs.find(item => item.id === 70);
+    direction[0] = { nome: p.nome, agente: p.ag, categoria: 'Direcção' };
+  }
+
+  addGroup('DIRECÇÃO DO COLÉGIO', direction);
+  addGroup('PROFESSORES FRENTE AO ALUNO', teacherRows);
+  addGroup('PROFESSORES SEM HORÁRIOS', [
+    { nome: 'Professor Sem Horário Um', categoria: 'Professor' },
+    { nome: 'Professor Sem Horário Dois', categoria: 'Professor' },
+    { nome: 'Professor Sem Horário Três', categoria: 'Professor' }
+  ]);
+  addGroup('PESSOAL ADMINISTRATIVO', Array.from({ length: 9 }, (_, i) => ({
+    nome: 'Funcionário Administrativo ' + (i + 1),
+    categoria: 'Administrativo'
+  })));
+  addGroup('FUNCIONÁRIOS DOENTES', [
+    { nome: 'Funcionário Doente Um', categoria: 'Funcionário' },
+    { nome: 'Funcionário Doente Dois', categoria: 'Funcionário' }
+  ]);
+  return rows;
+}
+
+function createHarness(options = {}) {
+  const db = clone(D0);
+  db.forcaTrabalho = [];
+  const initialDtm = clone(db.dtm || {});
+  const rows = buildRows(db, options);
+  const worksheet = {
+    rowCount: rows.length,
+    getRow(index) {
+      const row = rows[index - 1] || [];
+      return {
+        getCell(column) {
+          const value = row[column - 1];
+          return { text: value == null ? '' : String(value) };
+        }
+      };
+    }
+  };
+  const ExcelJS = {
+    Workbook: class {
+      constructor() {
+        this.xlsx = { load: async () => undefined };
+      }
+      getWorksheet() {
+        return worksheet;
+      }
+    }
+  };
+  const sandbox = {
+    DB: db,
+    ExcelJS,
+    window: { ExcelJS },
+    confirm: () => true,
+    alert: () => undefined,
+    console: { error: () => undefined },
+    mkP(options) {
+      const p = Object.assign({ id: 0, func: '' }, options);
+      db.profs.push(p);
+      return p;
+    },
+    save: () => undefined,
+    show: () => undefined
+  };
+  vm.runInNewContext(importCode, sandbox, { timeout: 5000 });
+  const file = {
+    name: 'forca-trabalho-fixture.xlsx',
+    arrayBuffer: async () => new ArrayBuffer(0)
+  };
+  return {
+    db,
+    initialDtm,
+    rows,
+    async importAgain() {
+      await sandbox.importarForca({ files: [file], value: '' });
+    }
+  };
+}
+
+test('importação integral reconcilia 89 registos sem reutilizar correspondências', async () => {
+  const h = createHarness();
+  await h.importAgain();
+
+  assert.equal(h.db.forcaTrabalho.length, 89);
+  assert.equal(h.db.forcaTrabalhoMeta.total, 89);
+  assert.equal(h.db.forcaTrabalhoMeta.porAgente, 65);
+  assert.equal(h.db.forcaTrabalhoMeta.porNome, 2);
+  assert.equal(h.db.forcaTrabalhoMeta.novosProfessores, 5);
+  assert.equal(h.db.forcaTrabalhoMeta.legadosPreservados, 3);
+  assert.equal(h.db.profs.filter(p => p.func === 'Registo legado (não operacional)').length, 3);
+
+  const teacherRows = h.db.forcaTrabalho.filter(r => r.grupo === 'Professores frente ao aluno');
+  const linkedIds = teacherRows.map(r => String(r.operacionalProfessorId));
+  assert.equal(teacherRows.length, 72);
+  assert.equal(new Set(linkedIds).size, 72, 'Um perfil operacional foi reutilizado por mais de um funcionário.');
+  assert.equal(h.db.profs.filter(p => !p.func || p.func === 'Professor').length, 72);
+});
+
+test('vínculo antigo de 1º Ano EJA C é removido sem ser transferido ao novo Feliciano', async () => {
+  const h = createHarness();
+  const oldDtm = h.initialDtm;
+  const oldFeliciano = h.db.profs.find(p => p.nome === 'Feliciano Celso Tchingando');
+  assert.ok(oldFeliciano);
+  assert.equal(String(oldDtm['1º Ano EJA C']), String(oldFeliciano.id));
+
+  await h.importAgain();
+
+  assert.equal(h.db.dtm['1º Ano EJA C'], undefined);
+  const newFeliciano = h.db.forcaTrabalho.find(r => r.nome === 'Feliciano Celso Chingando');
+  assert.ok(newFeliciano);
+  assert.notEqual(newFeliciano.operacionalProfessorId, oldFeliciano.id);
+  assert.equal(Object.values(h.db.dtm).some(id => String(id) === String(newFeliciano.operacionalProfessorId)), false);
+
+  const expectedRemaining = Object.entries(oldDtm).filter(([turma]) => turma !== '1º Ano EJA C');
+  assert.deepEqual(Object.entries(h.db.dtm), expectedRemaining, 'Os restantes vínculos de Director de Turma foram alterados.');
+  assert.equal(Object.keys(h.db.dtm).length, 46);
+});
+
+test('reimportação é idempotente e não cria professores duplicados', async () => {
+  const h = createHarness();
+  await h.importAgain();
+  const firstCount = h.db.profs.length;
+  const firstIds = h.db.profs.map(p => String(p.id)).sort();
+
+  await h.importAgain();
+
+  assert.equal(h.db.forcaTrabalho.length, 89);
+  assert.equal(h.db.profs.length, firstCount);
+  assert.deepEqual(h.db.profs.map(p => String(p.id)).sort(), firstIds);
+  assert.equal(h.db.forcaTrabalhoMeta.porAgente, 65);
+  assert.equal(h.db.forcaTrabalhoMeta.novosProfessores, 0);
+  assert.equal(h.db.forcaTrabalhoMeta.legadosPreservados, 3);
+});
+
+test('perfil operacional convertido em funcionário mantém snapshot e ID anterior', async () => {
+  const h = createHarness({ snapshotEmployee: true });
+  await h.importAgain();
+
+  const employee = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.nome === 'Joaquim Nepunga Januário');
+  assert.ok(employee);
+  assert.equal(String(employee.registoOperacionalAnterior.id), '70');
+  assert.equal(h.db.profs.some(p => String(p.id) === '70'), false);
+  assert.equal(h.db.forcaTrabalhoMeta.legadosRemovidos, 1);
+});
+
+test('reimportação preserva o snapshot do registo operacional anterior', async () => {
+  const h = createHarness({ snapshotEmployee: true });
+  await h.importAgain();
+  const first = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.registoOperacionalAnterior);
+  assert.ok(first);
+  const snapshotId = String(first.registoOperacionalAnterior.id);
+
+  await h.importAgain();
+
+  const second = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.registoOperacionalAnterior);
+  assert.ok(second);
+  assert.equal(String(second.registoOperacionalAnterior.id), snapshotId);
+  assert.equal(h.db.profs.some(p => String(p.id) === snapshotId), false);
+});
+
+test('manage-users preserva contas Auth de legados e snapshots, removendo apenas vínculo obsoleto', async () => {
+  const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
+  const fnSource = fs.readFileSync(fnPath, 'utf8');
+  const start = fnSource.indexOf('async function syncTeacherRoster(db:any,roster:any){');
+  const end = fnSource.indexOf('\n\n\nDeno.serve', start);
+  assert.ok(start >= 0 && end > start, 'Função syncTeacherRoster não encontrada.');
+
+  const code = fnSource.slice(start, end)
+    .replace(/:any\[\]/g, '')
+    .replace(/:any/g, '')
+    .replace(/new Set<string>/g, 'new Set');
+
+  const linkedProfiles = [
+    { id: 'auth-operacional', teacher_id: 'op-1', role: 'teacher' },
+    { id: 'auth-legado', teacher_id: 'legacy-1', role: 'teacher' },
+    { id: 'auth-snapshot', teacher_id: 'snapshot-1', role: 'teacher' },
+    { id: 'auth-obsoleto', teacher_id: 'stale-1', role: 'teacher' }
+  ];
+  const deletedAuthIds = [];
+  function queryBuilder(table) {
+    const builder = {
+      deleting: false,
+      select() { return this; },
+      eq() { return this; },
+      not() { return this; },
+      delete() { this.deleting = true; return this; },
+      then(resolve, reject) {
+        const result = this.deleting ? { error: null } : { data: linkedProfiles, error: null };
+        return Promise.resolve(result).then(resolve, reject);
+      }
+    };
+    return builder;
+  }
+  const db = {
+    from: table => queryBuilder(table),
+    auth: {
+      admin: {
+        deleteUser: async id => {
+          deletedAuthIds.push(String(id));
+          return { error: null };
+        }
+      }
+    }
+  };
+  const sandbox = {};
+  vm.runInNewContext(code, sandbox, { timeout: 5000 });
+  const roster = {
+    profs: [
+      { id: 'op-1', nome: 'Professor Operacional', func: 'Professor' },
+      { id: 'legacy-1', nome: 'Professor Legado', func: 'Registo legado (não operacional)' }
+    ],
+    forcaTrabalho: [
+      { registoOperacionalAnterior: { id: 'snapshot-1' } }
+    ]
+  };
+
+  const result = await sandbox.syncTeacherRoster(db, roster);
+  assert.equal(result.removed, 1);
+  assert.equal(result.failed.length, 0);
+  assert.deepEqual(deletedAuthIds, ['auth-obsoleto']);
+});
