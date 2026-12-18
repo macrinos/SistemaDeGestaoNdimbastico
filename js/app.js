@@ -5677,10 +5677,10 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
   const identidadeTokens = new Map();
   const parentNorm = v => _normalizarNomeComparacao(String(v || ''));
   const processoKey = v => {
-    const raw = String(v == null ? '' : v).trim();
-    if (!raw) return '';
-    const n = parseInt(raw, 10);
-    return String(Number.isFinite(n) && n > 0 ? n : raw).toUpperCase();
+    // A comparação é textual e exacta: preserva todos os caracteres,
+    // sinais, espaços internos/finais e diferenças entre maiúsculas/minúsculas.
+    const raw = String(v == null ? '' : v);
+    return raw.trim() ? raw : '';
   };
   const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
   const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
@@ -5854,15 +5854,15 @@ async function loadAlunos(){
     // Agrupar consecutivamente os registos com o mesmo nº de processo,
     // usando a mesma normalização aplicada na detecção de duplicados.
     const _chaveOrdenacaoProcesso = a => {
-      const raw = String(a && a.processo != null ? a.processo : '').trim();
-      if (!raw) return '';
-      const n = parseInt(raw, 10);
-      return String(Number.isFinite(n) && n > 0 ? n : raw).toUpperCase();
+      const raw = String(a && a.processo != null ? a.processo : '');
+      return raw.trim() ? raw : '';
     };
     alunos.sort((a,b) => {
-      const porProcesso = _chaveOrdenacaoProcesso(a).localeCompare(
-        _chaveOrdenacaoProcesso(b), 'pt', { numeric:true, sensitivity:'base' }
-      );
+      const procA = _chaveOrdenacaoProcesso(a);
+      const procB = _chaveOrdenacaoProcesso(b);
+      // Comparação binária para manter juntos apenas os processos
+      // integralmente iguais, sem normalização numérica ou de caracteres.
+      const porProcesso = procA < procB ? -1 : procA > procB ? 1 : 0;
       if (porProcesso) return porProcesso;
       const porClasse = String(a.classe || '').localeCompare(String(b.classe || ''), 'pt');
       if (porClasse) return porClasse;
