@@ -14,7 +14,7 @@ function applyPreviewOnlyLock(){
 function isMissingOperationalTable(error){
  const code=String(error?.code||'');
  const message=String(error?.message||'');
- return (code==='PGRST205'||code==='PGRST204'||code==='42P01'||code==='42703')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|operational_year_roster_reconcile_pending_reviews|partial_parent|academic_history_student_links|academic_history_enrollments/i.test(message);
+ return (code==='PGRST205'||code==='PGRST204'||code==='42P01'||code==='42703')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|operational_year_roster_reconcile_pending_reviews|partial_parent|partial_child_of|academic_history_student_links|academic_history_enrollments/i.test(message);
 }
 function invalidatePreview(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
