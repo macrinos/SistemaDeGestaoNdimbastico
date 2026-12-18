@@ -548,6 +548,18 @@ test('sincronização de funcionário remove permissões pedagógicas antigas e 
 
 
 
+
+test('geração de contas reporta estado recuperável se falhar a gravação final do roster', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="generate_teacher_accounts"){');
+  const end = source.indexOf('if(action==="list"){', start);
+  assert.ok(start >= 0 && end > start, 'Operação generate_teacher_accounts não encontrada.');
+  const branch = source.slice(start, end);
+  assert.match(branch, /if\(saveError\)return response\(207/);
+  assert.match(branch, /rosterSaved:false/);
+  assert.match(branch, /Repita a geração para reconciliar as contas existentes/);
+});
+
 test('save_teacher_roster repõe o roster anterior quando a sincronização global falha', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   const start = source.indexOf('if(action==="save_teacher_roster"){');
