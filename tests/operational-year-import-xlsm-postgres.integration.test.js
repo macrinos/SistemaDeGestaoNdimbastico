@@ -234,7 +234,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   );
   assert.equal(resolved.rows[0].result.status,'resolved');
   const resolutionAudit=await db.query(
-    "select action,reason,after_data from public.academic_history_audit_log where entity_type='operational_year_import_review' and entity_id=$1 order by created_at desc limit 1",
+    "select action,reason,after_data from public.academic_history_audit_log where entity_type='operational_year_import_review' and entity_id=$1 limit 1",
     [pending.review_id]
   );
   assert.equal(resolutionAudit.rows[0]?.action,'updated',
