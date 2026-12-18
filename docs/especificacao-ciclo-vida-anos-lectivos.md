@@ -162,7 +162,7 @@ A propagação não deve alterar:
 ## 7. Permissões e segurança
 
 - Consulta: manter as permissões existentes de consulta do Histórico Escolar, sujeitas à política central.
-- Reabertura, edição, fecho, propagação e reversão: apenas Administração autorizada; confirmar se Secretaria deve ter permissão de edição separada, sem herdar automaticamente permissões de importação.
+- Reabertura, edição integral de arquivo, fecho, propagação e reversão: exclusivamente Administração (admin), com autorização validada no servidor. Secretaria mantém apenas as permissões já existentes para edição de Termos; não herda permissões de importação nem de reabertura.
 - Verificar autorização no servidor/RPC, não apenas esconder botões no browser.
 - RLS nas tabelas expostas; RPCs com validação de utilizador, papel, estado do ano e versão.
 - Não usar dados editáveis de `user_metadata` como autorização.
@@ -199,24 +199,28 @@ Em **Definições > 🏁 Gestão de Ano Lectivo > 🗂️ Consultar Anos Anterio
 
 ## 10. Testes obrigatórios
 
-Executar em PostgreSQL temporário e fixtures, nunca em produção:
+Executar em PostgreSQL temporário e fixtures, nunca em produção. Os testes abaixo constituem o conjunto de aceitação integrado; os casos específicos do contrato técnico estão incluídos.
 
-1. Importar 2024/2025 como primeiro ano; verificar alunos/notas e ausência de histórico anterior.
-2. Fechar 2024/2025; verificar snapshot/hash e estado.
-3. Importar 2025/2026; associar aprovados à classe seguinte e novos alunos sem histórico.
-4. Repetente: mesma identidade, nova tentativa, notas da tentativa anterior não copiadas para a actual.
-5. Reprovado na classe anterior que aparece na classe seguinte: alerta vermelho, pendência e bloqueio da confirmação automática.
-6. Fechar 2025/2026; importar lista de 2026/2027 sem livros de notas.
-7. Verificar que a lista de 2026/2027 determina integralmente o roster actual e que as colunas históricas são preenchidas por classe.
-8. Aluno sem matrícula numa classe anterior: célula vazia; preencher manualmente nos Termos e confirmar persistência e consumo pelo Certificado.
-9. Reabrir 2024/2025, corrigir uma nota/turma/número de ordem/situação; validar impacto em 2025/2026 e 2026/2027.
-10. Confirmar que notas actuais, decisões oficiais e campos manuais posteriores não são sobrescritos.
-11. Simular conflito concorrente de versão; a gravação deve falhar sem alterações parciais.
-12. Reverter uma correcção sem alterações concorrentes; confirmar restauração exacta e auditoria preservada.
-13. Tentar reverter depois de edição posterior; bloquear com relatório de conflito.
-14. Tentar RPC sem autorização; rejeitar no servidor.
-15. Testar sincronização, cache offline, reentrada online e idempotência.
-16. Confirmar que exportações, Termos de Frequência e Certificados apresentam o mesmo histórico consolidado.
+1. Importar 2024/2025 como primeiro ano; verificar alunos/notas, ausência de histórico anterior, fecho e arquivo verificado.
+2. Importar 2025/2026 e associar identidades ao roster de 2024/2025; confirmar que alunos novos ficam sem histórico.
+3. Repetente: conservar a matrícula reprovada, criar nova matrícula/tentativa e não copiar notas anteriores para a tentativa actual.
+4. Reprovado na classe C que aparece na classe seguinte: gerar **VERIFICAR ALUNO** a vermelho e bloquear confirmação até decisão administrativa auditada.
+5. Fechar 2025/2026 e importar a lista simples de 2026/2027 sem livros de notas nem classificações artificiais.
+6. Reconciliar um roster já existente (incluindo o cenário de 2.504 alunos) sem duplicar nem eliminar IDs operacionais.
+7. Reimportar exactamente a mesma lista e confirmar idempotência, sem duplicar links ou matrículas.
+8. Alterar turma/ordem em 2026/2027 e confirmar que as matrículas históricas não são alteradas.
+9. Aluno ausente da lista actual: reportar como ausente, sem apagar automaticamente o aluno ou histórico.
+10. Aluno sem matrícula histórica: manter células vazias; testar edição manual dos Termos e consumo do mesmo valor pelos Certificados.
+11. Corrigir 2024/2025 enquanto 2026/2027 permanece activo; confirmar que cfg/main, S.ano e o roster activo não mudam.
+12. Corrigir uma nota histórica e confirmar que Termos/Certificados posteriores que dependem dessa frequência apresentam o valor corrigido.
+13. Confirmar que a correcção histórica não altera notas próprias de 2025/2026 ou 2026/2027.
+14. Alterar situação final oficial: a pré-visualização e aplicação administrativa criam um change set pendente; a situação oficial mantém-se inalterada até à ratificação. A ratificação aplica `final_status`, actualiza o alerta `VERIFICAR ALUNO` na matrícula imediatamente posterior quando aplicável e liberta os bloqueios; antes dela, a reabertura/transição dos anos afectados é rejeitada. A reversão antes da ratificação restaura o estado anterior. Teste PostgreSQL acrescentado; execução local ainda pendente.
+15. Criar sobreposição manual posterior divergente: gerar conflito e nunca substituir silenciosamente o valor manual.
+16. Secretaria tenta chamar directamente a RPC de reabertura/correcção de arquivo: rejeição no servidor; manter apenas as permissões existentes de edição de Termos.
+17. Simular falha durante a aplicação do change set: rollback transaccional integral, sem alterações parciais.
+18. Tentar reverter depois de edição concorrente: bloquear a reversão e devolver diff/relatório do conflito.
+19. Testar offline, reconexão, cache, idempotência e reentrada; operações críticas só são consideradas concluídas após confirmação do servidor.
+20. Confirmar que Termos, Certificados e relatório histórico apresentam os mesmos dados consolidados e proveniência.
 
 ## 11. Fases de implementação
 
@@ -247,7 +251,7 @@ Executar em PostgreSQL temporário e fixtures, nunca em produção:
 - Só depois preparar migração e publicação; produção requer autorização explícita.
 
 
-## 13. Auditoria do que já existe no repositório (17/12/2026)
+## 12. Auditoria do que já existe no repositório (17/12/2026)
 
 A auditoria da branch de trabalho identificou componentes que devem ser reutilizados, não duplicados:
 
@@ -292,6 +296,20 @@ A migração `20261217100000_operational_year_import.sql` cria `operational_acad
 9. Rever o actual `executarNovoAno()`, que hoje altera `S.ano`, directores e configuração após backup, sem chamar o workflow transaccional completo de fecho, arquivo e abertura descrito nas migrações.
 10. Garantir que a UI de reabertura chama as RPCs com autorização do servidor; nunca basta voltar a mostrar os botões escondidos.
 
-## 12. Critério de conclusão
+## 13. Resultado da auditoria técnica e contratos
 
-A funcionalidade só pode ser considerada concluída quando os testes 1–16 passarem em base de dados temporária, as exportações/Termos/Certificados forem coerentes e a reversão estiver demonstrada. Uma simples mudança de `S.ano`, uma vista de consulta ou uma edição apenas em IndexedDB não satisfazem esta especificação.
+A auditoria das migrações, RPCs, interfaces e consumo documental está concluída ao nível de especificação. O contrato complementar está em [`docs/contrato-tecnico-reconciliacao-e-propagacao-historica.md`](contrato-tecnico-reconciliacao-e-propagacao-historica.md).
+
+Conclusões vinculativas:
+- Reutilizar as tabelas e RPCs centrais de identidade, matrícula, fecho, transição, arquivo e auditoria já existentes.
+- Não usar a reabertura actual de encerramento para editar um ano remoto; a sua validação depende do ano activo e não implementa edição.
+- Criar um fluxo separado de correcção retroactiva do Histórico Escolar, sem alterar `cfg/main`, com change sets, snapshots, impacto, versionamento, auditoria e reversão condicional.
+- Criar um modo `roster_reconcile` para a lista de 2026/2027; a RPC de importação XLSM actual só insere novos IDs e rejeita anos já importados.
+- Tratar a matrícula histórica central como fonte de Termos e Certificados; propagar a correcção aos documentos derivados, sem reescrever notas próprias dos anos posteriores.
+- Situações oficiais do Conselho exigem revalidação formal; não se recalculam decisões oficiais apenas porque uma nota foi corrigida.
+
+**Estado:** Fase A (auditoria e contratos técnicos) concluída. A implementação ainda não foi iniciada nem declarada pronta. As próximas fases devem ser desenvolvidas e testadas em PostgreSQL temporário, sem aplicar migrações ou alterar dados de produção.
+
+## 14. Critério de conclusão
+
+A funcionalidade só pode ser considerada concluída quando os testes 1–20 passarem em base de dados temporária, as exportações/Termos/Certificados forem coerentes e a reversão estiver demonstrada. Uma simples mudança de `S.ano`, uma vista de consulta ou uma edição apenas em IndexedDB não satisfazem esta especificação.
