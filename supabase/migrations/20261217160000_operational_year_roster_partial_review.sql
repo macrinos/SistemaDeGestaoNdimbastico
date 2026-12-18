@@ -117,7 +117,7 @@ begin
   select * into v_existing from public.operational_year_roster_reconcile_batches
    where batch_id=v_batch for update;
   if found then
-    if not v_existing.partial_parent or v_existing.status<>'committed' then
+    if not v_existing.partial_parent or v_existing.status<>'committed' or v_existing.fingerprint<>v_fingerprint then
       raise exception 'O identificador do lote já foi utilizado.';
     end if;
     select coalesce(jsonb_agg(i.after_student_data order by i.created_at),'[]'::jsonb),
@@ -134,9 +134,34 @@ begin
       'students_created',v_created,'students_updated',v_updated,'identities_linked',v_linked,
       'verificar_aluno',v_review,'pending_review_count',v_pending,'students',v_students);
   end if;
-  if exists(select 1 from public.operational_year_roster_reconcile_batches
-    where school_year=v_year and fingerprint=v_fingerprint and status='committed') then
-    raise exception 'Esta lista nominal já foi reconciliada noutro lote.';
+  select * into v_existing from public.operational_year_roster_reconcile_batches
+   where school_year=v_year and fingerprint=v_fingerprint and status='committed'
+   order by created_at desc limit 1 for update;
+  if found then
+    if v_existing.partial_parent then
+      select coalesce(jsonb_agg(i.after_student_data order by i.created_at),'[]'::jsonb),
+        count(*) filter(where i.student_created)::integer,
+        count(*) filter(where not i.student_created)::integer,
+        count(*) filter(where i.link_created)::integer,
+        count(*) filter(where i.after_student_data->>'academicRosterReview'='VERIFICAR ALUNO')::integer
+      into v_students,v_created,v_updated,v_linked,v_review
+      from public.operational_year_roster_reconcile_items i
+      where i.batch_id in (select jsonb_array_elements_text(coalesce(v_existing.payload->'partial_child_batch_ids','[]'::jsonb)));
+      select count(*)::integer into v_pending from public.operational_year_roster_reconcile_pending_reviews
+       where batch_id=v_existing.batch_id and status='pending';
+    else
+      select coalesce(jsonb_agg(i.after_student_data order by i.created_at),'[]'::jsonb),
+        count(*) filter(where i.student_created)::integer,
+        count(*) filter(where not i.student_created)::integer,
+        count(*) filter(where i.link_created)::integer,
+        count(*) filter(where i.after_student_data->>'academicRosterReview'='VERIFICAR ALUNO')::integer
+      into v_students,v_created,v_updated,v_linked,v_review
+      from public.operational_year_roster_reconcile_items i where i.batch_id=v_existing.batch_id;
+      v_pending:=0;
+    end if;
+    return jsonb_build_object('status','already_reconciled','batch_id',v_existing.batch_id,
+      'students_created',v_created,'students_updated',v_updated,'identities_linked',v_linked,
+      'verificar_aluno',v_review,'pending_review_count',v_pending,'students',v_students);
   end if;
   if exists(select 1 from public.operational_academic_years
     where school_year=v_year and status in ('active','closed')) then
