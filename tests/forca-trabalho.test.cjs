@@ -236,6 +236,89 @@ test('a importação nunca converte um funcionário não docente em professor po
   assert.equal(String(imported.operacionalProfessorId), String(newTeacher.id));
 });
 
+test('importação conserva o ID operacional existente quando a correspondência por agente é única', async () => {
+  const h = createHarness();
+  const sourceRow = h.rows.find(r => Array.isArray(r) && r[1] && r[3]);
+  assert.ok(sourceRow, 'Registo docente com número de agente não encontrado.');
+  const original = h.db.profs.find(p => String(p.ag || '').trim() === String(sourceRow[1]).trim());
+  assert.ok(original, 'Perfil operacional original não encontrado.');
+  const originalId = String(original.id);
+  const originalCount = h.db.profs.length;
+
+  await h.importAgain();
+
+  const imported = h.db.forcaTrabalho.find(r => r.agente === String(sourceRow[1]).trim());
+  assert.ok(imported, 'Registo importado por agente não encontrado.');
+  assert.equal(String(imported.operacionalProfessorId), originalId,
+    'A importação deve manter o ID do perfil operacional já existente.');
+  assert.equal(h.db.profs.length, originalCount,
+    'Uma correspondência única por agente não deve criar outro perfil.');
+  assert.equal(h.db.profs.find(p => String(p.id) === originalId), original,
+    'O perfil operacional deve ser actualizado in-place, sem substituição do seu ID.');
+});
+
+test('importação preserva o snapshot de um perfil legado associado a funcionário não operacional', async () => {
+  const h = createHarness({ snapshotEmployee: true });
+  const sourceRow = h.rows.find(r => Array.isArray(r) && r[3] === h.db.profs.find(p => p.id === 70)?.nome);
+  assert.ok(sourceRow, 'Funcionário usado no snapshot não encontrado na origem.');
+  const legacyProfile = h.db.profs.find(p => p.id === 70);
+  assert.ok(legacyProfile, 'Perfil operacional legado de referência não encontrado.');
+  const before = {
+    id: String(legacyProfile.id),
+    nome: legacyProfile.nome,
+    agente: legacyProfile.ag,
+    func: legacyProfile.func || ''
+  };
+  const snapshot = {
+    id: before.id,
+    nome: before.nome,
+    agente: before.agente,
+    categoriaAnterior: 'Professor',
+    dadosOriginais: { turno: legacyProfile.turno || '', disciplinas: clone(legacyProfile.ds || []) }
+  };
+  h.db.forcaTrabalho = [{
+    nome: sourceRow[3],
+    agente: String(sourceRow[1] || '').trim(),
+    registoOperacionalAnterior: clone(snapshot)
+  }];
+
+  await h.importAgain();
+
+  const imported = h.db.forcaTrabalho.find(r => r.nome === sourceRow[3]);
+  assert.ok(imported, 'Registo não operacional não foi importado.');
+  assert.equal(imported.operacionalProfessorId, null,
+    'Um funcionário não operacional não pode manter vínculo operacional activo.');
+  assert.deepEqual(imported.registoOperacionalAnterior, snapshot,
+    'O snapshot anterior deve permanecer associado ao registo histórico.');
+  assert.deepEqual({
+    id: String(legacyProfile.id),
+    nome: legacyProfile.nome,
+    agente: legacyProfile.ag,
+    func: legacyProfile.func || ''
+  }, before, 'A importação não pode alterar nem eliminar o perfil legado original.');
+});
+
+test('reimportação conserva snapshots históricos já associados à Força de Trabalho', async () => {
+  const h = createHarness();
+  await h.importAgain();
+  const imported = h.db.forcaTrabalho.find(r => r.grupo === 'Professores frente ao aluno' && r.operacionalProfessorId != null);
+  assert.ok(imported, 'Registo docente operacional não encontrado após a primeira importação.');
+  const snapshot = {
+    id: String(imported.operacionalProfessorId),
+    nome: imported.nome,
+    origem: 'arquivo-anterior',
+    dados: { anoLectivo: '2025/2026', turno: 'Manhã', disciplinas: ['Matemática'] }
+  };
+  imported.registoOperacionalAnterior = clone(snapshot);
+
+  await h.importAgain();
+
+  const repeated = h.db.forcaTrabalho.find(r => r.nome === imported.nome && r.agente === imported.agente);
+  assert.ok(repeated, 'Registo não foi localizado após a reimportação.');
+  assert.deepEqual(repeated.registoOperacionalAnterior, snapshot,
+    'A reimportação deve transportar integralmente o snapshot histórico anterior.');
+});
+
 test('correspondência ambígua interrompe a importação antes de alterar dados', async () => {
   const h = createHarness();
   const first = h.db.profs[0];
