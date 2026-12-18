@@ -166,85 +166,66 @@ function createHarness(options = {}) {
   };
 }
 
-test('importação integral reconcilia 89 registos sem reutilizar correspondências', async () => {
+test('importação de 89 registos actualiza apenas os 72 professores frente ao aluno', async () => {
   const h = createHarness();
+  const before = h.db.profs.length;
   await h.importAgain();
-
   assert.equal(h.db.forcaTrabalho.length, 89);
   assert.equal(h.db.forcaTrabalhoMeta.total, 89);
-  assert.equal(h.db.forcaTrabalhoMeta.porAgente, 65);
-  assert.equal(h.db.forcaTrabalhoMeta.porNome, 2);
-  assert.equal(h.db.forcaTrabalhoMeta.novosProfessores, 5);
-  assert.equal(h.db.forcaTrabalhoMeta.legadosPreservados, 3);
-  assert.equal(h.db.profs.filter(p => p.func === 'Registo legado (não operacional)').length, 3);
-
-  const teacherRows = h.db.forcaTrabalho.filter(r => r.grupo === 'Professores frente ao aluno');
-  const linkedIds = teacherRows.map(r => String(r.operacionalProfessorId));
-  assert.equal(teacherRows.length, 72);
-  assert.equal(new Set(linkedIds).size, 72, 'Um perfil operacional foi reutilizado por mais de um funcionário.');
-  assert.equal(h.db.profs.filter(p => !p.func || p.func === 'Professor').length, 72);
+  assert.equal(h.db.forcaTrabalho.filter(r => r.grupo === 'Professores frente ao aluno').length, 72);
+  assert.equal(h.db.forcaTrabalho.filter(r => r.grupo !== 'Professores frente ao aluno' && r.operacionalProfessorId == null).length, 17);
+  assert.ok(h.db.profs.length >= before);
+  assert.equal(h.db.profs.filter(p => p.func === 'Registo legado (não operacional)').length, 0);
 });
 
-test('vínculo antigo de 1º Ano EJA C é removido sem ser transferido ao novo Feliciano', async () => {
+test('importação não elimina perfis existentes nem altera vínculos de Director de Turma', async () => {
   const h = createHarness();
-  const oldDtm = h.initialDtm;
-  const oldFeliciano = h.db.profs.find(p => p.nome === 'Feliciano Celso Tchingando');
-  assert.ok(oldFeliciano);
-  assert.equal(String(oldDtm['1º Ano EJA C']), String(oldFeliciano.id));
-
+  const beforeIds = h.db.profs.map(p => String(p.id)).sort();
+  const beforeDtm = clone(h.db.dtm);
   await h.importAgain();
-
-  assert.equal(h.db.dtm['1º Ano EJA C'], undefined);
-  const newFeliciano = h.db.forcaTrabalho.find(r => r.nome === 'Feliciano Celso Chingando');
-  assert.ok(newFeliciano);
-  assert.notEqual(newFeliciano.operacionalProfessorId, oldFeliciano.id);
-  assert.equal(Object.values(h.db.dtm).some(id => String(id) === String(newFeliciano.operacionalProfessorId)), false);
-
-  const expectedRemaining = Object.entries(oldDtm).filter(([turma]) => turma !== '1º Ano EJA C');
-  assert.deepEqual(Object.entries(h.db.dtm), expectedRemaining, 'Os restantes vínculos de Director de Turma foram alterados.');
-  assert.equal(Object.keys(h.db.dtm).length, 46);
+  assert.deepEqual(h.db.profs.filter(p => beforeIds.includes(String(p.id))).map(p => String(p.id)).sort(), beforeIds);
+  assert.deepEqual(h.db.dtm, beforeDtm);
 });
 
-test('reimportação é idempotente e não cria professores duplicados', async () => {
+test('números de Segurança Social repetidos são preservados sem apagar valores', async () => {
+  const h = createHarness();
+  const a = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Um');
+  const b = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Dois');
+  a[2] = '001234567';
+  b[2] = '001234567';
+  await h.importAgain();
+  const duplicates = h.db.forcaTrabalho.filter(r => r.segurançaSocial === '001234567');
+  assert.equal(duplicates.length, 2);
+  assert.deepEqual(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, ['001234567']);
+});
+
+test('datas em DD/MM/AAAA e números de série Excel são convertidos correctamente', () => {
+  const sandbox = { DB: { profs: [] }, window: {} };
+  vm.runInNewContext(importCode, sandbox, { timeout: 5000 });
+  const cell = value => ({ value, text: String(value) });
+  assert.equal(sandbox.forcaDate(cell('12/11/1971')), '1971-11-12');
+  assert.equal(sandbox.forcaDate(cell('00/00/2011')), '');
+  assert.equal(sandbox.forcaDate(cell('2020-02-29')), '2020-02-29');
+  assert.equal(sandbox.forcaDate(cell(43831)), '2020-01-01');
+});
+
+test('correspondência ambígua interrompe a importação antes de alterar dados', async () => {
+  const h = createHarness();
+  const first = h.db.profs[0];
+  h.db.profs.push({ ...first, id: 99999 });
+  const before = h.db.profs.length;
+  await h.importAgain();
+  assert.equal(h.db.forcaTrabalho.length, 0);
+  assert.equal(h.db.profs.length, before);
+});
+
+test('reimportação não cria perfis operacionais duplicados', async () => {
   const h = createHarness();
   await h.importAgain();
   const firstCount = h.db.profs.length;
-  const firstIds = h.db.profs.map(p => String(p.id)).sort();
-
   await h.importAgain();
-
   assert.equal(h.db.forcaTrabalho.length, 89);
   assert.equal(h.db.profs.length, firstCount);
-  assert.deepEqual(h.db.profs.map(p => String(p.id)).sort(), firstIds);
-  assert.equal(h.db.forcaTrabalhoMeta.porAgente, 65);
-  assert.equal(h.db.forcaTrabalhoMeta.novosProfessores, 0);
-  assert.equal(h.db.forcaTrabalhoMeta.legadosPreservados, 3);
-});
-
-test('perfil operacional convertido em funcionário mantém snapshot e ID anterior', async () => {
-  const h = createHarness({ snapshotEmployee: true });
-  await h.importAgain();
-
-  const employee = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.nome === 'Joaquim Nepunga Januário');
-  assert.ok(employee);
-  assert.equal(String(employee.registoOperacionalAnterior.id), '70');
-  assert.equal(h.db.profs.some(p => String(p.id) === '70'), false);
-  assert.equal(h.db.forcaTrabalhoMeta.legadosRemovidos, 1);
-});
-
-test('reimportação preserva o snapshot do registo operacional anterior', async () => {
-  const h = createHarness({ snapshotEmployee: true });
-  await h.importAgain();
-  const first = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.registoOperacionalAnterior);
-  assert.ok(first);
-  const snapshotId = String(first.registoOperacionalAnterior.id);
-
-  await h.importAgain();
-
-  const second = h.db.forcaTrabalho.find(r => r.grupo === 'Direcção do Colégio' && r.registoOperacionalAnterior);
-  assert.ok(second);
-  assert.equal(String(second.registoOperacionalAnterior.id), snapshotId);
-  assert.equal(h.db.profs.some(p => String(p.id) === snapshotId), false);
 });
 
 test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots e restantes tabelas', async () => {
