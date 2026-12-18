@@ -746,3 +746,22 @@ test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', a
   assert.equal(await sandbox.protectLastAdmin(db, 'admin-2', 'teacher', 'active'), undefined,
     'Um admin não VIP pode ser rebaixado quando existe outro admin activo.');
 });
+
+
+test('validação de e-mail impede divergência entre Auth, perfil e Força de Trabalho', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('function validatedTeacherEmail(');
+  const end = source.indexOf('async function syncTeacherRoster(', start);
+  assert.ok(start >= 0 && end > start, 'Validador de e-mail não encontrado.');
+  const sandbox = {};
+  const isolated = 'const str=(v,n=160)=>String(v??"").trim().slice(0,n);\\n' + stripManageUsersTypes(source.slice(start, end));
+  vm.runInNewContext(isolated, sandbox, { timeout: 3000 });
+  assert.equal(sandbox.validatedTeacherEmail('user@example.com', 'user@example.com', ''), 'user@example.com');
+  assert.equal(sandbox.validatedTeacherEmail('User@Example.com', 'user@example.com', 'USER@example.com'), 'user@example.com');
+  let profileAuthMismatch = false;
+  try { sandbox.validatedTeacherEmail('profile@example.com', 'auth@example.com', 'profile@example.com'); } catch (error) { profileAuthMismatch = /diverge do e-mail Auth/.test(error.message); }
+  assert.equal(profileAuthMismatch, true, 'Não pode actualizar perfil quando o e-mail Auth diverge.');
+  let rosterMismatch = false;
+  try { sandbox.validatedTeacherEmail('user@example.com', 'user@example.com', 'changed@example.com'); } catch (error) { rosterMismatch = /não pode ser alterado/.test(error.message); }
+  assert.equal(rosterMismatch, true, 'Não pode aceitar alteração de e-mail pelo roster.');
+});
