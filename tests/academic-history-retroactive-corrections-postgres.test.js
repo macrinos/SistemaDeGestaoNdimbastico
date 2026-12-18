@@ -8,6 +8,7 @@ const manualMigration=fs.readFileSync('supabase/migrations/20261215195000_manual
 const migration=fs.readFileSync('supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql','utf8');
 const sessionsMigration=fs.readFileSync('supabase/migrations/20261217130000_academic_history_correction_sessions.sql','utf8');
 const propagationMigration=fs.readFileSync('supabase/migrations/20261217160000_academic_history_identity_propagation.sql','utf8');
+const finalStatusMigration=fs.readFileSync('supabase/migrations/20261218120224_academic_history_final_status_council_review.sql','utf8');
 const admin='11111111-1111-4111-8111-111111111111';
 const academicStudent='22222222-2222-4222-8222-222222222222';
 
@@ -48,6 +49,7 @@ async function apply(changeId,version=1){
   await db.query(migration);
   await db.query(sessionsMigration);
   await db.query(propagationMigration);
+  await db.query(finalStatusMigration);
 
   await db.query('insert into auth.users(id) values($1)',[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
@@ -195,6 +197,46 @@ async function apply(changeId,version=1){
   await assert.rejects(()=>apply(racePreview.change_set_id));
 
 
+  const finalStatusPreview=await db.query(
+    'select public.preview_academic_history_final_status_correction($1,$2,$3,$4) as result',
+    [sourceEnrollment.rows[0].id,'reprovado','Correcção formal da situação final após revisão documental','final-status-rollback']
+  );
+  assert.equal(finalStatusPreview.rows[0].result.status,'previewed');
+  assert.equal(finalStatusPreview.rows[0].result.impact.requires_council_review,true);
+  assert.equal(finalStatusPreview.rows[0].result.impact.later_enrollments_affected,2);
+  const finalStatusApplied=await db.query(
+    'select public.apply_academic_history_final_status_correction($1,$2) as result',
+    [finalStatusPreview.rows[0].result.change_set_id,1]
+  );
+  assert.equal(finalStatusApplied.rows[0].result.council_review_status,'pending');
+  assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'reprovado');
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closure.rows[0].id]));
+  await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureLater.rows[0].id]));
+  const finalStatusRolled=await db.query(
+    'select public.rollback_academic_history_final_status_correction($1,$2,$3) as result',
+    [finalStatusPreview.rows[0].result.change_set_id,2,'Reversão da proposta de situação final para teste']
+  );
+  assert.equal(finalStatusRolled.rows[0].result.status,'rolled_back');
+  assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'aprovado');
+  const finalStatusRatifyPreview=await db.query(
+    'select public.preview_academic_history_final_status_correction($1,$2,$3,$4) as result',
+    [sourceEnrollment.rows[0].id,'reprovado','Correcção formal para ratificação pelo Conselho','final-status-ratify']
+  );
+  const finalStatusRatifyApplied=await db.query(
+    'select public.apply_academic_history_final_status_correction($1,$2) as result',
+    [finalStatusRatifyPreview.rows[0].result.change_set_id,1]
+  );
+  assert.equal(finalStatusRatifyApplied.rows[0].result.status,'applied');
+  const finalStatusRatified=await db.query(
+    'select public.ratify_academic_history_correction($1,$2) as result',
+    [finalStatusRatifyPreview.rows[0].result.change_set_id,'Conselho ratificou formalmente a situação final']
+  );
+  assert.equal(finalStatusRatified.rows[0].result.council_review_status,'ratified');
+  assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'reprovado');
+  await assert.rejects(()=>db.query(
+    'select public.rollback_academic_history_final_status_correction($1,$2,$3)',
+    [finalStatusRatifyPreview.rows[0].result.change_set_id,2,'Reversão proibida após ratificação']
+  ));
   const closedSession=await db.query("select public.close_historical_academic_correction_session($1) as result",[session.rows[0].result.session_id]);
   assert.equal(closedSession.rows[0].result.status,'closed');
   assert.equal((await db.query("select count(*)::int n from public.academic_history_audit_log where entity_type='academic_history_correction_session' and entity_id=$1",[session.rows[0].result.session_id])).rows[0].n,2);
