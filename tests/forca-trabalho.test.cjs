@@ -187,15 +187,16 @@ test('importação não elimina perfis existentes nem altera vínculos de Direct
   assert.deepEqual(h.db.dtm, beforeDtm);
 });
 
-test('números de Segurança Social repetidos são preservados sem apagar valores', async () => {
+test('números de Segurança Social repetidos são deixados em branco em todos os registos afectados', async () => {
   const h = createHarness();
   const a = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Um');
   const b = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Dois');
   a[2] = '001234567';
   b[2] = '001234567';
   await h.importAgain();
-  const duplicates = h.db.forcaTrabalho.filter(r => r.segurançaSocial === '001234567');
-  assert.equal(duplicates.length, 2);
+  const affected = h.db.forcaTrabalho.filter(r => ['Funcionário Direcção Um', 'Funcionário Direcção Dois'].includes(r.nome));
+  assert.equal(affected.length, 2);
+  assert.deepEqual(affected.map(r => r.segurançaSocial), ['', '']);
   assert.deepEqual(Array.from(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas), ['001234567']);
 });
 
