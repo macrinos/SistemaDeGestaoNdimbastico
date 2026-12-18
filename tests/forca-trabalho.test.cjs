@@ -428,6 +428,10 @@ test('a aba Lista dos Professores é substituída por Força de Trabalho com as 
   assert.match(view,
     /const cols=\['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias','Especialidade','Instituição de formação','Instituição de formação média','Data de nascimento','Data de início de funções','Sexo','Observações'\]/,
     'As 13 colunas devem respeitar a ordem do modelo.');
+  assert.match(view, /cols\.ftHeader=true/, 'A vista deve usar cabeçalhos hierárquicos do modelo.');
+  assert.match(html, /Número<\\/th><th rowspan="3">Nome<\\/th>/, 'Os cabeçalhos agrupados devem incluir três níveis.');
+  assert.match(html, /forca-table\{width:2203px;min-width:2203px;max-width:none;table-layout:fixed/, 'A tabela deve ter largura ampla e permitir deslocamento horizontal.');
+  assert.match(html, /<colgroup>\$\{widths\.map/, 'As larguras das 13 colunas devem ser definidas individualmente.');
   assert.match(view, /ed\('d',r\.nascimento/,
     'A data de nascimento deve ser editável.');
   assert.match(view, /ed\('d',r\.inicioFuncoes/,
