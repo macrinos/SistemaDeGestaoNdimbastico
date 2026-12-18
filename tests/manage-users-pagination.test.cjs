@@ -9,8 +9,11 @@ const start = source.indexOf('function authBanRestoreDuration(');
 const end = source.indexOf('\nfunction normalizedNamePart(', start);
 assert.ok(start >= 0 && end > start, 'Helpers de paginação/ban não encontrados.');
 const sandbox = { Date, Math, Number, Array, String, Error, Promise };
+const helperCode = source.slice(start, end)
+  .replace(/:any\\b/g, '')
+  .replace(/:string\\b/g, '');
 vm.createContext(sandbox);
-vm.runInContext(source.slice(start, end), sandbox, { timeout: 5000 });
+vm.runInContext(helperCode, sandbox, { timeout: 5000 });
 
 test('listAllAuthUsers percorre todas as páginas até receber uma página incompleta', async () => {
   const calls = [];
