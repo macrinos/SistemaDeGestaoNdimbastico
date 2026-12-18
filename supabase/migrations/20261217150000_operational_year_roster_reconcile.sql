@@ -88,6 +88,7 @@ declare
   v_enrollment public.academic_history_enrollments%rowtype;
   v_previous_enrollment public.academic_history_enrollments%rowtype;
   v_next_class text;
+  v_transition_review_confirmed boolean:=false;
   v_before_enrollment jsonb;
   v_after_enrollment jsonb;
   v_enrollment_created boolean;
@@ -387,6 +388,21 @@ begin
       case when v_previous_data is not null then nullif(v_previous_data->>'masterId','') end,
       case when v_current_data is not null then nullif(v_current_data->>'masterId','') end,
       v_academic_master,v_academic_id::text);
+
+    -- A confirmação administrativa anterior só é reutilizada quando está
+    -- comprovada por um lote ainda comprometido para o mesmo aluno/identidade/ano.
+    v_transition_review_confirmed:=coalesce(v_item->>'requires_transition_review','false')='true'
+      or exists(
+        select 1
+          from public.operational_year_roster_reconcile_items ri
+          join public.operational_year_roster_reconcile_batches rb on rb.batch_id=ri.batch_id
+         where ri.student_id=v_student_id
+           and ri.academic_student_id=v_academic_id
+           and rb.school_year=v_year
+           and rb.status='committed'
+           and ri.after_student_data->>'academicRosterReview'='VERIFICAR ALUNO'
+      );
+
     update public.academic_history_students
        set identity_data=coalesce(identity_data,'{}'::jsonb)||jsonb_build_object('masterId',v_master)
      where id=v_academic_id and nullif(identity_data->>'masterId','') is null;
@@ -396,7 +412,7 @@ begin
       'dnasc',nullif(v_student->>'dnasc',''),'idadeFicheiro',nullif(v_student->>'idadeFicheiro','')::numeric,
       'classe',v_student->>'classe','turma',v_student->>'turma','periodo',v_student->>'periodo',
       'lingua',v_student->>'lingua','anoLectivo',v_year,'matricula',v_student->>'matricula',
-      'vez',v_student->>'vez','academicRosterReview',case when coalesce(v_item->>'requires_transition_review','false')='true' then 'VERIFICAR ALUNO' else null end,
+      'vez',v_student->>'vez','academicRosterReview',case when v_transition_review_confirmed then 'VERIFICAR ALUNO' else null end,
       '_operationalImport',v_student->'_operationalImport'
     ));
     if v_current_data is null then
@@ -509,7 +525,7 @@ begin
           when '7' then '8' when '8' then '9' when 'EJA1' then 'EJA2' else null end;
         if v_previous_enrollment.final_status='reprovado'
            and v_student->>'classe'=v_next_class
-           and coalesce(v_item->>'requires_transition_review','false')<>'true' then
+           and not v_transition_review_confirmed then
           raise exception 'A progressão de aluno reprovado exige confirmação administrativa explícita antes da reconciliação.';
         end if;
         if v_previous_enrollment.final_status='reprovado'
