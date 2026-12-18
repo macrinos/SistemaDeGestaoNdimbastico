@@ -5835,22 +5835,254 @@ async function verificarRepetente(processo, classeAtual) {
 }
 
 // ========== ALUNOS SEM TURMA ==========
+function _sgeAnalisarAnomaliasAlunos(alunos) {
+  const lista = (alunos || []).filter(a => a && a.id);
+  const porId = new Map();
+  const porProcesso = new Map();
+  const porLista = new Map();
+  const identidadeTokens = new Map();
+  const parentNorm = v => _normalizarNomeComparacao(String(v || ''));
+  const processoKey = v => {
+    // Ignora apenas espaços no início/fim; preserva todos os restantes
+    // caracteres, sinais, zeros e diferenças entre maiúsculas/minúsculas.
+    const raw = String(v == null ? '' : v).trim();
+    return raw;
+  };
+  const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
+  const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
+  const tokensIdentidade = a => {
+    const bi = String(a.bi || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const nome = parentNorm(a.nome);
+    const nascimento = String(a.dnasc || '').trim();
+    const pai = parentNorm(a.pai);
+    const mae = parentNorm(a.mae);
+    // Um único identificador por registo evita ligações transitivas entre
+    // critérios diferentes. BI tem prioridade; sem BI exige nome, nascimento,
+    // pai e mãe. Nome, sexo, processo ou masterId isolados nunca identificam.
+    if (bi) return ['bi:' + bi];
+    if (nome && nascimento && pai && mae) {
+      return ['comp-pais:' + [nome, nascimento, pai, mae].join('|')];
+    }
+    return [];
+  };
+
+  // Número de ordem real da lista: ordenação alfabética dentro de classe/turma.
+  lista.forEach(a => {
+    const key = listaKey(a);
+    if (!porLista.has(key)) porLista.set(key, []);
+    porLista.get(key).push(a);
+  });
+  const ordemPorId = new Map();
+  porLista.forEach(grupo => {
+    grupo.sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt'));
+    grupo.forEach((a,i) => ordemPorId.set(String(a.id), i + 1));
+  });
+
+  lista.forEach(a => {
+    const id = String(a.id);
+    const proc = processoKey(a.processo);
+    if (proc) {
+      if (!porProcesso.has(proc)) porProcesso.set(proc, []);
+      porProcesso.get(proc).push(a);
+    }
+    identidadeTokens.set(id, tokensIdentidade(a));
+    porId.set(id, { aluno:a, ordem:ordemPorId.get(id) || 0, processo:false, semProcesso:!proc, multiLista:false, situacoes:{} });
+  });
+
+  const repetidos = [];
+  porProcesso.forEach((grupo, proc) => {
+    const unicos = [...new Map(grupo.map(a => [String(a.id), a])).values()];
+    if (unicos.length < 2) return;
+    unicos.forEach(a => {
+      const outros = unicos.filter(x => String(x.id) !== String(a.id));
+      const locais = outros.map(x => String(x.nome || 'Aluno') + ' (' + listaLabel(x) + ')');
+      const situacao = 'Nº de processo ' + proc + ' também atribuído a: ' + locais.join('; ');
+      const item = porId.get(String(a.id));
+      item.processo = true;
+      item.situacoes.processo = situacao;
+      repetidos.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const semProcesso = [];
+  lista.forEach(a => {
+    const item = porId.get(String(a.id));
+    if (!item.semProcesso) return;
+    const situacao = 'Número de processo não preenchido.';
+    item.situacoes.semProcesso = situacao;
+    semProcesso.push({ aluno:a, ordem:item.ordem, situacao });
+  });
+
+  // Union-find: combina registos que partilham um identificador fiável.
+  const parent = new Map(lista.map(a => [String(a.id), String(a.id)]));
+  const find = id => {
+    let p = parent.get(id);
+    while (p !== parent.get(p)) p = parent.get(p);
+    let cur = id;
+    while (parent.get(cur) !== p) { const next = parent.get(cur); parent.set(cur, p); cur = next; }
+    return p;
+  };
+  const union = (a,b) => { const ra=find(a), rb=find(b); if(ra!==rb) parent.set(rb,ra); };
+  const primeiroToken = new Map();
+  identidadeTokens.forEach((tokens,id) => tokens.forEach(token => {
+    if (primeiroToken.has(token)) union(id, primeiroToken.get(token));
+    else primeiroToken.set(token,id);
+  }));
+  const gruposIdentidade = new Map();
+  lista.forEach(a => {
+    const id = String(a.id), root = find(id);
+    if (!gruposIdentidade.has(root)) gruposIdentidade.set(root, []);
+    gruposIdentidade.get(root).push(a);
+  });
+
+  const multiLista = [];
+  gruposIdentidade.forEach(grupo => {
+    if (grupo.length < 2) return;
+    const listas = [...new Set(grupo.map(listaKey))];
+    if (listas.length < 2) return;
+    const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
+    const temBI = grupo.every(a => String(a.bi || '').trim());
+    const fundamento = temBI ? 'BI' : 'nome, nascimento, pai e mãe';
+    grupo.forEach(a => {
+      const item = porId.get(String(a.id));
+      const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
+      item.multiLista = true;
+      item.situacoes.multiLista = situacao;
+      multiLista.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const ordem = (a,b) => String(a.aluno.nome || '').localeCompare(String(b.aluno.nome || ''), 'pt') ||
+    String(a.aluno.classe || '').localeCompare(String(b.aluno.classe || '')) ||
+    String(a.aluno.turma || '').localeCompare(String(b.aluno.turma || ''));
+  repetidos.sort(ordem);
+  semProcesso.sort(ordem);
+  multiLista.sort(ordem);
+  return { porId, repetidos, semProcesso, multiLista };
+}
+
+async function exportarRelatorioAnomaliasAlunos() {
+  try {
+    if (typeof XLSX === 'undefined' || !XLSX.utils) {
+      (window.toast||function(){})('A biblioteca Excel não está disponível.','error');
+      return;
+    }
+    const alunos = await getAllAlunosAno();
+    const analise = _sgeAnalisarAnomaliasAlunos(alunos);
+    const wb = XLSX.utils.book_new();
+
+    // Uma linha por par de alunos com o mesmo número de processo.
+    // Em grupos de 3 ou mais, são listadas todas as combinações únicas.
+    const gruposProcesso = new Map();
+    analise.repetidos.forEach(r => {
+      const processo = String(r.aluno.processo == null ? '' : r.aluno.processo).trim();
+      if (!processo) return;
+      if (!gruposProcesso.has(processo)) gruposProcesso.set(processo, []);
+      gruposProcesso.get(processo).push(r);
+    });
+    const linhasProcesso = [];
+    gruposProcesso.forEach((grupo, processo) => {
+      const unicos = [...new Map(grupo.map(r => [String(r.aluno.id), r])).values()];
+      for (let i = 0; i < unicos.length; i++) {
+        for (let j = i + 1; j < unicos.length; j++) {
+          const primeiro = unicos[i];
+          const segundo = unicos[j];
+          linhasProcesso.push([
+            primeiro.ordem, primeiro.aluno.nome || '',
+            primeiro.aluno.classe ? cls(primeiro.aluno.classe) : '',
+            primeiro.aluno.turma ? 'Turma ' + primeiro.aluno.turma : 'Sem turma',
+            processo,
+            segundo.ordem, segundo.aluno.nome || '',
+            segundo.aluno.classe ? cls(segundo.aluno.classe) : '',
+            segundo.aluno.turma ? 'Turma ' + segundo.aluno.turma : 'Sem turma',
+            processo
+          ]);
+        }
+      }
+    });
+    const cabecalhoProcesso = [
+      'Nº de ordem do 1º aluno','Nome do 1º aluno','Classe','Turma','Nº de processo',
+      'Nº de ordem do 2º aluno','Nome do 2º aluno','Classe','Turma','Nº de processo coincidente'
+    ];
+    const wsProcesso = XLSX.utils.aoa_to_sheet([cabecalhoProcesso, ...linhasProcesso]);
+    wsProcesso['!cols'] = [
+      {wch:17},{wch:32},{wch:15},{wch:13},{wch:18},
+      {wch:17},{wch:32},{wch:15},{wch:13},{wch:24}
+    ];
+    XLSX.utils.book_append_sheet(wb, wsProcesso, 'Nº Processo Repetido');
+
+    // As restantes folhas também deixam de incluir a coluna Situação.
+    const cabecalho = ['Nº de ordem','Nome do aluno','Classe','Turma','Nº de processo'];
+    const criarFolha = (registos, nome) => {
+      const linhas = registos.map(r => [
+        r.ordem,
+        r.aluno.nome || '',
+        r.aluno.classe ? cls(r.aluno.classe) : '',
+        r.aluno.turma ? 'Turma ' + r.aluno.turma : 'Sem turma',
+        r.aluno.processo || ''
+      ]);
+      const ws = XLSX.utils.aoa_to_sheet([cabecalho, ...linhas]);
+      ws['!cols'] = [{wch:13},{wch:34},{wch:18},{wch:16},{wch:22}];
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    criarFolha(analise.semProcesso, 'Sem Nº Processo');
+    criarFolha(analise.multiLista, 'Em Várias Listas');
+    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\\/]/g,'_') + '.xlsx');
+    const total = linhasProcesso.length + analise.semProcesso.length + analise.multiLista.length;
+    (window.toast||function(){})('Relatório Excel exportado: ' + total + ' ocorrência(s) nas três categorias.','success');
+  } catch (e) {
+    console.error('[Relatório de anomalias dos alunos]', e);
+    (window.toast||function(){})('Não foi possível exportar o relatório: ' + (e.message || e),'error');
+  }
+}
+
+
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
   let todos = await getAllAlunosAno();
+  const _anomaliasAlunos = _sgeAnalisarAnomaliasAlunos(todos);
+  const _filtroAnomalia = gv('al-anomalia');
+  // Conta alunos afectados sem duplicar quem apresenta mais de uma anomalia.
+  const _alunosComTurmaAnomalia = todos.filter(a => a && a.turma && String(a.turma).trim() !== '');
+  const _totalCasosAnomalia = _alunosComTurmaAnomalia.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    if (!item) return false;
+    if (_filtroAnomalia === 'processo') return item.processo;
+    if (_filtroAnomalia === 'sem-processo') return item.semProcesso;
+    if (_filtroAnomalia === 'multi-lista') return item.multiLista;
+    return item.processo || item.semProcesso || item.multiLista;
+  }).length;
+  const _anomaliaCountEl = document.getElementById('al-anomalia-count');
+  if (_anomaliaCountEl) _anomaliaCountEl.textContent = _totalCasosAnomalia + (_totalCasosAnomalia === 1 ? ' caso' : ' casos');
   // Actualizar badge sem-turma
   const semTurmaCount = todos.filter(a=>!a.turma||a.turma.trim()==='').length;
   const badge = document.getElementById('st-badge');
   if(badge){ badge.textContent=semTurmaCount; badge.style.display=semTurmaCount>0?'':'none'; }
   // Apenas alunos COM turma nesta sub-aba
   let alunos = todos.filter(a=>a.turma&&a.turma.trim()!=='');
+  if (_filtroAnomalia) alunos = alunos.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    return item && (_filtroAnomalia === 'processo' ? item.processo : _filtroAnomalia === 'sem-processo' ? item.semProcesso : _filtroAnomalia === 'multi-lista' ? item.multiLista : true);
+  });
   const search=gv('al-search').toLowerCase();
   const classe=gv('al-cls'), turma=gv('al-trm'), periodo=gv('al-per');
   if(search) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(search)||(a.processo||'').includes(search));
   if(classe) alunos = alunos.filter(a=>a.classe===classe);
   if(turma) alunos = alunos.filter(a=>a.turma===turma);
   if(periodo) alunos = alunos.filter(a=>a.periodo===periodo);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if (_filtroAnomalia === 'processo') {
+    const chaveProcesso = a => String(a && a.processo != null ? a.processo : '').trim();
+    alunos.sort((a,b) => {
+      const pa=chaveProcesso(a), pb=chaveProcesso(b);
+      const cmp=pa < pb ? -1 : pa > pb ? 1 : 0;
+      if (cmp) return cmp;
+      return String(a.classe||'').localeCompare(String(b.classe||''),'pt') ||
+        String(a.turma||'').localeCompare(String(b.turma||''),'pt') ||
+        String(a.nome||'').localeCompare(String(b.nome||''),'pt');
+    });
+  } else {
+    alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  }
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
   const notasMap = _buildNotasMap(notas);
@@ -12610,6 +12842,9 @@ ${riscoHTML}
   const alPer = document.getElementById('al-per');
   if (alPer) alPer.addEventListener('change', loadAlunos);
   
+  const alAnomalia = document.getElementById('al-anomalia');
+  if (alAnomalia) alAnomalia.addEventListener('change', loadAlunos);
+
   const btnImpExcel = document.getElementById('btn-imp-excel');
   if (btnImpExcel) btnImpExcel.addEventListener('click', abrirImpExcel);
 
@@ -12650,6 +12885,9 @@ ${riscoHTML}
   const btnExpExcel = document.getElementById('btn-exp-excel');
   if (btnExpExcel) btnExpExcel.addEventListener('click', exportarExcel);
   
+  const btnRelatorioAnomalias = document.getElementById('btn-relatorio-anomalias');
+  if (btnRelatorioAnomalias) btnRelatorioAnomalias.addEventListener('click', exportarRelatorioAnomaliasAlunos);
+
   const btnPrintLista = document.getElementById('btn-print-lista');
   if (btnPrintLista) btnPrintLista.addEventListener('click',()=>printArea('al-tbody'));
   
