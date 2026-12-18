@@ -35,7 +35,7 @@ function clone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 
 function makeHarness(options = {}) {
   const tables = {
-    profiles: [clone(profile0)],
+    profiles: [clone(options.profile || profile0)],
     teacher_permissions: [clone(permission0)],
     users: [clone(mirror0)]
   };
@@ -183,6 +183,31 @@ test('update repõe o estado Auth anterior quando a verificação do primeiro pe
   assert.deepEqual(h.tables.users, [mirror0]);
   assert.equal(h.auth.banned_until, null, 'A compensação deve remover o bloqueio aplicado apesar da resposta ambígua.');
   assert.equal(h.updateCalls, 2, 'Deve tentar a alteração original e a compensação do estado Auth.');
+});
+
+
+test('update ao retirar o cargo de professor limpa vínculo e permissões pedagógicas', async () => {
+  const h = makeHarness({ profile:{ ...profile0, teacher_id:'teacher-42' } });
+  const result = await h.request('update', { id:'target-1', role:'director' });
+  assert.equal(result.status, 200);
+  assert.equal(h.tables.profiles[0].role, 'director');
+  assert.equal(h.tables.profiles[0].teacher_id, null);
+  assert.deepEqual(h.tables.profiles[0].disciplinas, []);
+  assert.equal(h.tables.teacher_permissions.length, 0);
+  assert.equal(h.tables.users[0].data.classes, undefined);
+  assert.equal(h.tables.users[0].data.turmas, undefined);
+});
+
+test('update ao converter funcionário em professor não herda vínculo nem permissões antigas', async () => {
+  const director = { ...profile0, role:'director', teacher_id:null, disciplinas:[] };
+  const h = makeHarness({ profile:director });
+  const result = await h.request('update', { id:'target-1', role:'teacher' });
+  assert.equal(result.status, 200);
+  assert.equal(h.tables.profiles[0].role, 'teacher');
+  assert.equal(h.tables.profiles[0].teacher_id, null);
+  assert.deepEqual(h.tables.profiles[0].disciplinas, []);
+  assert.deepEqual(h.tables.teacher_permissions[0].data, {});
+  assert.equal(h.tables.users[0].data.classes, undefined);
 });
 
 test('delete restaura os snapshots e não chama Auth se uma remoção DB falhar', async () => {
