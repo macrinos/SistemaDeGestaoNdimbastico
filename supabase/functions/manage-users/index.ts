@@ -217,7 +217,7 @@ Deno.serve(async(req:Request)=>{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
      let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
-      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
       if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
       authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
