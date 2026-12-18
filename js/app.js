@@ -5850,7 +5850,29 @@ async function loadAlunos(){
   if(classe) alunos = alunos.filter(a=>a.classe===classe);
   if(turma) alunos = alunos.filter(a=>a.turma===turma);
   if(periodo) alunos = alunos.filter(a=>a.periodo===periodo);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if (_filtroAnomalia === 'processo') {
+    // Agrupar consecutivamente os registos com o mesmo nº de processo,
+    // usando a mesma normalização aplicada na detecção de duplicados.
+    const _chaveOrdenacaoProcesso = a => {
+      const raw = String(a && a.processo != null ? a.processo : '').trim();
+      if (!raw) return '';
+      const n = parseInt(raw, 10);
+      return String(Number.isFinite(n) && n > 0 ? n : raw).toUpperCase();
+    };
+    alunos.sort((a,b) => {
+      const porProcesso = _chaveOrdenacaoProcesso(a).localeCompare(
+        _chaveOrdenacaoProcesso(b), 'pt', { numeric:true, sensitivity:'base' }
+      );
+      if (porProcesso) return porProcesso;
+      const porClasse = String(a.classe || '').localeCompare(String(b.classe || ''), 'pt');
+      if (porClasse) return porClasse;
+      const porTurma = String(a.turma || '').localeCompare(String(b.turma || ''), 'pt');
+      if (porTurma) return porTurma;
+      return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt');
+    });
+  } else {
+    alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  }
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
   const notasMap = _buildNotasMap(notas);
