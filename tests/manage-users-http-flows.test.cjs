@@ -42,7 +42,7 @@ function makeHarness(options = {}) {
   const calls = [];
   const failureCounts = new Map(Object.entries(options.failures || {}).map(([k,v]) => [k,v]));
   const auth = {
-    id: 'target-1', email: 'target@example.com', banned_until: null,
+    id: 'target-1', email: 'target@example.com', banned_until: options.authInitialBannedUntil || null,
     user_metadata: {}
   };
   let getCount = 0;
@@ -107,7 +107,9 @@ function makeHarness(options = {}) {
       async updateUserById(id, patch) {
         updateCalls++;
         if (patch.ban_duration === 'none') auth.banned_until = null;
-        else if (patch.ban_duration) auth.banned_until = '2099-01-01T00:00:00.000Z';
+        else if (typeof patch.ban_duration === 'string' && /^\\d+s$/.test(patch.ban_duration)) {
+          auth.banned_until = new Date(Date.now() + Number(patch.ban_duration.slice(0,-1))*1000).toISOString();
+        } else if (patch.ban_duration) auth.banned_until = '2099-01-01T00:00:00.000Z';
         if (options.authUpdateError) return { error: { message: 'auth update failed', status: 503 } };
         return { error: null };
       },
@@ -185,6 +187,19 @@ test('update repõe o estado Auth anterior quando a verificação do primeiro pe
   assert.equal(h.updateCalls, 2, 'Deve tentar a alteração original e a compensação do estado Auth.');
 });
 
+
+
+test('update restaura a expiração original de um bloqueio temporário no rollback', async () => {
+  const originalUntil = new Date(Date.now()+120000).toISOString();
+  const h = makeHarness({ authInitialBannedUntil:originalUntil, authUpdateError:true, getUserErrors:[2] });
+  const result = await h.request('update', { id:'target-1', status:'blocked' });
+  assert.equal(result.status, 400);
+  assert.equal(h.updateCalls, 2);
+  const restoredUntil = Date.parse(h.auth.banned_until);
+  assert.ok(Number.isFinite(restoredUntil));
+  assert.ok(Math.abs(restoredUntil-Date.parse(originalUntil)) < 30000,
+    'O rollback não pode transformar um bloqueio temporário num bloqueio de 100 anos.');
+});
 
 test('update ao retirar o cargo de professor limpa vínculo e permissões pedagógicas', async () => {
   const h = makeHarness({ profile:{ ...profile0, teacher_id:'teacher-42' } });
