@@ -220,10 +220,23 @@ begin
     loop
       v_before:=coalesce(v_link.data,'{}'::jsonb);
       if v_final_status='reprovado' and v_should_flag then
+        -- Reproduz a regra já aplicada na entrada/reconciliação:
+        -- a matrícula na classe superior fica por apurar até revisão administrativa.
+        update public.academic_history_enrollments
+           set final_status='por_apurar',
+               final_observation=case
+                 when coalesce(final_observation,'') ilike '%VERIFICAR ALUNO%' then final_observation
+                 else concat_ws(' · ',nullif(trim(final_observation),''),'VERIFICAR ALUNO')
+               end,
+               updated_at=now()
+         where academic_student_id=v_enrollment.academic_student_id
+           and school_year=v_next_year
+           and class_code=v_next_class;
+
         v_after:=jsonb_set(v_before,'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true);
-      elsif v_before->>'academicRosterReview'='VERIFICAR ALUNO' then
-        v_after:=v_before-'academicRosterReview';
       else
+        -- Não remover um alerta: pode ter sido criado por outra validação
+        -- ou por uma reconciliação independente. A resolução é administrativa.
         v_after:=v_before;
       end if;
       if v_after is distinct from v_before then
