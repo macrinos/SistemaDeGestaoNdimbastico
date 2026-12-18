@@ -90,7 +90,7 @@ test('rollback dinâmico repõe os três registos completos após alterações p
     users: []
   });
 
-  const failures = await sandbox.restoreAccountSnapshots(h.db, snapshots, 'u-1');
+  const failures = Array.from(await sandbox.restoreAccountSnapshots(h.db, snapshots, 'u-1'));
 
   assert.deepEqual(failures, []);
   assert.deepEqual(h.tables.profiles, [snapshots[0].row]);
@@ -110,7 +110,7 @@ test('rollback dinâmico remove registos que não existiam antes da operação',
     row: index === 0 ? item.row : null
   }));
 
-  const failures = await sandbox.restoreAccountSnapshots(h.db, snapshotsWithoutOptionalRows, 'u-1');
+  const failures = Array.from(await sandbox.restoreAccountSnapshots(h.db, snapshotsWithoutOptionalRows, 'u-1'));
 
   assert.deepEqual(failures, []);
   assert.deepEqual(h.tables.profiles, [snapshots[0].row]);
@@ -126,7 +126,7 @@ test('rollback dinâmico continua as compensações e reporta todas as falhas', 
     users: []
   }, { failures: ['profiles:upsert', 'users:upsert'] });
 
-  const failures = await sandbox.restoreAccountSnapshots(h.db, snapshots, 'u-1');
+  const failures = Array.from(await sandbox.restoreAccountSnapshots(h.db, snapshots, 'u-1'));
 
   assert.equal(failures.length, 2);
   assert.match(failures[0], /profiles: falha simulada/);
