@@ -168,6 +168,10 @@ begin
       '{students}',jsonb_build_array(v_item),true
     );
     begin
+      if coalesce(v_item->>'match_status','')='manual_review' then
+        raise exception using errcode='P0001',
+          message='IDENTITY_REVIEW_REQUIRED: a identidade deste aluno exige decisão administrativa.';
+      end if;
       v_result:=public.sge_reconcile_operational_year_roster_single_student(v_child_payload);
       v_child_ids:=v_child_ids||jsonb_build_array(v_child_id);
       v_students:=v_students||coalesce(v_result->'students','[]'::jsonb);
@@ -261,6 +265,9 @@ begin
     nullif(v_item->>'matched_previous_student_id','') is null and
     nullif(v_item->>'existing_current_student_id','') is null then
     raise exception 'Seleccione um candidato ou confirme explicitamente um aluno novo.';
+  end if;
+  if v_action='confirm_new' and v_pending.error_message not like 'IDENTITY_REVIEW_REQUIRED:%' then
+    raise exception 'A confirmação de aluno novo só é permitida para uma pendência de identidade ambígua.';
   end if;
   if v_action='confirm_new' and v_candidate_id is not null then
     raise exception 'A confirmação de aluno novo não pode incluir um candidato.';
