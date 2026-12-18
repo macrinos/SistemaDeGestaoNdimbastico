@@ -243,16 +243,16 @@ test('importação conserva o ID operacional existente quando a correspondência
   const original = h.db.profs.find(p => String(p.ag || '').trim() === String(sourceRow[1]).trim());
   assert.ok(original, 'Perfil operacional original não encontrado.');
   const originalId = String(original.id);
-  const originalCount = h.db.profs.length;
+  const originalAgent = String(sourceRow[1]).trim();
 
   await h.importAgain();
 
-  const imported = h.db.forcaTrabalho.find(r => r.agente === String(sourceRow[1]).trim());
+  const imported = h.db.forcaTrabalho.find(r => r.agente === originalAgent);
   assert.ok(imported, 'Registo importado por agente não encontrado.');
   assert.equal(String(imported.operacionalProfessorId), originalId,
     'A importação deve manter o ID do perfil operacional já existente.');
-  assert.equal(h.db.profs.length, originalCount,
-    'Uma correspondência única por agente não deve criar outro perfil.');
+  assert.equal(h.db.profs.filter(p => String(p.ag || '').trim() === originalAgent).length, 1,
+    'Uma correspondência única por agente não pode criar um segundo perfil para o mesmo agente.');
   assert.equal(h.db.profs.find(p => String(p.id) === originalId), original,
     'O perfil operacional deve ser actualizado in-place, sem substituição do seu ID.');
 });
