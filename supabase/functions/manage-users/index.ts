@@ -10,10 +10,10 @@ const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshTok
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 function mirror(p:any,x:any={}){return {id:p.id,nome:p.full_name||p.email,email:p.email,cargo:labels[p.role]||"Utilizador",role:p.role,status:p.status==="active"?"approved":p.status,disciplinas:p.disciplinas||[],classes:x.classes||[],turmas:x.turmas||[],permissions:p.permissions||{},createdAt:p.created_at,updatedAt:p.updated_at};}
-function isActiveVipProfile(first, callerId){
+function isActiveVipProfile(first:any, callerId:string){
  return !!first&&first.role==="admin"&&first.status==="active"&&String(first.id)===String(callerId);
 }
-function assertAdminActionAccess(profile,isVip,action){
+function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
  const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
@@ -192,7 +192,7 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  if(linkedError)throw linkedError;
  const {data:authData,error:authListError}=await db.auth.admin.listUsers({page:1,perPage:1000});
  if(authListError)throw authListError;
- const authById=new Map((authData.users||[]).map((user:any)=>[String(user.id),user]));
+ const authById=new Map<string,any>((authData.users||[]).map((user:any):[string,any]=>[String(user.id),user]));
  if(allowRemovals)for(const oldProfile of linkedProfiles||[]){
   if(!oldProfile.teacher_id||liveIds.has(String(oldProfile.teacher_id))||preservedIds.has(String(oldProfile.teacher_id)))continue;
   try{
