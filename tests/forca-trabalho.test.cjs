@@ -599,7 +599,7 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(app, /const isTeacher = String\(currentUser\.profileRole\|\|currentUser\.role/, 'As restrições de professor devem aplicar-se apenas a professores.');
   assert.match(app, /const isAdminVip = isAdmin && isVip/, 'O acesso à secção de Administração exige perfil admin e estatuto VIP.');
   assert.match(app, /if \(isAdmin && !isVip && \['definicoes','users','controlo','historico'\]\.includes\(name\)\)/, 'A navegação directa também bloqueia as separadores administrativas para admins não VIP.');
-  assert.match(fn, /if\(!isVip&&Array\.isArray\(old\?\.data\?\.profs\)\)/, 'Admins não VIP não podem remover professores/contas através da sincronização do roster.');
+  assert.match(fn, /if\(!isVip\)assertNonVipRosterIntegrity\(previousRows,incomingRows\)/, 'Admins não VIP não podem remover professores/contas nem alterar vínculos através da sincronização do roster.');
   assert.match(app, /\['definicoes','users','controlo','historico'\]\.includes\(tab\)/, 'Admins não VIP não podem abrir separadores administrativas.');
   assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
   assert.match(auth, /action: 'check_admin_vip'/, 'A sessão Supabase deve obter o estatuto VIP através do servidor.');
