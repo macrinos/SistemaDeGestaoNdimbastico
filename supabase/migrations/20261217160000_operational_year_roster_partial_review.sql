@@ -254,9 +254,10 @@ begin
     if v_scope='previous_year' then
       v_item:=jsonb_set(v_item,'{matched_previous_student_id}',to_jsonb(v_candidate_id),true);
       v_item:=jsonb_set(v_item,'{existing_current_student_id}','null'::jsonb,true);
-      v_student:=jsonb_set(v_student,'{masterId}',to_jsonb(coalesce(v_candidate->>'masterId',v_candidate_id)),true);
+      v_student:=jsonb_set(v_student,'{masterId}',coalesce(to_jsonb(nullif(v_candidate->>'masterId','')),'null'::jsonb),true);
     else
       v_student:=jsonb_set(v_student,'{id}',to_jsonb(v_candidate_id),true);
+      v_student:=jsonb_set(v_student,'{masterId}',coalesce(to_jsonb(nullif(v_candidate->>'masterId','')),'null'::jsonb),true);
       v_item:=jsonb_set(v_item,'{existing_current_student_id}',to_jsonb(v_candidate_id),true);
       v_item:=jsonb_set(v_item,'{matched_previous_student_id}','null'::jsonb,true);
     end if;
