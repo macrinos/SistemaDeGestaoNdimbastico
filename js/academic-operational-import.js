@@ -81,8 +81,9 @@
             message:'Este aluno ficará pendente de revisão administrativa; os restantes alunos da turma podem ser importados.'});
         }
         if(row.requires_transition_review){
+          rowAdminReviewReasons.push({code:'failed_student_appears_promoted',message:'O registo anterior indica reprovação e a lista actual coloca o aluno numa classe superior. Exige confirmação administrativa.'});
           warnings.push({code:'failed_student_appears_promoted',student:row.source_full_name,file:book.fileName||'',
-            message:'O registo anterior indica reprovação, mas a lista actual coloca o aluno numa classe superior. Confirmar administrativamente antes de validar a progressão.'});
+            message:'Este aluno ficará pendente de confirmação administrativa da progressão; os restantes alunos da turma podem ser importados.'});
         }
         const rec=row.reconciliation||{};
         const officialBySlot=new Map(officialGrades.map(g=>[[g.discipline_code,g.discipline_variant||'',g.grade_type].join('|'),g]));
