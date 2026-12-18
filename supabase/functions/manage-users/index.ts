@@ -200,7 +200,8 @@ Deno.serve(async(req:Request)=>{
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
    if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-   const staff=(Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[]).filter((t:any)=>t&&["Direcção do Colégio","Pessoal administrativo"].includes(t.grupo));
+   const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
+   if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
    const {data:authData,error:authError}=await db.auth.admin.listUsers({page:1,perPage:1000});if(authError)throw authError;
    const authByEmail=new Map((authData.users||[]).map((u:any)=>[String(u.email||"").toLowerCase(),u]));
    const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
