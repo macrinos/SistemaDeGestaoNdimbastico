@@ -42,7 +42,7 @@ test('listAllAuthUsers interrompe e propaga erros de qualquer página', async ()
         return {data:{users:[{id:'u1'},{id:'u2'}]},error:null};
       }
     },2),
-    /auth page failed/
+    (error) => error?.message === 'auth page failed'
   );
   assert.equal(calls,2);
 });
@@ -84,7 +84,7 @@ test('listAllRows não devolve resultados parciais quando uma página falha', as
       };
     }
   };
-  await assert.rejects(sandbox.listAllRows(db,'profiles','id','id',2),/profiles page failed/);
+  await assert.rejects(sandbox.listAllRows(db,'profiles','id','id',2),(error) => error?.message === 'profiles page failed');
   assert.equal(calls,2);
 });
 
