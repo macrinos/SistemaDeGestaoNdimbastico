@@ -688,7 +688,8 @@ begin
     'Resolução administrativa de registo pendente da importação operacional',auth.uid());
 
   return jsonb_build_object('status','resolved','batch_id',p_batch_id,'review_id',p_review_id,
-    'student_id',v_student_id,'notes_imported',jsonb_array_length(coalesce(v_item->'notes','[]'::jsonb)));
+    'student_id',v_student_id,'student',v_student,'notes',coalesce(v_item->'notes','[]'::jsonb),
+    'notes_imported',jsonb_array_length(coalesce(v_item->'notes','[]'::jsonb)));
 end;
 $resolve$;
 revoke all on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) from public,anon;
