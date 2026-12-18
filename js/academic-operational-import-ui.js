@@ -5,6 +5,7 @@ const state={books:[],preview:null,existing:[],currentYearStudents:[],priorYearS
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const client=()=>window._SB?.db?._supabaseClientWrite||window._SB?.db?._supabaseClient||null;
 const setStatus=(msg,error=false)=>{const el=$('sge-oper-import-status');if(el){el.textContent=msg;el.style.color=error?'#b42318':'var(--tx2)';}};
+const cacheStatus=value=>value===true?'actualizada':value===false?'aguarda sincronização':'não confirmada';
 function applyPreviewOnlyLock(){
  if(!state.previewOnly||!state.preview)return;
  state.preview.errors.push({code:'migration_required',message:'Migração SQL da importação operacional ainda não aplicada. Esta pré-visualização é apenas de leitura; a confirmação permanece bloqueada.'});
@@ -288,10 +289,10 @@ async function commit(){
  $('sge-oper-import-confirm').disabled=true;
  if(state.mode==='roster_reconcile'){
   const result=await window.AcademicOperationalImport.commitRosterPreview(client(),state.preview);
-  setStatus('Reconciliação nominal concluída: '+result.students_created+' novos, '+result.students_updated+' IDs preservados, '+result.identities_linked+' vínculos criados, '+(result.pending_review_count||0)+' pendentes de revisão e '+result.verificar_aluno+' casos «Verificar Aluno». Lote: '+result.batch_id+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+  setStatus('Reconciliação nominal concluída: '+result.students_created+' novos, '+result.students_updated+' IDs preservados, '+result.identities_linked+' vínculos criados, '+(result.pending_review_count||0)+' pendentes de revisão e '+result.verificar_aluno+' casos «Verificar Aluno». Lote: '+result.batch_id+'. Cache local: '+cacheStatus(result.local_cache_synced));
  }else{
   const result=await window.AcademicOperationalImport.commitPreview(client(),state.preview);
-  setStatus('Importação concluída: '+result.students_imported+' alunos e '+result.notes_imported+' pautas. Pendentes de revisão administrativa: '+(result.pending_review_count||0)+'. Lote: '+result.batch_id+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+  setStatus('Importação concluída: '+result.students_imported+' alunos e '+result.notes_imported+' pautas. Pendentes de revisão administrativa: '+(result.pending_review_count||0)+'. Lote: '+result.batch_id+'. Cache local: '+cacheStatus(result.local_cache_synced));
  }
  state.preview=null;await loadBatches();
 }
@@ -349,7 +350,7 @@ async function resolveRosterPendingReview(batchId,reviewId,choice,transitionAppr
  }
  const result=await window.AcademicOperationalImport.resolveRosterReview(client(),batchId,reviewId,resolution);
  setStatus(result.status==='already_resolved'?'Esta pendência nominal já tinha sido resolvida.':
-  'Pendência nominal resolvida. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+  'Pendência nominal resolvida. Cache local: '+cacheStatus(result.local_cache_synced));
  await loadBatches();
 }
 async function resolvePendingReview(batchId,reviewId,choice){
@@ -371,7 +372,7 @@ async function resolvePendingReview(batchId,reviewId,choice){
   }catch(cacheError){localCacheSynced=false;console.warn('[Revisão administrativa] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
   finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
  }
- setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados. Cache local: '+(localCacheSynced===false?'aguarda sincronização':'actualizada'));
+ setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados. Cache local: '+cacheStatus(localCacheSynced));
  await loadBatches();
 }
 async function rollback(batch,kind='grades'){
@@ -379,8 +380,8 @@ async function rollback(batch,kind='grades'){
  const result=kind==='roster'
   ?await window.AcademicOperationalImport.rollbackRosterReconcile(client(),batch)
   :await window.AcademicOperationalImport.rollbackImport(client(),batch);
- if(kind==='roster')setStatus('Reconciliação revertida. Alunos novos removidos: '+(result.deleted_student_ids||[]).length+'. Dados dos alunos existentes restaurados: '+(result.restored_students||[]).length+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
- else setStatus('Reversão concluída. Alunos removidos: '+result.students_deleted+'. Notas removidas: '+result.notes_deleted+'. Cache local: '+(result.local_cache_synced===false?'aguarda sincronização':'actualizada'));
+ if(kind==='roster')setStatus('Reconciliação revertida. Alunos novos removidos: '+(result.deleted_student_ids||[]).length+'. Dados dos alunos existentes restaurados: '+(result.restored_students||[]).length+'. Cache local: '+cacheStatus(result.local_cache_synced));
+ else setStatus('Reversão concluída. Alunos removidos: '+result.students_deleted+'. Notas removidas: '+result.notes_deleted+'. Cache local: '+cacheStatus(result.local_cache_synced));
  await loadBatches();
 }
 function init(){
