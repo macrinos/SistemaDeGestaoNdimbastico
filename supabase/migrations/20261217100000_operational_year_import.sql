@@ -179,11 +179,11 @@ begin
     review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item
   )
   select
-    r->>'review_id',v_batch_id,v_year,coalesce(r->>'student_name','Aluno sem nome'),
-    coalesce(r->>'class_code',''),coalesce(r->>'group_name',''),coalesce(r->>'file_name',''),
-    coalesce(r->'reasons','[]'::jsonb),coalesce(r->'candidates','[]'::jsonb),r->'item'
-  from jsonb_array_elements(coalesce(p_payload->'pending_review_students','[]'::jsonb)) r
-  where nullif(r->>'review_id','') is not null and jsonb_typeof(r->'item')='object';
+    pending.review->>'review_id',v_batch_id,v_year,coalesce(pending.review->>'student_name','Aluno sem nome'),
+    coalesce(pending.review->>'class_code',''),coalesce(pending.review->>'group_name',''),coalesce(pending.review->>'file_name',''),
+    coalesce(pending.review->'reasons','[]'::jsonb),coalesce(pending.review->'candidates','[]'::jsonb),pending.review->'item'
+  from jsonb_array_elements(coalesce(p_payload->'pending_review_students','[]'::jsonb)) as pending(review)
+  where nullif(pending.review->>'review_id','') is not null and jsonb_typeof(pending.review->'item')='object';
 
   for v_item in select value from jsonb_array_elements(p_payload->'students')
   loop
@@ -493,6 +493,8 @@ declare
   v_note jsonb;
   v_grade jsonb;
   v_candidate_data jsonb;
+  v_candidate_class text;
+  v_candidate_year text;
   v_student_id text;
   v_note_id text;
   v_matched_id text;
@@ -556,8 +558,21 @@ begin
     end if;
     select data into v_candidate_data from public.alunos where id=p_matched_student_id;
     if not found then raise exception 'O aluno seleccionado já não existe.'; end if;
-    if coalesce(v_candidate_data->>'anoLectivo','') <> v_batch.school_year
-       and coalesce(v_candidate_data->>'anoLectivo','') <> ((substring(v_batch.school_year from 1 for 4)::integer-1)::text||'/'||substring(v_batch.school_year from 1 for 4)) then
+    v_candidate_year:=coalesce(v_candidate_data->>'anoLectivo','');
+    v_candidate_class:=upper(regexp_replace(coalesce(v_candidate_data->>'classe',v_candidate_data->>'class_code',''),'\\s+','','g'));
+    if v_candidate_year=v_batch.school_year then
+      if v_candidate_class<>upper(v_class) then
+        raise exception 'O candidato do ano de destino pertence a outra classe.';
+      end if;
+    elsif v_candidate_year=((substring(v_batch.school_year from 1 for 4)::integer-1)::text||'/'||substring(v_batch.school_year from 1 for 4)) then
+      if not (
+        (upper(v_class)='7' and v_candidate_class='7') or
+        (upper(v_class)='8' and v_candidate_class in ('7','8')) or
+        (upper(v_class)='9' and v_candidate_class in ('8','9')) or
+        (upper(v_class)='EJA1' and v_candidate_class='EJA1') or
+        (upper(v_class)='EJA2' and v_candidate_class in ('EJA1','EJA2'))
+      ) then raise exception 'A classe do candidato não é compatível com a transição permitida.'; end if;
+    else
       raise exception 'O candidato já não pertence ao ano de destino nem ao ano imediatamente anterior.';
     end if;
     v_matched_id:=p_matched_student_id;
