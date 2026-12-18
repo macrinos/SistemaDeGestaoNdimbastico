@@ -196,7 +196,7 @@ test('números de Segurança Social repetidos são deixados em branco em todos o
   await h.importAgain();
   const affected = h.db.forcaTrabalho.filter(r => ['Funcionário Direcção Um', 'Funcionário Direcção Dois'].includes(r.nome));
   assert.equal(affected.length, 2);
-  assert.deepEqual(affected.map(r => r.segurançaSocial), ['', '']);
+  assert.deepEqual(Array.from(affected, r => r.segurançaSocial), ['', '']);
   assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 1);
 });
 
