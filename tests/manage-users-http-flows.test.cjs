@@ -20,7 +20,8 @@ function stripTypes(code) {
     .replace(/:Record<string,unknown>/g, '')
     .replace(/:any\b/g, '')
     .replace(/:string\b/g, '')
-    .replace(/:boolean\b/g, '');
+    .replace(/:boolean\b/g, '')
+    .replace(/new\s+(Set|Map)<[^>]+>\(/g, 'new $1(');
 }
 
 const helperCode = stripTypes(source.slice(helperStart, helperEnd));
@@ -104,8 +105,8 @@ function makeHarness(options = {}) {
       },
       async updateUserById(id, patch) {
         updateCalls++;
-        if (patch.ban_duration) auth.banned_until = '2099-01-01T00:00:00.000Z';
-        else if (patch.ban_duration === 'none') auth.banned_until = null;
+        if (patch.ban_duration === 'none') auth.banned_until = null;
+        else if (patch.ban_duration) auth.banned_until = '2099-01-01T00:00:00.000Z';
         if (options.authUpdateError) return { error: { message: 'auth update failed', status: 503 } };
         return { error: null };
       },
