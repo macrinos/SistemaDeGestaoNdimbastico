@@ -354,7 +354,7 @@ test('reimportação não cria perfis operacionais duplicados', async () => {
   assert.equal(h.db.profs.length, firstCount);
 });
 
-test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots e restantes tabelas', async () => {
+test('manage-users preserva todas as contas ausentes do roster e sinaliza candidatos a revisão', async () => {
   const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
   const fnSource = fs.readFileSync(fnPath, 'utf8');
   const start = fnSource.indexOf('async function syncTeacherRoster(');
@@ -471,16 +471,17 @@ test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots
 
   const result = await sandbox.syncTeacherRoster(db, roster);
 
-  assert.equal(result.removed, 1, 'Deve eliminar exactamente uma conta obsoleta.');
+  assert.equal(result.removed, 0, 'A sincronização automática nunca deve eliminar contas.');
+  assert.equal(result.preservedUnmatched, 1, 'A conta ausente do roster deve ser sinalizada para revisão.');
   assert.equal(result.failed.length, 0, 'Não devem existir falhas de sincronização.');
 
-  assert.deepEqual(deletedAuthIds, ['auth-obsoleto'],
-    'Apenas a conta Auth obsoleta pode ser eliminada.');
+  assert.deepEqual(deletedAuthIds, [], 'Nenhuma conta Auth pode ser eliminada automaticamente.');
 
   const expectedRemaining = [
     'auth-operacional',
     'auth-legado',
     'auth-snapshot',
+    'auth-obsoleto',
     'auth-sem-vinculo',
     'auth-admin'
   ];
@@ -518,7 +519,7 @@ test('sync_teachers passa db e roster à função de sincronização', () => {
 
   assert.match(
     branch,
-    /const result\s*=\s*await syncTeacherRoster\(db,\s*row\.data,\s*isVip\);/,
+    /const result\s*=\s*await syncTeacherRoster(db, row.data, false);/,
     'sync_teachers deve passar db e row.data a syncTeacherRoster.'
   );
 });
