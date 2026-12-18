@@ -240,6 +240,7 @@ async function importarForca(inp){
   if(dupAg.length)throw new Error('Existem números de agente duplicados ('+dupAg.join(', ')+'). A importação foi cancelada para evitar associações incorrectas.');
   const sc={};rows.forEach(r=>{if(r.segurançaSocial)sc[r.segurançaSocial]=(sc[r.segurançaSocial]||0)+1;});
   rows.forEach(r=>{if(r.segurançaSocial&&sc[r.segurançaSocial]>1)r.segurançaSocial='';});
+  if(!confirm('Confirma a importação do modelo ACTUALIZADO (2)?\n\nSerão importados 89 registos, incluindo 72 professores operacionais e 17 funcionários das restantes categorias. A lista de Força de Trabalho existente será substituída, os professores serão reconciliados e os registos antigos não correspondidos serão preservados como legado.\n\nATENÇÃO: ao confirmar, as alterações serão guardadas localmente e a sincronização automática poderá enviá-las para o Supabase central deste módulo. Não é uma pré-visualização. Continue apenas se estiver autorizado a actualizar a lista central.'))return;
   const used=new Set(),removeIds=new Set(),ambiguous=[],stats={porAgente:0,porNome:0,novosProfessores:0,legadosRemovidos:0,legadosPreservados:0};
   let nextId=Math.max(0,...(DB.profs||[]).map(p=>Number(p.id)||0))+1;
   rows.forEach(r=>{
