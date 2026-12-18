@@ -531,7 +531,7 @@ test('sync_teachers passa db e roster à função de sincronização', () => {
 
   assert.match(
     branch,
-    /const result\s*=\s*await syncTeacherRoster(db, row.data, false);/,
+    /const result\s*=\s*await syncTeacherRoster\(db,\s*row\.data,\s*false\);/,
     'sync_teachers deve passar db e row.data a syncTeacherRoster.'
   );
 });
