@@ -698,7 +698,7 @@ test('alteração de e-mail de conta ligada é bloqueada para qualquer admin', (
   const start = source.indexOf('function assertRosterAccountEmailsStable(');
   const end = source.indexOf('async function requireAdmin(', start);
   const sandbox = {};
-  vm.runInNewContext('const str=(v,n=160)=>String(v??"").trim().slice(0,n);\n' + source.slice(start, end), sandbox, { timeout: 3000 });
+  vm.runInNewContext('const str=(v,n=160)=>String(v??"").trim().slice(0,n);\n' + stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const previous = [{ id: 'teacher-1', authUserId: 'auth-1', email: 'old@example.com' }];
   assert.equal(sandbox.assertRosterAccountEmailsStable(previous, [{ ...previous[0], nome: 'Nome alterado' }]), undefined);
   let denied = false;
