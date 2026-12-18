@@ -12,6 +12,7 @@ assert.ok(start >= 0 && end > start, 'restoreAccountSnapshots não encontrada.')
 
 const functionSource = source.slice(start, end)
   .replace(/:any\[\]/g, '')
+  .replace(/:string\[\]/g, '')
   .replace(/:string\b/g, '')
   .replace(/:any\b/g, '');
 
