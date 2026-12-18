@@ -10,16 +10,24 @@ const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshTok
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 function mirror(p:any,x:any={}){return {id:p.id,nome:p.full_name||p.email,email:p.email,cargo:labels[p.role]||"Utilizador",role:p.role,status:p.status==="active"?"approved":p.status,disciplinas:p.disciplinas||[],classes:x.classes||[],turmas:x.turmas||[],permissions:p.permissions||{},createdAt:p.created_at,updatedAt:p.updated_at};}
+function isActiveVipProfile(first, callerId){
+ return !!first&&first.role==="admin"&&first.status==="active"&&String(first.id)===String(callerId);
+}
+function assertAdminActionAccess(profile,isVip,action){
+ if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
+ const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
+ if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
+ return true;
+}
 async function requireAdmin(req:Request, action:string){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
  const {data:p,error:e}=await dbRead.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
- if(e||!p||p.role!=="admin"||p.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const {data:firstProfiles,error:vipError}=await dbRead.from("profiles").select("id").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
- const isVip=!!(firstProfiles&&firstProfiles.length&&String(firstProfiles[0].id)===String(data.user.id));
- const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
- if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
+ if(e)throw e;
+ const {data:firstProfiles,error:vipError}=await dbRead.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=isActiveVipProfile(firstProfiles?.[0],data.user.id);
+ assertAdminActionAccess(p,isVip,action);
  const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
  if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
  const generation=Number(resetState.generation);
@@ -42,8 +50,8 @@ async function requireAdmin(req:Request, action:string){
 }
 async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
  const {data:p,error}=await db.from("profiles").select("id,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
- const {data:firstProfiles,error:vipError}=await db.from("profiles").select("id").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
- const isVip=!!(firstProfiles&&firstProfiles.length&&String(firstProfiles[0].id)===String(id));
+ const {data:firstProfiles,error:vipError}=await db.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=isActiveVipProfile(firstProfiles?.[0],id);
  const removes=p.role==="admin"&&p.status==="active"&&((role!==undefined&&role!=="admin")||(status!==undefined&&status!=="active"));
  if(isVip&&removes)throw new Error("O Administrador VIP não pode ser bloqueado, desactivado ou rebaixado.");
  if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
@@ -162,7 +170,14 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
   try{
    const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
    if(!existing||existing.role!=="teacher"||String(existing.teacher_id||"")!==String(t.id)){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
-   await upsertTeacherProfile(db,t,String(t.authUserId),str(t.email||existing.email,254).toLowerCase(),true);
+   const profileEmail=str(existing.email,254).toLowerCase();
+   const rosterEmail=str(t.email,254).toLowerCase();
+   if(rosterEmail&&rosterEmail!==profileEmail){failed.push({teacher:str(t.nome),error:"O e-mail da conta não pode ser alterado pela sincronização da Força de Trabalho. Actualize Auth e perfil pela operação própria de gestão de conta."});continue;}
+   const {data:authRecord,error:authRecordError}=await db.auth.admin.getUserById(String(t.authUserId));
+   if(authRecordError)throw authRecordError;
+   const authEmail=str(authRecord?.user?.email,254).toLowerCase();
+   if(!authEmail||authEmail!==profileEmail){failed.push({teacher:str(t.nome),error:"O e-mail do perfil diverge do e-mail Auth. Sincronização suspensa para evitar inconsistência."});continue;}
+   await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
    synced++;
   }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
  }
@@ -207,6 +222,7 @@ Deno.serve(async(req:Request)=>{
      if(!previousRow.authUserId)continue;
      const next=incomingById.get(String(previousRow.id));
      if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))return response(403,{error:"Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes."});
+     if(str(next.email,254).toLowerCase()&&str(next.email,254).toLowerCase()!==str(previousRow.email,254).toLowerCase())return response(403,{error:"O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho. Use a operação própria de gestão de conta."});
     }
     for(const next of incomingRows){
      if(!next.authUserId)continue;
