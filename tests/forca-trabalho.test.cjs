@@ -501,6 +501,7 @@ test('gerador cria contas para professores, Direcção e pessoal administrativo'
 
 test('a autenticação preserva perfis funcionais sem os converter em professores', () => {
   const auth = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-auth.js'), 'utf8');
+  const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(auth, /role: data\.role \|\| 'teacher'/, 'O perfil funcional deve chegar intacto ao sistema.');
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   assert.match(app, /const isTeacher = String\(currentUser\.profileRole\|\|currentUser\.role/, 'As restrições de professor devem aplicar-se apenas a professores.');
