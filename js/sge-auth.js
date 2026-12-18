@@ -88,6 +88,7 @@
       cargo: cargoLabel(data.role),
       role: data.role || 'teacher',
       profileRole: data.role,
+      isVip: data.role === 'admin' && data.isVip === true,
       status: 'approved',
       disciplinas: Array.isArray(teacherExtra.disciplinas) && teacherExtra.disciplinas.length ? teacherExtra.disciplinas : (Array.isArray(data.disciplinas) ? data.disciplinas : []),
       classes: Array.isArray(teacherExtra.classes) ? teacherExtra.classes : [],
@@ -163,7 +164,7 @@
     let data = null;
     try {
       const result = await client.from('profiles')
-        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji')
+        .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at')
         .eq('id', session.user.id).single();
       if (result.error) throw result.error;
       data = result.data;
@@ -192,6 +193,26 @@
         : 'A conta ainda não foi activada pelo Administrador.');
       return false;
     }
+    // O VIP é validado no servidor pela data original de criação do perfil.
+    // O espelho legado preserva createdAt; nunca o substitui pela data do último login.
+    data.isVip = false;
+    if (data.role === 'admin') {
+      let existingMirror = null;
+      const mirrorRead = await client.from('users').select('data').eq('id', data.id).maybeSingle();
+      if (mirrorRead.error) console.warn('[SGE-AUTH] Não foi possível ler o espelho de utilizador:', mirrorRead.error.message);
+      else existingMirror = mirrorRead.data;
+      const legacyUser = {
+        id: data.id, nome: data.full_name || session.user.email, email: data.email || session.user.email,
+        cargo: cargoLabel(data.role), role: 'admin', status: 'approved', disciplinas: data.disciplinas || [],
+        createdAt: data.created_at || (existingMirror && existingMirror.data && existingMirror.data.createdAt) || new Date().toISOString()
+      };
+      const mirrorWrite = await client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' });
+      if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
+      const vipCheck = await client.functions.invoke('manage-users', { body: { action: 'check_admin_vip' } });
+      if (vipCheck.error) console.warn('[SGE-AUTH] Não foi possível validar o estatuto VIP; as áreas administrativas ficam bloqueadas:', vipCheck.error.message);
+      data.isVip = !vipCheck.error && !!(vipCheck.data && vipCheck.data.isVip === true);
+    }
+
     let teacherExtra = {};
     if (data.role === 'teacher') {
       try {
@@ -220,18 +241,6 @@
     if (login) login.style.display = 'none';
     if (main) main.style.display = 'flex';
     if (typeof window._sgeStartSession === 'function') {
-      // Espelho temporário do perfil do administrador para compatibilidade
-      // com os ecrãs legados de gestão de utilizadores.
-      if (data.role === 'admin') {
-        const legacyUser = {
-          id: data.id, nome: user.nome, email: user.email, cargo: user.cargo,
-          role: 'admin', status: 'approved', disciplinas: user.disciplinas,
-          createdAt: new Date().toISOString()
-        };
-        const { error: mirrorError } = await client.from('users')
-          .upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' });
-        if (mirrorError) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorError.message);
-      }
       await window._sgeStartSession(user);
       window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user } }));
     } else {
