@@ -671,7 +671,7 @@ test('admin não VIP pode editar dados permitidos, mas não remover professores 
   const end = source.indexOf('async function requireAdmin(', start);
   assert.ok(start >= 0 && end > start, 'Validador de integridade do roster não encontrado.');
   const sandbox = {};
-  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
+  vm.runInNewContext('const str=(v,n=160)=>String(v??\"\").trim().slice(0,n);\\n' + stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const previous = [
     { id: 'teacher-1', nome: 'Nome original', authUserId: 'auth-1', email: 'professor@example.com' },
     { id: 'teacher-2', nome: 'Outro professor', authUserId: null, email: '' }
