@@ -172,7 +172,8 @@ const TABS=[
 ['Ficha Individual do Professor',()=>{const all=DB.profs;if(!fsel||!byId(fsel))fsel=(DOC()[0]||all[0]).id;const p=byId(fsel);
  return{name:'Ficha_'+p.nome,fxl:1,port:1,html:`<div id="paper">${ficha(p)}</div>`,
  ctrl:`<span style="display:inline-flex;flex-direction:column;gap:3px"><input id=fq placeholder="🔎 Pesquisar professor…" style="width:270px;padding:4px" oninput="fsearch(this.value)" onkeydown="if(event.key==='Enter')fenter()"><select id=fs size=6 style="width:270px" onchange="fsel=this.value;show()">${all.map(x=>`<option value=${x.id}${x.id==fsel?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></span> <b>${esc(p.nome)}</b> <label><input type=checkbox ${fhor?'checked':''} onchange="fhor=this.checked;show()"> Incluir horário</label><button onclick="previewFicha()">👁 Pré-visualizar</button>`}}],
-['Força de Trabalho',()=>forcaView()],\n['Definições',null]];
+['Força de Trabalho',()=>forcaView()],
+['Definições',null]];
 let fsel=null,fhor=true;
 let FTQ='',FTF='TODOS';
 function forcaNorm(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
