@@ -210,6 +210,7 @@ async function apply(changeId,version=1){
   );
   assert.equal(finalStatusApplied.rows[0].result.council_review_status,'pending');
   assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'aprovado');
+  assert.equal((await db.query("select data ? 'academicRosterReview' flagged from public.alunos where id='history-student-2025'")).rows[0].flagged,false,'A reversão antes da ratificação não deve criar alerta de progressão.');
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureLater.rows[0].id]));
   const finalStatusRolled=await db.query(
@@ -233,6 +234,7 @@ async function apply(changeId,version=1){
   );
   assert.equal(finalStatusRatified.rows[0].result.council_review_status,'ratified');
   assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'reprovado');
+  assert.equal((await db.query("select data->>'academicRosterReview' review from public.alunos where id='history-student-2025'")).rows[0].review,'VERIFICAR ALUNO','A ratificação de reprovação deve actualizar o alerta da matrícula imediatamente posterior.');
   await assert.rejects(()=>db.query(
     'select public.rollback_academic_history_final_status_correction($1,$2,$3)',
     [finalStatusRatifyPreview.rows[0].result.change_set_id,2,'Reversão proibida após ratificação']
