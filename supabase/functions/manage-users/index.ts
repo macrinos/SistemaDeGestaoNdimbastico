@@ -228,17 +228,21 @@ async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserve
 async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
  const name=str(t.nome,160);
  const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
+ const {data:oldPermission,error:pe0}=await db.from("teacher_permissions").select("*").eq("user_id",id).maybeSingle();if(pe0)throw pe0;
  const {data:oldMirror,error:me}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me)throw me;
  const accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
  try{
   const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
   if(pe)throw pe;
+  const {error:permissionDeleteError}=await db.from("teacher_permissions").delete().eq("user_id",id);if(permissionDeleteError)throw permissionDeleteError;
   await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
   return p;
  }catch(error){
   const rollback:any[]=[];
   const mirrorResult=oldMirror?await db.from("users").upsert(oldMirror,{onConflict:"id"}):await db.from("users").delete().eq("id",id);
   if(mirrorResult.error)rollback.push("users: "+mirrorResult.error.message);
+  const permissionResult=oldPermission?await db.from("teacher_permissions").upsert(oldPermission,{onConflict:"user_id"}):await db.from("teacher_permissions").delete().eq("user_id",id);
+  if(permissionResult.error)rollback.push("teacher_permissions: "+permissionResult.error.message);
   const profileResult=oldProfile?await db.from("profiles").upsert(oldProfile,{onConflict:"id"}):await db.from("profiles").delete().eq("id",id);
   if(profileResult.error)rollback.push("profiles: "+profileResult.error.message);
   if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
