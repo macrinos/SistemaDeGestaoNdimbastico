@@ -708,11 +708,14 @@ test('alteração de e-mail de conta ligada é bloqueada para qualquer admin', (
 
 test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
-  const start = source.indexOf('function isActiveVipProfile(');
-  const end = source.indexOf('async function saveMirror(', start);
-  assert.ok(start >= 0 && end > start, 'Protecção da conta VIP não encontrada.');
+  const vipStart = source.indexOf('function isActiveVipProfile(');
+  const vipEnd = source.indexOf('async function requireAdmin(', vipStart);
+  const protectStart = source.indexOf('async function protectLastAdmin(');
+  const protectEnd = source.indexOf('async function saveMirror(', protectStart);
+  assert.ok(vipStart >= 0 && vipEnd > vipStart && protectStart >= 0 && protectEnd > protectStart, 'Protecção da conta VIP não encontrada.');
   const sandbox = {};
-  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
+  const isolated = source.slice(vipStart, vipEnd) + source.slice(protectStart, protectEnd);
+  vm.runInNewContext(stripManageUsersTypes(isolated), sandbox, { timeout: 3000 });
   const profiles = [
     { id: 'vip-1', role: 'admin', status: 'active', created_at: '2020-01-01' },
     { id: 'admin-2', role: 'admin', status: 'active', created_at: '2021-01-01' }
