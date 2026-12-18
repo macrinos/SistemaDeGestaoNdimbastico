@@ -84,7 +84,7 @@ Alterar notas não pode alterar automaticamente uma decisão de Conselho já for
 
 A migração `20261218120224_academic_history_final_status_council_review.sql` acrescenta RPCs específicas para pré-visualizar, aplicar administrativamente e reverter propostas de alteração de `final_status`. A aplicação administrativa não altera o resultado oficial: mantém a proposta pendente no change set e exige a sessão de correcção histórica aberta. A RPC de ratificação existente activa o trigger que actualiza o resultado oficial, sincroniza o snapshot e ajusta o alerta operacional `VERIFICAR ALUNO` na matrícula do ano imediatamente seguinte. A pendência bloqueia a reabertura/transição do ano de origem e dos anos posteriores identificados. A reversão é permitida apenas antes da ratificação.
 
-A cobertura PostgreSQL foi acrescentada ao teste `tests/academic-history-retroactive-corrections-postgres.test.js`; permanece por executar localmente nesta branch. A execução do teste é condição para considerar o teste 14 comprovado.
+A cobertura PostgreSQL foi acrescentada ao teste `tests/academic-history-retroactive-corrections-postgres.test.js` e executada com sucesso numa base PostgreSQL local isolada em 18/12/2026. O teste confirmou sessão auditada, arquivo verificado obrigatório, reutilização da sessão aberta, bloqueios sem sessão/expirada/fechada, renovação após expiração, idempotência, identidade propagada aos três anos, unicidade do processo, impacto posterior, conflitos, aplicação, Conselho, ratificação, rollback e concorrência. Os 33 testes de `tests/academic-operational-import.test.js` também passaram. Esta validação local não substitui a validação funcional no navegador nem autoriza migrações remotas.
 
 ### Estruturas de auditoria propostas
 
