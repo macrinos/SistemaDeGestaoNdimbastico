@@ -117,6 +117,14 @@ async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserve
  await saveMirror(db,p,extra);
  return {profile:p,extra};
 }
+async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
+ const name=str(t.nome,160);let accountStatus="active";
+ if(preserveStatus){const {data:current,error:ce}=await db.from("profiles").select("status").eq("id",id).maybeSingle();if(ce)throw ce;accountStatus=current?.status||"active";}
+ const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+ if(pe)throw pe;
+ await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
+ return p;
+}
 async function syncTeacherRoster(db:any,roster:any){
  const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
  const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
@@ -190,8 +198,9 @@ Deno.serve(async(req:Request)=>{
   }
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
-   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista de professores ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
+   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const staff=(Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[]).filter((t:any)=>t&&["Direcção do Colégio","Pessoal administrativo"].includes(t.grupo));
    const {data:authData,error:authError}=await db.auth.admin.listUsers({page:1,perPage:1000});if(authError)throw authError;
    const authByEmail=new Map((authData.users||[]).map((u:any)=>[String(u.email||"").toLowerCase(),u]));
    const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
@@ -199,37 +208,38 @@ Deno.serve(async(req:Request)=>{
     const name=str(t.nome,160),teacherId=String(t.id);
     try{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
-     let authUserId=str(t.authUserId,80);
-     let authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;
-     if(!authUser)authUser=authByEmail.get(email)||null;
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       if(profile&&profile.role!=="teacher"){conflicts.push({name,email,reason:"Este e-mail já pertence a uma conta que não é de professor."});continue;}
       if(profile?.teacher_id&&String(profile.teacher_id)!==teacherId){conflicts.push({name,email,reason:"A conta já está associada a outro professor."});continue;}
-      authUserId=authUser.id;
-      await upsertTeacherProfile(db,t,authUserId,email,true);
-      t.authUserId=authUserId;t.email=email;
-      skipped.push({name,email,reason:"A conta já existia; a palavra-passe não foi alterada."});
-      continue;
+      authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
-     const {data:created,error:ce}=await db.auth.admin.createUser({
-      email,password:identity.password,email_confirm:true,
-      user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}
-     });
-     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");
-     authUserId=created.user.id;
-     try{
-      await upsertTeacherProfile(db,t,authUserId,email);
-     }catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
-     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();
-     credentials.push({name,email,password:identity.password,teacherId});
-     authByEmail.set(email,created.user);
+     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
+     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
+   for(const t of staff){
+    const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"secretario_administrativo",cargo=labels[role];
+    try{
+     const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     if(authUser){
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      if(profile&&(profile.role!==role||profile.teacher_id||String(profile.full_name||'').trim().toLowerCase()!==name.toLowerCase())){conflicts.push({name,email,reason:"Este e-mail já pertence a outra pessoa ou a uma conta com outro perfil."});continue;}
+      authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+     }
+     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
+     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
+    }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
+   }
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
-   return response(200,{created:credentials.length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
+   return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
   }
-
   if(action==="list"){
    const {data:profiles,error}=await db.from("profiles").select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").order("created_at",{ascending:true});if(error)throw error;
    const ids=(profiles||[]).map((p:any)=>p.id);
