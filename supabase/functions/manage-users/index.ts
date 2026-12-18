@@ -201,8 +201,8 @@ Deno.serve(async(req:Request)=>{
     if(removed.length)return response(403,{error:"Apenas o Administrador VIP pode remover professores ou contas da lista operacional. Os restantes campos podem ser editados sem remover contas."});
     const previousRows=old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
     const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-    const incomingById=new Map(incomingRows.map((t:any)=>[String(t.id),t]));
-    const previousById=new Map(previousRows.map((t:any)=>[String(t.id),t]));
+    const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
+    const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
     for(const previousRow of previousRows){
      if(!previousRow.authUserId)continue;
      const next=incomingById.get(String(previousRow.id));
