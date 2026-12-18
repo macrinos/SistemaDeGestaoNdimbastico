@@ -162,7 +162,8 @@ begin
     where school_year=v_year and fingerprint=v_fingerprint and status='committed'
     limit 1 for update;
   if found then
-    return jsonb_build_object('batch_id',v_existing.batch_id,'status','already_imported','school_year',v_year);
+    return jsonb_build_object('batch_id',v_existing.batch_id,'status','already_imported','school_year',v_year,
+      'pending_review_count',(select count(*) from public.operational_year_import_pending_reviews where batch_id=v_existing.batch_id and status='pending'));
   end if;
   if exists(select 1 from public.operational_year_import_batches where batch_id=v_batch_id) then
     raise exception 'Identificador de lote já utilizado.';
@@ -682,7 +683,7 @@ begin
 
   v_created_students:=array_append(coalesce(v_batch.created_student_ids,'{}'::text[]),v_student_id);
   v_created_notes:=coalesce(v_batch.created_note_ids,'{}'::text[])||array(
-    select n->>'id' from jsonb_array_elements(coalesce(v_item->'notes','[]'::jsonb)) n
+    select note->>'id' from jsonb_array_elements(coalesce(v_item->'notes','[]'::jsonb)) as notes(note)
   );
   v_created_links:=array_append(coalesce(v_batch.created_link_ids,'{}'::uuid[]),v_link_id);
   v_created_enrollments:=array_append(coalesce(v_batch.created_enrollment_ids,'{}'::uuid[]),v_enrollment_id);
