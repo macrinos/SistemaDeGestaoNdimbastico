@@ -1,0 +1,33 @@
+name: Testes isolados da Força de Trabalho
+
+on:
+  push:
+    branches:
+      - feat/forca-de-trabalho-89-funcionarios
+    paths:
+      - 'Sistema_Gestao_Professores (11).html'
+      - 'supabase/functions/manage-users/index.ts'
+      - 'tests/forca-trabalho.test.cjs'
+      - '.github/workflows/forca-trabalho-tests.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'Sistema_Gestao_Professores (11).html'
+      - 'supabase/functions/manage-users/index.ts'
+      - 'tests/forca-trabalho.test.cjs'
+      - '.github/workflows/forca-trabalho-tests.yml'
+
+jobs:
+  workforce-tests:
+    name: Reconciliação RH e preservação de contas
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Executar testes offline da Força de Trabalho
+        run: node --test tests/forca-trabalho.test.cjs

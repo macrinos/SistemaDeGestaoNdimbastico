@@ -1,0 +1,38 @@
+name: Diagnóstico do runner RH
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/forca-runner-diagnostic.yml'
+      - 'tests/forca-trabalho.test.cjs'
+      - 'Sistema_Gestao_Professores (11).html'
+      - 'supabase/functions/manage-users/index.ts'
+  push:
+    branches:
+      - feat/forca-de-trabalho-89-funcionarios
+    paths:
+      - '.github/workflows/forca-runner-diagnostic.yml'
+
+jobs:
+  runner-diagnostic:
+    name: Diagnóstico do runner e execução Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Confirmar arranque do runner
+        run: |
+          echo "RUNNER_STARTED"
+          date -u
+          uname -a
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Confirmar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Executar testes da Força de Trabalho
+        run: |
+          node --version
+          node --test --test-reporter=tap tests/forca-trabalho.test.cjs

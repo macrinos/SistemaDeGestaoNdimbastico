@@ -18,6 +18,16 @@ on:
   pull_request:
     branches: [main, redesign, redesign-mobile-main]
     paths:
+      - 'index.html'
+      - 'js/app.js'
+      - 'js/melhorias.js'
+      - 'js/sge-topbar.js'
+      - 'js/mobile.js'
+      - 'css/styles.css'
+      - 'sw.js'
+      - 'scripts/test-contract-ids.mjs'
+      - 'scripts/test-topbar-breadcrumbs.mjs'
+      - 'scripts/test-nav-visibility.mjs'
 
 jobs:
   jsdom-menu:
