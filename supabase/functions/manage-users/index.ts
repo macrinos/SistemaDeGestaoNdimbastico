@@ -386,8 +386,9 @@ Deno.serve(async(req:Request)=>{
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
-   return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
+   if(saveError)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:saveError.message,message:"As contas criadas foram preservadas, mas o vínculo no roster não foi guardado. Repita a geração para reconciliar as contas existentes sem alterar as palavras-passe."});
+   return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
   }
   if(action==="list"){
    const profiles=await listAllRows(db,"profiles","id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at","created_at",500);
