@@ -106,7 +106,7 @@ let isVip = false;
 // Cache do roster declarado no topo para evitar Temporal Dead Zone durante o arranque.
 let _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
 // Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
-window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin') ? '' : 'none'; };
+window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin' && user.isVip === true); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin' && isVip) ? '' : 'none'; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
 // Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
@@ -2679,7 +2679,7 @@ async function login() {
     await dbPut('users', user).catch(() => {});
     _clearRateLimit(email);
     currentUser = user;
-    isVip = await calcIsVip(user);
+    isVip = await calcIsVip(user); user.isVip = isVip;
     try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
     logAction('login', 'sistema', user.nome + ' entrou (nova senha após reset)');
     toast('✅ Nova senha definida com sucesso!', 'success');
@@ -2713,7 +2713,7 @@ async function login() {
   // ── 10. Login bem-sucedido ──
   _clearRateLimit(email);
   currentUser = user;
-  isVip = await calcIsVip(user);
+  isVip = await calcIsVip(user); user.isVip = isVip;
   // Guardar ID da sessão para restauração automática ao recarregar (não é usado para autenticação)
   try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
   logAction('login', 'sistema', user.nome + ' entrou no sistema (' + user.cargo + ')');
@@ -2797,7 +2797,7 @@ async function iniciarSessaoUI(user) {
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
   if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
   onLoad('dashboard');
-  if (currentUser.role === 'admin') loadUsers();
+  if (currentUser.role === 'admin' && isVip) loadUsers();
   // Iniciar sistema de notificações e prazo
   _setupNotifBellListener();
   setTimeout(() => {
@@ -2808,22 +2808,18 @@ async function iniciarSessaoUI(user) {
 window._sgeStartSession = async function(user) {
   if (!user) throw new Error('Utilizador autenticado não fornecido.');
   currentUser = user;
-  isVip = user.role === 'admin';
+  isVip = user.role === 'admin' && user.isVip === true;
   window.currentUser = user;
   // Garantir que os eventos da interface são instalados mesmo se uma etapa
   // secundária do arranque (por exemplo, IndexedDB) tiver falhado.
   bindEvents();
 
-  // O módulo principal pode executar o arranque antes de existir uma sessão
-  // autenticada. Nesse momento, o botão e os eventos de controlo de acessos
-  // não devem depender de uma ligação antecipada. Reinstalar aqui, depois de
-  // definir currentUser, garante que o admin recebe sempre os handlers.
-  if (user.role === 'admin' && typeof bindControlTab === 'function') {
-    bindControlTab();
-    console.info('[SGE] Controlos de permissões ligados à sessão do administrador.');
-  }
-
   await iniciarSessaoUI(user);
+  // O painel de controlo e a gestão de utilizadores são exclusivos do Admin VIP.
+  if (user.role === 'admin' && isVip && typeof bindControlTab === 'function') {
+    bindControlTab();
+    console.info('[SGE] Controlos de permissões ligados à sessão do Administrador VIP.');
+  }
 };
 
 
@@ -3107,9 +3103,12 @@ function exportHistorico() {
 
 function applyPermissions() {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
-  const isTeacher = currentUser.role === 'teacher';
+  const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
+  const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+  if (btnGerirProfessores) btnGerirProfessores.style.display = isAdmin ? '' : 'none';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
   // Garantir que elementos que foram ocultados para um professor
@@ -3152,14 +3151,21 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Elementos exclusivos de administração; a Secretaria recebe as permissões próprias abaixo.
+  // Acções administrativas distribuídas pelas áreas de trabalho ficam disponíveis a todos os admins.
+  // O acesso à secção e às separadores de Administração é reservado ao Admin VIP.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
-  // A secção Administração mantém a classe admin-only e só aparece para administradores.
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
-  if (secaoAdministracao) secaoAdministracao.style.display = isAdmin ? '' : 'none';
+  if (secaoAdministracao) secaoAdministracao.style.display = isAdminVip ? '' : 'none';
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
+
+    // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(tab)) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
 
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
@@ -3214,8 +3220,6 @@ function applyPermissions() {
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
-    const btnGerirProfessores = document.getElementById('btn-gerir-professores');
-    if (btnGerirProfessores) btnGerirProfessores.style.display = 'none';
     // Bloquear botão "Concluir Ano Lectivo"
     const btnConcluirAno = document.getElementById('btn-concluir-ano');
     if (btnConcluirAno) {
@@ -3256,12 +3260,12 @@ function applyPermissions() {
   // secção de limpeza central removida
 
   const secSupabaseBd = document.getElementById('section-supabase-bd');
-  if (secSupabaseBd) secSupabaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
+  if (secSupabaseBd) secSupabaseBd.style.display = isAdminVip ? '' : 'none';
 
   // def-sub-sistema: o CSS garante que só é visível dentro de #tab-definicoes.active
   // Limpar a classe 'visible' ao mudar de role para garantir estado correto
   const sistemaDiv = document.getElementById('def-sub-sistema');
-  if (sistemaDiv && !isAdmin) sistemaDiv.classList.remove('visible');
+  if (sistemaDiv && !isAdminVip) sistemaDiv.classList.remove('visible');
   
   // Garantir que os botões de backup e gestão de ano só aparecem nas definições
   const botoesFora = ['btn-bkp-now', 'btn-restore', 'btn-concluir-ano-def', 'btn-consultar-anos'];
@@ -3563,7 +3567,7 @@ async function loadUsers() {
     const cb = b.createdAt || b.criadoEm || '';
     return ca.localeCompare(cb);
   });
-  const _vipUserId = _sortedForVip.length > 0 ? _sortedForVip[0].id : null;
+  const _vipUserId = (currentUser && isVip) ? currentUser.id : (_sortedForVip.length > 0 ? _sortedForVip[0].id : null);
   const _uSearch = (document.getElementById('users-search')?.value||'').toLowerCase();
   let pending = users.filter(u => u.status === 'pending');
   let approved = users.filter(u => u.status === 'approved' && u.id !== currentUser.id);
@@ -4675,6 +4679,12 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
 
+  // Admins não VIP não podem abrir directamente as separadores administrativas.
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
+
   // Certificados e respectivos documentos são reservados ao administrador.
   if (name === 'certificados' && !isAdmin) {
     toast('A aba Certificados está disponível apenas para o administrador.','warning');
@@ -4708,6 +4718,7 @@ function showTab(name){
 function onLoad(n) {
   if (!currentUser) return;
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
 
   // Sync automático para tabs que precisam de notas actualizadas dos professores
@@ -4757,6 +4768,8 @@ async function sincronizarNotasDoSupabase() {
 }
 
 function _carregarTab(n) {
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
@@ -15400,7 +15413,7 @@ async function init(){
 
         if (user && user.status === 'approved') {
           currentUser = user;
-          isVip = await calcIsVip(user);
+          isVip = await calcIsVip(user); user.isVip = isVip;
           await iniciarSessaoUI(user);
           await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor

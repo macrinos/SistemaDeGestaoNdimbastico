@@ -16,6 +16,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = (m,t) => (window.toast || console.log)(m,t || 'info');
   const isAdmin = () => !!(window.currentUser && window.currentUser.profileRole === 'admin' && window.currentUser.status === 'approved');
+  const isVip = () => isAdmin() && window.currentUser.isVip === true;
 
   async function invoke(action, payload) {
     const client = sb();
@@ -125,7 +126,7 @@
   }
 
   async function loadUsers() {
-    if(!isAdmin())return;
+    if(!isVip())return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
     loading=true;pendingDiv.innerHTML='<div class="empty">A carregar utilizadores…</div>';
@@ -146,7 +147,7 @@
   }
 
   async function restoreTeacherSession(id){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode restaurar o primeiro acesso.');
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode restaurar o primeiro acesso.');
     const user=cache.find(function(x){return x.id===id;});
     if(!user||((user.profileRole||user.role)!=='teacher'))throw new Error('A restauração está disponível apenas para contas de professores.');
     if(!confirm('Restaurar o primeiro acesso de '+user.nome+'? A palavra-passe pessoal será substituída pela palavra-passe inicial da conta e o professor terá de a alterar novamente.'))return;
@@ -161,8 +162,8 @@
 
 
   async function generateTeacherAccounts(){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode gerar contas de professores.');
-    if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas?'))return null;
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode gerar contas da Força de Trabalho.');
+    if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas de professores, Direcção e pessoal administrativo?'))return null;
     const button=document.getElementById('btn-gerar-contas-professores');
     const status=document.getElementById('teacher-accounts-status');
     if(button){button.disabled=true;button.textContent='⏳ A gerar contas…';}
@@ -172,7 +173,7 @@
       credentialMap=Array.isArray(result.credentials)?result.credentials:[];
       if(status){
         const errors=(result.conflicts||[]).map(x=>'<li>'+esc(x.name||'Professor')+': '+esc(x.reason||x.error||'Não foi possível criar a conta.')+'</li>').join('');
-        status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+'. Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
+        status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+' (professores: '+Number(result.createdTeachers||0)+'; Direcção/administrativos: '+Number(result.createdStaff||0)+'). Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
       }
       const exportButton=document.getElementById('btn-mapa-credenciais-professores');
       if(exportButton)exportButton.disabled=!credentialMap.length;
@@ -192,10 +193,10 @@
     const xml=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
     const para=(value,bold)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xml(value)+'</w:t></w:r></w:p>';
     const cell=value=>'<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'+para(value,false)+'</w:tc>';
-    const rows=[['N.º','Nome do Professor','E-mail de acesso','Palavra-passe inicial'],...credentialMap.map((x,i)=>[String(i+1),x.name,x.email,x.password])];
-    const tr=rows.map((r,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+([700,3600,3900,2600][j])+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="DCE6F1"/>':'')+'</w:tcPr>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('');
+    const rows=[['N.º','Nome','Cargo / Perfil','E-mail de acesso','Palavra-passe inicial'],...credentialMap.map((x,i)=>[String(i+1),x.name,x.cargo||ROLES[x.role]||'Professor',x.email,x.password])];
+    const tr=rows.map((r,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+([600,3000,3000,3900,2600][j])+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="DCE6F1"/>':'')+'</w:tcPr>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('');
     const borders='<w:tblBorders><w:top w:val="single" w:sz="6" w:color="777777"/><w:left w:val="single" w:sz="6" w:color="777777"/><w:bottom w:val="single" w:sz="6" w:color="777777"/><w:right w:val="single" w:sz="6" w:color="777777"/><w:insideH w:val="single" w:sz="4" w:color="AAAAAA"/><w:insideV w:val="single" w:sz="4" w:color="AAAAAA"/></w:tblBorders>';
-    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+para('MAPA DE CREDENCIAIS DOS PROFESSORES',true)+para('Sistema de Gestão Escolar — Credenciais iniciais geradas em '+new Date().toLocaleDateString('pt-AO'),false)+para('Por segurança, cada professor deverá alterar a palavra-passe no primeiro acesso. Guarde este documento em local reservado.',false)+'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="700"/><w:gridCol w:w="3600"/><w:gridCol w:w="3900"/><w:gridCol w:w="2600"/></w:tblGrid>'+tr+'</w:tbl><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
+    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+para('MAPA DE CREDENCIAIS — FORÇA DE TRABALHO',true)+para('Sistema de Gestão Escolar — Credenciais iniciais geradas em '+new Date().toLocaleDateString('pt-AO'),false)+para('Por segurança, cada utilizador deverá alterar a palavra-passe no primeiro acesso. Guarde este documento em local reservado.',false)+'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="600"/><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/><w:gridCol w:w="3900"/><w:gridCol w:w="2600"/></w:tblGrid>'+tr+'</w:tbl><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
     const zip=new JSZip();
     zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
     zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
@@ -256,6 +257,6 @@
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
-  if(window.currentUser&&window.currentUser.profileRole==='admin')loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
+  if(window.currentUser&&window.currentUser.profileRole==='admin'&&window.currentUser.isVip===true)loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
   console.info('[SGE-USER-ADMIN] Gestão integrada com Supabase Auth.');
 })();
