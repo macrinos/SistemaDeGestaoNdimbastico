@@ -5685,26 +5685,19 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
   const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
   const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
   const tokensIdentidade = a => {
-    const tokens = [];
-    const mid = String(a.masterId || '').trim();
     const bi = String(a.bi || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     const nome = parentNorm(a.nome);
     const nascimento = String(a.dnasc || '').trim();
-    const filiacao = [a.pai, a.mae, a.enc].map(parentNorm).filter(Boolean).join('|');
-    // Critério deliberadamente conservador: BI completo; ou identificador
-    // interno + nome + data de nascimento; ou nome + nascimento + pai e mãe.
-    // Não associar por nome/data/sexo, nem por apenas um campo de filiação.
-    // O masterId isolado nunca é suficiente devido a dados legados.
-    if (bi) tokens.push('bi:' + bi);
-    if (mid && nome && nascimento) {
-      tokens.push('mid-nome-dn:' + [mid, nome, nascimento].join('|'));
-    }
     const pai = parentNorm(a.pai);
     const mae = parentNorm(a.mae);
+    // Um único identificador por registo evita ligações transitivas entre
+    // critérios diferentes. BI tem prioridade; sem BI exige nome, nascimento,
+    // pai e mãe. Nome, sexo, processo ou masterId isolados nunca identificam.
+    if (bi) return ['bi:' + bi];
     if (nome && nascimento && pai && mae) {
-      tokens.push('comp-pais:' + [nome, nascimento, pai, mae].join('|'));
+      return ['comp-pais:' + [nome, nascimento, pai, mae].join('|')];
     }
-    return tokens;
+    return [];
   };
 
   // Número de ordem real da lista: ordenação alfabética dentro de classe/turma.
@@ -5782,11 +5775,8 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
     const listas = [...new Set(grupo.map(listaKey))];
     if (listas.length < 2) return;
     const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
-    const temBI = grupo.some(a => String(a.bi || '').trim());
-    const temMidComData = grupo.some(a => String(a.masterId || '').trim() && String(a.nome || '').trim() && String(a.dnasc || '').trim());
-    const temPais = grupo.some(a => String(a.pai || '').trim() && String(a.mae || '').trim());
-    const fundamento = temBI ? 'BI' : temMidComData ? 'identificador interno, nome e nascimento' :
-      temPais ? 'nome, nascimento, pai e mãe' : 'identificação composta';
+    const temBI = grupo.every(a => String(a.bi || '').trim());
+    const fundamento = temBI ? 'BI' : 'nome, nascimento, pai e mãe';
     grupo.forEach(a => {
       const item = porId.get(String(a.id));
       const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
