@@ -632,7 +632,7 @@ test('estatuto VIP exige que o primeiro perfil seja admin activo', () => {
   const start = source.indexOf('function isActiveVipProfile(');
   const end = source.indexOf('async function requireAdmin(', start);
   const sandbox = {};
-  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'vip-1'), true);
   assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'blocked' }, 'vip-1'), false);
   assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'teacher', status: 'active' }, 'vip-1'), false);
@@ -671,7 +671,7 @@ test('admin não VIP pode editar dados permitidos, mas não remover professores 
   const end = source.indexOf('async function requireAdmin(', start);
   assert.ok(start >= 0 && end > start, 'Validador de integridade do roster não encontrado.');
   const sandbox = {};
-  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const previous = [
     { id: 'teacher-1', nome: 'Nome original', authUserId: 'auth-1', email: 'professor@example.com' },
     { id: 'teacher-2', nome: 'Outro professor', authUserId: null, email: '' }
@@ -712,7 +712,7 @@ test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', a
   const end = source.indexOf('async function saveMirror(', start);
   assert.ok(start >= 0 && end > start, 'Protecção da conta VIP não encontrada.');
   const sandbox = {};
-  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const profiles = [
     { id: 'vip-1', role: 'admin', status: 'active', created_at: '2020-01-01' },
     { id: 'admin-2', role: 'admin', status: 'active', created_at: '2021-01-01' }
