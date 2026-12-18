@@ -708,6 +708,9 @@ test('admin não VIP pode editar dados permitidos, mas não remover professores 
   let attachDenied = false;
   try { sandbox.assertNonVipRosterIntegrity(previous, [edited[0], { ...edited[1], authUserId: 'auth-new' }]); } catch (error) { attachDenied = /associar contas/.test(error.message); }
   assert.equal(attachDenied, true, 'Admin não VIP não pode associar conta existente.');
+  let initialAttachDenied = false;
+  try { sandbox.assertNonVipRosterIntegrity([], [{ id: 'teacher-new', authUserId: 'auth-existing' }]); } catch (error) { initialAttachDenied = /associar contas/.test(error.message); }
+  assert.equal(initialAttachDenied, true, 'Admin não VIP também não pode associar contas ao inicializar um roster vazio.');
 });
 
 test('alteração de e-mail de conta ligada é bloqueada para qualquer admin', () => {
