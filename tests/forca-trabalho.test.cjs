@@ -644,8 +644,9 @@ test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   const start = source.indexOf('async function syncTeacherRoster(');
   const end = source.indexOf('Deno.serve(', start);
   const sync = source.slice(start, end);
-  assert.match(sync, /db\\.auth\\.admin\\.getUserById\\(String\\(t\\.authUserId\\)\\)/);
-  assert.match(sync, /validatedTeacherEmail\\(existing\\.email,authRecord\\?\\.user\\?\\.email,t\\.email\\)/);
+  assert.match(sync, /db\\.auth\\.admin\\.listUsers\\(\{page:1,perPage:1000\}\)/);
+  assert.match(sync, /authById\.get\(String\(t\.authUserId\)\)/);
+  assert.match(sync, /validatedTeacherEmail\\(existing\\.email,authRecord\\?\\.email,t\\.email\\)/);
   assert.match(sync, /upsertTeacherProfile\\(db,t,String\\(t\\.authUserId\\),profileEmail,true\\)/);
   const saveStart = source.indexOf('if(action==="save_teacher_roster"){');
   const saveEnd = source.indexOf('if(action==="sync_teachers"){', saveStart);
