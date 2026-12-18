@@ -173,12 +173,24 @@ async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserve
  }
 }
 async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
- const name=str(t.nome,160);let accountStatus="active";
- if(preserveStatus){const {data:current,error:ce}=await db.from("profiles").select("status").eq("id",id).maybeSingle();if(ce)throw ce;accountStatus=current?.status||"active";}
- const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
- if(pe)throw pe;
- await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
- return p;
+ const name=str(t.nome,160);
+ const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
+ const {data:oldMirror,error:me}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me)throw me;
+ const accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
+ try{
+  const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+  if(pe)throw pe;
+  await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
+  return p;
+ }catch(error){
+  const rollback:any[]=[];
+  const mirrorResult=oldMirror?await db.from("users").upsert(oldMirror,{onConflict:"id"}):await db.from("users").delete().eq("id",id);
+  if(mirrorResult.error)rollback.push("users: "+mirrorResult.error.message);
+  const profileResult=oldProfile?await db.from("profiles").upsert(oldProfile,{onConflict:"id"}):await db.from("profiles").delete().eq("id",id);
+  if(profileResult.error)rollback.push("profiles: "+profileResult.error.message);
+  if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
+  throw error;
+ }
 }
 function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEmailValue:any){
  const profileEmail=str(profileEmailValue,254).toLowerCase();
@@ -289,7 +301,7 @@ Deno.serve(async(req:Request)=>{
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
@@ -306,7 +318,7 @@ Deno.serve(async(req:Request)=>{
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
      if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
      t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
    }
