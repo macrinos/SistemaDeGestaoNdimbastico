@@ -642,7 +642,7 @@ function _renderPaginaAlunos() {
       + '<td style="padding:6px 8px">'
         + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
         + ((window.currentUser && [window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
-        + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
+        + ((window.currentUser && window.currentUser.role === 'admin') ? '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>' : '')
       + '</td>'
       + '</tr>';
   }).join('');
@@ -3329,7 +3329,7 @@ async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
   ]);
   const notas = new Map();
   (notasLocais || []).concat(notasNuvem || []).forEach(n => {
-    if (n && n.id && idSet.has(String(n.aid))) notas.set(String(n.id), n);
+    if (n && n.id && idSet.has(String(n.alunoId))) notas.set(String(n.id), n);
   });
   const idsNotas = [...notas.keys()];
   const remoteNotaIds = new Set((notasNuvem || []).map(n => String(n.id)));
@@ -3338,6 +3338,19 @@ async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
   // A nuvem é actualizada primeiro. Se falhar, os dados locais permanecem intactos.
   await _apagarRegistosNuvem('notas', idsNotas.filter(id => remoteNotaIds.has(id)));
   await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => remoteAlunoIds.has(id)));
+
+  // Confirmar no servidor que nenhum registo visado ficou por apagar.
+  const [alunosDepois, notasDepois] = await Promise.all([
+    _obterRegistosNuvem('alunos'),
+    _obterRegistosNuvem('notas')
+  ]);
+  const alunosRestantes = new Set((alunosDepois || []).map(a => String(a.id)));
+  const notasRestantes = new Set((notasDepois || []).map(n => String(n.id)));
+  const falhasAlunos = idsAlunos.filter(id => remoteAlunoIds.has(id) && alunosRestantes.has(id));
+  const falhasNotas = idsNotas.filter(id => remoteNotaIds.has(id) && notasRestantes.has(id));
+  if (falhasAlunos.length || falhasNotas.length) {
+    throw new Error('O Supabase não confirmou a eliminação de todos os registos. Os dados locais foram preservados.');
+  }
 
   for (const id of idsNotas) await dbDel('notas', id);
   for (const id of idsAlunos) await dbDel('alunos', id);
@@ -5729,9 +5742,12 @@ async function matricular(){
   const _podeMatricular = await _verificarNomeDuplicado(nome, _todosParaDup);
   if (!_podeMatricular) return; // utilizador cancelou
 
-  let masterId = await findMasterIdByNome(nome);
-  if (!masterId) masterId = await findMasterIdByProcesso(proc);
-  if (!masterId) masterId = uid();
+  const masterIdExistente = await findMasterIdByNome(
+    nome,
+    (document.getElementById('m-bi')?.value || '').trim(),
+    dnasc
+  );
+  const masterId = masterIdExistente || uid();
   const a = {
     id:uid(), processo:proc, nome, sexo, dnasc, masterId,
     pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
@@ -5753,11 +5769,33 @@ async function matricular(){
   setTimeout(()=>{ const b=document.querySelector('[data-alsub="semturma"]'); if(b) b.click(); },200);
 }
 
-async function findMasterIdByNome(nome) {
-  const todos = await getAllAlunosAno(); // OPT-1
-  const nomeLow = nome.trim().toLowerCase();
-  const match = todos.find(a => a.nome.trim().toLowerCase() === nomeLow && a.masterId);
-  return match ? match.masterId : null;
+async function findMasterIdByNome(nome, bi, dnasc) {
+  const todos = await dbAll('alunos');
+  const nomeKey = _normalizarNomeComparacao(String(nome || ''));
+  const biKey = String(bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const dataKey = String(dnasc || '').trim().slice(0, 10);
+  const comMaster = (todos || []).filter(a => a && a.masterId);
+
+  const idsUnicos = rows => [...new Set(rows.map(a => String(a.masterId)))];
+
+  // O BI é o identificador mais forte: só ligar se apontar para um único masterId.
+  if (biKey) {
+    const porBI = comMaster.filter(a =>
+      String(a.bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === biKey
+    );
+    const idsBI = idsUnicos(porBI);
+    if (idsBI.length === 1) return idsBI[0];
+    if (idsBI.length > 1) return null; // conflito: nunca escolher o primeiro registo
+  }
+
+  // Sem correspondência inequívoca de BI, exigir nome normalizado + data exacta.
+  if (!nomeKey || !dataKey) return null;
+  const porNomeData = comMaster.filter(a =>
+    _normalizarNomeComparacao(String(a.nome || '')) === nomeKey &&
+    String(a.dnasc || '').trim().slice(0, 10) === dataKey
+  );
+  const idsNomeData = idsUnicos(porNomeData);
+  return idsNomeData.length === 1 ? idsNomeData[0] : null;
 }
 
 async function findMasterIdByProcesso(processo) {
@@ -5939,15 +5977,31 @@ async function loadAlunos(){
 function escAttr(s){return(s||'').replace(/"/g,'&quot;');}
 
 async function apagarAluno(id,nome){
-  if(!confirm('Apagar o aluno "'+nome+'"?')) return;
-  // BD primeiro (primário), depois local
-  if (SB && isOnline) {
-    try { const {db,doc,collection,deleteDoc}=SB; await deleteDoc(doc(collection(db,'alunos'),id)); } catch(e){ scheduleAutoSync(); }
-  } else { scheduleAutoSync(); }
-  await dbDel('alunos',id);
-  _invalidarCache('alunos'); // OPT-2
-  logAction('eliminacao','alunos','Eliminado: '+nome);
-  loadAlunos(); loadDash();
+  if (!currentUser || currentUser.role !== 'admin') {
+    toast('Apenas o Administrador pode apagar alunos.', 'error');
+    return;
+  }
+  if (!confirm('Apagar o aluno "'+nome+'" e todas as respectivas notas?')) return;
+  try {
+    const [alunoLocal, alunosRemotos] = await Promise.all([
+      dbGet('alunos', id),
+      _obterRegistosNuvem('alunos')
+    ]);
+    const alunoRemoto = (alunosRemotos || []).find(a => String(a.id) === String(id));
+    const aluno = alunoLocal || alunoRemoto;
+    if (!aluno) {
+      toast('O aluno já não existe no sistema.', 'warning');
+      return;
+    }
+    await _eliminarListasAlunos(
+      [aluno],
+      'Eliminação do aluno ' + (nome || aluno.nome || id),
+      new Set((alunosRemotos || []).map(a => String(a.id)))
+    );
+  } catch (e) {
+    console.error('[SGE] Erro ao apagar aluno:', e);
+    toast('O aluno e as notas não foram apagados localmente porque o Supabase não confirmou a operação: ' + (e.message || e), 'error');
+  }
 }
 
 async function verAluno(id){
