@@ -283,6 +283,7 @@ async function importarForca(inp){
   const dupAg=duplicateValues('agente');
   if(dupAg.length)throw new Error('Números de agente duplicados: '+dupAg.join(', ')+'. A importação foi cancelada; corrija a origem. Nenhum dado foi alterado.');
   const dupSS=duplicateValues('segurançaSocial');
+  if(dupSS.length)rows.forEach(r=>{if(dupSS.includes(r.segurançaSocial))r.segurançaSocial='';});
   const used=new Set(),ambiguous=[],matches={agente:0,nome:0,novos:0};
   const planned=rows.filter(r=>r.grupo==='Professores frente ao aluno').map(r=>{
    const m=forcaFindExisting(r,used);
@@ -296,7 +297,7 @@ async function importarForca(inp){
   const warningLines=[
    'Pré-validação do ficheiro: '+rows.length+' registos (72 professores operacionais + 17 outros funcionários).',
    'Correspondências: '+matches.agente+' por nº de agente; '+matches.nome+' por nome exacto; '+matches.novos+' novos perfis.',
-   'Nº de Segurança Social repetidos mantidos sem alteração: '+dupSS.length+(dupSS.length?' ('+dupSS.join(', ')+')':'')+'.',
+   'Nº de Segurança Social repetidos detectados: '+dupSS.length+'. Todos os valores afectados foram deixados em branco ('+dupSS.join(', ')+').',
    'Registos com pelo menos uma data vazia ou inválida: '+dateWarnings+'.',
    '',
    'A importação NÃO elimina perfis existentes, não altera Directores de Turma e não converte funcionários não docentes em professores.',
