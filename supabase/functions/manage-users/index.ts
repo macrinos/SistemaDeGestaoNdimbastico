@@ -42,7 +42,10 @@ async function requireAdmin(req:Request, action:string){
 }
 async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
  const {data:p,error}=await db.from("profiles").select("id,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
+ const {data:firstProfiles,error:vipError}=await db.from("profiles").select("id").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=!!(firstProfiles&&firstProfiles.length&&String(firstProfiles[0].id)===String(id));
  const removes=p.role==="admin"&&p.status==="active"&&((role!==undefined&&role!=="admin")||(status!==undefined&&status!=="active"));
+ if(isVip&&removes)throw new Error("O Administrador VIP não pode ser bloqueado, desactivado ou rebaixado.");
  if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
 }
 async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
