@@ -107,7 +107,7 @@ function makeHarness(options = {}) {
       async updateUserById(id, patch) {
         updateCalls++;
         if (patch.ban_duration === 'none') auth.banned_until = null;
-        else if (typeof patch.ban_duration === 'string' && /^\\d+s$/.test(patch.ban_duration)) {
+        else if (typeof patch.ban_duration === 'string' && /^\d+s$/.test(patch.ban_duration)) {
           auth.banned_until = new Date(Date.now() + Number(patch.ban_duration.slice(0,-1))*1000).toISOString();
         } else if (patch.ban_duration) auth.banned_until = '2099-01-01T00:00:00.000Z';
         if (options.authUpdateError) return { error: { message: 'auth update failed', status: 503 } };
