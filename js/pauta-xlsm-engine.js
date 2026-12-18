@@ -623,6 +623,17 @@
     const at = firstRow + capacity;
     const ops = [{ at, count: extra, copyFrom: at - 1 }];
     insertRowsInSheet(targetDoc, ops, sheetName);
+    const dimension = firstByName(targetDoc, 'dimension');
+    const dimensionRef = dimension && dimension.getAttribute('ref');
+    const dimensionMatch = /^([^:]+):([^:]+)$/.exec(dimensionRef || '');
+    if (dimensionMatch) {
+      const endMatch = /^(\$?[A-Z]{1,3}\$?)(\d+)$/.exec(dimensionMatch[2]);
+      if (endMatch) {
+        const requiredLastRow = at + extra - 1;
+        dimension.setAttribute('ref', dimensionMatch[1] + ':' + endMatch[1] +
+          String(Math.max(Number(endMatch[2]), requiredLastRow)));
+      }
+    }
     // Corrigir referências explícitas ao nome da folha em todas as restantes folhas.
     for (const [name, doc] of Object.entries(pkg.docs)) {
       if (name !== sheetName) {
@@ -1166,7 +1177,10 @@
     const doc = pkg.docs[map.sheets.studentData];
     if (!config || !doc) throw new Error('O mapa ou a folha Dados dos Alunos não está configurado para ' + map.id + '.');
     const first = Number(config.firstRow || 5);
-    const last = Number(config.lastRow || 64);
+    const configuredLast = Number(config.lastRow || (first + 59));
+    // A capacidade efectiva acompanha as linhas inseridas por expandForRoster.
+    // Mantém-se, no mínimo, a área original do modelo para turmas menores.
+    const last = Math.max(configuredLast, first + students.length - 1);
     const capacity = last-first+1;
     const columns = config.columns || {};
     const formulaColumn = config.birthDateFormula || '';
@@ -1954,6 +1968,22 @@
     // Actualizar contagens e intervalos estatísticos para o número real de alunos,
     // inclusive nos modelos de 7.ª/8.ª que têm fórmulas com limite original de 60.
     extendListRanges(pkg, map, map.students.firstRow + rosterCount - 1);
+
+    // A ficha Dados dos Alunos também tem uma capacidade própria no modelo.
+    // Expandir antes da escrita para que todos os campos administrativos e
+    // as fórmulas de data de nascimento tenham uma linha correspondente.
+    const studentDataConfig = map.studentData;
+    const studentDataSheet = map.sheets.studentData;
+    if (!studentDataConfig || !studentDataSheet || !pkg.docs[studentDataSheet]) {
+      throw new Error('O mapa ou a folha Dados dos Alunos não está configurado para ' + map.id + '.');
+    }
+    const studentDataFirst = Number(studentDataConfig.firstRow || 5);
+    const studentDataLast = Number(studentDataConfig.lastRow || (studentDataFirst + 59));
+    const studentDataCapacity = studentDataLast - studentDataFirst + 1;
+    const studentDataExtra = expandSheet(
+      pkg, studentDataSheet, studentDataFirst, studentDataCapacity, rosterCount
+    );
+
     const miniExtra = expandMiniPauta(pkg, map, rosterCount);
 
     // Expandir primeiro as folhas trimestrais. As fórmulas que forem copiadas
@@ -1974,7 +2004,14 @@
     const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
     if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
     const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
-    return { listCapacity, miniExtra, finalExtra, summaryExtra };
+    return {
+      listCapacity,
+      studentDataCapacity: studentDataCapacity + studentDataExtra,
+      studentDataExtra,
+      miniExtra,
+      finalExtra,
+      summaryExtra
+    };
   }
   async function verifyAndGenerate(pkg, filename) {
     const formulaCacheStats = clearFormulaCachedValues(pkg);
@@ -2116,6 +2153,10 @@
       writeList(pkg, map, students, classLanguage);
       reportProgress('lista de alunos escrita');
       const studentDataStats = writeStudentData(pkg, map, students);
+      if (studentDataStats.written !== students.length || studentDataStats.omitted !== 0) {
+        throw new Error('A folha Dados dos Alunos não acomodou todos os registos (' +
+          studentDataStats.written + '/' + students.length + '). A geração foi cancelada para evitar uma pauta incompleta.');
+      }
       reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
       const termIdentityStats = writeTermStudentIdentity(pkg, map, students, disciplines);
       const termPrintArea = setTermPrintArea(pkg, students.length);
