@@ -90,6 +90,7 @@ test('linhas em revisão manual permanecem visíveis e podem ser confirmadas com
  assert.equal(first.can_commit,true,'A ambiguidade individual deve ficar pendente sem bloquear os restantes alunos.');
  assert.equal(first.summary.pending_review,1);
  assert.ok(first.payload.students[0].source.match_candidates.length===1);
+ assert.match(first.payload.students[0].admin_review_reason,/IDENTITY_REVIEW_REQUIRED/);
  row.match_status='reviewed_candidate';row.matched_student_id='failed-previous';row.matched_scope='previous_year';
  const confirmed=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
  assert.equal(confirmed.can_commit,true,'A escolha administrativa explícita pode prosseguir com aviso.');
