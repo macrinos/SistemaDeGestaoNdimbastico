@@ -417,3 +417,40 @@ test('sync_teachers passa db e roster à função de sincronização', () => {
     'sync_teachers deve passar db e row.data a syncTeacherRoster.'
   );
 });
+
+test('a aba Lista dos Professores é substituída por Força de Trabalho com as 5 secções e 13 colunas do modelo', () => {
+  const tabsStart = html.indexOf('const TABS=[');
+  const tabsEnd = html.indexOf('let fsel=', tabsStart);
+  assert.ok(tabsStart >= 0 && tabsEnd > tabsStart, 'Lista de separadores não encontrada.');
+  const tabs = html.slice(tabsStart, tabsEnd);
+
+  assert.doesNotMatch(tabs, /\['Lista dos Professores'/,
+    'A aba antiga Lista dos Professores não pode continuar visível.');
+  assert.equal((tabs.match(/\['Força de Trabalho',\(\)=>forcaView\(\)\]/g) || []).length, 1,
+    'Deve existir exactamente uma aba Força de Trabalho.');
+
+  const viewStart = html.indexOf('function forcaView(){');
+  const viewEnd = html.indexOf('async function importarForca(inp){', viewStart);
+  assert.ok(viewStart >= 0 && viewEnd > viewStart, 'Vista da Força de Trabalho não encontrada.');
+  const view = html.slice(viewStart, viewEnd);
+
+  for (const section of [
+    'Direcção do Colégio',
+    'Professores frente ao aluno',
+    'Professores sem horários',
+    'Pessoal administrativo',
+    'Funcionários doentes'
+  ]) {
+    assert.ok(view.includes(section), 'Secção em falta: ' + section);
+  }
+
+  assert.match(view,
+    /const cols=\['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias','Especialidade','Instituição de formação','Instituição de formação média','Data de nascimento','Data de início de funções','Sexo','Observações'\]/,
+    'As 13 colunas devem respeitar a ordem do modelo.');
+  assert.match(view, /ed\('d',r\.nascimento/,
+    'A data de nascimento deve ser editável.');
+  assert.match(view, /ed\('d',r\.inicioFuncoes/,
+    'A data de início de funções deve ser editável.');
+  assert.match(view, /operacionalProfessorId/,
+    'As alterações devem continuar ligadas ao registo operacional do docente.');
+});
