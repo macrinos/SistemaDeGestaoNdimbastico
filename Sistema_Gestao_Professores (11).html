@@ -138,11 +138,7 @@ const hp=o=>o.id?{src:o,nome:o.nome,ds:o.ds,dt:dtLabel(o),cg:+o.cargo===6?(o.coo
 const hsObj=()=>String(hsel).startsWith('s')?DB.hs[+String(hsel).slice(1)]:byId(hsel)||DOC()[0];
 const TABS=[
 ['Dashboard',null],
-['Lista dos Professores',()=>{const f=LF,L=DB.profs.filter(p=>(!f.turno||p.turno===f.turno)&&(!f.disc||p.ds.includes(f.disc))&&(!f.classe||classesOf(p).includes(f.classe))&&(!f.turma||turmasOf(p).includes(f.turma))&&(!f.grau||p.cat===f.grau));
- const U=g=>[...new Set(DB.profs.flatMap(g))].sort(cl),fs=(k,l,o)=>`<select onchange="LF.${k}=this.value;show()"><option value="">${l}</option>${o.map(x=>`<option${x===f[k]?' selected':''}>${esc(x)}</option>`).join('')}</select>`;
- return{name:'Lista',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'LISTA DOS PROFESSORES - ANO LECTIVO '+DB.ano,cols:['Nº de Ordem','Nome do Professor','Número de Agente','1ª Disciplina','2ª Disciplina','Categoria','Turno','Sexo','Função','Data de Início de Funções','Tempo de Serviço'].map((h,i)=>({h,fit:i==1})),foot:sign(DB.cfg.dp),
- rows:L.map((p,i)=>[i+1,ed('t',p.nome,v=>p.nome=v,null,1),ed('t',p.ag,v=>p.ag=v),ed('s',p.ds[0]||'',v=>p.ds[0]=v,DISC),ed('s',p.ds[1]||'',v=>p.ds[1]=v,DISC),ed('s',p.cat,v=>p.cat=v,CAT),ed('s',p.turno,v=>p.turno=v,TU),ed('s',p.sexo,v=>p.sexo=v,['M','F']),ed('s',p.func||'Professor',v=>p.func=v==='Professor'?'':v,FUNC),ed('d',p.inicio,v=>p.inicio=v),ts(p.inicio)]),
- ctrl:`<b>Filtrar:</b> ${fs('turno','Turno',TU)}${fs('disc','Disciplina',DISC)}${fs('classe','Classe',U(classesOf))}${fs('turma','Turma',U(turmasOf))}${fs('grau','Grau',CAT)}<button onclick="LF={turno:'',disc:'',classe:'',turma:'',grau:''};show()">Limpar</button><span>${L.length} de ${DB.profs.length}</span><button onclick="addP('')">+ Professor</button><button onclick="addP('Serviço Administrativo')">+ Sem horário (administrativo)</button><button onclick="addP('Director do Colégio')">+ Direcção</button><select onchange="rmP(this.value)"><option value="">Remover…</option>${DB.profs.map(p=>`<option value=${p.id}>${esc(p.nome)}</option>`).join('')}</select>`}}],
+['Força de Trabalho',()=>forcaView()],
 ['Horário dos Professores',()=>{const o=hsObj(),sem=!o.id;if(!o.hor)o.hor=Array.from({length:6},()=>Array(5).fill(''));if(!o.hrs)o.hrs=D0.hr;const h=hp(o);
  const opts=[...DOC().map(x=>`<option value=${x.id}${x===o?' selected':''}>${esc(x.nome)}</option>`),...DB.hs.map((x,i)=>`<option value=s${i}${x===o?' selected':''}>⚠ Sem nome ${i+1}${x.nome?' ('+esc(x.nome)+')':''}</option>`)].join('');
  return{key:'hor',list:[h],name:o.nome||'Horário',lines:[...LH.slice(0,3),DB.cfg.col.replace(/ - Catumbela/i,'').toUpperCase(),'','HORÁRIO DO PROFESSOR','ANO LECTIVO '+DB.ano,'NOME DO PROFESSOR: '+(o.nome||''),'DISCIPLINA QUE LECCIONA: '+(h.ds||[]).filter(Boolean).join(', '),'DIRECTOR DA TURMA: '+(h.dt||'___________')+'    REDUÇÃO DE '+(h.dt?2:'_______')+' TEMPOS','COORDENADOR DE '+(h.cg||'______________')+' REDUÇÃO DE '+(h.cg?6:'_______')+' TEMPOS','CARGA HORÁRIA  '+h.tl+'  TEMPOS','AGUARDA REFORMA      SIM      NÃO'],
@@ -172,7 +168,7 @@ const TABS=[
 ['Ficha Individual do Professor',()=>{const all=DB.profs;if(!fsel||!byId(fsel))fsel=(DOC()[0]||all[0]).id;const p=byId(fsel);
  return{name:'Ficha_'+p.nome,fxl:1,port:1,html:`<div id="paper">${ficha(p)}</div>`,
  ctrl:`<span style="display:inline-flex;flex-direction:column;gap:3px"><input id=fq placeholder="🔎 Pesquisar professor…" style="width:270px;padding:4px" oninput="fsearch(this.value)" onkeydown="if(event.key==='Enter')fenter()"><select id=fs size=6 style="width:270px" onchange="fsel=this.value;show()">${all.map(x=>`<option value=${x.id}${x.id==fsel?' selected':''}>${esc(x.nome)}</option>`).join('')}</select></span> <b>${esc(p.nome)}</b> <label><input type=checkbox ${fhor?'checked':''} onchange="fhor=this.checked;show()"> Incluir horário</label><button onclick="previewFicha()">👁 Pré-visualizar</button>`}}],
-['Força de Trabalho',()=>forcaView()],
+
 ['Definições',null]];
 let fsel=null,fhor=true;
 let FTQ='',FTF='TODOS';
@@ -205,14 +201,55 @@ function forcaPrevious(r){
  const n=forcaNorm(r.nome),m=old.filter(x=>forcaNorm(x.nome)===n);
  return m.length===1?m[0]:null;
 }
+function forcaSet(r,key,value){
+ r[key]=value;
+ const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
+ if(!p)return;
+ const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',inicioFuncoes:'inicio',sexo:'sexo',observacoes:'obs'};
+ if(fields[key])p[fields[key]]=value;
+ if(key==='instituicaoMedia'){p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=value;}
+}
 function forcaView(){
  const all=DB.forcaTrabalho||[],q=forcaNorm(FTQ);
- const L=all.filter(r=>(FTF==='TODOS'||r.grupo===FTF)&&(!q||forcaNorm([r.nome,r.agente,r.segurançaSocial,r.categoria,r.especialidade,r.instituicao].join(' ')).includes(q)));
- const ctrl='<b>Pesquisar:</b> <input id="ftq" style="width:220px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as categorias</option>'+['Direcção do Colégio','Professores frente ao aluno','Professores sem horários','Pessoal administrativo','Funcionários doentes'].map(x=>'<option value="'+esc(x)+'"'+(FTF===x?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select> <label class=btn>Importar Excel (.xlsx)<input type=file accept=".xlsx" hidden onchange="importarForca(this)"></label> <span>'+L.length+' de '+all.length+' registos</span>';
- const cols=['Nº','Nome completo','Nº de Agente','Segurança Social','Categoria profissional','Grupo','Habilitações','Especialidade','Instituição','Inst. Média/Formação','Nascimento','Início de funções','Sexo','Observações'].map((h,i)=>({h,fit:i===1||i===13}));
- const rows=L.map((r,i)=>[i+1,r.nome,r.agente,r.segurançaSocial,r.categoria,r.grupo,r.habilitacoes,r.especialidade,r.instituicao,r.instituicaoMedia,r.nascimento,r.inicioFuncoes,r.sexo,r.observacoes]);
- const foot=DB.forcaTrabalhoMeta?['Importado em: '+(DB.forcaTrabalhoMeta.importadoEm||''),'Correspondências por agente: '+(DB.forcaTrabalhoMeta.porAgente||0)+' · por nome exacto: '+(DB.forcaTrabalhoMeta.porNome||0)+' · novos professores: '+(DB.forcaTrabalhoMeta.novosProfessores||0),'Registos operacionais antigos preservados como legado: '+(DB.forcaTrabalhoMeta.legadosPreservados||0)]:['Ainda não foi importado um modelo de Força de Trabalho.'];
- return{name:'Forca_de_Trabalho_2026',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DA FORÇA DE TRABALHO — 2026',cols,rows,foot,ctrl};
+ const groups=[
+  {key:'Direcção do Colégio',label:'DIRECÇÃO DO COLÉGIO'},
+  {key:'Professores frente ao aluno',label:'PROFESSORES FRENTE AO ALUNO'},
+  {key:'Professores sem horários',label:'PROFESSORES SEM HORÁRIOS'},
+  {key:'Pessoal administrativo',label:'PESSOAL ADMINISTRATIVO'},
+  {key:'Funcionários doentes',label:'FUNCIONÁRIOS DOENTES'}
+ ];
+ const matches=r=>!q||forcaNorm([r.nome,r.agente,r.segurançaSocial,r.categoria,r.habilitacoes,r.especialidade,r.instituicao,r.instituicaoMedia,r.observacoes].join(' ')).includes(q);
+ const selected=groups.filter(g=>FTF==='TODOS'||g.key===FTF);
+ const rows=[];
+ let visible=0;
+ selected.forEach(g=>{
+  const members=all.filter(r=>r.grupo===g.key&&matches(r)).sort((a,b)=>(Number(a.ordem)||0)-(Number(b.ordem)||0));
+  if(!members.length)return;
+  rows.push([{v:g.label,cs:13,b:1}]);
+  members.forEach(r=>{
+   visible++;
+   rows.push([
+    ed('t',r.ordem,v=>forcaSet(r,'ordem',v)),
+    ed('t',r.agente,v=>forcaSet(r,'agente',v)),
+    ed('t',r.segurançaSocial,v=>forcaSet(r,'segurançaSocial',v)),
+    ed('t',r.nome,v=>forcaSet(r,'nome',v),null,1),
+    ed('t',r.categoria,v=>forcaSet(r,'categoria',v)),
+    ed('t',r.habilitacoes,v=>forcaSet(r,'habilitacoes',v)),
+    ed('t',r.especialidade,v=>forcaSet(r,'especialidade',v)),
+    ed('t',r.instituicao,v=>forcaSet(r,'instituicao',v)),
+    ed('t',r.instituicaoMedia,v=>forcaSet(r,'instituicaoMedia',v)),
+    ed('d',r.nascimento,v=>forcaSet(r,'nascimento',v)),
+    ed('d',r.inicioFuncoes,v=>forcaSet(r,'inicioFuncoes',v)),
+    ed('s',r.sexo,v=>forcaSet(r,'sexo',v),['M','F']),
+    ed('a',r.observacoes,v=>forcaSet(r,'observacoes',v))
+   ]);
+  });
+ });
+ const ctrl='<b>Pesquisar:</b> <input id="ftq" style="width:220px;padding:4px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as secções</option>'+groups.map(g=>'<option value="'+esc(g.key)+'"'+(FTF===g.key?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select> <label class=btn>Importar modelo Excel (.xlsx)<input type=file accept=".xlsx" hidden onchange="importarForca(this)"></label> <span>'+visible+' de '+all.length+' registos</span>';
+ const cols=['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias','Especialidade','Instituição de formação','Instituição de formação média','Data de nascimento','Data de início de funções','Sexo','Observações'];
+ const meta=DB.forcaTrabalhoMeta||{};
+ const foot=meta.importadoEm?['Importado em: '+meta.importadoEm,'Correspondências por agente: '+(meta.porAgente||0)+' · por nome exacto: '+(meta.porNome||0)+' · novos professores: '+(meta.novosProfessores||0),'Registos operacionais antigos preservados como legado: '+(meta.legadosPreservados||0)]:['Ainda não foi importado o ficheiro com os dados reais da Força de Trabalho.'];
+ return{name:'Forca_de_Trabalho_'+String(DB.ano||'').replace('/','-'),lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DA FORÇA DE TRABALHO — ANO LECTIVO '+DB.ano,cols,rows,foot,ctrl};
 }
 async function importarForca(inp){
  const file=inp&&inp.files&&inp.files[0];if(!file)return;
