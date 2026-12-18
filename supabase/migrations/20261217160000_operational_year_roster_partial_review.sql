@@ -281,6 +281,7 @@ declare
   v_fingerprint text;
   v_result jsonb;
   v_candidates jsonb;
+  v_later_batch text;
   v_transition boolean:=coalesce((p_resolution->>'transition_approved')::boolean,false);
 begin
   if not private.can_manage_operational_year_import() then
@@ -289,6 +290,15 @@ begin
   select * into v_parent from public.operational_year_roster_reconcile_batches
    where batch_id=p_batch_id and partial_parent and status='committed' for update;
   if not found then raise exception 'Lote parcial de reconciliação não encontrado ou já revertido.'; end if;
+  select batch_id into v_later_batch
+   from public.operational_year_roster_reconcile_batches
+   where school_year=v_parent.school_year and status='committed'
+     and created_at>v_parent.created_at
+     and partial_child_of is distinct from p_batch_id
+   order by created_at desc limit 1;
+  if v_later_batch is not null then
+    raise exception 'Existe um lote de reconciliação posterior (%). Reverta-o primeiro antes de resolver pendências deste lote.',v_later_batch;
+  end if;
   select * into v_pending from public.operational_year_roster_reconcile_pending_reviews
    where review_id=p_review_id and batch_id=p_batch_id for update;
   if not found then raise exception 'Pendência de reconciliação não encontrada.'; end if;
