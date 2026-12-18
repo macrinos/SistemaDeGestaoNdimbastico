@@ -763,6 +763,9 @@ test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', a
   let vipBlocked = false;
   try { await sandbox.protectLastAdmin(db, 'vip-1', 'admin', 'blocked'); } catch (error) { vipBlocked = /Administrador VIP não pode/.test(error.message); }
   assert.equal(vipBlocked, true, 'O VIP não pode bloquear a própria conta.');
+  let vipDeleteDenied = false;
+  try { await sandbox.protectLastAdmin(db, 'vip-1', 'deleted', 'deleted'); } catch (error) { vipDeleteDenied = /Administrador VIP não pode/.test(error.message); }
+  assert.equal(vipDeleteDenied, true, 'O VIP não pode eliminar a própria conta.');
   assert.equal(await sandbox.protectLastAdmin(db, 'admin-2', 'teacher', 'active'), undefined,
     'Um admin não VIP pode ser rebaixado quando existe outro admin activo.');
 });
