@@ -155,8 +155,11 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const conflictingMaster=student({id:'roster-master-conflict',year:'2025/2026',classCode:'8'});
  conflictingMaster.masterId='master-inventado';
  const conflictBatch=payload({batch:'roster-master-conflict',year:'2025/2026',items:[item(conflictingMaster,{previous:'roster-stu-2024'})]});
- await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(conflictBatch)]),/masterId do payload diverge/i);
+ const conflictResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(conflictBatch)]);
+ assert.equal(conflictResult.rows[0].result.pending_review_count,1,
+  'Um conflito de identidade deve ser isolado como pendência administrativa.');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-master-conflict'")).rows[0].n,0);
+ await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-master-conflict')");
 
  // A mesma lista/fingerprint é idempotente.
  const duplicate=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
@@ -176,8 +179,10 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
 
  // Não se pode associar um candidato de um ano que não seja o imediatamente anterior.
  const wrong=payload({batch:'roster-wrong-year',year:'2025/2026',items:[item(student({id:'roster-wrong',year:'2025/2026',classCode:'8'}),{previous:'nonexistent-2023'})]});
- await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(wrong)]));
+ const wrongResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(wrong)]);
+ assert.equal(wrongResult.rows[0].result.pending_review_count,1);
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-wrong'")).rows[0].n,0);
+ await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-wrong-year')");
 
  // Restaurar o snapshot da matrícula anterior para isolar os bloqueios de rollback.
  const firstSnapshots=(await db.query("select enrollment_id,after_enrollment from public.operational_year_roster_reconcile_items where batch_id like 'roster-2024__item_%'")).rows;
