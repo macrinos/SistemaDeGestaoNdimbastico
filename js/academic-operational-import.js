@@ -423,7 +423,7 @@
         requires_transition_review:x.requires_transition_review})),
       ignored_students:ignoredStudents};
     return {payload,students,ignored_students:ignoredStudents,warnings,errors,can_commit:errors.length===0,
-      summary:{students:students.length,new_students:students.filter(x=>!x.matched_previous_student_id&&!x.existing_current_student_id).length,
+      summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,
         previous_matches:students.filter(x=>x.matched_previous_student_id).length,
         current_updates:students.filter(x=>x.existing_current_student_id).length,
         needs_transition_review:students.filter(x=>x.requires_transition_review).length,
