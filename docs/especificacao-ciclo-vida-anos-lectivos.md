@@ -214,7 +214,7 @@ Executar em PostgreSQL temporário e fixtures, nunca em produção. Os testes ab
 11. Corrigir 2024/2025 enquanto 2026/2027 permanece activo; confirmar que cfg/main, S.ano e o roster activo não mudam.
 12. Corrigir uma nota histórica e confirmar que Termos/Certificados posteriores que dependem dessa frequência apresentam o valor corrigido.
 13. Confirmar que a correcção histórica não altera notas próprias de 2025/2026 ou 2026/2027.
-14. Alterar situação final oficial: criar pendência de revalidação do Conselho, sem promover/reprovar automaticamente nem substituir decisão formal.
+14. Alterar situação final oficial: a pré-visualização e aplicação administrativa criam um change set pendente; a situação oficial mantém-se inalterada até à ratificação. A ratificação aplica `final_status`, actualiza o alerta `VERIFICAR ALUNO` na matrícula imediatamente posterior quando aplicável e liberta os bloqueios; antes dela, a reabertura/transição dos anos afectados é rejeitada. A reversão antes da ratificação restaura o estado anterior. Teste PostgreSQL acrescentado; execução local ainda pendente.
 15. Criar sobreposição manual posterior divergente: gerar conflito e nunca substituir silenciosamente o valor manual.
 16. Secretaria tenta chamar directamente a RPC de reabertura/correcção de arquivo: rejeição no servidor; manter apenas as permissões existentes de edição de Termos.
 17. Simular falha durante a aplicação do change set: rollback transaccional integral, sem alterações parciais.

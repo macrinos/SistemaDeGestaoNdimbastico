@@ -1242,6 +1242,26 @@ async function closeHistoricalCorrectionSession(sessionId){
  if(!sessionId)throw new Error('Sessão de correcção não identificada.');
  return rpc('close_historical_academic_correction_session',{p_session_id:String(sessionId)});
 }
+async function previewFinalStatusCorrection(enrollmentId,finalStatus,reason,idempotencyKey){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode preparar correcções da situação final.');
+ if(!enrollmentId)throw new Error('Matrícula histórica não identificada.');
+ return rpc('preview_academic_history_final_status_correction',{
+  p_enrollment_id:String(enrollmentId),p_final_status:String(finalStatus||''),
+  p_reason:String(reason||''),p_idempotency_key:String(idempotencyKey||'')
+ });
+}
+async function applyFinalStatusCorrection(changeSetId,expectedVersion){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode aplicar correcções da situação final.');
+ return rpc('apply_academic_history_final_status_correction',{
+  p_change_set_id:String(changeSetId),p_expected_version:Number(expectedVersion)
+ });
+}
+async function rollbackFinalStatusCorrection(changeSetId,expectedVersion,reason){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode reverter correcções da situação final.');
+ return rpc('rollback_academic_history_final_status_correction',{
+  p_change_set_id:String(changeSetId),p_expected_version:Number(expectedVersion),p_reason:String(reason||'')
+ });
+}
 async function previewRetroactiveCorrection(enrollmentId,patch,reason,idempotencyKey){
  if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode preparar correcções retroactivas.');
  if(!enrollmentId||!patch||typeof patch!=='object')throw new Error('Matrícula ou correcção inválida.');
@@ -1497,6 +1517,9 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  getStudentHistoryByAcademicId,
  previewRetroactiveCorrection,
  applyRetroactiveCorrection,
+ previewFinalStatusCorrection,
+ applyFinalStatusCorrection,
+ rollbackFinalStatusCorrection,
  rollbackRetroactiveCorrection,
  ratifyRetroactiveCorrection,
  listRetroactiveCorrections,
