@@ -79,7 +79,9 @@ function renderPreview(){
     requires_transition_review:/reprov|nao apto|nao transita/.test(String(v.final_status||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase())&&String(v.classe||v.class_code||'').toUpperCase().replace(/\s+/g,'')!==targetClass,
     reason:'aluno existente'}));
   const needs=x.match_status==='manual_review';
-  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option><option value="__new__">Registar como aluno novo</option>'+candidates.map(c=>{
+  const allowNew=String(x.admin_review_reason||'').startsWith('IDENTITY_REVIEW_REQUIRED:');
+  const newOption=allowNew?'<option value="__new__">Registar como aluno novo</option>':'';
+  const select=needs?'<select class="fc sge-oper-match" data-index="'+i+'" style="min-width:280px"><option value="">Seleccionar aluno existente…</option>'+newOption+candidates.map(c=>{
    const details=[c.class_code?('Classe '+c.class_code):null,c.turma?('Turma '+c.turma):null,c.process_number?('Proc. '+c.process_number):null,c.enrollment_number?('Matrícula '+c.enrollment_number):null,c.birth_date?('Nasc. '+c.birth_date):null,c.sex?('Sexo '+c.sex):null,Number.isFinite(Number(c.score))?('Semelhança nominal '+Math.round(Number(c.score)*100)+'%'):null].filter(Boolean).join(' · ');
    const reason=c.requires_transition_review?'Reprovado no ano anterior — VERIFICAR ALUNO':c.reason==='sex_conflict'?'Sexo divergente — confirmar':c.reason==='birth_date_conflict'?'Data de nascimento divergente — confirmar':c.reason==='process_number_conflict'?'Número de processo divergente — confirmar':c.reason==='enrollment_number_conflict'?'Matrícula divergente — confirmar':c.reason==='duplicate_enrollment_numbers'?'Matrícula duplicada — confirmar':c.reason==='duplicate_exact_names'?'Nome duplicado — confirmar':'Nome parcialmente coincidente — confirmar';
    return '<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(details||reason)+'</option>';
