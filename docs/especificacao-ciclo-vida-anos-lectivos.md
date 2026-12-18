@@ -1,6 +1,6 @@
 # Especificação — Ciclo de Vida dos Anos Lectivos, Histórico e Reabertura
 
-Estado: especificação técnica inicial, sujeita a validação por testes em PostgreSQL temporário.  
+Estado: implementação integrada em branch de preparação baseada na `main`; testes locais unitários e PostgreSQL isolado executados com sucesso em 18/12/2026. A validação funcional no navegador e a revisão de integração permanecem pendentes. Nenhuma migração remota ou alteração de produção foi autorizada.  
 Base de trabalho: `fix/operational-year-import-main-reconciled` (PR #113).  
 Produção: nenhuma migração ou alteração de dados autorizada por este documento.
 
@@ -308,7 +308,7 @@ Conclusões vinculativas:
 - Tratar a matrícula histórica central como fonte de Termos e Certificados; propagar a correcção aos documentos derivados, sem reescrever notas próprias dos anos posteriores.
 - Situações oficiais do Conselho exigem revalidação formal; não se recalculam decisões oficiais apenas porque uma nota foi corrigida.
 
-**Estado:** Fase A (auditoria e contratos técnicos) concluída. A implementação ainda não foi iniciada nem declarada pronta. As próximas fases devem ser desenvolvidas e testadas em PostgreSQL temporário, sem aplicar migrações ou alterar dados de produção.
+**Estado da implementação (18/12/2026):** foram acrescentados o importador operacional XLSM, a reconciliação parcial do roster, a propagação de identidade histórica, as correcções retroactivas auditadas e a revisão da situação final sujeita a ratificação do Conselho. A sintaxe JavaScript foi validada; `tests/academic-operational-import.test.js` passou 33/33; `tests/academic-history-retroactive-corrections-postgres.test.js` passou numa base PostgreSQL local isolada. Permanecem pendentes a validação funcional no navegador, a revisão final da integração e a confirmação de compatibilidade das migrações com o estado remoto. Não aplicar migrações nem alterar dados de produção nesta fase.
 
 ## 14. Critério de conclusão
 
