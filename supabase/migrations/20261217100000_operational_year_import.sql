@@ -511,6 +511,9 @@ declare
   v_final_status text;
   v_grade_type text;
   v_grade_value numeric(5,2);
+  v_identity_count integer;
+  v_process_normalized text;
+  v_master_id text;
   v_created_students text[];
   v_created_notes text[];
   v_created_identities uuid[];
@@ -598,6 +601,27 @@ begin
     from public.academic_history_student_links l
     where l.current_student_id=v_matched_id
     order by l.linked_at desc limit 1;
+  v_master_id:=nullif(v_student->>'masterId','');
+  if v_academic_id is null and v_master_id is not null then
+    select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
+      from public.academic_history_students s
+     where s.identity_data->>'masterId'=v_master_id;
+    if v_identity_count>1 then
+      raise exception 'O masterId do aluno pendente está associado a várias identidades históricas. Revisão manual adicional obrigatória.';
+    end if;
+  end if;
+  v_process_normalized:=nullif(regexp_replace(lower(coalesce(v_student->>'processo','')),'[^a-z0-9]','','g'),'');
+  if v_academic_id is null and v_process_normalized is not null then
+    select count(*)::integer,min(s.id::text)::uuid into v_identity_count,v_academic_id
+      from public.academic_history_students s
+     where s.process_number_normalized=v_process_normalized;
+    if v_identity_count>1 then
+      raise exception 'O número de processo do aluno pendente está associado a várias identidades históricas.';
+    end if;
+    if v_identity_count=1 and v_matched_id is null then
+      raise exception 'O número de processo já existe no Histórico Escolar. Associe a identidade existente em vez de confirmar um novo aluno.';
+    end if;
+  end if;
   if v_academic_id is null then
     insert into public.academic_history_students(
       process_number,process_number_normalized,full_name,full_name_normalized,birth_date,sex,identity_data,created_by
