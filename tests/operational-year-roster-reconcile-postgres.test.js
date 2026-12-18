@@ -149,6 +149,34 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(firstRollback.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2024'")).rows[0].n,0);
  assert.equal((await db.query("select status from public.operational_academic_years where school_year='2024/2025'")).rows[0].status,'rolled_back');
+
+ // Regressão: não remover um vínculo de ano intermédio que já sustenta um ano posterior
+ // quando o aluno e a matrícula de destino já existiam antes da reconciliação.
+ const guard24=student({id:'rollback-link-2024-student',year:'2024/2025',classCode:'7',name:'Rui Continuidade'});
+ guard24.masterId='rollback-link-master';guard24.processo='P-ROLL';guard24.matricula='MAT-ROLL';
+ const guard24Result=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",
+  [JSON.stringify(payload({batch:'rollback-link-2024',year:'2024/2025',items:[item(guard24)]}))]);
+ assert.equal(guard24Result.rows[0].result.status,'committed');
+ const guardIdentity=(await db.query("select academic_student_id from public.academic_history_student_links where current_student_id=$1 and current_school_year='2024/2025'",[guard24.id])).rows[0].academic_student_id;
+ const guard25=student({id:'rollback-link-2025-student',year:'2025/2026',classCode:'8',name:'Rui Continuidade'});
+ guard25.masterId='rollback-link-master';guard25.processo='P-ROLL';guard25.matricula='MAT-ROLL';
+ await db.query("insert into public.alunos(id,data) values($1,$2::jsonb)",[guard25.id,JSON.stringify(guard25)]);
+ const curriculum8=(await db.query("select id from public.academic_history_curricula where curriculum_key='regular-8-roster'")).rows[0].id;
+ await db.query("insert into public.academic_history_enrollments(academic_student_id,curriculum_id,school_year,class_code,group_name,learning_path,final_status,created_by) values($1,$2,'2025/2026','8','C','regular','por_apurar',$3)",
+  [guardIdentity,curriculum8,admin]);
+ const guard25Payload=payload({batch:'rollback-link-2025',year:'2025/2026',
+  items:[item(guard25,{previous:guard24.id,current:guard25.id})]});
+ const guard25Result=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(guard25Payload)]);
+ assert.equal(guard25Result.rows[0].result.students_updated,1);
+ assert.equal(guard25Result.rows[0].result.identities_linked,1);
+ await db.query("insert into public.academic_history_student_links(academic_student_id,current_student_id,current_school_year,linked_by,link_method) values($1,'rollback-link-2026-student','2026/2027',$2,'manual')",
+  [guardIdentity,admin]);
+ await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile('rollback-link-2025')"),
+  /identidade .* associada a um ano posterior|anos posteriores/i);
+ assert.equal((await db.query("select count(*)::int n from public.academic_history_student_links where current_student_id=$1 and current_school_year='2025/2026'",[guard25.id])).rows[0].n,1,
+  'A reversão deve preservar o vínculo do ano intermédio quando existe continuidade posterior.');
+ assert.equal((await db.query("select status from public.operational_year_roster_reconcile_batches where batch_id='rollback-link-2025'")).rows[0].status,'committed');
+
  console.log('PASS: roster_reconcile preserva IDs, liga ao ano imediatamente anterior, marca reprovação, incrementa tentativa do repetente e não copia notas, é idempotente e reversível.');
  await db.end();
 })().catch(async error=>{console.error(error);try{await db.end()}catch{};process.exit(1)});
