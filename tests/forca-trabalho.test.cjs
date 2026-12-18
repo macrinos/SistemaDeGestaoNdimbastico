@@ -439,3 +439,27 @@ test('a aba Lista dos Professores é substituída por Força de Trabalho com as 
   assert.match(view, /operacionalProfessorId/,
     'As alterações devem continuar ligadas ao registo operacional do docente.');
 });
+
+test('dashboard da Força de Trabalho contabiliza os 5 grupos e o sexo de todo o pessoal', () => {
+  const dashStart = html.indexOf('function dash(){');
+  const dashEnd = html.indexOf('function defs(){', dashStart);
+  assert.ok(dashStart >= 0 && dashEnd > dashStart, 'Dashboard não encontrado.');
+  const dash = html.slice(dashStart, dashEnd);
+  for (const group of ['Professores frente ao aluno','Professores sem horários','Direcção do Colégio','Pessoal administrativo','Funcionários doentes']) assert.ok(dash.includes(group), 'Dashboard sem secção: ' + group);
+  assert.match(dash, /const N=staff\.length/, 'Total geral deve usar o mapa completo da Força de Trabalho.');
+  assert.match(dash, /Sexo não indicado/, 'O dashboard deve expor os sexos não indicados sem os presumir.');
+});
+
+test('gerador cria contas para professores, Direcção e pessoal administrativo', () => {
+  const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  assert.match(fn, /roster\.forcaTrabalho[\s\S]*?Direcção do Colégio[\s\S]*?Pessoal administrativo/, 'A geração deve incluir os funcionários do mapa.');
+  assert.match(fn, /role=t\.grupo==="Direcção do Colégio"\?"director":"secretario_administrativo"/, 'Os funcionários devem receber perfis funcionais não-admin.');
+  assert.match(fn, /upsertStaffProfile/, 'O perfil não docente deve ser separado do perfil pedagógico.');
+});
+
+test('a autenticação preserva perfis funcionais sem os converter em professores', () => {
+  const auth = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-auth.js'), 'utf8');
+  assert.match(auth, /role: data\.role \|\| 'teacher'/, 'O perfil funcional deve chegar intacto ao sistema.');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
+  assert.match(app, /const isTeacher = String\(currentUser\.profileRole\|\|currentUser\.role/, 'As restrições de professor devem aplicar-se apenas a professores.');
+});
