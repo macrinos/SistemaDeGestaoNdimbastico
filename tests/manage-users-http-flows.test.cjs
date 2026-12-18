@@ -67,7 +67,8 @@ function makeHarness(options = {}) {
           return Promise.resolve({ data: clone(row || null), error: null });
         },
         single() {
-          const row = (tables[table] || []).find(x => filter && String(x[filter.column]) === String(filter.value));
+          let row = (tables[table] || []).find(x => filter && String(x[filter.column]) === String(filter.value));
+          if (op === 'update' && row) Object.assign(row, clone(payload));
           return Promise.resolve({ data: clone(row || null), error: null });
         },
         then(resolve, reject) {
