@@ -107,6 +107,35 @@ function authUserIsBanned(user:any){
  const until=Date.parse(String(user?.banned_until||""));
  return Number.isFinite(until)&&until>Date.now();
 }
+function authBanRestoreDuration(user){
+ const until=Date.parse(String(user?.banned_until||""));
+ if(!Number.isFinite(until)||until<=Date.now())return "none";
+ return Math.max(1,Math.ceil((until-Date.now())/1000))+"s";
+}
+async function listAllAuthUsers(authAdmin,perPage=1000){
+ const users=[];
+ for(let page=1;page<=10000;page++){
+  const {data,error}=await authAdmin.listUsers({page,perPage});
+  if(error)throw error;
+  const batch=Array.isArray(data?.users)?data.users:[];
+  users.push(...batch);
+  if(batch.length<perPage)return users;
+ }
+ throw new Error("A paginação Auth excedeu o limite de segurança de 10000 páginas.");
+}
+async function listAllRows(db,table,columns,orderBy="id",pageSize=500){
+ const rows=[];
+ for(let from=0;from<5000000;from+=pageSize){
+  let query=db.from(table).select(columns).order(orderBy,{ascending:true});
+  if(orderBy!=="id")query=query.order("id",{ascending:true});
+  const {data,error}=await query.range(from,from+pageSize-1);
+  if(error)throw error;
+  const batch=Array.isArray(data)?data:[];
+  rows.push(...batch);
+  if(batch.length<pageSize)return rows;
+ }
+ throw new Error("A paginação da tabela "+table+" excedeu o limite de segurança.");
+}
 
 function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
 function normalizedPersonName(v:string){return str(v,160).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
@@ -237,11 +266,10 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
   if(legacyId!==undefined&&legacyId!==null)preservedIds.add(String(legacyId));
  }
  let synced=0,removed=0,failed:any[]=[];
- const {data:linkedProfiles,error:linkedError}=await db.from("profiles").select("id,teacher_id,role").eq("role","teacher").not("teacher_id","is",null);
- if(linkedError)throw linkedError;
- const {data:authData,error:authListError}=await db.auth.admin.listUsers({page:1,perPage:1000});
- if(authListError)throw authListError;
- const authById=new Map<string,any>((authData.users||[]).map((user:any):[string,any]=>[String(user.id),user]));
+ const allProfiles=await listAllRows(db,"profiles","id,teacher_id,role","id",500);
+ const linkedProfiles=allProfiles.filter((p:any)=>p.role==="teacher"&&p.teacher_id!==null&&p.teacher_id!==undefined);
+ const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+ const authById=new Map<string,any>(allAuthUsers.map((user:any):[string,any]=>[String(user.id),user]));
  // A sincronização nunca elimina contas Auth nem perfis automaticamente.
  // Uma ausência no roster pode significar arquivo, licença, mudança de categoria ou legado.
  const candidatesForReview=(linkedProfiles||[]).filter((p:any)=>p.teacher_id&&!liveIds.has(String(p.teacher_id))&&!preservedIds.has(String(p.teacher_id)))
@@ -309,14 +337,14 @@ Deno.serve(async(req:Request)=>{
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
    if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
-   const {data:authData,error:authError}=await db.auth.admin.listUsers({page:1,perPage:1000});if(authError)throw authError;
-   const authByEmail=new Map((authData.users||[]).map((u:any)=>[String(u.email||"").toLowerCase(),u]));
+   const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+   const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
    const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
    for(const t of teachers){
     const name=str(t.nome,160),teacherId=String(t.id);
     try{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
-     let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
@@ -350,13 +378,17 @@ Deno.serve(async(req:Request)=>{
    return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
   }
   if(action==="list"){
-   const {data:profiles,error}=await db.from("profiles").select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").order("created_at",{ascending:true});if(error)throw error;
-   const ids=(profiles||[]).map((p:any)=>p.id);
-   const {data:permissions,error:pe}=ids.length?await db.from("teacher_permissions").select("user_id,data").in("user_id",ids):{data:[],error:null};if(pe)throw pe;
-   const pmap=new Map((permissions||[]).map((x:any)=>[x.user_id,x.data||{}]));
-   const {data:auth,error:ae}=await db.auth.admin.listUsers({page:1,perPage:1000});if(ae)throw ae;
-   const amap=new Map((auth.users||[]).map((x:any)=>[x.id,x]));
-   const users=(profiles||[]).map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
+   const profiles=await listAllRows(db,"profiles","id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at","created_at",500);
+   const ids=profiles.map((p:any)=>p.id);
+   const permissions:any[]=[];
+   for(let i=0;i<ids.length;i+=500){
+    const {data:batch,error:pe}=await db.from("teacher_permissions").select("user_id,data").in("user_id",ids.slice(i,i+500));if(pe)throw pe;
+    permissions.push(...(batch||[]));
+   }
+   const pmap=new Map(permissions.map((x:any)=>[x.user_id,x.data||{}]));
+   const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+   const amap=new Map(allAuthUsers.map((x:any)=>[x.id,x]));
+   const users=profiles.map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
    return response(200,{users,actorId:actor.id});
   }
   if(action==="invite"){
@@ -407,15 +439,29 @@ Deno.serve(async(req:Request)=>{
     if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
     const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
     const authWasBanned=authUserIsBanned(authData.user);
+    const authBanRestore=authBanRestoreDuration(authData.user);
     let authBanChangeAttempted=false;
     try{
      const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
      const oldPermission=snapshots[1].row;
-     const extra:any={...(oldPermission?.data||{})};
-     if(b.classes!==undefined)extra.classes=arr(b.classes);
-     if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
-     if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
-     const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+     const nextRole=patch.role||snapshots[0].row.role;
+     let extra:any={...(oldPermission?.data||{})};
+     if(nextRole!=="teacher"){
+      patch.teacher_id=null;
+      patch.disciplinas=[];
+      extra={};
+      const {error:te}=await db.from("teacher_permissions").delete().eq("user_id",id);if(te)throw te;
+     }else{
+      if(snapshots[0].row.role!=="teacher"){
+       patch.teacher_id=null;
+       patch.disciplinas=[];
+       extra={};
+      }
+      if(b.classes!==undefined)extra.classes=arr(b.classes);
+      if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
+      if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
+      const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+     }
      await saveMirror(db,p,extra);
      if(shouldChangeBan){
       authBanChangeAttempted=true;
@@ -430,7 +476,7 @@ Deno.serve(async(req:Request)=>{
     }catch(e){
      const authRollback:any[]=[];
      if(authBanChangeAttempted){
-      const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authWasBanned?"876000h":"none"});
+      const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authBanRestore});
       const {data:authRestoreData,error:authVerifyError}=await db.auth.admin.getUserById(id);
       if(authVerifyError||!authRestoreData?.user||authUserIsBanned(authRestoreData.user)!==authWasBanned)
        authRollback.push("Auth: não foi possível confirmar a reposição do estado anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
