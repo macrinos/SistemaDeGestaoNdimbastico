@@ -374,8 +374,8 @@ begin
     'Resolução administrativa de pendência da reconciliação nominal.',auth.uid());
   return jsonb_build_object('status','resolved','batch_id',p_batch_id,'review_id',p_review_id,
     'students',coalesce(v_result->'students','[]'::jsonb),
-    'students_created',coalesce(v_result->'students_created',0),
-    'students_updated',coalesce(v_result->'students_updated',0));
+    'students_created',coalesce((v_result->>'students_created')::integer,0),
+    'students_updated',coalesce((v_result->>'students_updated')::integer,0));
 end;
 $$;
 
