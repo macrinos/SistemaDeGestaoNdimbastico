@@ -266,6 +266,15 @@ async function importarForca(inp){
     if(m.ambiguous)ambiguous.push(r.nome);
    }else{r.operacionalProfessorId=null;r.correspondencia=m.ambiguous?'correspondencia-ambigua':'sem-registo-operacional';if(m.ambiguous)ambiguous.push(r.nome);}
   });
+  // Excepção administrativa autorizada: o vínculo antigo de 1º Ano EJA C
+  // pertence ao registo legado "Feliciano Celso Tchingando". O novo nome
+  // "Feliciano Celso Chingando" não é uma correspondência automática; apenas
+  // se limpa o vínculo antigo, deixando a turma sem Director de Turma.
+  const novoFeliciano=rows.some(r=>r.grupo==='Professores frente ao aluno'&&forcaNorm(r.nome)===forcaNorm('Feliciano Celso Chingando'));
+  if(novoFeliciano){
+   const antigoFeliciano=(DB.profs||[]).find(p=>forcaNorm(p.nome)===forcaNorm('Feliciano Celso Tchingando'));
+   if(antigoFeliciano&&String(DB.dtm?.['1º Ano EJA C'])===String(antigoFeliciano.id))delete DB.dtm['1º Ano EJA C'];
+  }
   DB.profs=(DB.profs||[]).filter(p=>!removeIds.has(String(p.id)));
   DB.profs.forEach(p=>{if(!used.has(String(p.id))&&!removeIds.has(String(p.id))){p.func='Registo legado (não operacional)';stats.legadosPreservados++;}});
   Object.keys(DB.dtm||{}).forEach(k=>{if(removeIds.has(String(DB.dtm[k])))delete DB.dtm[k];});
