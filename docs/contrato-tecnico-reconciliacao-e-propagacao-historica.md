@@ -74,11 +74,17 @@ As tabelas centrais são a fonte de verdade dos históricos consumidos pelos Ter
 | Nota de disciplina | Corrige a classificação da frequência N | Termos/Certificados que consultam essa frequência mostram a nota corrigida |
 | Turma ou número de ordem | Corrige metadados da matrícula N | Termos históricos dessa classe mostram os metadados corrigidos |
 | Identificação do aluno | Corrige identidade central, sem trocar IDs operacionais | Todos os anos ligados apresentam a identidade corrigida |
-| Situação final oficial | Exige revisão/ratificação do Conselho | Recalcula progressão e alerta; não muda estado automaticamente |
+| Situação final oficial | Pré-visualização e change set pendente; `final_status` só é actualizado após ratificação do Conselho | A ratificação recalcula `VERIFICAR ALUNO` na matrícula imediatamente posterior, quando aplicável; a pendência bloqueia reabertura/transição do ano de origem e dos anos posteriores afectados |
 | Turma/ordem de N+1 | É dado próprio de N+1 | Nunca é substituído por dados de N |
 | Valor manual de Termo em N+1 | É uma sobreposição manual explícita | Se divergir do valor derivado, cria conflito; não sobrescreve |
 
 Alterar notas não pode alterar automaticamente uma decisão de Conselho já formalizada. Se a correcção afectar aprovação/reprovação, cria-se pendência de revalidação do Conselho; até decisão, a transição fica bloqueada. Depois da ratificação, recalculam-se os alertas «VERIFICAR ALUNO».
+
+### Implementação da correcção da situação final
+
+A migração `20261218120224_academic_history_final_status_council_review.sql` acrescenta RPCs específicas para pré-visualizar, aplicar administrativamente e reverter propostas de alteração de `final_status`. A aplicação administrativa não altera o resultado oficial: mantém a proposta pendente no change set e exige a sessão de correcção histórica aberta. A RPC de ratificação existente activa o trigger que actualiza o resultado oficial, sincroniza o snapshot e ajusta o alerta operacional `VERIFICAR ALUNO` na matrícula do ano imediatamente seguinte. A pendência bloqueia a reabertura/transição do ano de origem e dos anos posteriores identificados. A reversão é permitida apenas antes da ratificação.
+
+A cobertura PostgreSQL foi acrescentada ao teste `tests/academic-history-retroactive-corrections-postgres.test.js`; permanece por executar localmente nesta branch. A execução do teste é condição para considerar o teste 14 comprovado.
 
 ### Estruturas de auditoria propostas
 
