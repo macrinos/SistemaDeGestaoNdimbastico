@@ -16,6 +16,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = (m,t) => (window.toast || console.log)(m,t || 'info');
   const isAdmin = () => !!(window.currentUser && window.currentUser.profileRole === 'admin' && window.currentUser.status === 'approved');
+  const isVip = () => isAdmin() && window.currentUser.isVip === true;
 
   async function invoke(action, payload) {
     const client = sb();
@@ -125,7 +126,7 @@
   }
 
   async function loadUsers() {
-    if(!isAdmin())return;
+    if(!isVip())return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
     loading=true;pendingDiv.innerHTML='<div class="empty">A carregar utilizadores…</div>';
@@ -146,7 +147,7 @@
   }
 
   async function restoreTeacherSession(id){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode restaurar o primeiro acesso.');
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode restaurar o primeiro acesso.');
     const user=cache.find(function(x){return x.id===id;});
     if(!user||((user.profileRole||user.role)!=='teacher'))throw new Error('A restauração está disponível apenas para contas de professores.');
     if(!confirm('Restaurar o primeiro acesso de '+user.nome+'? A palavra-passe pessoal será substituída pela palavra-passe inicial da conta e o professor terá de a alterar novamente.'))return;
@@ -161,7 +162,7 @@
 
 
   async function generateTeacherAccounts(){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode gerar contas da Força de Trabalho.');
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode gerar contas da Força de Trabalho.');
     if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas de professores, Direcção e pessoal administrativo?'))return null;
     const button=document.getElementById('btn-gerar-contas-professores');
     const status=document.getElementById('teacher-accounts-status');
@@ -256,6 +257,6 @@
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
-  if(window.currentUser&&window.currentUser.profileRole==='admin')loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
+  if(window.currentUser&&window.currentUser.profileRole==='admin'&&window.currentUser.isVip===true)loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
   console.info('[SGE-USER-ADMIN] Gestão integrada com Supabase Auth.');
 })();
