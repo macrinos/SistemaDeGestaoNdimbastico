@@ -121,7 +121,7 @@ function createHarness(options = {}) {
       return {
         getCell(column) {
           const value = row[column - 1];
-          return { text: value == null ? '' : String(value) };
+          return { value: value == null ? null : value, text: value == null ? '' : String(value) };
         }
       };
     }
