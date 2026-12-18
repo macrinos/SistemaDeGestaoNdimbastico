@@ -252,6 +252,10 @@ async function apply(changeId,version=1){
   await db.query("select public.close_historical_academic_correction_session($1)",[reopened.rows[0].result.session_id]);
   await assert.rejects(()=>db.query("select public.open_historical_academic_correction_session($1,$2)",[closure.rows[0].id,'curto']));
   await db.query("update public.profiles set role='chefe_secretaria' where id=$1",[admin]);
+  await assert.rejects(()=>db.query(
+    "select public.preview_academic_history_final_status_correction($1,$2,$3,$4)",
+    [sourceEnrollment.rows[0].id,'aprovado','Tentativa sem perfil administrativo','final-status-denied']
+  ));
   await assert.rejects(()=>preview(sourceEnrollment.rows[0].id,{enrollment:{group_name:'D'}},'correction-denied'));
   assert.equal((await db.query("select count(*)::int n from public.academic_history_change_sets where idempotency_key='correction-denied'")).rows[0].n,0);
 
