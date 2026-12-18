@@ -168,7 +168,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path=''
-as $
+as $$
 declare
   v_enrollment public.academic_history_enrollments%rowtype;
   v_snapshot public.academic_history_change_snapshots%rowtype;
@@ -263,7 +263,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists academic_history_apply_ratified_final_status
   on public.academic_history_change_sets;
