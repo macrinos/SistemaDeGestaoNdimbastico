@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync as readFileSyncRaw } from 'node:fs';
+
+// Os ficheiros do projecto podem estar em CRLF no Windows; os contratos usam LF.
+const readFileSync = (path, encoding) => readFileSyncRaw(path, encoding).replace(/\r\n/g, '\n');
 import { JSDOM } from 'jsdom';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
