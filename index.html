@@ -564,6 +564,7 @@
             <button class="btn btn-s btn-sm" id="btn-imp-excel">📥 Importar Lista</button>
             <button class="btn btn-s btn-sm" id="btn-paste-lista">📋 Colar Lista</button>
             <button class="btn btn-s btn-sm" id="btn-exp-excel">📤 Exportar Excel</button>
+            <button class="btn btn-yl btn-sm" id="btn-relatorio-anomalias">📊 Relatório de Anomalias</button>
             <button class="btn btn-p btn-sm" id="btn-print-lista">🖨️ Imprimir</button>
           </div>
           <details class="alunos-more-actions mais-accoes">
@@ -600,6 +601,7 @@
           <div class="fg"><label class="fl" for="al-cls">Classe</label><select class="fc" id="al-cls"><option value="">Todas</option></select></div>
           <div class="fg"><label class="fl" for="al-trm">Turma</label><select class="fc" id="al-trm"><option value="">Todas</option></select></div>
           <div class="fg"><label class="fl" for="al-per">Período</label><select class="fc" id="al-per"><option value="">Todos</option><option value="Manhã">Manhã</option><option value="Tarde">Tarde</option><option value="Noite">Noite</option></select></div>
+          <div class="fg"><label class="fl" for="al-anomalia">Ocorrências</label><select class="fc" id="al-anomalia"><option value="">Todas</option><option value="processo">Nº de processo repetido</option><option value="sem-processo">Sem Nº de processo</option><option value="multi-lista">Inscrito em várias listas</option></select></div>
         </div>
         <div class="alert a-in" id="dt-info" style="display:none">👩‍🏫 <strong>Director(a) de Turma:</strong> <span id="dt-name"></span></div>
         <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Processo</th><th>Nome</th><th>Sexo</th><th>Idade</th><th>Classe</th><th>Turma</th><th>Período</th><th>Situação</th><th>Acções</th></tr></thead><tbody id="al-tbody"></tbody></table></div>
