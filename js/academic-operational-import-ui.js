@@ -277,7 +277,7 @@ async function commit(){
  if(String($('sge-oper-import-year').value)!==String(state.preview.payload.school_year))throw new Error('O ano seleccionado mudou depois da pré-visualização. Analise novamente.');
  const pendingCount=state.mode==='grade_import'?(state.preview.summary.pending_review||0):0;
  const confirmMessage=state.mode==='roster_reconcile'
-  ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'
+  ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'+(state.preview.summary.needs_transition_review?'\n\nATENÇÃO: existem '+state.preview.summary.needs_transition_review+' aluno(s) com progressão irregular. Ao confirmar, o administrador declara que analisou estes casos e autoriza a sua inclusão, mantendo-os assinalados como VERIFICAR ALUNO.':'')
   :'Confirmar a importação do ano '+$('sge-oper-import-year').value+'?'+(pendingCount?' Existem '+pendingCount+' registo(s) que ficarão pendentes de revisão administrativa; os restantes serão importados normalmente.':'')+' A operação será transaccional e poderá ser revertida se não houver edições posteriores.';
  if(!confirm(confirmMessage))return;
  $('sge-oper-import-confirm').disabled=true;
