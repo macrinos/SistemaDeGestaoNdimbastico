@@ -3107,6 +3107,8 @@ function applyPermissions() {
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
   const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
+  const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+  if (btnGerirProfessores) btnGerirProfessores.style.display = isAdmin ? '' : 'none';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
   // Garantir que elementos que foram ocultados para um professor
@@ -3218,8 +3220,6 @@ function applyPermissions() {
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
-    const btnGerirProfessores = document.getElementById('btn-gerir-professores');
-    if (btnGerirProfessores) btnGerirProfessores.style.display = 'none';
     // Bloquear botão "Concluir Ano Lectivo"
     const btnConcluirAno = document.getElementById('btn-concluir-ano');
     if (btnConcluirAno) {
@@ -4679,6 +4679,12 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
 
+  // Admins não VIP não podem abrir directamente as separadores administrativas.
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
+
   // Certificados e respectivos documentos são reservados ao administrador.
   if (name === 'certificados' && !isAdmin) {
     toast('A aba Certificados está disponível apenas para o administrador.','warning');
@@ -4712,6 +4718,7 @@ function showTab(name){
 function onLoad(n) {
   if (!currentUser) return;
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
 
   // Sync automático para tabs que precisam de notas actualizadas dos professores
@@ -4761,6 +4768,8 @@ async function sincronizarNotasDoSupabase() {
 }
 
 function _carregarTab(n) {
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
