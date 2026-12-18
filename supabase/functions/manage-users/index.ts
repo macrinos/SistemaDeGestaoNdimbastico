@@ -482,8 +482,8 @@ Deno.serve(async(req:Request)=>{
       const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authBanRestore});
       const {data:authRestoreData,error:authVerifyError}=await db.auth.admin.getUserById(id);
       const restoredUntil=Date.parse(String(authRestoreData?.user?.banned_until||""));
-      const banStateRestored=authWasBanned
-       ?Number.isFinite(restoredUntil)&&Math.abs(restoredUntil-authBanRestoreUntil)<=5000
+      const banStateRestored=authWasBanned&&authBanRestoreUntil>Date.now()
+       ?Number.isFinite(restoredUntil)&&Math.abs(restoredUntil-authBanRestoreUntil)<=30000
        :!authUserIsBanned(authRestoreData?.user);
       if(authVerifyError||!authRestoreData?.user||!banStateRestored)
        authRollback.push("Auth: não foi possível confirmar a reposição do estado e da duração do bloqueio anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
