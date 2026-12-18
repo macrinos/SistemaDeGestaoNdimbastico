@@ -126,7 +126,13 @@ test('preserva associação confirmada e alerta Verificar Aluno para reprovado n
   schoolYear:'2025/2026',existingStudents:[{id:'prior-7',masterId:'master-7',nome:'Ana Maria',classe:'7',anoLectivo:'2024/2025'}]});
  assert.equal(p.can_commit,true);
  assert.equal(p.summary.needs_transition_review,1);
- assert.equal(p.summary.matched_students,1);
+ assert.equal(p.summary.matched_students,1,'A associação confirmada conta mesmo quando a progressão aguarda revisão.');
+ assert.equal(p.summary.importable_students,0);
+ assert.equal(p.summary.pending_review,1);
+ assert.equal(p.payload.students.length,0);
+ assert.equal(p.payload.pending_review_students.length,1);
+ assert.equal(p.payload.pending_review_students[0].item.student.masterId,'master-7');
+ assert.equal(p.payload.pending_review_students[0].item.requires_transition_review,true);
  assert.equal(p.warnings.some(w=>w.code==='failed_student_appears_promoted'),true);
  assert.equal(p.students[0].student.masterId,'master-7');
  assert.equal(p.students[0].student.academicRosterReview,'VERIFICAR ALUNO');
@@ -148,22 +154,32 @@ test('associação existente cria nova matrícula mantendo masterId',()=>{
  assert.equal(p.can_commit,true);assert.equal(p.students[0].student.masterId,'master-1');
  assert.notEqual(p.students[0].student.id,'old-1');
 });
-test('correspondência ambígua bloqueia confirmação',()=>{
+test('correspondência ambígua fica pendente sem bloquear a importação parcial',()=>{
  const p=Import.buildPreview({workbooks:[workbook([row({match_status:'manual_review',match_candidates:[{id:'x'}]})])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='identity_review'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.importable_students,0);
+ assert.equal(p.summary.pending_review,1);
+ assert.equal(p.payload.pending_review_students.length,1);
+ assert.ok(p.warnings.some(w=>w.code==='identity_pending_review'));
 });
-test('mantém alunos com correspondência ambígua na pré-visualização para revisão manual',()=>{
+test('mantém correspondência ambígua visível na fila de revisão administrativa',()=>{
  const source=row({match_status:'manual_review',match_candidates:[{id:'existing-1',name:'Ana Maria'}]});
  const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
  assert.equal(p.students.length,1);
  assert.equal(p.students[0].match_status,'manual_review');
- assert.equal(p.can_commit,false);
- assert.ok(p.errors.some(e=>e.code==='identity_review'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.pending_review,1);
+ assert.equal(p.payload.pending_review_students[0].candidates[0].id,'existing-1');
+ assert.equal(p.payload.students.length,0);
 });
-test('reconciliação impossível bloqueia confirmação',()=>{
- const r=row({reconciliation:{summary:{review:1},results:[{status:'review_required_formula'}]}});
+test('reconciliação sem classificação oficial correspondente fica pendente',()=>{
+ const r=row({reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',discipline_variant:'',grade_type:'MT1',status:'review_required_formula'}]},
+  final_grades:row().final_grades.filter(g=>g.grade_type!=='MT1')});
  const p=Import.buildPreview({workbooks:[workbook([r])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.importable_students,0);
+ assert.equal(p.summary.pending_review,1);
+ assert.ok(p.payload.pending_review_students[0].reasons.some(reason=>reason.code==='grade_reconciliation_review'));
 });
 test('MFD oficial da Pauta Final prevalece sem arredondar MT intermédios',()=>{
  const r=row({final_grades:[{discipline_name:'Matemática',grade_type:'MT1',grade_value:11},{discipline_name:'Matemática',grade_type:'MT2',grade_value:12},{discipline_name:'Matemática',grade_type:'MT3',grade_value:13},{discipline_name:'Matemática',grade_type:'MFD',grade_value:15}]});
@@ -213,12 +229,13 @@ test('Pauta Final permite preparar classificações quando a Mini-Pauta inteira 
  assert.equal(p.students[0].notes[0].mt1,11);
  assert.ok(p.warnings.some(w=>w.code==='official_final_only'));
 });
-test('divergência sem classificação correspondente na Pauta Final continua bloqueada',()=>{
- const source=row({reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',grade_type:'MT1',status:'review_required_formula'}]},
+test('divergência sem classificação correspondente na Pauta Final fica em revisão individual',()=>{
+ const source=row({reconciliation:{summary:{review:1},results:[{discipline_code:'matematica',discipline_variant:'',grade_type:'MT1',status:'review_required_formula'}]},
   final_grades:row().final_grades.filter(g=>g.grade_type!=='MT1')});
  const p=Import.buildPreview({workbooks:[workbook([source])],schoolYear:'2024/2025'});
- assert.equal(p.can_commit,false);
- assert.ok(p.errors.some(e=>e.code==='grade_reconciliation_review'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.pending_review,1);
+ assert.ok(p.payload.pending_review_students[0].reasons.some(reason=>reason.code==='grade_reconciliation_review'));
 });
 test('aluno com Mini-Pautas sem linha na Pauta Final é incluído e fica assinalado',()=>{
  const r=row({final_grades:[],diagnostics:{has_final:false,has_mini:true}});
@@ -243,10 +260,13 @@ test('confirmação chama apenas RPC transaccional e não escreve directamente',
  const result=await Import.commitPreview(client,p);
  assert.equal(call.name,'sge_commit_operational_year_import');assert.equal(result.batch_id,'b1');
 });
-test('bloqueia chamada RPC quando preview tem erros',async()=>{
+test('bloqueia chamada RPC quando preview tem erro estrutural',async()=>{
  let called=false;const client={rpc:async()=>{called=true;return {data:null,error:null};}};
- const p=Import.buildPreview({workbooks:[workbook([row({match_status:'manual_review'})])],schoolYear:'2024/2025'});
- await assert.rejects(()=>Import.commitPreview(client,p));assert.equal(called,false);
+ const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2025/2026'});
+ assert.equal(p.can_commit,false);
+ assert.ok(p.errors.some(error=>error.code==='year_mismatch'));
+ await assert.rejects(()=>Import.commitPreview(client,p));
+ assert.equal(called,false);
 });
 test('reversão chama RPC específica e não apaga registos no cliente',async()=>{
  let call;const client={rpc:async(name,args)=>{call={name,args};return {data:{rolled_back:true},error:null};}};
