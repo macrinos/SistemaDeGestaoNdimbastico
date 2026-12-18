@@ -465,7 +465,7 @@ Deno.serve(async(req:Request)=>{
       if(snapshots[0].row.role!=="teacher")extra={};
       if(b.classes!==undefined)extra.classes=arr(b.classes);
       if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
-      if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
+      if(b.disciplinas!==undefined&&snapshots[0].row.role==="teacher")extra.disciplinas=arr(b.disciplinas);
       const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
      }
      await saveMirror(db,p,extra);
