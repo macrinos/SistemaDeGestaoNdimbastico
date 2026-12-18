@@ -23,12 +23,17 @@ const importCode = html.slice(helperStart, helperEnd) + '\n' +
 
 function stripManageUsersTypes(code) {
   return code
-    .replace(new RegExp('\\?:string', 'g'), '')
-    .replace(new RegExp(':any\\[\\]', 'g'), '')
-    .replace(new RegExp(':any', 'g'), '')
-    .replace(new RegExp(':string', 'g'), '')
-    .replace(new RegExp('<string,any>', 'g'), '')
-    .replace(new RegExp(':\\[string,any\\]', 'g'), '');
+    .replace(/\\?:string\\b/g, '')
+    .replace(/\\?:boolean\\b/g, '')
+    .replace(/\\?:number\\b/g, '')
+    .replace(/:any\\[\\]/g, '')
+    .replace(/:any\\b/g, '')
+    .replace(/:string\\b/g, '')
+    .replace(/:boolean\\b/g, '')
+    .replace(/:number\\b/g, '')
+    .replace(/<string,\\s*any>/g, '')
+    .replace(/<string>/g, '')
+    .replace(/:\\s*\\[string,\\s*any\\]/g, '');
 }
 
 function clone(value) {
@@ -356,10 +361,7 @@ test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots
   const end = fnSource.indexOf('Deno.serve(', start);
   assert.ok(start >= 0 && end > start, 'Função syncTeacherRoster não encontrada.');
 
-  const code = fnSource.slice(start, end)
-    .replace(/:any\[\]/g, '')
-    .replace(/:any/g, '')
-    .replace(/new Set<string>/g, 'new Set');
+  const code = stripManageUsersTypes(fnSource.slice(start, end));
 
   const initialProfiles = [
     { id: 'auth-operacional', teacher_id: 'op-1', role: 'teacher' },
@@ -445,6 +447,7 @@ test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots
     from: table => queryBuilder(table),
     auth: {
       admin: {
+        listUsers: async () => ({ data: { users: [] }, error: null }),
         deleteUser: async id => {
           deletedAuthIds.push(String(id));
           return { error: null };
@@ -650,7 +653,10 @@ test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   assert.ok(sync.includes('upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true)'), 'O perfil deve ser actualizado com o e-mail validado.');
   const saveStart = source.indexOf('if(action==="save_teacher_roster"){');
   const saveEnd = source.indexOf('if(action==="sync_teachers"){', saveStart);
-  assert.match(source.slice(saveStart, saveEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
+  assert.ok(source.slice(saveStart, saveEnd).includes('assertRosterAccountEmailsStable(previousRows,incomingRows)'), 'A gravação deve validar a estabilidade dos e-mails antes de guardar o roster.');
+  const emailGuardStart = source.indexOf('function assertRosterAccountEmailsStable(');
+  const emailGuardEnd = source.indexOf('async function requireAdmin(', emailGuardStart);
+  assert.match(source.slice(emailGuardStart, emailGuardEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
 });
 
 test('sessão offline nunca herda o estatuto VIP guardado em cache', async () => {
@@ -778,7 +784,7 @@ test('validação de e-mail impede divergência entre Auth, perfil e Força de T
   const end = source.indexOf('async function syncTeacherRoster(', start);
   assert.ok(start >= 0 && end > start, 'Validador de e-mail não encontrado.');
   const sandbox = {};
-  const isolated = 'const str=(v,n=160)=>String(v??"").trim().slice(0,n);\\n' + stripManageUsersTypes(source.slice(start, end));
+  const isolated = 'const str=(v,n=160)=>String(v??"").trim().slice(0,n);\n' + stripManageUsersTypes(source.slice(start, end));
   vm.runInNewContext(isolated, sandbox, { timeout: 3000 });
   assert.equal(sandbox.validatedTeacherEmail('user@example.com', 'user@example.com', ''), 'user@example.com');
   assert.equal(sandbox.validatedTeacherEmail('User@Example.com', 'user@example.com', 'USER@example.com'), 'user@example.com');
