@@ -153,7 +153,7 @@ async function apply(changeId,version=1){
   assert.equal(identityRolled.full_name,'Aluno Histórico');
   assert.equal(identityRolled.process_number,null);
   const laterRolled=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2025'")).rows[0];
-  assert.equal(laterRolled.nome,'Aluno Histórico');
+  assert.equal(laterRolled.nome,null,'O rollback deve restaurar a ausência original do campo nome no registo operacional.');
   assert.equal(laterRolled.processo,null);
   const conflictRolled=(await db.query("select data->>'nome' nome,data->>'processo' processo from public.alunos where id='history-student-2026'")).rows[0];
   assert.equal(conflictRolled.nome,null);
