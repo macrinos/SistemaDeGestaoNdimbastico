@@ -19,6 +19,32 @@ function assertAdminActionAccess(profile,isVip,action){
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
+function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
+ const previous=new Set(previousRows.map((t:any)=>String(t.id)));
+ const incoming=new Set(incomingRows.map((t:any)=>String(t.id)));
+ const removed=[...previous].filter(id=>!incoming.has(id));
+ if(removed.length)throw new Error("Apenas o Administrador VIP pode remover professores ou contas da lista operacional.");
+ const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
+ const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
+ for(const previousRow of previousRows){
+  if(!previousRow.authUserId)continue;
+  const next=incomingById.get(String(previousRow.id));
+  if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))throw new Error("Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes.");
+ }
+ for(const next of incomingRows){
+  if(!next.authUserId)continue;
+  const previousRow=previousById.get(String(next.id));
+  if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))throw new Error("Apenas o Administrador VIP pode associar contas existentes a professores.");
+ }
+}
+function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
+ const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
+ for(const next of incomingRows){
+  const previous=previousById.get(String(next.id));
+  if(previous?.authUserId&&str(next.email,254).toLowerCase()&&str(next.email,254).toLowerCase()!==str(previous.email,254).toLowerCase())
+   throw new Error("O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho. Use a operação própria de gestão de conta.");
+ }
+}
 async function requireAdmin(req:Request, action:string){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
@@ -209,26 +235,11 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
-   if(!isVip&&Array.isArray(old?.data?.profs)){
-    const previous=new Set(old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
-    const incoming=new Set(roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
-    const removed=[...previous].filter(id=>!incoming.has(id));
-    if(removed.length)return response(403,{error:"Apenas o Administrador VIP pode remover professores ou contas da lista operacional. Os restantes campos podem ser editados sem remover contas."});
+   if(Array.isArray(old?.data?.profs)){
     const previousRows=old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
     const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-    const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
-    const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
-    for(const previousRow of previousRows){
-     if(!previousRow.authUserId)continue;
-     const next=incomingById.get(String(previousRow.id));
-     if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))return response(403,{error:"Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes."});
-     if(str(next.email,254).toLowerCase()&&str(next.email,254).toLowerCase()!==str(previousRow.email,254).toLowerCase())return response(403,{error:"O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho. Use a operação própria de gestão de conta."});
-    }
-    for(const next of incomingRows){
-     if(!next.authUserId)continue;
-     const previousRow=previousById.get(String(next.id));
-     if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))return response(403,{error:"Apenas o Administrador VIP pode associar contas existentes a professores."});
-    }
+    assertRosterAccountEmailsStable(previousRows,incomingRows);
+    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    }
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
