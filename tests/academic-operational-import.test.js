@@ -136,7 +136,7 @@ test('preserva associação confirmada e alerta Verificar Aluno para reprovado n
  assert.equal(p.warnings.some(w=>w.code==='failed_student_appears_promoted'),true);
  assert.equal(p.students[0].student.masterId,'master-7');
  assert.equal(p.students[0].student.academicRosterReview,'VERIFICAR ALUNO');
- assert.equal(p.payload.students[0].requires_transition_review,true);
+ assert.equal(p.payload.pending_review_students[0].item.requires_transition_review,true);
 });
 test('pré-visualiza e prepara aluno, matrícula e notas sem gravar',()=>{
  const p=Import.buildPreview({workbooks:[workbook()],schoolYear:'2024/2025'});
