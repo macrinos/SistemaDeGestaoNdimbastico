@@ -14,7 +14,7 @@ function applyPreviewOnlyLock(){
 function isMissingOperationalTable(error){
  const code=String(error?.code||'');
  const message=String(error?.message||'');
- return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|academic_history_student_links|academic_history_enrollments/i.test(message);
+ return (code==='PGRST205'||code==='PGRST204'||code==='42P01'||code==='42703')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|operational_year_roster_reconcile_pending_reviews|partial_parent|academic_history_student_links|academic_history_enrollments/i.test(message);
 }
 function invalidatePreview(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
@@ -224,8 +224,11 @@ async function loadBooks(){
    workbooks:state.books,existingStudents:state.existing,schoolYear:year,isFirstOperationalYear:!state.hasOperationalYears
   });
   const {error:rosterBatchError}=await c.from('operational_year_roster_reconcile_batches').select('batch_id').limit(1);
-  if(rosterBatchError&&isMissingOperationalTable(rosterBatchError))state.previewOnly=true;
+  const {error:rosterReviewError}=await c.from('operational_year_roster_reconcile_pending_reviews').select('review_id').limit(1);
+  if((rosterBatchError&&isMissingOperationalTable(rosterBatchError))||
+     (rosterReviewError&&isMissingOperationalTable(rosterReviewError)))state.previewOnly=true;
   else if(rosterBatchError)throw rosterBatchError;
+  else if(rosterReviewError)throw rosterReviewError;
   applyPreviewOnlyLock();renderPreview();
   setStatus(state.previewOnly?'Pré-visualização de roster apenas: migração SQL pendente. Nenhum dado foi gravado.':
    'Reconciliação nominal preparada. IDs actuais serão preservados; classificações anteriores não serão copiadas.');
