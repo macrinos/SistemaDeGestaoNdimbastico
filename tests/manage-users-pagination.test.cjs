@@ -88,7 +88,7 @@ test('listAllRows não devolve resultados parciais quando uma página falha', as
 test('authBanRestoreDuration conserva o tempo restante do bloqueio em segundos', () => {
   const until = new Date(Date.now()+60000).toISOString();
   const duration = sandbox.authBanRestoreDuration({banned_until:until});
-  assert.match(duration,/^\\d+s$/);
+  assert.match(duration,/^\d+s$/);
   const seconds = Number(duration.slice(0,-1));
   assert.ok(seconds>=1 && seconds<=60, 'O tempo restante deve ser restaurado sem criar um bloqueio de longa duração.');
 });
