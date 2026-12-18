@@ -74,10 +74,11 @@
           continue;
         }
         const match=statusOf(row);
+        const rowAdminReviewReasons=[];
         if(match==='manual_review'){
-          errors.push({code:'identity_review',student:row.source_full_name,file:book.fileName||'',candidates:row.match_candidates||[]});
-          // Mantém a linha na pré-visualização para permitir decisão manual.
-          // A confirmação continua bloqueada até escolher identidade ou "novo aluno".
+          rowAdminReviewReasons.push({code:'identity_review',message:'Identidade ambígua: exige associação ou confirmação administrativa.'});
+          warnings.push({code:'identity_pending_review',student:row.source_full_name,file:book.fileName||'',
+            message:'Este aluno ficará pendente de revisão administrativa; os restantes alunos da turma podem ser importados.'});
         }
         if(row.requires_transition_review){
           warnings.push({code:'failed_student_appears_promoted',student:row.source_full_name,file:book.fileName||'',
@@ -90,7 +91,7 @@
           const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
           return !official||official.grade_value===null||official.grade_value===undefined||!Number.isFinite(Number(official.grade_value));
         });
-        if(unresolvedReviews.length)errors.push({code:'grade_reconciliation_review',student:row.source_full_name,file:book.fileName||'',count:unresolvedReviews.length,details:unresolvedReviews});
+        if(unresolvedReviews.length)rowAdminReviewReasons.push({code:'grade_reconciliation_review',message:'Existem classificações sem reconciliação segura.',count:unresolvedReviews.length,details:unresolvedReviews});
         const overriddenReviews=reviewResults.filter(result=>{
           const official=officialBySlot.get([result.discipline_code,result.discipline_variant||'',result.grade_type].join('|'));
           return !!official&&official.grade_value!==null&&official.grade_value!==undefined&&Number.isFinite(Number(official.grade_value));
@@ -102,7 +103,7 @@
           })});
         if(!row.diagnostics?.has_final)warnings.push({code:'missing_final_row_included',student:row.source_full_name,file:book.fileName||'',message:'Aluno incluído com as classificações disponíveis nas Mini-Pautas. A ausência de linha na Pauta Final fica registada; nenhum valor oficial em falta foi inventado.'});
         if(!row.diagnostics?.has_mini&&!officialGrades.some(g=>g.grade_value!==null&&g.grade_value!==undefined&&Number.isFinite(Number(g.grade_value)))){
-          errors.push({code:'mini_pauta_missing',student:row.source_full_name,file:book.fileName||'',message:'Sem Mini-Pauta e sem classificações oficiais utilizáveis na Pauta Final.'});
+          rowAdminReviewReasons.push({code:'mini_pauta_missing',message:'Sem Mini-Pauta e sem classificações oficiais utilizáveis na Pauta Final.'});
         }else if(!row.diagnostics?.has_mini){
           warnings.push({code:'official_final_only',student:row.source_full_name,file:book.fileName||'',count:officialGrades.length,
             message:'Mini-Pauta ausente; foram preparadas apenas as classificações existentes na Pauta Final.'});
@@ -209,21 +210,28 @@
               official_source_sheet:official?.source_sheet||'',official_source_cell:official?.source_cell||''});
           }
         }
-        students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,fileName:book.fileName||meta.file_name||''});
+        students.push({source:row,student,notes:[...byDiscipline.values()],match_status:match,matched_existing_id:matched?.id||null,
+          admin_review_reasons:rowAdminReviewReasons,fileName:book.fileName||meta.file_name||''});
       }
     }
-    if(!students.length)errors.push({code:'no_operational_students',message:'Não existem alunos com classificações válidas para importar neste ano lectivo.'});
+    const importableStudents=students.filter(x=>!(x.admin_review_reasons||[]).length);
+    const pendingReviewStudents=students.filter(x=>(x.admin_review_reasons||[]).length);
+    if(!students.length)errors.push({code:'no_operational_students',message:'Não existem alunos válidos nem situações pendentes para registar neste ano lectivo.'});
     const allYears=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_school_year||schoolYear));
     if(allYears.size>1)errors.push({code:'multiple_school_years'});
     const classes=new Set(workbooks.map(b=>(b.parsed||b).metadata?.source_class_code||''));
     const groups=new Set(workbooks.map(b=>{const m=(b.parsed||b).metadata||{};return [m.source_class_code,m.source_group,m.source_shift].join('|');}));
     const fingerprintSource=students.map(x=>({file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',class:x.student.classe,group:x.student.turma,match_status:x.match_status,matched_existing_id:x.matched_existing_id||'',requires_transition_review:!!x.source.requires_transition_review,final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,grades:x.notes.map(n=>({discipline:n.discipline_code,fields:['mac1','npt1','npp1','np1','mt1','mac2','npt2','npp2','np2','mt2','mac3','npt3','np3','mt3','ne','mf','rec','_officialMfd','_officialMfdRaw'].map(k=>n[k])}))}));
-    const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource,ignored:ignoredStudents}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
-      students:students.map(x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,
-        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id,match_status:x.match_status,requires_transition_review:!!x.source.requires_transition_review})),
+    const toPayloadItem=x=>({student:x.student,notes:x.notes,source:{file:x.fileName,sheet:x.source.source_sheet,row:x.source.source_row,order_number:x.source.source_order_number||'',final_status:x.source.final_status||'',final_row_present:x.source.diagnostics?.has_final!==false,mini_row_present:x.source.diagnostics?.has_mini===true,
+        grade_audit:x.notes.flatMap(note=>note._importAudit||[])},matched_existing_id:x.matched_existing_id,match_status:x.match_status,requires_transition_review:!!x.source.requires_transition_review});
+    const pendingItems=pendingReviewStudents.map(x=>({review_id:'review_'+stableFingerprint({year:text(schoolYear),file:x.fileName,name:norm(x.source.source_full_name),order:x.source.source_order_number||'',student_id:x.student.id}),
+      student_name:x.student.nome,class_code:x.student.classe,group_name:x.student.turma,file_name:x.fileName||'',
+      reasons:x.admin_review_reasons||[],candidates:x.source.match_candidates||[],item:toPayloadItem(x)}));
+    const payload={id:uid(),fingerprint:stableFingerprint({school_year:text(schoolYear),rows:fingerprintSource,ignored:ignoredStudents,pending:pendingItems.map(x=>x.review_id)}),school_year:text(schoolYear),is_first_operational_year:!!isFirstOperationalYear,created_at:new Date().toISOString(),
+      students:importableStudents.map(toPayloadItem),pending_review_students:pendingItems,
       ignored_students:ignoredStudents,
-      diagnostics:{student_count:students.length,ignored_count:ignoredStudents.length,note_count:students.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
-    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0,summary:{students:students.length,new_students:students.filter(x=>x.match_status==='new_student').length,matched_students:students.filter(x=>['auto_matched','reviewed_candidate'].includes(x.match_status)).length,needs_transition_review:students.filter(x=>x.source.requires_transition_review).length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
+      diagnostics:{student_count:students.length,importable_count:importableStudents.length,pending_review_count:pendingItems.length,ignored_count:ignoredStudents.length,note_count:importableStudents.reduce((n,x)=>n+x.notes.length,0),class_count:classes.size,group_count:groups.size}};
+    return {payload,students,ignored_students:ignoredStudents,errors,warnings,can_commit:errors.length===0&&(importableStudents.length>0||pendingItems.length>0),summary:{students:students.length,importable_students:importableStudents.length,pending_review:pendingItems.length,new_students:importableStudents.filter(x=>x.match_status==='new_student').length,matched_students:importableStudents.filter(x=>['auto_matched','reviewed_candidate'].includes(x.match_status)).length,needs_transition_review:students.filter(x=>x.source.requires_transition_review).length,ignored_students:ignoredStudents.length,notes:payload.diagnostics.note_count,errors:errors.length,warnings:warnings.length}};
   }
   function previousSchoolYear(year){
     const match=String(year||'').match(/^(\d{4})\/(\d{4})$/);
