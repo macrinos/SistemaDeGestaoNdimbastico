@@ -3109,7 +3109,7 @@ function applyPermissions() {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
-  const isTeacher = currentUser.role === 'teacher';
+  const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
   // Garantir que elementos que foram ocultados para um professor
