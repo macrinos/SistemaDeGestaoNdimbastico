@@ -195,7 +195,7 @@ function forcaDate(c){
  return '';
 }
 function forcaFindExisting(r,used){
- const all=(DB.profs||[]).filter(p=>!used.has(String(p.id)));
+ const all=(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&!used.has(String(p.id)));
  if(r.agente){const a=all.filter(p=>String(p.ag||'').trim()===r.agente);if(a.length===1)return{p:a[0],method:'agente'};if(a.length>1)return{p:null,method:'ambiguo-agente',ambiguous:true};}
  const n=forcaNorm(r.nome),m=all.filter(p=>forcaNorm(p.nome)===n);
  if(m.length===1)return{p:m[0],method:'nome-exacto'};
