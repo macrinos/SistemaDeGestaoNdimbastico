@@ -39,7 +39,7 @@ create index if not exists operational_year_import_batches_year_idx
   on public.operational_year_import_batches(school_year,created_at desc);
 
 create table if not exists public.operational_year_import_pending_reviews (
-  review_id text primary key,
+  review_id text not null,
   batch_id text not null references public.operational_year_import_batches(batch_id) on delete cascade,
   school_year text not null,
   student_name text not null,
@@ -54,7 +54,8 @@ create table if not exists public.operational_year_import_pending_reviews (
   resolved_student_id text,
   created_at timestamptz not null default now(),
   resolved_at timestamptz,
-  resolved_by uuid references auth.users(id) on delete set null
+  resolved_by uuid references auth.users(id) on delete set null,
+  primary key(batch_id,review_id)
 );
 create index if not exists operational_year_import_pending_reviews_batch_idx
   on public.operational_year_import_pending_reviews(batch_id,status,created_at);
@@ -478,7 +479,8 @@ create or replace function public.sge_resolve_operational_year_import_review(
   p_batch_id text,
   p_review_id text,
   p_matched_student_id text default null,
-  p_confirm_new boolean default false
+  p_confirm_new boolean default false,
+  p_approve_existing_match boolean default false
 )
 returns jsonb
 language plpgsql
@@ -517,9 +519,10 @@ begin
   if auth.uid() is null or not private.can_manage_operational_year_import() then
     raise exception 'Apenas administradores activos podem resolver revisões.' using errcode='42501';
   end if;
-  if (p_matched_student_id is null and not p_confirm_new)
-     or (p_matched_student_id is not null and p_confirm_new) then
-    raise exception 'Seleccione um aluno existente ou confirme explicitamente um aluno novo.';
+  if ((p_matched_student_id is null and not p_confirm_new and not p_approve_existing_match)
+     or (p_matched_student_id is not null and (p_confirm_new or p_approve_existing_match))
+     or (p_confirm_new and p_approve_existing_match)) then
+    raise exception 'Seleccione um candidato, confirme a associação existente ou confirme explicitamente um aluno novo.';
   end if;
 
   select * into v_batch from public.operational_year_import_batches
@@ -550,13 +553,18 @@ begin
     raise exception 'O aluno pendente já existe operacionalmente. Não será duplicado.';
   end if;
 
-  v_matched_id:=null;
-  if p_matched_student_id is not null then
-    if not exists(select 1 from jsonb_array_elements(coalesce(v_review.candidates,'[]'::jsonb)) as candidate(value)
-      where candidate.value->>'id'=p_matched_student_id) then
-      raise exception 'O aluno seleccionado não pertence aos candidatos desta revisão.';
-    end if;
-    select data into v_candidate_data from public.alunos where id=p_matched_student_id;
+  v_matched_id:=case when p_approve_existing_match then nullif(v_item->>'matched_existing_id','') else p_matched_student_id end;
+  if p_approve_existing_match and v_matched_id is null then
+    raise exception 'Esta pendência não contém uma associação automática para confirmar.';
+  end if;
+  if p_matched_student_id is not null and not exists(
+    select 1 from jsonb_array_elements(coalesce(v_review.candidates,'[]'::jsonb)) as candidate(value)
+    where candidate.value->>'id'=p_matched_student_id
+  ) then
+    raise exception 'O aluno seleccionado não pertence aos candidatos desta revisão.';
+  end if;
+  if v_matched_id is not null then
+    select data into v_candidate_data from public.alunos where id=v_matched_id;
     if not found then raise exception 'O aluno seleccionado já não existe.'; end if;
     v_candidate_year:=coalesce(v_candidate_data->>'anoLectivo','');
     v_candidate_class:=upper(regexp_replace(coalesce(v_candidate_data->>'classe',v_candidate_data->>'class_code',''),'[[:space:]]+','','g'));
@@ -575,10 +583,9 @@ begin
     else
       raise exception 'O candidato já não pertence ao ano de destino nem ao ano imediatamente anterior.';
     end if;
-    v_matched_id:=p_matched_student_id;
     v_item:=jsonb_set(v_item,'{matched_existing_id}',to_jsonb(v_matched_id),true);
     v_item:=jsonb_set(v_item,'{match_status}',to_jsonb('reviewed_candidate'::text),true);
-    v_student:=jsonb_set(v_student,'{masterId}',to_jsonb(coalesce(nullif(v_candidate_data->>'masterId',''),p_matched_student_id)),true);
+    v_student:=jsonb_set(v_student,'{masterId}',to_jsonb(coalesce(nullif(v_candidate_data->>'masterId',''),v_matched_id)),true);
     v_item:=jsonb_set(v_item,'{student}',v_student,true);
   else
     v_item:=jsonb_set(v_item,'{matched_existing_id}','null'::jsonb,true);
@@ -707,7 +714,7 @@ begin
     'notes_imported',jsonb_array_length(coalesce(v_item->'notes','[]'::jsonb)));
 end;
 $resolve$;
-revoke all on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) from public,anon;
+revoke all on function public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean) from public,anon;
 grant execute on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) to authenticated;
 
 revoke all on function public.sge_commit_operational_year_import(jsonb) from public,anon;
