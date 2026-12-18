@@ -206,7 +206,12 @@ begin
         jsonb_build_array(jsonb_build_object('code','roster_item_requires_review','message',v_message,'sqlstate',v_sqlstate)),
         coalesce(v_item->'source'->'match_candidates',v_item->'candidates','[]'::jsonb),
         v_item,v_sqlstate,v_message
-      );
+      ) returning review_id into v_pending_id;
+      insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
+      values('operational_roster_reconcile_review',v_pending_id::text,'created',
+        jsonb_build_object('batch_id',v_batch,'student_id',v_student_id,'school_year',v_year,
+          'class_code',v_class,'group_name',v_group,'error_code',v_sqlstate),
+        'Registo colocado em revisão administrativa na reconciliação nominal.',auth.uid());
       v_pending:=v_pending+1;
     end;
   end loop;
