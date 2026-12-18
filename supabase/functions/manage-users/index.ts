@@ -361,7 +361,7 @@ Deno.serve(async(req:Request)=>{
     const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"admin",cargo=labels[role];
     try{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
-     let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
       const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
