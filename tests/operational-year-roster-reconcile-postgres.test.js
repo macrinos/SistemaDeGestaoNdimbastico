@@ -132,6 +132,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(secondResult.rows[0].result.pending_review_count,3,
   'Os casos de identidade ambígua e referência inválida devem ficar numa fila própria.');
  assert.equal(secondResult.rows[0].result.verificar_aluno,1);
+ const childBatch=(await db.query("select batch_id from public.operational_year_roster_reconcile_batches where partial_child_of='roster-2025' limit 1")).rows[0].batch_id;
+ await assert.rejects(()=>db.query("select public.sge_rollback_operational_year_roster_reconcile($1)",[childBatch]),
+  /sublote pertence a uma reconciliação parcial/i);
  const pendingRows=(await db.query("select review_id,error_message,candidates from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='pending' order by created_at")).rows;
  assert.equal(pendingRows.length,3);
  const identityPending=pendingRows.find(row=>String(row.error_message).startsWith('IDENTITY_REVIEW_REQUIRED:')&&row.candidates.length);
