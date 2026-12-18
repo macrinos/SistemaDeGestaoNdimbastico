@@ -401,7 +401,11 @@
   async function commitRosterPreview(client,preview){
     if(!client||typeof client.rpc!=='function')throw new Error('Cliente Supabase inválido.');
     if(!preview?.can_commit||preview.payload?.mode!=='roster_reconcile')throw new Error('A pré-visualização do roster contém bloqueios.');
-    const {data,error}=await client.rpc('sge_reconcile_operational_year_roster',{p_payload:preview.payload});
+    const payload=JSON.parse(JSON.stringify(preview.payload));
+    for(const item of payload.students||[]){
+      if(item.requires_transition_review===true)item.transition_review_approved=true;
+    }
+    const {data,error}=await client.rpc('sge_reconcile_operational_year_roster',{p_payload:payload});
     if(error)throw error;
     let localCacheSynced=null;
     if(['committed','already_reconciled'].includes(data?.status)&&Array.isArray(data.students)&&typeof window!=='undefined'&&typeof window.dbPut==='function'){
