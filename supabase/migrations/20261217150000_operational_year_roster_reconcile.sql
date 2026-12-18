@@ -593,12 +593,15 @@ begin
     if v_item.student_created and v_has_notes then
       raise exception 'O aluno % já tem notas operacionais; a reversão não pode apagar o registo.',v_item.student_id;
     end if;
-    if v_item.student_created and exists(
+    -- Não remover um vínculo criado por este lote se a identidade já tiver
+    -- continuidade em anos posteriores, mesmo quando o aluno/matrícula de
+    -- destino já existiam antes da reconciliação.
+    if (v_item.student_created or v_item.link_created or v_item.previous_link_created) and exists(
       select 1 from public.academic_history_student_links l
       where l.academic_student_id=v_item.academic_student_id
         and l.current_school_year>v_batch.school_year
     ) then
-      raise exception 'O aluno % já está associado a um ano posterior. Reverta primeiro os anos posteriores.',v_item.student_id;
+      raise exception 'A identidade do aluno % já está associada a um ano posterior. Reverta primeiro os anos posteriores.',v_item.student_id;
     end if;
     if v_item.enrollment_created and exists(
       select 1 from public.academic_history_enrollments e
