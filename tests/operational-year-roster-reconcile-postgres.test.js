@@ -116,6 +116,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-unconfirmed-student'")).rows[0].n,0);
  repeaterStudent.masterId=bentoFirst.masterId;repeaterStudent.processo='P-002';repeaterStudent.matricula='MAT-002';
  const ambiguousStudent=student({id:'roster-manual-review-2025',year:'2025/2026',classCode:'8',group:'B',name:'Carlos Manuel'});
+ ambiguousStudent.masterId='master-charlie';ambiguousStudent.processo='P-003';ambiguousStudent.matricula='MAT-003';
  const ambiguousItem=item(ambiguousStudent,{row:18});
  ambiguousItem.match_status='manual_review';
  ambiguousItem.admin_review_reason='IDENTITY_REVIEW_REQUIRED: correspondência ambígua.';
