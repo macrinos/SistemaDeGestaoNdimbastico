@@ -72,7 +72,7 @@ create index if not exists operational_year_import_pending_reviews_year_idx
 -- distinção e provocava colisões entre componentes da mesma disciplina.
 -- Detectar duplicados antes de substituir a chave. A migração deve falhar
 -- sem remover dados caso já existam registos incompatíveis com a nova unicidade.
-do $
+do $$
 declare v_duplicates bigint;
 begin
   select count(*) into v_duplicates
@@ -91,7 +91,7 @@ begin
     raise exception 'Migração bloqueada: existem % combinações duplicadas em academic_history_grades para a nova chave de unicidade.',v_duplicates;
   end if;
 end;
-$;
+$$;
 
 alter table public.academic_history_grades
   drop constraint if exists academic_history_grades_unique;
