@@ -392,8 +392,10 @@ Deno.serve(async(req:Request)=>{
    const pmap=new Map(permissions.map((x:any)=>[x.user_id,x.data||{}]));
    const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
    const amap=new Map(allAuthUsers.map((x:any)=>[x.id,x]));
-   const users=profiles.map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
-   return response(200,{users,actorId:actor.id});
+   const profileIds=new Set(profiles.map((p:any)=>String(p.id)));
+   const orphanAuthAccounts=allAuthUsers.filter((a:any)=>!profileIds.has(String(a.id))).map((a:any)=>({id:a.id,email:a.email||"",createdAt:a.created_at||null,lastSignInAt:a.last_sign_in_at||null,invitedAt:a.invited_at||null}));
+   const users=profiles.map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},authAccountMissing:!a.id,lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
+   return response(200,{users,actorId:actor.id,orphanAuthAccounts});
   }
   if(action==="invite"){
    const name=str(b.full_name),email=str(b.email,254).toLowerCase(),role=str(b.role,60),disc=arr(b.disciplinas),classes=arr(b.classes),turmas=arr(b.turmas);
@@ -401,9 +403,10 @@ Deno.serve(async(req:Request)=>{
    if(!roles.has(role))return response(400,{error:"Cargo inválido."});
    const {data:inv,error:ie}=await db.auth.admin.inviteUserByEmail(email,{data:{full_name:name,sge_password_setup_required:true},redirectTo:"https://sge152515unificado.netlify.app/"});if(ie||!inv.user)throw ie||new Error("Não foi possível enviar o convite.");
    try{
-    const {data:p,error:pe}=await db.from("profiles").upsert({id:inv.user.id,full_name:name,email,role,status:"pending",disciplinas:disc,permissions:{}},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
-    const extra={disciplinas:disc,classes,turmas};const {error:te}=await db.from("teacher_permissions").upsert({user_id:p.id,data:extra},{onConflict:"user_id"});if(te)throw te;
-    await saveMirror(db,p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes,turmas},message:"Convite enviado; o utilizador define a própria palavra-passe."});
+    const {data:p,error:pe}=await db.from("profiles").upsert({id:inv.user.id,teacher_id:null,full_name:name,email,role,status:"pending",disciplinas:role==="teacher"?disc:[],permissions:{}},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
+    const extra=role==="teacher"?{disciplinas:disc,classes,turmas}:{};
+    if(role==="teacher"){const {error:te}=await db.from("teacher_permissions").upsert({user_id:p.id,data:extra},{onConflict:"user_id"});if(te)throw te;}
+    await saveMirror(db,p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes:extra.classes||[],turmas:extra.turmas||[]},message:"Convite enviado; o utilizador define a própria palavra-passe."});
    }catch(e){
     const cleanupErrors:any[]=[];
     for(const [table,key] of [["users","id"],["teacher_permissions","user_id"],["profiles","id"]] as string[][]){
