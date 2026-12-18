@@ -179,6 +179,9 @@ declare
   v_link record;
   v_before jsonb;
   v_after jsonb;
+  v_next_enrollment public.academic_history_enrollments%rowtype;
+  v_next_before jsonb;
+  v_next_after jsonb;
 begin
   if old.council_review_status is distinct from 'ratified'
      and new.council_review_status='ratified'
@@ -210,6 +213,39 @@ begin
          and next_e.class_code=v_next_class
     ) into v_should_flag;
 
+    if v_final_status='reprovado' and v_should_flag then
+      select * into v_next_enrollment
+        from public.academic_history_enrollments
+       where academic_student_id=v_enrollment.academic_student_id
+         and school_year=v_next_year
+         and class_code=v_next_class
+       order by attempt_number desc,updated_at desc
+       limit 1
+       for update;
+      if found then
+        v_next_before:=to_jsonb(v_next_enrollment);
+        update public.academic_history_enrollments
+           set final_status='por_apurar',
+               final_observation=case
+                 when coalesce(final_observation,'') ilike '%VERIFICAR ALUNO%' then final_observation
+                 else concat_ws(' · ',nullif(trim(final_observation),''),'VERIFICAR ALUNO')
+               end,
+               updated_at=now()
+         where id=v_next_enrollment.id
+         returning * into v_next_enrollment;
+        v_next_after:=to_jsonb(v_next_enrollment);
+        if v_next_after is distinct from v_next_before then
+          insert into public.academic_history_audit_log(
+            entity_type,entity_id,action,before_data,after_data,reason,actor_id
+          ) values(
+            'academic_history_enrollment_progression',v_next_enrollment.id::text,'updated',
+            v_next_before,v_next_after,
+            'Progressão colocada por apurar após ratificação da reprovação no ano anterior.',auth.uid()
+          );
+        end if;
+      end if;
+    end if;
+
     for v_link in
       select l.current_student_id,l.current_school_year,a.data
         from public.academic_history_student_links l
@@ -220,19 +256,6 @@ begin
     loop
       v_before:=coalesce(v_link.data,'{}'::jsonb);
       if v_final_status='reprovado' and v_should_flag then
-        -- Reproduz a regra já aplicada na entrada/reconciliação:
-        -- a matrícula na classe superior fica por apurar até revisão administrativa.
-        update public.academic_history_enrollments
-           set final_status='por_apurar',
-               final_observation=case
-                 when coalesce(final_observation,'') ilike '%VERIFICAR ALUNO%' then final_observation
-                 else concat_ws(' · ',nullif(trim(final_observation),''),'VERIFICAR ALUNO')
-               end,
-               updated_at=now()
-         where academic_student_id=v_enrollment.academic_student_id
-           and school_year=v_next_year
-           and class_code=v_next_class;
-
         v_after:=jsonb_set(v_before,'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true);
       else
         -- Não remover um alerta: pode ter sido criado por outra validação
