@@ -518,6 +518,34 @@ test('sincronização de perfil repõe os dados anteriores se uma escrita interm
   assert.match(fn, /reposi[cç][aã]o dos dados anteriores/);
 });
 
+test('update repõe profiles, permissões e espelho se uma etapa falhar', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="update"){');
+  const end = source.indexOf('if(action==="delete"){', start);
+  assert.ok(start >= 0 && end > start, 'Ramo update não encontrado.');
+  const branch = source.slice(start, end);
+  assert.match(branch, /readAccountSnapshots\(db,id\)/, 'A edição deve guardar o estado anterior das tabelas.');
+  assert.match(branch, /restoreAccountSnapshots\(db,snapshots,id\)/, 'A edição deve repor os dados se falhar.');
+  assert.ok(branch.indexOf('await saveMirror(db,p,extra)') < branch.indexOf('auth.admin.updateUserById'),
+    'A alteração Auth deve ser a última etapa com efeitos laterais.');
+  assert.match(branch, /auth.admin.getUserById\(id\)/, 'O estado Auth deve ser validado antes da edição.');
+});
+
+test('delete remove primeiro os registos DB e só depois Auth, com reposição em falha', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="delete"){');
+  const end = source.indexOf('return response(400,{error:"Acção desconhecida."});', start);
+  assert.ok(start >= 0 && end > start, 'Ramo delete não encontrado.');
+  const branch = source.slice(start, end);
+  assert.match(branch, /readAccountSnapshots\(db,id\)/, 'A eliminação deve guardar snapshots.');
+  assert.match(branch, /restoreAccountSnapshots\(db,snapshots,id\)/, 'A eliminação deve repor tabelas se uma operação DB falhar.');
+  const lastDbDelete = branch.lastIndexOf('.delete().eq(item.key,id)');
+  const authDelete = branch.indexOf('auth.admin.deleteUser(id)');
+  assert.ok(lastDbDelete >= 0 && authDelete > lastDbDelete,
+    'A conta Auth só pode ser eliminada depois das tabelas DB.');
+  assert.match(branch, /auth.admin.getUserById\(id\)/, 'A falha de eliminação Auth deve ser verificada.');
+});
+
 test('sync_teachers passa db e roster à função de sincronização', () => {
   const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
   const source = fs.readFileSync(fnPath, 'utf8');
