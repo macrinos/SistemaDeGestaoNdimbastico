@@ -1398,7 +1398,6 @@ function _marcarQuotaExcedida(origem) {
   if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
   if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
   if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
-  _pararWatchersNotificacao(); // cancelar os 4 onSnapshot de notificações
   clearTimeout(autoSyncTimer);
 
   // Desligar a rede — impede reconexões automáticas do WebSocket
@@ -1529,9 +1528,8 @@ function _pausarSupabaseManual() {
   if (_histPollingTimer)  { clearInterval(_histPollingTimer);  _histPollingTimer  = null; }
   if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
 
-  // 2b. Parar timer de notificações e todos os watchers onSnapshot de notificação
+  // 2b. Parar o timer das notificações administrativas.
   if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
-  _pararWatchersNotificacao();
 
   // 3. Parar sync automático
   clearTimeout(autoSyncTimer);
@@ -15016,7 +15014,6 @@ async function verificarNotificacoes() {
   const novas = [];
   const agora = Date.now();
   const isAdmin = currentUser.role === 'admin';
-  const isProf  = currentUser.role === 'teacher';
 
   try {
     // ════════════════════════════════════════════════════════════
@@ -15109,9 +15106,6 @@ function iniciarVerificacaoNotificacoes() {
   _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
 }
 
-function _pararWatchersNotificacao() {
-  // Compatibilidade com encerramento de sessão; não há watchers desta funcionalidade.
-}
 let _sgeFlashTitleTimer = null;
 function _sgeFlashTitle(msg) {
   if (_sgeFlashTitleTimer) return;
