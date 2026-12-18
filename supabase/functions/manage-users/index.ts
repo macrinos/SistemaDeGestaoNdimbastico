@@ -185,7 +185,7 @@ Deno.serve(async(req:Request)=>{
   if(action==="sync_teachers"){
    const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
    if(!row?.data||!Array.isArray(row.data.profs))return response(404,{error:"Ainda não existe uma lista partilhada de professores."});
-   const result=await syncTeacherRoster(row.data);
+   const result=await syncTeacherRoster(db,row.data);
    return response(result.failed.length?207:200,result);
   }
   if(action==="generate_teacher_accounts"){

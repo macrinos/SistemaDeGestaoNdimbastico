@@ -6,14 +6,14 @@ const path = require('node:path');
 
 const htmlPath = path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const d0Match = html.match(/const D0=(\{[\s\S]*?\});\nconst KEY=/);
+const d0Match = html.match(/const D0=(\{[\s\S]*?\});\r?\nconst KEY=/);
 assert.ok(d0Match, 'Não foi possível localizar o snapshot D0 do módulo.');
 const D0 = JSON.parse(d0Match[1]);
 
 const helperStart = html.indexOf('function forcaNorm(');
 const helperEnd = html.indexOf('\nfunction forcaView(', helperStart);
 const importerStart = html.indexOf('async function importarForca(inp){');
-const importerEnd = html.indexOf('\n\nconst dmy=', importerStart);
+const importerEnd = html.indexOf('const dmy=', importerStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'Funções auxiliares da Força de Trabalho não encontradas.');
 assert.ok(importerStart >= 0 && importerEnd > importerStart, 'Função importarForca não encontrada.');
 
@@ -247,11 +247,11 @@ test('reimportação preserva o snapshot do registo operacional anterior', async
   assert.equal(h.db.profs.some(p => String(p.id) === snapshotId), false);
 });
 
-test('manage-users preserva contas Auth de legados e snapshots, removendo apenas vínculo obsoleto', async () => {
+test('manage-users elimina apenas contas obsoletas e preserva legados, snapshots e restantes tabelas', async () => {
   const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
   const fnSource = fs.readFileSync(fnPath, 'utf8');
   const start = fnSource.indexOf('async function syncTeacherRoster(db:any,roster:any){');
-  const end = fnSource.indexOf('\n\n\nDeno.serve', start);
+  const end = fnSource.indexOf('Deno.serve(', start);
   assert.ok(start >= 0 && end > start, 'Função syncTeacherRoster não encontrada.');
 
   const code = fnSource.slice(start, end)
@@ -259,27 +259,86 @@ test('manage-users preserva contas Auth de legados e snapshots, removendo apenas
     .replace(/:any/g, '')
     .replace(/new Set<string>/g, 'new Set');
 
-  const linkedProfiles = [
+  const initialProfiles = [
     { id: 'auth-operacional', teacher_id: 'op-1', role: 'teacher' },
     { id: 'auth-legado', teacher_id: 'legacy-1', role: 'teacher' },
     { id: 'auth-snapshot', teacher_id: 'snapshot-1', role: 'teacher' },
-    { id: 'auth-obsoleto', teacher_id: 'stale-1', role: 'teacher' }
+    { id: 'auth-obsoleto', teacher_id: 'stale-1', role: 'teacher' },
+    { id: 'auth-sem-vinculo', teacher_id: null, role: 'teacher' },
+    { id: 'auth-admin', teacher_id: 'admin-1', role: 'admin' }
   ];
+
+  const tables = {
+    profiles: initialProfiles.map(row => ({ ...row })),
+    teacher_permissions: initialProfiles.map(row => ({
+      user_id: row.id,
+      permission: 'mini-pauta'
+    })),
+    users: initialProfiles.map(row => ({
+      id: row.id,
+      role: row.role
+    }))
+  };
+
   const deletedAuthIds = [];
+  const operations = [];
+
   function queryBuilder(table) {
+    assert.ok(tables[table], `Tabela inesperada: ${table}`);
+
+    const filters = [];
+    let deleting = false;
+
     const builder = {
-      deleting: false,
-      select() { return this; },
-      eq() { return this; },
-      not() { return this; },
-      delete() { this.deleting = true; return this; },
+      select() {
+        return this;
+      },
+
+      eq(column, value) {
+        filters.push(row => row[column] === value);
+        return this;
+      },
+
+      not(column, operator, value) {
+        assert.equal(operator, 'is', 'Operador .not() inesperado.');
+        assert.equal(value, null, 'Valor .not() inesperado.');
+        filters.push(row => row[column] !== null && row[column] !== undefined);
+        return this;
+      },
+
+      delete() {
+        deleting = true;
+        return this;
+      },
+
       then(resolve, reject) {
-        const result = this.deleting ? { error: null } : { data: linkedProfiles, error: null };
-        return Promise.resolve(result).then(resolve, reject);
+        try {
+          const rows = tables[table];
+          const matching = rows.filter(row => filters.every(filter => filter(row)));
+
+          if (deleting) {
+            const ids = matching.map(row => row.id ?? row.user_id);
+            operations.push({ table, ids });
+
+            const matchingSet = new Set(matching);
+            tables[table] = rows.filter(row => !matchingSet.has(row));
+
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          }
+
+          return Promise.resolve({
+            data: matching.map(row => ({ ...row })),
+            error: null
+          }).then(resolve, reject);
+        } catch (error) {
+          return Promise.reject(error).then(resolve, reject);
+        }
       }
     };
+
     return builder;
   }
+
   const db = {
     from: table => queryBuilder(table),
     auth: {
@@ -291,8 +350,10 @@ test('manage-users preserva contas Auth de legados e snapshots, removendo apenas
       }
     }
   };
+
   const sandbox = {};
   vm.runInNewContext(code, sandbox, { timeout: 5000 });
+
   const roster = {
     profs: [
       { id: 'op-1', nome: 'Professor Operacional', func: 'Professor' },
@@ -304,7 +365,55 @@ test('manage-users preserva contas Auth de legados e snapshots, removendo apenas
   };
 
   const result = await sandbox.syncTeacherRoster(db, roster);
-  assert.equal(result.removed, 1);
-  assert.equal(result.failed.length, 0);
-  assert.deepEqual(deletedAuthIds, ['auth-obsoleto']);
+
+  assert.equal(result.removed, 1, 'Deve eliminar exactamente uma conta obsoleta.');
+  assert.equal(result.failed.length, 0, 'Não devem existir falhas de sincronização.');
+
+  assert.deepEqual(deletedAuthIds, ['auth-obsoleto'],
+    'Apenas a conta Auth obsoleta pode ser eliminada.');
+
+  const expectedRemaining = [
+    'auth-operacional',
+    'auth-legado',
+    'auth-snapshot',
+    'auth-sem-vinculo',
+    'auth-admin'
+  ];
+
+  const ids = table => tables[table]
+    .map(row => row.id ?? row.user_id)
+    .sort();
+
+  assert.deepEqual(ids('profiles'), [...expectedRemaining].sort(),
+    'A tabela profiles deve preservar todos os perfis protegidos.');
+
+  assert.deepEqual(ids('teacher_permissions'), [...expectedRemaining].sort(),
+    'A tabela teacher_permissions deve preservar todas as permissões protegidas.');
+
+  assert.deepEqual(ids('users'), [...expectedRemaining].sort(),
+    'A tabela users deve preservar todos os utilizadores protegidos.');
+
+  assert.deepEqual(operations, [
+    { table: 'teacher_permissions', ids: ['auth-obsoleto'] },
+    { table: 'profiles', ids: ['auth-obsoleto'] },
+    { table: 'users', ids: ['auth-obsoleto'] }
+  ], 'As três eliminações devem atingir exclusivamente a conta obsoleta e respeitar a ordem esperada.');
+});
+
+test('sync_teachers passa db e roster à função de sincronização', () => {
+  const fnPath = path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts');
+  const source = fs.readFileSync(fnPath, 'utf8');
+
+  const start = source.indexOf('if(action==="sync_teachers"){');
+  const end = source.indexOf('if(action==="generate_teacher_accounts"){', start);
+
+  assert.ok(start >= 0 && end > start, 'Ramo sync_teachers não encontrado.');
+
+  const branch = source.slice(start, end);
+
+  assert.match(
+    branch,
+    /const result\s*=\s*await syncTeacherRoster\(db,\s*row\.data\);/,
+    'sync_teachers deve passar db e row.data a syncTeacherRoster.'
+  );
 });
