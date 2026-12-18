@@ -148,16 +148,29 @@ function teacherAssignments(t:any){
 }
 async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
- let accountStatus="active";
- if(preserveStatus){const {data:current,error:ce}=await db.from("profiles").select("status").eq("id",id).maybeSingle();if(ce)throw ce;accountStatus=current?.status||"active";}
- const {data:p,error:pe}=await db.from("profiles").upsert({
-  id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:accountStatus,disciplinas:a.disciplinas,updated_at:new Date().toISOString()
- },{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
- if(pe)throw pe;
- const extra={teacherName:name,disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas,assignments:a.assignments};
- const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
- await saveMirror(db,p,extra);
- return {profile:p,extra};
+ const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
+ const {data:oldPermission,error:pe0}=await db.from("teacher_permissions").select("*").eq("user_id",id).maybeSingle();if(pe0)throw pe0;
+ const {data:oldMirror,error:me0}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me0)throw me0;
+ let accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
+ try{
+  const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:accountStatus,disciplinas:a.disciplinas,updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+  if(pe)throw pe;
+  const extra={teacherName:name,disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas,assignments:a.assignments};
+  const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+  await saveMirror(db,p,extra);
+  return {profile:p,extra};
+ }catch(error){
+  const rollback:any[]=[];
+  const restore=async(table:string,key:string,previous:any)=>{
+   const result=previous?await db.from(table).upsert(previous,{onConflict:key}):await db.from(table).delete().eq(key,id);
+   if(result.error)rollback.push(table+": "+result.error.message);
+  };
+  await restore("users","id",oldMirror);
+  await restore("teacher_permissions","user_id",oldPermission);
+  await restore("profiles","id",oldProfile);
+  if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
+  throw error;
+ }
 }
 async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
  const name=str(t.nome,160);let accountStatus="active";
