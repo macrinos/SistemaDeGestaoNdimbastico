@@ -213,10 +213,10 @@ begin
       if coalesce(v_item->>'match_status','')='manual_review' then
         if coalesce(v_item->>'admin_review_reason','') like 'IDENTITY_REVIEW_REQUIRED:%' then
           raise exception using errcode='P0001',
-            message='IDENTITY_REVIEW_REQUIRED: '||coalesce(v_item->>'admin_review_reason','Identidade ambígua.');
+            message=coalesce(v_item->>'admin_review_reason','IDENTITY_REVIEW_REQUIRED: Identidade ambígua.');
         else
           raise exception using errcode='P0001',
-            message='ROSTER_REVIEW_REQUIRED: '||coalesce(v_item->>'admin_review_reason','Associação insegura.');
+            message=coalesce(v_item->>'admin_review_reason','ROSTER_REVIEW_REQUIRED: Associação insegura.');
         end if;
       end if;
       v_result:=public.sge_reconcile_operational_year_roster_single_student(v_child_payload);
