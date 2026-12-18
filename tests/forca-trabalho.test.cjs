@@ -546,6 +546,29 @@ test('sincronização de funcionário remove permissões pedagógicas antigas e 
   assert.match(fn, /teacher_permissions: /);
 });
 
+
+test('listagem identifica perfis sem conta Auth e contas Auth sem perfil', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="list"){');
+  const end = source.indexOf('if(action==="invite"){', start);
+  assert.ok(start >= 0 && end > start, 'Operação list não encontrada.');
+  const list = source.slice(start, end);
+  assert.match(list, /authAccountMissing:!a\.id/);
+  assert.match(list, /orphanAuthAccounts=allAuthUsers\.filter/);
+  assert.match(list, /profileIds\.has\(String\(a\.id\)\)/);
+});
+
+test('convites para cargos não docentes não criam permissões pedagógicas', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('if(action==="invite"){');
+  const end = source.indexOf('if(action==="restore_first_access"){', start);
+  assert.ok(start >= 0 && end > start, 'Operação invite não encontrada.');
+  const invite = source.slice(start, end);
+  assert.match(invite, /teacher_id:null/);
+  assert.match(invite, /disciplinas:role==="teacher"\?disc:\[\]/);
+  assert.match(invite, /if\(role==="teacher"\).*teacher_permissions/s);
+});
+
 test('update repõe profiles, permissões e espelho se uma etapa falhar', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   const start = source.indexOf('if(action==="update"){');
