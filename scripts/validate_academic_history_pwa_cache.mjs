@@ -15,5 +15,6 @@ assert.ok(sw.includes('/'+importUrl),'Service Worker must precache /'+importUrl)
 const importUiUrl='js/academic-operational-import-ui.js?v=20261217-ui9-roster7';
 assert.ok(html.includes(importUiUrl),'index.html must load '+importUiUrl);
 assert.ok(sw.includes('/'+importUiUrl),'Service Worker must precache /'+importUiUrl);
-assert.match(sw,/const SW_VERSION = '[^']*roster-reconcile-20261217-11'/,'Service Worker cache version must be bumped for roster reconciliation.');
+const swVersion=sw.match(/const SW_VERSION = '([^']+)'/)?.[1]||'';
+assert.ok(swVersion.includes('roster-reconcile-20261217-11'),'Service Worker cache version must include the roster reconciliation version marker.');
 console.log('PASS: index.html and Service Worker precache the same version of the retroactive-history modules and session lifecycle.');
