@@ -102,8 +102,11 @@
 
   async function enterOfflineSession(session, cached) {
     if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
-    const user = buildSessionUser(cached.profile, cached.teacherExtra || {}, session);
+    // O estatuto VIP em cache nunca autoriza acesso administrativo offline.
+    const offlineProfile = { ...cached.profile, isVip: false };
+    const user = buildSessionUser(offlineProfile, cached.teacherExtra || {}, session);
     window.__SGE_OFFLINE_MODE = true;
+    if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(user);
     window.currentUser = user;
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
