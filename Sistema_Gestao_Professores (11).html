@@ -315,7 +315,7 @@ async function importarForca(inp){
    const m=forcaFindExisting(r,finalUsed);
    if(m.p){
     const p=m.p;finalUsed.add(String(p.id));
-    p.nome=r.nome;p.ag=r.agente;p.ss=r.segurançaSocial;p.sexo=r.sexo;p.inicio=r.inicioFuncoes;p.cat=r.categoria;p.hab=r.habilitacoes;p.esp=r.especialidade;p.inst=r.instituicao;p.obs=r.observacoes;p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=r.instituicaoMedia;
+    p.nome=r.nome;p.ag=r.agente;p.ss=r.segurançaSocial;p.sexo=r.sexo;p.inicio=r.inicioFuncoes;p.func='';p.cat=r.categoria;p.hab=r.habilitacoes;p.esp=r.especialidade;p.inst=r.instituicao;p.obs=r.observacoes;p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=r.instituicaoMedia;
     r.operacionalProfessorId=p.id;r.correspondencia=m.method;
    }else{
     const p=mkP({id:newId++,nome:r.nome,ag:r.agente,ss:r.segurançaSocial,sexo:r.sexo,turno:'',inicio:r.inicioFuncoes,cat:r.categoria,hab:r.habilitacoes,esp:r.especialidade,inst:r.instituicao,obs:r.observacoes,fm:['','',r.instituicaoMedia],func:''});
