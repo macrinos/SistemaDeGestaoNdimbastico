@@ -115,7 +115,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  ambiguousItem.match_status='manual_review';
  ambiguousItem.requires_transition_review=true;
  ambiguousItem.source.match_candidates=[{id:'roster-stu-2024',name:'Ana Maria Silva',class_code:'7',match_scope:'previous_year',masterId:'master-ana'}];
- const explicitNew=item(student({id:'roster-manual-new-2025',year:'2025/2026',classCode:'8',group:'B',name:'Aluno Novo Confirmado'}),{row:19});
+ const explicitNewStudent=student({id:'roster-manual-new-2025',year:'2025/2026',classCode:'8',group:'B',name:'Aluno Novo Confirmado'});
+ explicitNewStudent.masterId='master-explicit-new';explicitNewStudent.processo='P-NEW';explicitNewStudent.matricula='MAT-NEW';
+ const explicitNew=item(explicitNewStudent,{row:19});
  explicitNew.match_status='manual_review';
  explicitNew.source.match_candidates=[];
  const invalidReference=item(student({id:'roster-missing-prior-2025',year:'2025/2026',classCode:'8',name:'Aluno Referência Inválida'}),{previous:'prior-id-inexistente',row:20});
