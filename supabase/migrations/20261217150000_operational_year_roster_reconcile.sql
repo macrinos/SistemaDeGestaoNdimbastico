@@ -224,16 +224,16 @@ begin
       -- A compatibilidade da classe é validada também no servidor; a pré-visualização
       -- do browser não pode ser a única barreira contra associações indevidas.
       if not (
-        (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='7'
-          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g')='7')
-        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='8'
-          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('7','8'))
-        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='9'
-          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('8','9'))
-        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='EJA1'
-          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g')='EJA1')
-        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='EJA2'
-          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('EJA1','EJA2'))
+        (regexp_replace(upper(coalesce(v_student->>'classe','')),'\s','','g')='7'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\s','','g')='7')
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\s','','g')='8'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\s','','g') in ('7','8'))
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\s','','g')='9'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\s','','g') in ('8','9'))
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\s','','g')='EJA1'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\s','','g')='EJA1')
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\s','','g')='EJA2'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\s','','g') in ('EJA1','EJA2'))
       ) then
         raise exception 'A classe do candidato do ano anterior não é compatível com a classe de destino. Revisão manual obrigatória.';
       end if;
