@@ -404,7 +404,7 @@ Deno.serve(async(req:Request)=>{
    const {data:inv,error:ie}=await db.auth.admin.inviteUserByEmail(email,{data:{full_name:name,sge_password_setup_required:true},redirectTo:"https://sge152515unificado.netlify.app/"});if(ie||!inv.user)throw ie||new Error("Não foi possível enviar o convite.");
    try{
     const {data:p,error:pe}=await db.from("profiles").upsert({id:inv.user.id,teacher_id:null,full_name:name,email,role,status:"pending",disciplinas:role==="teacher"?disc:[],permissions:{}},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
-    const extra=role==="teacher"?{disciplinas:disc,classes,turmas}:{};
+    const extra:any=role==="teacher"?{disciplinas:disc,classes,turmas}:{};
     if(role==="teacher"){const {error:te}=await db.from("teacher_permissions").upsert({user_id:p.id,data:extra},{onConflict:"user_id"});if(te)throw te;}
     await saveMirror(db,p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes:extra.classes||[],turmas:extra.turmas||[]},message:"Convite enviado; o utilizador define a própria palavra-passe."});
    }catch(e){
