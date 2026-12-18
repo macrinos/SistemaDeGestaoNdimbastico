@@ -20,7 +20,8 @@ function payload(batch,year,items){
   fingerprint:'fingerprint-'+batch,students:items.map((s,i)=>({student:s,
    source:{file:'lista-'+year+'.xlsx',sheet:'Lista dos alunos',row:16+i,order_number:String(i+1)},
    matched_previous_student_id:s.previousId||null,existing_current_student_id:null,
-   match_status:s.previousId?'auto_matched':'new_student',requires_transition_review:!!s.requiresTransitionReview})),ignored_students:[]};
+   match_status:s.previousId?'auto_matched':'new_student',requires_transition_review:!!s.requiresTransitionReview,
+   transition_review_approved:!!s.requiresTransitionReview})),ignored_students:[]};
 }
 async function reconcile(batch,year,items){
  const result=await db.query('select public.sge_reconcile_operational_year_roster($1::jsonb) result',[JSON.stringify(payload(batch,year,items))]);
