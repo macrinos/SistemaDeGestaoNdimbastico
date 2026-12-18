@@ -87,31 +87,37 @@ test('linhas em revisão manual permanecem visíveis e podem ser confirmadas com
  const first=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
  assert.equal(first.students.length,1,'A linha em revisão deve continuar visível na grelha.');
  assert.equal(first.students[0].match_status,'manual_review');
- assert.equal(first.can_commit,false);
+ assert.equal(first.can_commit,true,'A ambiguidade individual deve ficar pendente sem bloquear os restantes alunos.');
+ assert.equal(first.summary.pending_review,1);
+ assert.ok(first.payload.students[0].source.match_candidates.length===1);
  row.match_status='reviewed_candidate';row.matched_student_id='failed-previous';row.matched_scope='previous_year';
  const confirmed=Import.buildRosterPreview({workbooks:[book],existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
  assert.equal(confirmed.can_commit,true,'A escolha administrativa explícita pode prosseguir com aviso.');
  assert.equal(confirmed.students[0].requires_transition_review,true);
  assert.ok(confirmed.warnings.some(w=>w.code==='failed_student_appears_promoted'));
 });
-test('roster_reconcile bloqueia associação manual a classe não permitida do ano anterior',()=>{
+test('roster_reconcile envia associação a classe não permitida para revisão administrativa',()=>{
  const previous={id:'wrong-class',masterId:'master-wrong',nome:'Ana Maria Silva',classe:'6',class_code:'6',turma:'A',
   anoLectivo:'2024/2025',school_year:'2024/2025',final_status:'aprovado',attempt_number:1,matricula:'MAT-006',processo:'P-006'};
  const workbooks=[{fileName:'8B_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'B',source_shift:'Tarde'},
   students:[{source_full_name:'Ana Maria Silva',source_order_number:'2',source_enrollment_number:'MAT-006',source_process_number:'P-006',
    match_status:'reviewed_candidate',matched_student_id:'wrong-class',matched_scope:'previous_year',source_row:17,source_sheet:'Lista dos alunos'}]}}];
  const p=Import.buildRosterPreview({workbooks,existingStudents:[previous],schoolYear:'2025/2026',isFirstOperationalYear:false});
- assert.equal(p.can_commit,false);
- assert.ok(p.errors.some(e=>e.code==='candidate_previous_class_not_allowed'));
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.pending_review,1);
+ assert.equal(p.students[0].match_status,'manual_review');
+ assert.ok(p.warnings.some(w=>w.code==='identity_pending_review'));
 });
-test('roster_reconcile bloqueia candidatos que não pertencem ao ano imediatamente anterior',()=>{
+test('roster_reconcile envia candidatos fora do ano imediatamente anterior para revisão',()=>{
  const candidate={id:'old-7',masterId:'old-master',nome:'João Silva',classe:'7',anoLectivo:'2023/2024',school_year:'2023/2024'};
  const workbooks=[{fileName:'8A_2025-2026.xlsx',parsed:{read_only:true,metadata:{source_school_year:'2025/2026',source_class_code:'8',source_group:'A',source_shift:'Manhã'},
   students:[{source_full_name:'João Silva',source_order_number:'1',match_status:'auto_matched',matched_student_id:'old-7',
    matched_scope:'previous_year',source_row:16,source_sheet:'Lista dos alunos'}]}}];
  const p=Import.buildRosterPreview({workbooks,existingStudents:[candidate],schoolYear:'2025/2026',isFirstOperationalYear:false});
- assert.equal(p.can_commit,false);
- assert.equal(p.errors.some(e=>e.code==='candidate_outside_previous_year'),true);
+ assert.equal(p.can_commit,true);
+ assert.equal(p.summary.pending_review,1);
+ assert.equal(p.students[0].match_status,'manual_review');
+ assert.ok(p.warnings.some(w=>w.code==='identity_pending_review'));
 });
 test('preserva associação confirmada e alerta Verificar Aluno para reprovado na classe seguinte',()=>{
  const source=row({match_status:'reviewed_candidate',matched_student_id:'prior-7',matched_identity_id:'master-7',requires_transition_review:true});
