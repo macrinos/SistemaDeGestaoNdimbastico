@@ -411,7 +411,7 @@ Deno.serve(async(req:Request)=>{
     try{
      const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
      const oldPermission=snapshots[1].row;
-     const extra:any=oldPermission?.data||{};
+     const extra:any={...(oldPermission?.data||{})};
      if(b.classes!==undefined)extra.classes=arr(b.classes);
      if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
      if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
