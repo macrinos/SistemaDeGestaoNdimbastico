@@ -5723,7 +5723,7 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
       if (!porProcesso.has(proc)) porProcesso.set(proc, []);
       porProcesso.get(proc).push(a);
     }
-    tokensIdentidade.set(id, tokensIdentidade(a));
+    identidadeTokens.set(id, tokensIdentidade(a));
     porId.set(id, { aluno:a, ordem:ordemPorId.get(id) || 0, processo:false, semProcesso:!proc, multiLista:false, situacoes:{} });
   });
 
@@ -5762,7 +5762,7 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
   };
   const union = (a,b) => { const ra=find(a), rb=find(b); if(ra!==rb) parent.set(rb,ra); };
   const primeiroToken = new Map();
-  tokensIdentidade.forEach((tokens,id) => tokens.forEach(token => {
+  identidadeTokens.forEach((tokens,id) => tokens.forEach(token => {
     if (primeiroToken.has(token)) union(id, primeiroToken.get(token));
     else primeiroToken.set(token,id);
   }));
