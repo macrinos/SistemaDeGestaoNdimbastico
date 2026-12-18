@@ -4,6 +4,11 @@
 
 alter table public.operational_year_roster_reconcile_batches
   add column if not exists partial_parent boolean not null default false;
+alter table public.operational_year_roster_reconcile_batches
+  add column if not exists partial_child_of text;
+create index if not exists operational_year_roster_partial_child_idx
+  on public.operational_year_roster_reconcile_batches(partial_child_of)
+  where partial_child_of is not null;
 
 create table if not exists public.operational_year_roster_reconcile_pending_reviews (
   review_id uuid primary key default gen_random_uuid(),
@@ -175,6 +180,9 @@ begin
       end if;
       v_result:=public.sge_reconcile_operational_year_roster_single_student(v_child_payload);
       update public.operational_year_roster_reconcile_batches
+       set partial_child_of=v_batch
+       where batch_id=v_child_id;
+      update public.operational_year_roster_reconcile_batches
        set payload=jsonb_set(payload,'{partial_child_batch_ids}',
          coalesce(payload->'partial_child_batch_ids','[]'::jsonb)||jsonb_build_array(v_child_id),true)
        where batch_id=v_batch;
@@ -290,6 +298,9 @@ begin
       '{students}',jsonb_build_array(v_item),true),
       '{partial_child_of}',to_jsonb(p_batch_id),true)
   );
+  update public.operational_year_roster_reconcile_batches
+   set partial_child_of=p_batch_id
+   where batch_id=v_child_id;
   update public.operational_year_roster_reconcile_batches
    set payload=jsonb_set(payload,'{partial_child_batch_ids}',
      coalesce(payload->'partial_child_batch_ids','[]'::jsonb)||jsonb_build_array(v_child_id),true)
