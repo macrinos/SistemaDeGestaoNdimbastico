@@ -171,6 +171,17 @@ test('update aceita erro de resposta Auth quando a verificação confirma o esta
   assert.equal(h.auth.banned_until, '2099-01-01T00:00:00.000Z');
 });
 
+test('update repõe o estado Auth anterior quando a verificação do primeiro pedido falha', async () => {
+  const h = makeHarness({ authUpdateError:true, getUserErrors:[2] });
+  const result = await h.request('update', { id:'target-1', status:'blocked' });
+  assert.equal(result.status, 400);
+  assert.deepEqual(h.tables.profiles, [profile0]);
+  assert.deepEqual(h.tables.teacher_permissions, [permission0]);
+  assert.deepEqual(h.tables.users, [mirror0]);
+  assert.equal(h.auth.banned_until, null, 'A compensação deve remover o bloqueio aplicado apesar da resposta ambígua.');
+  assert.equal(h.updateCalls, 2, 'Deve tentar a alteração original e a compensação do estado Auth.');
+});
+
 test('delete restaura os snapshots e não chama Auth se uma remoção DB falhar', async () => {
   const h = makeHarness({ failures:{ 'profiles:delete':1 } });
   const result = await h.request('delete', { id:'target-1' });
