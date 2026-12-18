@@ -12844,7 +12844,7 @@ ${riscoHTML}
   
   const alAnomalia = document.getElementById('al-anomalia');
   if (alAnomalia) alAnomalia.addEventListener('change', loadAlunos);
-  
+
   const btnImpExcel = document.getElementById('btn-imp-excel');
   if (btnImpExcel) btnImpExcel.addEventListener('click', abrirImpExcel);
 
