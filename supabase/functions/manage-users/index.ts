@@ -439,7 +439,8 @@ Deno.serve(async(req:Request)=>{
     if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; eliminação cancelada.");
     try{
      for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
-      const result=await db.from(item.table).delete().eq(item.key,id);
+      const dynamicDb:any=db;
+      const result=await dynamicDb.from(item.table).delete().eq(item.key,id);
       if(result.error)throw result.error;
      }
     }catch(e){
