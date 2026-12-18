@@ -167,6 +167,16 @@ async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:strin
  await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
  return p;
 }
+function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEmailValue:any){
+ const profileEmail=str(profileEmailValue,254).toLowerCase();
+ const authEmail=str(authEmailValue,254).toLowerCase();
+ const rosterEmail=str(rosterEmailValue,254).toLowerCase();
+ if(!profileEmail||!authEmail||authEmail!==profileEmail)
+  throw new Error("O e-mail do perfil diverge do e-mail Auth. Sincronização suspensa para evitar inconsistência.");
+ if(rosterEmail&&rosterEmail!==profileEmail)
+  throw new Error("O e-mail da conta não pode ser alterado pela sincronização da Força de Trabalho. Actualize Auth e perfil pela operação própria de gestão de conta.");
+ return profileEmail;
+}
 async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
  const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
@@ -196,13 +206,11 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
   try{
    const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
    if(!existing||existing.role!=="teacher"||String(existing.teacher_id||"")!==String(t.id)){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
-   const profileEmail=str(existing.email,254).toLowerCase();
-   const rosterEmail=str(t.email,254).toLowerCase();
-   if(rosterEmail&&rosterEmail!==profileEmail){failed.push({teacher:str(t.nome),error:"O e-mail da conta não pode ser alterado pela sincronização da Força de Trabalho. Actualize Auth e perfil pela operação própria de gestão de conta."});continue;}
    const {data:authRecord,error:authRecordError}=await db.auth.admin.getUserById(String(t.authUserId));
    if(authRecordError)throw authRecordError;
-   const authEmail=str(authRecord?.user?.email,254).toLowerCase();
-   if(!authEmail||authEmail!==profileEmail){failed.push({teacher:str(t.nome),error:"O e-mail do perfil diverge do e-mail Auth. Sincronização suspensa para evitar inconsistência."});continue;}
+   let profileEmail;
+   try{profileEmail=validatedTeacherEmail(existing.email,authRecord?.user?.email,t.email);}
+   catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"E-mail de conta inconsistente."});continue;}
    await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
    synced++;
   }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
