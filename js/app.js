@@ -5783,10 +5783,10 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
     if (listas.length < 2) return;
     const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
     const temBI = grupo.some(a => String(a.bi || '').trim());
-    const temMidComData = grupo.some(a => String(a.masterId || '').trim() && String(a.dnasc || '').trim());
-    const temFiliacao = grupo.some(a => [a.pai,a.mae,a.enc].some(v => String(v || '').trim()));
-    const fundamento = temBI ? 'BI' : temMidComData ? 'identificador interno e data de nascimento' :
-      temFiliacao ? 'nome, nascimento e filiação' : 'nome, nascimento e sexo';
+    const temMidComData = grupo.some(a => String(a.masterId || '').trim() && String(a.nome || '').trim() && String(a.dnasc || '').trim());
+    const temPais = grupo.some(a => String(a.pai || '').trim() && String(a.mae || '').trim());
+    const fundamento = temBI ? 'BI' : temMidComData ? 'identificador interno, nome e nascimento' :
+      temPais ? 'nome, nascimento, pai e mãe' : 'identificação composta';
     grupo.forEach(a => {
       const item = porId.get(String(a.id));
       const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
