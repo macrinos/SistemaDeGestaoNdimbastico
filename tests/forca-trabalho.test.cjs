@@ -499,11 +499,23 @@ test('manage-users preserva todas as contas ausentes do roster e sinaliza candid
   assert.deepEqual(ids('users'), [...expectedRemaining].sort(),
     'A tabela users deve preservar todos os utilizadores protegidos.');
 
-  assert.deepEqual(operations, [
-    { table: 'teacher_permissions', ids: ['auth-obsoleto'] },
-    { table: 'profiles', ids: ['auth-obsoleto'] },
-    { table: 'users', ids: ['auth-obsoleto'] }
-  ], 'As três eliminações devem atingir exclusivamente a conta obsoleta e respeitar a ordem esperada.');
+  assert.deepEqual(operations, [],
+    'A sincronização do roster não deve executar eliminações nas tabelas operacionais.');
+});
+
+test('sincronização de perfil repõe os dados anteriores se uma escrita intermédia falhar', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const start = source.indexOf('async function upsertTeacherProfile(');
+  const end = source.indexOf('async function upsertStaffProfile(', start);
+  assert.ok(start >= 0 && end > start, 'upsertTeacherProfile não encontrada.');
+  const fn = source.slice(start, end);
+  assert.match(fn, /oldProfile/);
+  assert.match(fn, /oldPermission/);
+  assert.match(fn, /oldMirror/);
+  assert.match(fn, /await restore\("users","id",oldMirror\)/);
+  assert.match(fn, /await restore\("teacher_permissions","user_id",oldPermission\)/);
+  assert.match(fn, /await restore\("profiles","id",oldProfile\)/);
+  assert.match(fn, /reposi[cç][aã]o dos dados anteriores/);
 });
 
 test('sync_teachers passa db e roster à função de sincronização', () => {
