@@ -228,7 +228,7 @@ Deno.serve(async(req:Request)=>{
      let authUserId=str(t.authUserId,80),authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
       const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      if(profile&&(profile.role!==role||profile.teacher_id||String(profile.full_name||'').trim().toLowerCase()!==name.toLowerCase())){conflicts.push({name,email,reason:"Este e-mail já pertence a outra pessoa ou a uma conta com outro perfil."});continue;}
+      if((profile&&(profile.role!==role||profile.teacher_id||String(profile.full_name||'').trim().toLowerCase()!==name.toLowerCase()))||(!profile&&String(authUser.user_metadata?.full_name||'').trim()&&String(authUser.user_metadata.full_name).trim().toLowerCase()!==name.toLowerCase())){conflicts.push({name,email,reason:"Este e-mail já pertence a outra pessoa ou a uma conta com outro perfil."});continue;}
       authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
      }
      const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
