@@ -130,7 +130,7 @@ async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:strin
  await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
  return p;
 }
-async function syncTeacherRoster(db:any,roster:any){
+async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
  const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
  // Registos arquivados deixam de ser operacionais, mas não autorizam apagar contas antigas.
@@ -143,7 +143,7 @@ async function syncTeacherRoster(db:any,roster:any){
  let synced=0,removed=0,failed:any[]=[];
  const {data:linkedProfiles,error:linkedError}=await db.from("profiles").select("id,teacher_id,role").eq("role","teacher").not("teacher_id","is",null);
  if(linkedError)throw linkedError;
- for(const oldProfile of linkedProfiles||[]){
+ if(allowRemovals)for(const oldProfile of linkedProfiles||[]){
   if(!oldProfile.teacher_id||liveIds.has(String(oldProfile.teacher_id))||preservedIds.has(String(oldProfile.teacher_id)))continue;
   try{
    const {error:authDeleteError}=await db.auth.admin.deleteUser(oldProfile.id);
@@ -191,15 +191,21 @@ Deno.serve(async(req:Request)=>{
    }
    const {data:old,error:oldError}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   if(!isVip&&Array.isArray(old?.data?.profs)){
+    const previous=new Set(old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
+    const incoming=new Set(roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")).map((t:any)=>String(t.id)));
+    const removed=[...previous].filter(id=>!incoming.has(id));
+    if(removed.length)return response(403,{error:"Apenas o Administrador VIP pode remover professores ou contas da lista operacional. Os restantes campos podem ser editados sem remover contas."});
+   }
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
-   const result=await syncTeacherRoster(db,roster);
+   const result=await syncTeacherRoster(db,roster,isVip);
    return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
   }
   if(action==="sync_teachers"){
    const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
    if(!row?.data||!Array.isArray(row.data.profs))return response(404,{error:"Ainda não existe uma lista partilhada de professores."});
-   const result=await syncTeacherRoster(db,row.data);
+   const result=await syncTeacherRoster(db,row.data,isVip);
    return response(result.failed.length?207:200,result);
   }
   if(action==="generate_teacher_accounts"){
