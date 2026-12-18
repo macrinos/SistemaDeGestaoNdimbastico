@@ -13904,6 +13904,15 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
       <option value="frances" ${enrollment.foreign_language==='frances'?'selected':''}>Francês</option>
       <option value="ingles" ${enrollment.foreign_language==='ingles'?'selected':''}>Inglês</option>
     </select>`;
+  const finalStatusOptions=[
+    ['aprovado','Aprovado'],['reprovado','Reprovado'],['recurso','Recurso'],
+    ['transferido','Transferido'],['desistente','Desistente'],['anulado','Anulado'],['por_apurar','Por apurar']
+  ];
+  const finalStatusHtml=`<label class="fl" style="display:block;margin:8px 0 4px">Situação final (correcção sujeita a ratificação do Conselho)</label>
+    <select class="fc" data-final-status-field style="width:100%">
+      <option value="" ${!enrollment.final_status?'selected':''}>Não definida</option>
+      ${finalStatusOptions.map(([value,label])=>`<option value="${value}" ${enrollment.final_status===value?'selected':''}>${label}</option>`).join('')}
+    </select>`;
   const gradeRows=grades.map(g=>`<tr style="border-bottom:1px solid var(--br)">
     <td style="padding:6px">${escHTML(g.discipline_name||g.discipline_code)}${g.discipline_variant?' · '+escHTML(g.discipline_variant):''}</td>
     <td style="padding:6px;text-align:center">${escHTML(g.grade_type)}</td>
@@ -13920,7 +13929,7 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
   </div>
   <div class="card" style="margin-bottom:12px">
     <strong>Matrícula de ${escHTML(enrollment.school_year)} — ${escHTML(enrollment.class_code)}</strong>
-    ${metaHtml}${languageHtml}
+    ${metaHtml}${languageHtml}${finalStatusHtml}
   </div>
   <div class="card" style="margin-bottom:12px">
     <strong>Classificações existentes</strong>
@@ -13965,6 +13974,26 @@ async function editarHistoricoCentralAno(enrollmentId,ano){
       if(!Object.keys(patch.student).length)delete patch.student;
       if(!Object.keys(patch.enrollment).length)delete patch.enrollment;
       if(!patch.grades.length)delete patch.grades;
+      const finalStatusInput=body.querySelector('[data-final-status-field]');
+      const proposedFinalStatus=finalStatusInput?String(finalStatusInput.value||'').trim():'';
+      const finalStatusChanged=proposedFinalStatus!==String(enrollment.final_status||'');
+      if(finalStatusChanged){
+        if(patch.student||patch.enrollment||patch.grades)throw new Error('A situação final deve ser corrigida isoladamente. Guarde primeiro as restantes alterações e volte a abrir esta matrícula.');
+        const reason=_motivoEdicaoAnoAnt||window.prompt('Fundamentação da correcção da situação final (mínimo 10 caracteres).');
+        if(reason===null)return;
+        if(String(reason||'').trim().length<10)throw new Error('A fundamentação deve ter pelo menos 10 caracteres.');
+        if(!proposedFinalStatus)throw new Error('Seleccione uma situação final válida.');
+        const key='ahfs-'+String(enrollmentId)+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+        const preview=await window.AcademicHistory.previewFinalStatusCorrection(enrollmentId,proposedFinalStatus,String(reason).trim(),key);
+        const labels={aprovado:'Aprovado',reprovado:'Reprovado',recurso:'Recurso',transferido:'Transferido',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por apurar'};
+        const affected=Number(preview.impact?.later_enrollments_affected||0);
+        const confirmMessage='Correcção da situação final — '+ano+'\n\nSituação actual: '+(labels[enrollment.final_status]||'Não definida')+'\nSituação proposta: '+labels[proposedFinalStatus]+'\nMatrículas posteriores afectadas: '+affected+'\n\nA alteração ficará pendente de ratificação do Conselho. A reabertura/transição do ano de origem e dos anos posteriores afectados ficará bloqueada até ratificação.\n\nAplicar a proposta?';
+        if(!window.confirm(confirmMessage))return;
+        await window.AcademicHistory.applyFinalStatusCorrection(preview.change_set_id,preview.version);
+        window.toast?.('Situação final proposta aplicada e registada. Aguarda ratificação do Conselho; os anos afectados permanecem bloqueados.','success',10000);
+        await abrirAnoDetalhe(ano);
+        return;
+      }
       if(!patch.student&&!patch.enrollment&&!patch.grades)throw new Error('Não foi alterado nenhum campo.');
       const reason=_motivoEdicaoAnoAnt||window.prompt('Indique o motivo da correcção histórica (mínimo 10 caracteres).');
       if(reason===null)return;
