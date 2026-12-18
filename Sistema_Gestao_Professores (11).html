@@ -284,7 +284,6 @@ async function importarForca(inp){
   const dupAg=duplicateValues('agente');
   if(dupAg.length)throw new Error('Números de agente duplicados: '+dupAg.join(', ')+'. A importação foi cancelada; corrija a origem. Nenhum dado foi alterado.');
   const dupSS=duplicateValues('segurançaSocial');
-  const invalidDates=rows.filter(r=>(r.nascimento===''&&forcaCellText(ws.getRow(rows.indexOf(r)+1).getCell(10)))||(r.inicioFuncoes===''&&forcaCellText(ws.getRow(rows.indexOf(r)+1).getCell(11)))).map(r=>r.nome);
   const used=new Set(),ambiguous=[],matches={agente:0,nome:0,novos:0};
   const planned=rows.filter(r=>r.grupo==='Professores frente ao aluno').map(r=>{
    const m=forcaFindExisting(r,used);
