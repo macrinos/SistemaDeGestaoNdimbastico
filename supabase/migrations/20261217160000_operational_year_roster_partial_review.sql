@@ -283,10 +283,18 @@ declare
   v_candidates jsonb;
   v_later_batch text;
   v_transition boolean:=coalesce((p_resolution->>'transition_approved')::boolean,false);
+  v_year text;
 begin
   if not private.can_manage_operational_year_import() then
     raise exception 'Apenas o administrador activo pode resolver pendências de listas nominais.';
   end if;
+  -- Obter o ano sem bloquear a linha; adquirir primeiro o mesmo advisory lock
+  -- usado pela reconciliação e só depois bloquear/revalidar o lote principal.
+  select school_year into v_year
+   from public.operational_year_roster_reconcile_batches
+   where batch_id=p_batch_id and partial_parent and status='committed';
+  if v_year is null then raise exception 'Lote parcial de reconciliação não encontrado ou já revertido.'; end if;
+  perform pg_advisory_xact_lock(hashtext('operational-roster-reconcile:'||v_year));
   select * into v_parent from public.operational_year_roster_reconcile_batches
    where batch_id=p_batch_id and partial_parent and status='committed' for update;
   if not found then raise exception 'Lote parcial de reconciliação não encontrado ou já revertido.'; end if;
