@@ -437,11 +437,11 @@ test('a aba Lista dos Professores é substituída por Força de Trabalho com as 
   assert.match(view, /ed\('d',r\.inicioFuncoes/,
     'A data de início de funções deve ser editável.');
   const helpers = html.slice(helperStart, helperEnd);
-  assert.match(helpers, /function forcaSet\\(r,key,value\\)/,
+  assert.match(helpers, /function forcaSet\(r,key,value\)/,
     'A função de edição deve existir no bloco auxiliar.');
-  assert.match(helpers, /r\\.operacionalProfessorId/,
+  assert.match(helpers, /r\.operacionalProfessorId/,
     'A função de edição deve localizar o registo operacional do docente.');
-  assert.match(helpers, /DB\\.profs/,
+  assert.match(helpers, /DB\.profs/,
     'A função de edição deve actualizar o cadastro operacional.');
 });
 
