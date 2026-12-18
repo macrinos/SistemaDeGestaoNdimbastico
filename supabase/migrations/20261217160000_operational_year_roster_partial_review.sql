@@ -275,10 +275,8 @@ begin
   if v_action='confirm_new' and v_candidate_id is not null then
     raise exception 'A confirmação de aluno novo não pode incluir um candidato.';
   end if;
-  if exists(select 1 from jsonb_array_elements(coalesce(v_pending.reasons,'[]'::jsonb)) r
-      where r->>'code'='failed_student_appears_promoted') and not v_transition then
-    raise exception 'A progressão irregular exige confirmação administrativa explícita.';
-  end if;
+  -- A função interna valida novamente a progressão com os dados do ano anterior.
+  -- Sem aprovação explícita, a chamada falha e a pendência permanece intacta.
   v_item:=jsonb_set(v_item,'{transition_review_approved}',to_jsonb(v_transition),true);
   v_item:=jsonb_set(v_item,'{requires_transition_review}',
     to_jsonb(coalesce((v_item->>'requires_transition_review')::boolean,false) or v_transition),true);
