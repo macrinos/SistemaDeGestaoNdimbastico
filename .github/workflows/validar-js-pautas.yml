@@ -10,10 +10,20 @@ on:
       - 'js/sge-comunicados.js'
       - 'js/academic-history*.js'
       - 'js/certificados.js'
+      - 'scripts/test-importar-lista-sheet-selection.mjs'
       - 'tests/academic-history*.test.js'
       - '.github/workflows/validar-js-pautas.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'js/app.js'
+      - 'js/sge-sync.js'
+      - 'js/sge-user-admin.js'
+      - 'js/sge-comunicados.js'
+      - 'js/academic-history*.js'
+      - 'js/certificados.js'
+      - 'scripts/test-importar-lista-sheet-selection.mjs'
+      - 'tests/academic-history*.test.js'
 
 jobs:
   syntax:
