@@ -291,6 +291,9 @@ begin
     return jsonb_build_object('status','already_resolved','batch_id',p_batch_id,'review_id',p_review_id);
   end if;
   if v_pending.status<>'pending' then raise exception 'Esta pendência já não está disponível para resolução.'; end if;
+  if v_action not in ('confirm_new','approve_existing') then
+    raise exception 'Acção de resolução inválida.';
+  end if;
 
   v_item:=v_pending.item;
   v_student:=coalesce(v_item->'student','{}'::jsonb);
