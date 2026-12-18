@@ -196,7 +196,7 @@ test('números de Segurança Social repetidos são preservados sem apagar valore
   await h.importAgain();
   const duplicates = h.db.forcaTrabalho.filter(r => r.segurançaSocial === '001234567');
   assert.equal(duplicates.length, 2);
-  assert.deepEqual(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, ['001234567']);
+  assert.deepEqual(Array.from(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas), ['001234567']);
 });
 
 test('datas em DD/MM/AAAA e números de série Excel são convertidos correctamente', () => {
@@ -436,8 +436,13 @@ test('a aba Lista dos Professores é substituída por Força de Trabalho com as 
     'A data de nascimento deve ser editável.');
   assert.match(view, /ed\('d',r\.inicioFuncoes/,
     'A data de início de funções deve ser editável.');
-  assert.match(view, /operacionalProfessorId/,
-    'As alterações devem continuar ligadas ao registo operacional do docente.');
+  const helpers = html.slice(helperStart, helperEnd);
+  assert.match(helpers, /function forcaSet\\(r,key,value\\)/,
+    'A função de edição deve existir no bloco auxiliar.');
+  assert.match(helpers, /r\\.operacionalProfessorId/,
+    'A função de edição deve localizar o registo operacional do docente.');
+  assert.match(helpers, /DB\\.profs/,
+    'A função de edição deve actualizar o cadastro operacional.');
 });
 
 test('dashboard da Força de Trabalho contabiliza os 5 grupos e o sexo de todo o pessoal', () => {
