@@ -23,7 +23,7 @@ function payload({batch,year,items,fingerprint=batch}){
 function item(s,{previous=null,current=null,flag=false,row=16}={}){
  return {student:s,source:{file:s.classe+'-'+s.turma+'.xlsx',sheet:'Lista dos alunos',row,order_number:'1'},
   matched_previous_student_id:previous,existing_current_student_id:current,
-  match_status:previous?'auto_matched':current?'auto_matched':'new_student',requires_transition_review:flag};
+  match_status:previous?'auto_matched':current?'auto_matched':'new_student',requires_transition_review:flag,transition_review_approved:flag};
 }
 (async()=>{
  await db.connect();

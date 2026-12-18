@@ -391,7 +391,7 @@ begin
 
     -- A confirmação administrativa anterior só é reutilizada quando está
     -- comprovada por um lote ainda comprometido para o mesmo aluno/identidade/ano.
-    v_transition_review_confirmed:=coalesce(v_item->>'requires_transition_review','false')='true'
+    v_transition_review_confirmed:=coalesce(v_item->>'transition_review_approved','false')='true'
       or exists(
         select 1
           from public.operational_year_roster_reconcile_items ri

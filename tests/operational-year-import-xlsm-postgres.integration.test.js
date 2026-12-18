@@ -112,6 +112,17 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   await db.query("insert into auth.users(id) values($1)",[admin]);
   await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
   await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+  const security=await db.query(`
+    select
+      (select relrowsecurity from pg_class where oid='public.operational_year_import_pending_reviews'::regclass) as rls_enabled,
+      has_table_privilege('authenticated','public.operational_year_import_pending_reviews','SELECT') as authenticated_can_read,
+      has_function_privilege('authenticated','public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean)','EXECUTE') as authenticated_can_resolve,
+      has_function_privilege('anon','public.sge_resolve_operational_year_import_review(text,text,text,boolean,boolean)','EXECUTE') as anon_can_resolve
+  `);
+  assert.equal(security.rows[0].rls_enabled,true,'A fila de revisão tem de ter RLS activo.');
+  assert.equal(security.rows[0].authenticated_can_read,true,'O cliente autenticado deve conseguir consultar a fila, sujeito à política administrativa.');
+  assert.equal(security.rows[0].authenticated_can_resolve,true,'A função de resolução deve estar concedida ao utilizador autenticado.');
+  assert.equal(security.rows[0].anon_can_resolve,false,'Utilizadores anónimos não podem resolver pendências.');
   for(const [classCode,learningPath] of [['7','regular'],['8','regular'],['9','regular'],['EJA1','eja'],['EJA2','eja']]){
     await db.query(
       "insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values($1,$2,$3,$4)",
@@ -190,14 +201,69 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     'As classificações disponíveis nas Mini-Pautas devem ser preservadas para os nove alunos.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,0,
     'A ausência da linha na Pauta Final não deve excluir nem bloquear estes alunos.');
-  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,identityReviews,
-    'Todos os candidatos ambíguos devem permanecer em revisão, sem desaparecer da auditoria.');
-  assert.equal(secondPreview.errors.filter(error=>error.code!=='identity_review').length,0,
-    'Não devem surgir bloqueios de reconciliação adicionais.');
-  assert.equal(secondPreview.can_commit,false,
-    '2025/2026 continua bloqueado pelos doze casos de identidade ambígua, não pela ausência de linha final dos nove alunos.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,0,
+    'As ambiguidades são pendências administrativas, não erros que bloqueiam o lote.');
+  assert.equal(secondPreview.errors.length,0,
+    'Não devem surgir bloqueios de turma por situações individuais que podem ficar pendentes.');
+  assert.equal(secondPreview.payload.students.length,252,
+    'Os 252 alunos com identidade e classificações seguras devem ser importáveis.');
+  assert.equal(secondPreview.payload.pending_review_students.length,identityReviews,
+    'Os doze casos ambíguos devem ser guardados separadamente para revisão posterior.');
+  assert.equal(secondPreview.summary.pending_review,identityReviews);
+  assert.equal(secondPreview.can_commit,true,
+    'A importação parcial deve poder ser confirmada mesmo com casos administrativos pendentes.');
+
+  const secondCommitted=await db.query(
+    "select public.sge_commit_operational_year_import($1::jsonb) as result",
+    [JSON.stringify(secondPreview.payload)]
+  );
+  assert.equal(secondCommitted.rows[0].result.status,'committed');
+  assert.equal(Number(secondCommitted.rows[0].result.students_imported),252);
+  assert.equal(Number(secondCommitted.rows[0].result.pending_review_count),identityReviews);
+  assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),252);
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews);
+  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),1);
+
+  const pending=secondPreview.payload.pending_review_students.find(item=>item.candidates?.length)||secondPreview.payload.pending_review_students[0];
+  assert.ok(pending,'Deve existir pelo menos uma pendência administrativa.');
+  const candidateId=pending.candidates?.[0]?.id||null;
+  const confirmNew=!candidateId;
+  const resolved=await db.query(
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,$4) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId,confirmNew]
+  );
+  assert.equal(resolved.rows[0].result.status,'resolved');
+  const resolutionAudit=await db.query(
+    "select action,reason,after_data from public.academic_history_audit_log where entity_type='operational_year_import_review' and entity_id=$1 limit 1",
+    [pending.review_id]
+  );
+  assert.equal(resolutionAudit.rows[0]?.action,'updated',
+    'A resolução administrativa deve usar uma acção permitida pela auditoria.');
+  assert.match(resolutionAudit.rows[0]?.reason||'',/Resolução administrativa/,
+    'A auditoria deve identificar explicitamente a resolução da pendência.');
+  assert.equal(resolutionAudit.rows[0]?.after_data?.batch_id,secondPreview.payload.id);
+
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews-1);
+  assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
+  const resolvedAgain=await db.query(
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,$4) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId,confirmNew]
+  );
+  assert.equal(resolvedAgain.rows[0].result.status,'already_resolved',
+    'A resolução repetida deve ser idempotente e não duplicar o aluno.');
+  assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
+
+  const secondRollback=await db.query(
+    "select public.sge_rollback_operational_year_import($1) as result",
+    [secondPreview.payload.id]
+  );
+  assert.equal(secondRollback.rows[0].result.status,'rolled_back');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
-  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0);
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),0);
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='cancelled'"),identityReviews-1,
+    'A reversão deve cancelar as pendências restantes e manter auditável a que já foi resolvida.');
+  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0,
+    'A reversão integral deve remover o registo operacional do ano criado pelo lote.');
 
   const rollback=await db.query(
     "select public.sge_rollback_operational_year_import($1) as result",
@@ -215,7 +281,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     simulation:'PASS',
     books:files.length,
     year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
-    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,included_missing_final_rows:9,blocked_identity_reviews:identityReviews,committed:false},
+    year_2025_2026:{students:secondPreview.summary.students,imported:secondPreview.payload.students.length,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,included_missing_final_rows:9,partial_commit:true,resolution_tested:true,rolled_back:true},
     final_database_state:'baseline_restored',
     production_access:false,
     pii_written_or_logged:false
