@@ -639,16 +639,14 @@ test('estatuto VIP exige que o primeiro perfil seja admin activo', () => {
   assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'admin-2'), false);
 });
 
-test('sincronização suspende alterações de e-mail e exige igualdade entre perfil e Auth', () => {
+test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   const start = source.indexOf('async function syncTeacherRoster(');
   const end = source.indexOf('Deno.serve(', start);
   const sync = source.slice(start, end);
-  assert.match(sync, /const profileEmail=str\(existing\.email,254\)\.toLowerCase\(\)/);
-  assert.match(sync, /rosterEmail!==profileEmail/);
-  assert.match(sync, /db\.auth\.admin\.getUserById\(String\(t\.authUserId\)\)/);
-  assert.match(sync, /authEmail!==profileEmail/);
-  assert.match(sync, /upsertTeacherProfile\(db,t,String\(t\.authUserId\),profileEmail,true\)/);
+  assert.match(sync, /db\\.auth\\.admin\\.getUserById\\(String\\(t\\.authUserId\\)\\)/);
+  assert.match(sync, /validatedTeacherEmail\\(existing\\.email,authRecord\\?\\.user\\?\\.email,t\\.email\\)/);
+  assert.match(sync, /upsertTeacherProfile\\(db,t,String\\(t\\.authUserId\\),profileEmail,true\\)/);
   const saveStart = source.indexOf('if(action==="save_teacher_roster"){');
   const saveEnd = source.indexOf('if(action==="sync_teachers"){', saveStart);
   assert.match(source.slice(saveStart, saveEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
