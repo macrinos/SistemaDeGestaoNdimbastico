@@ -216,7 +216,7 @@ test('update ao retirar o cargo de professor limpa vínculo e permissões pedag�
 test('update ao converter funcionário em professor não herda vínculo nem permissões antigas', async () => {
   const director = { ...profile0, role:'director', teacher_id:null, disciplinas:[] };
   const h = makeHarness({ profile:director });
-  const result = await h.request('update', { id:'target-1', role:'teacher' });
+  const result = await h.request('update', { id:'target-1', role:'teacher', disciplinas:['Matemática'] });
   assert.equal(result.status, 200);
   assert.equal(h.tables.profiles[0].role, 'teacher');
   assert.equal(h.tables.profiles[0].teacher_id, null);
