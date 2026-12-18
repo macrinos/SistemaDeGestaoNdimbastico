@@ -38,6 +38,29 @@ create unique index if not exists operational_year_import_batch_fingerprint_uq
 create index if not exists operational_year_import_batches_year_idx
   on public.operational_year_import_batches(school_year,created_at desc);
 
+create table if not exists public.operational_year_import_pending_reviews (
+  review_id text primary key,
+  batch_id text not null references public.operational_year_import_batches(batch_id) on delete cascade,
+  school_year text not null,
+  student_name text not null,
+  class_code text not null,
+  group_name text not null default '',
+  file_name text not null default '',
+  reasons jsonb not null default '[]'::jsonb,
+  candidates jsonb not null default '[]'::jsonb,
+  item jsonb not null,
+  status text not null default 'pending' check (status in ('pending','resolved','cancelled')),
+  resolution jsonb,
+  resolved_student_id text,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  resolved_by uuid references auth.users(id) on delete set null
+);
+create index if not exists operational_year_import_pending_reviews_batch_idx
+  on public.operational_year_import_pending_reviews(batch_id,status,created_at);
+create index if not exists operational_year_import_pending_reviews_year_idx
+  on public.operational_year_import_pending_reviews(school_year,status,created_at);
+
 -- As componentes MAC/NPT/NPP/NP são armazenadas como OTHER e distinguidas
 -- pelo assessment_period (ex.: MAC1, NPT1). A chave anterior perdia essa
 -- distinção e provocava colisões entre componentes da mesma disciplina.
@@ -66,13 +89,17 @@ grant execute on function private.can_manage_operational_year_import() to authen
 
 alter table public.operational_academic_years enable row level security;
 alter table public.operational_year_import_batches enable row level security;
-revoke all on public.operational_academic_years,public.operational_year_import_batches from anon,authenticated;
-grant select on public.operational_academic_years,public.operational_year_import_batches to authenticated;
+alter table public.operational_year_import_pending_reviews enable row level security;
+revoke all on public.operational_academic_years,public.operational_year_import_batches,public.operational_year_import_pending_reviews from anon,authenticated;
+grant select on public.operational_academic_years,public.operational_year_import_batches,public.operational_year_import_pending_reviews to authenticated;
 drop policy if exists operational_academic_years_admin_read on public.operational_academic_years;
 create policy operational_academic_years_admin_read on public.operational_academic_years
   for select to authenticated using (private.can_manage_operational_year_import());
 drop policy if exists operational_year_import_batches_admin_read on public.operational_year_import_batches;
 create policy operational_year_import_batches_admin_read on public.operational_year_import_batches
+  for select to authenticated using (private.can_manage_operational_year_import());
+drop policy if exists operational_year_import_pending_reviews_admin_read on public.operational_year_import_pending_reviews;
+create policy operational_year_import_pending_reviews_admin_read on public.operational_year_import_pending_reviews
   for select to authenticated using (private.can_manage_operational_year_import());
 
 create or replace function public.sge_commit_operational_year_import(p_payload jsonb)
@@ -117,7 +144,8 @@ begin
   end if;
   if jsonb_typeof(p_payload) is distinct from 'object'
      or jsonb_typeof(p_payload->'students') is distinct from 'array'
-     or jsonb_array_length(coalesce(p_payload->'students','[]'::jsonb))=0 then
+     or (jsonb_array_length(coalesce(p_payload->'students','[]'::jsonb))=0
+         and jsonb_array_length(coalesce(p_payload->'pending_review_students','[]'::jsonb))=0) then
     raise exception 'Pré-visualização vazia ou inválida.';
   end if;
   v_batch_id := nullif(trim(p_payload->>'id'),'');
@@ -146,6 +174,16 @@ begin
 
   insert into public.operational_year_import_batches(batch_id,school_year,fingerprint,payload,created_by)
   values(v_batch_id,v_year,v_fingerprint,p_payload,auth.uid());
+
+  insert into public.operational_year_import_pending_reviews(
+    review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item
+  )
+  select
+    r->>'review_id',v_batch_id,v_year,coalesce(r->>'student_name','Aluno sem nome'),
+    coalesce(r->>'class_code',''),coalesce(r->>'group_name',''),coalesce(r->>'file_name',''),
+    coalesce(r->'reasons','[]'::jsonb),coalesce(r->'candidates','[]'::jsonb),r->'item'
+  from jsonb_array_elements(coalesce(p_payload->'pending_review_students','[]'::jsonb)) r
+  where nullif(r->>'review_id','') is not null and jsonb_typeof(r->'item')='object';
 
   for v_item in select value from jsonb_array_elements(p_payload->'students')
   loop
@@ -294,7 +332,9 @@ begin
       from public.academic_history_grades g where g.enrollment_id=any(v_created_enrollments))
   where batch_id=v_batch_id;
   return jsonb_build_object('batch_id',v_batch_id,'school_year',v_year,'status','committed',
-    'students_imported',v_count,'notes_imported',cardinality(v_created_notes),'reversible',true);
+    'students_imported',v_count,'notes_imported',cardinality(v_created_notes),
+    'pending_review_count',(select count(*) from public.operational_year_import_pending_reviews where batch_id=v_batch_id and status='pending'),
+    'reversible',true);
 end;
 $$;
 
@@ -391,6 +431,8 @@ begin
   delete from public.alunos where id=any(v_batch.created_student_ids);
   get diagnostics v_deleted_students = row_count;
 
+  update public.operational_year_import_pending_reviews set status='cancelled'
+    where batch_id=p_batch_id and status='pending';
   update public.operational_year_import_batches set status='rolled_back',rolled_back_at=now(),rolled_back_by=auth.uid(),
     rollback_report=jsonb_build_object('students_deleted',v_deleted_students,'notes_deleted',v_deleted_notes)
   where batch_id=p_batch_id;
@@ -405,6 +447,31 @@ begin
     'student_ids',to_jsonb(v_batch.created_student_ids),'note_ids',to_jsonb(v_batch.created_note_ids));
 end;
 $$;
+
+create or replace function public.sge_list_operational_year_import_reviews(p_school_year text default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if auth.uid() is null or not private.can_manage_operational_year_import() then
+    raise exception 'Apenas administradores activos podem consultar revisões pendentes.' using errcode='42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'review_id',r.review_id,'batch_id',r.batch_id,'school_year',r.school_year,
+      'student_name',r.student_name,'class_code',r.class_code,'group_name',r.group_name,
+      'file_name',r.file_name,'reasons',r.reasons,'candidates',r.candidates,
+      'status',r.status,'created_at',r.created_at
+    ) order by r.created_at,r.student_name)
+    from public.operational_year_import_pending_reviews r
+    where r.status='pending' and (p_school_year is null or r.school_year=p_school_year)
+  ),'[]'::jsonb);
+end;
+$;
+revoke all on function public.sge_list_operational_year_import_reviews(text) from public,anon;
+grant execute on function public.sge_list_operational_year_import_reviews(text) to authenticated;
 
 revoke all on function public.sge_commit_operational_year_import(jsonb) from public,anon;
 revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
