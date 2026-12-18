@@ -197,7 +197,7 @@ test('números de Segurança Social repetidos são deixados em branco em todos o
   const affected = h.db.forcaTrabalho.filter(r => ['Funcionário Direcção Um', 'Funcionário Direcção Dois'].includes(r.nome));
   assert.equal(affected.length, 2);
   assert.deepEqual(affected.map(r => r.segurançaSocial), ['', '']);
-  assert.deepEqual(Array.from(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas), ['001234567']);
+  assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 1);
 });
 
 test('datas em DD/MM/AAAA e números de série Excel são convertidos correctamente', () => {
