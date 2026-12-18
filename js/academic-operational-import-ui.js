@@ -297,7 +297,7 @@ async function loadBatches(){
  const c=client();if(!c)return;
  const [gradeResult,rosterResult,rosterParentResult,pendingResult,rosterPendingResult]=await Promise.all([
   c.from('operational_year_import_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20),
-  c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at,partial_parent').eq('partial_parent',false).order('created_at',{ascending:false}).limit(20),
+  c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at,partial_parent,payload').eq('partial_parent',false).order('created_at',{ascending:false}).limit(100),
   c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at,partial_parent').eq('partial_parent',true).order('created_at',{ascending:false}).limit(20),
   c.from('operational_year_import_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200),
   c.from('operational_year_roster_reconcile_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,error_code,error_message,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200)
@@ -307,7 +307,9 @@ async function loadBatches(){
  const rosterParentRows=rosterParentResult.error?(isMissingOperationalTable(rosterParentResult.error)?[]:(()=>{throw rosterParentResult.error;})()):(rosterParentResult.data||[]);
  const rosterPendingRows=rosterPendingResult.error?(isMissingOperationalTable(rosterPendingResult.error)?[]:(()=>{throw rosterPendingResult.error;})()):(rosterPendingResult.data||[]);
  const pendingRows=pendingResult.error?(isMissingOperationalTable(pendingResult.error)?[]:(()=>{throw pendingResult.error;})()):(pendingResult.data||[]);
- const rows=[...gradeRows.map(b=>({...b,kind:'grades'})),...rosterRows.map(b=>({...b,kind:'roster'})),...rosterParentRows.map(b=>({...b,kind:'roster'}))]
+ const rows=[...gradeRows.map(b=>({...b,kind:'grades'})),
+  ...rosterRows.filter(b=>!b.payload?.partial_child_of).map(b=>({...b,kind:'roster'})),
+  ...rosterParentRows.map(b=>({...b,kind:'roster'}))]
   .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).slice(0,30);
  const batchesHtml=rows.map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+(b.kind==='roster'?'Listas nominais':'Pautas')+' · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-kind="'+b.kind+'" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('');
  const pendingHtml=pendingRows.map(r=>{
