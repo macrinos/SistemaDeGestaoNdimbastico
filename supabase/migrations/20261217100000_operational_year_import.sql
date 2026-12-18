@@ -731,7 +731,7 @@ begin
   where review_id=p_review_id and batch_id=p_batch_id;
 
   insert into public.academic_history_audit_log(entity_type,entity_id,action,after_data,reason,actor_id)
-  values('operational_year_import_review',p_review_id,'resolved',
+  values('operational_year_import_review',p_review_id,'updated',
     jsonb_build_object('batch_id',p_batch_id,'student_id',v_student_id,'academic_student_id',v_academic_id,
       'matched_student_id',v_matched_id,'confirmed_new',p_confirm_new),
     'Resolução administrativa de registo pendente da importação operacional',auth.uid());
