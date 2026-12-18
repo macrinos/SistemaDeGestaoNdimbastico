@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const sync = fs.readFileSync(new URL('../js/sge-sync.js', import.meta.url), 'utf8');
-const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const sync = fs.readFileSync(new URL('../js/sge-sync.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('falhas transitórias de rede não activam bloqueio permanente da geração', () => {
   assert.match(sync, /function _isTransientGenerationError\(error\)/);
