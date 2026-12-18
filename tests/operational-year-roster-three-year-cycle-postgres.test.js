@@ -20,7 +20,7 @@ function payload(batch,year,items){
   fingerprint:'fingerprint-'+batch,students:items.map((s,i)=>({student:s,
    source:{file:'lista-'+year+'.xlsx',sheet:'Lista dos alunos',row:16+i,order_number:String(i+1)},
    matched_previous_student_id:s.previousId||null,existing_current_student_id:null,
-   match_status:s.previousId?'auto_matched':'new_student',requires_transition_review:false})),ignored_students:[]};
+   match_status:s.previousId?'auto_matched':'new_student',requires_transition_review:!!s.requiresTransitionReview})),ignored_students:[]};
 }
 async function reconcile(batch,year,items){
  const result=await db.query('select public.sge_reconcile_operational_year_roster($1::jsonb) result',[JSON.stringify(payload(batch,year,items))]);
@@ -43,7 +43,7 @@ async function reconcile(batch,year,items){
  const enrollment24=(await db.query("select id from public.academic_history_enrollments where school_year='2024/2025' and class_code='7'")).rows[0];
  await db.query("update public.academic_history_enrollments set final_status='reprovado' where id=$1",[enrollment24.id]);
 
- const ana25=student('cycle-ana-2025','2025/2026','8','P-101');ana25.previousId='cycle-ana-2024';ana25.masterId=ana24.masterId;
+ const ana25=student('cycle-ana-2025','2025/2026','8','P-101');ana25.previousId='cycle-ana-2024';ana25.masterId=ana24.masterId;ana25.requiresTransitionReview=true;
  const r25=await reconcile('cycle-2025','2025/2026',[ana25]);
  assert.equal(r25.status,'committed');
  const link25=(await db.query("select academic_student_id from public.academic_history_student_links where current_student_id='cycle-ana-2025'")).rows[0];
