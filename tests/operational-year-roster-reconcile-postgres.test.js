@@ -169,7 +169,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
   ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024-charlie',scope:'previous_year',transition_approved:false})]
  );
  assert.equal(resolveAgain.rows[0].result.status,'already_resolved');
- const nextEnrollment=(await db.query("select id,academic_student_id,attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
+ const nextEnrollment=(await db.query("select id,academic_student_id,attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8' and academic_student_id=$1",[firstEnrollment.academic_student_id])).rows[0];
  assert.equal(nextEnrollment.academic_student_id,firstEnrollment.academic_student_id);
  assert.equal(nextEnrollment.final_status,'por_apurar');
  assert.match(nextEnrollment.final_observation,/VERIFICAR ALUNO/);
@@ -210,7 +210,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const updateBatch=payload({batch:'roster-2025-update',year:'2025/2026',items:[item(updateStudent,{previous:'roster-stu-2024',current:'roster-stu-2025'})]});
  const updateResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(updateBatch)]);
  assert.equal(updateResult.rows[0].result.students_updated,1);
- assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,2);
+ assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,4);
  assert.equal((await db.query("select group_name from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].group_name,'C');
  assert.equal((await db.query("select data->>'academicRosterReview' flag from public.alunos where id='roster-stu-2025'")).rows[0].flag,'VERIFICAR ALUNO',
   'A actualização da turma deve preservar a revisão administrativa já confirmada.');
@@ -252,6 +252,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(secondRollback.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2025'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_enrollments where school_year='2025/2026'")).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='cancelled'")).rows[0].n,1);
  assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='rolled_back'")).rows[0].n,2);
  assert.equal((await db.query("select status from public.operational_year_roster_reconcile_batches where batch_id='roster-2025'")).rows[0].status,'rolled_back');
