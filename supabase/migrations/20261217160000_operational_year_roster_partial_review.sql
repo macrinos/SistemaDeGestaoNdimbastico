@@ -339,6 +339,9 @@ begin
   if not found or v_parent.status<>'committed' then
     raise exception 'Lote de reconciliação não encontrado ou já revertido.';
   end if;
+  if v_parent.partial_child_of is not null then
+    raise exception 'Este sublote pertence a uma reconciliação parcial. Reverta o lote principal para preservar a ordem e a auditoria.';
+  end if;
   if not v_parent.partial_parent then
     return public.sge_rollback_operational_year_roster_reconcile_single_batch(p_batch_id);
   end if;
