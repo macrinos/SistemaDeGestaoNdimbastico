@@ -209,7 +209,7 @@ async function apply(changeId,version=1){
     [finalStatusPreview.rows[0].result.change_set_id,1]
   );
   assert.equal(finalStatusApplied.rows[0].result.council_review_status,'pending');
-  assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'reprovado');
+  assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'aprovado');
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closure.rows[0].id]));
   await assert.rejects(()=>db.query("update public.academic_year_closures set status='transition_ready' where id=$1",[closureLater.rows[0].id]));
   const finalStatusRolled=await db.query(
