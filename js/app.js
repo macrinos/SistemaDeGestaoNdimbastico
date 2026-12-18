@@ -5677,10 +5677,10 @@ function _sgeAnalisarAnomaliasAlunos(alunos) {
   const identidadeTokens = new Map();
   const parentNorm = v => _normalizarNomeComparacao(String(v || ''));
   const processoKey = v => {
-    // A comparação é textual e exacta: preserva todos os caracteres,
-    // sinais, espaços internos/finais e diferenças entre maiúsculas/minúsculas.
-    const raw = String(v == null ? '' : v);
-    return raw.trim() ? raw : '';
+    // Ignora apenas espaços no início/fim; preserva todos os restantes
+    // caracteres, sinais, zeros e diferenças entre maiúsculas/minúsculas.
+    const raw = String(v == null ? '' : v).trim();
+    return raw;
   };
   const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
   const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
@@ -5853,10 +5853,8 @@ async function loadAlunos(){
   if (_filtroAnomalia === 'processo') {
     // Agrupar consecutivamente os registos com o mesmo nº de processo,
     // usando a mesma normalização aplicada na detecção de duplicados.
-    const _chaveOrdenacaoProcesso = a => {
-      const raw = String(a && a.processo != null ? a.processo : '');
-      return raw.trim() ? raw : '';
-    };
+    const _chaveOrdenacaoProcesso = a =>
+      String(a && a.processo != null ? a.processo : '').trim();
     alunos.sort((a,b) => {
       const procA = _chaveOrdenacaoProcesso(a);
       const procB = _chaveOrdenacaoProcesso(b);
