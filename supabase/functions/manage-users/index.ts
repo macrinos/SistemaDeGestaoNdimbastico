@@ -193,17 +193,11 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  const {data:authData,error:authListError}=await db.auth.admin.listUsers({page:1,perPage:1000});
  if(authListError)throw authListError;
  const authById=new Map<string,any>((authData.users||[]).map((user:any):[string,any]=>[String(user.id),user]));
- if(allowRemovals)for(const oldProfile of linkedProfiles||[]){
-  if(!oldProfile.teacher_id||liveIds.has(String(oldProfile.teacher_id))||preservedIds.has(String(oldProfile.teacher_id)))continue;
-  try{
-   const {error:authDeleteError}=await db.auth.admin.deleteUser(oldProfile.id);
-   if(authDeleteError)throw authDeleteError;
-   const {error:permError}=await db.from("teacher_permissions").delete().eq("user_id",oldProfile.id);if(permError)throw permError;
-   const {error:profileError}=await db.from("profiles").delete().eq("id",oldProfile.id);if(profileError)throw profileError;
-   const {error:mirrorError}=await db.from("users").delete().eq("id",oldProfile.id);if(mirrorError)throw mirrorError;
-   removed++;
-  }catch(e){failed.push({teacherId:String(oldProfile.teacher_id),error:e instanceof Error?e.message:"Falha ao eliminar a conta do professor removido"});}
- }
+ // A sincronização nunca elimina contas Auth nem perfis automaticamente.
+ // Uma ausência no roster pode significar arquivo, licença, mudança de categoria ou legado.
+ const candidatesForReview=(linkedProfiles||[]).filter((p:any)=>p.teacher_id&&!liveIds.has(String(p.teacher_id))&&!preservedIds.has(String(p.teacher_id)))
+  .map((p:any)=>({teacherId:String(p.teacher_id),userId:String(p.id)}));
+
  for(const t of liveTeachers){
   if(!t.authUserId)continue;
   try{
@@ -217,7 +211,7 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
    synced++;
   }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
  }
- return {synced,removed,failed};
+ return {synced,removed:0,preservedUnmatched:candidatesForReview.length,candidatesForReview,failed};
 }
 
 
@@ -251,13 +245,13 @@ Deno.serve(async(req:Request)=>{
    if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
    const updatedAt=new Date().toISOString();
    const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
-   const result=await syncTeacherRoster(db,roster,isVip);
+   const result=await syncTeacherRoster(db,roster,false);
    return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
   }
   if(action==="sync_teachers"){
    const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
    if(!row?.data||!Array.isArray(row.data.profs))return response(404,{error:"Ainda não existe uma lista partilhada de professores."});
-   const result=await syncTeacherRoster(db,row.data,isVip);
+   const result=await syncTeacherRoster(db,row.data,false);
    return response(result.failed.length?207:200,result);
   }
   if(action==="generate_teacher_accounts"){
