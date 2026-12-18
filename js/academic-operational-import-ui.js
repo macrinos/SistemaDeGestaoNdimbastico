@@ -14,7 +14,7 @@ function applyPreviewOnlyLock(){
 function isMissingOperationalTable(error){
  const code=String(error?.code||'');
  const message=String(error?.message||'');
- return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches|operational_year_roster_reconcile_batches|academic_history_student_links|academic_history_enrollments/i.test(message);
+ return (code==='PGRST205'||code==='42P01')&&/operational_academic_years|operational_year_import_batches|operational_year_import_pending_reviews|operational_year_roster_reconcile_batches|academic_history_student_links|academic_history_enrollments/i.test(message);
 }
 function invalidatePreview(){
  state.preview=null;state.books=[];state.existing=[];state.existingLoaded=false;state.previewOnly=false;
@@ -321,7 +321,17 @@ async function resolvePendingReview(batchId,reviewId,choice){
   p_confirm_new:choice==='__new__'
  });
  if(error)throw error;
- setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados.');
+ let localCacheSynced=null;
+ if(data?.status==='resolved'&&typeof window.dbPut==='function'){
+  const previous=window.__SGE_SUPPRESS_AUTO_SYNC;window.__SGE_SUPPRESS_AUTO_SYNC=true;
+  try{
+   if(data.student)await window.dbPut('alunos',data.student);
+   for(const note of data.notes||[])await window.dbPut('notas',note);
+   localCacheSynced=true;
+  }catch(cacheError){localCacheSynced=false;console.warn('[Revisão administrativa] Servidor confirmou; cache local aguarda sincronização.',cacheError);}
+  finally{window.__SGE_SUPPRESS_AUTO_SYNC=previous||false;}
+ }
+ setStatus(data?.status==='already_resolved'?'Esta pendência já tinha sido resolvida.':'Revisão administrativa concluída. O aluno e as classificações pendentes foram importados. Cache local: '+(localCacheSynced===false?'aguarda sincronização':'actualizada'));
  await loadBatches();
 }
 async function rollback(batch,kind='grades'){
