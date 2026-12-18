@@ -233,6 +233,16 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     [secondPreview.payload.id,pending.review_id,candidateId,confirmNew]
   );
   assert.equal(resolved.rows[0].result.status,'resolved');
+  const resolutionAudit=await db.query(
+    "select action,reason,after_data from public.academic_history_audit_log where entity_type='operational_year_import_review' and entity_id=$1 order by created_at desc limit 1",
+    [pending.review_id]
+  );
+  assert.equal(resolutionAudit.rows[0]?.action,'updated',
+    'A resolução administrativa deve usar uma acção permitida pela auditoria.');
+  assert.match(resolutionAudit.rows[0]?.reason||'',/Resolução administrativa/,
+    'A auditoria deve identificar explicitamente a resolução da pendência.');
+  assert.equal(resolutionAudit.rows[0]?.after_data?.batch_id,secondPreview.payload.id);
+
   assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews-1);
   assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
   const resolvedAgain=await db.query(
