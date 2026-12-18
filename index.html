@@ -79,15 +79,15 @@
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
 <script defer src="/js/certificados-docx.js?v=20261214-language-reviewfix2"></script>
-<script defer src="js/certificados.js?v=20261214-medias-zero7"></script>
+<script defer src="js/certificados.js?v=20261217-operational-mfd1"></script>
 
 <!-- Dados territoriais oficiais de Angola (21 províncias / 326 municípios) -->
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=20261214-year-data-access1"></script>
+<script defer src="js/app.js?v=20261217-roster-reconcile4"></script>
 <script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
-<script defer src="js/pauta-xlsm-engine.js?v=20261216-termos-paginacao-13"></script>
+<script defer src="js/pauta-xlsm-engine.js?v=20261217-operational-mfd1"></script>
 
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
 <script defer src="js/documents-models.js"></script>
@@ -118,12 +118,15 @@
 <script defer src="js/sge-app-patch.js"></script>
 
 <!-- Histórico Escolar Central: normalização, leitura XLSM, revisão e consulta -->
-<script defer src="js/academic-history-matching.js?v=20261214-current-roster-ignore2"></script>
+<script defer src="js/academic-history-matching.js?v=20261217-operational-identity2"></script>
 <script defer src="js/academic-history-xlsm.js"></script>
-<script defer src="js/academic-history.js?v=20261215-archive-transition-incomplete1"></script>
+<script defer src="js/academic-operational-xlsm.js?v=20261217-parser5-roster3"></script>
+<script defer src="js/academic-operational-import.js?v=20261217-import11-roster6"></script>
+<script defer src="js/academic-operational-import-ui.js?v=20261217-ui9-roster7"></script>
+<script defer src="js/academic-history.js?v=20261217-roster-reconcile4"></script>
 
 <!-- Importação de listas nominais com várias turmas (Lista dos Alunos) -->
-<script defer src="js/sge-import-modelo.js"></script>
+<script defer src="js/sge-import-modelo.js?v=20261217-import-all-sticky1"></script>
 
 <!-- Performance Patch v2: DocumentFragment, dirty-check, índices, separação dados/UI (ÚLTIMO) -->
 <script defer src="js/sge-perf2.js"></script>
@@ -421,7 +424,7 @@
       <section class="dash-shortcuts-section" aria-labelledby="dash-shortcuts-title">
         <div class="dash-section-heading">
           <div><span class="dash-eyebrow">NAVEGAÇÃO RÁPIDA</span><h2 id="dash-shortcuts-title">Acesso directo</h2></div>
-          <span class="dash-section-note">Seleccione uma das sete áreas principais do sistema.</span>
+          <span class="dash-section-note">Acesso directo às principais áreas e operações administrativas.</span>
         </div>
         <div class="dash-shortcut-grid">
           <button type="button" class="nav-btn dash-shortcut" data-tab="alunos" data-dash-shortcut="alunos"><span class="dash-shortcut-icon">👥</span><span class="dash-shortcut-copy"><strong>Lista dos Alunos</strong><small>Consultar e gerir matrículas</small></span><span class="dash-shortcut-arrow">↗</span></button>
@@ -431,6 +434,7 @@
           <button type="button" class="nav-btn dash-shortcut" data-tab="termos" data-dash-shortcut="termos"><span class="dash-shortcut-icon">📜</span><span class="dash-shortcut-copy"><strong>Termos de Frequência</strong><small>Consultar e emitir termos</small></span><span class="dash-shortcut-arrow">↗</span></button>
           <button type="button" class="nav-btn dash-shortcut" data-tab="certificados" data-dash-shortcut="certificados"><span class="dash-shortcut-icon">🎓</span><span class="dash-shortcut-copy"><strong>Certificados</strong><small>Emitir certificados oficiais</small></span><span class="dash-shortcut-arrow">↗</span></button>
           <button type="button" id="btn-goto-def" class="nav-btn dash-shortcut admin-only" data-tab="definicoes" data-dash-shortcut="definicoes"><span class="dash-shortcut-icon">⚙️</span><span class="dash-shortcut-copy"><strong>Definições</strong><small>Configurar o sistema</small></span><span class="dash-shortcut-arrow">↗</span></button>
+          <button type="button" id="btn-goto-oper-import" class="nav-btn dash-shortcut admin-only" data-dash-shortcut="oper-import" title="Abrir a importação operacional de um ano lectivo"><span class="dash-shortcut-icon">📚</span><span class="dash-shortcut-copy"><strong>Importar Ano Lectivo</strong><small>Importar livros XLSM e rever os resultados</small></span><span class="dash-shortcut-arrow">↗</span></button>
         </div>
       </section>
 
@@ -1875,6 +1879,36 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
       <!-- SUB-ABA: SISTEMA (apenas para admins) -->
       <div id="def-sub-sistema" class="def-system-layout">
+
+<div id="sge-oper-import-card" class="card admin-only" style="margin-bottom:14px">
+        <div class="card-title mb">📚 Importar Ano Lectivo</div>
+        <div class="alert a-in" style="margin-bottom:12px">Escolha entre importar pautas com classificações ou reconciliar apenas listas nominais. A pré-visualização não grava dados; a confirmação é transaccional e reversível.</div>
+        <div class="g2" style="gap:10px;align-items:end">
+          <div class="fg"><label class="fl" for="sge-oper-import-mode">Modo de operação</label>
+            <select id="sge-oper-import-mode" class="fc">
+              <option value="grade_import">Importar pautas e classificações</option>
+              <option value="roster_reconcile">Reconciliar apenas listas de alunos (sem notas)</option>
+            </select>
+          </div>
+          <div class="fg"><label class="fl" for="sge-oper-import-year">Ano lectivo dos livros</label><input id="sge-oper-import-year" class="fc" type="text" placeholder="2024/2025"></div>
+          <div class="fg">
+            <span class="fl">Livros Excel (.xlsm / .xlsx)</span>
+            <label class="btn btn-s" for="sge-oper-import-files" style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;margin:0">📂 Carregar ficheiros</label>
+            <input id="sge-oper-import-files" type="file" accept=".xlsm,.xlsx" multiple aria-label="Seleccionar vários livros Excel XLSM ou XLSX" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0">
+            <div id="sge-oper-import-files-selected" aria-live="polite" style="font-size:12px;color:var(--tx2);margin-top:7px">Nenhum ficheiro seleccionado. Podes seleccionar vários livros de uma só vez.</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0"><button class="btn btn-p" id="sge-oper-import-preview" type="button">🔍 Analisar e pré-visualizar</button><button class="btn btn-s" id="sge-oper-import-confirm" type="button" disabled>Confirmar importação</button></div>
+        <div id="sge-oper-import-status" style="font-size:12px;margin:8px 0;color:var(--tx2)">A aguardar selecção dos livros.</div>
+        <div id="sge-oper-import-summary" style="font-size:12px;margin:8px 0"></div>
+        <div id="sge-oper-import-errors" style="max-height:220px;overflow:auto;font-size:12px"></div>
+        <div id="sge-oper-import-students-wrap" style="display:none;max-height:360px;overflow:auto;margin-top:10px">
+          <table class="tbl"><thead><tr><th>Aluno</th><th>Classe/Turma</th><th>Identificação na origem</th><th>Associação</th><th>Revisão manual</th><th>Disciplinas</th></tr></thead><tbody id="sge-oper-import-students"></tbody></table>
+        </div>
+        <hr style="margin:14px 0;border-color:var(--bd)">
+        <div class="card-title" style="font-size:13px;margin-bottom:8px">Histórico de importações e reversões</div>
+        <div id="sge-oper-import-batches" style="font-size:12px">A carregar lotes…</div>
+      </div>
 
         <section class="def-system-section">
           <header class="def-section-heading">

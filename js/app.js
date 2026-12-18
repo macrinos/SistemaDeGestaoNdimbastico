@@ -632,7 +632,7 @@ function _renderPaginaAlunos() {
     return '<tr style="border-bottom:1px solid var(--br)">'
       + '<td style="padding:6px 8px;text-align:center">'+num+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(a.processo||'')+'</td>'
-      + '<td style="padding:6px 8px;font-weight:600">'+escHTML(a.nome||'')+'</td>'
+      + '<td style="padding:6px 8px;font-weight:600">'+escHTML(a.nome||'')+(a.academicRosterReview==='VERIFICAR ALUNO'?'<div style="font-size:10px;color:#b42318;font-weight:800;margin-top:3px">⚠ VERIFICAR ALUNO</div>':'')+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(a.sexo||'')+'</td>'
       + '<td style="padding:6px 8px">'+dn+'</td>'
       + '<td style="padding:6px 8px">'+escHTML(cls(a.classe)||a.classe||'')+'</td>'
@@ -3938,6 +3938,8 @@ function calcMFD(t1,t2,t3) {
   return Math.round(((v1||0)+(v2||0)+(v3||0))/3);
 }
 
+
+
 function _sgeIsEducacaoFisica(disc) {
   return /^(ed\.?\s*f[ií]sica|educa[cç][aã]o\s*f[ií]sica)$/i.test(String(disc||'').trim());
 }
@@ -3964,7 +3966,7 @@ function calcMediaGeral(aluno, notas, ano) {
   const _isMap = notas instanceof Map;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-    const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const mark = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,isExame);
     tot += (mark !== null ? mark : 0);
   });
@@ -4036,8 +4038,9 @@ function getN_map(notasMap, aid, disc, ano) {
 // NE null é tratado como 0 quando MFD existe (espaço sem nota = 0 na pauta)
 function calcNotaFinalEJA(nota, mfd) {
   if(nota.rec !== null && nota.rec !== undefined && nota.rec !== '') return Math.round(Number(nota.rec));
-  // Fórmula Excel: se MFD e NE estão ambas vazias, MFED fica vazia;
-  // se apenas uma existe, a parcela em falta vale zero na ponderação 60/40.
+  // MF oficial da Pauta Final mantém-se separada da MFD e prevalece sobre recálculo.
+  if(nota.mf !== null && nota.mf !== undefined && nota.mf !== '') return Math.round(Number(nota.mf));
+  // Sem MF oficial: aplica a fórmula histórica 60/40 usando MFD e NE.
   const temMFD = mfd !== null && mfd !== undefined && mfd !== '';
   const temNE = nota.ne !== null && nota.ne !== undefined && nota.ne !== '';
   if (!temMFD && !temNE) return null;
@@ -4498,7 +4501,7 @@ function calcSit(aluno, notas, ano) {
     let negativas=0, directas=0, nucleares=0, temRecurso=false;
     dd.forEach(d => {
       const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-      const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       if (n.rec !== null && n.rec !== undefined && n.rec !== '') temRecurso=true;
       const notaFinal = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,true);
       const emFalta = notaFinal === null || notaFinal === undefined;
@@ -4517,7 +4520,7 @@ function calcSit(aluno, notas, ano) {
   let neg=0, sem=0;
   dd.forEach(d => {
     const n = _isMap ? getN_map(notas, aluno.id, d, ano) : getN(notas, aluno.id, d, ano);
-    const mfd = calcMFD(n.mt1,n.mt2,n.mt3);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial = _sgeNotaFinalOficial(aluno,d,n,ano,mfd,false);
     if(notaOficial===null || notaOficial===undefined) { sem++; neg++; return; }
     if(Number(notaOficial)<10) neg++;
@@ -4563,7 +4566,21 @@ function toast(msg, type, dur) {
 }
 
 function openMo(id){const m=$(id);if(m)m.classList.add('open');}
-function closeMo(id){const m=$(id);if(m)m.classList.remove('open');}
+function closeMo(id){
+  if(id==='mo-ano-detalhe'){
+    const sessionId=_sessaoCorrecaoHistoricaId;
+    _sessaoCorrecaoHistoricaId=null;_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';_anoDetalheAtual=null;
+    if(sessionId&&window.AcademicHistory?.closeHistoricalCorrectionSession){
+      window.AcademicHistory.closeHistoricalCorrectionSession(sessionId).then(()=>{
+        window.toast?.('Sessão histórica encerrada e auditada.','success');
+      }).catch(error=>{
+        console.warn('[Histórico Escolar] Não foi possível encerrar a sessão ao fechar o modal:',error);
+        window.toast?.('A sessão não foi encerrada no servidor; a edição local foi bloqueada e a sessão expira automaticamente.','warning',8000);
+      });
+    }
+  }
+  const m=$(id);if(m)m.classList.remove('open');
+}
 window.openMo = openMo;
 window.closeMo = closeMo;
 
@@ -5207,7 +5224,7 @@ function renderDashCharts(alunos,notas){
   if(alunos.length>0){
     const dd=discs(alunos[0]);
     const alunosPorId=new Map(alunos.map(a=>[String(a.id),a]));
-    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=calcMFD(n.mt1,n.mt2,n.mt3);return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
     const ctx4=$('ch-dis');
     if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
       type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
@@ -5958,7 +5975,7 @@ async function verAluno(id){
   let ntbl='';
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
-    const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     ntbl+='<tr><td>'+d+'</td>'
       +'<td class="tc">'+(n.mt1!==null?n.mt1:'--')+'</td>'
@@ -6940,7 +6957,11 @@ function _sgeHtmlCelulaNotaOficial(valor, casas, estilo) {
 window._sgeHtmlCelulaNotaOficial = _sgeHtmlCelulaNotaOficial;
 
 function _sgeNotaFinalOficial(aluno,disciplina,nota,ano,mfd,isExame){
-  const original=isExame?calcNotaFinalEJA(nota,mfd):mfd;
+  const rawOfficialMfd=nota?._officialMfd;
+  const officialMfd=rawOfficialMfd!==null&&rawOfficialMfd!==undefined&&rawOfficialMfd!==''
+    ? Number(rawOfficialMfd) : NaN;
+  const baseMfd=Number.isFinite(officialMfd)?officialMfd:mfd;
+  const original=isExame?calcNotaFinalEJA(nota,baseMfd):baseMfd;
   if(!aluno||!aluno.id)return original;
   const mapa=_sgeConselhoDecisoesPorAno.get(String(ano||''));
   if(!mapa)return original;
@@ -7133,7 +7154,7 @@ async function loadConselho(){
       if (calcSit(a,notasMap,S.ano) !== 'Recurso') return;
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const mark=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,true);
         if(mark===null || mark===undefined || Number(mark)<9.5) discsNeg.push(d);
       });
@@ -7141,7 +7162,7 @@ async function loadConselho(){
       let neg=0, sem=0;
       ddAluno.forEach(d => {
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         if(notaOficial===null){sem++;neg++;discsNeg.push(d);return;}
         if(Number(notaOficial)<10){neg++;discsNeg.push(d);}
@@ -7244,7 +7265,7 @@ async function loadConselho(){
     if(isExame){
       dd.forEach(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const ne=n.ne, rec=n.rec;
         const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
         const markEfect=(rec!==null&&rec!==undefined&&rec!=='')?Math.round(Number(rec)):mt_calc;
@@ -7259,7 +7280,7 @@ async function loadConselho(){
     } else {
       dd.forEach(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const isNegDisc=discsNeg.includes(d);
         const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
@@ -7279,7 +7300,7 @@ async function loadConselho(){
     const notasNegJson = encodeURIComponent(JSON.stringify(
       discsNeg.reduce((acc,d)=>{
         const n2=getN_map(notasMap,a.id,d,S.ano);
-        const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+        const mfd2=(n2._officialMfd ?? calcMFD(n2.mt1,n2.mt2,n2.mt3));
         const mark2=_sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,isExame);
         acc[d]=mark2!==null&&mark2!==undefined?Math.round(mark2):0; return acc;
       },{})
@@ -7790,7 +7811,7 @@ function _abrirModalExportarActas() {
           const dNeg = [];
           ddAluno.forEach(d=>{
             const n2=getN_map(nMapT,a.id,d,S.ano);
-            const mfd2=calcMFD(n2.mt1,n2.mt2,n2.mt3);
+            const mfd2=(n2._officialMfd ?? calcMFD(n2.mt1,n2.mt2,n2.mt3));
             const mark = _sgeNotaFinalOficial(a,d,n2,S.ano,mfd2,true);
             if(mark===null || mark===undefined || Number(mark)<9.5) dNeg.push(d);
           });
@@ -7996,7 +8017,7 @@ async function loadPG(){
     } else if(isExame){
       cellsHtml=dd.map(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const ne=n.ne; const rec=n.rec;
         const ne_val=(ne!==null&&ne!==undefined)?ne:0;
         const mt_calc=_sgeNotaFinalOficial(a,d,{...n,rec:null},S.ano,mfd,true);
@@ -8014,7 +8035,7 @@ async function loadPG(){
     } else {
       cellsHtml=dd.map(d=>{
         const n=getN_map(notasMap,a.id,d,S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,false);
         const negD=notaOficial===null||(notaOficial!==null&&Number(notaOficial)<10);
         if(notaOficial===null){sem++;neg++;}else if(Number(notaOficial)<10){neg++;}
@@ -8280,7 +8301,7 @@ async function previewTermo(aid, modoEdicao){
     let lns='';
     ddCol.forEach((d,di)=>{
       const n = getTermNote(d);
-      const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? (calcMFD(n.mt1,n.mt2,n.mt3) ?? null) : null);
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD ?? null) : (aHist ? ((n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)) ?? null) : null);
       const mfd = aHist && aHist.classe!=='9' && aHist.classe!=='EJA2'
         ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,false)
         : mfdBase;
@@ -8341,7 +8362,7 @@ async function previewTermo(aid, modoEdicao){
       lnsExame = '';
       dd.forEach((d,di)=>{
         const n = getTermNote(d);
-        const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : (calcMFD(n.mt1,n.mt2,n.mt3) ?? null);
+        const mfdBase = aHist._historicoCentral ? (n._historicMFD ?? null) : ((n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)) ?? null);
         const mfd = mfdBase;
         const rowDisc = aHist._historicoCentral && n.disciplina ? n.disciplina : d;
         const ne = n.ne; const rec = n.rec;
@@ -8909,7 +8930,7 @@ async function loadEst(){
       if(n.mt1!==null) valsT1.push(n.mt1);
       if(n.mt2!==null) valsT2.push(n.mt2);
       if(n.mt3!==null) valsT3.push(n.mt3);
-      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       let v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null){
         valsFin.push(v);
@@ -8982,7 +9003,7 @@ async function loadEst(){
     const dd2=discs(a); let neg=0;
     dd2.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const v=tri?n['mt'+tri]:_sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       if(v!==null&&v<10) neg++;
     });
@@ -9082,7 +9103,7 @@ async function loadHonra(alunos,notas){
     let tot=0;
     dd.forEach(d=>{
       const n=getN(notas,a.id,d,S.ano);
-      const mfdFinal=calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdFinal=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const v = tri ? n['mt'+tri] : _sgeNotaFinalOficial(a,d,n,S.ano,mfdFinal,a.classe==='9'||a.classe==='EJA2');
       tot += (v !== null ? v : 0);
     });
@@ -11395,7 +11416,7 @@ async function exportarExcelPG(){
     const cells=[];
     dd.forEach(d=>{
       const n=getN_map(notasMap,a.id,d,S.ano);
-      const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       if(notaOficial===null) sem++; else if(Number(notaOficial)<10) neg++;
       cells.push(
@@ -11454,7 +11475,7 @@ async function exportarExcelTermo(){
   aoa.push(['Disciplina','MT1','MT2','MT3','MFD']);
   dd.forEach(d=>{
     const n=getN(notas,a.id,d,S.ano);
-    const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+    const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const notaOficial=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
     aoa.push([
       d,
@@ -11467,7 +11488,7 @@ async function exportarExcelTermo(){
   aoa.push([]);
   // Média geral e situação
   const media=calcMediaGeral(a,notas,S.ano);
-  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2'); });
+  const notas2=dd.map(d=>{ const n=getN(notas,a.id,d,S.ano); const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)); return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2'); });
   const neg=notas2.filter(x=>x!==null&&x<10).length;
   const sem=notas2.filter(x=>x===null).length;
   let sit;
@@ -12295,6 +12316,41 @@ function bindEvents(){
   
   const btnGotoDef = document.getElementById('btn-goto-def');
   if (btnGotoDef) btnGotoDef.addEventListener('click',()=>showTab('definicoes'));
+
+  // Atalho do Menu Principal para a importação operacional do ano lectivo.
+  // Abre explicitamente a sub-aba Sistema e garante a visibilidade do formulário.
+  // Mantém a mesma restrição da área Definições do Sistema: administrador VIP.
+  const btnGotoOperImport = document.getElementById('btn-goto-oper-import');
+  if (btnGotoOperImport) btnGotoOperImport.addEventListener('click',()=>{
+    const isAdminOperImport = currentUser && currentUser.role === 'admin' && isVip;
+    if (!isAdminOperImport) {
+      toast('A importação do ano lectivo está disponível apenas para o Administrador autorizado.','warning');
+      return;
+    }
+
+    showTab('definicoes');
+
+    const sistemaTab = document.querySelector('#def-subtabs [data-defsub="sistema"]');
+    const sistemaDiv = document.getElementById('def-sub-sistema');
+    const escolaDiv = document.getElementById('def-sub-escola');
+
+    // Não depender apenas do click programático: manter o estado visual da sub-aba
+    // sincronizado com o conteúdo, mesmo quando a navegação vem do Menu Principal.
+    document.querySelectorAll('#def-subtabs [data-defsub]').forEach(tab=>{
+      tab.classList.toggle('active', tab === sistemaTab);
+    });
+    if (escolaDiv) escolaDiv.style.display = 'none';
+    if (sistemaDiv) sistemaDiv.classList.add('visible');
+
+    setTimeout(()=>{
+      const importCard = document.getElementById('sge-oper-import-card');
+      if (importCard && sistemaDiv && sistemaDiv.classList.contains('visible')) {
+        importCard.scrollIntoView({behavior:'smooth',block:'start'});
+      } else {
+        toast('Não foi possível apresentar a área de importação. Abra Definições do Sistema e tente novamente.','warning');
+      }
+    },180);
+  });
   
   const btnConcluirAno = document.getElementById('btn-concluir-ano');
   if (btnConcluirAno) btnConcluirAno.addEventListener('click', mostrarConcluirAno);
@@ -13762,8 +13818,12 @@ function bindClearButtons() {
 let _anoDetalheAtual = null;
 let _alunosAnoDetalhe = [];
 let _notasAnoDetalhe  = [];
+let _modoEdicaoAnoAnt = false;
+let _motivoEdicaoAnoAnt = '';
 
 async function abrirConsultaAnos() {
+  _modoEdicaoAnoAnt=false;
+  _motivoEdicaoAnoAnt='';
   if (!currentUser || currentUser.role !== 'admin') {
     (window.toast||function(){})('Apenas administradores podem consultar anos anteriores.','error'); return;
   }
@@ -13815,7 +13875,173 @@ async function abrirConsultaAnos() {
   openMo('mo-anos');
 }
 
+async function editarHistoricoCentralAno(enrollmentId,ano){
+  if(!currentUser||currentUser.role!=='admin'||!_modoEdicaoAnoAnt){
+    (window.toast||function(){})('Reabra o ano para edição e confirme o motivo antes de alterar o Histórico Escolar.','warning');return;
+  }
+  const aluno=_alunosAnoDetalhe.find(x=>String(x._historyEnrollmentId)===String(enrollmentId));
+  if(!aluno||!aluno._historicoEnrollment)throw new Error('Matrícula histórica não encontrada na consulta.');
+  const enrollment=aluno._historicoEnrollment;
+  const grades=(aluno._historyGrades||[]).filter(g=>['MT1','MT2','MT3','MFD','NE','REC'].includes(String(g.grade_type||'').toUpperCase()));
+  const body=document.getElementById('mo-ano-detalhe-body');
+  if(!body)return;
+  const meta=[
+    ['group_name','Turma',enrollment.group_name||''],
+    ['order_number','N.º de ordem',enrollment.order_number||''],
+    ['shift','Turno',enrollment.shift||'']
+  ];
+  const metaHtml=meta.map(([key,label,value])=>`<label class="fl" style="display:block;margin:8px 0 4px">${label}</label><input class="fc" data-correction-field="${key}" value="${escHTML(value)}" style="width:100%">`).join('');
+  const studentFields=[
+    ['full_name','Nome completo',aluno.nome||'','text'],
+    ['process_number','N.º de processo',aluno.processo||'','text'],
+    ['birth_date','Data de nascimento',aluno.dnasc||'','date'],
+    ['sex','Sexo',aluno.sexo||'','text']
+  ];
+  const studentHtml=studentFields.map(([key,label,value,type])=>`<label class="fl" style="display:block;margin:8px 0 4px">${label}</label><input class="fc" data-student-field="${key}" type="${type}" value="${escHTML(value)}" ${key==='full_name'?'required':''} style="width:100%">`).join('');
+  const languageHtml=`<label class="fl" style="display:block;margin:8px 0 4px">Língua estrangeira</label>
+    <select class="fc" data-correction-field="foreign_language" style="width:100%">
+      <option value="" ${!enrollment.foreign_language?'selected':''}>Não definida</option>
+      <option value="frances" ${enrollment.foreign_language==='frances'?'selected':''}>Francês</option>
+      <option value="ingles" ${enrollment.foreign_language==='ingles'?'selected':''}>Inglês</option>
+    </select>`;
+  const finalStatusOptions=[
+    ['aprovado','Aprovado'],['reprovado','Reprovado'],['recurso','Recurso'],
+    ['transferido','Transferido'],['desistente','Desistente'],['anulado','Anulado'],['por_apurar','Por apurar']
+  ];
+  const finalStatusHtml=`<label class="fl" style="display:block;margin:8px 0 4px">Situação final (correcção sujeita a ratificação do Conselho)</label>
+    <select class="fc" data-final-status-field style="width:100%">
+      <option value="" ${!enrollment.final_status?'selected':''}>Não definida</option>
+      ${finalStatusOptions.map(([value,label])=>`<option value="${value}" ${enrollment.final_status===value?'selected':''}>${label}</option>`).join('')}
+    </select>`;
+  const gradeRows=grades.map(g=>`<tr style="border-bottom:1px solid var(--br)">
+    <td style="padding:6px">${escHTML(g.discipline_name||g.discipline_code)}${g.discipline_variant?' · '+escHTML(g.discipline_variant):''}</td>
+    <td style="padding:6px;text-align:center">${escHTML(g.grade_type)}</td>
+    <td style="padding:6px;text-align:center">${g.grade_source==='manual'?'Manual':'Importada'}</td>
+    <td style="padding:6px"><input class="fc" type="number" min="0" max="20" step="0.01" data-grade-id="${escHTML(g.id)}" value="${g.grade_value==null?'':escHTML(g.grade_value)}" style="width:90px"></td>
+  </tr>`).join('');
+  body.innerHTML=`<div class="alert a-wa" style="margin-bottom:12px">
+    <strong>✏️ Edição histórica — ${escHTML(ano)}</strong>
+    <div style="font-size:12px;margin-top:5px">A identidade corrigida reflecte-se nos registos operacionais dos anos posteriores ligados ao mesmo aluno, mas só nos campos que ainda coincidam com o valor histórico anterior. Conflitos manuais são preservados e sinalizados. Os dados da matrícula e as classificações alteram-se apenas no ano de origem; não muda o ano activo nem substitui notas próprias de anos posteriores. Alterações de classificações ficam pendentes de ratificação do Conselho.</div>
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>Identidade central — reflecte-se em todos os anos ligados ao mesmo aluno</strong>
+    ${studentHtml}
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>Matrícula de ${escHTML(enrollment.school_year)} — ${escHTML(enrollment.class_code)}</strong>
+    ${metaHtml}${languageHtml}${finalStatusHtml}
+  </div>
+  <div class="card" style="margin-bottom:12px">
+    <strong>Classificações existentes</strong>
+    <div style="overflow:auto;margin-top:8px">
+      <table style="width:100%;font-size:12px;border-collapse:collapse">
+        <thead><tr><th style="text-align:left;padding:6px">Disciplina</th><th>Tipo</th><th>Origem</th><th style="text-align:left">Valor</th></tr></thead>
+        <tbody>${gradeRows||'<tr><td colspan="4" style="padding:12px;text-align:center">Esta matrícula não tem classificações editáveis.</td></tr>'}</tbody>
+      </table>
+    </div>
+  </div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-p" id="btn-aplicar-correcao-historica">Pré-visualizar e guardar</button>
+    <button class="btn btn-s" id="btn-cancelar-correcao-historica">Cancelar</button>
+  </div>`;
+  document.getElementById('btn-cancelar-correcao-historica')?.addEventListener('click',()=>abrirAnoDetalhe(ano));
+  document.getElementById('btn-aplicar-correcao-historica')?.addEventListener('click',async()=>{
+    const button=document.getElementById('btn-aplicar-correcao-historica');
+    if(button){button.disabled=true;button.textContent='A validar correcção…';}
+    try{
+      const patch={student:{},enrollment:{},grades:[]};
+      const studentFieldMap={full_name:'nome',process_number:'processo',birth_date:'dnasc',sex:'sexo'};
+      body.querySelectorAll('[data-student-field]').forEach(input=>{
+        const key=input.dataset.studentField,raw=String(input.value??'').trim();
+        const before=aluno[studentFieldMap[key]]||'';
+        const value=raw===''?null:raw;
+        if(String(before??'')!==String(value??''))patch.student[key]=value;
+      });
+      body.querySelectorAll('[data-correction-field]').forEach(input=>{
+        const key=input.dataset.correctionField;
+        const raw=String(input.value??'').trim();
+        const before=key==='foreign_language'?(enrollment.foreign_language||''):(enrollment[key]||'');
+        const value=raw===''?null:raw;
+        if(String(before??'')!==String(value??''))patch.enrollment[key]=value;
+      });
+      body.querySelectorAll('[data-grade-id]').forEach(input=>{
+        const old=grades.find(g=>String(g.id)===String(input.dataset.gradeId));
+        const raw=String(input.value??'').trim();
+        const value=raw===''?null:Number(raw);
+        const oldValue=old?.grade_value==null?null:Number(old.grade_value);
+        if(value!==oldValue)patch.grades.push({grade_id:input.dataset.gradeId,grade_value:value});
+      });
+      if(!Object.keys(patch.student).length)delete patch.student;
+      if(!Object.keys(patch.enrollment).length)delete patch.enrollment;
+      if(!patch.grades.length)delete patch.grades;
+      const finalStatusInput=body.querySelector('[data-final-status-field]');
+      const proposedFinalStatus=finalStatusInput?String(finalStatusInput.value||'').trim():'';
+      const finalStatusChanged=proposedFinalStatus!==String(enrollment.final_status||'');
+      if(finalStatusChanged){
+        if(patch.student||patch.enrollment||patch.grades)throw new Error('A situação final deve ser corrigida isoladamente. Guarde primeiro as restantes alterações e volte a abrir esta matrícula.');
+        const reason=_motivoEdicaoAnoAnt||window.prompt('Fundamentação da correcção da situação final (mínimo 10 caracteres).');
+        if(reason===null)return;
+        if(String(reason||'').trim().length<10)throw new Error('A fundamentação deve ter pelo menos 10 caracteres.');
+        if(!proposedFinalStatus)throw new Error('Seleccione uma situação final válida.');
+        const key='ahfs-'+String(enrollmentId)+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+        const preview=await window.AcademicHistory.previewFinalStatusCorrection(enrollmentId,proposedFinalStatus,String(reason).trim(),key);
+        const labels={aprovado:'Aprovado',reprovado:'Reprovado',recurso:'Recurso',transferido:'Transferido',desistente:'Desistente',anulado:'Anulado',por_apurar:'Por apurar'};
+        const affected=Number(preview.impact?.later_enrollments_affected||0);
+        const confirmMessage='Correcção da situação final — '+ano+'\n\nSituação actual: '+(labels[enrollment.final_status]||'Não definida')+'\nSituação proposta: '+labels[proposedFinalStatus]+'\nMatrículas posteriores afectadas: '+affected+'\n\nA alteração ficará pendente de ratificação do Conselho. A reabertura/transição do ano de origem e dos anos posteriores afectados ficará bloqueada até ratificação.\n\nAplicar a proposta?';
+        if(!window.confirm(confirmMessage))return;
+        await window.AcademicHistory.applyFinalStatusCorrection(preview.change_set_id,preview.version);
+        window.toast?.('Situação final proposta aplicada e registada. Aguarda ratificação do Conselho; os anos afectados permanecem bloqueados.','success',10000);
+        await abrirAnoDetalhe(ano);
+        return;
+      }
+      if(!patch.student&&!patch.enrollment&&!patch.grades)throw new Error('Não foi alterado nenhum campo.');
+      const reason=_motivoEdicaoAnoAnt||window.prompt('Indique o motivo da correcção histórica (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason||'').trim().length<10)throw new Error('O motivo deve ter pelo menos 10 caracteres.');
+      const key='ahc-'+String(enrollmentId)+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);
+      const preview=await window.AcademicHistory.previewRetroactiveCorrection(enrollmentId,patch,String(reason).trim(),key);
+      const impact=preview.impact||{};
+      const fieldLabels={full_name:'Nome',process_number:'N.º de processo',birth_date:'Data de nascimento',sex:'Sexo',group_name:'Turma',order_number:'N.º de ordem',shift:'Turno',foreign_language:'Língua estrangeira'};
+      const diffLines=[];
+      Object.entries(patch.student||{}).forEach(([key,value])=>{
+        const before=aluno[studentFieldMap[key]]??'—',after=value??'—';
+        diffLines.push((fieldLabels[key]||key)+': '+before+' → '+after);
+      });
+      Object.entries(patch.enrollment||{}).forEach(([key,value])=>{
+        const before=enrollment[key]??'—',after=value??'—';
+        diffLines.push((fieldLabels[key]||key)+': '+before+' → '+after);
+      });
+      (patch.grades||[]).forEach(change=>{
+        const original=grades.find(g=>String(g.id)===String(change.grade_id));
+        if(original)diffLines.push((original.discipline_name||original.discipline_code)+' / '+original.grade_type+': '+(original.grade_value??'—')+' → '+(change.grade_value??'—'));
+      });
+      const message='Pré-visualização da correcção '+ano+':\n'+diffLines.join('\n')+'\n\n'+
+        'Matrículas posteriores afectadas: '+(impact.later_enrollments_affected||0)+'\n'+
+        'Sobreposições manuais em conflito: '+(impact.manual_override_conflicts||0)+' (não serão sobrescritas)\n'+
+        'Revalidação do Conselho: '+(impact.requires_council_review?'obrigatória':'não necessária')+'\n\n'+
+        'Aplicar esta correcção?';
+      if(!window.confirm(message))return;
+      await window.AcademicHistory.applyRetroactiveCorrection(preview.change_set_id,preview.version);
+      window.toast?.(impact.requires_council_review
+        ?'Correcção aplicada. A reabertura e a transição dos anos posteriores afectados ficam bloqueadas até ratificação do Conselho.'
+        :'Correcção histórica aplicada e auditada. Os documentos futuros consultarão os valores corrigidos.','success',9000);
+      await abrirAnoDetalhe(ano);
+    }catch(error){
+      window.toast?.(error.message||String(error),'error',9000);
+    }finally{
+      if(button){button.disabled=false;button.textContent='Pré-visualizar e guardar';}
+    }
+  });
+}
+
 async function abrirAnoDetalhe(ano) {
+  if(_anoDetalheAtual!==ano){
+    if(_sessaoCorrecaoHistoricaId&&window.AcademicHistory?.closeHistoricalCorrectionSession){
+      try{await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);}
+      catch(error){console.warn('[Histórico Escolar] Não foi possível encerrar a sessão anterior:',error);}
+    }
+    _sessaoCorrecaoHistoricaId=null;_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';
+  }
   _anoDetalheAtual = ano;
   document.getElementById('mo-ano-detalhe-title').textContent = '📁 Ano Lectivo: ' + ano;
   document.getElementById('mo-ano-detalhe-body').innerHTML = '<div style="padding:20px;text-align:center;color:var(--tx2)">⏳ A carregar dados...</div>';
@@ -13839,9 +14065,18 @@ async function abrirAnoDetalhe(ano) {
   _notasAnoDetalhe = todasNotas;
   window._notasAnoDetalhe = _notasAnoDetalhe;
 
-  // Os registos do Histórico Escolar central são imutáveis nesta vista.
-  // Correcções devem passar pela importação de substituição auditada.
-  const isVipUser = false;
+  // Só anos com fecho arquivado/aberto podem entrar numa sessão de correcção.
+  let closure=null,corrections=[];
+  if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.getYearClosureStatus==='function'){
+    try{closure=await window.AcademicHistory.getYearClosureStatus(ano);}
+    catch(error){console.warn('[Histórico Escolar] Não foi possível verificar o fecho do ano:',error);}
+  }
+  const canEditYear=!!(closure&&['archived','opened','reopened'].includes(closure.status));
+  const isVipUser=!!(currentUser&&currentUser.role==='admin'&&canEditYear&&_modoEdicaoAnoAnt);
+  if(currentUser&&currentUser.role==='admin'&&typeof window.AcademicHistory.listRetroactiveCorrections==='function'){
+    try{corrections=await window.AcademicHistory.listRetroactiveCorrections(ano)||[];}
+    catch(error){console.warn('[Histórico Escolar] Não foi possível consultar o registo de correcções:',error);}
+  }
   const btnSalvar = document.getElementById('btn-ano-detalhe-salvar');
   const btnVoltar = document.getElementById('btn-ano-voltar-actual');
   const btnTermo  = document.getElementById('btn-ano-detalhe-termo');
@@ -13849,10 +14084,27 @@ async function abrirAnoDetalhe(ano) {
   if (btnVoltar) btnVoltar.style.display = 'none';
   if (btnTermo)  { btnTermo.style.display = 'inline-flex'; btnTermo.onclick = () => imprimirTermoAnoAnt(ano); }
 
-  let html = `<div class="alert a-in" style="margin-bottom:12px">
+  let html = `<div class="alert ${isVipUser?'a-wa':'a-in'}" style="margin-bottom:12px">
     📊 <strong>${_alunosAnoDetalhe.length}</strong> alunos · <strong>${_notasAnoDetalhe.length}</strong> registos de notas
-    <div style="font-size:11px;margin-top:4px">Arquivo central em modo de consulta. Correcções são efectuadas por reimportação auditada.</div>
+    <div style="font-size:11px;margin-top:4px">${isVipUser?'Sessão de correcção histórica activa. O ano operacional e os dados próprios de anos posteriores permanecem inalterados.':(canEditYear?'Arquivo central em modo de consulta. O administrador pode reabrir este ano para edição auditada.':'Este ano não tem um fecho arquivado/aberto verificável; a edição retroactiva permanece bloqueada.')}</div>
+    ${currentUser&&currentUser.role==='admin'&&canEditYear?'<button class="btn btn-s btn-sm" id="btn-reabrir-edicao-ano-ant" style="margin-top:8px">'+(isVipUser?'Fechar edição':'✏️ Reabrir para edição')+'</button>':''}
   </div>`;
+  if(corrections.length){
+    html+=`<div class="card" style="margin-bottom:12px"><strong>Histórico de correcções auditadas</strong>`;
+    corrections.forEach(change=>{
+      const impact=change.impact||{};
+      const pending=change.council_review_status==='pending'&&change.status==='applied';
+      const canRollback=change.status==='applied'&&change.council_review_status!=='ratified';
+      html+=`<div style="border-top:1px solid var(--br);padding:8px 0;font-size:12px">
+        <strong>${escHTML(change.status)}</strong> · ${escHTML(change.created_at||'')}
+        <div>${escHTML(change.reason||'')}</div>
+        <div class="muted">Matrículas posteriores: ${Number(impact.later_enrollments_affected||0)} · Conflitos manuais: ${Number(impact.manual_override_conflicts||0)} · Conselho: ${escHTML(change.council_review_status||'n/a')}</div>
+        ${pending?'<button class="btn btn-s btn-xs btn-ratificar-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Ratificar após Conselho</button>':''}
+        ${canRollback&&isVipUser?'<button class="btn btn-s btn-xs btn-reverter-correcao" data-id="'+escHTML(change.id)+'" data-version="'+Number(change.version)+'">Reverter correcção</button>':''}
+      </div>`;
+    });
+    html+='</div>';
+  }
 
   html += `<div style="overflow-y:auto;max-height:420px">
     <table style="width:100%;font-size:12px;border-collapse:collapse">
@@ -13882,7 +14134,7 @@ async function abrirAnoDetalhe(ano) {
       <td style="padding:6px 8px;font-size:11px;font-weight:700;color:${sitColor}">${sit}</td>
       <td style="padding:6px 8px;text-align:center">
         <button class="btn btn-s btn-xs btn-termo-aluno-ant" data-id="${a.id}" title="Ver Termo de Frequência" style="background:linear-gradient(135deg,#0ea5e9,#0369a1);color:#fff;border:none;font-size:10px;padding:2px 6px">📜 Termo</button>
-        ${isVipUser ? `<button class="btn btn-p btn-xs btn-editar-aluno-ant" data-id="${a.id}" title="Editar dados e notas" style="margin-left:2px">✏️</button>` : ''}
+        ${isVipUser ? `<button class="btn btn-p btn-xs btn-editar-aluno-ant" data-enrollment-id="${escHTML(a._historyEnrollmentId)}" title="Corrigir matrícula e classificações" style="margin-left:2px">✏️ Editar</button>` : ''}
       </td>
     </tr>`;
   }
@@ -13895,11 +14147,56 @@ async function abrirAnoDetalhe(ano) {
   detalheBody.querySelectorAll('.btn-termo-aluno-ant').forEach(btn => {
     btn.addEventListener('click', () => imprimirTermoUnicoAnoAnt(btn.dataset.id, ano));
   });
-  if (isVipUser) {
-    detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn => {
-      btn.addEventListener('click', () => editarAlunoAnoAnt(btn.dataset.id));
+  const reopenButton=detalheBody.querySelector('#btn-reabrir-edicao-ano-ant');
+  if(reopenButton)reopenButton.addEventListener('click',async()=>{
+    reopenButton.disabled=true;
+    try{
+      if(_modoEdicaoAnoAnt){
+        if(_sessaoCorrecaoHistoricaId)await window.AcademicHistory.closeHistoricalCorrectionSession(_sessaoCorrecaoHistoricaId);
+        _sessaoCorrecaoHistoricaId=null;_modoEdicaoAnoAnt=false;_motivoEdicaoAnoAnt='';
+        window.toast?.('Sessão histórica encerrada e auditada.','success');
+        await abrirAnoDetalhe(ano);return;
+      }
+      const reason=window.prompt('Indique o motivo para reabrir '+ano+' para correcções históricas (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason).trim().length<10)throw new Error('O motivo deve ter pelo menos 10 caracteres.');
+      if(!window.confirm('Abrir uma sessão de correcção auditada para '+ano+'? O Ano Lectivo activo e cfg/main não serão alterados.'))return;
+      const session=await window.AcademicHistory.openHistoricalCorrectionSession(closure.id,String(reason).trim());
+      _sessaoCorrecaoHistoricaId=session.session_id;
+      _motivoEdicaoAnoAnt=String(reason).trim();_modoEdicaoAnoAnt=true;
+      window.toast?.('Sessão de correcção histórica aberta no servidor. Expira às '+new Date(session.expires_at).toLocaleTimeString('pt-PT')+'.','success');
+      await abrirAnoDetalhe(ano);
+    }catch(error){window.toast?.(error.message||String(error),'error');}
+    finally{reopenButton.disabled=false;}
+  });
+  detalheBody.querySelectorAll('.btn-editar-aluno-ant').forEach(btn=>{
+    btn.addEventListener('click',()=>editarHistoricoCentralAno(btn.dataset.enrollmentId,ano).catch(error=>window.toast?.(error.message||String(error),'error')));
+  });
+  detalheBody.querySelectorAll('.btn-ratificar-correcao').forEach(btn=>{
+    btn.addEventListener('click',async()=>{
+      const reason=window.prompt('Confirme a ratificação pelo Conselho e indique a referência da acta (mínimo 10 caracteres).');
+      if(reason===null)return;
+      try{
+        await window.AcademicHistory.ratifyRetroactiveCorrection(btn.dataset.id,String(reason).trim());
+        window.toast?.('Ratificação registada. A transição pode ser reavaliada.','success');
+        await abrirAnoDetalhe(ano);
+      }catch(error){window.toast?.(error.message||String(error),'error');}
     });
-  }
+  });
+  detalheBody.querySelectorAll('.btn-reverter-correcao').forEach(btn=>{
+    btn.addEventListener('click',async()=>{
+      const reason=window.prompt('Indique o motivo da reversão (mínimo 10 caracteres).');
+      if(reason===null)return;
+      if(String(reason).trim().length<10){window.toast?.('O motivo deve ter pelo menos 10 caracteres.','error');return;}
+      if(!window.confirm('Reverter esta correcção? A reversão será bloqueada se algum registo tiver sido novamente alterado.'))return;
+      try{
+        await window.AcademicHistory.rollbackRetroactiveCorrection(btn.dataset.id,Number(btn.dataset.version),String(reason).trim());
+        window.toast?.('Correcção revertida e auditada.','success');
+        await abrirAnoDetalhe(ano);
+      }catch(error){window.toast?.(error.message||String(error),'error');}
+    });
+  });
+
 }
 
 async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
@@ -13970,7 +14267,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
     let lns='';
     dd.forEach(d => {
       const n = aHist ? getN(todasNotas, aHist.id, d, anoH) : {mt1:null,mt2:null,mt3:null};
-      const mfdBase = aHist?._historicoCentral ? (n._historicMFD??null) : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdBase = aHist?._historicoCentral ? (n._historicMFD??null) : (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const mfd = aHist?._historicoCentral ? mfdBase
         : (aHist ? _sgeNotaFinalOficial(aHist,d,n,anoH,mfdBase,aHist.classe==='9'||aHist.classe==='EJA2') : mfdBase);
       const neg = mfd!==null && Math.round(mfd)<10;
@@ -13991,7 +14288,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
         sitTxt = _sgeHistoricStatusLabel(aHist._historicoStatus,aHist.classe);
         sitColor = (sitTxt.includes('Não') || sitTxt==='Desistente') ? '#dc2626' : '#15803d';
       } else {
-        const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=calcMFD(n.mt1,n.mt2,n.mt3); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
+        const mfds = dd.map(d => { const n=getN(todasNotas,aHist.id,d,anoH); const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3)); return _sgeNotaFinalOficial(aHist,d,n,anoH,mfd,aHist.classe==='9'||aHist.classe==='EJA2'); });
         const semNota = mfds.filter(v=>v===null).length;
         const negCnt  = mfds.filter(v=>v!==null&&v<10).length;
         if (semNota>=5) { sitTxt='Desistido/a'; sitColor='#dc2626'; }
@@ -14111,7 +14408,7 @@ async function imprimirTermoAnoAnt(ano) {
     let discRows = '';
     dd.forEach(disc => {
       const n = (window.getN||function(){return {mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null}})(todasNotas, a.id, disc, ano);
-      const mfdBase = a._historicoCentral ? (n._historicMFD??null) : calcMFD(n.mt1,n.mt2,n.mt3);
+      const mfdBase = a._historicoCentral ? (n._historicMFD??null) : (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
       const mfd = a._historicoCentral ? mfdBase
         : _sgeNotaFinalOficial(a,disc,n,ano,mfdBase,a.classe==='9'||a.classe==='EJA2');
       const neg = mfd !== null && mfd < 10;
@@ -14218,7 +14515,7 @@ async function editarAlunoAnoAnt(alunoId) {
     const f = (campo, val) => `<input type="number" min="0" max="20" step="0.01"
       style="width:52px;padding:3px 4px;background:var(--inp);border:1px solid var(--br);border-radius:4px;color:var(--tx);font-size:11px;text-align:center"
       data-disc="${disc}" data-campo="${campo}" value="${val !== null ? val : ''}">`;
-    const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+    const mfd = (n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
     const neg = mfd !== null && mfd < 10;
     notasHtml += `<tr style="border-bottom:1px solid var(--br)">
       <td style="padding:4px 6px;font-size:11px">${disc.slice(0,18)}</td>
@@ -16061,7 +16358,7 @@ async function loadDashboardComparacaoTurmas() {
       const dd = discs(a);
       const mfds = dd.map(d => {
         const n = getN(notas, a.id, d, S.ano);
-        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const mfd=(n._officialMfd ?? calcMFD(n.mt1,n.mt2,n.mt3));
         return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       }).filter(v => v !== null);
       return mfds.length ? mfds.reduce((s, v) => s + v, 0) / mfds.length : null;

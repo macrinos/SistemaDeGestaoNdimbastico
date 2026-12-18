@@ -136,7 +136,7 @@ async function calcNotasCiclo(aAtual, dadosPartilhados) {
     }
     listaAno.forEach(disc => {
       const n = getN(notas, aH.id, disc, ano);
-      const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+      const mfd = n._officialMfd ?? calcMFD(n.mt1, n.mt2, n.mt3);
       const _calcFinalEJA = (typeof window.calcNotaFinalEJA === 'function')
         ? window.calcNotaFinalEJA
         : (typeof calcNotaFinalEJA === 'function' ? calcNotaFinalEJA : (nota, media) => media);
@@ -1141,7 +1141,7 @@ function calcMediaGeralVIP(aluno, notas, ano) {
   let tot = 0;
   dd.forEach(d => {
     const n = getN(notas, aluno.id, d, ano);
-    const mfd = calcMFD(n.mt1, n.mt2, n.mt3);
+    const mfd = n._officialMfd ?? calcMFD(n.mt1, n.mt2, n.mt3);
     tot += (mfd!==null ? mfd : 0);
   });
   return Math.round(tot / (getDivisorClasse(aluno.classe)||12) * 100) / 100;
