@@ -60,7 +60,6 @@ declare
   v_metadata_keys text[] := array[
     'visualizacoes',
     'reacoes',
-    'removidoDe',
     '_updatedAt'
   ];
 begin
