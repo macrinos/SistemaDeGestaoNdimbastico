@@ -4,155 +4,6 @@
 (function() {
 'use strict';
 
-// ── 1. BROWSER / DEVICE NOTIFICATIONS ──────────────────────────
-// Pede permissão e envia notificação nativa ao browser/dispositivo
-
-function _pedir_permissao_notif() {
-  if (!('Notification' in window)) return;
-  if (Notification.permission === 'default') {
-    Notification.requestPermission().then(p => {
-      if (p === 'granted') console.log('[SGE] Notificações do browser activadas.');
-    }).catch(() => {});
-  }
-}
-
-function _enviar_notif_browser(titulo, corpo, icone) {
-  if (!('Notification' in window)) return;
-  if (Notification.permission !== 'granted') return;
-  try {
-    const n = new Notification(titulo || 'SGE Escolar', {
-      body: corpo || '',
-      icon: icone || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text y="52" font-size="52">🏫</text></svg>',
-      badge: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><text y="52" font-size="52">📢</text></svg>',
-      tag: 'sge-notif',
-      renotify: true,
-      requireInteraction: false
-    });
-    n.onclick = () => { window.focus(); n.close(); };
-    // Auto-fechar após 6s
-    setTimeout(() => { try { n.close(); } catch(e) {} }, 6000);
-  } catch(e) {}
-}
-window._enviar_notif_browser = _enviar_notif_browser;
-
-// Pedir permissão após login (não logo ao abrir)
-document.addEventListener('click', function _askOnce() {
-  _pedir_permissao_notif();
-  document.removeEventListener('click', _askOnce);
-}, { once: true });
-
-// ── 2. HOOKAR NOS PONTOS DE ENTRADA DE NOVAS MENSAGENS ─────────
-// Intercalar com o sistema existente de badges e notifs internas
-
-// Guardar referência dos IDs já notificados nesta sessão
-const _jaNotificadosBrowser = new Set(
-  (() => { try { return JSON.parse(sessionStorage.getItem('sge_notif_browser_ids') || '[]'); } catch(e) { return []; } })()
-);
-function _salvarNotifIds() {
-  try { sessionStorage.setItem('sge_notif_browser_ids', JSON.stringify([..._jaNotificadosBrowser])); } catch(e) {}
-}
-
-function _notifBrowserSeCabeca(id, titulo, corpo) {
-  if (_jaNotificadosBrowser.has(id)) return;
-  _jaNotificadosBrowser.add(id);
-  _salvarNotifIds();
-  // Notificar sempre — mesmo com aba em foco (notificação do SO aparece mesmo minimizado)
-  _enviar_notif_browser(titulo, corpo);
-  // Animar sino de notificações
-  const bell = document.getElementById('btn-notif-bell');
-  if (bell) {
-    bell.style.animation = 'none';
-    bell.offsetHeight; // reflow
-    bell.style.animation = 'ringBell 0.6s ease 3';
-  }
-}
-window._notifBrowserSeCabeca = _notifBrowserSeCabeca;
-
-// Interceptar loadComunicados para disparar notif quando chegam novos
-const _origLoadComunicados = window.loadComunicados;
-if (typeof _origLoadComunicados === 'function') {
-  window.loadComunicados = async function() {
-    await _origLoadComunicados.apply(this, arguments);
-    // Verificar se há novos não lidos e disparar notif
-    setTimeout(_verificarNovosENotificar, 300);
-  };
-}
-
-async function _verificarNovosENotificar() {
-  try {
-    if (!window.currentUser || !window.dbAll) return;
-    const coms = await window.dbAll('comunicados_store').catch(() => []);
-    if (!coms || !coms.length) return;
-    const agora = Date.now();
-    const cutoff = agora - 30 * 60 * 1000; // últimos 30 min
-    const novos = coms.filter(c => {
-      if ((c.ts || 0) < cutoff) return false;
-      if (_jaNotificadosBrowser.has(c.id)) return false;
-      if (c.visualizacoes && c.visualizacoes[window.currentUser.id]) return false;
-      // Verificar se é para este utilizador
-      if (c.publico === 'todos') return true;
-      if (c.publico === 'professores' && window.currentUser.role === 'teacher') return true;
-      if (c.publico === 'turma') {
-        const minhasTurmas = window.currentUser.classes || [];
-        return minhasTurmas.includes(c.turma);
-      }
-      if (window.currentUser.role === 'admin') return true;
-      return false;
-    });
-    if (novos.length === 0) return;
-    const primeiro = novos[0];
-    const titulo = `📢 ${primeiro.titulo || 'Novo Comunicado'} — SGE Escolar`;
-    const corpo = novos.length > 1
-      ? `${novos.length} novos comunicados. Último: ${(primeiro.corpo || '').slice(0, 80)}`
-      : (primeiro.corpo || '').slice(0, 120);
-    novos.forEach(c => _jaNotificadosBrowser.add(c.id));
-    _salvarNotifIds();
-    _notifBrowserSeCabeca('com_batch_' + primeiro.id, titulo, corpo);
-  } catch(e) {}
-}
-
-// Hookar também no listener de chat (novas msgs de outros)
-const _origRenderMensagensChat = window._renderMensagensChat;
-// Intercept new chat messages via onSnapshot in a wrapper
-const _origAbrirChat = window.abrirChatComunicado;
-// Hookar na lógica de onSnapshot do chat para notificar novas msgs
-// O chat já usa onSnapshot, por isso precisamos de hookar _checkNewMsgsBanner
-const _origCheckNewMsgs = window._checkNewMsgsBanner;
-if (typeof _origCheckNewMsgs === 'function') {
-  window._checkNewMsgsBanner = function(bodyId, bannerId, countId, prevCount, newCount) {
-    if (newCount > prevCount && window.currentUser) {
-      // Houve novas msgs — verificar se são de outros utilizadores
-      setTimeout(() => {
-        try {
-          const msgs = window._chatComAllMsgs || [];
-          const novas = msgs.slice(prevCount).filter(m => m && m.autorId !== window.currentUser.id);
-          if (novas.length > 0) {
-            const m = novas[0];
-            _notifBrowserSeCabeca('chat_' + m.id,
-              `💬 ${m.autorNome || 'Alguém'} — SGE Escolar`,
-              (m.texto || '').slice(0, 120)
-            );
-          }
-        } catch(e) {}
-      }, 200);
-    }
-    return typeof _origCheckNewMsgs === 'function' ? _origCheckNewMsgs.apply(this, arguments) : newCount;
-  };
-}
-
-// ── 3. UNREAD / LIDO POR UTILIZADOR — PERSISTIR NO FIREBASE ────
-// Quando um comunicado é marcado como lido, persistir no Firebase
-// para que o estado "lido" seja sincronizado entre dispositivos
-const _origMarcarLido = window.marcarComunicadoLido;
-if (typeof _origMarcarLido === 'function') {
-  window.marcarComunicadoLido = async function(comId) {
-    await _origMarcarLido.apply(this, arguments);
-    // A função original já guarda visualizacoes no Firebase
-    // Garantir badge atualizado
-    if (typeof window._atualizarNavBadge === 'function') window._atualizarNavBadge();
-  };
-}
-
 // ── 4. PER-USER THEME ────────────────────────────────────────────
 // Cada utilizador tem o seu próprio tema — não afecta outros
 const _THEME_KEY_PREFIX = 'sge_tema_user_';
@@ -479,7 +330,6 @@ function _initMobileNav() {
     {tab:'dashboard',   icon:'🏠', lbl:'Início'},
     {tab:'alunos',      icon:'👥', lbl:'Alunos'},
     {tab:'minipautas',  icon:'📊', lbl:'Pautas'},
-    {tab:'comunicados', icon:'📢', lbl:'Avisos',  badge:'mbot-com'},
     {tab:'__menu__',    icon:'⋯',  lbl:'Mais',    badge:'mbot-more'},
   ];
   botNav.innerHTML = botItems.map(t =>
@@ -534,7 +384,6 @@ function _initMobileNav() {
   document.getElementById('sge-mob-notif-btn').addEventListener('click', () => {
     const bell = document.getElementById('btn-notif-bell');
     if (bell) bell.click();
-    else _goTab('comunicados');
   });
 
   sidebar.querySelectorAll('.msid-item[data-tab]').forEach(item => {
@@ -575,8 +424,6 @@ function _initMobileNav() {
     const fbd = document.getElementById('msid-fb-dot');    const fbe = document.getElementById('fb-status');
     if (fbd && fbe) fbd.style.background = fbe.classList.contains('offline') ? '#ef4444' : '#22c55e';
     // Badges bottom nav
-    const cb = document.getElementById('com-badge');          const mbc = document.getElementById('mbot-com');
-    if (cb && mbc) { const v=cb.textContent; const show=cb.style.display!=='none'&&v&&v!=='0'; mbc.textContent=v; mbc.classList.toggle('show',!!show); }
     const ub = document.getElementById('users-pending-badge'); const mbm = document.getElementById('mbot-more');
     if (ub && mbm) { const v=ub.textContent; const show=ub.style.display!=='none'&&v&&v!=='0'; mbm.textContent=v; mbm.classList.toggle('show',!!show); }
     // Badge notif
@@ -620,7 +467,6 @@ function _initMobileNav() {
       document.getElementById('user-role'),
       document.getElementById('fb-status'),
       document.getElementById('fb-status-text'),
-      document.getElementById('com-badge'),
       document.getElementById('users-pending-badge'),
       document.getElementById('notif-badge'),
       document.getElementById('sidebar-avatar-img'),
