@@ -121,6 +121,10 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(updateResult.rows[0].result.students_updated,1);
  assert.equal((await db.query("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'")).rows[0].n,2);
  assert.equal((await db.query("select group_name from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].group_name,'C');
+ assert.equal((await db.query("select data->>'academicRosterReview' flag from public.alunos where id='roster-stu-2025'")).rows[0].flag,'VERIFICAR ALUNO',
+  'A actualização da turma deve preservar a revisão administrativa já confirmada.');
+ assert.match((await db.query("select final_observation from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].final_observation,/VERIFICAR ALUNO/,
+  'A matrícula deve continuar sinalizada após a actualização.');
 
  // Não se pode associar um candidato de um ano que não seja o imediatamente anterior.
  const wrong=payload({batch:'roster-wrong-year',year:'2025/2026',items:[item(student({id:'roster-wrong',year:'2025/2026',classCode:'8'}),{previous:'nonexistent-2023'})]});
@@ -143,6 +147,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(updateRollback.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select data->>'turma' turma from public.alunos where id='roster-stu-2025'")).rows[0].turma,'B');
  assert.equal((await db.query("select group_name from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].group_name,'B');
+ assert.equal((await db.query("select data->>'academicRosterReview' flag from public.alunos where id='roster-stu-2025'")).rows[0].flag,'VERIFICAR ALUNO',
+  'A reversão da actualização deve restaurar a sinalização administrativa.');
+ assert.match((await db.query("select final_observation from public.academic_history_enrollments where id=$1",[nextEnrollment.id])).rows[0].final_observation,/VERIFICAR ALUNO/);
 
  // A reversão não pode apagar um aluno que já recebeu notas.
  await db.query("insert into public.notas(id,data) values('roster-note-later',jsonb_build_object('alunoId','roster-stu-2025'))");
