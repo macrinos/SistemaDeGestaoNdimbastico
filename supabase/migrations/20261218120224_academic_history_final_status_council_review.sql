@@ -175,6 +175,7 @@ declare
   v_final_status text;
   v_next_class text;
   v_next_year text;
+  v_should_flag boolean:=false;
   v_link record;
   v_before jsonb;
   v_after jsonb;
@@ -202,6 +203,12 @@ begin
       when '7' then '8' when '8' then '9' when 'EJA1' then 'EJA2' else null end;
     v_next_year:=((substring(v_enrollment.school_year from '^[0-9]{4}')::integer+1)::text)
       ||'/'||((substring(v_enrollment.school_year from '^[0-9]{4}')::integer+2)::text);
+    select exists(
+      select 1 from public.academic_history_enrollments next_e
+       where next_e.academic_student_id=v_enrollment.academic_student_id
+         and next_e.school_year=v_next_year
+         and next_e.class_code=v_next_class
+    ) into v_should_flag;
 
     for v_link in
       select l.current_student_id,l.current_school_year,a.data
@@ -212,7 +219,7 @@ begin
        for update of a
     loop
       v_before:=coalesce(v_link.data,'{}'::jsonb);
-      if v_final_status='reprovado' and v_next_class is not null then
+      if v_final_status='reprovado' and v_should_flag then
         v_after:=jsonb_set(v_before,'{academicRosterReview}','"VERIFICAR ALUNO"'::jsonb,true);
       elsif v_before->>'academicRosterReview'='VERIFICAR ALUNO' then
         v_after:=v_before-'academicRosterReview';
