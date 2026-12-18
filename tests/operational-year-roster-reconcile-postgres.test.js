@@ -148,6 +148,16 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  const newStudentPending=pendingRows.find(row=>String(row.error_message).startsWith('IDENTITY_REVIEW_REQUIRED:')&&!row.candidates.length);
  assert.ok(identityPending,'A identidade ambígua com candidato deve ficar pendente.');
  assert.ok(newStudentPending,'A identidade ambígua sem candidato deve permitir confirmação explícita de novo aluno.');
+ const laterStudent=student({id:'roster-later-2025',year:'2025/2026',classCode:'7',name:'Aluno Posterior'});
+ laterStudent.masterId='master-later';laterStudent.processo='P-LATER';laterStudent.matricula='MAT-LATER';
+ const laterBatch=payload({batch:'roster-2025-later',year:'2025/2026',items:[item(laterStudent)]});
+ const laterResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(laterBatch)]);
+ assert.equal(laterResult.rows[0].result.status,'committed');
+ await assert.rejects(()=>db.query(
+  "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb)",
+  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024-charlie',scope:'previous_year',transition_approved:false})]
+ ),/lote de reconciliação posterior/i);
+ await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2025-later')");
  const rosterResolved=await db.query(
   "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb) result",
   ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024-charlie',scope:'previous_year',transition_approved:false})]
