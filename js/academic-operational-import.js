@@ -282,6 +282,7 @@
               matched_scope:'manual_review',match_reason:row.match_reason||''}
           };
           students.push({source:row,student:reviewStudent,notes:[],match_status:'manual_review',
+            admin_review_reason:'IDENTITY_REVIEW_REQUIRED: '+(row.match_reason||'Identidade ambígua.'),
             matched_previous_student_id:null,existing_current_student_id:null,
             requires_transition_review:!!row.requires_transition_review,fileName:book.fileName||''});
           continue;
@@ -345,7 +346,8 @@
             match_scope:scope,masterId:candidate.masterId||candidate.academic_student_id||null
           }]:[]);
           students.push({source:{...row,match_candidates:matchCandidates},student:reviewStudent,notes:[],
-            match_status:'manual_review',matched_previous_student_id:null,existing_current_student_id:null,
+            match_status:'manual_review',admin_review_reason:'ROSTER_REVIEW_REQUIRED: '+(reviewReason||'Associação insegura.'),
+            matched_previous_student_id:null,existing_current_student_id:null,
             requires_transition_review:!!row.requires_transition_review,fileName:book.fileName||''});
           warnings.push({code:'identity_pending_review',student:name,file:book.fileName||'',
             candidates:matchCandidates,reason:reviewReason,message:reviewReason+' Este aluno ficará pendente; os restantes podem ser reconciliados.'});
@@ -417,7 +419,8 @@
         match_candidates:x.source.match_candidates||[]},
         matched_previous_student_id:x.matched_previous_student_id,
         existing_current_student_id:x.existing_current_student_id,
-        match_status:x.match_status,requires_transition_review:x.requires_transition_review})),
+        match_status:x.match_status,admin_review_reason:x.admin_review_reason||null,
+        requires_transition_review:x.requires_transition_review})),
       ignored_students:ignoredStudents};
     return {payload,students,ignored_students:ignoredStudents,warnings,errors,can_commit:errors.length===0,
       summary:{students:students.length,new_students:students.filter(x=>!x.matched_previous_student_id&&!x.existing_current_student_id).length,
