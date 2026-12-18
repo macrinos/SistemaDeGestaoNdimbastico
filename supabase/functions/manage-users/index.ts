@@ -435,6 +435,11 @@ Deno.serve(async(req:Request)=>{
     if(b.permissions!==undefined)patch.permissions=b.permissions&&typeof b.permissions==="object"?b.permissions:{};
     const snapshots=await readAccountSnapshots(db,id);
     if(!snapshots[0].row)throw new Error("Perfil não encontrado.");
+    const nextRole=patch.role||snapshots[0].row.role;
+    if(nextRole!=="teacher"||snapshots[0].row.role!=="teacher"){
+     patch.teacher_id=null;
+     patch.disciplinas=[];
+    }
     const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
     if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
     const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
@@ -444,19 +449,12 @@ Deno.serve(async(req:Request)=>{
     try{
      const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
      const oldPermission=snapshots[1].row;
-     const nextRole=patch.role||snapshots[0].row.role;
      let extra:any={...(oldPermission?.data||{})};
      if(nextRole!=="teacher"){
-      patch.teacher_id=null;
-      patch.disciplinas=[];
       extra={};
       const {error:te}=await db.from("teacher_permissions").delete().eq("user_id",id);if(te)throw te;
      }else{
-      if(snapshots[0].row.role!=="teacher"){
-       patch.teacher_id=null;
-       patch.disciplinas=[];
-       extra={};
-      }
+      if(snapshots[0].row.role!=="teacher")extra={};
       if(b.classes!==undefined)extra.classes=arr(b.classes);
       if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
       if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
