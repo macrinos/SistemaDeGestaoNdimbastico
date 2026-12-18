@@ -644,10 +644,10 @@ test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   const start = source.indexOf('async function syncTeacherRoster(');
   const end = source.indexOf('Deno.serve(', start);
   const sync = source.slice(start, end);
-  assert.match(sync, /db\\.auth\\.admin\\.listUsers\\(\{page:1,perPage:1000\}\)/);
-  assert.match(sync, /authById\.get\(String\(t\.authUserId\)\)/);
-  assert.match(sync, /validatedTeacherEmail\\(existing\\.email,authRecord\\?\\.email,t\\.email\\)/);
-  assert.match(sync, /upsertTeacherProfile\\(db,t,String\\(t\\.authUserId\\),profileEmail,true\\)/);
+  assert.ok(sync.includes('db.auth.admin.listUsers({page:1,perPage:1000})'), 'A sincronização deve carregar os utilizadores Auth em lote.');
+  assert.ok(sync.includes('authById.get(String(t.authUserId))'), 'A sincronização deve resolver o utilizador Auth pelo ID.');
+  assert.ok(sync.includes('validatedTeacherEmail(existing.email,authRecord?.email,t.email)'), 'A sincronização deve validar os três e-mails.');
+  assert.ok(sync.includes('upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true)'), 'O perfil deve ser actualizado com o e-mail validado.');
   const saveStart = source.indexOf('if(action==="save_teacher_roster"){');
   const saveEnd = source.indexOf('if(action==="sync_teachers"){', saveStart);
   assert.match(source.slice(saveStart, saveEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
