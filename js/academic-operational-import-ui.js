@@ -294,7 +294,7 @@ async function loadBatches(){
  const [gradeResult,rosterResult,pendingResult]=await Promise.all([
   c.from('operational_year_import_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20),
   c.from('operational_year_roster_reconcile_batches').select('batch_id,school_year,status,created_at').order('created_at',{ascending:false}).limit(20),
-  c.from('operational_year_import_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200)
+  c.from('operational_year_import_pending_reviews').select('review_id,batch_id,school_year,student_name,class_code,group_name,file_name,reasons,candidates,item,created_at').eq('status','pending').order('created_at',{ascending:true}).limit(200)
  ]);
  const gradeRows=gradeResult.error?(isMissingOperationalTable(gradeResult.error)?[]:(()=>{throw gradeResult.error;})()):(gradeResult.data||[]);
  const rosterRows=rosterResult.error?(isMissingOperationalTable(rosterResult.error)?[]:(()=>{throw rosterResult.error;})()):(rosterResult.data||[]);
@@ -304,10 +304,11 @@ async function loadBatches(){
  const batchesHtml=rows.map(b=>'<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--bd)"><span><b>'+esc(b.school_year)+'</b> · '+(b.kind==='roster'?'Listas nominais':'Pautas')+' · '+esc(b.status)+' · '+esc(b.batch_id)+'</span>'+(b.status==='committed'?'<button class="btn btn-d btn-sm sge-oper-rollback" data-kind="'+b.kind+'" data-batch="'+esc(b.batch_id)+'">Reverter</button>':'')+'</div>').join('');
  const pendingHtml=pendingRows.map(r=>{
   const options=(r.candidates||[]).map(candidate=>'<option value="'+esc(candidate.id)+'">'+esc(candidate.name||candidate.nome||candidate.full_name||candidate.id)+' · '+esc(candidate.class_code||candidate.classe||'')+' '+esc(candidate.turma||'')+'</option>').join('');
+  const existingMatch=r.item?.matched_existing_id?'<option value="__existing__">Confirmar associação existente e valores disponíveis</option>':'';
   const reasons=(r.reasons||[]).map(reason=>reason.message||reason.code||'Revisão administrativa').join('; ');
   return '<div style="padding:9px;border-bottom:1px solid var(--bd)"><b>'+esc(r.student_name)+'</b> · '+esc(r.class_code)+' '+esc(r.group_name)+' · '+esc(r.school_year)+
    '<div style="font-size:12px;color:var(--tx2)">'+esc(reasons)+' · '+esc(r.file_name)+'</div>'+
-   '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><select class="fc sge-oper-review-choice" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'" style="min-width:240px"><option value="">Escolher resolução…</option>'+options+'<option value="__new__">Confirmar como aluno novo</option></select>'+
+   '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><select class="fc sge-oper-review-choice" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'" style="min-width:240px"><option value="">Escolher resolução…</option>'+existingMatch+options+'<option value="__new__">Confirmar como aluno novo</option></select>'+
    '<button class="btn btn-p btn-sm sge-oper-review-resolve" data-review="'+esc(r.review_id)+'" data-batch="'+esc(r.batch_id)+'">Resolver pendência</button></div></div>';
  }).join('');
  $('sge-oper-import-batches').innerHTML=(pendingRows.length?'<div class="alert a-warn"><b>'+pendingRows.length+' registo(s) pendente(s) de revisão administrativa</b></div>'+pendingHtml:'')+
@@ -317,8 +318,9 @@ async function resolvePendingReview(batchId,reviewId,choice){
  if(!choice)throw new Error('Seleccione um aluno existente ou confirme explicitamente um aluno novo.');
  const {data,error}=await client().rpc('sge_resolve_operational_year_import_review',{
   p_batch_id:batchId,p_review_id:reviewId,
-  p_matched_student_id:choice==='__new__'?null:choice,
-  p_confirm_new:choice==='__new__'
+  p_matched_student_id:choice==='__new__'||choice==='__existing__'?null:choice,
+  p_confirm_new:choice==='__new__',
+  p_approve_existing_match:choice==='__existing__'
  });
  if(error)throw error;
  let localCacheSynced=null;
