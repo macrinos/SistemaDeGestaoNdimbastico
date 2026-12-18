@@ -448,12 +448,13 @@ begin
 end;
 $$;
 
+
 create or replace function public.sge_list_operational_year_import_reviews(p_school_year text default null)
 returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $list$
 begin
   if auth.uid() is null or not private.can_manage_operational_year_import() then
     raise exception 'Apenas administradores activos podem consultar revisões pendentes.' using errcode='42501';
@@ -469,10 +470,9 @@ begin
     where r.status='pending' and (p_school_year is null or r.school_year=p_school_year)
   ),'[]'::jsonb);
 end;
-$;
+$list$;
 revoke all on function public.sge_list_operational_year_import_reviews(text) from public,anon;
 grant execute on function public.sge_list_operational_year_import_reviews(text) to authenticated;
-
 
 create or replace function public.sge_resolve_operational_year_import_review(
   p_batch_id text,
@@ -484,7 +484,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $resolve$
 declare
   v_batch public.operational_year_import_batches%rowtype;
   v_review public.operational_year_import_pending_reviews%rowtype;
@@ -492,7 +492,6 @@ declare
   v_student jsonb;
   v_note jsonb;
   v_grade jsonb;
-  v_candidate jsonb;
   v_candidate_data jsonb;
   v_student_id text;
   v_note_id text;
@@ -551,14 +550,14 @@ begin
 
   v_matched_id:=null;
   if p_matched_student_id is not null then
-    if not exists(select 1 from jsonb_array_elements(coalesce(v_review.candidates,'[]'::jsonb)) c
-      where c->>'id'=p_matched_student_id) then
+    if not exists(select 1 from jsonb_array_elements(coalesce(v_review.candidates,'[]'::jsonb)) as candidate(value)
+      where candidate.value->>'id'=p_matched_student_id) then
       raise exception 'O aluno seleccionado não pertence aos candidatos desta revisão.';
     end if;
     select data into v_candidate_data from public.alunos where id=p_matched_student_id;
     if not found then raise exception 'O aluno seleccionado já não existe.'; end if;
-    if coalesce(v_candidate_data->>'anoLectivo','') not in (v_batch.school_year,
-       (substring(v_batch.school_year from 1 for 4)::integer-1)::text||'/'||substring(v_batch.school_year from 1 for 4)) then
+    if coalesce(v_candidate_data->>'anoLectivo','') <> v_batch.school_year
+       and coalesce(v_candidate_data->>'anoLectivo','') <> ((substring(v_batch.school_year from 1 for 4)::integer-1)::text||'/'||substring(v_batch.school_year from 1 for 4)) then
       raise exception 'O candidato já não pertence ao ano de destino nem ao ano imediatamente anterior.';
     end if;
     v_matched_id:=p_matched_student_id;
@@ -628,13 +627,7 @@ begin
     insert into public.notas(id,data) values(v_note_id,v_note);
     for v_grade in select value from jsonb_array_elements(coalesce(v_note->'_sourceGrades','[]'::jsonb)) loop
       v_grade_type:=upper(coalesce(v_grade->>'grade_type',''));
-      if v_grade_type !~ '^(MAC[123]|NPT[123]|NPP[123]|NP[123]|MT[123]|MFD|MF|NE|REC)
-revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
-grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
-grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
-
--- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
- then
+      if v_grade_type not in ('MAC1','MAC2','MAC3','NPT1','NPT2','NPT3','NPP1','NPP2','NPP3','NP1','NP2','NP3','MT1','MT2','MT3','MFD','MF','NE','REC') then
         raise exception 'Tipo de classificação inválido (%) no lote %.',v_grade_type,p_batch_id;
       end if;
       v_grade_value:=nullif(v_grade->>'grade_value','')::numeric;
@@ -645,26 +638,24 @@ grant execute on function public.sge_rollback_operational_year_import(text) to a
       ) values(
         v_enrollment_id,coalesce(nullif(v_grade->>'discipline_code',''),nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
         coalesce(nullif(v_grade->>'discipline_name',''),v_note->>'disciplina'),
-        case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]
-revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
-grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
-grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
-
--- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
- or v_grade_type='MF' then 'OTHER' else v_grade_type end,
-        case when v_grade_type ~ '^(MAC|NPT|NPP|NP)[123]
-revoke all on function public.sge_rollback_operational_year_import(text) from public,anon;
-grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
-grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
-
--- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
- then v_grade_type when v_grade_type='MF' then 'MF' else '' end,
+        case when v_grade_type in ('MAC1','MAC2','MAC3','NPT1','NPT2','NPT3','NPP1','NPP2','NPP3','NP1','NP2','NP3','MF') then 'OTHER' else v_grade_type end,
+        case when v_grade_type in ('MAC1','MAC2','MAC3','NPT1','NPT2','NPT3','NPP1','NPP2','NPP3','NP1','NP2','NP3') then v_grade_type when v_grade_type='MF' then 'MF' else '' end,
         coalesce(v_grade->>'discipline_variant',''),v_grade_value,
         coalesce(v_grade->>'raw_value',v_grade->>'grade_value'),nullif(v_grade->>'raw_formula',''),
         coalesce((v_grade->>'is_applicable')::boolean,true),nullif(v_grade->>'source_sheet',''),
         nullif(v_grade->>'source_cell',''),nullif(v_grade->>'source_row','')::integer
       );
     end loop;
+    if nullif(v_note->>'_officialMfd','') is not null then
+      insert into public.academic_history_grades(
+        enrollment_id,discipline_code,discipline_name,grade_type,assessment_period,discipline_variant,grade_value,is_applicable
+      ) values(
+        v_enrollment_id,coalesce(nullif(v_note->>'discipline_code',''),regexp_replace(lower(v_note->>'disciplina'),'[^a-z0-9]+','_','g')),
+        v_note->>'disciplina','MFD','',coalesce(v_note->>'discipline_variant',''),
+        coalesce(nullif(v_note->>'_officialMfdRaw','')::numeric,(v_note->>'_officialMfd')::numeric),true
+      ) on conflict(enrollment_id,discipline_code,discipline_variant,grade_type,assessment_period)
+        do update set grade_value=excluded.grade_value;
+    end if;
   end loop;
 
   v_created_students:=array_append(coalesce(v_batch.created_student_ids,'{}'::text[]),v_student_id);
@@ -699,7 +690,7 @@ grant execute on function public.sge_rollback_operational_year_import(text) to a
   return jsonb_build_object('status','resolved','batch_id',p_batch_id,'review_id',p_review_id,
     'student_id',v_student_id,'notes_imported',jsonb_array_length(coalesce(v_item->'notes','[]'::jsonb)));
 end;
-$;
+$resolve$;
 revoke all on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) from public,anon;
 grant execute on function public.sge_resolve_operational_year_import_review(text,text,text,boolean) to authenticated;
 
@@ -708,4 +699,4 @@ revoke all on function public.sge_rollback_operational_year_import(text) from pu
 grant execute on function public.sge_commit_operational_year_import(jsonb) to authenticated;
 grant execute on function public.sge_rollback_operational_year_import(text) to authenticated;
 
--- A suite PostgreSQL temporária cobre importação, atomicidade, idempotência e reversão protegida.
+-- A suite PostgreSQL temporária cobre importação parcial, resolução administrativa, idempotência e reversão protegida.
