@@ -192,6 +192,11 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  // A mesma lista/fingerprint é idempotente.
  const duplicate=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
  assert.equal(duplicate.rows[0].result.status,'already_reconciled');
+ const retryWithNewBatch={...second,batch_id:'roster-2025-retry'};
+ const duplicateFingerprint=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(retryWithNewBatch)]);
+ assert.equal(duplicateFingerprint.rows[0].result.status,'already_reconciled');
+ assert.equal(duplicateFingerprint.rows[0].result.batch_id,'roster-2025',
+  'O fingerprint idêntico deve devolver o lote anterior mesmo que o browser tenha gerado outro ID.');
 
  // Reconciliar novamente o mesmo ID do ano actual actualiza a turma sem criar duplicados.
  const updateStudent=student({id:'roster-stu-2025',year:'2025/2026',classCode:'8',group:'C'});
