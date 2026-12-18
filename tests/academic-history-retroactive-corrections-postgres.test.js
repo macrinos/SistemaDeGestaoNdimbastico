@@ -234,6 +234,9 @@ async function apply(changeId,version=1){
   );
   assert.equal(finalStatusRatified.rows[0].result.council_review_status,'ratified');
   assert.equal((await db.query('select final_status from public.academic_history_enrollments where id=$1',[sourceEnrollment.rows[0].id])).rows[0].final_status,'reprovado');
+  const laterAfterRatification=await db.query('select final_status,final_observation from public.academic_history_enrollments where id=$1',[laterEnrollment.rows[0].id]);
+  assert.equal(laterAfterRatification.rows[0].final_status,'por_apurar','A matrícula na classe imediatamente superior deve ficar por apurar após ratificação da reprovação anterior.');
+  assert.match(laterAfterRatification.rows[0].final_observation||'','/VERIFICAR ALUNO/','A matrícula seguinte deve conservar a observação administrativa.');
   assert.equal((await db.query("select data->>'academicRosterReview' review from public.alunos where id='history-student-2025'")).rows[0].review,'VERIFICAR ALUNO','A ratificação de reprovação deve actualizar o alerta da matrícula imediatamente posterior.');
   await assert.rejects(()=>db.query(
     'select public.rollback_academic_history_final_status_correction($1,$2,$3)',
