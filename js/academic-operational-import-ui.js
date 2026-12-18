@@ -275,9 +275,10 @@ async function commit(){
  if(!state.existingLoaded)throw new Error('O roster operacional necessário não foi validado. Volte a analisar os livros antes de importar.');
  if(!state.preview?.can_commit||state.previewOnly)throw new Error('A pré-visualização ainda contém bloqueios ou está em modo apenas de leitura.');
  if(String($('sge-oper-import-year').value)!==String(state.preview.payload.school_year))throw new Error('O ano seleccionado mudou depois da pré-visualização. Analise novamente.');
+ const pendingCount=state.mode==='grade_import'?(state.preview.summary.pending_review||0):0;
  const confirmMessage=state.mode==='roster_reconcile'
   ?'Confirmar a reconciliação nominal do ano '+$('sge-oper-import-year').value+'? Os IDs existentes serão preservados e nenhuma classificação será copiada.'
-  :'Confirmar a importação do ano '+$('sge-oper-import-year').value+'? A operação será transaccional e poderá ser revertida se não houver edições posteriores.';
+  :'Confirmar a importação do ano '+$('sge-oper-import-year').value+'?'+(pendingCount?' Existem '+pendingCount+' registo(s) que ficarão pendentes de revisão administrativa; os restantes serão importados normalmente.':'')+' A operação será transaccional e poderá ser revertida se não houver edições posteriores.';
  if(!confirm(confirmMessage))return;
  $('sge-oper-import-confirm').disabled=true;
  if(state.mode==='roster_reconcile'){
