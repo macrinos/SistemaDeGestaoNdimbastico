@@ -221,6 +221,22 @@ begin
       select data into v_previous_data from public.alunos
        where id=v_previous_id and data->>'anoLectivo'=v_prior for update;
       if not found then raise exception 'O candidato % não pertence ao ano imediatamente anterior (%).',v_previous_id,v_prior; end if;
+      -- A compatibilidade da classe é validada também no servidor; a pré-visualização
+      -- do browser não pode ser a única barreira contra associações indevidas.
+      if not (
+        (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='7'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g')='7')
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='8'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('7','8'))
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='9'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('8','9'))
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='EJA1'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g')='EJA1')
+        or (regexp_replace(upper(coalesce(v_student->>'classe','')),'\\s','','g')='EJA2'
+          and regexp_replace(upper(coalesce(v_previous_data->>'classe','')),'\\s','','g') in ('EJA1','EJA2'))
+      ) then
+        raise exception 'A classe do candidato do ano anterior não é compatível com a classe de destino. Revisão manual obrigatória.';
+      end if;
       if v_master is not null
          and nullif(v_previous_data->>'masterId','') is not null
          and v_master<>v_previous_data->>'masterId' then
@@ -491,6 +507,11 @@ begin
       if found then
         v_next_class:=case v_previous_enrollment.class_code
           when '7' then '8' when '8' then '9' when 'EJA1' then 'EJA2' else null end;
+        if v_previous_enrollment.final_status='reprovado'
+           and v_student->>'classe'=v_next_class
+           and coalesce(v_item->>'requires_transition_review','false')<>'true' then
+          raise exception 'A progressão de aluno reprovado exige confirmação administrativa explícita antes da reconciliação.';
+        end if;
         if v_previous_enrollment.final_status='reprovado'
            and v_student->>'classe'=v_next_class
            and coalesce(v_enrollment.final_observation,'') not ilike '%VERIFICAR ALUNO%' then
