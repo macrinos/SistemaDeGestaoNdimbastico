@@ -187,17 +187,28 @@ test('importação não elimina perfis existentes nem altera vínculos de Direct
   assert.deepEqual(h.db.dtm, beforeDtm);
 });
 
-test('números de Segurança Social repetidos são deixados em branco em todos os registos afectados', async () => {
+test('os dois pares reais de Segurança Social repetidos são deixados em branco', async () => {
   const h = createHarness();
-  const a = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Um');
-  const b = h.rows.find(r => Array.isArray(r) && r[3] === 'Funcionário Direcção Dois');
-  a[2] = '001234567';
-  b[2] = '001234567';
+  const names = [
+    ['Funcionário Direcção Um', 'João Baptista Pedro Oliveira'],
+    ['Funcionário Direcção Dois', 'João Chimongala Camoli Sipecua'],
+    ['Funcionário Administrativo 1', 'Macrino Gregório Ndimba Salvador'],
+    ['Funcionário Administrativo 2', 'Maurício Alfredo Lucindo']
+  ];
+  names.forEach(([fixtureName, sourceName]) => {
+    const row = h.rows.find(r => Array.isArray(r) && r[3] === fixtureName);
+    assert.ok(row, 'Registo de teste em falta: ' + fixtureName);
+    row[3] = sourceName;
+  });
+  h.rows.find(r => Array.isArray(r) && r[3] === 'João Baptista Pedro Oliveira')[2] = '001085718';
+  h.rows.find(r => Array.isArray(r) && r[3] === 'João Chimongala Camoli Sipecua')[2] = '001085718';
+  h.rows.find(r => Array.isArray(r) && r[3] === 'Macrino Gregório Ndimba Salvador')[2] = '004357917';
+  h.rows.find(r => Array.isArray(r) && r[3] === 'Maurício Alfredo Lucindo')[2] = '004357917';
   await h.importAgain();
-  const affected = h.db.forcaTrabalho.filter(r => ['Funcionário Direcção Um', 'Funcionário Direcção Dois'].includes(r.nome));
-  assert.equal(affected.length, 2);
-  assert.deepEqual(Array.from(affected, r => r.segurançaSocial), ['', '']);
-  assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 1);
+  const affected = h.db.forcaTrabalho.filter(r => names.some(([,name]) => name === r.nome));
+  assert.equal(affected.length, 4);
+  assert.deepEqual(Array.from(affected, r => r.segurançaSocial), ['', '', '', '']);
+  assert.equal(h.db.forcaTrabalhoMeta.segurancasSociaisRepetidas, 2);
 });
 
 test('datas em DD/MM/AAAA e números de série Excel são convertidos correctamente', () => {
@@ -208,6 +219,23 @@ test('datas em DD/MM/AAAA e números de série Excel são convertidos correctame
   assert.equal(sandbox.forcaDate(cell('00/00/2011')), '');
   assert.equal(sandbox.forcaDate(cell('2020-02-29')), '2020-02-29');
   assert.equal(sandbox.forcaDate(cell(43831)), '2020-01-01');
+});
+
+test('a importação nunca converte um funcionário não docente em professor por correspondência', async () => {
+  const h = createHarness();
+  const row = h.rows.find(r => Array.isArray(r) && r[3] && r[1]);
+  assert.ok(row, 'Professor de teste com número de agente não encontrado.');
+  const original = h.db.profs.find(p => String(p.ag || '').trim() === String(row[1]).trim());
+  assert.ok(original, 'Perfil operacional original não encontrado.');
+  const originalId = String(original.id);
+  original.func = 'Serviço Administrativo';
+  await h.importAgain();
+  const preserved = h.db.profs.find(p => String(p.id) === originalId);
+  assert.equal(preserved.func, 'Serviço Administrativo');
+  const newTeacher = h.db.profs.find(p => p !== preserved && p.nome === row[3] && (!p.func || p.func === 'Professor'));
+  assert.ok(newTeacher, 'Deve ser criado um perfil docente separado, sem alterar o funcionário.');
+  const imported = h.db.forcaTrabalho.find(r => r.nome === row[3]);
+  assert.equal(String(imported.operacionalProfessorId), String(newTeacher.id));
 });
 
 test('correspondência ambígua interrompe a importação antes de alterar dados', async () => {
@@ -459,7 +487,11 @@ test('dashboard da Força de Trabalho contabiliza os 5 grupos e o sexo de todo o
 test('gerador cria contas para professores, Direcção e pessoal administrativo', () => {
   const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(fn, /roster\.forcaTrabalho[\s\S]*?Direcção do Colégio[\s\S]*?Pessoal administrativo/, 'A geração deve incluir os funcionários do mapa.');
-  assert.match(fn, /role=t\.grupo==="Direcção do Colégio"\?"director":"secretario_administrativo"/, 'Os funcionários devem receber perfis funcionais não-admin.');
+  assert.match(fn, /role=t\.grupo==="Direcção do Colégio"\?"director":"admin"/, 'A Direcção mantém perfil director e o pessoal administrativo recebe admin não VIP.');
+  assert.match(fn, /vipOnlyActions=new Set\(\["list","invite","update","delete","restore_first_access","generate_teacher_accounts"\]\)/, 'A gestão de utilizadores e a geração de contas devem ser exclusivas do Admin VIP.');
+  assert.match(fn, /action==="check_admin_vip"/, 'A autenticação deve poder validar o estatuto VIP no servidor.');
+  assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role==="teacher"/, 'Contas existentes de professores exigem perfil inequívoco.');
+  assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role===role&&profile\.teacher_id==null/, 'Contas existentes de funcionários exigem perfil inequívoco.');
   assert.match(fn, /direction\.length!==3\|\|administrative\.length!==9/, 'A geração deve validar os 3 membros da Direcção e os 9 administrativos.');
   assert.match(fn, /direction=force\.filter\(\(t:any\)=>t&&t\.grupo==="Direcção do Colégio"\),administrative=force\.filter\(\(t:any\)=>t&&t\.grupo==="Pessoal administrativo"\),staff=\[\.\.\.direction,\.\.\.administrative\]/, 'Apenas Direcção e pessoal administrativo recebem contas; sem horários e doentes ficam de fora.');
   assert.match(fn, /upsertStaffProfile/, 'O perfil não docente deve ser separado do perfil pedagógico.');
@@ -470,4 +502,8 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(auth, /role: data\.role \|\| 'teacher'/, 'O perfil funcional deve chegar intacto ao sistema.');
   const app = fs.readFileSync(path.join(__dirname, '..', 'js', 'app.js'), 'utf8');
   assert.match(app, /const isTeacher = String\(currentUser\.profileRole\|\|currentUser\.role/, 'As restrições de professor devem aplicar-se apenas a professores.');
+  assert.match(app, /const isAdminVip = isAdmin && isVip/, 'O acesso à secção de Administração exige perfil admin e estatuto VIP.');
+  assert.match(app, /\['definicoes','users','controlo','historico'\]\.includes\(tab\)/, 'Admins não VIP não podem abrir separadores administrativas.');
+  assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
+  assert.match(auth, /action: 'check_admin_vip'/, 'A sessão Supabase deve obter o estatuto VIP através do servidor.');
 });
