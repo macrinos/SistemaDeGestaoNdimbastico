@@ -448,6 +448,7 @@ Deno.serve(async(req:Request)=>{
     if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
     const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
     const authWasBanned=authUserIsBanned(authData.user);
+    const authBanRestoreUntil=Date.parse(String(authData.user.banned_until||""));
     const authBanRestore=authBanRestoreDuration(authData.user);
     let authBanChangeAttempted=false;
     try{
@@ -480,8 +481,12 @@ Deno.serve(async(req:Request)=>{
      if(authBanChangeAttempted){
       const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authBanRestore});
       const {data:authRestoreData,error:authVerifyError}=await db.auth.admin.getUserById(id);
-      if(authVerifyError||!authRestoreData?.user||authUserIsBanned(authRestoreData.user)!==authWasBanned)
-       authRollback.push("Auth: não foi possível confirmar a reposição do estado anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
+      const restoredUntil=Date.parse(String(authRestoreData?.user?.banned_until||""));
+      const banStateRestored=authWasBanned
+       ?Number.isFinite(restoredUntil)&&Math.abs(restoredUntil-authBanRestoreUntil)<=5000
+       :!authUserIsBanned(authRestoreData?.user);
+      if(authVerifyError||!authRestoreData?.user||!banStateRestored)
+       authRollback.push("Auth: não foi possível confirmar a reposição do estado e da duração do bloqueio anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
      }
      const rollback=await restoreAccountSnapshots(db,snapshots,id);
      if(rollback.length||authRollback.length)throw new Error("Falha ao actualizar a conta e reposição incompleta dos dados: "+[...authRollback,...rollback].join("; "));
