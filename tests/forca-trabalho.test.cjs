@@ -652,16 +652,35 @@ test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
   assert.match(source.slice(saveStart, saveEnd), /O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho/);
 });
 
-test('sessão offline não herda o estatuto VIP guardado em cache', () => {
+test('sessão offline nunca herda o estatuto VIP guardado em cache', async () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'sge-auth.js'), 'utf8');
-  const start = source.indexOf('async function enterOfflineSession(');
+  const start = source.indexOf('function buildSessionUser(');
   const end = source.indexOf('function showConnectionStatus(', start);
-  assert.ok(start >= 0 && end > start, 'Fluxo de sessão offline não encontrado.');
-  const body = source.slice(start, end);
-  assert.match(body, /offlineProfile = \{ \.\.\.cached\.profile, isVip: false \}/);
-  assert.match(body, /_sgeSetAuthUser\(user\)/);
+  assert.ok(start >= 0 && end > start, 'Construtor da sessão offline não encontrado.');
+  const win = {
+    _sgeSetAuthUser(user) { win.authUser = user; },
+    async _sgeStartSession(user) { win.startedUser = user; },
+    dispatchEvent() {}
+  };
+  const sandbox = {
+    window: win,
+    document: { getElementById() { return null; } },
+    CustomEvent: function CustomEvent() {},
+    cargoLabel() { return 'Administrador'; },
+    showError() {},
+    showConnectionStatus() {},
+    console: { warn() {} }
+  };
+  vm.runInNewContext(source.slice(start, end), sandbox, { timeout: 3000 });
+  const cached = {
+    userId: 'vip-1',
+    profile: { id: 'vip-1', full_name: 'Admin VIP', email: 'vip@example.com', role: 'admin', isVip: true }
+  };
+  const session = { user: { id: 'vip-1', email: 'vip@example.com' } };
+  assert.equal(await sandbox.enterOfflineSession(session, cached), true);
+  assert.equal(win.authUser.isVip, false, 'A sessão autenticada da interface não pode preservar VIP offline.');
+  assert.equal(win.startedUser.isVip, false, 'O arranque da aplicação deve receber perfil não VIP em modo offline.');
 });
-
 
 test('admin não VIP pode editar dados permitidos, mas não remover professores nem alterar vínculos', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
