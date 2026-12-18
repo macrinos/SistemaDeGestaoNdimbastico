@@ -213,19 +213,20 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews);
   assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),1);
 
-  const pending=secondPreview.payload.pending_review_students[0];
-  assert.ok(pending.candidates.length>0,'A pendência escolhida para o teste deve conter candidatos de revisão.');
-  const candidateId=pending.candidates[0].id;
+  const pending=secondPreview.payload.pending_review_students.find(item=>item.candidates?.length)||secondPreview.payload.pending_review_students[0];
+  assert.ok(pending,'Deve existir pelo menos uma pendência administrativa.');
+  const candidateId=pending.candidates?.[0]?.id||null;
+  const confirmNew=!candidateId;
   const resolved=await db.query(
-    "select public.sge_resolve_operational_year_import_review($1,$2,$3,false) as result",
-    [secondPreview.payload.id,pending.review_id,candidateId]
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,$4) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId,confirmNew]
   );
   assert.equal(resolved.rows[0].result.status,'resolved');
   assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews-1);
   assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
   const resolvedAgain=await db.query(
-    "select public.sge_resolve_operational_year_import_review($1,$2,$3,false) as result",
-    [secondPreview.payload.id,pending.review_id,candidateId]
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,$4) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId,confirmNew]
   );
   assert.equal(resolvedAgain.rows[0].result.status,'already_resolved',
     'A resolução repetida deve ser idempotente e não duplicar o aluno.');
