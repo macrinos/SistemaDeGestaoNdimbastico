@@ -276,6 +276,7 @@ function _applyFilters(q, filters) {
       const val = value;
       if      (op === '==')  q = q.eq(field, val);
       else if (op === '!=')  q = q.neq(field, val);
+      else if (op === 'in')  q = q.in(field, Array.isArray(value) ? value : []);
       else if (op === '>')   q = q.gt(field, val);
       else if (op === '>=')  q = q.gte(field, val);
       else if (op === '<')   q = q.lt(field, val);
@@ -316,6 +317,7 @@ function _applyFiltersMemory(rows, filters) {
       const strVal    = value  !== undefined && value  !== null ? String(value)  : '';
       if (op === '==')  return strDocVal === strVal;
       if (op === '!=')  return strDocVal !== strVal;
+      if (op === 'in')  return Array.isArray(value) && value.some(v => String(v) === strDocVal);
       if (op === '>')   return strDocVal >   strVal;
       if (op === '>=')  return strDocVal >=  strVal;
       if (op === '<')   return strDocVal <   strVal;
@@ -408,32 +410,91 @@ async function _fetchAllPages(tableName, filters, orderByField, orderDir, limitN
   return allRows;
 }
 
-// ── getDocs ───────────────────────────────────────────────────────
-async function getDocs(queryOrColRef) {
-  if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
+// ── Cache curto de leituras REST ───────────────────────────────────
+// Realtime invalida o cache; o TTL é uma salvaguarda para leituras repetidas
+// entre renders, mudanças de separador e rotinas concorrentes.
+const _readQueryCache = new Map();
+const _readQueryInflight = new Map();
+const _readQueryEpoch = new Map();
+const _READ_QUERY_CACHE_TTL = 12000;
 
-  const col          = queryOrColRef.col;
-  const filters      = queryOrColRef.filters      || [];
-  const orderByField = queryOrColRef.orderByField || null;
-  const orderDir     = queryOrColRef.orderDir     || 'desc';
-  const limitN       = queryOrColRef.limitN       || null;
+function _invalidateReadQueryCache(tableName) {
+  const table = String(tableName || '');
+  _readQueryEpoch.set(table, (_readQueryEpoch.get(table) || 0) + 1);
+  const prefix = table + '|';
+  for (const key of _readQueryCache.keys()) {
+    if (key.startsWith(prefix)) _readQueryCache.delete(key);
+  }
+  for (const key of _readQueryInflight.keys()) {
+    if (key.startsWith(prefix)) _readQueryInflight.delete(key);
+  }
+}
 
-  const rows = await _fetchAllPages(col, filters, orderByField, orderDir, limitN);
-  const docs = rows.map(r => {
-    const d = _sbRowToDoc(r);
+function _snapshotFromRows(rows) {
+  const docs = (rows || []).map(row => {
+    const d = _sbRowToDoc(row);
     return { id: d.id, data: () => d, exists: () => true };
   });
-
   return {
-    empty:      docs.length === 0,
-    size:       docs.length,
+    empty: docs.length === 0,
+    size: docs.length,
     docs,
-    forEach:    fn => docs.forEach(fn),
+    forEach: fn => docs.forEach(fn),
     docChanges: () => docs.map(d => ({ type: 'added', doc: d }))
   };
 }
 
-async function getDocsFromServer(queryOrColRef) { return getDocs(queryOrColRef); }
+function _queryCacheKey(queryOrColRef) {
+  return String(queryOrColRef.col) + '|' + JSON.stringify({
+    filters: queryOrColRef.filters || [],
+    orderByField: queryOrColRef.orderByField || null,
+    orderDir: queryOrColRef.orderDir || 'desc',
+    limitN: queryOrColRef.limitN || null
+  });
+}
+
+async function _getDocsSnapshot(queryOrColRef, forceNetwork) {
+  if (!_supabaseClient) throw new Error('[SGE-v6] Supabase não inicializado');
+  const key = _queryCacheKey(queryOrColRef);
+  const tableEpoch = _readQueryEpoch.get(String(queryOrColRef.col)) || 0;
+  const now = Date.now();
+  if (!forceNetwork) {
+    const cached = _readQueryCache.get(key);
+    if (cached && cached.expiresAt > now) return cached.snapshot;
+    if (_readQueryInflight.has(key)) return _readQueryInflight.get(key);
+  }
+
+  const request = _fetchAllPages(
+    queryOrColRef.col,
+    queryOrColRef.filters || [],
+    queryOrColRef.orderByField || null,
+    queryOrColRef.orderDir || 'desc',
+    queryOrColRef.limitN || null
+  ).then(rows => {
+    const snapshot = _snapshotFromRows(rows);
+    if (!forceNetwork && (_readQueryEpoch.get(String(queryOrColRef.col)) || 0) === tableEpoch) {
+      _readQueryCache.set(key, { snapshot, expiresAt: Date.now() + _READ_QUERY_CACHE_TTL });
+      // Limite defensivo para não reter consultas antigas indefinidamente.
+      while (_readQueryCache.size > 150) _readQueryCache.delete(_readQueryCache.keys().next().value);
+    }
+    return snapshot;
+  }).finally(() => {
+    if (_readQueryInflight.get(key) === request) _readQueryInflight.delete(key);
+  });
+
+  if (!forceNetwork) _readQueryInflight.set(key, request);
+  return request;
+}
+
+// ── getDocs ───────────────────────────────────────────────────────
+async function getDocs(queryOrColRef) {
+  return _getDocsSnapshot(queryOrColRef, false);
+}
+
+// getDocsFromServer mantém a semântica explícita de leitura fresca.
+async function getDocsFromServer(queryOrColRef) {
+  return _getDocsSnapshot(queryOrColRef, true);
+}
 
 // ── getDoc ────────────────────────────────────────────────────────
 async function getDoc(docRef) {
@@ -474,6 +535,7 @@ async function setDoc(docRef, data, options) {
     .upsert(row, { onConflict: 'id' });
 
   if (error) throw new Error(error.message);
+  _invalidateReadQueryCache(docRef.col);
 }
 
 // ── updateDoc ─────────────────────────────────────────────────────
@@ -495,6 +557,7 @@ async function updateDoc(docRef, partialData) {
     .upsert(row, { onConflict: 'id' });
 
   if (error) throw new Error(error.message);
+  _invalidateReadQueryCache(docRef.col);
 }
 
 // ── deleteDoc ─────────────────────────────────────────────────────
@@ -502,6 +565,7 @@ async function deleteDoc(docRef) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
   const { error } = await _supabaseWrite.from(docRef.col).delete().eq('id', docRef.id);
   if (error) throw new Error(error.message);
+  _invalidateReadQueryCache(docRef.col);
 }
 
 // ── writeBatch ────────────────────────────────────────────────────
@@ -561,6 +625,7 @@ function writeBatch() {
       }
 
       await Promise.all(promises);
+      for (const col of new Set(ops.map(op => op.ref.col))) _invalidateReadQueryCache(col);
     }
   };
   return batch;
@@ -586,33 +651,107 @@ function _muxGetOrCreate(col) {
   };
   _tableMux[col] = entry;
 
-  async function _notifyAll(eventType, newRow, oldRow) {
+  function _listenerMatches(docData, ref) {
+    return (ref.filters || []).every(([field, op, value]) => {
+      const actual = docData[field];
+      const actualText = actual !== undefined && actual !== null ? String(actual) : '';
+      const expectedText = value !== undefined && value !== null ? String(value) : '';
+      if (op === '==') return actualText === expectedText;
+      if (op === '!=') return actualText !== expectedText;
+      if (op === 'in') return Array.isArray(value) && value.some(v => String(v) === actualText);
+      if (op === '>') return actualText > expectedText;
+      if (op === '>=') return actualText >= expectedText;
+      if (op === '<') return actualText < expectedText;
+      if (op === '<=') return actualText <= expectedText;
+      if (op === 'array-contains') return Array.isArray(actual) && actual.includes(value);
+      return true;
+    });
+  }
+
+  function _listenerSnapshot(listener, changes) {
+    let rows = [...listener.cache.values()];
+    const ref = listener.ref;
+    const hasDirectOrder = !!(ref.orderByField && _DIRECT_COLS.has(ref.orderByField));
+    const orderField = hasDirectOrder ? ref.orderByField : 'id';
+    const ascending = hasDirectOrder ? ref.orderDir !== 'desc' : true;
+    rows.sort((a, b) => {
+      const av = a[orderField] == null ? '' : a[orderField];
+      const bv = b[orderField] == null ? '' : b[orderField];
+      const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
+      return ascending ? cmp : -cmp;
+    });
+    if (ref.limitN) rows = rows.slice(0, ref.limitN);
+    const docs = rows.map(d => ({ id: d.id, data: () => d, exists: () => true }));
+    return {
+      empty: docs.length === 0,
+      size: docs.length,
+      docs,
+      forEach: fn => docs.forEach(fn),
+      docChanges: () => changes
+    };
+  }
+
+  function _applyListenerEvent(listener, eventType, newDoc, oldDoc) {
+    const ref = listener.ref;
+    if (ref._isDocRef) {
+      if (eventType === 'DELETE' && oldDoc && String(oldDoc.id) === String(ref.id)) {
+        listener.cb({ exists: () => false, data: () => null, id: ref.id });
+      } else if (newDoc && String(newDoc.id) === String(ref.id)) {
+        listener.cb({ exists: () => true, data: () => newDoc, id: ref.id });
+      }
+      return;
+    }
+
+    // Queries limitadas precisam de voltar ao servidor para preencher a janela
+    // quando um registo sai do conjunto ordenado. As colecções sem limite são
+    // actualizadas incrementalmente, sem um GET completo por evento Realtime.
+    if (ref.limitN) {
+      getDocsFromServer(ref).then(snap => {
+        listener.cache = new Map(snap.docs.map(d => {
+          const data = d.data ? d.data() : d;
+          return [String(data.id || d.id), data];
+        }));
+        const changes = snap.docs.map(d => ({ type: 'modified', doc: d }));
+        listener.cb({ ...snap, docChanges: () => changes });
+      }).catch(err => listener.errCb && listener.errCb(err));
+      return;
+    }
+
+    const id = String((newDoc && newDoc.id) || (oldDoc && oldDoc.id) || '');
+    if (!id) return;
+    const existed = listener.cache.has(id);
+    let change = null;
+
+    if (eventType === 'DELETE') {
+      if (existed) {
+        const removed = listener.cache.get(id);
+        listener.cache.delete(id);
+        change = { type: 'removed', doc: { id, data: () => removed, exists: () => true } };
+      }
+    } else if (newDoc && _listenerMatches(newDoc, ref)) {
+      listener.cache.set(id, newDoc);
+      change = { type: existed ? 'modified' : 'added', doc: { id, data: () => newDoc, exists: () => true } };
+    } else if (existed) {
+      const removed = listener.cache.get(id);
+      listener.cache.delete(id);
+      change = { type: 'removed', doc: { id, data: () => removed, exists: () => true } };
+    }
+
+    if (change) listener.cb(_listenerSnapshot(listener, [change]));
+  }
+
+  function _notifyAll(eventType, newRow, oldRow) {
+    _invalidateReadQueryCache(col);
     const newDoc = newRow ? _sbRowToDoc(newRow) : null;
     const oldDoc = oldRow ? _sbRowToDoc(oldRow) : null;
 
-    for (const [, { ref, cb }] of entry.listeners) {
+    for (const listener of entry.listeners.values()) {
       try {
-        if (ref._isDocRef) {
-          // Listener num documento específico
-          if (newDoc && newDoc.id === ref.id) {
-            cb({ exists: () => !!newDoc, data: () => newDoc, id: ref.id });
-          }
+        if (!listener.ready) {
+          listener.pending.push({ eventType, newDoc, oldDoc });
           continue;
         }
-        // Listener numa query/colecção — re-fetch completo para garantir filtros correctos
-        const snap = await getDocs(ref).catch(() => null);
-        if (snap) {
-          // O listener legado espera tipos Firestore ('added'/'modified'/'removed'),
-        // enquanto o Supabase envia 'INSERT'/'UPDATE'/'DELETE'.
-        const changes = snap.docs.map(d => ({ type: 'modified', doc: d }));
-        if (eventType === 'DELETE' && oldDoc) {
-          changes.push({
-            type: 'removed',
-            doc: { id: oldDoc.id, data: () => oldDoc, exists: () => true }
-          });
-        }
-        cb({ ...snap, docChanges: () => changes });
-        }
+        _applyListenerEvent(listener, eventType, newDoc, oldDoc);
       } catch(e) {
         console.warn('[SGE-v6] Erro ao notificar listener:', e);
       }
@@ -620,11 +759,8 @@ function _muxGetOrCreate(col) {
   }
 
   function _connect() {
-    if (!_supabaseClient || entry.dead || entry.listeners.size === 0) return;
-    if (entry.channel) {
-      try { _supabaseClient.removeChannel(entry.channel); } catch(_) {}
-      entry.channel = null;
-    }
+    // Um canal por tabela: listeners adicionais reutilizam a ligação existente.
+    if (!_supabaseClient || entry.dead || entry.listeners.size === 0 || entry.channel) return;
 
     const ch = _supabaseClient
       .channel('sge_mux_' + col + '_' + Date.now())
@@ -632,7 +768,7 @@ function _muxGetOrCreate(col) {
         { event: '*', schema: 'public', table: col },
         payload => {
           const { eventType, new: newRow, old: oldRow } = payload;
-          _notifyAll(eventType, newRow, oldRow).catch(() => {});
+          _notifyAll(eventType, newRow, oldRow);
         }
       )
       .subscribe(status => {
@@ -665,7 +801,8 @@ function _muxGetOrCreate(col) {
     entry.channel = ch;
   }
 
-  _connect();
+  // Expor a ligação para que onSnapshot a inicie depois de registar o primeiro listener.
+  entry.connect = _connect;
   return entry;
 }
 
@@ -675,26 +812,49 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     return () => {};
   }
 
-  const col     = queryOrDocRef.col;
+  const col = queryOrDocRef.col;
   const listenId = ++_muxSeq;
-
-  // Fetch inicial imediato
-  const initialFetch = queryOrDocRef._isDocRef
-    ? getDoc(queryOrDocRef).then(snap => callback(snap))
-    : getDocs(queryOrDocRef).then(snap => {
-        const changes = snap.docs.map(d => ({ type: 'added', doc: d }));
-        callback({ ...snap, docChanges: () => changes });
-      });
-
-  initialFetch.catch(err => { if (errorCallback) errorCallback(err); });
-
-  // Registar no canal multiplexado
   const entry = _muxGetOrCreate(col);
+  const listener = {
+    ref: queryOrDocRef,
+    cb: callback,
+    errCb: errorCallback,
+    cache: new Map(),
+    ready: false,
+    pending: []
+  };
   if (!entry.dead) {
-    entry.listeners.set(listenId, { ref: queryOrDocRef, cb: callback, errCb: errorCallback });
+    entry.listeners.set(listenId, listener);
+    // _muxGetOrCreate cria a estrutura sem ligar (ainda não havia listeners).
+    // Só agora é seguro abrir o canal Realtime.
+    if (typeof entry.connect === 'function') entry.connect();
   }
 
-  // Retornar função de unsubscribe
+  // Registar primeiro o listener e só depois fazer o fetch inicial. Eventos
+  // recebidos durante a leitura ficam em pending e são aplicados após o snapshot.
+  const initialFetch = (queryOrDocRef._isDocRef
+    ? getDoc(queryOrDocRef).then(snap => {
+        listener.ready = true;
+        callback(snap);
+        const pending = listener.pending.splice(0);
+        pending.forEach(ev => _applyListenerEvent(listener, ev.eventType, ev.newDoc, ev.oldDoc));
+      })
+    : getDocs(queryOrDocRef).then(snap => {
+        listener.cache = new Map(snap.docs.map(d => {
+          const data = d.data ? d.data() : d;
+          return [String(data.id || d.id), data];
+        }));
+        listener.ready = true;
+        callback(snap);
+        const pending = listener.pending.splice(0);
+        pending.forEach(ev => _applyListenerEvent(listener, ev.eventType, ev.newDoc, ev.oldDoc));
+      })
+  );
+
+  initialFetch.catch(err => {
+    if (errorCallback) errorCallback(err);
+  });
+
   return () => {
     const e = _tableMux[col];
     if (!e) return;
@@ -850,24 +1010,9 @@ window.cleanSupabaseData = cleanSupabaseData;
   // Avisar imediatamente: o app.js já pode usar o cliente autenticado.
   window.dispatchEvent(new Event('supabase-ready'));
 
-  // 5. Verificar a BD em segundo plano. Não bloquear a inicialização do cliente.
-  (async function _testarLigacaoSupabase() {
-    try {
-      const { error } = await _supabaseClient.from('cfg').select('id').limit(1);
-      if (error) {
-        if (error.code === '42P01') {
-          console.info('[SGE-v6] Tabela "cfg" não existe ainda (projecto novo) — OK');
-        } else {
-          console.warn('[SGE-v6] Erro ao testar ligação:', error.message,
-                       '| Código:', error.code);
-        }
-      } else {
-        console.log('[SGE-v6] ✅ Ligação à BD da escola confirmada');
-      }
-    } catch(eTest) {
-      console.warn('[SGE-v6] Aviso: não foi possível testar ligação:', eTest.message);
-    }
-  })();
+  // 5. Não efectuar uma leitura anónima à tabela cfg durante o arranque.
+  // O primeiro acesso aos dados é iniciado pelo app após sge-login-ok,
+  // quando Supabase Auth já restaurou a sessão autenticada.
 
 })().catch(err => {
   console.error('[SGE-v6] Erro crítico na inicialização:', err);

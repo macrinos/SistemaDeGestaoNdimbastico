@@ -1120,37 +1120,32 @@ async function saveCfg() {
 }
  
 // ========== SUPABASE ==========
+let _sgeSupabaseListenersStarted = false;
+
 function _onSupabaseReady() {
   SB = window._SB;
-
-  // Começar sempre online=true — o Supabase detecta a rede internamente.
   isOnline = true;
   updateSBStatus('online');
 
-  // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
-  dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
-    window._mpDesistidosBloqueados = !!(cfg && cfg.bloqueado);
-  }).catch(() => { window._mpDesistidosBloqueados = false; });
+  // Não consultar cfg nem iniciar listeners antes de Supabase Auth restaurar
+  // a sessão. Evita GET /cfg com JWT ausente (401) no arranque.
+  const iniciarDepoisDaSessao = () => {
+    if (_sgeSupabaseListenersStarted) return;
+    const utilizador = (typeof currentUser !== 'undefined' && currentUser) || window.currentUser;
+    if (!utilizador) return;
+    _sgeSupabaseListenersStarted = true;
 
-  // Testar se a BD está acessível antes de iniciar listeners
-  if (SB && isOnline) {
-    const { db, doc, getDoc } = SB;
-    getDoc(doc(db, 'cfg', 'main')).then(() => {
-      _iniciarListeners();
-    }).catch((e) => {
-      if (e && e.message && (e.message.includes('permissions') || e.message.includes('policy'))) {
-        const cfg = window._readStoredCfg() || {};
-        const label = cfg.label || cfg.projectId || (cfg.supabaseUrl || '').split('//')[1]?.split('.')[0] || '?';
-        console.error('[SGE] BD inacessível:', e.message);
-        setTimeout(() => toast(`⚠️ Base de dados "${label}" inacessível. Verifique as permissões (RLS) no Supabase. Recarregue após corrigir.`, 'error', 10000), 1000);
-      } else {
-        console.warn('[SGE] Aviso ao testar ligação BD:', e.message || e);
-      }
-      // Iniciar mesmo assim — sistema funciona offline via IndexedDB
-      _iniciarListeners();
-    });
-  } else {
+    dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
+      window._mpDesistidosBloqueados = !!(cfg && cfg.bloqueado);
+    }).catch(() => { window._mpDesistidosBloqueados = false; });
+
     _iniciarListeners();
+  };
+
+  if ((typeof currentUser !== 'undefined' && currentUser) || window.currentUser) {
+    iniciarDepoisDaSessao();
+  } else {
+    window.addEventListener('sge-login-ok', iniciarDepoisDaSessao, { once: true });
   }
 }
 
@@ -1646,7 +1641,7 @@ _iniciarTimerContadores();
 
 let _histListenerUnsubscribe = null;
 let _histPollingTimer = null;
-let _histPollingInterval = 5 * 60 * 1000; // verificar histórico de professores a cada 5 minutos
+let _histPollingInterval = 15 * 60 * 1000; // fallback de histórico a cada 15 minutos; Realtime cobre alterações recentes
 
 function _iniciarListenerHistoricoProfessores() {
   // Substituir onSnapshot (consome quota por cada doc recebido) por polling espaçado
@@ -2002,40 +1997,62 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
     if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
     updateSBStatus('syncing');
 
-    let total = 0;
+    // Consultar IDs existentes em lotes IN, em vez de um GET por registo.
+    const remotoExistente = new Set();
+    const falhaLeituraRemota = new Set();
+    const idsPorTabela = new Map();
+    for (const item of changed) {
+      if (!idsPorTabela.has(item.col)) idsPorTabela.set(item.col, []);
+      idsPorTabela.get(item.col).push(String(item.id));
+    }
+    for (const [col, ids] of idsPorTabela) {
+      for (let offset = 0; offset < ids.length; offset += 250) {
+        const loteIds = [...new Set(ids.slice(offset, offset + 250))];
+        try {
+          const getFreshDocs = SB.getDocsFromServer || SB.getDocs;
+          const snap = await getFreshDocs(SB.query(
+            SB.collection(SB.db, col),
+            SB.where('id', 'in', loteIds)
+          ));
+          for (const docSnap of (snap.docs || [])) {
+            const data = docSnap.data ? docSnap.data() : docSnap;
+            const id = String((data && data.id) || docSnap.id || '');
+            if (id) remotoExistente.add(col + '/' + id);
+          }
+        } catch (error) {
+          loteIds.forEach(id => falhaLeituraRemota.add(col + '/' + id));
+          console.warn('[sync] Não foi possível verificar IDs em lote na tabela ' + col + ':', error.message || error);
+        }
+      }
+    }
+
+    let total = 0, falhas = 0;
     for (let i = 0; i < changed.length; i++) {
       if (_isQuotaExcedida()) break;
       const item = changed[i];
+      const key = item.col + '/' + item.id;
       try {
         if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
-        // Verificar se já existe no servidor antes de enviar (dedup silencioso)
-        let jaExisteNoBD = false;
-        try {
-          if (SB.getDoc && SB.doc && SB.collection && SB.db) {
-            const snap = await SB.getDoc(SB.doc(SB.collection(SB.db, item.col), item.id));
-            jaExisteNoBD = snap && (typeof snap.exists === 'function' ? snap.exists() : !!snap.exists);
-          }
-        } catch(_e) { jaExisteNoBD = false; }
+        // Sem confirmação da leitura remota, não assumir que o registo não existe.
+        if (falhaLeituraRemota.has(key)) { falhas++; continue; }
 
-        _syncQueue.delete(item.col + '/' + item.id);
-        if (!jaExisteNoBD) {
+        _syncQueue.delete(key);
+        if (!remotoExistente.has(key)) {
           _fbWriteLocal(item.col, item.id, item.data); // fire-and-forget
           _quotaAddOps(1);
           total++;
         }
-        // Pausa a cada 20 docs para não sobrecarregar o Supabase
         if (i > 0 && i % 20 === 0) await new Promise(r => setTimeout(r, 300));
-        // Limpar _syncPending no IDB em background
         if (item.data && item.data._syncPending) {
           dbGet(item.col, item.id).then(fresh => {
             if (fresh && fresh._syncPending) { delete fresh._syncPending; dbPut(item.col, fresh); }
           }).catch(() => {});
         }
       } catch(e) {
-        console.warn('[sync] Erro reconciliação', item.col+'/'+item.id+':', e.message || e);
+        falhas++;
+        console.warn('[sync] Erro reconciliação', key + ':', e.message || e);
       }
     }
-    const falhas = 0;
     setLastSyncAt(now);
     if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
@@ -15191,8 +15208,8 @@ async function verificarNotificacoes() {
 function iniciarVerificacaoNotificacoes() {
   verificarNotificacoes();
   if (_notifCheckTimer) clearInterval(_notifCheckTimer);
-  // Intervalo reduzido para 30s — garante actualização quasi-instantânea
-  _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
+  // A actualização imediata vem dos listeners Realtime; polling local fica como fallback.
+  _notifCheckTimer = setInterval(verificarNotificacoes, 60000);
   // Iniciar notificações do browser em tempo real
   _iniciarNotificacoesBrowser();
 }
