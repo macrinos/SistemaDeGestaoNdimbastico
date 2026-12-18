@@ -1175,17 +1175,18 @@ async function materializeHistoryEnrollments(enrollments){
   const source=studentsById.get(String(e.academic_student_id))||{};
   const curriculum=curriculaById.get(String(e.curriculum_id))||{};
   const synthetic='academic-history:'+e.id;
+  const sourceGrades=gradesByEnrollment.get(String(e.id))||[];
   const record={
    id:synthetic,nome:source.full_name||'',processo:source.process_number||'',
    dnasc:source.birth_date||null,sexo:source.sex||null,ordem:e.order_number||'',
    ordemOrigem:e.order_number_source||'',classe:e.class_code,anoLectivo:e.school_year,
    turma:e.group_name||'',periodo:e.shift||'',lingua:e.foreign_language==='frances'?'Francês':e.foreign_language==='ingles'?'Inglês':'',
-   _academicStudentId:e.academic_student_id,_historyEnrollmentId:e.id,
+   _academicStudentId:e.academic_student_id,_historyEnrollmentId:e.id,_historyGrades:sourceGrades,
    _historicoCentral:true,_historicoStatus:e.final_status,_historicoEnrollment:e,
    _historicoCurriculum:curriculum,_historicoSource:e.record_source||'import',_historicoSourceRow:e.source_row||null
   };
   students.push(record);
-  const by=mapGrades({enrollment:e,grades:gradesByEnrollment.get(String(e.id))||[]});
+  const by=mapGrades({enrollment:e,grades:sourceGrades});
   Object.entries(by).forEach(([key,g])=>{
    const [code,variant]=key.split('|');
    let discipline=disciplineNames[code]||g.discipline;
@@ -1228,6 +1229,65 @@ async function getYearData(year){
   'id,academic_student_id,curriculum_id,school_year,class_code,group_name,order_number,order_number_source,shift,learning_path,foreign_language,attempt_number,final_status,final_observation,source_file_name,source_sheet,source_row,record_source',
   q=>q.eq('school_year',key));
  return materializeHistoryEnrollments(enrollments);
+}
+async function openHistoricalCorrectionSession(closureId,reason){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode reabrir anos históricos para correcções.');
+ if(!closureId)throw new Error('Fecho histórico não identificado.');
+ return rpc('open_historical_academic_correction_session',{
+  p_closure_id:String(closureId),p_reason:String(reason||'')
+ });
+}
+async function closeHistoricalCorrectionSession(sessionId){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode encerrar sessões de correcção.');
+ if(!sessionId)throw new Error('Sessão de correcção não identificada.');
+ return rpc('close_historical_academic_correction_session',{p_session_id:String(sessionId)});
+}
+async function previewRetroactiveCorrection(enrollmentId,patch,reason,idempotencyKey){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode preparar correcções retroactivas.');
+ if(!enrollmentId||!patch||typeof patch!=='object')throw new Error('Matrícula ou correcção inválida.');
+ return rpc('preview_academic_history_correction',{
+  p_enrollment_id:String(enrollmentId),p_patch:patch,
+  p_reason:String(reason||''),p_idempotency_key:String(idempotencyKey||'')
+ });
+}
+async function applyRetroactiveCorrection(changeSetId,expectedVersion){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode aplicar correcções retroactivas.');
+ return rpc('apply_academic_history_correction',{
+  p_change_set_id:String(changeSetId),p_expected_version:Number(expectedVersion)
+ });
+}
+async function rollbackRetroactiveCorrection(changeSetId,expectedVersion,reason){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode reverter correcções retroactivas.');
+ return rpc('rollback_academic_history_correction',{
+  p_change_set_id:String(changeSetId),p_expected_version:Number(expectedVersion),p_reason:String(reason||'')
+ });
+}
+async function ratifyRetroactiveCorrection(changeSetId,reason){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode ratificar correcções retroactivas.');
+ return rpc('ratify_academic_history_correction',{
+  p_change_set_id:String(changeSetId),p_reason:String(reason||'')
+ });
+}
+async function getYearClosureStatus(year){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode consultar o estado de encerramento.');
+ const key=String(year||'').trim();
+ if(!key)throw new Error('Ano lectivo não indicado.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ const rows=await fetchHistoryRows(client,'academic_year_closures',
+  'id,school_year,closure_version,status,archived_at,opened_at',
+  q=>q.eq('school_year',key).order('closure_version',{ascending:false}));
+ return rows[0]||null;
+}
+async function listRetroactiveCorrections(year){
+ if(!window.currentUser||window.currentUser.role!=='admin')throw new Error('Apenas o administrador pode consultar correcções retroactivas.');
+ const key=String(year||'').trim();
+ if(!key)throw new Error('Ano lectivo não indicado.');
+ const client=sb();
+ if(!client||typeof client.from!=='function')throw new Error('Ligação ao Supabase indisponível.');
+ return fetchHistoryRows(client,'academic_history_change_sets',
+  'id,enrollment_id,school_year,reason,status,version,impact,requires_council_review,council_review_status,created_at,applied_at,rolled_back_at',
+  q=>q.eq('school_year',key).order('created_at',{ascending:false}));
 }
 async function getStudentHistoryByAcademicId(academicStudentId){
  const key=String(academicStudentId||'').trim();
@@ -1435,6 +1495,14 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  listSchoolYears,
  getYearData,
  getStudentHistoryByAcademicId,
+ previewRetroactiveCorrection,
+ applyRetroactiveCorrection,
+ rollbackRetroactiveCorrection,
+ ratifyRetroactiveCorrection,
+ listRetroactiveCorrections,
+ getYearClosureStatus,
+ openHistoricalCorrectionSession,
+ closeHistoricalCorrectionSession,
  renderStudentHistory,
  openImport,
  buildIncompleteHistoryRows,

@@ -1,0 +1,71 @@
+name: Academic history retroactive corrections PostgreSQL tests
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql"
+      - "supabase/migrations/20261217130000_academic_history_correction_sessions.sql"
+      - "tests/academic-history-retroactive-corrections-postgres.test.js"
+      - "tests/fixtures/operational-import-postgres.sql"
+      - ".github/workflows/academic-history-corrections-postgres.yml"
+  push:
+    branches:
+      - "feat/academic-history-retroactive-corrections"
+    paths:
+      - "supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql"
+      - "supabase/migrations/20261217130000_academic_history_correction_sessions.sql"
+      - "tests/academic-history-retroactive-corrections-postgres.test.js"
+      - "tests/fixtures/operational-import-postgres.sql"
+      - ".github/workflows/academic-history-corrections-postgres.yml"
+permissions:
+  contents: read
+jobs:
+  postgres-corrections:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: sge_corrections_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sge_corrections_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL parser and driver
+        run: |
+          python -m pip install --disable-pip-version-check pglast==7.25
+          npm install --no-save pg --audit
+      - name: Parse correction migration with PostgreSQL grammar
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+          paths = [
+              Path("supabase/migrations/20261217120000_academic_history_retroactive_corrections.sql"),
+              Path("supabase/migrations/20261217130000_academic_history_correction_sessions.sql"),
+          ]
+          for path in paths:
+              statements = parse_sql(path.read_text(encoding="utf-8"))
+              print(f"PASS: {path.name} — {len(statements)} PostgreSQL statements parsed.")
+          PY
+      - name: Create Supabase-compatible test roles
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE authenticated"
+          PGPASSWORD=postgres psql -h localhost -U postgres -d postgres -c "CREATE ROLE anon"
+      - name: Run PostgreSQL integration tests
+        run: node tests/academic-history-retroactive-corrections-postgres.test.js
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/sge_corrections_test
