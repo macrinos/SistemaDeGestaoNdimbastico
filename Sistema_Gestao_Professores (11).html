@@ -172,28 +172,35 @@ const TABS=[
 ['Definições',null]];
 let fsel=null,fhor=true;
 let FTQ='',FTF='TODOS';
-function forcaNorm(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
+function forcaNorm(v){return String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
 function forcaCellText(c){
  const v=c&&c.value;
  if(v==null)return '';
  if(typeof v==='object'&&Array.isArray(v.richText))return v.richText.map(x=>x.text||'').join('').trim();
  if(typeof v==='object'&&typeof v.text==='string')return v.text.trim();
- return String(c.text||v).trim();
+ const shown=c&&typeof c.text==='string'?c.text:'';
+ return String(shown||v).trim();
 }
-function forcaDigits(c){const v=forcaCellText(c);return /^\d+$/.test(v)?v:''}
+function forcaDigits(c){
+ const v=forcaCellText(c).replace(/[\s.\-/]/g,'');
+ return /^\d+$/.test(v)?v:'';
+}
 function forcaDate(c){
  const v=c&&c.value;
  if(v instanceof Date&&!isNaN(v.getTime()))return new Date(Date.UTC(v.getFullYear(),v.getMonth(),v.getDate())).toISOString().slice(0,10);
- if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Date.UTC(1899,11,30)+v*86400000);if(!isNaN(d.getTime()))return d.toISOString().slice(0,10)}
- if(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.trim()))return v.trim();
+ if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Date.UTC(1899,11,30)+Math.floor(v)*86400000);return isNaN(d.getTime())?'':d.toISOString().slice(0,10)}
+ const raw=forcaCellText(c);
+ if(/^\d{4}-\d{2}-\d{2}$/.test(raw)){const d=new Date(raw+'T00:00:00Z');return !isNaN(d.getTime())&&d.toISOString().slice(0,10)===raw?raw:''}
+ const m=raw.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+ if(m){const day=Number(m[1]),month=Number(m[2]),year=Number(m[3]);const d=new Date(Date.UTC(year,month-1,day));return d.getUTCFullYear()===year&&d.getUTCMonth()===month-1&&d.getUTCDate()===day?d.toISOString().slice(0,10):''}
  return '';
 }
 function forcaFindExisting(r,used){
  const all=(DB.profs||[]).filter(p=>!used.has(String(p.id)));
- if(r.agente){const a=all.filter(p=>String(p.ag||'').trim()===r.agente);if(a.length===1)return{p:a[0],method:'agente'};}
+ if(r.agente){const a=all.filter(p=>String(p.ag||'').trim()===r.agente);if(a.length===1)return{p:a[0],method:'agente'};if(a.length>1)return{p:null,method:'ambiguo-agente',ambiguous:true};}
  const n=forcaNorm(r.nome),m=all.filter(p=>forcaNorm(p.nome)===n);
  if(m.length===1)return{p:m[0],method:'nome-exacto'};
- return{p:null,method:'novo',ambiguous:m.length>1};
+ return{p:null,method:m.length>1?'ambiguo-nome':'novo',ambiguous:m.length>1};
 }
 function forcaPrevious(r){
  const old=DB.forcaTrabalho||[];
@@ -209,6 +216,7 @@ function forcaSet(r,key,value){
  if(fields[key])p[fields[key]]=value;
  if(key==='instituicaoMedia'){p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=value;}
 }
+
 function forcaView(){
  const all=DB.forcaTrabalho||[],q=forcaNorm(FTQ);
  const groups=[
@@ -258,6 +266,7 @@ async function importarForca(inp){
   const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
   const ws=wb.getWorksheet('ACTUALIZADO (2)')||wb.worksheets[0];if(!ws)throw new Error('O ficheiro não contém uma folha de cálculo.');
   const grupos={'DIRECCAODOCOLEGIO':'Direcção do Colégio','PROFESSORESFRENTEAOALUNO':'Professores frente ao aluno','PROFESSORESSEMHORARIOS':'Professores sem horários','PESSOALADMINISTRATIVO':'Pessoal administrativo','FUNCIONARIOSDOENTES':'Funcionários doentes'};
+  const expected={'Direcção do Colégio':3,'Professores frente ao aluno':72,'Professores sem horários':3,'Pessoal administrativo':9,'Funcionários doentes':2};
   let grupo='',rows=[];
   for(let i=1;i<=ws.rowCount;i++){
    const row=ws.getRow(i),cells=Array.from({length:13},(_,j)=>row.getCell(j+1));
@@ -266,63 +275,61 @@ async function importarForca(inp){
    if(section){grupo=grupos[section];continue;}
    const ordem=forcaCellText(cells[0]),nome=forcaCellText(cells[3]);
    if(!grupo||!/^\d+$/.test(ordem)||!nome)continue;
-   rows.push({ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[9]),inicioFuncoes:forcaDate(cells[10]),sexo:['M','F'].includes(forcaCellText(cells[11]).toUpperCase())?forcaCellText(cells[11]).toUpperCase():'',observacoes:forcaCellText(cells[12])});
+   const sexo=forcaCellText(cells[11]).toUpperCase();
+   rows.push({ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[9]),inicioFuncoes:forcaDate(cells[10]),sexo:['M','F'].includes(sexo)?sexo:'',observacoes:forcaCellText(cells[12])});
   }
-  const expected={'Direcção do Colégio':3,'Professores frente ao aluno':72,'Professores sem horários':3,'Pessoal administrativo':9,'Funcionários doentes':2},counts={};
-  rows.forEach(r=>counts[r.grupo]=(counts[r.grupo]||0)+1);
+  const counts={};rows.forEach(r=>counts[r.grupo]=(counts[r.grupo]||0)+1);
   if(rows.length!==89||Object.keys(expected).some(k=>counts[k]!==expected[k]))throw new Error('Estrutura inesperada: foram lidos '+rows.length+' registos. Esperado: 89 (3 Direcção, 72 frente ao aluno, 3 sem horários, 9 administrativos e 2 doentes). Nada foi alterado.');
-  rows.forEach(r=>{if(r.agente==='12332658'&&forcaNorm(r.nome)!==forcaNorm('Zacarias Kamuanga Manuel'))r.agente='';});
-  const ac={};rows.forEach(r=>{if(r.agente)ac[r.agente]=(ac[r.agente]||0)+1;});
-  const dupAg=Object.keys(ac).filter(k=>ac[k]>1);
-  if(dupAg.length)throw new Error('Existem números de agente duplicados ('+dupAg.join(', ')+'). A importação foi cancelada para evitar associações incorrectas.');
-  const sc={};rows.forEach(r=>{if(r.segurançaSocial)sc[r.segurançaSocial]=(sc[r.segurançaSocial]||0)+1;});
-  rows.forEach(r=>{if(r.segurançaSocial&&sc[r.segurançaSocial]>1)r.segurançaSocial='';});
-  if(!confirm('Confirma a importação do modelo ACTUALIZADO (2)?\n\nSerão importados 89 registos, incluindo 72 professores operacionais e 17 funcionários das restantes categorias. A lista de Força de Trabalho existente será substituída, os professores serão reconciliados e os registos antigos não correspondidos serão preservados como legado.\n\nATENÇÃO: ao confirmar, as alterações serão guardadas localmente e a sincronização automática poderá enviá-las para o Supabase central deste módulo. Não é uma pré-visualização. Continue apenas se estiver autorizado a actualizar a lista central.'))return;
-  const used=new Set(),removeIds=new Set(),ambiguous=[],stats={porAgente:0,porNome:0,novosProfessores:0,legadosRemovidos:0,legadosPreservados:0};
-  let nextId=Math.max(0,...(DB.profs||[]).map(p=>Number(p.id)||0))+1;
+  const duplicateValues=(key)=>{const c={};rows.forEach(r=>{if(r[key])c[r[key]]=(c[r[key]]||0)+1});return Object.keys(c).filter(k=>c[k]>1)};
+  const dupAg=duplicateValues('agente');
+  if(dupAg.length)throw new Error('Números de agente duplicados: '+dupAg.join(', ')+'. A importação foi cancelada; corrija a origem. Nenhum dado foi alterado.');
+  const dupSS=duplicateValues('segurançaSocial');
+  const invalidDates=rows.filter(r=>(r.nascimento===''&&forcaCellText(ws.getRow(rows.indexOf(r)+1).getCell(10)))||(r.inicioFuncoes===''&&forcaCellText(ws.getRow(rows.indexOf(r)+1).getCell(11)))).map(r=>r.nome);
+  const used=new Set(),ambiguous=[],matches={agente:0,nome:0,novos:0};
+  const planned=rows.filter(r=>r.grupo==='Professores frente ao aluno').map(r=>{
+   const m=forcaFindExisting(r,used);
+   if(m.ambiguous)ambiguous.push(r.nome);
+   if(m.p){used.add(String(m.p.id));if(m.method==='agente')matches.agente++;else matches.nome++;}
+   else matches.novos++;
+   return {row:r,match:m};
+  });
+  if(ambiguous.length)throw new Error('Correspondências ambíguas no cadastro actual: '+ambiguous.join('; ')+'. Resolva-as antes de importar. Nenhum dado foi alterado.');
+  const dateWarnings=rows.filter(r=>!r.nascimento||!r.inicioFuncoes).length;
+  const warningLines=[
+   'Pré-validação do ficheiro: '+rows.length+' registos (72 professores operacionais + 17 outros funcionários).',
+   'Correspondências: '+matches.agente+' por nº de agente; '+matches.nome+' por nome exacto; '+matches.novos+' novos perfis.',
+   'Nº de Segurança Social repetidos mantidos sem alteração: '+dupSS.length+(dupSS.length?' ('+dupSS.join(', ')+')':'')+'.',
+   'Registos com pelo menos uma data vazia ou inválida: '+dateWarnings+'.',
+   '',
+   'A importação NÃO elimina perfis existentes, não altera Directores de Turma e não converte funcionários não docentes em professores.',
+   'Apenas os 72 professores frente ao aluno serão associados/actualizados no cadastro operacional. Os outros 17 ficam apenas na Força de Trabalho.',
+   '',
+   'Ao confirmar, os 89 registos substituirão a lista Força de Trabalho. O módulo poderá sincronizar as alterações com o Supabase conforme a configuração actual.',
+   'Confirma a importação?'
+  ];
+  if(!confirm(warningLines.join('\n')))return;
+  const finalUsed=new Set(),nextId=Math.max(0,...(DB.profs||[]).map(p=>Number(p.id)||0))+1;
+  let newId=nextId;
   rows.forEach(r=>{
    const prev=forcaPrevious(r);if(prev&&prev.registoOperacionalAnterior)r.registoOperacionalAnterior=prev.registoOperacionalAnterior;
-   const m=forcaFindExisting(r,used);
+   if(r.grupo!=='Professores frente ao aluno'){r.operacionalProfessorId=null;r.correspondencia='apenas-forca-trabalho';return;}
+   const m=forcaFindExisting(r,finalUsed);
    if(m.p){
-    const p=m.p;used.add(String(p.id));
-    if(r.grupo==='Professores frente ao aluno'){
-     p.nome=r.nome;p.ag=r.agente;p.ss=r.segurançaSocial;p.sexo=r.sexo;p.inicio=r.inicioFuncoes;p.func='';
-     r.operacionalProfessorId=p.id;r.correspondencia=m.method;
-     if(m.method==='agente')stats.porAgente++;else stats.porNome++;
-    }else{
-     const snapshot=JSON.parse(JSON.stringify(p));
-     const dt=Object.entries(DB.dtm||{}).find(([,v])=>v==p.id);
-     if(dt)snapshot.directorTurma=dt[0];
-     r.registoOperacionalAnterior=r.registoOperacionalAnterior||snapshot;
-     r.operacionalProfessorId=null;r.correspondencia='registo-anterior-preservado';
-     removeIds.add(String(p.id));stats.legadosRemovidos++;
-    }
-   }else if(r.grupo==='Professores frente ao aluno'){
-    const p=mkP({id:nextId++,nome:r.nome,ag:r.agente,ss:r.segurançaSocial,sexo:r.sexo,turno:'',inicio:r.inicioFuncoes,func:''});used.add(String(p.id));
-    r.operacionalProfessorId=p.id;r.correspondencia='novo-registo';stats.novosProfessores++;
-    if(m.ambiguous)ambiguous.push(r.nome);
-   }else{r.operacionalProfessorId=null;r.correspondencia=m.ambiguous?'correspondencia-ambigua':'sem-registo-operacional';if(m.ambiguous)ambiguous.push(r.nome);}
+    const p=m.p;finalUsed.add(String(p.id));
+    p.nome=r.nome;p.ag=r.agente;p.ss=r.segurançaSocial;p.sexo=r.sexo;p.inicio=r.inicioFuncoes;p.cat=r.categoria;p.hab=r.habilitacoes;p.esp=r.especialidade;p.inst=r.instituicao;p.obs=r.observacoes;p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=r.instituicaoMedia;
+    r.operacionalProfessorId=p.id;r.correspondencia=m.method;
+   }else{
+    const p=mkP({id:newId++,nome:r.nome,ag:r.agente,ss:r.segurançaSocial,sexo:r.sexo,turno:'',inicio:r.inicioFuncoes,cat:r.categoria,hab:r.habilitacoes,esp:r.especialidade,inst:r.instituicao,obs:r.observacoes,fm:['','',r.instituicaoMedia],func:''});
+    finalUsed.add(String(p.id));r.operacionalProfessorId=p.id;r.correspondencia='novo-registo';
+   }
   });
-  // Excepção administrativa autorizada: o vínculo antigo de 1º Ano EJA C
-  // pertence ao registo legado "Feliciano Celso Tchingando". O novo nome
-  // "Feliciano Celso Chingando" não é uma correspondência automática; apenas
-  // se limpa o vínculo antigo, deixando a turma sem Director de Turma.
-  const novoFeliciano=rows.some(r=>r.grupo==='Professores frente ao aluno'&&forcaNorm(r.nome)===forcaNorm('Feliciano Celso Chingando'));
-  if(novoFeliciano){
-   const antigoFeliciano=(DB.profs||[]).find(p=>forcaNorm(p.nome)===forcaNorm('Feliciano Celso Tchingando'));
-   if(antigoFeliciano&&String(DB.dtm?.['1º Ano EJA C'])===String(antigoFeliciano.id))delete DB.dtm['1º Ano EJA C'];
-  }
-  DB.profs=(DB.profs||[]).filter(p=>!removeIds.has(String(p.id)));
-  DB.profs.forEach(p=>{if(!used.has(String(p.id))&&!removeIds.has(String(p.id))){p.func='Registo legado (não operacional)';stats.legadosPreservados++;}});
-  Object.keys(DB.dtm||{}).forEach(k=>{if(removeIds.has(String(DB.dtm[k])))delete DB.dtm[k];});
-  DB.forcaTrabalho=rows;DB.forcaModeloVersion=1;
-  DB.forcaTrabalhoMeta={modelo:'ACTUALIZADO (2)',ficheiro:file.name||'modelo-forca-trabalho.xlsx',importadoEm:new Date().toISOString(),total:rows.length,porCategoria:counts,...stats,correspondenciasAmbiguas:ambiguous};
+  DB.forcaTrabalho=rows;DB.forcaModeloVersion=2;
+  DB.forcaTrabalhoMeta={modelo:'ACTUALIZADO (2)',ficheiro:file.name||'modelo-forca-trabalho.xlsx',importadoEm:new Date().toISOString(),total:rows.length,porCategoria:counts,correspondenciasPorAgente:matches.agente,correspondenciasPorNome:matches.nome,novosProfessores:matches.novos,segurancasSociaisRepetidas:dupSS,registosComDatasEmFaltaOuInvalidas:dateWarnings};
   save();show();
-  alert('Importação concluída: 89 registos.\nProfessores operacionais correspondidos por agente: '+stats.porAgente+'; por nome exacto: '+stats.porNome+'; novos: '+stats.novosProfessores+'.\nRegistos anteriores não operacionais arquivados: '+stats.legadosRemovidos+'.\nProfessores antigos não correspondidos preservados como legado: '+stats.legadosPreservados+'.'+(ambiguous.length?'\nCorrespondências a rever: '+ambiguous.join('; '):''));
+  alert('Importação concluída: 89 registos.\nPerfis docentes correspondidos por agente: '+matches.agente+'; por nome exacto: '+matches.nome+'; novos: '+matches.novos+'.\nOs 17 funcionários não docentes foram mantidos exclusivamente na Força de Trabalho. Não foram removidos perfis nem vínculos de Director de Turma.');
  }catch(e){alert('Não foi possível importar a Força de Trabalho: '+(e.message||String(e)));console.error('[SGE-FORCA]',e);}
  finally{if(inp)inp.value='';}
 }
-
 const dmy=d=>d&&/^\d{4}-\d\d-\d\d/.test(d)?d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4):(d||'');
 const insig=()=>{try{const m=TPLW.model.media[3];return `data:image/${m.extension==='jpeg'?'jpeg':'png'};base64,${b64(m.buffer)}`}catch(e){return''}};
 (()=>{const s=document.createElement('style');s.textContent=".ficha{font:12px 'Times New Roman',serif;color:#000;max-width:190mm;margin:0 auto;background:#fff;padding:6mm}.fi{border-collapse:collapse;width:100%;margin:3px 0}.fi th,.fi td{border:1px solid #000;padding:3px 5px;text-align:left;vertical-align:top;margin:0}.fi th{background:#e8e8e8;width:22%}.fi.g th{text-align:center;width:auto}.fh{width:100%;border-collapse:collapse}.fh td{border:0;vertical-align:top}.foto{width:30mm;height:40mm;border:1px solid #000;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:#555}.sec{background:#14365d;color:#fff;font-weight:700;padding:2px 6px;margin-top:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.po{display:none}.ficha input{font:inherit}@media print{.np{display:none!important}.po{display:inline}.ficha{padding:0}}";document.head.appendChild(s)})();
