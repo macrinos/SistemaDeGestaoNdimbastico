@@ -23,6 +23,7 @@ const ALL_BTNS = [
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
   {id:'btn-exp-excel',      label:'Exportar Excel (Lista Alunos)'},
+  {id:'btn-relatorio-anomalias', label:'Exportar Relatório de Anomalias dos Alunos'},
   {id:'btn-exp-excel-ter',  label:'Exportar Excel (Termo de Frequência)'},
   {id:'btn-exp-excel-pg',   label:'Exportar Excel (Pauta Geral)'},
   {id:'btn-gerar-pauta-xlsm',label:'Gerar Pauta XLSM (modelo oficial)'},
@@ -5662,15 +5663,184 @@ async function verificarRepetente(processo, classeAtual) {
 }
 
 // ========== ALUNOS SEM TURMA ==========
+
+/**
+ * Analisa anomalias nas listas do ano lectivo activo.
+ * A identidade usa masterId/BI e, como fallback conservador,
+ * nome + data de nascimento + filiação. Nunca cruza apenas pelo nome.
+ */
+function _sgeAnalisarAnomaliasAlunos(alunos) {
+  const lista = (alunos || []).filter(a => a && a.id);
+  const porId = new Map();
+  const porProcesso = new Map();
+  const porLista = new Map();
+  const identidadeTokens = new Map();
+  const parentNorm = v => _normalizarNomeComparacao(String(v || ''));
+  const processoKey = v => {
+    const raw = String(v == null ? '' : v).trim();
+    if (!raw) return '';
+    const n = parseInt(raw, 10);
+    return String(Number.isFinite(n) && n > 0 ? n : raw).toUpperCase();
+  };
+  const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
+  const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
+  const tokensIdentidade = a => {
+    const tokens = [];
+    const mid = String(a.masterId || '').trim();
+    const bi = String(a.bi || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const nome = parentNorm(a.nome);
+    const nascimento = String(a.dnasc || '').trim();
+    const filiacao = [a.pai, a.mae, a.enc].map(parentNorm).filter(Boolean).join('|');
+    if (mid) tokens.push('mid:' + mid);
+    if (bi) tokens.push('bi:' + bi);
+    if (nome && nascimento && filiacao) tokens.push('comp:' + [nome, nascimento, filiacao].join('|'));
+    return tokens;
+  };
+
+  // Número de ordem real da lista: ordenação alfabética dentro de classe/turma.
+  lista.forEach(a => {
+    const key = listaKey(a);
+    if (!porLista.has(key)) porLista.set(key, []);
+    porLista.get(key).push(a);
+  });
+  const ordemPorId = new Map();
+  porLista.forEach(grupo => {
+    grupo.sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt'));
+    grupo.forEach((a,i) => ordemPorId.set(String(a.id), i + 1));
+  });
+
+  lista.forEach(a => {
+    const id = String(a.id);
+    const proc = processoKey(a.processo);
+    if (proc) {
+      if (!porProcesso.has(proc)) porProcesso.set(proc, []);
+      porProcesso.get(proc).push(a);
+    }
+    tokensIdentidade.set(id, tokensIdentidade(a));
+    porId.set(id, { aluno:a, ordem:ordemPorId.get(id) || 0, processo:false, semProcesso:!proc, multiLista:false, situacoes:{} });
+  });
+
+  const repetidos = [];
+  porProcesso.forEach((grupo, proc) => {
+    const unicos = [...new Map(grupo.map(a => [String(a.id), a])).values()];
+    if (unicos.length < 2) return;
+    unicos.forEach(a => {
+      const outros = unicos.filter(x => String(x.id) !== String(a.id));
+      const locais = outros.map(x => String(x.nome || 'Aluno') + ' (' + listaLabel(x) + ')');
+      const situacao = 'Nº de processo ' + proc + ' também atribuído a: ' + locais.join('; ');
+      const item = porId.get(String(a.id));
+      item.processo = true;
+      item.situacoes.processo = situacao;
+      repetidos.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const semProcesso = [];
+  lista.forEach(a => {
+    const item = porId.get(String(a.id));
+    if (!item.semProcesso) return;
+    const situacao = 'Número de processo não preenchido.';
+    item.situacoes.semProcesso = situacao;
+    semProcesso.push({ aluno:a, ordem:item.ordem, situacao });
+  });
+
+  // Union-find: combina registos que partilham um identificador fiável.
+  const parent = new Map(lista.map(a => [String(a.id), String(a.id)]));
+  const find = id => {
+    let p = parent.get(id);
+    while (p !== parent.get(p)) p = parent.get(p);
+    let cur = id;
+    while (parent.get(cur) !== p) { const next = parent.get(cur); parent.set(cur, p); cur = next; }
+    return p;
+  };
+  const union = (a,b) => { const ra=find(a), rb=find(b); if(ra!==rb) parent.set(rb,ra); };
+  const primeiroToken = new Map();
+  tokensIdentidade.forEach((tokens,id) => tokens.forEach(token => {
+    if (primeiroToken.has(token)) union(id, primeiroToken.get(token));
+    else primeiroToken.set(token,id);
+  }));
+  const gruposIdentidade = new Map();
+  lista.forEach(a => {
+    const id = String(a.id), root = find(id);
+    if (!gruposIdentidade.has(root)) gruposIdentidade.set(root, []);
+    gruposIdentidade.get(root).push(a);
+  });
+
+  const multiLista = [];
+  gruposIdentidade.forEach(grupo => {
+    if (grupo.length < 2) return;
+    const listas = [...new Set(grupo.map(listaKey))];
+    if (listas.length < 2) return;
+    const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
+    const fundamento = grupo.some(a => String(a.masterId || '').trim()) ? 'identificador interno' :
+      grupo.some(a => String(a.bi || '').trim()) ? 'BI' : 'nome, nascimento e filiação';
+    grupo.forEach(a => {
+      const item = porId.get(String(a.id));
+      const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
+      item.multiLista = true;
+      item.situacoes.multiLista = situacao;
+      multiLista.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const ordem = (a,b) => String(a.aluno.nome || '').localeCompare(String(b.aluno.nome || ''), 'pt') ||
+    String(a.aluno.classe || '').localeCompare(String(b.aluno.classe || '')) ||
+    String(a.aluno.turma || '').localeCompare(String(b.aluno.turma || ''));
+  repetidos.sort(ordem);
+  semProcesso.sort(ordem);
+  multiLista.sort(ordem);
+  return { porId, repetidos, semProcesso, multiLista };
+}
+
+async function exportarRelatorioAnomaliasAlunos() {
+  try {
+    if (typeof XLSX === 'undefined' || !XLSX.utils) {
+      (window.toast||function(){})('A biblioteca Excel não está disponível.','error');
+      return;
+    }
+    const alunos = await getAllAlunosAno();
+    const analise = _sgeAnalisarAnomaliasAlunos(alunos);
+    const wb = XLSX.utils.book_new();
+    const cabecalho = ['Nº de ordem','Nome do aluno','Classe','Turma','Situação'];
+    const criarFolha = (registos, nome) => {
+      const linhas = registos.map(r => [
+        r.ordem,
+        r.aluno.nome || '',
+        r.aluno.classe ? cls(r.aluno.classe) : '',
+        r.aluno.turma ? 'Turma ' + r.aluno.turma : 'Sem turma',
+        r.situacao
+      ]);
+      const ws = XLSX.utils.aoa_to_sheet([cabecalho, ...linhas]);
+      ws['!cols'] = [{wch:13},{wch:34},{wch:18},{wch:16},{wch:90}];
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    criarFolha(analise.repetidos, 'Nº Processo Repetido');
+    criarFolha(analise.semProcesso, 'Sem Nº Processo');
+    criarFolha(analise.multiLista, 'Em Várias Listas');
+    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\\/]/g,'_') + '.xlsx');
+    const total = analise.repetidos.length + analise.semProcesso.length + analise.multiLista.length;
+    (window.toast||function(){})('Relatório Excel exportado: ' + total + ' ocorrência(s) nas três categorias.','success');
+  } catch (e) {
+    console.error('[Relatório de anomalias dos alunos]', e);
+    (window.toast||function(){})('Não foi possível exportar o relatório: ' + (e.message || e),'error');
+  }
+}
+
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
   let todos = await getAllAlunosAno();
+  const _anomaliasAlunos = _sgeAnalisarAnomaliasAlunos(todos);
+  const _filtroAnomalia = gv('al-anomalia');
   // Actualizar badge sem-turma
   const semTurmaCount = todos.filter(a=>!a.turma||a.turma.trim()==='').length;
   const badge = document.getElementById('st-badge');
   if(badge){ badge.textContent=semTurmaCount; badge.style.display=semTurmaCount>0?'':'none'; }
   // Apenas alunos COM turma nesta sub-aba
   let alunos = todos.filter(a=>a.turma&&a.turma.trim()!=='');
+  if (_filtroAnomalia) alunos = alunos.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    return item && (_filtroAnomalia === 'processo' ? item.processo : _filtroAnomalia === 'sem-processo' ? item.semProcesso : _filtroAnomalia === 'multi-lista' ? item.multiLista : true);
+  });
   const search=gv('al-search').toLowerCase();
   const classe=gv('al-cls'), turma=gv('al-trm'), periodo=gv('al-per');
   if(search) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(search)||(a.processo||'').includes(search));
@@ -11527,6 +11697,9 @@ ${riscoHTML}
   
   const alPer = document.getElementById('al-per');
   if (alPer) alPer.addEventListener('change', loadAlunos);
+
+  const alAnomalia = document.getElementById('al-anomalia');
+  if (alAnomalia) alAnomalia.addEventListener('change', loadAlunos);
   
   const btnImpExcel = document.getElementById('btn-imp-excel');
   if (btnImpExcel) btnImpExcel.addEventListener('click', abrirImpExcel);
@@ -11563,6 +11736,8 @@ ${riscoHTML}
   
   const btnExpExcel = document.getElementById('btn-exp-excel');
   if (btnExpExcel) btnExpExcel.addEventListener('click', exportarExcel);
+  const btnRelatorioAnomalias = document.getElementById('btn-relatorio-anomalias');
+  if (btnRelatorioAnomalias) btnRelatorioAnomalias.addEventListener('click', exportarRelatorioAnomaliasAlunos);
   
   const btnPrintLista = document.getElementById('btn-print-lista');
   if (btnPrintLista) btnPrintLista.addEventListener('click',()=>printArea('al-tbody'));
