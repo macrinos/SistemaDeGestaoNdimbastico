@@ -7,7 +7,8 @@ const fixture=fs.readFileSync('tests/fixtures/operational-import-postgres.sql','
 const migrations=[
  'supabase/migrations/20261217100000_operational_year_import.sql',
  'supabase/migrations/20261217140000_flag_failed_student_advanced_enrollment.sql',
- 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql'
+ 'supabase/migrations/20261217150000_operational_year_roster_reconcile.sql',
+ 'supabase/migrations/20261217160000_operational_year_roster_partial_review.sql'
 ].map(path=>fs.readFileSync(path,'utf8'));
 const admin='11111111-1111-4111-8111-111111111111';
 function student({id,year,classCode,group='A',masterId='master-ana',name='Ana Maria Silva',flag=false}){
@@ -32,6 +33,19 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  await db.query("insert into auth.users(id) values($1)",[admin]);
  await db.query("insert into public.profiles(id,status,role) values($1,'active','admin')",[admin]);
  await db.query("select set_config('request.jwt.claim.sub',$1,false)",[admin]);
+ const reviewSecurity=await db.query(`
+  select
+   (select relrowsecurity from pg_class where oid='public.operational_year_roster_reconcile_pending_reviews'::regclass) as rls_enabled,
+   has_table_privilege('authenticated','public.operational_year_roster_reconcile_pending_reviews','SELECT') as authenticated_can_read,
+   has_table_privilege('anon','public.operational_year_roster_reconcile_pending_reviews','SELECT') as anon_can_read,
+   has_function_privilege('authenticated','public.sge_resolve_operational_year_roster_review(text,uuid,jsonb)','EXECUTE') as authenticated_can_resolve,
+   has_function_privilege('anon','public.sge_resolve_operational_year_roster_review(text,uuid,jsonb)','EXECUTE') as anon_can_resolve
+ `);
+ assert.equal(reviewSecurity.rows[0].rls_enabled,true);
+ assert.equal(reviewSecurity.rows[0].authenticated_can_read,true);
+ assert.equal(reviewSecurity.rows[0].anon_can_read,false);
+ assert.equal(reviewSecurity.rows[0].authenticated_can_resolve,true);
+ assert.equal(reviewSecurity.rows[0].anon_can_resolve,false);
  await db.query("insert into public.academic_history_curricula(curriculum_key,curriculum_name,learning_path,class_code) values('regular-7-roster','7a','regular','7'),('regular-8-roster','8a','regular','8')");
 
  // Ano inicial: cria identidade, link, matrícula e aluno, sem qualquer nota.
@@ -72,20 +86,54 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  // A RPC também bloqueia classes incompatíveis, mesmo se a pré-validação do browser for contornada.
  const invalidClass=payload({batch:'roster-invalid-class',year:'2025/2026',
   items:[item(student({id:'roster-invalid-class-student',year:'2025/2026',classCode:'9'}),{previous:'roster-stu-2024'})]});
- await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(invalidClass)]),/classe .* compatível/i);
+ const invalidClassResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(invalidClass)]);
+ assert.equal(invalidClassResult.rows[0].result.pending_review_count,1,
+  'Uma incompatibilidade individual deve ficar pendente sem bloquear o lote.');
+ await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-invalid-class')");
  // Um aluno reprovado que surge na classe seguinte só pode avançar após confirmação explícita.
  const unconfirmed=payload({batch:'roster-unconfirmed-promotion',year:'2025/2026',
   items:[item(student({id:'roster-unconfirmed-student',year:'2025/2026',classCode:'8'}),{previous:'roster-stu-2024'})]});
- await assert.rejects(()=>db.query("select public.sge_reconcile_operational_year_roster($1::jsonb)",[JSON.stringify(unconfirmed)]),/confirmação administrativa explícita/i);
+ const unconfirmedResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) result",[JSON.stringify(unconfirmed)]);
+ assert.equal(unconfirmedResult.rows[0].result.pending_review_count,1,
+  'A progressão irregular sem confirmação deve ficar pendente.');
+ await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-unconfirmed-promotion')");
  repeaterStudent.masterId=bentoFirst.masterId;repeaterStudent.processo='P-002';repeaterStudent.matricula='MAT-002';
+ const ambiguousStudent=student({id:'roster-manual-review-2025',year:'2025/2026',classCode:'8',group:'B',name:'Ana Maria Silva'});
+ const ambiguousItem=item(ambiguousStudent,{row:18});
+ ambiguousItem.match_status='manual_review';
+ ambiguousItem.requires_transition_review=true;
+ ambiguousItem.source.match_candidates=[{id:'roster-stu-2024',name:'Ana Maria Silva',class_code:'7',match_scope:'previous_year',masterId:'master-ana'}];
+ const invalidReference=item(student({id:'roster-missing-prior-2025',year:'2025/2026',classCode:'8',name:'Aluno Referência Inválida'}),{previous:'prior-id-inexistente',row:19});
  const second=payload({batch:'roster-2025',year:'2025/2026',items:[
   item(secondStudent,{previous:'roster-stu-2024',flag:true}),
-  item(repeaterStudent,{previous:'roster-stu-2024-bento',row:17})
+  item(repeaterStudent,{previous:'roster-stu-2024-bento',row:17}),
+  ambiguousItem,invalidReference
  ]});
  const secondResult=await db.query("select public.sge_reconcile_operational_year_roster($1::jsonb) as result",[JSON.stringify(second)]);
  assert.equal(secondResult.rows[0].result.status,'committed');
  assert.equal(secondResult.rows[0].result.students_created,2);
+ assert.equal(secondResult.rows[0].result.pending_review_count,2,
+  'Os casos de identidade ambígua e referência inválida devem ficar numa fila própria.');
  assert.equal(secondResult.rows[0].result.verificar_aluno,1);
+ const pendingRows=(await db.query("select review_id,error_message,candidates from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='pending' order by created_at")).rows;
+ assert.equal(pendingRows.length,2);
+ const identityPending=pendingRows.find(row=>String(row.error_message).startsWith('IDENTITY_REVIEW_REQUIRED:'));
+ assert.ok(identityPending,'A identidade ambígua deve ser guardada para resolução administrativa.');
+ const rosterResolved=await db.query(
+  "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb) result",
+  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024',scope:'previous_year',transition_approved:true})]
+ );
+ assert.equal(rosterResolved.rows[0].result.status,'resolved');
+ assert.equal(rosterResolved.rows[0].result.students.length,1);
+ const resolvedStudentId=rosterResolved.rows[0].result.students[0].id;
+ assert.equal(resolvedStudentId,'roster-manual-review-2025');
+ assert.equal((await db.query("select count(*)::int n from public.alunos where id=$1",[resolvedStudentId])).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='pending'")).rows[0].n,1);
+ const resolveAgain=await db.query(
+  "select public.sge_resolve_operational_year_roster_review($1,$2::uuid,$3::jsonb) result",
+  ['roster-2025',identityPending.review_id,JSON.stringify({action:'approve_existing',candidate_id:'roster-stu-2024',scope:'previous_year',transition_approved:true})]
+ );
+ assert.equal(resolveAgain.rows[0].result.status,'already_resolved');
  const nextEnrollment=(await db.query("select id,academic_student_id,attempt_number,final_status,final_observation from public.academic_history_enrollments where school_year='2025/2026' and class_code='8'")).rows[0];
  assert.equal(nextEnrollment.academic_student_id,firstEnrollment.academic_student_id);
  assert.equal(nextEnrollment.final_status,'por_apurar');
@@ -132,7 +180,7 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-wrong'")).rows[0].n,0);
 
  // Restaurar o snapshot da matrícula anterior para isolar os bloqueios de rollback.
- const firstSnapshots=(await db.query("select enrollment_id,after_enrollment from public.operational_year_roster_reconcile_items where batch_id='roster-2024'")).rows;
+ const firstSnapshots=(await db.query("select enrollment_id,after_enrollment from public.operational_year_roster_reconcile_items where batch_id like 'roster-2024__item_%'")).rows;
  for(const snap of firstSnapshots){
   await db.query("update public.academic_history_enrollments set final_status=$2,final_observation=$3,attempt_number=$4,updated_at=$5::timestamptz where id=$1",
    [snap.enrollment_id,snap.after_enrollment.final_status,snap.after_enrollment.final_observation,snap.after_enrollment.attempt_number,snap.after_enrollment.updated_at]);
@@ -159,6 +207,9 @@ function item(s,{previous=null,current=null,flag=false,row=16}={}){
  assert.equal(secondRollback.rows[0].result.status,'rolled_back');
  assert.equal((await db.query("select count(*)::int n from public.alunos where id='roster-stu-2025'")).rows[0].n,0);
  assert.equal((await db.query("select count(*)::int n from public.academic_history_enrollments where school_year='2025/2026'")).rows[0].n,0);
+ assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='cancelled'")).rows[0].n,1);
+ assert.equal((await db.query("select count(*)::int n from public.operational_year_roster_reconcile_pending_reviews where batch_id='roster-2025' and status='rolled_back'")).rows[0].n,1);
+ assert.equal((await db.query("select status from public.operational_year_roster_reconcile_batches where batch_id='roster-2025'")).rows[0].status,'rolled_back');
 
  const firstRollback=await db.query("select public.sge_rollback_operational_year_roster_reconcile('roster-2024') as result");
  assert.equal(firstRollback.rows[0].result.status,'rolled_back');
