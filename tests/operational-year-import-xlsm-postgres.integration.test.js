@@ -190,14 +190,54 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     'As classificações disponíveis nas Mini-Pautas devem ser preservadas para os nove alunos.');
   assert.equal(secondPreview.errors.filter(error=>error.code==='missing_final_row').length,0,
     'A ausência da linha na Pauta Final não deve excluir nem bloquear estes alunos.');
-  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,identityReviews,
-    'Todos os candidatos ambíguos devem permanecer em revisão, sem desaparecer da auditoria.');
-  assert.equal(secondPreview.errors.filter(error=>error.code!=='identity_review').length,0,
-    'Não devem surgir bloqueios de reconciliação adicionais.');
-  assert.equal(secondPreview.can_commit,false,
-    '2025/2026 continua bloqueado pelos doze casos de identidade ambígua, não pela ausência de linha final dos nove alunos.');
+  assert.equal(secondPreview.errors.filter(error=>error.code==='identity_review').length,0,
+    'As ambiguidades são pendências administrativas, não erros que bloqueiam o lote.');
+  assert.equal(secondPreview.errors.length,0,
+    'Não devem surgir bloqueios de turma por situações individuais que podem ficar pendentes.');
+  assert.equal(secondPreview.payload.students.length,252,
+    'Os 252 alunos com identidade e classificações seguras devem ser importáveis.');
+  assert.equal(secondPreview.payload.pending_review_students.length,identityReviews,
+    'Os doze casos ambíguos devem ser guardados separadamente para revisão posterior.');
+  assert.equal(secondPreview.summary.pending_review,identityReviews);
+  assert.equal(secondPreview.can_commit,true,
+    'A importação parcial deve poder ser confirmada mesmo com casos administrativos pendentes.');
+
+  const secondCommitted=await db.query(
+    "select public.sge_commit_operational_year_import($1::jsonb) as result",
+    [JSON.stringify(secondPreview.payload)]
+  );
+  assert.equal(secondCommitted.rows[0].result.status,'committed');
+  assert.equal(Number(secondCommitted.rows[0].result.students_imported),252);
+  assert.equal(Number(secondCommitted.rows[0].result.pending_review_count),identityReviews);
+  assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),252);
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews);
+  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),1);
+
+  const pending=secondPreview.payload.pending_review_students[0];
+  assert.ok(pending.candidates.length>0,'A pendência escolhida para o teste deve conter candidatos de revisão.');
+  const candidateId=pending.candidates[0].id;
+  const resolved=await db.query(
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,false) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId]
+  );
+  assert.equal(resolved.rows[0].result.status,'resolved');
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),identityReviews-1);
+  assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
+  const resolvedAgain=await db.query(
+    "select public.sge_resolve_operational_year_import_review($1,$2,$3,false) as result",
+    [secondPreview.payload.id,pending.review_id,candidateId]
+  );
+  assert.equal(resolvedAgain.rows[0].result.status,'already_resolved',
+    'A resolução repetida deve ser idempotente e não duplicar o aluno.');
+  assert.equal(await countRows("select count(*)::int n from public.alunos where id='"+pending.item.student.id+"'"),1);
+
+  const secondRollback=await db.query(
+    "select public.sge_rollback_operational_year_import($1) as result",
+    [secondPreview.payload.id]
+  );
+  assert.equal(secondRollback.rows[0].result.status,'rolled_back');
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
-  assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0);
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),0);
 
   const rollback=await db.query(
     "select public.sge_rollback_operational_year_import($1) as result",
@@ -215,7 +255,7 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
     simulation:'PASS',
     books:files.length,
     year_2024_2025:{students:firstPreview.summary.students,notes:firstPreview.summary.notes,committed:true,rolled_back:true},
-    year_2025_2026:{students:secondPreview.summary.students,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,included_missing_final_rows:9,blocked_identity_reviews:identityReviews,committed:false},
+    year_2025_2026:{students:secondPreview.summary.students,imported:secondPreview.payload.students.length,matched:secondPreview.summary.matched_students,new_students:secondPreview.summary.new_students,identity_reviews:identityReviews,included_missing_final_rows:9,partial_commit:true,resolution_tested:true,rolled_back:true},
     final_database_state:'baseline_restored',
     production_access:false,
     pii_written_or_logged:false
