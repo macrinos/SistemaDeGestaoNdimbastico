@@ -190,6 +190,9 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
  let synced=0,removed=0,failed:any[]=[];
  const {data:linkedProfiles,error:linkedError}=await db.from("profiles").select("id,teacher_id,role").eq("role","teacher").not("teacher_id","is",null);
  if(linkedError)throw linkedError;
+ const {data:authData,error:authListError}=await db.auth.admin.listUsers({page:1,perPage:1000});
+ if(authListError)throw authListError;
+ const authById=new Map((authData.users||[]).map((user:any)=>[String(user.id),user]));
  if(allowRemovals)for(const oldProfile of linkedProfiles||[]){
   if(!oldProfile.teacher_id||liveIds.has(String(oldProfile.teacher_id))||preservedIds.has(String(oldProfile.teacher_id)))continue;
   try{
@@ -206,10 +209,9 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
   try{
    const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
    if(!existing||existing.role!=="teacher"||String(existing.teacher_id||"")!==String(t.id)){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
-   const {data:authRecord,error:authRecordError}=await db.auth.admin.getUserById(String(t.authUserId));
-   if(authRecordError)throw authRecordError;
+   const authRecord=authById.get(String(t.authUserId));
    let profileEmail;
-   try{profileEmail=validatedTeacherEmail(existing.email,authRecord?.user?.email,t.email);}
+   try{profileEmail=validatedTeacherEmail(existing.email,authRecord?.email,t.email);}
    catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"E-mail de conta inconsistente."});continue;}
    await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
    synced++;
