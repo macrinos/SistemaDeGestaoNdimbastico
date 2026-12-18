@@ -261,7 +261,9 @@ function countRows(sql){return db.query(sql).then(result=>Number(result.rows[0].
   assert.equal(await countRows("select count(*)::int n from public.alunos where data->>'anoLectivo'='2025/2026'"),0);
   assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='pending'"),0);
   assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='cancelled'"),identityReviews-1,
-    'A reversão deve cancelar as pendências restantes e manter auditável a que já foi resolvida.');
+    'A reversão deve cancelar as pendências que ainda não tinham sido resolvidas.');
+  assert.equal(await countRows("select count(*)::int n from public.operational_year_import_pending_reviews where batch_id='"+secondPreview.payload.id+"' and status='rolled_back'"),1,
+    'A pendência já resolvida deve ficar explicitamente marcada como revertida.');
   assert.equal(await countRows("select count(*)::int n from public.operational_academic_years where school_year='2025/2026'"),0,
     'A reversão integral deve remover o registo operacional do ano criado pelo lote.');
 
