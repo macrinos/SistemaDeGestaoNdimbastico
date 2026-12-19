@@ -1156,10 +1156,8 @@ async function restoreArchiveRecord(archiveId){
 }
 async function validateArchiveBlob(blob,expectedSha){
  if(!(blob instanceof Blob)||!blob.size)throw new Error('Ficheiro de arquivo vazio ou inválido.');
- if(expectedSha){
-  const actual=await sha256Hex(blob);
-  if(actual!==String(expectedSha).toLowerCase())throw new Error('SHA-256 do ZIP não corresponde ao registo do Supabase.');
- }
+ const archiveSha256=await sha256Hex(blob);
+ if(expectedSha&&archiveSha256!==String(expectedSha).toLowerCase())throw new Error('SHA-256 do ZIP não corresponde ao registo do Supabase.');
  if(!window.JSZip)throw new Error('Biblioteca JSZip indisponível. Não é possível validar o arquivo.');
  const zip=await window.JSZip.loadAsync(blob);
  const manifestFile=zip.file('manifest.json');
@@ -1176,14 +1174,14 @@ async function validateArchiveBlob(blob,expectedSha){
   if(digest!==entry.sha256.toLowerCase())throw new Error('Integridade falhou em '+entry.path+'.');
   verified.push({path:entry.path,records:Number(entry.records||0),size:Number(entry.size_bytes||0)});
  }
- return {manifest,files:verified,zip,blob};
+ return {manifest,files:verified,zip,blob,archiveSha256};
 }
 function renderArchiveValidation(result,label,sourceArchiveId=null){
  const host=$('ayl-import-validation');if(!host)return;
  const m=result.manifest;
  pendingValidatedArchive=result;
  pendingValidatedArchiveId=sourceArchiveId;
- host.innerHTML='<div class="alert a-ok"><strong>Arquivo validado</strong> · '+esc(label||'Ficheiro local')+'<br>Ano Lectivo: '+esc(m.school_year)+' · Versão do formato: '+esc(m.schema_version)+' · Ficheiros verificados: '+result.files.length+'</div>'+
+ host.innerHTML='<div class="alert a-ok"><strong>Arquivo validado</strong> · '+esc(label||'Ficheiro local')+'<br>Ano Lectivo: '+esc(m.school_year)+' · Versão: '+esc(m.schema_version)+' · Processo: '+esc(m.closure_version||'—')+' · Ficheiros verificados: '+result.files.length+'<br><span style="font-size:11px;word-break:break-all">SHA-256: '+esc(result.archiveSha256||'')+'</span></div>'+
   '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos</th></tr></thead><tbody>'+
   result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.records||0)+'</td></tr>').join('')+
   '</tbody></table></div>'+
