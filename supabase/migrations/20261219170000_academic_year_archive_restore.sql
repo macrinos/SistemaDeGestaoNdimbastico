@@ -280,6 +280,11 @@ begin
   set status = 'cancelled',
       reason = left(reason || ' [cancelado automaticamente: processo abandonado há mais de 2 horas]', 1000)
   where status = 'staging' and created_at <= now() - interval '2 hours';
+  delete from public.academic_year_restore_staging
+  where restore_id in (
+    select id from public.academic_year_restore_jobs
+    where status = 'cancelled' and created_at <= now() - interval '2 hours'
+  );
   if exists (select 1 from public.academic_year_restore_jobs where status = 'staging' and created_at > now() - interval '2 hours') then
     raise exception 'Já existe um restauro em preparação. Aguarde a sua conclusão ou cancele-o antes de iniciar outro.';
   end if;
