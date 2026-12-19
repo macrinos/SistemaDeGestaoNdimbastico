@@ -1271,6 +1271,7 @@ async function cancelRestoreRecord(restoreId){
   const job=await rawClient().from('academic_year_restore_jobs').select('school_year').eq('id',restoreId).maybeSingle();
   if(!job.error&&job.data)await window.SGESync?.finalizarRestauro?.(job.data.school_year);
   window.toast?.('Este restauro já foi aplicado; a cache local foi actualizada.','warning',7000);
+  window.setTimeout(()=>window.location.reload(),1200);
  }else{
   await window.SGESync?.cancelarRestauro?.();
   window.toast?.('Processo de restauro cancelado. As gravações foram desbloqueadas.','success',6000);
