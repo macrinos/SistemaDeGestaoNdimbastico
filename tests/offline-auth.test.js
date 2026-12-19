@@ -75,3 +75,10 @@ test('o formulário continua funcional offline quando o SDK Supabase não está 
   assert.match(auth, /if \(client\) client\.auth\.signOut\(\)/);
   assert.match(auth, /if \(!window\._SB_INIT_ERROR \|\| navigator\.onLine === false\) install\(\)/);
 });
+
+test('as consultas auxiliares de administrador e professor não bloqueiam indefinidamente o login', () => {
+  assert.match(auth, /Tempo limite ao ler o espelho de utilizador/);
+  assert.match(auth, /Tempo limite ao actualizar o espelho do perfil/);
+  assert.match(auth, /Tempo limite ao validar o estatuto VIP/);
+  assert.match(auth, /Tempo limite ao carregar as permissões do professor/);
+});
