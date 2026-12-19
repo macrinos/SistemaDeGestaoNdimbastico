@@ -408,6 +408,7 @@ begin
   delete from public.academic_year_identity_reviews where closure_id = v_closure;
   delete from public.academic_year_transitions where closure_id = v_closure;
   delete from public.academic_year_test_snapshots where closure_id = v_closure;
+  delete from public.cfg where id = '__cn_decisoes_' || v_year;
 
   -- Identidades/currículos primeiro; depois matrículas, classificações e dados operacionais.
   foreach v_table in array array[
