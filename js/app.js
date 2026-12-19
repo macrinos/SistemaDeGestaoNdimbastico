@@ -6812,7 +6812,7 @@ async function loadMP(){
     const rowStyle = isDesistido ? 'background:rgba(245,158,11,.08)' : '';
     const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
     rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
-      +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
+      +'<td style="padding:4px 4px">'+escHTML(a.nome)+labelDes+'</td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
@@ -7982,7 +7982,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
   // Reprovados
   const _lista2 = window._cnListaAtual&&window._cnListaAtual[S.ano+'_'+c+'_'+t]||[];
   _lista2.filter(({a})=>!votos[a.id]).forEach(({a,discsNeg},i)=>{
-    tabelaReprovados += '<tr><td style="border:1px solid #ccc;padding:4px 8px">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:4px 8px;font-weight:600">'+a.nome+'</td><td colspan="4" style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+discsNeg.join(', ')+'</td></tr>';
+    tabelaReprovados += '<tr><td style="border:1px solid #ccc;padding:4px 8px">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:4px 8px;font-weight:600">'+escHTML(a.nome)+'</td><td colspan="4" style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+discsNeg.join(', ')+'</td></tr>';
   });
 
   const _actaInsigniaHtml = S.insignia ? `<img src="${S.insignia}" style="height:65px;display:block;margin:0 auto 8px;object-fit:contain">` : '';
@@ -8209,7 +8209,7 @@ async function loadPT(){
       const cellsDesist = dd.map(()=>tdD).join('');
       rows += '<tr style="background:#fff5f5">'
         + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '</td>'
-        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '</td>'
+        + '<td style="color:#ef4444;font-weight:600">' + escHTML(a.nome) + '</td>'
         + cellsDesist
         + '<td style="font-weight:bold;color:#dc2626">Desistido/a</td>'
         + '</tr>';
@@ -8249,7 +8249,7 @@ async function loadPT(){
     
     rows += '<tr>' +
       '<td style="color:#111;text-align:center">' + (alunos.indexOf(a) + 1) + '<\/td>' +
-      '<td style="color:#111;font-weight:500">' + a.nome + '<\/td>' +
+      '<td style="color:#111;font-weight:500">' + escHTML(a.nome) + '<\/td>' +
       cells +
       '<td style="font-weight:bold;color:' + sitC + '">' + sit + '<\/td>' +
     '<\/tr>';
@@ -13710,13 +13710,13 @@ async function loadJurisConselho() {
 
     return `<div style="background:var(--bg2);border:1px solid var(--br);border-radius:10px;padding:12px 14px;margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-        <div style="font-weight:700;font-size:13px;flex:1">🎓 ${prof.nome}</div>
-        <span style="font-size:10px;color:var(--tx3)">${prof.email}</span>
+        <div style="font-weight:700;font-size:13px;flex:1">🎓 ${escHTML(prof.nome)}</div>
+        <span style="font-size:10px;color:var(--tx3)">${escHTML(prof.email)}</span>
       </div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:start">
         <div>
           <div style="font-size:11px;font-weight:600;color:var(--tx2);margin-bottom:5px">Classe</div>
-          <select class="fc juris-cls-sel" data-uid="${prof.id}" style="font-size:12px;padding:5px 8px;min-width:140px">
+          <select class="fc juris-cls-sel" data-uid="${escAttr(prof.id)}" style="font-size:12px;padding:5px 8px;min-width:140px">
             ${clsOpts}
           </select>
         </div>
@@ -14209,7 +14209,7 @@ async function abrirAnoDetalhe(ano) {
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#ef4444' : '#22c55e';
     html += `<tr style="border-bottom:1px solid var(--br)">
       <td style="padding:6px 8px">${i+1}</td>
-      <td style="padding:6px 8px;font-weight:600">${a.nome||''}</td>
+      <td style="padding:6px 8px;font-weight:600">${escHTML(a.nome||'')}</td>
       <td style="padding:6px 8px">${a.classe||''}</td>
       <td style="padding:6px 8px">${a.turma||''}</td>
       <td style="padding:6px 8px">${a.periodo||''}</td>
@@ -14364,7 +14364,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const cab = gerarCab_fn(false,'termo', { classe:a.classe, turma:a.turma||'', periodo:a.periodo||'', sala:dt_dir&&dt_dir.sala?dt_dir.sala:'', dirTurma:dtNome!=='______________________'?dtNome:'' });
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-    <title>Termo de Frequência — ${a.nome} — ${ano}</title>
+    <title>Termo de Frequência — ${escHTML(a.nome)} — ${escHTML(ano)}</title>
     <style>
       @page { margin:${mg.top||'10mm'} ${mg.right||'10mm'} ${mg.bot||'10mm'} ${mg.left||'10mm'} }
       body { margin:0; background:white; font-family:${docFF}; color:#111; }
@@ -14377,7 +14377,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       <div style="text-align:center;font-size:10px;margin-bottom:8px">Ano Lectivo consultado: <strong>${ano}</strong></div>
       <div style="border:1px solid #ccc;border-radius:4px;padding:8px 10px;margin-bottom:8px;font-size:${docFS};line-height:1.9">
         <div style="display:flex;flex-wrap:wrap;gap:0 20px">
-          <span><strong>Nome:</strong> ${a.nome||''}</span>
+          <span><strong>Nome:</strong> ${escHTML(a.nome||'')}</span>
           <span><strong>Classe:</strong> ${a.classe||''}</span>
           <span><strong>Turma:</strong> ${a.turma||''}</span>
         </div>
@@ -14479,7 +14479,7 @@ async function imprimirTermoAnoAnt(ano) {
         <div style="text-align:center;font-size:12px;margin-bottom:10px">Ano Lectivo: <strong>${anoAntLabel}</strong></div>
         <table style="width:100%;border-collapse:collapse;font-size:${docFS};margin-bottom:8px">
           <tr>
-            <td style="padding:3px;width:50%"><strong>Nome:</strong> ${a.nome||''}</td>
+            <td style="padding:3px;width:50%"><strong>Nome:</strong> ${escHTML(a.nome||'')}</td>
             <td style="padding:3px;width:25%"><strong>Classe:</strong> ${a.classe||''}</td>
             <td style="padding:3px;width:25%"><strong>Turma:</strong> ${a.turma||''}</td>
           </tr>
@@ -14576,7 +14576,7 @@ async function editarAlunoAnoAnt(alunoId) {
   moEdit.innerHTML = `
     <div class="mo-box xl" style="max-height:90vh;overflow-y:auto">
       <div class="mo-hd">
-        <div class="mo-title">✏️ Editar: ${aluno.nome} · ${aluno.classe}ª · ${_anoDetalheAtual}</div>
+        <div class="mo-title">✏️ Editar: ${escHTML(aluno.nome)} · ${escHTML(aluno.classe)}ª · ${escHTML(_anoDetalheAtual)}</div>
         <button class="mo-close" id="btn-close-edit-ant">✕</button>
       </div>
 
@@ -14584,23 +14584,23 @@ async function editarAlunoAnoAnt(alunoId) {
       <div style="margin-bottom:14px">
         <div style="font-size:11px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">👤 Dados Pessoais</div>
         <div class="g2">
-          <div class="fg"><label class="fl">Nome Completo</label><input class="fc" id="ea-nome" value="${aluno.nome||''}"></div>
+          <div class="fg"><label class="fl">Nome Completo</label><input class="fc" id="ea-nome" value="${escAttr(aluno.nome||'')}"></div>
           <div class="fg"><label class="fl">Sexo</label>
             <select class="fc" id="ea-sexo">
               <option value="M" ${aluno.sexo==='M'?'selected':''}>Masculino</option>
               <option value="F" ${aluno.sexo==='F'?'selected':''}>Feminino</option>
             </select>
           </div>
-          <div class="fg"><label class="fl">Data de Nascimento</label><input type="date" class="fc" id="ea-dnasc" value="${aluno.dnasc||''}"></div>
-          <div class="fg"><label class="fl">Naturalidade</label><input class="fc" id="ea-nat" value="${aluno.nat||''}"></div>
-          <div class="fg"><label class="fl">Município</label><input class="fc" id="ea-mun" value="${aluno.mun||''}"></div>
-          <div class="fg"><label class="fl">Província</label><input class="fc" id="ea-prov" value="${aluno.prov||''}"></div>
-          <div class="fg"><label class="fl">Nome do Pai</label><input class="fc" id="ea-pai" value="${aluno.pai||''}"></div>
-          <div class="fg"><label class="fl">Nome da Mãe</label><input class="fc" id="ea-mae" value="${aluno.mae||''}"></div>
-          <div class="fg"><label class="fl">Encarregado</label><input class="fc" id="ea-enc" value="${aluno.enc||''}"></div>
-          <div class="fg"><label class="fl">Contacto</label><input class="fc" id="ea-tel" value="${aluno.tel||''}"></div>
-          <div class="fg"><label class="fl">Nº BI</label><input class="fc" id="ea-bi" value="${aluno.bi||''}"></div>
-          <div class="fg"><label class="fl">Local Emissão BI</label><input class="fc" id="ea-biloc" value="${aluno.biLoc||''}"></div>
+          <div class="fg"><label class="fl">Data de Nascimento</label><input type="date" class="fc" id="ea-dnasc" value="${escAttr(aluno.dnasc||'')}"></div>
+          <div class="fg"><label class="fl">Naturalidade</label><input class="fc" id="ea-nat" value="${escAttr(aluno.nat||'')}"></div>
+          <div class="fg"><label class="fl">Município</label><input class="fc" id="ea-mun" value="${escAttr(aluno.mun||'')}"></div>
+          <div class="fg"><label class="fl">Província</label><input class="fc" id="ea-prov" value="${escAttr(aluno.prov||'')}"></div>
+          <div class="fg"><label class="fl">Nome do Pai</label><input class="fc" id="ea-pai" value="${escAttr(aluno.pai||'')}"></div>
+          <div class="fg"><label class="fl">Nome da Mãe</label><input class="fc" id="ea-mae" value="${escAttr(aluno.mae||'')}"></div>
+          <div class="fg"><label class="fl">Encarregado</label><input class="fc" id="ea-enc" value="${escAttr(aluno.enc||'')}"></div>
+          <div class="fg"><label class="fl">Contacto</label><input class="fc" id="ea-tel" value="${escAttr(aluno.tel||'')}"></div>
+          <div class="fg"><label class="fl">Nº BI</label><input class="fc" id="ea-bi" value="${escAttr(aluno.bi||'')}"></div>
+          <div class="fg"><label class="fl">Local Emissão BI</label><input class="fc" id="ea-biloc" value="${escAttr(aluno.biLoc||'')}"></div>
         </div>
       </div>
 
