@@ -1357,7 +1357,11 @@ function initSupabase() {
     if (SB && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
         await _marcarDocsPendentes();
-        await _executarVerificacaoAutoSync(true);
+        // O módulo SGESync faz a comparação integral nesta reconexão.
+        // Aqui só se recupera a fila legada de comunicados/conversas.
+        if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+          await flushSyncQueue(true);
+        }
       }, 8000);
     }
   });
