@@ -16,6 +16,7 @@ DECLARE
   v_data jsonb;
   v_failed boolean;
   v_rpc_oid oid;
+  v_rpc_count integer;
 BEGIN
   SELECT id INTO v_admin
     FROM public.profiles
@@ -101,10 +102,17 @@ BEGIN
   END IF;
   IF EXISTS (
     SELECT 1
-      FROM aclexplode((SELECT proacl FROM pg_proc WHERE oid = v_rpc_oid)) acl
-     WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+      FROM pg_proc p,
+           LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) acl
+     WHERE p.oid = v_rpc_oid
+       AND acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
   ) THEN
     RAISE EXCEPTION 'FAIL: PUBLIC tem EXECUTE na RPC XLSM.';
+  END IF;
+
+  v_rpc_count := public.sge_import_xlsm_notes('[]'::jsonb);
+  IF v_rpc_count <> 0 THEN
+    RAISE EXCEPTION 'FAIL: RPC não devolveu zero para um lote vazio autenticado como admin.';
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', '', true);
@@ -137,6 +145,7 @@ BEGIN
   RAISE NOTICE 'PASS: UPDATE de nota legada exige identidade completa (3 campos).';
   RAISE NOTICE 'PASS: UPDATE com identidade completada é aceite.';
   RAISE NOTICE 'PASS: ACL da RPC permite authenticated e rejeita anon/PUBLIC.';
+  RAISE NOTICE 'PASS: administrador activo pode invocar a RPC.';
   RAISE NOTICE 'PASS: RPC rejeita sessão sem auth.uid() e utilizador não-admin.';
 END;
 $sge_test$;
