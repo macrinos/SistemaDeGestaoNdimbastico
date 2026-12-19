@@ -374,6 +374,7 @@ const dbPut = async (store, obj) => {
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     syncApi.registarAlteracao(store, preparado);
   }
+  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
@@ -382,6 +383,7 @@ const dbPut = async (store, obj) => {
 const dbDel = async (store, key) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
+  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
