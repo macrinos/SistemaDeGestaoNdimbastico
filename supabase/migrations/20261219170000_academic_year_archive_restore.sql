@@ -83,6 +83,27 @@ begin
 end;
 $$;
 
+do $
+declare
+  v_table text;
+  v_tables text[] := array[
+    'cfg','config','school_settings','academic_history_curricula',
+    'academic_history_curriculum_disciplines','operational_academic_years',
+    'operational_year_import_batches','operational_year_import_pending_reviews',
+    'operational_year_roster_reconcile_batches','operational_year_roster_reconcile_items',
+    'operational_year_roster_reconcile_pending_reviews','estatisticas_escolares'
+  ];
+begin
+  foreach v_table in array v_tables loop
+    execute format('drop trigger if exists sge_reset_generation_guard on public.%I', v_table);
+    execute format(
+      'create trigger sge_reset_generation_guard before insert or update or delete on public.%I for each row execute function public.sge_enforce_reset_generation()',
+      v_table
+    );
+  end loop;
+end;
+$;
+
 alter table public.academic_year_restore_jobs enable row level security;
 alter table public.academic_year_restore_staging enable row level security;
 
