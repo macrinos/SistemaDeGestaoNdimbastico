@@ -1443,14 +1443,33 @@
         if (ss) ss.textContent = '☁️ A verificar ' + store + ' (' + local.length + ' registo(s))...';
         if (!local.length) continue;
 
-        // Uma leitura por tabela. Se falhar, não assumir que a tabela está vazia.
-        const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
-        const remotoPorId = new Map((snap.docs || []).map(d => {
-          const data = d.data ? d.data() : d;
-          return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
-        }).filter(entry => entry[0]));
+        const localParaComparar = opts.pendingOnly
+          ? local.filter(obj => {
+              const id = _storeRecordId(store, obj);
+              return !!id && (!!obj._syncPending || _localWriteQueue.has(table + '/' + id));
+            })
+          : local;
+        if (!localParaComparar.length) continue;
 
-        for (const obj of local) {
+        let remotoPorId;
+        if (opts.pendingOnly) {
+          const entradas = await Promise.all(localParaComparar.map(async obj => {
+            const id = _storeRecordId(store, obj);
+            const snap = await fb.getDoc(fb.doc(fb.collection(fb.db, table), String(id)));
+            const remoto = snap && snap.exists && snap.exists() ? snap.data() : null;
+            return [String(id), remoto];
+          }));
+          remotoPorId = new Map(entradas.filter(entry => entry[0] && entry[1]));
+        } else {
+          // A reconciliação após reconexão compara a colecção completa.
+          const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
+          remotoPorId = new Map((snap.docs || []).map(d => {
+            const data = d.data ? d.data() : d;
+            return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
+          }).filter(entry => entry[0]));
+        }
+
+        for (const obj of localParaComparar) {
           const id = _storeRecordId(store, obj);
           if (!id) continue;
           const remoto = remotoPorId.get(String(id));
@@ -1517,6 +1536,21 @@
     return _fullSyncPromise;
   }
 
+  async function temAlteracoesPendentes() {
+    if (_localWriteQueue.size) return true;
+    const eliminacoes = await _dbAll('sync_deletions');
+    if ((eliminacoes || []).length) return true;
+    for (const store of Object.keys(_STORE_TO_TABLE)) {
+      const rows = await _dbAll(store);
+      if ((rows || []).some(obj => obj && obj._syncPending && _canSyncStore(store, obj))) return true;
+    }
+    if (_isAdmin()) {
+      const key = _customConfigStorageKey('config', 'permissoes_professores');
+      if (localStorage.getItem(key)) return true;
+    }
+    return false;
+  }
+
   function _hookDbPutOffline() {
     // O dbPut lexical do app.js já chama prepararGravacaoLocal/registarAlteracao.
     // Não o envolver novamente: isso duplicaria timestamps e itens na fila.
@@ -1580,6 +1614,7 @@
     },
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
+    temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
     registarConfigPendente,
