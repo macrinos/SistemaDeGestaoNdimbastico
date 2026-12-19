@@ -3658,8 +3658,8 @@ async function loadUsers() {
   const _cmpUser=(a,b)=>String(a||'').localeCompare(String(b||''),'pt',{numeric:true,sensitivity:'base'});
   const _classes=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.classe)))].sort(_cmpUser);
   const _turmas=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.turma)))].sort(_cmpUser);
-  if(_usClass)_usClass.innerHTML='<option value="">Todas as classes</option>'+_classes.map(c=>'<option value="'+c+'">'+escHTML(CLASSES_MAP[c]||c)+'</option>').join('');
-  if(_usTurma)_usTurma.innerHTML='<option value="">Todas as turmas</option>'+_turmas.map(t=>'<option value="'+t+'">Turma '+t+'</option>').join('');
+  if(_usClass)_usClass.innerHTML='<option value="">Todas as classes</option>'+_classes.map(c=>'<option value="'+escAttr(c)+'">'+escHTML(CLASSES_MAP[c]||c)+'</option>').join('');
+  if(_usTurma)_usTurma.innerHTML='<option value="">Todas as turmas</option>'+_turmas.map(t=>'<option value="'+escAttr(t)+'">Turma '+escHTML(t)+'</option>').join('');
   if(_usClass)_usClass.value=_classVal;
   if(_usTurma)_usTurma.value=_turmaVal;
   if(_usSort)_usSort.value=_sortVal;
@@ -3686,26 +3686,26 @@ async function loadUsers() {
     return `
     <div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px">
       <div>
-        <div style="font-weight:700;font-size:13px">${u.nome} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--tx3)">${u.email}</div>
-        <div style="font-size:11px;color:var(--tx3)">${u.cargo}</div>
-        ${u.disciplinas && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.join(', ')+'</div>' : ''}
+        <div style="font-weight:700;font-size:13px">${escHTML(u.nome)} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)}</div>
+        <div style="font-size:11px;color:var(--tx3)">${escHTML(u.cargo)}</div>
+        ${Array.isArray(u.disciplinas) && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.map(d=>escHTML(d)).join(', ')+'</div>' : ''}
         ${isAdminAccount && !isVip ? '<div style="font-size:10px;color:#f59e0b;margin-top:4px">🔒 Aprovação requer admin VIP</div>' : ''}
       </div>
       <div style="display:flex;gap:6px">
-        ${canApprove ? `<button class="btn btn-g btn-xs approve-btn" data-user="${u.id}">✅ Aprovar</button>` : `<button class="btn btn-s btn-xs" disabled style="opacity:0.4" title="Apenas VIP pode aprovar admins">🔒 Aprovar</button>`}
-        <button class="btn btn-d btn-xs reject-btn" data-user="${u.id}">❌ Rejeitar</button>
+        ${canApprove ? `<button class="btn btn-g btn-xs approve-btn" data-user="${escAttr(u.id)}">✅ Aprovar</button>` : `<button class="btn btn-s btn-xs" disabled style="opacity:0.4" title="Apenas VIP pode aprovar admins">🔒 Aprovar</button>`}
+        <button class="btn btn-d btn-xs reject-btn" data-user="${escAttr(u.id)}">❌ Rejeitar</button>
       </div>
     </div>
   `}).join('') : '<div class="empty"><div class="empty-ico">👤</div><h3>Nenhum pendente</h3></div>';
   
   approvedDiv.innerHTML = approved.length ? approved.map(u => {
-    const discTag = u.disciplinas && u.disciplinas.length
-      ? '<div style="font-size:11px;color:var(--ac2);margin-top:3px">📚 '+u.disciplinas.join(', ')+'</div>'
+    const discTag = Array.isArray(u.disciplinas) && u.disciplinas.length
+      ? '<div style="font-size:11px;color:var(--ac2);margin-top:3px">📚 '+u.disciplinas.map(d=>escHTML(d)).join(', ')+'</div>'
       : (u.role === 'teacher' ? '<div style="font-size:11px;color:#f59e0b;margin-top:3px">⚠️ Sem disciplinas definidas</div>' : '');
     const profBadge = u.role === 'teacher' ? '<span style="font-size:10px;background:#3b82f6;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">PROF</span>' : '';
     const discBtn = u.role === 'teacher'
-      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+u.id+'" data-nome="'+u.nome.replace(/"/g,'&quot;')+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
+      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+escAttr(u.id)+'" data-nome="'+escAttr(u.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
       : '';
     // ── FIX2: Verificar se este utilizador é o VIP (primeiro admin criado) ──
     // O botão eliminar NÃO é mostrado para o utilizador VIP, excepto ao próprio VIP
@@ -3713,19 +3713,19 @@ async function loadUsers() {
     // Só mostrar botão eliminar se: o utilizador alvo NÃO é VIP, OU quem está a ver É o próprio VIP
     const podeEliminar = !isThisUserVip || isVip;
     const btnEliminar = podeEliminar
-      ? '<button class="btn btn-d btn-xs" data-delete="'+u.id+'">🗑️ Eliminar</button>'
+      ? '<button class="btn btn-d btn-xs" data-delete="'+escAttr(u.id)+'">🗑️ Eliminar</button>'
       : '<span style="font-size:10px;color:#f59e0b;padding:2px 6px;background:rgba(245,158,11,.12);border-radius:6px" title="Conta protegida — apenas VIP pode eliminar">👑 VIP</span>';
     return '<div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'
       + '<div style="flex:1;min-width:0">'
       + '<div style="font-weight:700;font-size:13px">'+(u.role==='teacher'&&u._teacherRoster?'<button type="button" class="btn-link btn-approved-teacher" data-teacher="'+escAttr(_sgeNormTeacherName(u.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(u.nome)+'</button>':escHTML(u.nome))+' '+profBadge+(isThisUserVip ? ' <span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">👑 VIP</span>' : '')+'</div>'
-      + '<div style="font-size:11px;color:var(--tx3)">'+u.email+'</div>'
-      + '<div style="font-size:11px;color:var(--tx3)">'+u.cargo+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+escHTML(u.email)+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+escHTML(u.cargo)+'</div>'
       + discTag
       + '</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
       + discBtn
-      + '<button class="btn btn-s btn-xs btn-edit-user" data-uid="'+u.id+'" data-nome="'+escAttr(u.nome||'')+'">✏️ Editar</button>'
-      + '<button class="btn btn-s btn-xs btn-notif-user" data-uid="'+u.id+'" title="Reenviar notificação de aprovação">🔔</button>'
+      + '<button class="btn btn-s btn-xs btn-edit-user" data-uid="'+escAttr(u.id)+'" data-nome="'+escAttr(u.nome||'')+'">✏️ Editar</button>'
+      + '<button class="btn btn-s btn-xs btn-notif-user" data-uid="'+escAttr(u.id)+'" title="Reenviar notificação de aprovação">🔔</button>'
       + btnEliminar
       + '</div>'
       + '</div>';
@@ -4266,8 +4266,50 @@ async function _checkAlunoDesistido(aid, ano) {
   } catch(e) { return null; }
 }
 
-// Grava notas no Supabase antes de confirmar a operação ao utilizador.
-// O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
+// Validação local comum aos fluxos que gravam uma nota completa (Termo,
+// edição de anos anteriores e lançamento normal). O trigger continua a ser
+// a autoridade final; esta verificação evita aceitar alterações offline
+// que já seriam proibidas pelas regras visíveis na aplicação.
+async function _sgeValidarEdicaoNotaLocal(antes, depois) {
+  const campos = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  const alterados = campos.filter(c => (antes && antes[c] !== undefined ? antes[c] : null) !==
+    (depois && depois[c] !== undefined ? depois[c] : null));
+  if (!alterados.length) return true;
+
+  if (!currentUser || currentUser.role !== 'admin') {
+    const prazo = typeof _getPrazoInfo === 'function' ? _getPrazoInfo() : null;
+    if (prazo && (prazo.expirado || prazo.invalido)) {
+      toast(prazo.invalido
+        ? 'A data do prazo de lançamento é inválida. Contacte o administrador.'
+        : 'O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+      return false;
+    }
+  }
+
+  if (window._mpDesistidosBloqueados) {
+    const triDesistido = await _checkAlunoDesistido(depois.alunoId, depois.anoLectivo);
+    const trimestresAlterados = alterados
+      .filter(c => c !== 'ne' && c !== 'rec' && /^(mac|npt|mt)[1-3]$/.test(c))
+      .map(c => Number(c.slice(-1)));
+    if (triDesistido !== null && trimestresAlterados.some(tri => tri >= triDesistido)) {
+      toast('Aluno marcado como Desistido/a. O bloqueio de edição de notas está activo para este trimestre.', 'error', 6000);
+      return false;
+    }
+  }
+  return true;
+}
+
+function _sgeMensagemErroGuardNota(error) {
+  const mensagem = error ? [error.message, error.details].filter(Boolean).join(' ') : '';
+  if (mensagem.includes('SGE_NOTE_DEADLINE_EXPIRED')) return 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+  if (mensagem.includes('SGE_NOTE_DEADLINE_INVALID')) return 'A data do prazo de lançamento é inválida. Contacte o administrador.';
+  if (mensagem.includes('SGE_NOTE_DROPOUT_BLOCKED')) return 'O aluno está marcado como desistente e o bloqueio de edição está activo para este trimestre.';
+  if (mensagem.includes('SGE_NOTE_IDENTITY_IMMUTABLE')) return 'A identidade desta nota foi alterada. A gravação foi bloqueada.';
+  if (mensagem.includes('SGE_NOTE_IDENTITY_REQUIRED')) return 'A nota não identifica correctamente o aluno, a disciplina e o ano lectivo.';
+  if (mensagem.includes('SGE_NOTE_DATA_INVALID')) return 'Os dados da nota são inválidos. A gravação foi bloqueada.';
+  return null;
+}
+
 // Grava notas directamente no Supabase autenticado e só confirma depois de
 // receber a linha persistida. A pausa/quota da sincronização em lote não bloqueia
 // o lançamento de notas: são dados académicos prioritários e têm escrita própria.
@@ -4316,22 +4358,51 @@ async function _guardarNotaNoServidor(nota) {
       }
 
       const confirmada = { ...nota, _syncPending: false };
+      let cacheFail = false;
+      let cacheError = null;
       const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
       window.__SGE_SUPPRESS_AUTO_SYNC = true;
       try {
         await dbPut('notas', confirmada);
+      } catch (erroCache) {
+        // A confirmação remota já ocorreu: uma falha IndexedDB não pode
+        // transformar a nota numa gravação pendente nem provocar novo sync.
+        cacheFail = true;
+        cacheError = erroCache;
+        console.error('[SGE] Supabase confirmou a nota, mas a cache local falhou:', erroCache);
       } finally {
         window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
       }
-      _invalidarCache('notas');
-      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
-        window.DataManager.invalidar('notas');
+
+      if (cacheFail) {
+        // Invalidar apenas a cache em memória. Não anunciar uma actualização
+        // local que não foi persistida nem invalidar consumidores como se
+        // a IndexedDB já contivesse a versão confirmada.
+        _invalidarCache('notas');
+        if (typeof toast === 'function') {
+          toast('⚠️ O Supabase confirmou a nota, mas não foi possível actualizar a cache local. A gravação está concluída no servidor; actualize os dados quando a ligação local estiver disponível.', 'warning', 7000);
+        }
+      } else {
+        _invalidarCache('notas');
+        if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+          window.DataManager.invalidar('notas');
+        }
+        _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
       }
-      _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
       if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
-      return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
+      return {
+        nota: confirmada,
+        synced: true,
+        offline: false,
+        serverRow: gravada,
+        ...(cacheFail ? { cacheFail: true, cacheError } : {})
+      };
     } catch (error) {
       console.error('[SGE] Falha ao gravar/confirmar nota no Supabase:', error);
+      const bloqueioRegra = _sgeMensagemErroGuardNota(error);
+      if (bloqueioRegra) {
+        return { nota, synced: false, offline: false, blocked: true, error };
+      }
       const pendente = { ...nota, _syncPending: true };
       await dbPut('notas', pendente);
       _invalidarCache('notas');
@@ -4361,6 +4432,16 @@ async function saveNota(aid, disc, ano, campo, val) {
   // Validar parâmetros obrigatórios antes de qualquer operação
   if (!aid || !disc || !ano || !campo) {
     console.warn('[saveNota] Parâmetros inválidos:', {aid, disc, ano, campo});
+    return null;
+  }
+
+  // O prazo também é validado aqui, não apenas nos eventos visuais dos campos.
+  const _prazoSaveNota = (typeof _getPrazoInfo === 'function') ? _getPrazoInfo() : null;
+  if (_prazoSaveNota && (_prazoSaveNota.expirado || _prazoSaveNota.invalido) && (!currentUser || currentUser.role !== 'admin')) {
+    const mensagemPrazo = _prazoSaveNota.invalido
+      ? 'A data do prazo de lançamento é inválida. Contacte o administrador para corrigir as definições.'
+      : 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+    if (typeof toast === 'function') toast(mensagemPrazo, 'error');
     return null;
   }
 
@@ -4462,6 +4543,10 @@ async function saveNota(aid, disc, ano, campo, val) {
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  if (_resultadoGravacao.blocked) {
+    toast(_sgeMensagemErroGuardNota(_resultadoGravacao.error) || 'A gravação da nota foi bloqueada pelas regras do servidor.', 'error', 7000);
+    return null;
+  }
   n = _resultadoGravacao.nota;
   if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
     toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Verifique as permissões e tente sincronizar novamente.', 'warning', 7000);
@@ -4492,10 +4577,13 @@ async function saveNota(aid, disc, ano, campo, val) {
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
-  if (typeof _getPrazoInfo === 'function' && currentUser && currentUser.role !== 'admin') {
+  if (typeof _getPrazoInfo === 'function' && (!currentUser || currentUser.role !== 'admin')) {
     const _pz = _getPrazoInfo();
-    if (_pz && _pz.expirado) {
-      if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+    if (_pz && (_pz.expirado || _pz.invalido)) {
+      const mensagemPrazo = _pz.invalido
+        ? 'A data do prazo de lançamento é inválida. Contacte o administrador para corrigir as definições.'
+        : 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+      if (typeof toast === 'function') toast(mensagemPrazo, 'error');
       return null;
     }
   }
@@ -4528,6 +4616,10 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  if (_resultadoGravacao.blocked) {
+    toast(_sgeMensagemErroGuardNota(_resultadoGravacao.error) || 'A gravação da nota foi bloqueada pelas regras do servidor.', 'error', 7000);
+    return null;
+  }
   n = _resultadoGravacao.nota;
   if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
     toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Será necessário sincronizar novamente.', 'warning', 7000);
@@ -5368,7 +5460,7 @@ async function loadSemTurma() {
         <input type="checkbox" class="st-chk" data-id="${a.id}" ${checked} style="display:${_modoSelST?'':'none'};cursor:pointer">
       </td>
       <td style="padding:6px 8px">${i+1}</td>
-      <td style="padding:6px 8px;font-weight:600">${a.nome}</td>
+      <td style="padding:6px 8px;font-weight:600">${escHTML(a.nome)}</td>
       <td style="padding:6px 8px">${dn}</td>
       <td style="padding:6px 8px">${genero}</td>
       <td style="padding:6px 8px">${cls(a.classe)||a.classe||'--'}</td>
@@ -6204,7 +6296,7 @@ async function loadAlunos(){
     return '<tr class="'+(rep==='repetente'?'rep':'')+'" data-id="'+a.id+'">'
       +'<td>'+(i+1)+'</td>'
       +'<td><span style="color:var(--ac2);font-weight:700">'+(a.processo||'--')+'</span></td>'
-      +'<td>'+a.nome+'</td>'
+      +'<td>'+escHTML(a.nome)+'</td>'
       +'<td>'+(a.sexo==='M'?'👨 M':'👩 F')+'</td>'
       +'<td title="'+(a.dnasc||'—')+'">'+idade(a.dnasc)+'</td>'
       +'<td>'+cls(a.classe)+'</td>'
@@ -6284,7 +6376,7 @@ async function verAluno(id){
   $('mo-ver-body').innerHTML=
     '<div class="flex gap aic mb">'
     +(a.foto?'<img src="'+a.foto+'" style="width:70px;height:88px;object-fit:cover;border-radius:8px;border:2px solid var(--br2);flex-shrink:0">':'<div style="width:70px;height:88px;border-radius:8px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0">👤</div>')
-    +'<div style="flex:1"><div style="font-size:18px;font-weight:800">'+a.nome+'</div>'
+    +'<div style="flex:1"><div style="font-size:18px;font-weight:800">'+escHTML(a.nome)+'</div>'
     +'<div style="font-size:12px;color:var(--tx3)">Processo: <span style="color:var(--ac2)">'+a.processo+'</span></div>'
     +'<div style="font-size:12px;color:var(--tx3)">'+cls(a.classe)+' · Turma '+a.turma+' · '+(a.periodo||'--')+'</div>'
     +'<div style="margin-top:6px">'+sitBadge(sit)+'</div></div></div>'
@@ -6449,7 +6541,7 @@ async function loadDados(){
     h+='<div class="card" style="border-left:3px solid '+(rep?'#ef4444':'#22c55e')+'">'
       +'<div class="flex gap aic">'
       +(a.foto?'<img src="'+a.foto+'" style="width:50px;height:62px;object-fit:cover;border-radius:6px;flex-shrink:0">':'<div style="width:50px;height:62px;border-radius:6px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">👤</div>')
-      +'<div style="flex:1"><div style="font-size:15px;font-weight:700">'+a.nome+'</div>'
+      +'<div style="flex:1"><div style="font-size:15px;font-weight:700">'+escHTML(a.nome)+'</div>'
       +'<div style="font-size:12px;color:var(--tx3)">Proc: '+a.processo+' · '+cls(a.classe)+' Turma '+a.turma+' · '+(a.periodo||'')+'</div>'
       +'<div style="margin-top:5px">'+sitBadge(sit)+'</div></div>'
       +'<div class="flex gap" style="gap:6px">'
@@ -6479,7 +6571,7 @@ function _flashCell(inputEl) {
 function _checkPrazoNota(inputEl) {
   if (!inputEl) return false;
   const pz = (typeof _getPrazoInfo==='function') ? _getPrazoInfo() : null;
-  if (pz && pz.expirado && currentUser && currentUser.role !== 'admin') {
+  if (pz && pz.expirado && (!currentUser || currentUser.role !== 'admin')) {
     if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
     inputEl.value = inputEl.dataset.anterior || '';
     return true; // bloqueado
@@ -6791,7 +6883,7 @@ async function loadMP(){
     // FIX3: usar _mpDesistidosBloqueados (bloqueio manual persistido na BD)
     if(isDesistido && window._mpDesistidosBloqueados) {
       rows+='<tr style="background:rgba(239,68,68,.06)"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
-        +'<td style="padding:4px 4px;color:#ef4444;font-weight:600">'+a.nome+'</td>'
+        +'<td style="padding:4px 4px;color:#ef4444;font-weight:600">'+escHTML(a.nome)+'</td>'
         +'<td colspan="3" style="text-align:center;padding:4px;font-size:11px;color:#ef4444;font-weight:600">🚫 Desistido — notas bloqueadas</td>'
         +'</tr>';
       return;
@@ -6799,7 +6891,7 @@ async function loadMP(){
     const rowStyle = isDesistido ? 'background:rgba(245,158,11,.08)' : '';
     const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
     rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
-      +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
+      +'<td style="padding:4px 4px">'+escHTML(a.nome)+labelDes+'</td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
@@ -7602,7 +7694,7 @@ async function loadConselho(){
     rows+='<tr style="background:'+rowBg+'" id="cn-row-'+a.id+'">'
       +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
       +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:#111">'
-        +a.nome
+        +escHTML(a.nome)
         +'<button class="btn-cn-votado no-print" data-aid="'+a.id+'" data-nome="'+escAttr(a.nome)+'" data-discs="'+discsNegJson+'" data-notas="'+notasNegJson+'" style="margin-left:8px;font-size:10px;padding:2px 8px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;vertical-align:middle">🗳️ Votado</button>'
       +'</td>'
       +cellsHtml
@@ -7948,7 +8040,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
       const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
       tabelaVotados += '<tr>'
         +(di===0?'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
-            +'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+            +'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+escHTML(v.nome)+'</td>':'')
         +'<td style="border:1px solid #ccc;padding:4px 8px">'+d+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#2563eb;font-weight:700">+'+pts+'</td>'
@@ -7959,7 +8051,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
       const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
       tabelaVotados += '<tr>'
         +(di===0&&v.discsVotadas.length===0?'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
-            +'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+            +'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+escHTML(v.nome)+'</td>':'')
         +'<td style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+d+' (Recurso)</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#dc2626">—</td>'
@@ -7969,7 +8061,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
   // Reprovados
   const _lista2 = window._cnListaAtual&&window._cnListaAtual[S.ano+'_'+c+'_'+t]||[];
   _lista2.filter(({a})=>!votos[a.id]).forEach(({a,discsNeg},i)=>{
-    tabelaReprovados += '<tr><td style="border:1px solid #ccc;padding:4px 8px">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:4px 8px;font-weight:600">'+a.nome+'</td><td colspan="4" style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+discsNeg.join(', ')+'</td></tr>';
+    tabelaReprovados += '<tr><td style="border:1px solid #ccc;padding:4px 8px">'+(i+1)+'</td><td style="border:1px solid #ccc;padding:4px 8px;font-weight:600">'+escHTML(a.nome)+'</td><td colspan="4" style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+discsNeg.join(', ')+'</td></tr>';
   });
 
   const _actaInsigniaHtml = S.insignia ? `<img src="${S.insignia}" style="height:65px;display:block;margin:0 auto 8px;object-fit:contain">` : '';
@@ -8196,7 +8288,7 @@ async function loadPT(){
       const cellsDesist = dd.map(()=>tdD).join('');
       rows += '<tr style="background:#fff5f5">'
         + '<td style="color:#ef4444;text-align:center">' + (alunos.indexOf(a)+1) + '</td>'
-        + '<td style="color:#ef4444;font-weight:600">' + a.nome + '</td>'
+        + '<td style="color:#ef4444;font-weight:600">' + escHTML(a.nome) + '</td>'
         + cellsDesist
         + '<td style="font-weight:bold;color:#dc2626">Desistido/a</td>'
         + '</tr>';
@@ -8236,7 +8328,7 @@ async function loadPT(){
     
     rows += '<tr>' +
       '<td style="color:#111;text-align:center">' + (alunos.indexOf(a) + 1) + '<\/td>' +
-      '<td style="color:#111;font-weight:500">' + a.nome + '<\/td>' +
+      '<td style="color:#111;font-weight:500">' + escHTML(a.nome) + '<\/td>' +
       cells +
       '<td style="font-weight:bold;color:' + sitC + '">' + sit + '<\/td>' +
     '<\/tr>';
@@ -8358,7 +8450,7 @@ async function loadPG(){
     const rowBg=isDesistidoPG?'#fff5f5':(idx%2===0?'#fff':'#f8fafc');
     rows+='<tr style="background:'+rowBg+'">'
       +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
-      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:'+(isDesistidoPG?'#ef4444':'#111')+'">'+a.nome+'</td>'
+      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:'+(isDesistidoPG?'#ef4444':'#111')+'">'+escHTML(a.nome)+'</td>'
       +cellsHtml
       +'<td style="text-align:center;border:1px solid #ccc;font-size:10px;font-weight:bold;padding:3px;background:'+(isDesistidoPG?'#fff5f5':'#ecfdf5')+';color:'+mediaClr+'">'+media+'</td>'
       +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:3px;color:'+sitClr+'">'+sit+'</td>'
@@ -8459,7 +8551,7 @@ async function loadBol(){
         pgs += '</div>';
         // Dados do aluno
         pgs += '<div style="font-size:7px;border-bottom:1px solid #ddd;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;line-height:1.4">';
-        pgs += '<strong>'+(idx2+1+(pageIdx*POR_PAGINA))+'.</strong> <strong>'+a.nome+'</strong><br>';
+        pgs += '<strong>'+(idx2+1+(pageIdx*POR_PAGINA))+'.</strong> <strong>'+escHTML(a.nome)+'</strong><br>';
         pgs += cls(a.classe)+' T.'+a.turma+' · '+S.ano+' · Nº '+a.processo;
         pgs += '</div>';
         // Tabela de notas
@@ -8501,7 +8593,7 @@ async function loadTermos(){
   if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
   let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
   alunos.forEach(a=>{
-    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+a.nome.split(' ')[0]+'</button>';
+    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+escHTML(a.nome.split(' ')[0])+'</button>';
   });
   h+='</div></div>';
   lista.innerHTML=h;
@@ -8733,7 +8825,7 @@ async function previewTermo(aid, modoEdicao){
   const cab = gerarCab(false,'termo', { classe:a.classe, turma:a.turma, periodo:a.periodo||'', sala: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).sala||'', dirTurma: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).nome||'' });
   const dadosPessoais=`<div style="border:1px solid #ccc;border-radius:4px;padding:10px 12px;margin-bottom:10px;font-family:Arial,sans-serif;font-size:10px;color:#111;line-height:2.0">
     <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0">
-      <span style="flex:2"><strong>Nome do Aluno:</strong> ${a.nome}</span>
+      <span style="flex:2"><strong>Nome do Aluno:</strong> ${escHTML(a.nome)}</span>
       <span style="flex:1;margin-left:10px"><strong>Pai:</strong> ${a.pai||'___________________'}</span>
       <span style="flex:1;margin-left:10px"><strong>Mãe:</strong> ${a.mae||'___________________'}</span>
     </div>
@@ -8880,12 +8972,14 @@ async function salvarEdicaoTermo(aid) {
   });
 
   let guardadas = 0;
+  let bloqueadas = 0;
   for (const k of Object.keys(alteracoes)) {
     const { aid: aId, disc, ano, mt1, mt2, mt3 } = alteracoes[k];
     const id = notaKey(aId, disc, ano);
     let n = await dbGet('notas', id).catch(() => null);
     if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aId, disciplina: disc, anoLectivo: ano,
       mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+    const notaAntesEdicao = { ...n };
     // Garantir que campos undefined ficam null
     ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
     n.id = id;
@@ -8934,14 +9028,27 @@ async function salvarEdicaoTermo(aid) {
 
     n._updatedAt = Date.now();
     n._editadoNoTermo = true; // marca para identificar edições do termo
-    fbWrite('notas', n.id, n); // BD primeiro
-    await dbPut('notas', n);   // IndexedDB cache
+    if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+      bloqueadas++;
+      continue;
+    }
+    const resultadoTermo = await _guardarNotaNoServidor(n);
+    if (resultadoTermo.blocked || (!resultadoTermo.synced && !resultadoTermo.offline)) {
+      bloqueadas++;
+      toast(_sgeMensagemErroGuardNota(resultadoTermo.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
+      continue;
+    }
+    n = resultadoTermo.nota || n;
     guardadas++;
   }
 
   scheduleAutoSync();
   logAction('edicao', 'alunos', 'Notas editadas no Termo de Frequência do aluno ID:' + aid);
-  toast(guardadas + ' nota(s) guardada(s)! MAC(s) ajustado(s) automaticamente.', 'success');
+  if (bloqueadas > 0) {
+    toast(`${guardadas} nota(s) guardada(s); ${bloqueadas} bloqueada(s) ou não confirmada(s).`, 'warning', 7000);
+  } else {
+    toast(guardadas + ' nota(s) guardada(s)! MAC(s) ajustado(s) automaticamente.', 'success');
+  }
 
   // ── Perguntar sobre anos anteriores APENAS se alguma edição foi numa coluna de ano anterior ──
   const alunoActual = await dbGet('alunos', aid);
@@ -8961,6 +9068,8 @@ async function salvarEdicaoTermo(aid) {
           x.anoLectivo !== S.ano &&
           (x.masterId === alunoActual.masterId || x.processo === alunoActual.processo)
         );
+        let historicoGuardado = 0;
+        let historicoFalhou = 0;
         for (const aHist of anosAnteriores) {
           for (const e of edicoesPorAno.anterior) {
             if (e.ano === aHist.anoLectivo) {
@@ -8968,6 +9077,7 @@ async function salvarEdicaoTermo(aid) {
               let n = await dbGet('notas', id).catch(() => null);
               if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aHist.id, disciplina: e.disc, anoLectivo: aHist.anoLectivo,
                 mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+              const notaAntesEdicao = { ...n };
               ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
               n.id = id;
               if (e.mt1 !== undefined && e.mt1 !== null) {
@@ -8986,13 +9096,26 @@ async function salvarEdicaoTermo(aid) {
                 if (typeof r3 === 'object') { n.mac3 = r3.mac; n.npt3 = r3.npt; } else n.mac3 = r3;
               }
               n._updatedAt = Date.now();
-              fbWrite('notas', n.id, n); // BD primeiro
-              await dbPut('notas', n);   // IndexedDB cache
+              if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+                historicoFalhou++;
+                continue;
+              }
+              const resultadoHistorico = await _guardarNotaNoServidor(n);
+              if (resultadoHistorico.blocked || (!resultadoHistorico.synced && !resultadoHistorico.offline)) {
+                historicoFalhou++;
+                toast(_sgeMensagemErroGuardNota(resultadoHistorico.error) || 'Não foi possível confirmar a gravação de uma nota de ano anterior.', 'error', 7000);
+                continue;
+              }
+              historicoGuardado++;
             }
           }
         }
-        scheduleAutoSync();
-        toast('Mini-Pautas dos anos anteriores actualizadas!', 'success');
+        if (historicoGuardado > 0) scheduleAutoSync();
+        if (historicoFalhou > 0) {
+          toast(`Mini-Pautas anteriores: ${historicoGuardado} nota(s) guardada(s), ${historicoFalhou} bloqueada(s) ou não confirmada(s).`, 'warning', 7000);
+        } else {
+          toast('Mini-Pautas dos anos anteriores actualizadas!', 'success');
+        }
       }
     }
     // Edições no ano actual → sem necessidade de perguntar (já foram guardadas acima)
@@ -9279,9 +9402,9 @@ async function loadEst(){
       <td class="tc ${medFc(x.medT2,10)}">${x.medT2}</td>
       <td class="tc ${medFc(x.medT3,10)}">${x.medT3}</td>
       <td class="tc fw7 ${medFc(x.medFin,10)}">${x.medFin}</td>
-      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.best?x.best.a.nome:'--'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.best?escHTML(x.best.a.nome):'--'}</td>
       <td class="tc ok-c fw7">${x.best?x.best.v.toFixed(1):'--'}</td>
-      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.worst?x.worst.a.nome:'--'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.worst?escHTML(x.worst.a.nome):'--'}</td>
       <td class="tc er-c fw7">${x.worst?x.worst.v.toFixed(1):'--'}</td>
       <td class="tc"><span class="badge ${x.pct>=50?'b-ok':'b-er'}">${x.pct}%</span></td>
       <td class="tc ${x.neg>0?'er-c fw7':''}">${x.neg>0?x.neg:'—'}</td>
@@ -9311,7 +9434,7 @@ async function loadEst(){
     } else {
       riscoEl.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Classe</th><th>Turma</th><th>Nº Negativas</th><th>Situação</th></tr></thead><tbody>'
         +riscoAlunos.map(({a,neg})=>`<tr>
-          <td><strong>${a.nome}</strong></td>
+          <td><strong>${escHTML(a.nome)}</strong></td>
           <td>${cls(a.classe)}</td>
           <td class="tc">Turma ${a.turma}</td>
           <td class="tc"><span class="badge b-er" style="font-weight:800;font-size:12px">${neg}</span></td>
@@ -9412,7 +9535,7 @@ async function loadHonra(alunos,notas){
     const fotoHtml = it.a.foto
       ? '<img src="'+it.a.foto+'" style="width:36px;height:44px;object-fit:cover;border-radius:5px;border:1px solid var(--br2);flex-shrink:0">'
       : '<div style="width:36px;height:44px;border-radius:5px;border:1px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;background:var(--bg2)">👤</div>';
-    return '<div class="hc">'+fotoHtml+'<div class="hrank '+rc+'" style="margin-left:4px">'+ri+'</div><div style="flex:1"><div style="font-size:13px;font-weight:700">'+it.a.nome+'</div><div style="font-size:11px;color:var(--tx3)">'+cls(it.a.classe)+' · Turma '+it.a.turma+' · Nº '+it.a._nOrdemTurma+'</div></div><div class="h-avg">'+it.avg.toFixed(1)+'</div></div>';
+    return '<div class="hc">'+fotoHtml+'<div class="hrank '+rc+'" style="margin-left:4px">'+ri+'</div><div style="flex:1"><div style="font-size:13px;font-weight:700">'+escHTML(it.a.nome)+'</div><div style="font-size:11px;color:var(--tx3)">'+cls(it.a.classe)+' · Turma '+it.a.turma+' · Nº '+it.a._nOrdemTurma+'</div></div><div class="h-avg">'+it.avg.toFixed(1)+'</div></div>';
   }).join('');
 
   // Guardar dados para impressão
@@ -9443,7 +9566,7 @@ function _imprimirQuadroHonra() {
     return '<tr style="background:'+rowBg+'">'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:12px;font-weight:700;color:#555">'+(i+1)+'º</td>'
       +fotoCell
-      +'<td style="padding:5px 8px;border:1px solid #ddd;font-weight:700;font-size:12px">'+it.a.nome+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;font-weight:700;font-size:12px">'+escHTML(it.a.nome)+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px">'+cls(it.a.classe)+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;font-weight:600">'+it.a.turma+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;color:#555">'+(it.a._nOrdemTurma||'-')+'º</td>'
@@ -9568,14 +9691,14 @@ async function loadConf(){
     if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
     if(confirmarTipo==='desistidos' && !isDes) continue;
     const jaMatric = todosAlunos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
-    rows+='<tr><td>'+a.processo+'</td><td>'+a.nome+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
+    rows+='<tr><td>'+a.processo+'</td><td>'+escHTML(a.nome)+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
       +'<td>'+(jaMatric?'<span class="badge b-ok">✅ Matriculado</span>':'<button class="btn btn-p btn-xs btn-cf" data-id="'+a.id+'" data-proc="'+a.processo+'" data-nome="'+escAttr(a.nome)+'" data-cls="'+a.classe+'" data-sit="'+sit+'">✅ Confirmar</button>')+'</td></tr>';
   }
   tbody.innerHTML=rows||'<tr><td colspan="7"><div class="empty"><div class="empty-ico">📝</div><h3>Nenhum aluno '+confirmarTipo+'</h3></div></td></tr>';
   tbody.querySelectorAll('.btn-cf').forEach(b=>b.addEventListener('click',()=>{
     confirmAlunoData={ id:b.dataset.id, proc:b.dataset.proc, nome:b.dataset.nome, cls:b.dataset.cls, sit:b.dataset.sit };
     const pc = proxCls(b.dataset.cls, b.dataset.sit);
-    $('mo-conf-info').innerHTML = '<strong>'+b.dataset.nome+'</strong><br>'+cls(b.dataset.cls)+' → <span style="color:var(--ac2)">'+cls(pc)+'</span>';
+    $('mo-conf-info').innerHTML = '<strong>'+escHTML(b.dataset.nome)+'</strong><br>'+cls(b.dataset.cls)+' → <span style="color:var(--ac2)">'+cls(pc)+'</span>';
     const sel=$('mo-conf-trm');
     sel.innerHTML='<option value="">-- Selec --</option>';
     TURMAS.forEach(t=>sel.innerHTML+='<option value="'+t+'">'+t+'</option>');
@@ -10225,7 +10348,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
 
     if (chkLista) {
       logP('📋 Lista: '+cls_l+' T'+turma_l+'...');
-      let listaRows = g.alunos.map((a,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td><td style="text-align:center">${a.sexo||''}</td><td style="text-align:center">${(window.idade||function(){return ''})(a.dnasc)||''}</td><td style="text-align:center">${a.periodo||''}</td></tr>`).join('');
+      let listaRows = g.alunos.map((a,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td><td style="text-align:center">${a.sexo||''}</td><td style="text-align:center">${(window.idade||function(){return ''})(a.dnasc)||''}</td><td style="text-align:center">${a.periodo||''}</td></tr>`).join('');
       htmlCompleto += `<div class="page" style="font-family:${docFF_list}">
         ${cab}<h2>LISTA DE ALUNOS · ${cls_l} · Turma ${turma_l}</h2>
         <h3>Ano Lectivo ${anoSel} · ${g.alunos.length} Alunos</h3>
@@ -10245,7 +10368,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
           const cells=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mt=n['mt'+tri]; if(mt===null){sem++;return'<td style="text-align:center">--</td>';} if(mt<10)neg++; return`<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`; }).join('');
           let sit; if(sem>=5)sit='Desistido/a'; else if(neg>0)sit=(g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'; else sit=(g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita';
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
-          ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+          ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
         const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
         const _cabPT = (window.gerarCab||function(){return ''})(true,'pautatrim',_cabInfo);
@@ -10276,7 +10399,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         }).join('');
         const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
-        pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+        pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
       }
       const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
       const _cabPG = (window.gerarCab||function(){return ''})(false,'pautageral',_cabInfo);
@@ -10297,7 +10420,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
         htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
           ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
-          <table style="margin:6px 0;font-size:9px"><tr><td style="border:none;width:50%"><strong>Nome:</strong> ${(a.nome||'').replace(/</g,'&lt;')}</td><td style="border:none"><strong>Classe:</strong> ${g.classe}</td><td style="border:none"><strong>Turma:</strong> ${g.turma}</td></tr><tr><td style="border:none"><strong>Nasc.:</strong> ${dn}</td><td style="border:none"><strong>Sexo:</strong> ${a.sexo||''}</td><td style="border:none"><strong>Período:</strong> ${a.periodo||''}</td></tr></table>
+          <table style="margin:6px 0;font-size:9px"><tr><td style="border:none;width:50%"><strong>Nome:</strong> ${escHTML(a.nome||'')}</td><td style="border:none"><strong>Classe:</strong> ${g.classe}</td><td style="border:none"><strong>Turma:</strong> ${g.turma}</td></tr><tr><td style="border:none"><strong>Nasc.:</strong> ${dn}</td><td style="border:none"><strong>Sexo:</strong> ${a.sexo||''}</td><td style="border:none"><strong>Período:</strong> ${a.periodo||''}</td></tr></table>
           <table style="font-size:8px"><thead><tr style="background:#dde"><th rowspan="2" style="text-align:left">Disciplina</th><th colspan="3">1º Trim.</th><th colspan="3">2º Trim.</th><th colspan="3">3º Trim.</th><th rowspan="2">MFD</th></tr><tr style="background:#dde"><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th></tr></thead><tbody>${dRows}</tbody></table>
           <div style="margin-top:6px;font-size:9px"><strong>Situação Final:</strong> <span style="color:${sitC};font-weight:700">${sit}</span></div>
           <div class="sigs">${_sigBlocks(Sv,'termo')}</div></div>`;
@@ -10317,7 +10440,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
           htmlCompleto+=`<div class="page" style="font-family:${docFF_cert}">
             ${cab}<div style="text-align:center;font-size:15px;font-weight:bold;letter-spacing:3px;margin:10px 0 4px">CERTIFICADO</div>
             <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><div style="border:1.5px solid #333;padding:3px 12px;font-size:10px;font-weight:bold">Nº <span style="color:#c00">${Sv.certNum||'____'}</span></div></div>
-            <div style="font-size:10px;line-height:2.0;text-align:justify;margin-bottom:8px">a) <strong>${Sv.dir||'____'}</strong>, certifica que <strong style="color:#dc2626">${(a.nome||'').replace(/</g,'&lt;')}</strong>, filho(a) de <u>${(a.pai||'____').replace(/</g,'&lt;')}</u> e de <u>${(a.mae||'____').replace(/</g,'&lt;')}</u>, nascido(a) aos <u>${dn}</u>, concluiu no ano lectivo <u>${anoSel}</u> o <strong>${cicloTitulo(a.classe)}</strong>, com a Média Final de <strong>${mGeral!==null?(window.numExt||function(n){return n.toString();})(mGeral):'__'}</strong> valores.</div>
+            <div style="font-size:10px;line-height:2.0;text-align:justify;margin-bottom:8px">a) <strong>${Sv.dir||'____'}</strong>, certifica que <strong style="color:#dc2626">${escHTML(a.nome||'')}</strong>, filho(a) de <u>${(a.pai||'____').replace(/</g,'&lt;')}</u> e de <u>${(a.mae||'____').replace(/</g,'&lt;')}</u>, nascido(a) aos <u>${dn}</u>, concluiu no ano lectivo <u>${anoSel}</u> o <strong>${cicloTitulo(a.classe)}</strong>, com a Média Final de <strong>${mGeral!==null?(window.numExt||function(n){return n.toString();})(mGeral):'__'}</strong> valores.</div>
             ${tabela}
             <div style="font-size:10px;margin:6px 0">Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do processo individual n.º <u>${Sv.certProcessoNum||'____'}</u> e do livro de registo n.º <u>${Sv.certLivroNum||'____'}</u>.</div>
             <div style="font-size:10px;margin-bottom:4px">${linhab}</div>
@@ -13697,13 +13820,13 @@ async function loadJurisConselho() {
 
     return `<div style="background:var(--bg2);border:1px solid var(--br);border-radius:10px;padding:12px 14px;margin-bottom:10px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap">
-        <div style="font-weight:700;font-size:13px;flex:1">🎓 ${prof.nome}</div>
-        <span style="font-size:10px;color:var(--tx3)">${prof.email}</span>
+        <div style="font-weight:700;font-size:13px;flex:1">🎓 ${escHTML(prof.nome)}</div>
+        <span style="font-size:10px;color:var(--tx3)">${escHTML(prof.email)}</span>
       </div>
       <div style="display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:start">
         <div>
           <div style="font-size:11px;font-weight:600;color:var(--tx2);margin-bottom:5px">Classe</div>
-          <select class="fc juris-cls-sel" data-uid="${prof.id}" style="font-size:12px;padding:5px 8px;min-width:140px">
+          <select class="fc juris-cls-sel" data-uid="${escAttr(prof.id)}" style="font-size:12px;padding:5px 8px;min-width:140px">
             ${clsOpts}
           </select>
         </div>
@@ -14196,7 +14319,7 @@ async function abrirAnoDetalhe(ano) {
     const sitColor = (sit.includes('Não') || sit === 'Desistido/a') ? '#ef4444' : '#22c55e';
     html += `<tr style="border-bottom:1px solid var(--br)">
       <td style="padding:6px 8px">${i+1}</td>
-      <td style="padding:6px 8px;font-weight:600">${a.nome||''}</td>
+      <td style="padding:6px 8px;font-weight:600">${escHTML(a.nome||'')}</td>
       <td style="padding:6px 8px">${a.classe||''}</td>
       <td style="padding:6px 8px">${a.turma||''}</td>
       <td style="padding:6px 8px">${a.periodo||''}</td>
@@ -14351,7 +14474,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const cab = gerarCab_fn(false,'termo', { classe:a.classe, turma:a.turma||'', periodo:a.periodo||'', sala:dt_dir&&dt_dir.sala?dt_dir.sala:'', dirTurma:dtNome!=='______________________'?dtNome:'' });
 
   const html = `<!DOCTYPE html><html><head><meta charset="UTF-8">
-    <title>Termo de Frequência — ${a.nome} — ${ano}</title>
+    <title>Termo de Frequência — ${escHTML(a.nome)} — ${escHTML(ano)}</title>
     <style>
       @page { margin:${mg.top||'10mm'} ${mg.right||'10mm'} ${mg.bot||'10mm'} ${mg.left||'10mm'} }
       body { margin:0; background:white; font-family:${docFF}; color:#111; }
@@ -14364,7 +14487,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       <div style="text-align:center;font-size:10px;margin-bottom:8px">Ano Lectivo consultado: <strong>${ano}</strong></div>
       <div style="border:1px solid #ccc;border-radius:4px;padding:8px 10px;margin-bottom:8px;font-size:${docFS};line-height:1.9">
         <div style="display:flex;flex-wrap:wrap;gap:0 20px">
-          <span><strong>Nome:</strong> ${a.nome||''}</span>
+          <span><strong>Nome:</strong> ${escHTML(a.nome||'')}</span>
           <span><strong>Classe:</strong> ${a.classe||''}</span>
           <span><strong>Turma:</strong> ${a.turma||''}</span>
         </div>
@@ -14466,7 +14589,7 @@ async function imprimirTermoAnoAnt(ano) {
         <div style="text-align:center;font-size:12px;margin-bottom:10px">Ano Lectivo: <strong>${anoAntLabel}</strong></div>
         <table style="width:100%;border-collapse:collapse;font-size:${docFS};margin-bottom:8px">
           <tr>
-            <td style="padding:3px;width:50%"><strong>Nome:</strong> ${a.nome||''}</td>
+            <td style="padding:3px;width:50%"><strong>Nome:</strong> ${escHTML(a.nome||'')}</td>
             <td style="padding:3px;width:25%"><strong>Classe:</strong> ${a.classe||''}</td>
             <td style="padding:3px;width:25%"><strong>Turma:</strong> ${a.turma||''}</td>
           </tr>
@@ -14563,7 +14686,7 @@ async function editarAlunoAnoAnt(alunoId) {
   moEdit.innerHTML = `
     <div class="mo-box xl" style="max-height:90vh;overflow-y:auto">
       <div class="mo-hd">
-        <div class="mo-title">✏️ Editar: ${aluno.nome} · ${aluno.classe}ª · ${_anoDetalheAtual}</div>
+        <div class="mo-title">✏️ Editar: ${escHTML(aluno.nome)} · ${escHTML(aluno.classe)}ª · ${escHTML(_anoDetalheAtual)}</div>
         <button class="mo-close" id="btn-close-edit-ant">✕</button>
       </div>
 
@@ -14571,23 +14694,23 @@ async function editarAlunoAnoAnt(alunoId) {
       <div style="margin-bottom:14px">
         <div style="font-size:11px;font-weight:700;color:var(--tx2);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">👤 Dados Pessoais</div>
         <div class="g2">
-          <div class="fg"><label class="fl">Nome Completo</label><input class="fc" id="ea-nome" value="${aluno.nome||''}"></div>
+          <div class="fg"><label class="fl">Nome Completo</label><input class="fc" id="ea-nome" value="${escAttr(aluno.nome||'')}"></div>
           <div class="fg"><label class="fl">Sexo</label>
             <select class="fc" id="ea-sexo">
               <option value="M" ${aluno.sexo==='M'?'selected':''}>Masculino</option>
               <option value="F" ${aluno.sexo==='F'?'selected':''}>Feminino</option>
             </select>
           </div>
-          <div class="fg"><label class="fl">Data de Nascimento</label><input type="date" class="fc" id="ea-dnasc" value="${aluno.dnasc||''}"></div>
-          <div class="fg"><label class="fl">Naturalidade</label><input class="fc" id="ea-nat" value="${aluno.nat||''}"></div>
-          <div class="fg"><label class="fl">Município</label><input class="fc" id="ea-mun" value="${aluno.mun||''}"></div>
-          <div class="fg"><label class="fl">Província</label><input class="fc" id="ea-prov" value="${aluno.prov||''}"></div>
-          <div class="fg"><label class="fl">Nome do Pai</label><input class="fc" id="ea-pai" value="${aluno.pai||''}"></div>
-          <div class="fg"><label class="fl">Nome da Mãe</label><input class="fc" id="ea-mae" value="${aluno.mae||''}"></div>
-          <div class="fg"><label class="fl">Encarregado</label><input class="fc" id="ea-enc" value="${aluno.enc||''}"></div>
-          <div class="fg"><label class="fl">Contacto</label><input class="fc" id="ea-tel" value="${aluno.tel||''}"></div>
-          <div class="fg"><label class="fl">Nº BI</label><input class="fc" id="ea-bi" value="${aluno.bi||''}"></div>
-          <div class="fg"><label class="fl">Local Emissão BI</label><input class="fc" id="ea-biloc" value="${aluno.biLoc||''}"></div>
+          <div class="fg"><label class="fl">Data de Nascimento</label><input type="date" class="fc" id="ea-dnasc" value="${escAttr(aluno.dnasc||'')}"></div>
+          <div class="fg"><label class="fl">Naturalidade</label><input class="fc" id="ea-nat" value="${escAttr(aluno.nat||'')}"></div>
+          <div class="fg"><label class="fl">Município</label><input class="fc" id="ea-mun" value="${escAttr(aluno.mun||'')}"></div>
+          <div class="fg"><label class="fl">Província</label><input class="fc" id="ea-prov" value="${escAttr(aluno.prov||'')}"></div>
+          <div class="fg"><label class="fl">Nome do Pai</label><input class="fc" id="ea-pai" value="${escAttr(aluno.pai||'')}"></div>
+          <div class="fg"><label class="fl">Nome da Mãe</label><input class="fc" id="ea-mae" value="${escAttr(aluno.mae||'')}"></div>
+          <div class="fg"><label class="fl">Encarregado</label><input class="fc" id="ea-enc" value="${escAttr(aluno.enc||'')}"></div>
+          <div class="fg"><label class="fl">Contacto</label><input class="fc" id="ea-tel" value="${escAttr(aluno.tel||'')}"></div>
+          <div class="fg"><label class="fl">Nº BI</label><input class="fc" id="ea-bi" value="${escAttr(aluno.bi||'')}"></div>
+          <div class="fg"><label class="fl">Local Emissão BI</label><input class="fc" id="ea-biloc" value="${escAttr(aluno.biLoc||'')}"></div>
         </div>
       </div>
 
@@ -14691,6 +14814,8 @@ async function editarAlunoAnoAnt(alunoId) {
     }
 
     // 2. Guardar notas
+    let notasHistoricasGuardadas = 0;
+    let notasHistoricasFalhadas = 0;
     for (const disc of dd) {
       const get = c => {
         const el = moEdit.querySelector(`input[data-disc="${disc}"][data-campo="${c}"]`);
@@ -14703,17 +14828,31 @@ async function editarAlunoAnoAnt(alunoId) {
       let n = await dbGet('notas', id);
       if (!n) n = {id, alunoId:aluno.id, disciplina:disc, anoLectivo:_anoDetalheAtual,
                    mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null};
+      const notaAntesEdicao = { ...n };
       n.mac1=mac1; n.npt1=npt1; n.mt1=calcMT(mac1,npt1);
       n.mac2=mac2; n.npt2=npt2; n.mt2=calcMT(mac2,npt2);
       n.mac3=mac3; n.npt3=npt3; n.mt3=calcMT(mac3,npt3);
       n._updatedAt = Date.now();
-      fbWrite('notas', n.id, n); // BD primeiro
-      await dbPut('notas', n);
+      if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+        notasHistoricasFalhadas++;
+        continue;
+      }
+      const resultadoHistorico = await _guardarNotaNoServidor(n);
+      if (resultadoHistorico.blocked || (!resultadoHistorico.synced && !resultadoHistorico.offline)) {
+        notasHistoricasFalhadas++;
+        toast(_sgeMensagemErroGuardNota(resultadoHistorico.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
+        continue;
+      }
+      notasHistoricasGuardadas++;
     }
 
-    scheduleAutoSync();
+    if (notasHistoricasGuardadas > 0) scheduleAutoSync();
     logAction('edicao','alunos','Editado (ano ant. '+_anoDetalheAtual+'): '+aluno.nome+' · dados pessoais + notas');
-    (window.toast||function(){})('Dados e notas guardados com sucesso!', 'success');
+    if (notasHistoricasFalhadas > 0) {
+      (window.toast||function(){})('Dados pessoais guardados. ' + notasHistoricasGuardadas + ' nota(s) histórica(s) guardada(s), ' + notasHistoricasFalhadas + ' bloqueada(s) ou não confirmada(s).', 'warning', 7000);
+    } else {
+      (window.toast||function(){})('Dados e notas guardados com sucesso!', 'success');
+    }
     fechar();
     await abrirAnoDetalhe(_anoDetalheAtual);
   });
@@ -14901,15 +15040,24 @@ function abrirSeccaoDoTab(tabName) {
 // Retorna { dataTs, diasRestantes, expirado, encerradoOntem } ou null
 function _getPrazoInfo() {
   const prazo = S.prazoLancamento;
-  if (!prazo) return null;
-  const prazoTs = new Date(prazo + 'T23:59:59').getTime();
+  if (prazo === null || prazo === undefined || String(prazo).trim() === '') return null;
+  // Aceitar apenas uma data civil real no formato YYYY-MM-DD.
+  const prazoTexto = String(prazo).trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(prazoTexto);
+  if (!match) return { dataTs: NaN, diasRestantes: 0, expirado: true, encerradoOntem: false, invalido: true };
+  const ano = Number(match[1]), mes = Number(match[2]), dia = Number(match[3]);
+  const dataUTC = new Date(Date.UTC(ano, mes - 1, dia));
+  if (dataUTC.getUTCFullYear() !== ano || dataUTC.getUTCMonth() !== mes - 1 || dataUTC.getUTCDate() !== dia) {
+    return { dataTs: NaN, diasRestantes: 0, expirado: true, encerradoOntem: false, invalido: true };
+  }
+  const prazoTs = Date.UTC(ano, mes - 1, dia, 22, 59, 59, 999); // Fim do dia em Africa/Luanda (UTC+1)
   const agora = Date.now();
   const msRestantes = prazoTs - agora;
   const diasRestantes = Math.ceil(msRestantes / (1000 * 60 * 60 * 24));
-  const expirado = diasRestantes < 0;
+  const expirado = agora > prazoTs;
   // "Prazo encerrado" mostra por 1 dia (no dia seguinte ao prazo)
-  const encerradoOntem = diasRestantes === -1;
-  return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem };
+  const encerradoOntem = expirado && diasRestantes === 0;
+  return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem, invalido: false };
 }
 
 function atualizarBannerPrazo() {
@@ -14999,6 +15147,12 @@ function atualizarPreviewPrazo() {
     preview.style.background = 'var(--bg2)';
     preview.style.color = 'var(--tx3)';
     preview.innerHTML = '📅 Sem prazo definido. As Mini-Pautas ficam sempre acessíveis.';
+    return;
+  }
+  if (info.invalido) {
+    preview.style.background = 'rgba(239,68,68,.1)';
+    preview.style.color = '#fca5a5';
+    preview.innerHTML = '🔒 Data de prazo inválida. O lançamento de notas está bloqueado até a configuração ser corrigida.';
     return;
   }
   const dt = new Date(info.dataTs).toLocaleDateString('pt-AO');
@@ -16320,15 +16474,15 @@ function _renderResetSenhaUsers(users) {
     html += `<div class="card" style="border:1px solid rgba(245,158,11,.4);margin-bottom:14px" id="reset-pendentes-card">
       <div class="card-title" style="color:#f59e0b;margin-bottom:10px">🔑 Solicitações de Nova Senha (${pendingReset.length})</div>
       ${pendingReset.map(u => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${u.id}">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${escAttr(u.id)}">
           <div>
-            <div style="font-weight:600;font-size:13px">${u.nome}</div>
-            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
+            <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)} · ${escHTML(u.cargo)}</div>
             <div style="font-size:11px;color:#f59e0b;margin-top:2px">🔑 Pedido em: ${u.resetSolicitadoEm ? new Date(u.resetSolicitadoEm).toLocaleString('pt-AO') : 'data desconhecida'}</div>
           </div>
           <div style="display:flex;gap:6px">
-            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${u.id}" data-nome="${u.nome}">✅ Aprovar</button>
-            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${u.id}" data-nome="${u.nome}">❌ Recusar</button>
+            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}">✅ Aprovar</button>
+            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}">❌ Recusar</button>
           </div>
         </div>
       `).join('')}
@@ -16341,11 +16495,11 @@ function _renderResetSenhaUsers(users) {
       ${approvedReset.map(u => `
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px">
           <div>
-            <div style="font-weight:600;font-size:13px">${u.nome}</div>
-            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
+            <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)} · ${escHTML(u.cargo)}</div>
             <div style="font-size:11px;color:#22c55e;margin-top:2px">✅ Reset aprovado — no próximo login a senha será redefinida</div>
           </div>
-          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${u.id}" data-nome="${u.nome}" title="Cancelar aprovação">🚫 Cancelar</button>
+          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}" title="Cancelar aprovação">🚫 Cancelar</button>
         </div>
       `).join('')}
     </div>`;
