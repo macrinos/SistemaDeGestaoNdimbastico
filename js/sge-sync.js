@@ -1289,11 +1289,12 @@
       for (let offset = 0; offset < items.length; offset += 100) {
         const lote = items.slice(offset, offset + 100);
         try {
-          if (!fb.db || typeof fb.db.from !== 'function' || typeof fb.writeBatch !== 'function') {
+          const client = fb.db && fb.db._supabaseClient;
+          if (!client || typeof client.from !== 'function' || typeof fb.writeBatch !== 'function') {
             throw new Error('O adaptador Supabase não suporta reconciliação de eliminações em batch.');
           }
           const ids = [...new Set(lote.map(item => String(item.recordId)))];
-          const { data: rows, error } = await fb.db.from(table).select('id,data').in('id', ids);
+          const { data: rows, error } = await client.from(table).select('id,data').in('id', ids);
           if (error) throw new Error(error.message || 'Falha ao consultar registos remotos.');
           const remotoPorId = new Map((rows || []).map(row => [
             String(row.id),
