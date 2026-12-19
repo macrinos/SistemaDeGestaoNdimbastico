@@ -374,7 +374,10 @@ const dbPut = async (store, obj) => {
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     syncApi.registarAlteracao(store, preparado);
   }
-  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  if (store === 'alunos' || store === 'notas') {
+    if (typeof window._sgeActualizarCacheRegisto === 'function') window._sgeActualizarCacheRegisto(store, preparado);
+    else if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  }
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, preparado);
   }
@@ -383,7 +386,10 @@ const dbPut = async (store, obj) => {
 const dbDel = async (store, key) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
-  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  if (store === 'alunos' || store === 'notas') {
+    if (typeof window._sgeRemoverCacheRegisto === 'function') window._sgeRemoverCacheRegisto(store, anterior || { id: key });
+    else if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  }
   if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
     window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
   }
@@ -578,6 +584,45 @@ function _invalidarCache(store) {
   if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
 window._invalidarCache = _invalidarCache;
+
+function _sgeActualizarCacheRegisto(store, record) {
+  if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
+  const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  const ano = String(record.anoLectivo || '');
+  const actualizarArray = rows => {
+    if (!Array.isArray(rows)) return;
+    const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
+    if (idx >= 0) rows[idx] = record;
+    else if (ano && String(S.ano || '') === ano) rows.push(record);
+  };
+  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
+  if (ano) {
+    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
+    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
+  } else {
+    _invalidarCache(store);
+  }
+}
+function _sgeRemoverCacheRegisto(store, record) {
+  if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
+  const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  const actualizarArray = rows => {
+    if (!Array.isArray(rows)) return;
+    const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
+    if (idx >= 0) rows.splice(idx, 1);
+  };
+  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
+  const ano = String(record.anoLectivo || '');
+  if (ano) {
+    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
+    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
+  } else {
+    _invalidarCache(store);
+  }
+}
+window._sgeActualizarCacheRegisto = _sgeActualizarCacheRegisto;
+window._sgeRemoverCacheRegisto = _sgeRemoverCacheRegisto;
+
 
 // Propaga uma nota confirmada/local para todos os consumidores da aplicação.
 // "realtime" é tratado pelo SGESync, que também recarrega a aba activa.
