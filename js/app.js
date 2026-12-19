@@ -5529,12 +5529,11 @@ async function confirmarAdd1Turma() {
   const aluno = todos.find(a => a.id === _add1AlunoId);
   if (!aluno) return;
   aluno.turma = trm;
+  aluno._ordemLista = _sgeNextRosterOrder(todos,aluno.classe,trm,aluno.anoLectivo||S.ano);
   aluno._updatedAt = Date.now();
   fbWrite('alunos', aluno.id, aluno); // BD primeiro
   await dbPut('alunos', aluno);
   _invalidarCache('alunos'); // OPT-2
-  const ordenar = document.getElementById('add1-ordenar')?.checked;
-  if (ordenar) await ordenarTurmaAZ(aluno.classe, trm);
   scheduleAutoSync();
   logAction('edicao', 'alunos', aluno.nome + ' adicionado na ' + cls(aluno.classe) + ' T' + trm);
   toast(aluno.nome + ' adicionado na Turma ' + trm + '!', 'success');
@@ -5559,18 +5558,21 @@ async function confirmarAddSelTurma() {
   const todos = await getAllAlunosAno(); // OPT-1
   let n = 0;
   let classeUsada = '';
+  const proximasOrdens=new Map();
   for (const id of _selST) {
     const aluno = todos.find(a => a.id === id);
     if (!aluno) continue;
+    const chaveLista=String(aluno.classe||'')+'|'+String(trm)+'|'+String(aluno.anoLectivo||S.ano);
+    if(!proximasOrdens.has(chaveLista))proximasOrdens.set(chaveLista,_sgeNextRosterOrder(todos,aluno.classe,trm,aluno.anoLectivo||S.ano));
     aluno.turma = trm;
+    aluno._ordemLista=proximasOrdens.get(chaveLista);
+    proximasOrdens.set(chaveLista,aluno._ordemLista+1);
     aluno._updatedAt = Date.now();
     fbWrite('alunos', aluno.id, aluno); // BD primeiro
     await dbPut('alunos', aluno);
     classeUsada = aluno.classe;
     n++;
   }
-  const ordenar = document.getElementById('addsel-ordenar')?.checked;
-  if (ordenar && classeUsada) await ordenarTurmaAZ(classeUsada, trm);
   _invalidarCache('alunos'); // OPT-2
   scheduleAutoSync();
   logAction('edicao', 'alunos', n + ' alunos adicionados na Turma ' + trm);
@@ -5582,14 +5584,8 @@ async function confirmarAddSelTurma() {
   loadAlunos();
 }
 
-// Reordenar nomes dos alunos de uma turma de A-Z (actualiza número de processo para reflectir ordem)
-// Na verdade só garantimos que a lista é apresentada ordenada — não há campo "ordem"
-// Aqui simplesmente atualizamos _updatedAt para forçar re-fetch
-async function ordenarTurmaAZ(classe, turma) {
-  const todos = await getAllAlunosAno(); // OPT-1
-  const turmaAlunos = todos.filter(a => a.anoLectivo === S.ano && a.classe === classe && a.turma === turma);
-  // Já estão guardados — a ordenação acontece no loadAlunos. Nada a fazer a nível de dados.
-}
+// Compatibilidade com chamadas antigas: a ordenação alfabética foi desactivada.
+async function ordenarTurmaAZ(){ return; }
 
 async function abrirDistTurmas() {
   const todos = await getAllAlunosAno(); // OPT-1
@@ -5661,13 +5657,15 @@ async function confirmarDistTurmas() {
     idx += tam;
   }
 
-  // Guardar com turma atribuída, ordenados A-Z dentro de cada turma
+  // Guardar com turma atribuída, preservando a sequência original dos grupos.
   let total = 0;
   for (let i = 0; i < nTurmas; i++) {
     const turma = nomesTurmas[i];
-    const grupo = grupos[i].sort((a, b) => a.nome.localeCompare(b.nome));
+    const grupo = grupos[i];
+    let ordemLista=_sgeNextRosterOrder(todos,clsFil||grupo[0]?.classe,turma,S.ano);
     for (const aluno of grupo) {
       aluno.turma = turma;
+      aluno._ordemLista=ordemLista++;
       aluno._updatedAt = Date.now();
       fbWrite('alunos', aluno.id, aluno); // BD primeiro
       await dbPut('alunos', aluno);
@@ -6191,6 +6189,20 @@ async function exportarRelatorioAnomaliasAlunos() {
 }
 
 
+// Ordem persistente da lista por classe/turma/ano lectivo.
+function _sgeRosterOrderValue(aluno){
+  const ordem=Number(aluno&&aluno._ordemLista);
+  return Number.isFinite(ordem)&&ordem>0?ordem:0;
+}
+function _sgeNextRosterOrder(alunos,classe,turma,ano){
+  let max=0;
+  (alunos||[]).forEach(a=>{
+    if(String(a.classe||'')!==String(classe||'')||String(a.turma||'')!==String(turma||'')||String(a.anoLectivo||'')!==String(ano||''))return;
+    max=Math.max(max,_sgeRosterOrderValue(a));
+  });
+  return max+1;
+}
+
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
   let todos = await getAllAlunosAno();
@@ -6235,7 +6247,8 @@ async function loadAlunos(){
         String(a.nome||'').localeCompare(String(b.nome||''),'pt');
     });
   } else {
-    alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+    const posicaoOriginal=new Map(alunos.map((a,i)=>[String(a.id),i]));
+    alunos.sort((a,b)=>String(a.classe||'').localeCompare(String(b.classe||''),'pt',{numeric:true}) || String(a.turma||'').localeCompare(String(b.turma||''),'pt',{numeric:true}) || _sgeRosterOrderValue(a)-_sgeRosterOrderValue(b) || posicaoOriginal.get(String(a.id))-posicaoOriginal.get(String(b.id)));
   }
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
@@ -6495,7 +6508,13 @@ async function salvarEdit(){
   a.enc=a.pai || a.mae || ''; // Pai tem prioridade; sem pai, usar a mãe.
   a.tel=gv('ed-tel'); a.email=gv('ed-email');
   a.prov=gv('ed-prov'); a.mun=gv('ed-mun'); a.nat=a.mun || ''; // Naturalidade acompanha sempre o município seleccionado. a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
-  a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
+  const classeAnterior=a.classe,turmaAnterior=a.turma;
+  const novaClasse=gv('ed-cls'),novaTurma=gv('ed-trm');
+  if(novaClasse!==classeAnterior||novaTurma!==turmaAnterior){
+    const todosOrdem=await getAllAlunosAno();
+    a._ordemLista=_sgeNextRosterOrder(todosOrdem,novaClasse,novaTurma,a.anoLectivo||S.ano);
+  }
+  a.classe=novaClasse; a.turma=novaTurma; a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
   fbWrite('alunos', a.id, a); // BD primeiro
@@ -10775,6 +10794,7 @@ async function confirmarImportacaoExcel(){
       .filter(a=>a.anoLectivo===S.ano && a.classe===state.classCode && a.turma===state.turma && a.matricula)
       .map(a=>String(a.matricula).trim().toLowerCase()));
     let cnt=0, skipped=0;
+    let ordemLista=_sgeNextRosterOrder(existentes,state.classCode,state.turma,S.ano);
     for(const student of group.students){
       const includeDuplicates=!!document.getElementById('imp-incluir-duplicados')?.checked;
       if(student._duplicate && !includeDuplicates){ skipped++; continue; }
@@ -10795,7 +10815,7 @@ async function confirmarImportacaoExcel(){
         bi:'', biLoc:'', biDat:'', classe:state.classCode, turma:state.turma,
         periodo:state.periodo, lingua:student.language||state.lingua, foto:'',
         anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(),
-        _updatedAt:Date.now(),
+        _updatedAt:Date.now(), _ordemLista:ordemLista++,
         matricula:student.enrollment||'', vez:student.turn||'',
         observacoes:student.notes||''
       };
@@ -10850,6 +10870,8 @@ async function importarPasteLista(){
   if(!txt){ (window.toast||function(){})('Cole os dados primeiro.','error'); return; }
   const linhas = txt.split('\n').filter(ln=>ln.trim());
   let cnt=0, skip=0;
+  const alunosActuais=await getAllAlunosAno();
+  let ordemLista=_sgeNextRosterOrder(alunosActuais,c,t,S.ano);
   for(const ln of linhas){
     const cols = ln.split('\t');
     if(cols.length<2) continue;
@@ -10869,7 +10891,7 @@ async function importarPasteLista(){
     const dnasc = idadeV ? String(new Date().getFullYear()-idadeV)+'-01-01' : '';
     let masterId = await findMasterIdByNome(nome);
     if(!masterId) masterId=uid();
-    const _aPaste = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
+    const _aPaste = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now(), _ordemLista:ordemLista++ };
     fbWrite('alunos', _aPaste.id, _aPaste); // BD primeiro
     await dbPut('alunos', _aPaste);          // IndexedDB cache
     cnt++;
