@@ -9568,7 +9568,7 @@ async function loadConf(){
     if(confirmarTipo==='reprovados' && (isAprov || isDes)) continue;
     if(confirmarTipo==='desistidos' && !isDes) continue;
     const jaMatric = todosAlunos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
-    rows+='<tr><td>'+a.processo+'</td><td>'+a.nome+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
+    rows+='<tr><td>'+a.processo+'</td><td>'+escHTML(a.nome)+'</td><td>'+a.sexo+'</td><td>'+cls(a.classe)+'</td><td>'+a.turma+'</td><td>'+sitBadge(sit)+'</td>'
       +'<td>'+(jaMatric?'<span class="badge b-ok">✅ Matriculado</span>':'<button class="btn btn-p btn-xs btn-cf" data-id="'+a.id+'" data-proc="'+a.processo+'" data-nome="'+escAttr(a.nome)+'" data-cls="'+a.classe+'" data-sit="'+sit+'">✅ Confirmar</button>')+'</td></tr>';
   }
   tbody.innerHTML=rows||'<tr><td colspan="7"><div class="empty"><div class="empty-ico">📝</div><h3>Nenhum aluno '+confirmarTipo+'</h3></div></td></tr>';
