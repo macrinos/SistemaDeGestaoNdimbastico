@@ -24,7 +24,7 @@ assert.ok(js.includes('new JSZip()'), 'A cópia exportável deve ser criada em Z
 assert.ok(js.includes('async function fetchAllRows'), 'A exportação deve paginar os dados sem truncar no limite REST.');
 assert.ok(js.includes('allHistoryLinks'), 'O arquivo deve preservar ligações históricas de todos os anos para as identidades incluídas.');
 assert.ok(js.includes('nextYearStudents') && js.includes('transicao/alunos-novo-ano.json'), 'O arquivo final deve incluir os registos operacionais criados para o novo ano.');
-assert.match(restoreMigration, /elsif v_table = 'alunos' then[\\s\\S]*?item\\.value -> 'data' ->> 'anoLectivo' = v_year/, 'O restauro não pode repor alunos criados para anos lectivos seguintes.');
+assert.match(restoreMigration, /elsif v_table = 'alunos' then[\s\S]*?item\.value -> 'data' ->> 'anoLectivo' = v_year/, 'O restauro não pode repor alunos criados para anos lectivos seguintes.');
 assert.ok(js.includes('academic_history_enrollments'), 'O arquivo deve incluir o histórico de matrículas.');
 assert.ok(js.includes('academic_history_grades'), 'O arquivo deve incluir classificações históricas.');
 assert.ok(js.includes('academic_history_import_rows'), 'O arquivo deve incluir linhas de importação interpretadas.');
