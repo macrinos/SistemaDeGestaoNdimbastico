@@ -8736,7 +8736,7 @@ async function loadPT(){
   alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
   
   if(!alunos.length){ 
-    cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>'; 
+    cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>';
     return; 
   }
   const dd = discs(alunos[0]);
