@@ -363,7 +363,10 @@
     data.isVip = false;
     if (data.role === 'admin') {
       let existingMirror = null;
-      const mirrorRead = await client.from('users').select('data').eq('id', data.id).maybeSingle();
+      const mirrorRead = await withTimeout(
+        client.from('users').select('data').eq('id', data.id).maybeSingle(),
+        5000, 'Tempo limite ao ler o espelho de utilizador.'
+      ).catch(error => ({ error }));
       if (mirrorRead.error) console.warn('[SGE-AUTH] Não foi possível ler o espelho de utilizador:', mirrorRead.error.message);
       else existingMirror = mirrorRead.data;
       const legacyUser = {
@@ -371,9 +374,15 @@
         cargo: cargoLabel(data.role), role: 'admin', status: 'approved', disciplinas: data.disciplinas || [],
         createdAt: data.created_at || (existingMirror && existingMirror.data && existingMirror.data.createdAt) || new Date().toISOString()
       };
-      const mirrorWrite = await client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' });
+      const mirrorWrite = await withTimeout(
+        client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' }),
+        5000, 'Tempo limite ao actualizar o espelho do perfil.'
+      ).catch(error => ({ error }));
       if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
-      const vipCheck = await client.functions.invoke('manage-users', { body: { action: 'check_admin_vip' } });
+      const vipCheck = await withTimeout(
+        client.functions.invoke('manage-users', { body: { action: 'check_admin_vip' } }),
+        5000, 'Tempo limite ao validar o estatuto VIP.'
+      ).catch(error => ({ error }));
       if (vipCheck.error) console.warn('[SGE-AUTH] Não foi possível validar o estatuto VIP; as áreas administrativas ficam bloqueadas:', vipCheck.error.message);
       data.isVip = !vipCheck.error && !!(vipCheck.data && vipCheck.data.isVip === true);
     }
@@ -381,8 +390,10 @@
     let teacherExtra = {};
     if (data.role === 'teacher') {
       try {
-        const { data: permissionRow, error: permissionError } = await client.from('teacher_permissions')
-          .select('data').eq('user_id', data.id).maybeSingle();
+        const { data: permissionRow, error: permissionError } = await withTimeout(
+          client.from('teacher_permissions').select('data').eq('user_id', data.id).maybeSingle(),
+          5000, 'Tempo limite ao carregar as permissões do professor.'
+        );
         if (permissionError) throw permissionError;
         teacherExtra = permissionRow && permissionRow.data ? permissionRow.data : {};
       } catch (error) {
