@@ -4266,8 +4266,50 @@ async function _checkAlunoDesistido(aid, ano) {
   } catch(e) { return null; }
 }
 
-// Grava notas no Supabase antes de confirmar a operação ao utilizador.
-// O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
+// Validação local comum aos fluxos que gravam uma nota completa (Termo,
+// edição de anos anteriores e lançamento normal). O trigger continua a ser
+// a autoridade final; esta verificação evita aceitar alterações offline
+// que já seriam proibidas pelas regras visíveis na aplicação.
+async function _sgeValidarEdicaoNotaLocal(antes, depois) {
+  const campos = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  const alterados = campos.filter(c => (antes && antes[c] !== undefined ? antes[c] : null) !==
+    (depois && depois[c] !== undefined ? depois[c] : null));
+  if (!alterados.length) return true;
+
+  if (!currentUser || currentUser.role !== 'admin') {
+    const prazo = typeof _getPrazoInfo === 'function' ? _getPrazoInfo() : null;
+    if (prazo && (prazo.expirado || prazo.invalido)) {
+      toast(prazo.invalido
+        ? 'A data do prazo de lançamento é inválida. Contacte o administrador.'
+        : 'O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+      return false;
+    }
+  }
+
+  if (window._mpDesistidosBloqueados) {
+    const triDesistido = await _checkAlunoDesistido(depois.alunoId, depois.anoLectivo);
+    const trimestresAlterados = alterados
+      .filter(c => c !== 'ne' && c !== 'rec' && /^(mac|npt|mt)[1-3]$/.test(c))
+      .map(c => Number(c.slice(-1)));
+    if (triDesistido !== null && trimestresAlterados.some(tri => tri >= triDesistido)) {
+      toast('Aluno marcado como Desistido/a. O bloqueio de edição de notas está activo para este trimestre.', 'error', 6000);
+      return false;
+    }
+  }
+  return true;
+}
+
+function _sgeMensagemErroGuardNota(error) {
+  const mensagem = String(error && (error.message || error.details) || '');
+  if (mensagem.includes('SGE_NOTE_DEADLINE_EXPIRED')) return 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+  if (mensagem.includes('SGE_NOTE_DEADLINE_INVALID')) return 'A data do prazo de lançamento é inválida. Contacte o administrador.';
+  if (mensagem.includes('SGE_NOTE_DROPOUT_BLOCKED')) return 'O aluno está marcado como desistente e o bloqueio de edição está activo para este trimestre.';
+  if (mensagem.includes('SGE_NOTE_IDENTITY_IMMUTABLE')) return 'A identidade desta nota foi alterada. A gravação foi bloqueada.';
+  if (mensagem.includes('SGE_NOTE_IDENTITY_REQUIRED')) return 'A nota não identifica correctamente o aluno, a disciplina e o ano lectivo.';
+  if (mensagem.includes('SGE_NOTE_DATA_INVALID')) return 'Os dados da nota são inválidos. A gravação foi bloqueada.';
+  return null;
+}
+
 // Grava notas directamente no Supabase autenticado e só confirma depois de
 // receber a linha persistida. A pausa/quota da sincronização em lote não bloqueia
 // o lançamento de notas: são dados académicos prioritários e têm escrita própria.
@@ -4332,6 +4374,10 @@ async function _guardarNotaNoServidor(nota) {
       return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
     } catch (error) {
       console.error('[SGE] Falha ao gravar/confirmar nota no Supabase:', error);
+      const bloqueioRegra = _sgeMensagemErroGuardNota(error);
+      if (bloqueioRegra) {
+        return { nota, synced: false, offline: false, blocked: true, error };
+      }
       const pendente = { ...nota, _syncPending: true };
       await dbPut('notas', pendente);
       _invalidarCache('notas');
@@ -4472,6 +4518,10 @@ async function saveNota(aid, disc, ano, campo, val) {
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  if (_resultadoGravacao.blocked) {
+    toast(_sgeMensagemErroGuardNota(_resultadoGravacao.error) || 'A gravação da nota foi bloqueada pelas regras do servidor.', 'error', 7000);
+    return null;
+  }
   n = _resultadoGravacao.nota;
   if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
     toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Verifique as permissões e tente sincronizar novamente.', 'warning', 7000);
@@ -4541,6 +4591,10 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
   const _resultadoGravacao = await _guardarNotaNoServidor(n);
+  if (_resultadoGravacao.blocked) {
+    toast(_sgeMensagemErroGuardNota(_resultadoGravacao.error) || 'A gravação da nota foi bloqueada pelas regras do servidor.', 'error', 7000);
+    return null;
+  }
   n = _resultadoGravacao.nota;
   if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
     toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Será necessário sincronizar novamente.', 'warning', 7000);
@@ -8899,6 +8953,7 @@ async function salvarEdicaoTermo(aid) {
     let n = await dbGet('notas', id).catch(() => null);
     if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aId, disciplina: disc, anoLectivo: ano,
       mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+    const notaAntesEdicao = { ...n };
     // Garantir que campos undefined ficam null
     ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
     n.id = id;
@@ -8947,8 +9002,13 @@ async function salvarEdicaoTermo(aid) {
 
     n._updatedAt = Date.now();
     n._editadoNoTermo = true; // marca para identificar edições do termo
-    fbWrite('notas', n.id, n); // BD primeiro
-    await dbPut('notas', n);   // IndexedDB cache
+    if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) continue;
+    const resultadoTermo = await _guardarNotaNoServidor(n);
+    if (resultadoTermo.blocked || (!resultadoTermo.synced && !resultadoTermo.offline)) {
+      toast(_sgeMensagemErroGuardNota(resultadoTermo.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
+      continue;
+    }
+    n = resultadoTermo.nota || n;
     guardadas++;
   }
 
@@ -14716,12 +14776,17 @@ async function editarAlunoAnoAnt(alunoId) {
       let n = await dbGet('notas', id);
       if (!n) n = {id, alunoId:aluno.id, disciplina:disc, anoLectivo:_anoDetalheAtual,
                    mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null};
+      const notaAntesEdicao = { ...n };
       n.mac1=mac1; n.npt1=npt1; n.mt1=calcMT(mac1,npt1);
       n.mac2=mac2; n.npt2=npt2; n.mt2=calcMT(mac2,npt2);
       n.mac3=mac3; n.npt3=npt3; n.mt3=calcMT(mac3,npt3);
       n._updatedAt = Date.now();
-      fbWrite('notas', n.id, n); // BD primeiro
-      await dbPut('notas', n);
+      if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) continue;
+      const resultadoHistorico = await _guardarNotaNoServidor(n);
+      if (resultadoHistorico.blocked || (!resultadoHistorico.synced && !resultadoHistorico.offline)) {
+        toast(_sgeMensagemErroGuardNota(resultadoHistorico.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
+        continue;
+      }
     }
 
     scheduleAutoSync();
