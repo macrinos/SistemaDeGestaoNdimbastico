@@ -26,12 +26,16 @@ DECLARE
   v_deadline_date date := NULL;
   v_now_luanda timestamp without time zone;
 BEGIN
-  -- Preserve the existing, explicitly scoped system-reset bypass.
-  IF current_setting('sge.allow_reset', true) = 'on' THEN
-    RETURN NEW;
+  -- Every stored note must remain a JSON object, including during reset.
+  IF NEW.data IS NULL OR jsonb_typeof(NEW.data) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'SGE_NOTE_DATA_INVALID',
+      DETAIL = 'Os dados da nota têm de ser um objecto JSON válido.';
   END IF;
 
-  IF NEW.data IS NULL OR jsonb_typeof(NEW.data) <> 'object' THEN
+  -- Preserve the existing, explicitly scoped system-reset bypass.
+  IF current_setting('sge.allow_reset', true) = 'on' THEN
     RETURN NEW;
   END IF;
 
@@ -217,6 +221,9 @@ AS $function$
 DECLARE
   v_item jsonb;
   v_data jsonb;
+  v_update jsonb;
+  v_import_fields jsonb;
+  v_field text;
   v_id text;
   v_count integer := 0;
 BEGIN
@@ -239,6 +246,13 @@ BEGIN
 
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_notes)
   LOOP
+    IF jsonb_typeof(v_item) IS DISTINCT FROM 'object' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '22023',
+        MESSAGE = 'SGE_XLSM_IMPORT_INVALID_NOTE',
+        DETAIL = 'Cada elemento do lote tem de ser um objecto JSON.';
+    END IF;
+
     v_id := NULLIF(v_item ->> 'id', '');
     IF v_id IS NULL
        OR NULLIF(v_item ->> 'alunoId', '') IS NULL
@@ -250,12 +264,45 @@ BEGIN
         DETAIL = 'Cada nota importada tem de conter id, alunoId, disciplina e anoLectivo.';
     END IF;
 
-    v_data := v_item - 'id' - '_syncPending' - '_sb_created_at' - '_sb_updated_at';
+    v_import_fields := v_item -> '_sgeImportFields';
+    IF jsonb_typeof(v_import_fields) IS DISTINCT FROM 'array'
+       OR jsonb_array_length(v_import_fields) = 0
+       OR jsonb_array_length(v_import_fields) > 11 THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '22023',
+        MESSAGE = 'SGE_XLSM_IMPORT_INVALID_FIELDS',
+        DETAIL = 'A nota tem de identificar os campos avaliativos efectivamente importados.';
+    END IF;
+
+    v_data := v_item - 'id' - '_syncPending' - '_sb_created_at' - '_sb_updated_at' - '_sgeImportFields';
+
+    -- Merge only the grade fields included in this import. Concurrent edits
+    -- to every other grade/metadata field remain untouched.
+    v_update := jsonb_build_object(
+      'alunoId', v_data -> 'alunoId',
+      'disciplina', v_data -> 'disciplina',
+      'anoLectivo', v_data -> 'anoLectivo'
+    );
+
+    FOR v_field IN SELECT jsonb_array_elements_text(v_import_fields)
+    LOOP
+      IF v_field NOT IN (
+        'mac1','npt1','mt1','mac2','npt2','mt2',
+        'mac3','npt3','mt3','ne','rec'
+      ) OR NOT (v_data ? v_field) THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '22023',
+          MESSAGE = 'SGE_XLSM_IMPORT_INVALID_FIELDS',
+          DETAIL = 'A lista de campos importados contém um campo inválido ou ausente.';
+      END IF;
+
+      v_update := v_update || jsonb_build_object(v_field, v_data -> v_field);
+    END LOOP;
 
     INSERT INTO public.notas (id, data)
     VALUES (v_id, v_data)
     ON CONFLICT (id) DO UPDATE
-      SET data = EXCLUDED.data;
+      SET data = public.notas.data || v_update;
 
     v_count := v_count + 1;
   END LOOP;
