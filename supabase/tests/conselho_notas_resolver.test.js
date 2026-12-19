@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('js/app.js', 'utf8');
-const certificatesSource = fs.readFileSync('js/certificados.js', 'utf8');
+const source = fs.readFileSync('js/app.js', 'utf8').replace(/\r\n/g, '\n');
+const certificatesSource = fs.readFileSync('js/certificados.js', 'utf8').replace(/\r\n/g, '\n');
 const start = source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
 const resolverStart = source.indexOf('function _sgeNotaFinalOficial', start);
 const resolverEnd = source.indexOf('\n}', resolverStart);

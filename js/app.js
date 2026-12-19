@@ -3310,45 +3310,72 @@ async function _apagarRegistosNuvem(col, ids) {
 }
 
 async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
-  _clienteSupabaseParaEliminacao();
-  const idsAlunos = [...new Set(alunos.map(a => String(a.id)))];
-  const idSet = new Set(idsAlunos);
-  const [notasLocais, notasNuvem] = await Promise.all([
-    dbAll('notas'),
-    _obterRegistosNuvem('notas')
-  ]);
-  const notas = new Map();
-  (notasLocais || []).concat(notasNuvem || []).forEach(n => {
-    if (n && n.id && idSet.has(String(n.alunoId))) notas.set(String(n.id), n);
-  });
-  const idsNotas = [...notas.keys()];
-  const remoteNotaIds = new Set((notasNuvem || []).map(n => String(n.id)));
-  remoteAlunoIds = remoteAlunoIds || new Set();
-
-  // A nuvem é actualizada primeiro. Se falhar, os dados locais permanecem intactos.
-  await _apagarRegistosNuvem('notas', idsNotas.filter(id => remoteNotaIds.has(id)));
-  await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => remoteAlunoIds.has(id)));
-
-  // Confirmar no servidor que nenhum registo visado ficou por apagar.
-  const [alunosDepois, notasDepois] = await Promise.all([
-    _obterRegistosNuvem('alunos'),
-    _obterRegistosNuvem('notas')
-  ]);
-  const alunosRestantes = new Set((alunosDepois || []).map(a => String(a.id)));
-  const notasRestantes = new Set((notasDepois || []).map(n => String(n.id)));
-  const falhasAlunos = idsAlunos.filter(id => remoteAlunoIds.has(id) && alunosRestantes.has(id));
-  const falhasNotas = idsNotas.filter(id => remoteNotaIds.has(id) && notasRestantes.has(id));
-  if (falhasAlunos.length || falhasNotas.length) {
-    throw new Error('O Supabase não confirmou a eliminação de todos os registos. Os dados locais foram preservados.');
+  if (!currentUser || currentUser.role !== 'admin') {
+    throw new Error('Apenas o Administrador pode eliminar alunos e notas.');
   }
 
-  for (const id of idsNotas) await dbDel('notas', id);
-  for (const id of idsAlunos) await dbDel('alunos', id);
+  const idsAlunos = [...new Set((alunos || [])
+    .filter(a => a && a.id !== undefined && a.id !== null)
+    .map(a => String(a.id).trim())
+    .filter(Boolean))];
+
+  if (!idsAlunos.length) {
+    toast('Não existem alunos válidos para eliminar.', 'info');
+    return;
+  }
+
+  const notasLocais = await dbAll('notas');
+  const idSet = new Set(idsAlunos);
+  const notasAEliminar = (notasLocais || []).filter(
+    n => n && n.id && idSet.has(String(n.alunoId))
+  );
+
+  const raw = _sgeConselhoRawClient();
+  if (!raw || typeof raw.rpc !== 'function' || !raw.auth ||
+      typeof raw.auth.getSession !== 'function' || window.__SGE_OFFLINE_MODE) {
+    throw new Error('Supabase indisponível. Nenhum dado local foi eliminado.');
+  }
+
+  const sessao = await raw.auth.getSession();
+  if (sessao.error || !sessao.data || !sessao.data.session) {
+    throw new Error('Sessão Supabase inválida. Entre novamente.');
+  }
+
+  // Uma única transacção no servidor: notas e alunos são eliminados em conjunto.
+  const resposta = await raw.rpc('sge_delete_students_with_grades', {
+    p_student_ids: idsAlunos
+  });
+
+  if (resposta.error) {
+    throw new Error(resposta.error.message || 'O Supabase recusou a eliminação.');
+  }
+
+  const resultado = resposta.data || {};
+  const totalAlunos = Number(resultado.deleted_students) || 0;
+  const totalNotas = Number(resultado.deleted_grades) || 0;
+
+  // Só limpar IndexedDB depois da confirmação da transacção remota.
+  for (const nota of notasAEliminar) {
+    await dbDel('notas', nota.id);
+  }
+  for (const id of idsAlunos) {
+    await dbDel('alunos', id);
+  }
 
   _invalidarCache('alunos');
   _invalidarCache('notas');
-  logAction('eliminacao','alunos',descricao + ': ' + idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos.');
-  toast(idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos do sistema e do Supabase.', 'success');
+
+  logAction(
+    'eliminacao',
+    'alunos',
+    descricao + ': ' + totalAlunos + ' alunos e ' + totalNotas + ' registos de notas removidos.'
+  );
+
+  toast(
+    totalAlunos + ' alunos e ' + totalNotas + ' registos de notas removidos do sistema e do Supabase.',
+    'success'
+  );
+
   loadAlunos();
   loadDash();
 }
@@ -4857,8 +4884,6 @@ function _carregarTab(n) {
   }
   else if(n==='users' && currentUser.role === 'admin') loadUsers();
   else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
-
-  }
 }
 
 function applySettings(){
@@ -5533,8 +5558,7 @@ async function importarPasteSTLista() {
     const sx = sexoV.includes('F') ? 'F' : sexoV.includes('M') ? 'M' : (_detectarSexo(nome)||'M');
     const proc = await gerarProc();
     const dnasc = idadeV ? String(new Date().getFullYear() - idadeV) + '-01-01' : '';
-    let masterId = await findMasterIdByNome(nome);
-    if (!masterId) masterId = uid();
+    let masterId = uid();
     const _aST = {
       id: uid(), processo: proc, nome, sexo: sx, dnasc,
       pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', deficiencia:'Não tem',
@@ -5618,77 +5642,309 @@ function _similitudadeNomes(a, b) {
 
 // Verificar duplicado antes de matricular
 // Retorna Promise<boolean> — true = pode prosseguir, false = cancelado pelo utilizador
-async function _verificarNomeDuplicado(nomeNovo, alunosExistentes) {
-  const THRESHOLD = 0.98; // 98%
-  const nNorm = _normalizarNomeComparacao(nomeNovo);
+function _avaliarIdentidadeMatricula(nomeNovo, biNovo, dnascNovo, alunos, candidatos) {
+  const normalizarBI = valor =>
+    String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  for (const a of alunosExistentes) {
-    const sim = _similitudadeNomes(nomeNovo, a.nome);
-    if (sim >= THRESHOLD) {
-      // Nome 100% (ou quase 100%) igual — perguntar ao utilizador
-      const msg = `⚠️ Nome possivelmente duplicado!\n\n` +
-        `Novo aluno: "${nomeNovo}"\n` +
-        `Já existe: "${a.nome}" (Turma ${a.turma||'?'}, ${a.anoLectivo||'?'})\n\n` +
-        `Similaridade: ${Math.round(sim*100)}%\n\n` +
-        `Deseja manter AMBOS os registos?`;
-      return new Promise(resolve => {
-        _abrirModalDuplicado(nomeNovo, a.nome, a, sim, resolve);
-      });
+  const nomeNorm = _normalizarNomeComparacao(nomeNovo);
+  const biNorm = normalizarBI(biNovo);
+  const dataNorm = String(dnascNovo || '').trim();
+
+  const porNomeData = alunos.filter(a =>
+    _normalizarNomeComparacao(a.nome) === nomeNorm &&
+    String(a.dnasc || '').trim() === dataNorm
+  );
+
+  const idsCandidatos = [...new Set(
+    candidatos.map(a => String(a.masterId || '').trim()).filter(Boolean)
+  )];
+
+  const todosCandidatosIdentificados =
+    candidatos.length > 0 &&
+    candidatos.every(a => String(a.masterId || '').trim()) &&
+    idsCandidatos.length === 1;
+
+  const biCandidatos = candidatos
+    .map(a => normalizarBI(a.bi))
+    .filter(Boolean);
+
+  const biNomeData = porNomeData
+    .map(a => normalizarBI(a.bi))
+    .filter(Boolean);
+
+  let podeSerMesmaPessoa = false;
+  let masterId = null;
+  let motivo = 'Não existem dados suficientes para confirmar a identidade.';
+
+  if (biNorm) {
+    const haBIContraditorio =
+      biCandidatos.some(bi => bi !== biNorm) ||
+      biNomeData.some(bi => bi !== biNorm);
+
+    const registosBI = alunos.filter(
+      a => normalizarBI(a.bi) === biNorm
+    );
+
+    const idsBI = [...new Set(
+      registosBI.map(a => String(a.masterId || '').trim()).filter(Boolean)
+    )];
+
+    const todosRegistosBIIdentificados =
+      registosBI.length > 0 &&
+      registosBI.every(a => String(a.masterId || '').trim()) &&
+      idsBI.length === 1;
+
+    if (haBIContraditorio) {
+      motivo = 'Existem números de BI diferentes associados a registos com identidade semelhante.';
+    } else if (!todosCandidatosIdentificados) {
+      motivo = 'Os registos semelhantes não têm uma identidade única e comprovada.';
+    } else if (!todosRegistosBIIdentificados) {
+      motivo = 'O BI indicado não permite identificar um único registo principal.';
+    } else if (idsCandidatos[0] !== idsBI[0]) {
+      motivo = 'Os registos semelhantes e o BI apontam para identidades diferentes.';
+    } else {
+      podeSerMesmaPessoa = true;
+      masterId = idsBI[0];
+      motivo = 'BI coincidente e identidade principal inequívoca.';
+    }
+  } else {
+    const idsNomeData = [...new Set(
+      porNomeData.map(a => String(a.masterId || '').trim()).filter(Boolean)
+    )];
+
+    const todosNomeDataIdentificados =
+      porNomeData.length > 0 &&
+      porNomeData.every(a => String(a.masterId || '').trim()) &&
+      idsNomeData.length === 1;
+
+    const biSemContradicao = biNomeData.length <= 1;
+
+    if (!dataNorm || porNomeData.length === 0) {
+      motivo = 'Sem BI, é necessário nome e data de nascimento exactamente coincidentes.';
+    } else if (!biSemContradicao) {
+      motivo = 'Existem números de BI contraditórios associados ao mesmo nome e data de nascimento.';
+    } else if (!todosCandidatosIdentificados || !todosNomeDataIdentificados) {
+      motivo = 'Os registos encontrados não permitem confirmar uma identidade única.';
+    } else if (idsCandidatos[0] !== idsNomeData[0]) {
+      motivo = 'Os registos semelhantes apontam para identidades diferentes.';
+    } else {
+      podeSerMesmaPessoa = true;
+      masterId = idsNomeData[0];
+      motivo = 'Nome e data de nascimento coincidentes, sem conflito de identidade.';
     }
   }
-  return true; // sem duplicado — prosseguir
+
+  return {
+    canSame: podeSerMesmaPessoa,
+    masterId,
+    reason: motivo
+  };
 }
 
-// Modal de confirmação de duplicado
-function _abrirModalDuplicado(nomeNovo, nomeExist, alunoExist, sim, callback) {
+async function _verificarNomeDuplicado(nomeNovo, alunosExistentes, biNovo, dnascNovo) {
+  const THRESHOLD = 0.98;
+  const normalizarBI = valor =>
+    String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const biNovoNorm = normalizarBI(biNovo);
+
+  const candidatos = alunosExistentes
+    .map(a => {
+      const biCoincidente = !!biNovoNorm &&
+        normalizarBI(a.bi) === biNovoNorm;
+
+      return {
+        aluno: a,
+        similaridade: _similitudadeNomes(nomeNovo, a.nome),
+        porBI: biCoincidente
+      };
+    })
+    .filter(item =>
+      item.similaridade >= THRESHOLD || item.porBI
+    )
+    .sort((a, b) => {
+      if (a.porBI !== b.porBI) return a.porBI ? -1 : 1;
+      return b.similaridade - a.similaridade;
+    });
+
+  if (!candidatos.length) {
+    return { decision: 'new' };
+  }
+
+  const alunosCandidatos = candidatos.map(item => item.aluno);
+
+  const identidade = _avaliarIdentidadeMatricula(
+    nomeNovo,
+    biNovo,
+    dnascNovo,
+    alunosExistentes,
+    alunosCandidatos
+  );
+
+  return new Promise(resolve => {
+    _abrirModalDuplicado(
+      nomeNovo,
+      biNovo,
+      dnascNovo,
+      candidatos,
+      identidade,
+      resolve
+    );
+  });
+}
+
+// Modal de confirmação de identidade na matrícula.
+function _abrirModalDuplicado(nomeNovo, biNovo, dnascNovo, candidatos, identidade, callback) {
   let mo = document.getElementById('mo-dup-aluno');
+
   if (!mo) {
     mo = document.createElement('div');
     mo.id = 'mo-dup-aluno';
     mo.className = 'mo';
-    mo.innerHTML = `
-      <div class="mo-box" style="max-width:480px;border:2px solid #f59e0b">
-        <div class="mo-hd" style="background:rgba(245,158,11,.12)">
-          <div class="mo-title" style="color:#f59e0b;display:flex;gap:8px;align-items:center">
-            <span style="font-size:22px">⚠️</span> <span>Nome Possivelmente Duplicado</span>
-          </div>
-        </div>
-        <div style="padding:14px 0">
-          <div style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:14px">
-            <div style="font-size:12px;color:var(--tx3);margin-bottom:4px">A matricular:</div>
-            <div id="mo-dup-novo" style="font-size:14px;font-weight:700;color:var(--ac2)"></div>
-            <div style="margin-top:10px;font-size:12px;color:var(--tx3);margin-bottom:4px">Já existe no sistema:</div>
-            <div id="mo-dup-exist" style="font-size:14px;font-weight:700;color:#f59e0b"></div>
-            <div id="mo-dup-exist-info" style="font-size:11px;color:var(--tx3);margin-top:3px"></div>
-            <div id="mo-dup-sim" style="margin-top:8px;font-size:12px;font-weight:700"></div>
-          </div>
-          <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">O que deseja fazer?</div>
-        </div>
-        <div class="mo-ft" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-d" id="btn-dup-cancelar" style="flex:1">❌ Cancelar Matrícula</button>
-          <button class="btn btn-yl" id="btn-dup-manter" style="flex:1">✅ Manter Ambos</button>
-        </div>
-      </div>`;
     document.body.appendChild(mo);
   }
 
-  document.getElementById('mo-dup-novo').textContent  = nomeNovo;
-  document.getElementById('mo-dup-exist').textContent = nomeExist;
-  document.getElementById('mo-dup-exist-info').textContent =
-    `Turma ${alunoExist.turma||'?'} · ${alunoExist.classe||'?'}ª · Ano ${alunoExist.anoLectivo||'?'}`;
-  const simEl = document.getElementById('mo-dup-sim');
-  simEl.textContent = `Similaridade: ${Math.round(sim*100)}%`;
-  simEl.style.color = sim >= 0.999 ? '#ef4444' : '#f59e0b';
+  mo.innerHTML = `
+    <div class="mo-box" style="max-width:560px;border:2px solid #f59e0b">
+      <div class="mo-hd" style="background:rgba(245,158,11,.12)">
+        <div class="mo-title" style="color:#f59e0b;display:flex;gap:8px;align-items:center">
+          <span style="font-size:22px">⚠️</span>
+          <span>Verificação de possível aluno duplicado</span>
+        </div>
+      </div>
 
-  // Wire buttons
-  const btnC = document.getElementById('btn-dup-cancelar');
-  const btnM = document.getElementById('btn-dup-manter');
-  const nBtnC = btnC.cloneNode(true);
-  const nBtnM = btnM.cloneNode(true);
-  btnC.parentNode.replaceChild(nBtnC, btnC);
-  btnM.parentNode.replaceChild(nBtnM, btnM);
-  nBtnC.addEventListener('click', () => { mo.classList.remove('open'); callback(false); });
-  nBtnM.addEventListener('click', () => { mo.classList.remove('open'); callback(true); });
+      <div style="padding:14px 0">
+        <div style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:12px">
+          <div style="font-size:12px;color:var(--tx3);margin-bottom:4px">Novo registo:</div>
+          <div style="font-size:14px;font-weight:700;color:var(--ac2)" id="mo-dup-novo"></div>
+          <div id="mo-dup-novo-info" style="font-size:12px;color:var(--tx2);margin-top:5px"></div>
+        </div>
+
+        <div style="font-size:12px;font-weight:700;margin:12px 0 7px">
+          Registos semelhantes encontrados:
+        </div>
+        <div id="mo-dup-candidatos" style="max-height:220px;overflow-y:auto"></div>
+
+        <div id="mo-dup-motivo"
+          style="font-size:12px;padding:10px;border-radius:8px;background:var(--bg2);margin-top:12px">
+        </div>
+
+        <div style="font-size:12px;color:var(--tx2);margin-top:10px">
+          Confirme os documentos e a data de nascimento antes de decidir.
+        </div>
+      </div>
+
+      <div class="mo-ft" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-d" id="btn-dup-cancelar" style="flex:1">
+          Cancelar matrícula
+        </button>
+        <button class="btn btn-yl" id="btn-dup-diferentes" style="flex:1">
+          Pessoas diferentes
+        </button>
+        <button class="btn btn-p" id="btn-dup-mesma" style="flex:1">
+          Mesma pessoa
+        </button>
+      </div>
+    </div>`;
+
+  document.getElementById('mo-dup-novo').textContent = nomeNovo;
+
+  document.getElementById('mo-dup-novo-info').textContent =
+    `BI: ${String(biNovo || '').trim() || 'Não indicado'} · ` +
+    `Nascimento: ${String(dnascNovo || '').trim() || 'Não indicado'}`;
+
+  const lista = document.getElementById('mo-dup-candidatos');
+
+  candidatos.forEach(item => {
+    const aluno = item.aluno;
+    const card = document.createElement('div');
+
+    card.style.cssText =
+      'background:var(--bg2);border-radius:8px;padding:10px;margin-bottom:7px';
+
+    const nome = document.createElement('div');
+    nome.style.cssText = 'font-size:13px;font-weight:700;color:#f59e0b';
+    nome.textContent = aluno.nome || 'Nome não indicado';
+
+    const dados = document.createElement('div');
+    dados.style.cssText = 'font-size:11px;color:var(--tx3);margin-top:4px';
+    dados.textContent =
+      `BI: ${String(aluno.bi || '').trim() || 'Não indicado'} · ` +
+      `Nascimento: ${String(aluno.dnasc || '').trim() || 'Não indicado'}`;
+
+    const contexto = document.createElement('div');
+    contexto.style.cssText = 'font-size:11px;color:var(--tx3);margin-top:3px';
+    contexto.textContent =
+      `Turma: ${aluno.turma || '?'} · Classe: ${aluno.classe || '?'}ª · ` +
+      `Ano lectivo: ${aluno.anoLectivo || '?'}`;
+
+    const similaridade = document.createElement('div');
+    similaridade.style.cssText = 'font-size:11px;margin-top:4px';
+    similaridade.textContent = item.porBI
+      ? 'Correspondência de BI normalizado'
+      : `Similaridade do nome: ${Math.round(item.similaridade * 100)}%`;
+
+    card.append(nome, dados, contexto, similaridade);
+    lista.appendChild(card);
+  });
+
+  const motivo = document.getElementById('mo-dup-motivo');
+  motivo.textContent = identidade.reason;
+  motivo.style.color = identidade.canSame ? '#16a34a' : '#d97706';
+
+  const btnCancelar = document.getElementById('btn-dup-cancelar');
+  const btnDiferentes = document.getElementById('btn-dup-diferentes');
+  const btnMesma = document.getElementById('btn-dup-mesma');
+
+  const existeCorrespondenciaBI = candidatos.some(item => item.porBI);
+
+  btnDiferentes.disabled = existeCorrespondenciaBI;
+  btnDiferentes.title = existeCorrespondenciaBI
+    ? 'Existe correspondência de BI. Não é permitido criar outra identidade.'
+    : 'Confirmar que são pessoas diferentes';
+
+  btnMesma.disabled = !identidade.canSame;
+  btnMesma.title = identidade.canSame
+    ? 'Confirmar que é a mesma pessoa'
+    : identidade.reason;
+
+  let concluido = false;
+
+  const terminar = decisao => {
+    if (concluido) return;
+
+    if (decisao?.decision === 'different' && existeCorrespondenciaBI) return;
+
+    if (
+      decisao?.decision === 'same' &&
+      (
+        !identidade?.canSame ||
+        !identidade?.masterId ||
+        decisao.masterId !== identidade.masterId
+      )
+    ) return;
+
+    concluido = true;
+    mo.classList.remove('open');
+    callback(decisao);
+  };
+
+  btnCancelar.addEventListener('click', () =>
+    terminar({ decision: 'cancel' })
+  );
+
+  btnDiferentes.addEventListener('click', () =>
+    terminar({ decision: 'different' })
+  );
+
+  btnMesma.addEventListener('click', () => {
+    if (!identidade.canSame || !identidade.masterId) return;
+
+    terminar({
+      decision: 'same',
+      masterId: identidade.masterId
+    });
+  });
 
   mo.classList.add('open');
 }
@@ -5707,27 +5963,62 @@ async function matricular(){
   const nome=gv('m-nome'), sexo=gv('m-sexo'), dnasc=gv('m-dnasc'), classe=gv('m-cls');
   if(!nome||!sexo||!dnasc||!classe){ toast('Preencha os campos obrigatórios (*)','error'); return; }
   let proc=gv('m-proc');
-  if(proc){
-    const todos = await getAllAlunosAno(); // OPT-1
-    const procNorm=String(parseInt(proc)||proc).trim(); if(todos.find(a=>String(parseInt(a.processo)||a.processo).trim()===procNorm && a.anoLectivo===S.ano)){ toast('Número de processo já existe.','error'); return; }
-  // Validar BI duplicado
-  const biVal = (document.getElementById('m-bi')?.value||'').trim();
-  if(biVal){
-    const biDup=todos.find(a=>a.bi===biVal && a.anoLectivo===S.ano);
-    if(biDup){ toast(`BI ${biVal} já pertence a ${biDup.nome}. Verifique os dados.`,'error'); return; }
+  const todos = await getAllAlunosAno();
+
+  if (proc) {
+    const procNorm = String(parseInt(proc) || proc).trim();
+
+    if (todos.find(a =>
+      String(parseInt(a.processo) || a.processo).trim() === procNorm &&
+      a.anoLectivo === S.ano
+    )) {
+      toast('Número de processo já existe.', 'error');
+      return;
+    }
+  } else {
+    proc = await gerarProc();
   }
-  } else { proc = await gerarProc(); }
+
+  // Validar BI duplicado independentemente do processo
+  const biVal = (document.getElementById('m-bi')?.value || '').trim();
+  const biKey = biVal.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (biKey) {
+    const biDup = todos.find(a =>
+      String(a.bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === biKey &&
+      a.anoLectivo === S.ano
+    );
+
+    if (biDup) {
+      toast(`BI ${biVal} já pertence a ${biDup.nome}. Verifique os dados.`, 'error');
+      return;
+    }
+  }
   // ── Verificar nome duplicado antes de matricular ──────────────────────
   const _todosParaDup = await dbAll('alunos');
-  const _podeMatricular = await _verificarNomeDuplicado(nome, _todosParaDup);
-  if (!_podeMatricular) return; // utilizador cancelou
+  const _biMatricula = (document.getElementById('m-bi')?.value || '').trim();
 
-  const masterIdExistente = await findMasterIdByNome(
+  const _decisaoIdentidade = await _verificarNomeDuplicado(
     nome,
-    (document.getElementById('m-bi')?.value || '').trim(),
+    _todosParaDup,
+    _biMatricula,
     dnasc
   );
-  const masterId = masterIdExistente || uid();
+
+  if (!_decisaoIdentidade || _decisaoIdentidade.decision === 'cancel') {
+    return;
+  }
+
+  const masterId =
+    _decisaoIdentidade.decision === 'same'
+      ? _decisaoIdentidade.masterId
+      : uid();
+
+  if (!masterId) {
+    toast('Não foi possível determinar a identidade do aluno. Matrícula cancelada.', 'error');
+    return;
+  }
+
   const a = {
     id:uid(), processo:proc, nome, sexo, dnasc, masterId,
     pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
@@ -10422,8 +10713,7 @@ async function confirmarImportacaoExcel(){
       const age=student.age;
       const proc=await gerarProc();
       const dnasc=age?String(new Date().getFullYear()-age)+'-01-01':'';
-      let masterId=await findMasterIdByNome(student.name);
-      if(!masterId) masterId=uid();
+      let masterId=uid();
       const aluno={
         id:uid(), processo:proc, nome:student.name, sexo:student.gender||'M',
         dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
@@ -10502,8 +10792,7 @@ async function importarPasteLista(){
     if (_isDup) { skip++; continue; }
     const proc = await gerarProc();
     const dnasc = idadeV ? String(new Date().getFullYear()-idadeV)+'-01-01' : '';
-    let masterId = await findMasterIdByNome(nome);
-    if(!masterId) masterId=uid();
+    let masterId = uid();
     const _aPaste = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
     fbWrite('alunos', _aPaste.id, _aPaste); // BD primeiro
     await dbPut('alunos', _aPaste);          // IndexedDB cache
@@ -11130,7 +11419,7 @@ async function processarMigracaoXlsm(file) {
             continue;
           }
 
-          let masterId = await (window.findMasterIdByNome||async function(){return null})(nomeLimpo).catch(()=>null);
+          let masterId = null;
           if (!masterId) masterId = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
           const proc = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
 
@@ -11230,8 +11519,7 @@ async function processarMigracaoXlsm(file) {
             // Se não encontrou e estamos em modo "Todas", criar o aluno automaticamente
             if (!aluno && todasTurmas) {
               // Verificar se existe noutro ano lectivo (masterId)
-              let masterIdNovo = await (window.findMasterIdByNome||async function(){return null})(nomeXlsm.trim()).catch(()=>null);
-              if (!masterIdNovo) masterIdNovo = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
+              let masterIdNovo = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
               const procNovo = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
               const sexoNovo = (window._detectarSexo||function(){return "M"})(nomeXlsm.trim()) || 'M';
               const novoAlunoMig = {

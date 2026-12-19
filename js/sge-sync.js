@@ -958,8 +958,12 @@
       const { data: serverGeneration, error: generationError } =
         await client.rpc('sge_get_reset_generation');
       if (generationError) throw generationError;
-      if (serverGeneration === null || serverGeneration === undefined || serverGeneration === '') {
-        throw new Error('O servidor não devolveu a geração de segurança.');
+      if (
+        (typeof serverGeneration !== 'number' && typeof serverGeneration !== 'string') ||
+        (typeof serverGeneration === 'string' && !/^\d+$/.test(serverGeneration)) ||
+        (typeof serverGeneration === 'number' && !Number.isSafeInteger(serverGeneration))
+      ) {
+        throw new Error('O servidor não devolveu uma geração de segurança válida.');
       }
       const generation = Number(serverGeneration);
       if (!Number.isSafeInteger(generation) || generation < 0) {
@@ -973,9 +977,9 @@
       const generationHeaders = { ...client.rest.headers };
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
       const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
-      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
-      delete generationHeaders['x-sge-generation'];
-      delete generationHeaders['X-SGE-GENERATION'];
+      generationHeaders[clientInfoKey] = clientInfoBase;
+      generationHeaders['x-sge-generation'] = String(generation);
+      client.headers = generationHeaders;
       client.rest.headers = generationHeaders;
       if (client.functions && client.functions.headers) {
         client.functions.headers = { ...generationHeaders };

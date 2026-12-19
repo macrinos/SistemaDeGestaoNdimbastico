@@ -158,6 +158,13 @@ BEGIN
 END;
 $function$;
 
+-- Reforçar explicitamente as permissões da função de reset.
+REVOKE ALL ON FUNCTION public.sge_execute_system_reset(uuid)
+FROM PUBLIC, anon, authenticated;
+
+GRANT EXECUTE ON FUNCTION public.sge_execute_system_reset(uuid)
+TO service_role;
+
 -- Sem CASCADE: qualquer dependência externa inesperada interrompe a migração.
 DROP TABLE IF EXISTS
   public.typing_indicators,
