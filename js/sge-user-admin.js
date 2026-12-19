@@ -58,9 +58,6 @@
       button.textContent = '＋ Criar utilizador';
       actions.prepend(button);
     }
-    if (button.dataset.sgeInviteBound === '1') return;
-    button.dataset.sgeInviteBound = '1';
-    button.addEventListener('click', function(){ editor(null); });
   }
 
   function checks(id, items, selected, labelFn) {
@@ -72,13 +69,36 @@
         esc(labelFn ? labelFn(value,label) : label) + '</label>';
     }).join('');
   }
+  function showTemporaryCredentials(modal, result, name, email) {
+    const password = String(result.temporaryPassword || '');
+    modal.innerHTML =
+      '<div class="mo-box" style="max-width:560px">' +
+      '<div class="mo-hd"><div class="mo-title">✓ Conta criada</div><button class="mo-close" type="button" data-close-created>✕</button></div>' +
+      '<div class="alert a-in">A conta foi criada sem enviar qualquer e-mail. Entregue estas credenciais ao utilizador em privado.</div>' +
+      '<div class="fg"><label class="fl">Nome</label><div class="fc">' + esc(name) + '</div></div>' +
+      '<div class="fg"><label class="fl">E-mail de acesso</label><div class="fc">' + esc(email) + '</div></div>' +
+      '<div class="fg"><label class="fl">Palavra-passe temporária</label><div style="display:flex;gap:6px"><input class="fc" id="sge-created-password" readonly value="' + esc(password) + '" style="font-family:monospace;font-weight:700"><button class="btn btn-s" type="button" id="sge-copy-created-password">Copiar</button></div></div>' +
+      '<div class="alert a-wa">No primeiro acesso, o utilizador terá obrigatoriamente de definir uma palavra-passe pessoal.</div>' +
+      '<div class="mo-ft"><button class="btn btn-p" type="button" data-close-created>Fechar</button></div></div>';
+    modal.querySelectorAll('[data-close-created]').forEach(function(button){button.addEventListener('click',function(){modal.remove();});});
+    const copyButton=modal.querySelector('#sge-copy-created-password');
+    copyButton.addEventListener('click',async function(){
+      const field=modal.querySelector('#sge-created-password');
+      try {
+        if(navigator.clipboard&&navigator.clipboard.writeText) await navigator.clipboard.writeText(password);
+        else {field.select();document.execCommand('copy');}
+        copyButton.textContent='Copiado';
+      } catch(_) {field.focus();field.select();copyButton.textContent='Seleccionar e copiar';}
+    });
+  }
+
   function editor(user) {
     const editing = !!user, modal = document.createElement('div');
     if (document.getElementById('sge-user-editor')) document.getElementById('sge-user-editor').remove();
     modal.id = 'sge-user-editor'; modal.className = 'mo open'; modal.style.zIndex = '10050';
     const role = user ? (user.profileRole || user.role) : 'director';
     const roleOpts = Object.keys(ROLES).map(function(k){return '<option value="'+k+'" '+(role===k?'selected':'')+'>'+ROLES[k]+'</option>';}).join('');
-    const status = user ? user.status : 'pending';
+    const status = user ? user.status : 'active';
     const statusOpts = ['pending','active','blocked'].map(function(k){return '<option value="'+k+'" '+(status===k?'selected':'')+'>'+({pending:'Pendente',active:'Activo',blocked:'Bloqueado'}[k])+'</option>';}).join('');
     modal.innerHTML =
       '<div class="mo-box" style="max-width:700px;max-height:92vh;overflow:auto">' +
@@ -92,8 +112,8 @@
       '<div class="fg"><label class="fl">Disciplinas</label><div id="sge-user-discs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px">'+checks('disc',DISC,user?user.disciplinas||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Classes</label><div id="sge-user-classes" style="display:flex;flex-wrap:wrap;gap:10px">'+checks('classes',CLASSES,user?user.classes||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Turmas</label><div id="sge-user-turmas" style="display:flex;flex-wrap:wrap;gap:8px">'+checks('turmas',TURMAS,user?user.turmas||[]:[])+'</div></div></div>' +
-      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será enviado um convite por e-mail. Para membros da direcção e outros funcionários sem horário, seleccione o cargo correspondente e deixe as atribuições pedagógicas vazias.')+'</div>' +
-      '<div class="mo-ft"><button class="btn btn-s" type="button" data-close-user>Cancelar</button><button class="btn btn-p" type="button" id="sge-user-save">'+(editing?'Guardar alterações':'Enviar convite')+'</button></div></div>';
+      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será criada uma conta directamente, sem envio de e-mail. A palavra-passe temporária será apresentada no final. Para membros da direcção e outros funcionários sem horário, deixe as atribuições pedagógicas vazias.')+'</div>' +
+      '<div class="mo-ft"><button class="btn btn-s" type="button" data-close-user>Cancelar</button><button class="btn btn-p" type="button" id="sge-user-save">'+(editing?'Guardar alterações':'Criar utilizador')+'</button></div></div>';
     document.body.appendChild(modal);
     modal.querySelectorAll('[data-close-user]').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
     const roleSelect=modal.querySelector('#sge-user-role');
@@ -113,11 +133,13 @@
         if(editing) {
           await invoke('update',{id:user.id,full_name:name,role:roleValue,status:statusValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
           toast('Utilizador actualizado.','success');
+          modal.remove();
+          await loadUsers();
         } else {
-          await invoke('invite',{full_name:name,email:email,role:roleValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
-          toast('Utilizador criado. Foi enviado um convite para '+email+'.','success');
+          const result=await invoke('create_user',{full_name:name,email:email,role:roleValue,status:statusValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
+          showTemporaryCredentials(modal,result,name,email);
+          loadUsers();
         }
-        modal.remove();await loadUsers();
       } catch(e){toast(e.message,'error');button.disabled=false;button.textContent=editing?'Guardar alterações':'Criar utilizador';}
     });
   }
@@ -232,6 +254,14 @@
 
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
+    ensureInviteButton();
+    document.addEventListener('click',function(e){
+      const button=e.target.closest('#btn-invite-user');
+      if(!button)return;
+      e.preventDefault();
+      if(!isVip()){toast('Apenas o Administrador VIP pode criar utilizadores.','error');return;}
+      editor(null);
+    });
     document.addEventListener('click',async function(e){
       const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject],[data-user-restore]');
       if(!b)return;
