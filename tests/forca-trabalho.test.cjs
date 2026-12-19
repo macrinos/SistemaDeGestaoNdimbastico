@@ -28,6 +28,7 @@ function stripManageUsersTypes(code) {
     .replace(/\?:number\b/g, '')
     .replace(/:any\[\]/g, '')
     .replace(/:any\b/g, '')
+    .replace(/:unknown\b/g, '')
     .replace(/:string\b/g, '')
     .replace(/:boolean\b/g, '')
     .replace(/:number\b/g, '')
@@ -700,7 +701,7 @@ test('gerador cria contas para professores, Direcção e pessoal administrativo'
   const fn = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(fn, /roster\.forcaTrabalho[\s\S]*?Direcção do Colégio[\s\S]*?Pessoal administrativo/, 'A geração deve incluir os funcionários do mapa.');
   assert.match(fn, /role=t\.grupo==="Direcção do Colégio"\?"director":"admin"/, 'A Direcção mantém perfil director e o pessoal administrativo recebe admin não VIP.');
-  assert.match(fn, /vipOnlyActions=new Set\(\["list","invite","update","delete","restore_first_access","generate_teacher_accounts"\]\)/, 'A gestão de utilizadores e a geração de contas devem ser exclusivas do Admin VIP.');
+  assert.match(fn, /vipOnlyActions=new Set\(\["list","invite","create_user","reconcile_generated_accounts","update","delete","restore_first_access","generate_teacher_accounts"\]\)/, 'A gestão de utilizadores e a geração de contas devem ser exclusivas do Admin VIP.');
   assert.match(fn, /action==="check_admin_vip"/, 'A autenticação deve poder validar o estatuto VIP no servidor.');
   assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role==="teacher"/, 'Contas existentes de professores exigem perfil inequívoco.');
   assert.match(fn, /profileMatches=!!profile&&profile\.id===authUser\.id&&profile\.role===role&&profile\.teacher_id==null/, 'Contas existentes de funcionários exigem perfil inequívoco.');
@@ -722,7 +723,7 @@ test('a autenticação preserva perfis funcionais sem os converter em professore
   assert.match(fn, /if\(!isVip\)assertNonVipRosterIntegrity\(previousRows,incomingRows\)/, 'Admins não VIP não podem remover professores/contas nem alterar vínculos através da sincronização do roster.');
   assert.match(app, /\['definicoes','users','controlo','historico'\]\.includes\(tab\)/, 'Admins não VIP não podem abrir separadores administrativas.');
   assert.match(app, /document\.querySelectorAll\('\.admin-only'\)\.forEach\(el => el\.style\.display = isAdmin \? '' : 'none'\)/, 'Os admins não VIP mantêm as acções administrativas distribuídas nas restantes áreas.');
-  assert.match(auth, /action: 'check_admin_vip'/, 'A sessão Supabase deve obter o estatuto VIP através do servidor.');
+  assert.match(auth, /data\.isVip = data\.role === 'admin' &&[\s\S]*macrinondimba@gmail\.com/, 'A interface só identifica como VIP o perfil admin associado ao e-mail fixo.');
 });
 
 
@@ -734,7 +735,7 @@ test('autorização do servidor bloqueia admin não VIP nas operações exclusiv
   const sandbox = {};
   vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
   const admin = { id: 'admin-2', role: 'admin', status: 'active' };
-  for (const action of ['list', 'invite', 'update', 'delete', 'restore_first_access', 'generate_teacher_accounts']) {
+  for (const action of ['list', 'invite', 'create_user', 'reconcile_generated_accounts', 'update', 'delete', 'restore_first_access', 'generate_teacher_accounts']) {
     let denied = false;
     try { sandbox.assertAdminActionAccess(admin, false, action); } catch (error) { denied = /Apenas o Administrador VIP/.test(error.message); }
     assert.equal(denied, true, 'Admin não VIP não pode executar: ' + action);
@@ -747,16 +748,20 @@ test('autorização do servidor bloqueia admin não VIP nas operações exclusiv
   assert.equal(inactiveDenied, true, 'Um admin bloqueado não pode executar operações.');
 });
 
-test('estatuto VIP exige que o primeiro perfil seja admin activo', () => {
+test('estatuto VIP exige identidade fixa, perfil admin activo e correspondência de utilizador', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   const start = source.indexOf('function isActiveVipProfile(');
   const end = source.indexOf('async function requireAdmin(', start);
   const sandbox = {};
+  sandbox.str = (v, n = 160) => String(v ?? "").trim().slice(0, n);
+  sandbox.ADMIN_VIP_EMAIL = 'macrinondimba@gmail.com';
   vm.runInNewContext(stripManageUsersTypes(source.slice(start, end)), sandbox, { timeout: 3000 });
-  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'vip-1'), true);
-  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'blocked' }, 'vip-1'), false);
-  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'teacher', status: 'active' }, 'vip-1'), false);
-  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', role: 'admin', status: 'active' }, 'admin-2'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'admin', status: 'active' }, 'vip-1', 'macrinondimba@gmail.com'), true);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'admin', status: 'blocked' }, 'vip-1', 'macrinondimba@gmail.com'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'teacher', status: 'active' }, 'vip-1', 'macrinondimba@gmail.com'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'admin', status: 'active' }, 'admin-2', 'macrinondimba@gmail.com'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'outro@example.com', role: 'admin', status: 'active' }, 'vip-1', 'outro@example.com'), false);
+  assert.equal(sandbox.isActiveVipProfile({ id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'admin', status: 'active' }, 'vip-1', 'outro@example.com'), false);
 });
 
 test('sincronização usa validador de e-mail e não sobrescreve Auth', () => {
@@ -858,11 +863,13 @@ test('Admin VIP não pode auto-desactivar nem auto-rebaixar a própria conta', a
   const protectEnd = source.indexOf('async function saveMirror(', protectStart);
   assert.ok(vipStart >= 0 && vipEnd > vipStart && protectStart >= 0 && protectEnd > protectStart, 'Protecção da conta VIP não encontrada.');
   const sandbox = {};
+  sandbox.str = (v, n = 160) => String(v ?? "").trim().slice(0, n);
+  sandbox.ADMIN_VIP_EMAIL = 'macrinondimba@gmail.com';
   const isolated = source.slice(vipStart, vipEnd) + source.slice(protectStart, protectEnd);
   vm.runInNewContext(stripManageUsersTypes(isolated), sandbox, { timeout: 3000 });
   const profiles = [
-    { id: 'vip-1', role: 'admin', status: 'active', created_at: '2020-01-01' },
-    { id: 'admin-2', role: 'admin', status: 'active', created_at: '2021-01-01' }
+    { id: 'vip-1', email: 'macrinondimba@gmail.com', role: 'admin', status: 'active', created_at: '2020-01-01' },
+    { id: 'admin-2', email: 'outro-admin@example.com', role: 'admin', status: 'active', created_at: '2021-01-01' }
   ];
   const db = {
     from(table) {

@@ -17,6 +17,7 @@ function stripTypes(code) {
     .replace(/:any\[\]/g, '')
     .replace(/:string\[\]\[\]/g, '')
     .replace(/:string\[\]/g, '')
+    .replace(/:\s*\[string,\s*any\]/g, '')
     .replace(/:Request\b/g, '')
     .replace(/:Record<string,unknown>/g, '')
     .replace(/:any\b/g, '')
