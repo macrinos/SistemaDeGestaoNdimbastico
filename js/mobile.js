@@ -480,6 +480,7 @@ function _initMobileNav() {
     {tab:'alunos',      icon:'👥', lbl:'Alunos'},
     {tab:'minipautas',  icon:'📊', lbl:'Mini-Pautas'},
     {tab:'pautastrim',  icon:'📈', lbl:'Pautas Trimestrais'},
+    {tab:'more',         icon:'☰',  lbl:'Mais'},
   ];
   botNav.innerHTML = botItems.map(t =>
     `<button class="mob-nav-btn${t.tab==='dashboard'?' active':''}" data-mob-tab="${t.tab}" type="button">
@@ -540,7 +541,10 @@ function _initMobileNav() {
   });
 
   botNav.querySelectorAll('.mob-nav-btn[data-mob-tab]').forEach(btn => {
-    btn.addEventListener('click', () => _goTab(btn.dataset.mobTab));
+    btn.addEventListener('click', () => {
+      if (btn.dataset.mobTab === 'more') openNav();
+      else _goTab(btn.dataset.mobTab);
+    });
   });
 
   sidebar.querySelectorAll('.msid-tdot[data-theme]').forEach(d => {
