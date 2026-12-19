@@ -6281,6 +6281,42 @@ function _sgeNextRosterOrder(alunos,classe,turma,ano){
   ordens.forEach(valor=>{max=Math.max(max,valor);});
   return max+1;
 }
+async function _sgeMoverAlunoNaLista(alunoId,direccao){
+  if(!currentUser||currentUser.role!=='admin'){
+    toast('Apenas o administrador pode reordenar os alunos.','error');
+    return;
+  }
+  const todos=await getAllAlunosAno();
+  const aluno=todos.find(a=>String(a.id)===String(alunoId));
+  if(!aluno)return;
+  const grupo=todos.filter(a=>
+    String(a.classe||'')===String(aluno.classe||'')&&
+    String(a.turma||'')===String(aluno.turma||'')&&
+    String(a.anoLectivo||'')===String(aluno.anoLectivo||'')
+  );
+  const ordem=_sgeRosterOrderMap(grupo);
+  grupo.sort((a,b)=>(ordem.get(String(a.id))||0)-(ordem.get(String(b.id))||0));
+  const actual=grupo.findIndex(a=>String(a.id)===String(alunoId));
+  const destino=actual+(direccao<0?-1:1);
+  if(actual<0||destino<0||destino>=grupo.length)return;
+  const [movido]=grupo.splice(actual,1);
+  grupo.splice(destino,0,movido);
+  // Só regrava o grupo afectado e apenas quando o administrador pede uma mudança.
+  for(let i=0;i<grupo.length;i++){
+    const registo=grupo[i];
+    const novaOrdem=i+1;
+    if(Number(registo._ordemLista)!==novaOrdem){
+      registo._ordemLista=novaOrdem;
+      registo._updatedAt=Date.now();
+      fbWrite('alunos',registo.id,registo);
+      await dbPut('alunos',registo);
+    }
+  }
+  _invalidarCache('alunos');
+  scheduleAutoSync();
+  logAction('ordenacao','alunos','Ordem alterada manualmente: '+aluno.nome+' · '+cls(aluno.classe)+' Turma '+aluno.turma);
+  await loadAlunos();
+}
 
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
@@ -6390,7 +6426,7 @@ async function loadAlunos(){
       +'<td>'+(rep==='repetente'?'<span class="badge b-er">🔄 Repetente'+(_vezImp?' ('+_vezImp+' vez)':'')+'</span>':rep==='antigo'?'<span class="badge b-mu">📋 Antigo</span>':'<span class="badge b-ok">🆕 Novo</span>')+'</td>'
       +'<td><button class="btn btn-s btn-xs btn-ver" data-id="'+a.id+'">👁️</button> '
         +((!currentUser||currentUser.role!=='teacher'||getPermTabsEdicao().includes('alunos'))?'<button class="btn btn-p btn-xs btn-edit" data-id="'+a.id+'">✏️</button> ':'')
-        +(currentUser&&currentUser.role==='admin'?'<button class="btn btn-d btn-xs btn-del" data-id="'+a.id+'" data-nome="'+escAttr(a.nome)+'">🗑️</button>':'')
+        +(currentUser&&currentUser.role==='admin'?'<button class="btn btn-s btn-xs btn-order-up" data-id="'+a.id+'" title="Mover para cima">↑</button> <button class="btn btn-s btn-xs btn-order-down" data-id="'+a.id+'" title="Mover para baixo">↓</button> <button class="btn btn-d btn-xs btn-del" data-id="'+a.id+'" data-nome="'+escAttr(a.nome)+'">🗑️</button>':'')
       +'</td>'
       +'</tr>';
   };
@@ -6419,8 +6455,12 @@ async function loadAlunos(){
       const btnVer  = e.target.closest('.btn-ver');
       const btnEdit = e.target.closest('.btn-edit');
       const btnDel  = e.target.closest('.btn-del');
+      const btnUp=e.target.closest('.btn-order-up');
+      const btnDown=e.target.closest('.btn-order-down');
       if (btnVer)  verAluno(btnVer.dataset.id);
       else if (btnEdit) editarAluno(btnEdit.dataset.id);
+      else if (btnUp&&currentUser&&currentUser.role==='admin') _sgeMoverAlunoNaLista(btnUp.dataset.id,-1).catch(err=>toast('Falha ao alterar a ordem: '+err.message,'error'));
+      else if (btnDown&&currentUser&&currentUser.role==='admin') _sgeMoverAlunoNaLista(btnDown.dataset.id,1).catch(err=>toast('Falha ao alterar a ordem: '+err.message,'error'));
       else if (btnDel && currentUser && currentUser.role==='admin') apagarAluno(btnDel.dataset.id, btnDel.dataset.nome);
     };
   };
@@ -10898,7 +10938,7 @@ async function confirmarImportacaoExcel(){
         bi:'', biLoc:'', biDat:'', classe:state.classCode, turma:state.turma,
         periodo:state.periodo, lingua:student.language||state.lingua, foto:'',
         anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(),
-        _updatedAt:Date.now(), _ordemLista:ordemLista++,
+        _updatedAt:Date.now(), _ordemLista:ordemLista++, ordemOriginal:Number(student.order)||ordemLista-1,
         matricula:student.enrollment||'', vez:student.turn||'',
         observacoes:student.notes||''
       };
