@@ -1178,10 +1178,6 @@ function _iniciarListeners() {
       if (!window.SGESync || !window.SGESync.estaActivo()) {
         await _sincronizarDoSupabase();
       }
-      if (_getAutoSyncInterval() > 0) {
-        // O envio de alterações pendentes aguarda a verificação agendada.
-        // A sincronização inicial de leitura e os listeners continuam activos.
-      }
     }, 500);
   }
 }
@@ -1744,7 +1740,7 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && SB && _getAutoSyncInterval() > 0) {
+  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
     setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
   }
 }
@@ -1905,29 +1901,19 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
-    // Ler uma vez por colecção e eliminar da fila os documentos cujo conteúdo
-    // já é igual ao servidor. Se a leitura falhar, não arriscar uma escrita cega.
-    const porColeccaoLeitura = new Map();
-    for (const item of paraEnviar) {
-      if (!porColeccaoLeitura.has(item.col)) porColeccaoLeitura.set(item.col, []);
-      porColeccaoLeitura.get(item.col).push(item);
-    }
+    // Consultar apenas os documentos que estão efectivamente na fila.
+    // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
     const diferentes = [];
-    for (const [col, colItems] of porColeccaoLeitura) {
-      const snap = await (SB.getDocsFromServer || SB.getDocs)(SB.collection(SB.db, col));
-      const remotos = new Map((snap.docs || []).map(d => {
-        const data = d.data ? d.data() : d;
-        return [String(d.id || (data && (data.id || data.k)) || ''), data];
-      }).filter(entry => entry[0]));
-      for (const item of colItems) {
-        const remoto = remotos.get(String(item.id));
-        const key = item.col + '/' + item.id;
-        if (remoto && _autoSyncRecordsEqual(item.data, remoto)) {
-          if (_syncQueue.get(key) === item) _syncQueue.delete(key);
-          continue;
-        }
-        diferentes.push(item);
+    for (const item of paraEnviar) {
+      const ref = SB.doc(SB.collection(SB.db, item.col), String(item.id));
+      const snap = await SB.getDoc(ref);
+      const remoto = snap && snap.exists && snap.exists() ? snap.data() : null;
+      const key = item.col + '/' + item.id;
+      if (remoto && _autoSyncRecordsEqual(item.data, remoto)) {
+        if (_syncQueue.get(key) === item) _syncQueue.delete(key);
+        continue;
       }
+      diferentes.push(item);
     }
     paraEnviar = diferentes;
     if (paraEnviar.length === 0) {
@@ -2107,18 +2093,29 @@ function scheduleAutoSync() {
 
 async function _executarVerificacaoAutoSync(forcar) {
   const interval = _getAutoSyncInterval();
-  if (!interval || !SB || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
+  if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
   if (_autoSyncRunPromise) return _autoSyncRunPromise;
   if (!forcar && _lastAutoSyncRunAt && Date.now() - _lastAutoSyncRunAt < interval) return;
 
   _autoSyncRunPromise = (async () => {
     try {
-      if (_syncQueue.size) await flushSyncQueue(true);
-      if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-        const resultado = await window.SGESync.sincronizarTudo({ silent: true });
-        if (resultado && resultado.falhas) {
-          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes.');
+      const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
+      if (temFilaAutomatica) await flushSyncQueue(true);
+      if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+        _lastAutoSyncRunAt = Date.now();
+        return;
+      }
+      if (window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function' &&
+          typeof window.SGESync.sincronizarTudo === 'function') {
+        const temPendentes = await window.SGESync.temAlteracoesPendentes();
+        if (temPendentes) {
+          const resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
+          if (resultado && resultado.falhas) {
+            console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes.');
+          }
         }
+      } else if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+        await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
       } else {
         await _syncAllUnsyncedDocs(true, false);
       }
