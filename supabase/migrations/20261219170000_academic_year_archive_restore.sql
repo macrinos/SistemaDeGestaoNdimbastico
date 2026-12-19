@@ -423,7 +423,29 @@ begin
   ] loop
     v_rows := private.sge_restore_staged_rows(p_restore_id, v_table);
 
-    if v_table in ('alunos','notas') then
+    if v_table = 'academic_history_curricula' then
+      select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
+      from jsonb_array_elements(v_rows) item(value)
+      where item.value ->> 'id' in (
+        select enrollment.value ->> 'curriculum_id'
+        from jsonb_array_elements(private.sge_restore_staged_rows(p_restore_id,'academic_history_enrollments')) enrollment(value)
+        where enrollment.value ->> 'school_year' = v_year
+      );
+    elsif v_table = 'academic_history_curriculum_disciplines' then
+      select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
+      from jsonb_array_elements(v_rows) item(value)
+      where item.value ->> 'curriculum_id' in (
+        select enrollment.value ->> 'curriculum_id'
+        from jsonb_array_elements(private.sge_restore_staged_rows(p_restore_id,'academic_history_enrollments')) enrollment(value)
+        where enrollment.value ->> 'school_year' = v_year
+      );
+    elsif v_table = 'cfg' then
+      select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
+      from jsonb_array_elements(v_rows) item(value)
+      where item.value ->> 'id' in (
+        'main','config_permissoes_professores','desistidos_bloqueio','__cn_decisoes_' || v_year
+      );
+    elsif v_table in ('alunos','notas') then
       select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
       from jsonb_array_elements(v_rows) item(value)
       where item.value -> 'data' ->> 'anoLectivo' = v_year;
