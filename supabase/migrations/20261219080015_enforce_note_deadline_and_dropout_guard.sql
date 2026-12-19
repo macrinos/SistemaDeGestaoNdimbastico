@@ -111,7 +111,8 @@ BEGIN
   -- The manual dropout lock is shared with the existing UI setting.
   -- NE and REC are deliberately excluded from the dropout restriction,
   -- matching saveNota()/salvarNotaLocal() in the client.
-  IF v_max_dropout_tri IS NOT NULL
+  IF current_setting('sge.allow_xlsm_import', true) IS DISTINCT FROM 'on'
+     AND v_max_dropout_tri IS NOT NULL
      AND NULLIF(NEW.data ->> 'alunoId', '') IS NOT NULL THEN
 
     SELECT COALESCE(c.data ->> 'bloqueado' = 'true', false)
@@ -202,3 +203,70 @@ EXECUTE FUNCTION private.sge_guard_note_deadline_and_dropout();
 
 COMMENT ON FUNCTION private.sge_guard_note_deadline_and_dropout() IS
   'Enforces the configured note deadline and manually enabled dropout lock on actual grade changes.';
+
+
+-- Dedicated XLSM import endpoint. Only an authenticated administrator can
+-- invoke it. The dropout bypass is transaction-local and cannot be enabled
+-- by a client-supplied note field or metadata.
+CREATE OR REPLACE FUNCTION public.sge_import_xlsm_notes(p_notes jsonb)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_item jsonb;
+  v_data jsonb;
+  v_id text;
+  v_count integer := 0;
+BEGIN
+  IF auth.uid() IS NULL OR NOT private.is_admin() THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'SGE_XLSM_IMPORT_ADMIN_REQUIRED',
+      DETAIL = 'A importação XLSM de notas requer uma sessão de administrador activa.';
+  END IF;
+
+  IF p_notes IS NULL OR jsonb_typeof(p_notes) <> 'array'
+     OR jsonb_array_length(p_notes) > 20 THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '22023',
+      MESSAGE = 'SGE_XLSM_IMPORT_INVALID_BATCH',
+      DETAIL = 'O lote de importação XLSM deve ser um array com, no máximo, 20 notas.';
+  END IF;
+
+  PERFORM set_config('sge.allow_xlsm_import', 'on', true);
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_notes)
+  LOOP
+    v_id := NULLIF(v_item ->> 'id', '');
+    IF v_id IS NULL
+       OR NULLIF(v_item ->> 'alunoId', '') IS NULL
+       OR NULLIF(v_item ->> 'disciplina', '') IS NULL
+       OR NULLIF(v_item ->> 'anoLectivo', '') IS NULL THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '22023',
+        MESSAGE = 'SGE_XLSM_IMPORT_INVALID_NOTE',
+        DETAIL = 'Cada nota importada tem de conter id, alunoId, disciplina e anoLectivo.';
+    END IF;
+
+    v_data := v_item - 'id' - '_syncPending' - '_sb_created_at' - '_sb_updated_at';
+
+    INSERT INTO public.notas (id, data)
+    VALUES (v_id, v_data)
+    ON CONFLICT (id) DO UPDATE
+      SET data = EXCLUDED.data;
+
+    v_count := v_count + 1;
+  END LOOP;
+
+  RETURN v_count;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.sge_import_xlsm_notes(jsonb) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.sge_import_xlsm_notes(jsonb) FROM anon;
+GRANT EXECUTE ON FUNCTION public.sge_import_xlsm_notes(jsonb) TO authenticated;
+
+COMMENT ON FUNCTION public.sge_import_xlsm_notes(jsonb) IS
+  'Admin-only XLSM note import. Bypasses the dropout lock transaction-locally; normal deadline and note identity guards remain active.';
