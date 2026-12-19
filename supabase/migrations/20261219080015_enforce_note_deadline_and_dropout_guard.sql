@@ -113,7 +113,29 @@ BEGIN
     -- A ausência de prazo é válida; qualquer valor preenchido tem de ser uma
     -- data civil real. Uma configuração inválida bloqueia a alteração de notas.
     IF v_deadline_text IS NOT NULL THEN
-      IF v_deadline_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
+      IF v_deadline_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
+      END IF;
+
+      BEGIN
+        v_deadline_date := v_deadline_text::date;
+      EXCEPTION WHEN others THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
+      END;
+
+      IF v_deadline_date IS NULL THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
+      END IF;
+
       v_now_luanda := clock_timestamp() AT TIME ZONE 'Africa/Luanda';
 
       IF v_now_luanda > (v_deadline_date + time '23:59:59.999999') THEN
@@ -124,7 +146,6 @@ BEGIN
       END IF;
     END IF;
   END IF;
-
   RETURN NEW;
 END;
 $function$;
