@@ -6235,28 +6235,57 @@ async function exportarRelatorioAnomaliasAlunos() {
 
 
 // Ordem persistente da lista por classe/turma/ano lectivo.
-function _sgeRosterOrderValue(aluno){
-  // Os registos anteriores à introdução de _ordemLista não podem depender
-  // da ordem lexicográfica dos IDs no IndexedDB. O Nº de processo é sequencial
-  // no sistema e serve de referência estável para esses registos antigos.
-  const processo=String(aluno&&aluno.processo!=null?aluno.processo:'').trim();
-  const ordemProcesso=/^\d+$/.test(processo)?Number(processo):0;
-  if(Number.isFinite(ordemProcesso)&&ordemProcesso>0)return ordemProcesso;
+function _sgeRosterExplicitOrderValue(aluno){
   const ordem=Number(aluno&&aluno._ordemLista);
   return Number.isFinite(ordem)&&ordem>0?ordem:0;
 }
-function _sgeNextRosterOrder(alunos,classe,turma,ano){
-  let max=0;
-  (alunos||[]).forEach(a=>{
-    if(String(a.classe||'')!==String(classe||'')||String(a.turma||'')!==String(turma||'')||String(a.anoLectivo||'')!==String(ano||''))return;
-    max=Math.max(max,_sgeRosterOrderValue(a));
+function _sgeRosterProcessValue(aluno){
+  const processo=String(aluno&&aluno.processo!=null?aluno.processo:'').trim();
+  const valor=/^\d+$/.test(processo)?Number(processo):0;
+  return Number.isFinite(valor)&&valor>0?valor:0;
+}
+function _sgeRosterOrderMap(alunos){
+  const grupos=new Map(),resultado=new Map();
+  (alunos||[]).forEach((aluno,index)=>{
+    if(!aluno||!aluno.id)return;
+    const chave=JSON.stringify([String(aluno.classe||''),String(aluno.turma||''),String(aluno.anoLectivo||'')]);
+    if(!grupos.has(chave))grupos.set(chave,[]);
+    grupos.get(chave).push({aluno,index});
   });
+  grupos.forEach(itens=>{
+    const antigos=itens.filter(x=>!_sgeRosterExplicitOrderValue(x.aluno));
+    const comOrdem=itens.filter(x=>_sgeRosterExplicitOrderValue(x.aluno)>0);
+    // Para registos antigos, usar o Nº de processo numérico; se não existir,
+    // manter a posição recebida do IndexedDB como último critério estável.
+    antigos.sort((a,b)=>{
+      const pa=_sgeRosterProcessValue(a.aluno),pb=_sgeRosterProcessValue(b.aluno);
+      if(pa&&pb&&pa!==pb)return pa-pb;
+      if(pa&&!pb)return -1;
+      if(pb&&!pa)return 1;
+      return a.index-b.index;
+    });
+    antigos.forEach((item,index)=>resultado.set(String(item.aluno.id),index+1));
+    const base=antigos.length;
+    comOrdem.forEach(item=>resultado.set(String(item.aluno.id),base+_sgeRosterExplicitOrderValue(item.aluno)));
+  });
+  return resultado;
+}
+function _sgeNextRosterOrder(alunos,classe,turma,ano){
+  const grupo=(alunos||[]).filter(a=>
+    String(a.classe||'')===String(classe||'')&&
+    String(a.turma||'')===String(turma||'')&&
+    String(a.anoLectivo||'')===String(ano||'')
+  );
+  const ordens=_sgeRosterOrderMap(grupo);
+  let max=0;
+  ordens.forEach(valor=>{max=Math.max(max,valor);});
   return max+1;
 }
 
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
   let todos = await getAllAlunosAno();
+  const _ordemListaPorAluno=_sgeRosterOrderMap(todos);
   const _anomaliasAlunos = _sgeAnalisarAnomaliasAlunos(todos);
   const _filtroAnomalia = gv('al-anomalia');
   // Conta alunos afectados sem duplicar quem apresenta mais de uma anomalia.
@@ -6299,7 +6328,7 @@ async function loadAlunos(){
     });
   } else {
     const posicaoOriginal=new Map(alunos.map((a,i)=>[String(a.id),i]));
-    alunos.sort((a,b)=>String(a.classe||'').localeCompare(String(b.classe||''),'pt',{numeric:true}) || String(a.turma||'').localeCompare(String(b.turma||''),'pt',{numeric:true}) || _sgeRosterOrderValue(a)-_sgeRosterOrderValue(b) || posicaoOriginal.get(String(a.id))-posicaoOriginal.get(String(b.id)));
+    alunos.sort((a,b)=>String(a.classe||'').localeCompare(String(b.classe||''),'pt',{numeric:true}) || String(a.turma||'').localeCompare(String(b.turma||''),'pt',{numeric:true}) || (_ordemListaPorAluno.get(String(a.id))||0)-(_ordemListaPorAluno.get(String(b.id))||0) || posicaoOriginal.get(String(a.id))-posicaoOriginal.get(String(b.id)));
   }
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
@@ -6918,7 +6947,8 @@ async function loadMP(){
     String(a.turma || '').trim() === String(t || '').trim()
   );
   const _mpPosicaoOriginal=new Map(alunos.map((a,i)=>[String(a.id),i]));
-  alunos.sort((a,b)=>_sgeRosterOrderValue(a)-_sgeRosterOrderValue(b) || _mpPosicaoOriginal.get(String(a.id))-_mpPosicaoOriginal.get(String(b.id)));
+  const _mpOrdemListaPorAluno=_sgeRosterOrderMap(alunosTodoMP);
+  alunos.sort((a,b)=>(_mpOrdemListaPorAluno.get(String(a.id))||0)-(_mpOrdemListaPorAluno.get(String(b.id))||0) || _mpPosicaoOriginal.get(String(a.id))-_mpPosicaoOriginal.get(String(b.id)));
   if(!alunos.length){
     const semTurma = alunosTodoMP.filter(a =>
       String(a.classe || '').trim() === String(c || '').trim() &&
