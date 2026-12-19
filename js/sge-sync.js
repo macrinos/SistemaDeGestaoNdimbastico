@@ -1473,8 +1473,20 @@
         const customKey = _customConfigStorageKey('config', 'permissoes_professores');
         try {
           const raw = localStorage.getItem(customKey);
-          if (raw) aEnviar.push({ store: '__custom_config__', table: 'config', id: 'permissoes_professores', data: JSON.parse(raw) });
-        } catch(e) { console.warn('[SGE-SYNC] Configuração local pendente inválida:', e); }
+          if (raw) {
+            const localConfig = JSON.parse(raw);
+            const remoteSnap = await fb.getDoc(fb.doc(fb.collection(fb.db, 'config'), 'permissoes_professores'));
+            const remoteConfig = remoteSnap && remoteSnap.exists && remoteSnap.exists() ? remoteSnap.data() : null;
+            if (remoteConfig && _syncRecordsEqual(localConfig, remoteConfig)) {
+              localStorage.removeItem(customKey);
+              _localWriteQueue.delete('config/permissoes_professores');
+            } else {
+              aEnviar.push({ store: '__custom_config__', table: 'config', id: 'permissoes_professores', data: localConfig });
+            }
+          }
+        } catch(e) {
+          console.warn('[SGE-SYNC] Configuração local pendente não comparada; será preservada:', e);
+        }
       }
       if (ss) ss.textContent = '☁️ A enviar ' + aEnviar.length + ' registo(s) local(is)...';
       const result = await _sendLocalRecords(aEnviar);
