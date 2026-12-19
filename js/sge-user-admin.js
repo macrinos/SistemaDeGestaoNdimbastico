@@ -16,11 +16,27 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const toast = (m,t) => (window.toast || console.log)(m,t || 'info');
   const isAdmin = () => !!(window.currentUser && window.currentUser.profileRole === 'admin' && window.currentUser.status === 'approved');
+  const isVip = () => isAdmin() && window.currentUser.isVip === true;
 
   async function invoke(action, payload) {
     const client = sb();
     if (!client) throw new Error('Cliente Supabase indisponível.');
-    const result = await client.functions.invoke('manage-users', {body:Object.assign({action:action},payload || {})});
+    const rawGeneration = window._SGE_RESET_GENERATION;
+    if (rawGeneration === null || rawGeneration === undefined || rawGeneration === '') {
+      throw new Error('Geração de segurança indisponível. Recarregue a aplicação antes de efectuar alterações.');
+    }
+    const generation = Number(rawGeneration);
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error('Geração de segurança inválida. Recarregue a aplicação antes de efectuar alterações.');
+    }
+    const headers = { ...(client.functions && client.functions.headers ? client.functions.headers : {}) };
+    const clientInfoKey = Object.keys(headers).find(key => key.toLowerCase() === 'x-client-info') || 'x-client-info';
+    const clientInfoBase = String(headers[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+    headers[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+    const result = await client.functions.invoke('manage-users', {
+      body: Object.assign({action:action},payload || {}),
+      headers
+    });
     if (result.error) {
       let message = result.error.message || 'Erro na operação.';
       try { if (result.error.context && result.error.context.json) { const b = await result.error.context.json(); message = b.error || message; } } catch (_) {}
@@ -32,12 +48,24 @@
 
   function ensureInviteButton() {
     const actions = document.querySelector('#tab-users .sh-actions');
-    if (!actions || actions.querySelector('#btn-invite-user')) return;
-    const button = document.createElement('button');
-    button.id = 'btn-invite-user'; button.className = 'btn btn-p btn-sm';
-    button.textContent = '＋ Criar utilizador';
-    button.addEventListener('click', function(){ editor(null); });
-    actions.prepend(button);
+    if (!actions) return;
+    let button = actions.querySelector('#btn-invite-user');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'btn-invite-user';
+      button.className = 'btn btn-p btn-sm';
+      button.type = 'button';
+      button.textContent = '＋ Criar utilizador';
+      actions.prepend(button);
+    }
+    if (!actions.querySelector('#btn-reconcile-generated-users')) {
+      const reconcile = document.createElement('button');
+      reconcile.id = 'btn-reconcile-generated-users';
+      reconcile.className = 'btn btn-s btn-sm';
+      reconcile.type = 'button';
+      reconcile.textContent = '↻ Corrigir contas incompletas';
+      actions.appendChild(reconcile);
+    }
   }
 
   function checks(id, items, selected, labelFn) {
@@ -49,13 +77,36 @@
         esc(labelFn ? labelFn(value,label) : label) + '</label>';
     }).join('');
   }
+  function showTemporaryCredentials(modal, result, name, email) {
+    const password = String(result.temporaryPassword || '');
+    modal.innerHTML =
+      '<div class="mo-box" style="max-width:560px">' +
+      '<div class="mo-hd"><div class="mo-title">✓ Conta criada</div><button class="mo-close" type="button" data-close-created>✕</button></div>' +
+      '<div class="alert a-in">A conta foi criada sem enviar qualquer e-mail. Entregue estas credenciais ao utilizador em privado.</div>' +
+      '<div class="fg"><label class="fl">Nome</label><div class="fc">' + esc(name) + '</div></div>' +
+      '<div class="fg"><label class="fl">E-mail de acesso</label><div class="fc">' + esc(email) + '</div></div>' +
+      '<div class="fg"><label class="fl">Palavra-passe temporária</label><div style="display:flex;gap:6px"><input class="fc" id="sge-created-password" readonly value="' + esc(password) + '" style="font-family:monospace;font-weight:700"><button class="btn btn-s" type="button" id="sge-copy-created-password">Copiar</button></div></div>' +
+      '<div class="alert a-wa">No primeiro acesso, o utilizador terá obrigatoriamente de definir uma palavra-passe pessoal.</div>' +
+      '<div class="mo-ft"><button class="btn btn-p" type="button" data-close-created>Fechar</button></div></div>';
+    modal.querySelectorAll('[data-close-created]').forEach(function(button){button.addEventListener('click',function(){modal.remove();});});
+    const copyButton=modal.querySelector('#sge-copy-created-password');
+    copyButton.addEventListener('click',async function(){
+      const field=modal.querySelector('#sge-created-password');
+      try {
+        if(navigator.clipboard&&navigator.clipboard.writeText) await navigator.clipboard.writeText(password);
+        else {field.select();document.execCommand('copy');}
+        copyButton.textContent='Copiado';
+      } catch(_) {field.focus();field.select();copyButton.textContent='Seleccionar e copiar';}
+    });
+  }
+
   function editor(user) {
     const editing = !!user, modal = document.createElement('div');
     if (document.getElementById('sge-user-editor')) document.getElementById('sge-user-editor').remove();
     modal.id = 'sge-user-editor'; modal.className = 'mo open'; modal.style.zIndex = '10050';
     const role = user ? (user.profileRole || user.role) : 'director';
     const roleOpts = Object.keys(ROLES).map(function(k){return '<option value="'+k+'" '+(role===k?'selected':'')+'>'+ROLES[k]+'</option>';}).join('');
-    const status = user ? user.status : 'pending';
+    const status = user ? user.status : 'active';
     const statusOpts = ['pending','active','blocked'].map(function(k){return '<option value="'+k+'" '+(status===k?'selected':'')+'>'+({pending:'Pendente',active:'Activo',blocked:'Bloqueado'}[k])+'</option>';}).join('');
     modal.innerHTML =
       '<div class="mo-box" style="max-width:700px;max-height:92vh;overflow:auto">' +
@@ -69,8 +120,8 @@
       '<div class="fg"><label class="fl">Disciplinas</label><div id="sge-user-discs" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:5px">'+checks('disc',DISC,user?user.disciplinas||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Classes</label><div id="sge-user-classes" style="display:flex;flex-wrap:wrap;gap:10px">'+checks('classes',CLASSES,user?user.classes||[]:[])+'</div></div>' +
       '<div class="fg"><label class="fl">Turmas</label><div id="sge-user-turmas" style="display:flex;flex-wrap:wrap;gap:8px">'+checks('turmas',TURMAS,user?user.turmas||[]:[])+'</div></div></div>' +
-      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será enviado um convite por e-mail. Para membros da direcção e outros funcionários sem horário, seleccione o cargo correspondente e deixe as atribuições pedagógicas vazias.')+'</div>' +
-      '<div class="mo-ft"><button class="btn btn-s" type="button" data-close-user>Cancelar</button><button class="btn btn-p" type="button" id="sge-user-save">'+(editing?'Guardar alterações':'Enviar convite')+'</button></div></div>';
+      '<div class="alert a-in" style="margin-top:10px">'+(editing?'As alterações serão aplicadas ao perfil e às permissões no servidor.':'Será criada uma conta directamente, sem envio de e-mail. A palavra-passe temporária será apresentada no final. Para membros da direcção e outros funcionários sem horário, deixe as atribuições pedagógicas vazias.')+'</div>' +
+      '<div class="mo-ft"><button class="btn btn-s" type="button" data-close-user>Cancelar</button><button class="btn btn-p" type="button" id="sge-user-save">'+(editing?'Guardar alterações':'Criar utilizador')+'</button></div></div>';
     document.body.appendChild(modal);
     modal.querySelectorAll('[data-close-user]').forEach(function(b){b.addEventListener('click',function(){modal.remove();});});
     const roleSelect=modal.querySelector('#sge-user-role');
@@ -90,11 +141,13 @@
         if(editing) {
           await invoke('update',{id:user.id,full_name:name,role:roleValue,status:statusValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
           toast('Utilizador actualizado.','success');
+          modal.remove();
+          await loadUsers();
         } else {
-          await invoke('invite',{full_name:name,email:email,role:roleValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
-          toast('Utilizador criado. Foi enviado um convite para '+email+'.','success');
+          const result=await invoke('create_user',{full_name:name,email:email,role:roleValue,status:statusValue,disciplinas:disciplinas,classes:classes,turmas:turmas});
+          showTemporaryCredentials(modal,result,name,email);
+          loadUsers();
         }
-        modal.remove();await loadUsers();
       } catch(e){toast(e.message,'error');button.disabled=false;button.textContent=editing?'Guardar alterações':'Criar utilizador';}
     });
   }
@@ -125,7 +178,8 @@
   }
 
   async function loadUsers() {
-    if(!isAdmin())return;
+    ensureInviteButton();
+    if(!isVip())return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
     loading=true;pendingDiv.innerHTML='<div class="empty">A carregar utilizadores…</div>';
@@ -137,7 +191,6 @@
       const others=cache.filter(function(u){return (u.status==='active'||u.status==='blocked')&&u.id!==window.currentUser.id;}).filter(matches);
       pendingDiv.innerHTML=pending.length?pending.map(function(u){return card(u,true);}).join(''):'<div class="empty"><div class="empty-ico">✉️</div><h3>Não existem utilizadores pendentes</h3></div>';
       approvedDiv.innerHTML=others.length?others.map(function(u){return card(u,false);}).join(''):'<div class="empty"><div class="empty-ico">👤</div><h3>Não existem outros utilizadores</h3></div>';
-      ensureInviteButton();
       ['users-pending-badge','mob-users-badge'].forEach(function(id){const el=document.getElementById(id);if(el){el.textContent=pending.length?String(pending.length):'';el.style.display=pending.length?'':'none';}});
     } catch(e) {
       pendingDiv.innerHTML='<div class="alert a-wa">Erro ao carregar utilizadores: '+esc(e.message)+'</div>';
@@ -146,7 +199,7 @@
   }
 
   async function restoreTeacherSession(id){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode restaurar o primeiro acesso.');
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode restaurar o primeiro acesso.');
     const user=cache.find(function(x){return x.id===id;});
     if(!user||((user.profileRole||user.role)!=='teacher'))throw new Error('A restauração está disponível apenas para contas de professores.');
     if(!confirm('Restaurar o primeiro acesso de '+user.nome+'? A palavra-passe pessoal será substituída pela palavra-passe inicial da conta e o professor terá de a alterar novamente.'))return;
@@ -161,8 +214,8 @@
 
 
   async function generateTeacherAccounts(){
-    if(!isAdmin())throw new Error('Apenas o Administrador pode gerar contas de professores.');
-    if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas?'))return null;
+    if(!isVip())throw new Error('Apenas o Administrador VIP pode gerar contas da Força de Trabalho.');
+    if(!confirm('ATENÇÃO: os endereços @gmail.com são gerados automaticamente e não são verificados como caixas de correio reais. Podem coincidir com endereços existentes e não devem ser usados para recuperação por e-mail. As palavras-passe iniciais são previsíveis e terão de ser alteradas no primeiro acesso.\n\nContinuar com a criação das contas de professores, Direcção e pessoal administrativo?'))return null;
     const button=document.getElementById('btn-gerar-contas-professores');
     const status=document.getElementById('teacher-accounts-status');
     if(button){button.disabled=true;button.textContent='⏳ A gerar contas…';}
@@ -172,7 +225,7 @@
       credentialMap=Array.isArray(result.credentials)?result.credentials:[];
       if(status){
         const errors=(result.conflicts||[]).map(x=>'<li>'+esc(x.name||'Professor')+': '+esc(x.reason||x.error||'Não foi possível criar a conta.')+'</li>').join('');
-        status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+'. Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
+        status.innerHTML='<div class="alert a-in"><b>Processamento concluído.</b> Contas criadas: '+Number(result.created||0)+' (professores: '+Number(result.createdTeachers||0)+'; Direcção/administrativos: '+Number(result.createdStaff||0)+'). Já existentes: '+Number(result.alreadyExisted||0)+'. Problemas: '+Number(result.failed||0)+'.'+(credentialMap.length?'<p>As credenciais iniciais estão disponíveis para exportação em DOCX. Faça a exportação antes de sair desta sessão.</p>':'<p>Não foram geradas novas palavras-passe. As contas já existentes não foram alteradas.</p>')+(errors?'<details style="margin-top:8px"><summary>Ver ocorrências</summary><ul>'+errors+'</ul></details>':'')+'</div>';
       }
       const exportButton=document.getElementById('btn-mapa-credenciais-professores');
       if(exportButton)exportButton.disabled=!credentialMap.length;
@@ -192,10 +245,10 @@
     const xml=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
     const para=(value,bold)=>'<w:p><w:r>'+(bold?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+xml(value)+'</w:t></w:r></w:p>';
     const cell=value=>'<w:tc><w:tcPr><w:tcW w:w="2400" w:type="dxa"/></w:tcPr>'+para(value,false)+'</w:tc>';
-    const rows=[['N.º','Nome do Professor','E-mail de acesso','Palavra-passe inicial'],...credentialMap.map((x,i)=>[String(i+1),x.name,x.email,x.password])];
-    const tr=rows.map((r,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+([700,3600,3900,2600][j])+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="DCE6F1"/>':'')+'</w:tcPr>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('');
+    const rows=[['N.º','Nome','Cargo / Perfil','E-mail de acesso','Palavra-passe inicial'],...credentialMap.map((x,i)=>[String(i+1),x.name,x.cargo||ROLES[x.role]||'Professor',x.email,x.password])];
+    const tr=rows.map((r,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+r.map((v,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+([600,3000,3000,3900,2600][j])+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="DCE6F1"/>':'')+'</w:tcPr>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('');
     const borders='<w:tblBorders><w:top w:val="single" w:sz="6" w:color="777777"/><w:left w:val="single" w:sz="6" w:color="777777"/><w:bottom w:val="single" w:sz="6" w:color="777777"/><w:right w:val="single" w:sz="6" w:color="777777"/><w:insideH w:val="single" w:sz="4" w:color="AAAAAA"/><w:insideV w:val="single" w:sz="4" w:color="AAAAAA"/></w:tblBorders>';
-    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+para('MAPA DE CREDENCIAIS DOS PROFESSORES',true)+para('Sistema de Gestão Escolar — Credenciais iniciais geradas em '+new Date().toLocaleDateString('pt-AO'),false)+para('Por segurança, cada professor deverá alterar a palavra-passe no primeiro acesso. Guarde este documento em local reservado.',false)+'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="700"/><w:gridCol w:w="3600"/><w:gridCol w:w="3900"/><w:gridCol w:w="2600"/></w:tblGrid>'+tr+'</w:tbl><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
+    const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+para('MAPA DE CREDENCIAIS — FORÇA DE TRABALHO',true)+para('Sistema de Gestão Escolar — Credenciais iniciais geradas em '+new Date().toLocaleDateString('pt-AO'),false)+para('Por segurança, cada utilizador deverá alterar a palavra-passe no primeiro acesso. Guarde este documento em local reservado.',false)+'<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'+borders+'</w:tblPr><w:tblGrid><w:gridCol w:w="600"/><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/><w:gridCol w:w="3900"/><w:gridCol w:w="2600"/></w:tblGrid>'+tr+'</w:tbl><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr></w:body></w:document>';
     const zip=new JSZip();
     zip.file('[Content_Types].xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
     zip.file('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
@@ -209,6 +262,36 @@
 
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
+    ensureInviteButton();
+    document.addEventListener('click',async function(e){
+      const button=e.target.closest('#btn-invite-user');
+      if(button){
+        e.preventDefault();
+        if(!isVip()){toast('Apenas o Administrador VIP pode criar utilizadores.','error');return;}
+        editor(null);
+        return;
+      }
+      const reconcile=e.target.closest('#btn-reconcile-generated-users');
+      if(!reconcile)return;
+      e.preventDefault();
+      if(!isVip()){toast('Apenas o Administrador VIP pode reconciliar contas.','error');return;}
+      if(!confirm('O sistema vai associar as contas Auth incompletas aos registos da Força de Trabalho, apenas quando nome, identificador e e-mail coincidirem. As palavras-passe não serão alteradas. Continuar?'))return;
+      reconcile.disabled=true;
+      const oldLabel=reconcile.textContent;
+      reconcile.textContent='A corrigir…';
+      try{
+        const result=await invoke('reconcile_generated_accounts');
+        const total=Number(result.reconciled||0);
+        const failed=Array.isArray(result.failed)?result.failed:[];
+        toast('Contas reconciliadas: '+total+' (professores: '+Number(result.reconciledTeachers||0)+'; Direcção/administrativos: '+Number(result.reconciledStaff||0)+'). Problemas: '+failed.length+'.','success',9000);
+        await loadUsers();
+        if(failed.length){
+          const target=document.getElementById('users-pending');
+          if(target)target.insertAdjacentHTML('afterbegin','<div class="alert a-wa"><b>Contas que precisam de revisão:</b><ul>'+failed.map(x=>'<li>'+esc(x.name||x.email)+': '+esc(x.reason)+'</li>').join('')+'</ul></div>');
+        }
+      }catch(error){toast(error.message,'error');}
+      finally{reconcile.disabled=false;reconcile.textContent=oldLabel;}
+    });
     document.addEventListener('click',async function(e){
       const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject],[data-user-restore]');
       if(!b)return;
@@ -256,6 +339,6 @@
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
-  if(window.currentUser&&window.currentUser.profileRole==='admin')loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
+  if(window.currentUser&&window.currentUser.profileRole==='admin'&&window.currentUser.isVip===true)loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
   console.info('[SGE-USER-ADMIN] Gestão integrada com Supabase Auth.');
 })();

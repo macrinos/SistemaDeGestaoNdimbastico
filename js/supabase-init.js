@@ -452,10 +452,52 @@ async function getDoc(docRef) {
 }
 
 // ── setDoc ────────────────────────────────────────────────────────
+// Histórico é append-only: consultar IDs existentes e inserir apenas os novos.
+// ignoreDuplicates gera resolução ON CONFLICT DO NOTHING, sem exigir UPDATE.
+async function _insertHistoricoRows(rows) {
+  if (!_supabaseClient || !_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+
+  const porId = new Map();
+  for (const row of (rows || [])) {
+    if (row && row.id !== undefined && row.id !== null && String(row.id) !== '') {
+      const id = String(row.id);
+      if (!porId.has(id)) porId.set(id, { ...row, id });
+    }
+  }
+  if (!porId.size) return 0;
+
+  const idsCandidatos = [...porId.keys()];
+  const { data: encontrados, error: erroConsulta } = await _supabaseClient
+    .from('historico')
+    .select('id')
+    .in('id', idsCandidatos);
+  if (erroConsulta) {
+    throw new Error('[historico] Falha ao consultar identificadores existentes: ' + erroConsulta.message);
+  }
+
+  const existentes = new Set((encontrados || [])
+    .filter(row => row && row.id !== undefined && row.id !== null)
+    .map(row => String(row.id)));
+  const novos = [...porId.values()].filter(row => !existentes.has(String(row.id)));
+  if (!novos.length) return 0;
+
+  const { error } = await _supabaseWrite
+    .from('historico')
+    .upsert(novos, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw new Error('[historico] Falha ao inserir novos registos: ' + error.message);
+  return novos.length;
+}
+
 async function setDoc(docRef, data, options) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
 
   const row = _docToSbRow(docRef.id, data);
+
+  // Nunca actualizar um registo histórico já existente.
+  if (docRef.col === 'historico') {
+    await _insertHistoricoRows([row]);
+    return;
+  }
 
   if (options && options.merge) {
     // Ler o documento actual e fazer merge
@@ -479,6 +521,12 @@ async function setDoc(docRef, data, options) {
 // ── updateDoc ─────────────────────────────────────────────────────
 async function updateDoc(docRef, partialData) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+
+  // Histórico é append-only: não ler nem actualizar um registo já existente.
+  if (docRef.col === 'historico') {
+    await _insertHistoricoRows([_docToSbRow(docRef.id, partialData)]);
+    return;
+  }
 
   // Ler documento actual
   const { data: existing, error: readErr } = await _supabaseClient
@@ -520,6 +568,7 @@ function writeBatch() {
 
       // ── Agrupar por colecção ──────────────────────────────────────
       const upsertByCol = new Map(); // col → [{id, data}]
+      const historicoRows = [];      // histórico é append-only
       const deleteByCol = new Map(); // col → [id]
       const mergeOps    = [];        // operações merge (setDoc com merge:true) — individuais
 
@@ -531,13 +580,24 @@ function writeBatch() {
         } else if (op.type === 'set' && op.opts && op.opts.merge) {
           mergeOps.push(op); // merge precisa de leitura prévia — não faz parte do batch
         } else if (op.type === 'set' || op.type === 'update') {
-          if (!upsertByCol.has(col)) upsertByCol.set(col, []);
-          upsertByCol.get(col).push(_docToSbRow(op.ref.id, op.data));
+          const row = _docToSbRow(op.ref.id, op.data);
+          if (col === 'historico') {
+            historicoRows.push(row);
+          } else {
+            if (!upsertByCol.has(col)) upsertByCol.set(col, []);
+            upsertByCol.get(col).push(row);
+          }
         }
       }
 
       // ── Executar tudo em paralelo ─────────────────────────────────
       const promises = [];
+
+      // Histórico: consultar IDs e inserir só os ausentes; conflitos concorrentes
+      // são ignorados no PostgreSQL sem qualquer tentativa de UPDATE.
+      if (historicoRows.length) {
+        promises.push(_insertHistoricoRows(historicoRows));
+      }
 
       // upsert em array por colecção (1 request por colecção)
       for (const [col, rows] of upsertByCol) {
@@ -815,10 +875,9 @@ window.cleanSupabaseData = cleanSupabaseData;
     const generationHeaders = { ..._supabaseClient.rest.headers };
     const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
     const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
-    generationHeaders[clientInfoKey] = clientInfoBase;
+    generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
     generationHeaders['x-sge-generation'] = String(generation);
-      _supabaseClient.headers = generationHeaders;
-      _supabaseClient.rest.headers = generationHeaders;
+    _supabaseClient.headers = generationHeaders;      _supabaseClient.rest.headers = generationHeaders;
       if (_supabaseClient.functions && _supabaseClient.functions.headers) {
         _supabaseClient.functions.headers = { ...generationHeaders };
       }

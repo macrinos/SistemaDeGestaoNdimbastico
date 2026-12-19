@@ -74,7 +74,7 @@
 <script defer src="js/supabase-init.js"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=20261214-users-reconcile2"></script>
+<script defer src="js/sge-sync.js?v=20261219-smart-autosync1"></script>
 
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
@@ -294,12 +294,12 @@
   </button>
   <button class="mob-nav-btn" data-mob-tab="minipautas">
     <span class="mob-icon">📊</span>
-    <span>Pautas</span>
+    <span>Mini-Pautas</span>
   </button>
-  <button class="mob-nav-btn" data-mob-tab="__menu__">
+  <button class="mob-nav-btn" data-mob-tab="more">
     <span class="mob-icon">☰</span>
     <span>Mais</span>
-    <span class="mob-badge" id="mob-users-badge"></span>
+    <span class="mob-badge" id="mbot-more"></span>
   </button>
 </nav>
 
@@ -532,6 +532,7 @@
             <button class="btn btn-s btn-sm" id="btn-imp-excel">📥 Importar Lista</button>
             <button class="btn btn-s btn-sm" id="btn-paste-lista">📋 Colar Lista</button>
             <button class="btn btn-s btn-sm" id="btn-exp-excel">📤 Exportar Excel</button>
+            <button class="btn btn-yl btn-sm" id="btn-relatorio-anomalias">📊 Relatório de Anomalias</button>
             <button class="btn btn-p btn-sm" id="btn-print-lista">🖨️ Imprimir</button>
           </div>
           <details class="alunos-more-actions mais-accoes">
@@ -568,6 +569,7 @@
           <div class="fg"><label class="fl" for="al-cls">Classe</label><select class="fc" id="al-cls"><option value="">Todas</option></select></div>
           <div class="fg"><label class="fl" for="al-trm">Turma</label><select class="fc" id="al-trm"><option value="">Todas</option></select></div>
           <div class="fg"><label class="fl" for="al-per">Período</label><select class="fc" id="al-per"><option value="">Todos</option><option value="Manhã">Manhã</option><option value="Tarde">Tarde</option><option value="Noite">Noite</option></select></div>
+          <div class="fg"><label class="fl" for="al-anomalia">Ocorrências</label><div style="display:flex;align-items:center;gap:8px"><select class="fc" id="al-anomalia" style="flex:1;min-width:0"><option value="">Todas</option><option value="processo">Nº de processo repetido</option><option value="sem-processo">Sem Nº de processo</option><option value="multi-lista">Inscrito em várias listas</option></select><span id="al-anomalia-count" aria-live="polite" title="Alunos com anomalias detectadas" style="white-space:nowrap;font-size:11px;font-weight:700;color:var(--tx2)">0 casos</span></div></div>
         </div>
         <div class="alert a-in" id="dt-info" style="display:none">👩‍🏫 <strong>Director(a) de Turma:</strong> <span id="dt-name"></span></div>
         <div class="tbl-wrap"><table><thead><tr><th>#</th><th>Processo</th><th>Nome</th><th>Sexo</th><th>Idade</th><th>Classe</th><th>Turma</th><th>Período</th><th>Situação</th><th>Acções</th></tr></thead><tbody id="al-tbody"></tbody></table></div>
@@ -908,6 +910,7 @@
       <div class="sh">
         <div class="sh-title">👤 Gestão de Utilizadores</div>
         <div class="sh-actions" style="flex-wrap:wrap;gap:6px">
+          <button class="btn btn-p btn-sm" id="btn-invite-user" type="button">＋ Criar utilizador</button>
           <input type="text" class="fc" id="users-search" style="max-width:220px;padding:7px 10px;font-size:12px" placeholder="🔍 Pesquisar utilizador..." oninput="loadUsers()">
           <button class="btn btn-g btn-sm" id="btn-refresh-users">🔄 Actualizar</button>
           <button class="btn btn-p btn-sm" id="btn-gerar-contas-professores">🔐 Gerar contas/credenciais dos professores</button>
@@ -1894,16 +1897,16 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
           <div class="def-system-grid">
             <div class="card" id="section-autosync-config" style="border:1px solid rgba(34,197,94,.4)">
               <div class="card-title mb" style="margin-bottom:12px;color:#22c55e">🔄 Sincronização Automática</div>
-              <div class="alert a-in mb">Define a frequência de verificação e sincronização automática com o Supabase. A sincronização mantém-se activa em segundo plano.</div>
+              <div class="alert a-in mb">Define de quanto em quanto tempo o sistema compara os dados locais com o Supabase. Só são enviados registos novos ou efectivamente alterados; se estiver tudo igual, não há escrita na base de dados.</div>
               <div class="def-setting-inline">
-                <label for="d-autosync-interval">Intervalo</label>
+                <label for="d-autosync-interval">Intervalo de verificação</label>
                 <select class="fc" id="d-autosync-interval">
-                  <option value="120000">A cada 2 minutos (padrão)</option>
                   <option value="300000">A cada 5 minutos</option>
-                  <option value="600000">A cada 10 minutos</option>
                   <option value="1800000">A cada 30 minutos</option>
                   <option value="3600000">A cada 1 hora</option>
-                        </select>
+                  <option value="86400000">A cada 24 horas</option>
+                  <option value="0">Desligado</option>
+                </select>
                 <button class="btn btn-g btn-sm" id="btn-salvar-autosync">💾 Aplicar</button>
               </div>
               <div id="autosync-status" class="def-muted-status"></div>

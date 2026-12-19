@@ -57,6 +57,36 @@ const ALL_BTNS = [
   {id:'btn-print-dados',    label:'Imprimir Dados Alunos'},
   {id:'btn-exp-excel-est',  label:'Exportar Excel (Estatística)'},
   {id:'btn-print-est',      label:'Imprimir Relatório Estatística'},
+  // Acções adicionais existentes na interface que também devem ser configuráveis.
+  {id:'btn-conf-todos',       label:'Confirmar Todos os Alunos'},
+  {id:'btn-exp-conf-docx',    label:'Exportar Confirmações (DOCX)'},
+  {id:'btn-relatorio-anomalias', label:'Relatório de Anomalias'},
+  {id:'btn-imp-modelo',       label:'Importar Lista (Modelo)'},
+  {id:'btn-migrar-xlsm',      label:'Migrar do SGE Excel (XLSM)'},
+  {id:'btn-paste-lista-st',   label:'Colar Lista (Alunos sem Turma)'},
+  {id:'btn-sel-alunos-st',    label:'Seleccionar Alunos sem Turma'},
+  {id:'btn-add-turmas-st',    label:'Adicionar Alunos sem Turma às Turmas'},
+  {id:'btn-dist-aleatoria-st',label:'Distribuir Alunos Aleatoriamente'},
+  {id:'btn-add-sel-st',       label:'Adicionar Alunos Seleccionados'},
+  {id:'btn-edit-rec-pg',      label:'Editar Pauta Geral'},
+  {id:'btn-concluir-conselho',label:'Concluir Conselho de Notas'},
+  {id:'btn-exportar-actas',   label:'Exportar Actas do Conselho'},
+  {id:'btn-edit-ter',         label:'Editar Termo de Frequência'},
+  {id:'btn-certificados-zip',label:'Exportar Certificados Seleccionados (ZIP)'},
+  {id:'btn-calcular-medias-cert',label:'Calcular Médias dos Certificados'},
+  {id:'btn-salvar-medias-cert',label:'Guardar Médias dos Certificados'},
+  {id:'btn-export-hist',     label:'Exportar Histórico Escolar'},
+  {id:'btn-limpar-hist',     label:'Limpar Histórico Escolar'},
+  {id:'btn-hist-filtrar',    label:'Filtrar Histórico Escolar'},
+  {id:'btn-novo-comunicado', label:'Criar Comunicado'},
+  {id:'btn-nova-conversa',   label:'Iniciar Nova Conversa'},
+  {id:'btn-editar-desistidos',label:'Bloquear Edição dos Desistidos'},
+  {id:'btn-toggle-desistidos-pt',label:'Mostrar/Ocultar Notas dos Desistidos (Pauta Trimestral)'},
+  {id:'btn-toggle-desistidos-pg',label:'Mostrar/Ocultar Notas dos Desistidos (Pauta Geral)'},
+  {id:'btn-pn-import',         label:'Importar Notas Coladas'},
+  {id:'btn-nc-publicar',       label:'Publicar Comunicado'},
+  {id:'btn-iniciar-conversa',  label:'Iniciar Conversa'},
+  {id:'btn-exp-ano-completo',  label:'Exportar Ano Completo (PDF)'},
 ];
 
 const DOCS = [
@@ -105,7 +135,7 @@ let isVip = false;
 // Cache do roster declarado no topo para evitar Temporal Dead Zone durante o arranque.
 let _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
 // Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
-window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin'); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin') ? '' : 'none'; };
+window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin' && user.isVip === true); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin' && isVip) ? '' : 'none'; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
 // Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
@@ -209,15 +239,10 @@ function fbWrite(col, id, data) {
     return;
   }
   _queueDoc(col, id, clean);
-  if (!SB) return;
-  if (_isQuotaExcedida()) return;
+  if (!SB || _sbManualPaused || _isQuotaExcedida()) return;
   if (col === 'historico') return; // histórico: só sync manual
-  // CORRECÇÃO BUG5: fbWrite apenas enfileira o doc localmente.
-  // A quota só é contada durante flushSyncQueue (sincronização agendada).
-  // Isto garante que a quota só é consumida no intervalo configurado.
-  _fbWriteLocal(col, id, clean);
-  _syncQueue.delete(col + '/' + id);
-  // NÃO contar quota aqui — é contada em flushSyncQueue
+  // A escrita fica na fila até ao intervalo configurado ou sync manual.
+  scheduleAutoSync();
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -382,10 +407,25 @@ const dbPut = async (store, obj) => {
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     syncApi.registarAlteracao(store, preparado);
   }
+  if (store === 'alunos' || store === 'notas') {
+    if (typeof window._sgeActualizarCacheRegisto === 'function') window._sgeActualizarCacheRegisto(store, preparado);
+    else if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  }
+  if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
+    window._sgeInvalidarPautasPorRegisto(store, preparado);
+  }
   return result;
 };
 const dbDel = async (store, key) => {
+  const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
+  if (store === 'alunos' || store === 'notas') {
+    if (typeof window._sgeRemoverCacheRegisto === 'function') window._sgeRemoverCacheRegisto(store, anterior || { id: key });
+    else if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  }
+  if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
+    window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
+  }
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);
@@ -577,6 +617,45 @@ function _invalidarCache(store) {
   if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
 window._invalidarCache = _invalidarCache;
+
+function _sgeActualizarCacheRegisto(store, record) {
+  if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
+  const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  const ano = String(record.anoLectivo || '');
+  const actualizarArray = rows => {
+    if (!Array.isArray(rows)) return;
+    const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
+    if (idx >= 0) rows[idx] = record;
+    else if (ano && String(S.ano || '') === ano) rows.push(record);
+  };
+  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
+  if (ano) {
+    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
+    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
+  } else {
+    _invalidarCache(store);
+  }
+}
+function _sgeRemoverCacheRegisto(store, record) {
+  if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
+  const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  const actualizarArray = rows => {
+    if (!Array.isArray(rows)) return;
+    const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
+    if (idx >= 0) rows.splice(idx, 1);
+  };
+  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
+  const ano = String(record.anoLectivo || '');
+  if (ano) {
+    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
+    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
+  } else {
+    _invalidarCache(store);
+  }
+}
+window._sgeActualizarCacheRegisto = _sgeActualizarCacheRegisto;
+window._sgeRemoverCacheRegisto = _sgeRemoverCacheRegisto;
+
 
 // Propaga uma nota confirmada/local para todos os consumidores da aplicação.
 // "realtime" é tratado pelo SGESync, que também recarrega a aba activa.
@@ -1186,7 +1265,6 @@ function _iniciarListeners() {
       if (!window.SGESync || !window.SGESync.estaActivo()) {
         await _sincronizarDoSupabase();
       }
-      flushSyncQueue(true);
     }, 500);
   }
 }
@@ -1363,14 +1441,16 @@ function initSupabase() {
   window.addEventListener('online', () => {
     isOnline = true;
     updateSBStatus('online');
-    // Ao voltar online, enviar tudo que ficou pendente
-    if (SB) {
-    // Recuperar notas pendentes de sessões anteriores antes do primeiro flush
-    setTimeout(async () => {
-      await _marcarDocsPendentes();
-      flushSyncQueue(true);
-    }, 1000);
-  }
+    if (SB && _getAutoSyncInterval() > 0) {
+      setTimeout(async () => {
+        await _marcarDocsPendentes();
+        // O módulo SGESync faz a comparação integral nesta reconexão.
+        // Aqui só se recupera a fila legada de comunicados/conversas.
+        if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+          await flushSyncQueue(true);
+        }
+      }, 8000);
+    }
   });
   window.addEventListener('offline', () => {
     // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
@@ -1749,7 +1829,9 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && SB) setTimeout(() => flushSyncQueue(true), 500);
+  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
+    setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
+  }
 }
 
 function updateSBStatus(status) {
@@ -1867,11 +1949,24 @@ function _fbWriteLocal(col, id, data) {
   }
 }
 
+// Comparação determinística para as filas legadas (comunicados e conversas).
+function _autoSyncComparableValue(value) {
+  if (Array.isArray(value)) return value.map(_autoSyncComparableValue);
+  if (!value || typeof value !== 'object') return value;
+  const ignored = new Set(['_syncPending', '_updatedAt', 'updatedAt', 'updated_at']);
+  const result = {};
+  Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
+    result[key] = _autoSyncComparableValue(value[key]);
+  });
+  return result;
+}
+function _autoSyncRecordsEqual(local, remote) {
+  try {
+    return JSON.stringify(_autoSyncComparableValue(local)) === JSON.stringify(_autoSyncComparableValue(remote));
+  } catch (_) { return false; }
+}
+
 // ─── flushSyncQueue ────────────────────────────────────────────────────────────
-// Agrupa docs por colecção e envia cada grupo num único writeBatch.commit().
-// writeBatch() do supabase-init.js usa upsert(array) por colecção → 1 request
-// por colecção em vez de 1 setDoc por documento.
-// Exemplo: 40 alunos + 40 notas → 2 requests em paralelo em vez de 80 sequenciais.
 let _flushInProgress = false;
 async function flushSyncQueue(silent, incluirHistorico) {
   if (!SB) return;
@@ -1885,7 +1980,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
   _flushInProgress = true;
   const ss = document.getElementById('sync-status');
   const items = [..._syncQueue.values()];
-  const paraEnviar = incluirHistorico ? items : items.filter(x => x.col !== 'historico');
+  let paraEnviar = incluirHistorico ? items : items.filter(x => x.col !== 'historico');
 
   if (paraEnviar.length === 0) {
     _flushInProgress = false;
@@ -1895,25 +1990,46 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
+    // Consultar apenas os documentos que estão efectivamente na fila.
+    // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
+    const diferentes = [];
+    for (const item of paraEnviar) {
+      const ref = SB.doc(SB.collection(SB.db, item.col), String(item.id));
+      const snap = await SB.getDoc(ref);
+      const remoto = snap && snap.exists && snap.exists() ? snap.data() : null;
+      const key = item.col + '/' + item.id;
+      if (remoto && _autoSyncRecordsEqual(item.data, remoto)) {
+        if (_syncQueue.get(key) === item) _syncQueue.delete(key);
+        continue;
+      }
+      diferentes.push(item);
+    }
+    paraEnviar = diferentes;
+    if (paraEnviar.length === 0) {
+      if (ss) ss.textContent = '✅ Comparação concluída — não existem diferenças para enviar.';
+      updateSBStatus(isOnline ? 'online' : 'offline');
+      return;
+    }
+
     // ── writeBatch: 1 upsert por colecção em vez de 1 setDoc por doc ─────────
-    // SB.writeBatch() disponível via supabase-init.js — agrupa por colecção
-    // e executa em paralelo (Promise.all internamente no commit()).
     const useBatch = typeof SB.writeBatch === 'function';
 
     if (useBatch) {
       const batch = SB.writeBatch();
+      const batchItems = [];
       for (const item of paraEnviar) {
         if (_isQuotaExcedida()) break;
         const clean = cleanSupabaseData(item.data);
         if (!clean || typeof clean !== 'object' || Array.isArray(clean)) continue;
-        batch.set(
-          { col: item.col, id: item.id, _isDocRef: true },
-          clean
-        );
-        _syncQueue.delete(item.col + '/' + item.id);
-        _quotaAddOps(1);
+        batch.set({ col: item.col, id: item.id, _isDocRef: true }, clean);
+        batchItems.push(item);
       }
-      await batch.commit();
+      if (batchItems.length) await batch.commit();
+      for (const item of batchItems) {
+        const key = item.col + '/' + item.id;
+        if (_syncQueue.get(key) === item) _syncQueue.delete(key);
+      }
+      if (batchItems.length) _quotaAddOps(batchItems.length);
     } else {
       // Fallback: comportamento anterior (paralelo por colecção via Promise.all)
       const porColeccao = new Map();
@@ -1929,7 +2045,8 @@ async function flushSyncQueue(silent, incluirHistorico) {
             if (_isQuotaExcedida()) break;
             try {
               _fbWriteLocal(item.col, item.id, item.data);
-              _syncQueue.delete(item.col + '/' + item.id);
+              const key = item.col + '/' + item.id;
+              if (_syncQueue.get(key) === item) _syncQueue.delete(key);
               _quotaAddOps(1);
             } catch(e) {
               console.warn('[sync] Erro ao enfileirar', item.col + '/' + item.id, e.message || e);
@@ -1941,7 +2058,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
       await Promise.all(promises);
     }
 
-    const enviados = paraEnviar.length - _syncQueue.size;
+    const enviados = paraEnviar.filter(item => !_syncQueue.has(item.col + '/' + item.id)).length;
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
@@ -2054,51 +2171,86 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
   }
 }
 
-// scheduleAutoSync — debounce usando intervalo configurado nas Definições
-// Agrupa todas as edições do intervalo numa única operação batch
+// A sincronização automática verifica diferenças; não envia dados intactos.
+let _autoSyncRunPromise = null;
+let _lastAutoSyncRunAt = 0;
+
 function scheduleAutoSync() {
-  if (_isQuotaExcedida()) return;
-  clearTimeout(autoSyncTimer);
-  const interval = _getAutoSyncInterval(); // respeita config do utilizador
-  if (!interval) return; // autoSync desactivado
-  autoSyncTimer = setTimeout(() => {
-    if (SB && isOnline) flushSyncQueue(true); // rápido: só a queue
-  }, interval);
+  if (_getAutoSyncInterval() <= 0) return;
+  window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
-// Iniciar sincronização automática periódica
+async function _executarVerificacaoAutoSync(forcar) {
+  const interval = _getAutoSyncInterval();
+  if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
+  if (_autoSyncRunPromise) return _autoSyncRunPromise;
+  if (!forcar && _lastAutoSyncRunAt && Date.now() - _lastAutoSyncRunAt < interval) return;
+
+  _autoSyncRunPromise = (async () => {
+    try {
+      const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
+      if (temFilaAutomatica) await flushSyncQueue(true);
+      if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+        _lastAutoSyncRunAt = Date.now();
+        return;
+      }
+      if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+        // Em cada intervalo, comparar TODAS as colecções locais com o servidor.
+        // Não usar pendingOnly: esse modo não detecta alterações remotas em registos
+        // que não tenham uma escrita local pendente.
+        const resultado = await window.SGESync.sincronizarTudo({ silent: true });
+        if (resultado && resultado.falhas) {
+          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes; a comparação será repetida no próximo intervalo.');
+        }
+        // Os registos novos e as alterações remotas são recebidos pelos listeners
+        // em tempo real. A rotina de carga inicial fica reservada ao login e à
+        // reconexão, evitando leituras e regravações redundantes em cada intervalo.
+      } else {
+        await _syncAllUnsyncedDocs(true, false);
+      }
+      _lastAutoSyncRunAt = Date.now();
+      window.__SGE_AUTO_SYNC_DIRTY = false;
+    } catch (error) {
+      console.warn('[SGE-AUTO-SYNC] Verificação automática adiada:', error && (error.message || error));
+    } finally {
+      _autoSyncRunPromise = null;
+    }
+  })();
+  return _autoSyncRunPromise;
+}
+
 function iniciarAutoSyncPeriodico() {
   if (autoSyncInterval) clearInterval(autoSyncInterval);
+  autoSyncInterval = null;
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = null;
+
   const interval = _getAutoSyncInterval();
   if (interval === 0) {
-    console.log('🚫 Sincronização automática desactivada');
+    console.log('🚫 Sincronização automática desligada; a sincronização manual continua disponível.');
     _atualizarStatusAutoSync();
     return;
   }
-  autoSyncInterval = setInterval(() => {
-    if (SB && isOnline && !_isQuotaExcedida()) {
-      console.log('🔄 Sincronização automática — intervalo: ' + (interval/1000) + 's');
-      flushSyncQueue(true);
-    }
-  }, interval);
-  console.log('🔄 Sincronização automática: a cada ' + (interval/1000) + 's');
+  autoSyncInterval = setInterval(() => _executarVerificacaoAutoSync(false), interval);
+  console.log('🔄 Verificação comparativa automática: a cada ' + (interval/60000) + ' minuto(s).');
   _atualizarStatusAutoSync();
 }
 
 function _getAutoSyncInterval() {
-  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
+  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
   try {
-    const valorGuardado = Number(localStorage.getItem('sge_autosync_interval'));
-    if (permitidos.includes(valorGuardado)) return valorGuardado;
+    const guardado = localStorage.getItem('sge_autosync_interval');
+    if (guardado !== null && guardado !== '') {
+      const valorGuardado = Number(guardado);
+      if (permitidos.includes(valorGuardado)) return valorGuardado;
+    }
   } catch(_) {}
-  // A sincronização automática é obrigatória para proteger os dados pendentes.
-  // Valores antigos/inválidos (incluindo 0) são normalizados para o padrão de 2 minutos.
-  return 120000;
+  return 300000;
 }
 
 function _setAutoSyncInterval(ms) {
-  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
-  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 120000;
+  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
+  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 300000;
   try { localStorage.setItem('sge_autosync_interval', String(intervalo)); } catch(_) {}
 }
 
@@ -2108,17 +2260,14 @@ function _atualizarStatusAutoSync() {
   const v = _getAutoSyncInterval();
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
   if (v === 0) {
-    el.innerHTML = '🚫 <strong>Desactivada</strong> — os dados apenas sincronizam manualmente. '
-      + '<span style="color:var(--green)">✅ Quota da BD preservada ao máximo.</span>';
+    el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
+      + 'A sincronização manual e a recepção em tempo real continuam disponíveis.';
   } else {
-    const labels = {120000:'2 minutos',300000:'5 minutos',600000:'10 minutos',1800000:'30 minutos',3600000:'1 hora'};
+    const labels = {300000:'5 minutos',1800000:'30 minutos',3600000:'1 hora',86400000:'24 horas'};
     const label = labels[v] || Math.round(v/60000)+' min';
-    // CORRECÇÃO BUG5: quota só é usada durante sincronizações agendadas
-    el.innerHTML = '✅ <strong>Activa</strong> — a sincronizar a cada <strong>'+label+'</strong>. '
-      + '<span style="color:var(--tx3);font-size:10px">📊 Quota hoje: <strong>'+qHoje+'</strong> ops — '
-      + 'só é usada durante as sincronizações agendadas.</span>';
+    el.innerHTML = '✅ <strong>Activa</strong> — compara os dados a cada <strong>'+label+'</strong> '
+      + 'e só envia diferenças. <span style="color:var(--tx3);font-size:10px">Quota hoje: <strong>'+qHoje+'</strong> operações.</span>';
   }
-  // Actualizar o select se estiver visível
   const sel = document.getElementById('d-autosync-interval');
   if (sel) sel.value = String(v);
 }
@@ -2159,7 +2308,12 @@ async function syncToSupabase(silent) {
   updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
-    // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
+    // 1. A sincronização manual ignora o intervalo e inclui todas as filas.
+    if (_syncQueue.size) {
+      await flushSyncQueue(true, true);
+      if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+    }
+    // 2. Reconciliar os registos locais com o servidor.
     if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
       const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
       if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
@@ -2676,7 +2830,7 @@ async function login() {
     await dbPut('users', user).catch(() => {});
     _clearRateLimit(email);
     currentUser = user;
-    isVip = await calcIsVip(user);
+    isVip = await calcIsVip(user); user.isVip = isVip;
     try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
     logAction('login', 'sistema', user.nome + ' entrou (nova senha após reset)');
     toast('✅ Nova senha definida com sucesso!', 'success');
@@ -2710,7 +2864,7 @@ async function login() {
   // ── 10. Login bem-sucedido ──
   _clearRateLimit(email);
   currentUser = user;
-  isVip = await calcIsVip(user);
+  isVip = await calcIsVip(user); user.isVip = isVip;
   // Guardar ID da sessão para restauração automática ao recarregar (não é usado para autenticação)
   try { localStorage.setItem('sge_adm_session_id', user.id); } catch(e) {}
   logAction('login', 'sistema', user.nome + ' entrou no sistema (' + user.cargo + ')');
@@ -2794,7 +2948,7 @@ async function iniciarSessaoUI(user) {
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
   if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
   onLoad('dashboard');
-  if (currentUser.role === 'admin') loadUsers();
+  if (currentUser.role === 'admin' && isVip) loadUsers();
   // Iniciar sistema de notificações e prazo
   _setupNotifBellListener();
   setTimeout(() => {
@@ -2805,22 +2959,18 @@ async function iniciarSessaoUI(user) {
 window._sgeStartSession = async function(user) {
   if (!user) throw new Error('Utilizador autenticado não fornecido.');
   currentUser = user;
-  isVip = user.role === 'admin';
+  isVip = user.role === 'admin' && user.isVip === true;
   window.currentUser = user;
   // Garantir que os eventos da interface são instalados mesmo se uma etapa
   // secundária do arranque (por exemplo, IndexedDB) tiver falhado.
   bindEvents();
 
-  // O módulo principal pode executar o arranque antes de existir uma sessão
-  // autenticada. Nesse momento, o botão e os eventos de controlo de acessos
-  // não devem depender de uma ligação antecipada. Reinstalar aqui, depois de
-  // definir currentUser, garante que o admin recebe sempre os handlers.
-  if (user.role === 'admin' && typeof bindControlTab === 'function') {
-    bindControlTab();
-    console.info('[SGE] Controlos de permissões ligados à sessão do administrador.');
-  }
-
   await iniciarSessaoUI(user);
+  // O painel de controlo e a gestão de utilizadores são exclusivos do Admin VIP.
+  if (user.role === 'admin' && isVip && typeof bindControlTab === 'function') {
+    bindControlTab();
+    console.info('[SGE] Controlos de permissões ligados à sessão do Administrador VIP.');
+  }
 };
 
 
@@ -3104,9 +3254,12 @@ function exportHistorico() {
 
 function applyPermissions() {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  const isAdminVip = isAdmin && isVip;
   const effectiveProfileRoles = [currentUser.profileRole,currentUser.role].map(role=>String(role||'').toLowerCase());
   const isAcademicSecretary = effectiveProfileRoles.some(role=>['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
-  const isTeacher = currentUser.role === 'teacher';
+  const isTeacher = String(currentUser.profileRole||currentUser.role||'').toLowerCase() === 'teacher';
+  const btnGerirProfessores = document.getElementById('btn-gerir-professores');
+  if (btnGerirProfessores) btnGerirProfessores.style.display = isAdmin ? '' : 'none';
 
   // ── Reset total do estado de UI antes de aplicar novas permissões ──
   // Garantir que elementos que foram ocultados para um professor
@@ -3149,14 +3302,21 @@ function applyPermissions() {
   const defSubSisBtn = document.querySelector('[data-defsub="sistema"]');
   if (defSubSisBtn) defSubSisBtn.style.display = '';
 
-  // Elementos exclusivos de administração; a Secretaria recebe as permissões próprias abaixo.
+  // Acções administrativas distribuídas pelas áreas de trabalho ficam disponíveis a todos os admins.
+  // O acesso à secção e às separadores de Administração é reservado ao Admin VIP.
   document.querySelectorAll('.admin-only').forEach(el => el.style.display = isAdmin ? '' : 'none');
-  // A secção Administração mantém a classe admin-only e só aparece para administradores.
   const secaoAdministracao = document.querySelector('.nav-section[data-section="administracao"]');
-  if (secaoAdministracao) secaoAdministracao.style.display = isAdmin ? '' : 'none';
+  if (secaoAdministracao) secaoAdministracao.style.display = isAdminVip ? '' : 'none';
   
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const tab = btn.dataset.tab;
+
+    // Admins não VIP mantêm as áreas de trabalho e todas as edições, mas não entram nas separadores administrativas.
+    if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(tab)) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
 
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
@@ -3204,8 +3364,6 @@ function applyPermissions() {
 
   // Bloquear botões específicos no dashboard e outras áreas
   if (isTeacher) {
-    const btnGerirProfessores = document.getElementById('btn-gerir-professores');
-    if (btnGerirProfessores) btnGerirProfessores.style.display = 'none';
     // Bloquear botão "Concluir Ano Lectivo"
     const btnConcluirAno = document.getElementById('btn-concluir-ano');
     if (btnConcluirAno) {
@@ -3246,12 +3404,12 @@ function applyPermissions() {
   // secção de limpeza central removida
 
   const secSupabaseBd = document.getElementById('section-supabase-bd');
-  if (secSupabaseBd) secSupabaseBd.style.display = (isAdmin && isVip) ? '' : 'none';
+  if (secSupabaseBd) secSupabaseBd.style.display = isAdminVip ? '' : 'none';
 
   // def-sub-sistema: o CSS garante que só é visível dentro de #tab-definicoes.active
   // Limpar a classe 'visible' ao mudar de role para garantir estado correto
   const sistemaDiv = document.getElementById('def-sub-sistema');
-  if (sistemaDiv && !isAdmin) sistemaDiv.classList.remove('visible');
+  if (sistemaDiv && !isAdminVip) sistemaDiv.classList.remove('visible');
   
   // Garantir que os botões de backup e gestão de ano só aparecem nas definições
   const botoesFora = ['btn-bkp-now', 'btn-restore', 'btn-concluir-ano-def', 'btn-consultar-anos'];
@@ -3593,7 +3751,7 @@ async function loadUsers() {
     const cb = b.createdAt || b.criadoEm || '';
     return ca.localeCompare(cb);
   });
-  const _vipUserId = _sortedForVip.length > 0 ? _sortedForVip[0].id : null;
+  const _vipUserId = (currentUser && isVip) ? currentUser.id : (_sortedForVip.length > 0 ? _sortedForVip[0].id : null);
   const _uSearch = (document.getElementById('users-search')?.value||'').toLowerCase();
   let pending = users.filter(u => u.status === 'pending');
   let approved = users.filter(u => u.status === 'approved' && u.id !== currentUser.id);
@@ -4705,6 +4863,12 @@ function showTab(name){
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   const isTeacher = currentUser.role === 'teacher';
 
+  // Admins não VIP não podem abrir directamente as separadores administrativas.
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(name)) {
+    toast('Acesso reservado ao Administrador VIP.','warning');
+    return;
+  }
+
   // Certificados e respectivos documentos são reservados ao administrador.
   if (name === 'certificados' && !isAdmin) {
     toast('A aba Certificados está disponível apenas para o administrador.','warning');
@@ -4738,6 +4902,7 @@ function showTab(name){
 function onLoad(n) {
   if (!currentUser) return;
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
 
   // Sync automático para tabs que precisam de notas actualizadas dos professores
@@ -4787,6 +4952,8 @@ async function sincronizarNotasDoSupabase() {
 }
 
 function _carregarTab(n) {
+  const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
+  if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   const isTeacher = currentUser.role === 'teacher';
   
   // Teachers: check dynamic permissions, only restrict controlo/historico and users always
@@ -6131,22 +6298,254 @@ async function verificarRepetente(processo, classeAtual) {
 }
 
 // ========== ALUNOS SEM TURMA ==========
+function _sgeAnalisarAnomaliasAlunos(alunos) {
+  const lista = (alunos || []).filter(a => a && a.id);
+  const porId = new Map();
+  const porProcesso = new Map();
+  const porLista = new Map();
+  const identidadeTokens = new Map();
+  const parentNorm = v => _normalizarNomeComparacao(String(v || ''));
+  const processoKey = v => {
+    // Ignora apenas espaços no início/fim; preserva todos os restantes
+    // caracteres, sinais, zeros e diferenças entre maiúsculas/minúsculas.
+    const raw = String(v == null ? '' : v).trim();
+    return raw;
+  };
+  const listaKey = a => String(a.classe || '') + '|' + String(a.turma || '').trim().toUpperCase();
+  const listaLabel = a => (a.classe ? cls(a.classe) : 'Classe não definida') + ' — ' + (String(a.turma || '').trim() ? 'Turma ' + String(a.turma).trim() : 'Sem turma');
+  const tokensIdentidade = a => {
+    const bi = String(a.bi || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const nome = parentNorm(a.nome);
+    const nascimento = String(a.dnasc || '').trim();
+    const pai = parentNorm(a.pai);
+    const mae = parentNorm(a.mae);
+    // Um único identificador por registo evita ligações transitivas entre
+    // critérios diferentes. BI tem prioridade; sem BI exige nome, nascimento,
+    // pai e mãe. Nome, sexo, processo ou masterId isolados nunca identificam.
+    if (bi) return ['bi:' + bi];
+    if (nome && nascimento && pai && mae) {
+      return ['comp-pais:' + [nome, nascimento, pai, mae].join('|')];
+    }
+    return [];
+  };
+
+  // Número de ordem real da lista: ordenação alfabética dentro de classe/turma.
+  lista.forEach(a => {
+    const key = listaKey(a);
+    if (!porLista.has(key)) porLista.set(key, []);
+    porLista.get(key).push(a);
+  });
+  const ordemPorId = new Map();
+  porLista.forEach(grupo => {
+    grupo.sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt'));
+    grupo.forEach((a,i) => ordemPorId.set(String(a.id), i + 1));
+  });
+
+  lista.forEach(a => {
+    const id = String(a.id);
+    const proc = processoKey(a.processo);
+    if (proc) {
+      if (!porProcesso.has(proc)) porProcesso.set(proc, []);
+      porProcesso.get(proc).push(a);
+    }
+    identidadeTokens.set(id, tokensIdentidade(a));
+    porId.set(id, { aluno:a, ordem:ordemPorId.get(id) || 0, processo:false, semProcesso:!proc, multiLista:false, situacoes:{} });
+  });
+
+  const repetidos = [];
+  porProcesso.forEach((grupo, proc) => {
+    const unicos = [...new Map(grupo.map(a => [String(a.id), a])).values()];
+    if (unicos.length < 2) return;
+    unicos.forEach(a => {
+      const outros = unicos.filter(x => String(x.id) !== String(a.id));
+      const locais = outros.map(x => String(x.nome || 'Aluno') + ' (' + listaLabel(x) + ')');
+      const situacao = 'Nº de processo ' + proc + ' também atribuído a: ' + locais.join('; ');
+      const item = porId.get(String(a.id));
+      item.processo = true;
+      item.situacoes.processo = situacao;
+      repetidos.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const semProcesso = [];
+  lista.forEach(a => {
+    const item = porId.get(String(a.id));
+    if (!item.semProcesso) return;
+    const situacao = 'Número de processo não preenchido.';
+    item.situacoes.semProcesso = situacao;
+    semProcesso.push({ aluno:a, ordem:item.ordem, situacao });
+  });
+
+  // Union-find: combina registos que partilham um identificador fiável.
+  const parent = new Map(lista.map(a => [String(a.id), String(a.id)]));
+  const find = id => {
+    let p = parent.get(id);
+    while (p !== parent.get(p)) p = parent.get(p);
+    let cur = id;
+    while (parent.get(cur) !== p) { const next = parent.get(cur); parent.set(cur, p); cur = next; }
+    return p;
+  };
+  const union = (a,b) => { const ra=find(a), rb=find(b); if(ra!==rb) parent.set(rb,ra); };
+  const primeiroToken = new Map();
+  identidadeTokens.forEach((tokens,id) => tokens.forEach(token => {
+    if (primeiroToken.has(token)) union(id, primeiroToken.get(token));
+    else primeiroToken.set(token,id);
+  }));
+  const gruposIdentidade = new Map();
+  lista.forEach(a => {
+    const id = String(a.id), root = find(id);
+    if (!gruposIdentidade.has(root)) gruposIdentidade.set(root, []);
+    gruposIdentidade.get(root).push(a);
+  });
+
+  const multiLista = [];
+  gruposIdentidade.forEach(grupo => {
+    if (grupo.length < 2) return;
+    const listas = [...new Set(grupo.map(listaKey))];
+    if (listas.length < 2) return;
+    const descricoes = [...new Set(grupo.map(listaLabel))].sort((a,b)=>a.localeCompare(b,'pt'));
+    const temBI = grupo.every(a => String(a.bi || '').trim());
+    const fundamento = temBI ? 'BI' : 'nome, nascimento, pai e mãe';
+    grupo.forEach(a => {
+      const item = porId.get(String(a.id));
+      const situacao = 'Mesmo aluno identificado em ' + listas.length + ' listas: ' + descricoes.join('; ') + ' (correspondência por ' + fundamento + ').';
+      item.multiLista = true;
+      item.situacoes.multiLista = situacao;
+      multiLista.push({ aluno:a, ordem:item.ordem, situacao });
+    });
+  });
+
+  const ordem = (a,b) => String(a.aluno.nome || '').localeCompare(String(b.aluno.nome || ''), 'pt') ||
+    String(a.aluno.classe || '').localeCompare(String(b.aluno.classe || '')) ||
+    String(a.aluno.turma || '').localeCompare(String(b.aluno.turma || ''));
+  repetidos.sort(ordem);
+  semProcesso.sort(ordem);
+  multiLista.sort(ordem);
+  return { porId, repetidos, semProcesso, multiLista };
+}
+
+async function exportarRelatorioAnomaliasAlunos() {
+  try {
+    if (typeof XLSX === 'undefined' || !XLSX.utils) {
+      (window.toast||function(){})('A biblioteca Excel não está disponível.','error');
+      return;
+    }
+    const alunos = await getAllAlunosAno();
+    const analise = _sgeAnalisarAnomaliasAlunos(alunos);
+    const wb = XLSX.utils.book_new();
+
+    // Uma linha por par de alunos com o mesmo número de processo.
+    // Em grupos de 3 ou mais, são listadas todas as combinações únicas.
+    const gruposProcesso = new Map();
+    analise.repetidos.forEach(r => {
+      const processo = String(r.aluno.processo == null ? '' : r.aluno.processo).trim();
+      if (!processo) return;
+      if (!gruposProcesso.has(processo)) gruposProcesso.set(processo, []);
+      gruposProcesso.get(processo).push(r);
+    });
+    const linhasProcesso = [];
+    gruposProcesso.forEach((grupo, processo) => {
+      const unicos = [...new Map(grupo.map(r => [String(r.aluno.id), r])).values()];
+      for (let i = 0; i < unicos.length; i++) {
+        for (let j = i + 1; j < unicos.length; j++) {
+          const primeiro = unicos[i];
+          const segundo = unicos[j];
+          linhasProcesso.push([
+            primeiro.ordem, primeiro.aluno.nome || '',
+            primeiro.aluno.classe ? cls(primeiro.aluno.classe) : '',
+            primeiro.aluno.turma ? 'Turma ' + primeiro.aluno.turma : 'Sem turma',
+            processo,
+            segundo.ordem, segundo.aluno.nome || '',
+            segundo.aluno.classe ? cls(segundo.aluno.classe) : '',
+            segundo.aluno.turma ? 'Turma ' + segundo.aluno.turma : 'Sem turma',
+            processo
+          ]);
+        }
+      }
+    });
+    const cabecalhoProcesso = [
+      'Nº de ordem do 1º aluno','Nome do 1º aluno','Classe','Turma','Nº de processo',
+      'Nº de ordem do 2º aluno','Nome do 2º aluno','Classe','Turma','Nº de processo coincidente'
+    ];
+    const wsProcesso = XLSX.utils.aoa_to_sheet([cabecalhoProcesso, ...linhasProcesso]);
+    wsProcesso['!cols'] = [
+      {wch:17},{wch:32},{wch:15},{wch:13},{wch:18},
+      {wch:17},{wch:32},{wch:15},{wch:13},{wch:24}
+    ];
+    XLSX.utils.book_append_sheet(wb, wsProcesso, 'Nº Processo Repetido');
+
+    // As restantes folhas também deixam de incluir a coluna Situação.
+    const cabecalho = ['Nº de ordem','Nome do aluno','Classe','Turma','Nº de processo'];
+    const criarFolha = (registos, nome) => {
+      const linhas = registos.map(r => [
+        r.ordem,
+        r.aluno.nome || '',
+        r.aluno.classe ? cls(r.aluno.classe) : '',
+        r.aluno.turma ? 'Turma ' + r.aluno.turma : 'Sem turma',
+        r.aluno.processo || ''
+      ]);
+      const ws = XLSX.utils.aoa_to_sheet([cabecalho, ...linhas]);
+      ws['!cols'] = [{wch:13},{wch:34},{wch:18},{wch:16},{wch:22}];
+      XLSX.utils.book_append_sheet(wb, ws, nome);
+    };
+    criarFolha(analise.semProcesso, 'Sem Nº Processo');
+    criarFolha(analise.multiLista, 'Em Várias Listas');
+    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\\/]/g,'_') + '.xlsx');
+    const total = linhasProcesso.length + analise.semProcesso.length + analise.multiLista.length;
+    (window.toast||function(){})('Relatório Excel exportado: ' + total + ' ocorrência(s) nas três categorias.','success');
+  } catch (e) {
+    console.error('[Relatório de anomalias dos alunos]', e);
+    (window.toast||function(){})('Não foi possível exportar o relatório: ' + (e.message || e),'error');
+  }
+}
+
+
 async function loadAlunos(){
   // OPT-1/2: índice + cache em memória
   let todos = await getAllAlunosAno();
+  const _anomaliasAlunos = _sgeAnalisarAnomaliasAlunos(todos);
+  const _filtroAnomalia = gv('al-anomalia');
+  // Conta alunos afectados sem duplicar quem apresenta mais de uma anomalia.
+  const _alunosComTurmaAnomalia = todos.filter(a => a && a.turma && String(a.turma).trim() !== '');
+  const _totalCasosAnomalia = _alunosComTurmaAnomalia.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    if (!item) return false;
+    if (_filtroAnomalia === 'processo') return item.processo;
+    if (_filtroAnomalia === 'sem-processo') return item.semProcesso;
+    if (_filtroAnomalia === 'multi-lista') return item.multiLista;
+    return item.processo || item.semProcesso || item.multiLista;
+  }).length;
+  const _anomaliaCountEl = document.getElementById('al-anomalia-count');
+  if (_anomaliaCountEl) _anomaliaCountEl.textContent = _totalCasosAnomalia + (_totalCasosAnomalia === 1 ? ' caso' : ' casos');
   // Actualizar badge sem-turma
   const semTurmaCount = todos.filter(a=>!a.turma||a.turma.trim()==='').length;
   const badge = document.getElementById('st-badge');
   if(badge){ badge.textContent=semTurmaCount; badge.style.display=semTurmaCount>0?'':'none'; }
   // Apenas alunos COM turma nesta sub-aba
   let alunos = todos.filter(a=>a.turma&&a.turma.trim()!=='');
+  if (_filtroAnomalia) alunos = alunos.filter(a => {
+    const item = _anomaliasAlunos.porId.get(String(a.id));
+    return item && (_filtroAnomalia === 'processo' ? item.processo : _filtroAnomalia === 'sem-processo' ? item.semProcesso : _filtroAnomalia === 'multi-lista' ? item.multiLista : true);
+  });
   const search=gv('al-search').toLowerCase();
   const classe=gv('al-cls'), turma=gv('al-trm'), periodo=gv('al-per');
   if(search) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(search)||(a.processo||'').includes(search));
   if(classe) alunos = alunos.filter(a=>a.classe===classe);
   if(turma) alunos = alunos.filter(a=>a.turma===turma);
   if(periodo) alunos = alunos.filter(a=>a.periodo===periodo);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  if (_filtroAnomalia === 'processo') {
+    const chaveProcesso = a => String(a && a.processo != null ? a.processo : '').trim();
+    alunos.sort((a,b) => {
+      const pa=chaveProcesso(a), pb=chaveProcesso(b);
+      const cmp=pa < pb ? -1 : pa > pb ? 1 : 0;
+      if (cmp) return cmp;
+      return String(a.classe||'').localeCompare(String(b.classe||''),'pt') ||
+        String(a.turma||'').localeCompare(String(b.turma||''),'pt') ||
+        String(a.nome||'').localeCompare(String(b.nome||''),'pt');
+    });
+  } else {
+    alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  }
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
   const notasMap = _buildNotasMap(notas);
@@ -6736,12 +7135,12 @@ window.addEventListener('focus',function(){
   _sgeLoadTeacherDashboardStats().catch(e=>console.warn('[SGE] Estatísticas de professores:',e.message));
  }
  if(document.getElementById('tab-minipautas')?.classList.contains('active')){
-  loadMP().catch(e=>console.warn('[SGE] Actualização da mini-pauta:',e.message));
+  window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=true;
+  loadMP().catch(e=>console.warn('[SGE] Validação da mini-pauta:',e.message));
  }
 });
 async function loadMP(){
   await ensureDB();
-  _invalidarCache('alunos');
   const _tMP=(typeof getDocTypo==='function')?getDocTypo('minipauta'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'11px'};
   const cont=$('mp-container');
   // Re-popular selector de disciplinas filtrando pelas disciplinas do professor
@@ -12588,6 +12987,7 @@ function bindEvents(){
   });
 
   document.getElementById('logout-btn').addEventListener('click', () => {
+    if (typeof window._sgeLimparCachePautas === 'function') window._sgeLimparCachePautas();
     currentUser = null;
     isVip = false;
     localStorage.removeItem('sge_adm_session_id');
@@ -12919,6 +13319,9 @@ ${riscoHTML}
   const alPer = document.getElementById('al-per');
   if (alPer) alPer.addEventListener('change', loadAlunos);
   
+  const alAnomalia = document.getElementById('al-anomalia');
+  if (alAnomalia) alAnomalia.addEventListener('change', loadAlunos);
+
   const btnImpExcel = document.getElementById('btn-imp-excel');
   if (btnImpExcel) btnImpExcel.addEventListener('click', abrirImpExcel);
 
@@ -12959,6 +13362,9 @@ ${riscoHTML}
   const btnExpExcel = document.getElementById('btn-exp-excel');
   if (btnExpExcel) btnExpExcel.addEventListener('click', exportarExcel);
   
+  const btnRelatorioAnomalias = document.getElementById('btn-relatorio-anomalias');
+  if (btnRelatorioAnomalias) btnRelatorioAnomalias.addEventListener('click', exportarRelatorioAnomaliasAlunos);
+
   const btnPrintLista = document.getElementById('btn-print-lista');
   if (btnPrintLista) btnPrintLista.addEventListener('click',()=>printArea('al-tbody'));
   
@@ -15548,7 +15954,7 @@ async function init(){
 
         if (user && user.status === 'approved') {
           currentUser = user;
-          isVip = await calcIsVip(user);
+          isVip = await calcIsVip(user); user.isVip = isVip;
           await iniciarSessaoUI(user);
           await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor
@@ -16394,5 +16800,133 @@ async function _injectResetSenhaSection() {
   });
 }
 
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   CACHE DE PAUTAS POR UTILIZADOR
+   Mantém os nós DOM e os eventos ligados ao formulário entre mudanças de
+   turma/separador. Apenas as turmas afectadas por alterações de alunos/notas
+   são invalidadas; as permissões dos professores são revalidadas ao regressar
+   o foco à aplicação.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+  const caches={mp:new Map(),pt:new Map(),pg:new Map()};
+  const current={mp:null,pt:null,pg:null};
+  const LIMIT=48;
+
+  function keyFor(type){
+    const user=currentUser&&currentUser.id?String(currentUser.id):'';
+    if(!user)return null;
+    const c=type==='mp'?gv('mp-cls'):type==='pt'?gv('pt-cls'):gv('pg-cls');
+    const t=type==='mp'?gv('mp-trm'):type==='pt'?gv('pt-trm'):gv('pg-trm');
+    const d=type==='mp'?gv('mp-dis'):'';
+    const tri=type==='mp'?gv('mp-tri')||'1':type==='pt'?gv('pt-tri')||'1':'';
+    const viewState=type==='mp'?String(!!window._mpDesistidosBloqueados):String(!!window._sgeMostrarNotasDesistidos);
+    if(!c||!t||(type==='mp'&&!d))return null;
+    return [user,String(currentUser.role||''),String(S.ano||''),c,t,d,tri,viewState].join('|');
+  }
+  function containerFor(type){
+    return document.getElementById(type==='mp'?'mp-container':type==='pt'?'pt-container':'pg-container');
+  }
+  function detach(container){
+    const fragment=document.createDocumentFragment();
+    while(container.firstChild)fragment.appendChild(container.firstChild);
+    return fragment;
+  }
+  function storeCurrent(type){
+    const oldKey=current[type],container=containerFor(type);
+    if(!oldKey||!container||!container.childNodes.length)return;
+    const record=caches[type].get(oldKey)||{};
+    record.fragment=detach(container);
+    caches[type].set(oldKey,record);
+    current[type]=null;
+    while(caches[type].size>LIMIT)caches[type].delete(caches[type].keys().next().value);
+  }
+  async function metadata(key){
+    const [user,role,ano,classe,turma,disc,tri]=key.split('|');
+    let studentIds=[];
+    try{
+      const all=await getAllAlunosAno();
+      studentIds=all.filter(a=>String(a.classe||'')===classe&&String(a.turma||'')===turma).map(a=>String(a.id));
+    }catch(_){}
+    return {user,role,ano,classe,turma,disc,tri,studentIds};
+  }
+  async function renderCached(type,original){
+    const key=keyFor(type),container=containerFor(type);
+    if(!container)return original.call(this);
+    if(!key){storeCurrent(type);current[type]=null;return original.call(this);}
+    if(type==='mp'&&window.__SGE_PAUTA_FORCE_PERMISSION_CHECK&&currentUser&&currentUser.role==='teacher'){
+      window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=false;
+      try{
+        const assignments=await _sgeGetOwnMiniPautaAssignments(true);
+        const valid=assignments.some(x=>
+          _sgeNormalizeClass(x.classe)===_sgeNormalizeClass(gv('mp-cls'))&&
+          String(x.turma||'').trim().toUpperCase()===String(gv('mp-trm')||'').trim().toUpperCase()&&
+          _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(gv('mp-dis'))
+        );
+        if(!valid){caches.mp.delete(key);if(current.mp===key)current.mp=null;}
+      }catch(_){caches.mp.delete(key);if(current.mp===key)current.mp=null;}
+    }else if(type==='mp'){
+      window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=false;
+    }
+    if(current[type]===key)return;
+    storeCurrent(type);
+    const cached=caches[type].get(key);
+    if(cached&&cached.fragment){
+      while(container.firstChild)container.removeChild(container.firstChild);
+      container.appendChild(cached.fragment);
+      current[type]=key;
+      return;
+    }
+    await original.call(this);
+    current[type]=key;
+    caches[type].set(key,{meta:await metadata(key)});
+    while(caches[type].size>LIMIT)caches[type].delete(caches[type].keys().next().value);
+  }
+
+  const originalMP=loadMP,originalPT=loadPT,originalPG=loadPG;
+  loadMP=function(){return renderCached('mp',originalMP);};
+  loadPT=function(){return renderCached('pt',originalPT);};
+  loadPG=function(){return renderCached('pg',originalPG);};
+  window.loadMP=loadMP;window.loadPT=loadPT;window.loadPG=loadPG;
+
+  window._sgeInvalidarPautasPorRegisto=function(store,record){
+    if(store!=='alunos'&&store!=='notas')return;
+    const id=String(store==='notas'?(record&&(record.alunoId||record.studentId)||''):(record&&record.id||''));
+    if(!id)return;
+    const changedClass=store==='alunos'?String(record.classe||''):'';
+    const changedTurma=store==='alunos'?String(record.turma||''):'';
+    for(const type of ['mp','pt','pg']){
+      for(const [key,entry] of caches[type]){
+        const meta=entry.meta||{};
+        const sameStudent=(meta.studentIds||[]).includes(id);
+        const sameDestination=store==='alunos'&&changedClass&&changedTurma&&
+          meta.ano===String(record.anoLectivo||S.ano||'')&&meta.classe===changedClass&&meta.turma===changedTurma;
+        const sameDiscipline=store!=='notas'||type!=='mp'||
+          !record.disciplina||_sgeCanonicalDisc(meta.disc)===_sgeCanonicalDisc(record.disciplina);
+        if((sameStudent||sameDestination)&&sameDiscipline){
+          caches[type].delete(key);
+          if(current[type]===key){
+            current[type]=null;
+            if(store==='alunos'&&document.getElementById(type==='mp'?'tab-minipautas':type==='pt'?'tab-pautastrim':'tab-pautageral')?.classList.contains('active')){
+              window.__SGE_PAUTA_REFRESH_PENDING=window.__SGE_PAUTA_REFRESH_PENDING||false;
+              if(!window.__SGE_PAUTA_REFRESH_PENDING){
+                window.__SGE_PAUTA_REFRESH_PENDING=true;
+                setTimeout(()=>{
+                  window.__SGE_PAUTA_REFRESH_PENDING=false;
+                  const fn=type==='mp'?window.loadMP:type==='pt'?window.loadPT:window.loadPG;
+                  if(typeof fn==='function')fn();
+                },0);
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+  window._sgeLimparCachePautas=function(){
+    Object.keys(caches).forEach(type=>{caches[type].clear();current[type]=null;});
+  };
+})();
 
 })();

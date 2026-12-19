@@ -208,6 +208,8 @@
   }
 
   function _patchLoadUsers() {
+    // A gestão integrada do Supabase Auth não pode ser substituída pelo patch legado.
+    if (global.SGEUserAdmin && typeof global.SGEUserAdmin.loadUsers === 'function') return;
     if (typeof global.loadUsers !== 'function') return;
     const _orig = global.loadUsers;
 
@@ -526,6 +528,8 @@
     // no mesmo tick.
     const _reloadFns = ['loadAlunos','loadMP','loadPT','loadPG','loadEst','loadDash','loadUsers','loadComunicados'];
     _reloadFns.forEach(name => {
+      // A gestão integrada controla a sua própria carga assíncrona.
+      if (name === 'loadUsers' && global.SGEUserAdmin && typeof global.SGEUserAdmin.loadUsers === 'function') return;
       const orig = global[name];
       if (!orig || orig._schedPatched) return;
       global[name] = function (...args) {
