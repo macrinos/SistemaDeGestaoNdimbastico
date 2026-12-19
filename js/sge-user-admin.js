@@ -141,6 +141,7 @@
   }
 
   async function loadUsers() {
+    ensureInviteButton();
     if(!isVip())return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
@@ -153,7 +154,6 @@
       const others=cache.filter(function(u){return (u.status==='active'||u.status==='blocked')&&u.id!==window.currentUser.id;}).filter(matches);
       pendingDiv.innerHTML=pending.length?pending.map(function(u){return card(u,true);}).join(''):'<div class="empty"><div class="empty-ico">✉️</div><h3>Não existem utilizadores pendentes</h3></div>';
       approvedDiv.innerHTML=others.length?others.map(function(u){return card(u,false);}).join(''):'<div class="empty"><div class="empty-ico">👤</div><h3>Não existem outros utilizadores</h3></div>';
-      ensureInviteButton();
       ['users-pending-badge','mob-users-badge'].forEach(function(id){const el=document.getElementById(id);if(el){el.textContent=pending.length?String(pending.length):'';el.style.display=pending.length?'':'none';}});
     } catch(e) {
       pendingDiv.innerHTML='<div class="alert a-wa">Erro ao carregar utilizadores: '+esc(e.message)+'</div>';
