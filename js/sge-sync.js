@@ -200,7 +200,7 @@
 
       const {
         db, collection,
-        getDocs: _fbGetDocs, getDoc, setDoc, doc, query, where
+        getDocs: _fbGetDocs, getDocsFromServer: _fbGetDocsFromServer, getDoc, setDoc, doc, query, where
       } = fb;
       const _getDocs  = _fbGetDocs || fb.getDocs;
 
@@ -210,7 +210,10 @@
       // getDocs serve do cache quando os dados ainda são recentes e só vai
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
-        try { return await _getDocs(q || collection(db, col)); }
+        try {
+          const getter = recarregarStoresRestauro && _fbGetDocsFromServer ? _fbGetDocsFromServer : _getDocs;
+          return await getter(q || collection(db, col));
+        }
         catch(e) { console.warn('[SGE-SYNC] Erro ao buscar', col, e.message); return { docs: [] }; }
       };
 
