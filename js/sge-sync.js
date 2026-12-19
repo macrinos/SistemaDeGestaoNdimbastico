@@ -226,19 +226,21 @@
 
       // Carregar IDs locais em BATCH (um _dbAll → Set → lookup O(1))
       // MUITO mais rápido que um _dbGet por documento
-      const [setAlunos, setNotas, setUsers, setCom, setConv, setMsgs] = await Promise.all([
+      const [setAlunos, setNotas, setUsers, setCom, setConv, setMsgs, setHist, setChat] = await Promise.all([
         _dbAll('alunos').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('notas' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('users' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('comunicados_store').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('conversas_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
         _dbAll('conv_msgs_store'  ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('historico').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+        _dbAll('chat_store').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
       ]);
 
       // Buscar servidor em paralelo (todas as colecções de uma vez)
       const [
         alunosSnap, notasSnap, usersSnap, cfgSnap,
-        configSnap, comSnap, convSnap, msgsSnap
+        configSnap, comSnap, convSnap, msgsSnap, histSnap, chatSnap
       ] = await Promise.all([
         _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
         _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
@@ -248,12 +250,15 @@
         _fetch('comunicados_store'),
         _fetch('conversas_privadas'),
         _fetch('msgs_conversas'),
+        _fetch('historico'),
+        _fetch('chat_comunicados'),
       ]);
 
       // Contagem total do servidor
       const totalSrv =
         (alunosSnap.docs||[]).length + (notasSnap.docs||[]).length +
-        (usersSnap.docs||[]).length  + (comSnap.docs||[]).length;
+        (usersSnap.docs||[]).length  + (comSnap.docs||[]).length +
+        (histSnap.docs||[]).length + (chatSnap.docs||[]).length;
 
       if (totalSrv === 0) {
         _syncLog('ℹ️', 'Servidor verificado — nenhum dado novo encontrado.', 'info');
@@ -287,13 +292,15 @@
         return novos;
       };
 
-      const [nAlunos, nNotas, nUsers, nCom, nConv, nMsgs] = await Promise.all([
+      const [nAlunos, nNotas, nUsers, nCom, nConv, nMsgs, nHist, nChat] = await Promise.all([
         _salvarBatch('alunos',            alunosSnap, setAlunos),
         _salvarBatch('notas',             notasSnap,  setNotas),
         _salvarBatch('users',             usersSnap,  setUsers),
         _salvarBatch('comunicados_store', comSnap,    setCom),
         _salvarBatch('conversas_store',   convSnap,   setConv),
         _salvarBatch('conv_msgs_store',   msgsSnap,   setMsgs),
+        _salvarBatch('historico',         histSnap,   setHist),
+        _salvarBatch('chat_store',        chatSnap,   setChat),
       ]);
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -342,7 +349,7 @@
       _recarregarTabAtiva([_activeTabId()]);
 
       // ── Resultado final ──────────────────────────────────────────
-      const novosTotal = nAlunos + nNotas + nUsers + nCom + nConv + nMsgs;
+      const novosTotal = nAlunos + nNotas + nUsers + nCom + nConv + nMsgs + nHist + nChat;
       const hora = new Date().toLocaleTimeString('pt-AO', { hour:'2-digit', minute:'2-digit' });
 
       if (novosTotal > 0) {
@@ -354,7 +361,7 @@
 
       console.log(
         `[SGE-SYNC] ✅ Verificação inicial concluída | alunos:${nAlunos} ` +
-        `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs}`
+        `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs} historico:${nHist} chat:${nChat}`
       );
 
     } catch(e) {
