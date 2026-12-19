@@ -1088,6 +1088,8 @@
       const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
       if (mustInvalidate) {
         _restauroRecarregarStores = true;
+        _inicializado = false;
+        _pararTodosListeners();
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
         clearTimeout(_localWriteTimer);
         clearTimeout(_deleteFlushTimer);
@@ -1442,6 +1444,10 @@
   async function sincronizarTudo(options) {
     if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (!_inicializado) {
+      await _arrancar();
+      return { enviados: 0, falhas: 0, resetInvalidated: true };
+    }
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
     const fb = _SB();
