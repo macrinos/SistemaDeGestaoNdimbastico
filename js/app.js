@@ -6136,8 +6136,7 @@ function _sgeRosterOrderValue(aluno){
   if(Number.isFinite(ordem)&&ordem>0)return ordem;
   const criado=Date.parse(aluno&&(aluno.criadoEm||aluno.createdAt)||'');
   if(Number.isFinite(criado))return criado;
-  const actualizado=Number(aluno&&aluno._updatedAt);
-  return Number.isFinite(actualizado)&&actualizado>0?actualizado:0;
+  return 0;
 }
 function _sgeNextRosterOrder(alunos,classe,turma,ano){
   let max=0;
