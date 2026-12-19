@@ -11031,7 +11031,8 @@ async function importarPasteNotas(){
     if(!nome)continue;
     const processo=colProc>=0?String(cols[colProc]||'').trim():'';
     const match=_sgeMatchImportAluno({nome,processo},alunos,byProcess,byName);
-    if(match.status==='process-not-found'){processosNaoEncontrados++;continue;}
+    if(match.processNotFound)processosNaoEncontrados++;
+    if(match.status==='process-not-found')continue;
     if(match.status==='name-mismatch'){nomeDivergente++;continue;}
     if(match.status==='ambiguous'){ambiguos++;continue;}
     if(match.status==='missing'||match.status==='notfound'){naoEncontrados++;continue;}
@@ -11054,7 +11055,7 @@ async function importarPasteNotas(){
   }
   const msg='Importação local concluída: '+actualizados+' aluno(s), '+campoGuardados+' campo(s) de nota disponíveis imediatamente.'+
     (naoEncontrados?' '+naoEncontrados+' nome(s) não encontrado(s).':'')+
-    (processosNaoEncontrados?' '+processosNaoEncontrados+' número(s) de processo inexistente(s) ignorado(s).':'')+
+    (processosNaoEncontrados?' '+processosNaoEncontrados+' registo(s) com nº de processo inexistente; foi usada a correspondência pelo nome sempre que possível.':'')+
     (ambiguos?' '+ambiguos+' correspondência(s) ambígua(s) ignorada(s).':'')+
     (nomeDivergente?' '+nomeDivergente+' processo(s) com nome incompatível ignorado(s).':'')+
     (duplicados?' '+duplicados+' linha(s) repetida(s) ignorada(s).':'')+
@@ -11092,17 +11093,8 @@ function _sgeImportNameScore(a,b){
   const bigramScore=ga.size+gb.size?2*same/(ga.size+gb.size):0;
   return Math.max(tokenScore,bigramScore);
 }
-function _sgeMatchImportAluno(row,alunos,byProcess,byName){
-  const nome=String(row.nome||'').trim(),proc=_sgeImportProcessKey(row.processo);
-  if(!nome)return {status:'missing'};
+function _sgeMatchImportByName(nome,alunos,byName){
   const nomeKey=_sgeImportNormText(nome);
-  if(proc){
-    if(!byProcess.has(proc))return {status:'process-not-found'};
-    const scored=byProcess.get(proc).map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((x,y)=>y.score-x.score);
-    if(scored.length===1)return scored[0].score>=0.92?{status:'matched',aluno:scored[0].a,method:'processo+nome'}:{status:'name-mismatch'};
-    if(scored.length>1&&scored[0].score>=0.96&&scored[0].score-scored[1].score>=0.15)return {status:'matched',aluno:scored[0].a,method:'processo+nome'};
-    return {status:'ambiguous'};
-  }
   const exact=byName.get(nomeKey)||[];
   if(exact.length===1)return {status:'matched',aluno:exact[0],method:'nome exacto'};
   if(exact.length>1)return {status:'ambiguous'};
@@ -11110,6 +11102,23 @@ function _sgeMatchImportAluno(row,alunos,byProcess,byName){
   if(scored.length&&scored[0].score>=0.96&&(!scored[1]||scored[0].score-scored[1].score>=0.12))return {status:'matched',aluno:scored[0].a,method:'nome aproximado de alta confiança'};
   if(scored.length&&scored[0].score>=0.86)return {status:'ambiguous'};
   return {status:'notfound'};
+}
+function _sgeMatchImportAluno(row,alunos,byProcess,byName){
+  const nome=String(row.nome||'').trim(),proc=_sgeImportProcessKey(row.processo);
+  if(!nome)return {status:'missing'};
+  if(proc){
+    if(!byProcess.has(proc)){
+      const porNome=_sgeMatchImportByName(nome,alunos,byName);
+      if(porNome.status==='matched')return {...porNome,processNotFound:true};
+      if(porNome.status==='ambiguous')return {status:'ambiguous',processNotFound:true};
+      return {status:'process-not-found',processNotFound:true};
+    }
+    const scored=byProcess.get(proc).map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((x,y)=>y.score-x.score);
+    if(scored.length===1)return scored[0].score>=0.92?{status:'matched',aluno:scored[0].a,method:'processo+nome'}:{status:'name-mismatch'};
+    if(scored.length>1&&scored[0].score>=0.96&&scored[0].score-scored[1].score>=0.15)return {status:'matched',aluno:scored[0].a,method:'processo+nome'};
+    return {status:'ambiguous'};
+  }
+  return _sgeMatchImportByName(nome,alunos,byName);
 }
 function _sgeImportReadScore(value){
   if(value===null||value===undefined||String(value).trim()==='')return null;
@@ -11289,7 +11298,8 @@ async function importarNotasExcel(file,config){
     const processed=new Set(),updatedStudents=new Set();
     for(const row of allRows){
       const match=_sgeMatchImportAluno(row,alunos,byProcess,byName);
-      if(match.status==='process-not-found'){processNotFound++;continue;}
+      if(match.processNotFound)processNotFound++;
+      if(match.status==='process-not-found'){notFound++;continue;}
       if(match.status==='notfound'||match.status==='missing'){notFound++;continue;}
       if(match.status==='name-mismatch'){nameMismatch++;continue;}
       if(match.status==='ambiguous'){ambiguous++;continue;}
@@ -11314,7 +11324,7 @@ async function importarNotasExcel(file,config){
     }
     const msg='Importação local concluída: '+updatedStudents.size+' aluno(s) actualizado(s), '+fieldsSaved+' campo(s) de nota disponíveis imediatamente.'+
       (notFound?' '+notFound+' aluno(s) não encontrado(s).':'')+
-      (processNotFound?' '+processNotFound+' número(s) de processo inexistente(s) ignorado(s).':'')+
+      (processNotFound?' '+processNotFound+' registo(s) com nº de processo inexistente; foi usada a correspondência pelo nome sempre que possível.':'')+
       (ambiguous?' '+ambiguous+' correspondência(s) ambígua(s) ignorada(s).':'')+
       (nameMismatch?' '+nameMismatch+' número(s) de processo com nome incompatível ignorado(s).':'')+
       (noTurma?' '+noTurma+' aluno(s) sem disciplina configurada para a turma.':'')+
