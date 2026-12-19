@@ -83,7 +83,7 @@ begin
 end;
 $$;
 
-do $
+do $$
 declare
   v_table text;
   v_tables text[] := array[
@@ -102,7 +102,7 @@ begin
     );
   end loop;
 end;
-$;
+$$;
 
 alter table public.academic_year_restore_jobs enable row level security;
 alter table public.academic_year_restore_staging enable row level security;
