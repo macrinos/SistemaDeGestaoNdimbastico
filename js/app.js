@@ -3658,8 +3658,8 @@ async function loadUsers() {
   const _cmpUser=(a,b)=>String(a||'').localeCompare(String(b||''),'pt',{numeric:true,sensitivity:'base'});
   const _classes=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.classe)))].sort(_cmpUser);
   const _turmas=[...new Set(approved.flatMap(u=>(u._assignments||[]).map(x=>x.turma)))].sort(_cmpUser);
-  if(_usClass)_usClass.innerHTML='<option value="">Todas as classes</option>'+_classes.map(c=>'<option value="'+c+'">'+escHTML(CLASSES_MAP[c]||c)+'</option>').join('');
-  if(_usTurma)_usTurma.innerHTML='<option value="">Todas as turmas</option>'+_turmas.map(t=>'<option value="'+t+'">Turma '+t+'</option>').join('');
+  if(_usClass)_usClass.innerHTML='<option value="">Todas as classes</option>'+_classes.map(c=>'<option value="'+escAttr(c)+'">'+escHTML(CLASSES_MAP[c]||c)+'</option>').join('');
+  if(_usTurma)_usTurma.innerHTML='<option value="">Todas as turmas</option>'+_turmas.map(t=>'<option value="'+escAttr(t)+'">Turma '+escHTML(t)+'</option>').join('');
   if(_usClass)_usClass.value=_classVal;
   if(_usTurma)_usTurma.value=_turmaVal;
   if(_usSort)_usSort.value=_sortVal;
@@ -3687,21 +3687,21 @@ async function loadUsers() {
     <div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px">
       <div>
         <div style="font-weight:700;font-size:13px">${escHTML(u.nome)} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
-        <div style="font-size:11px;color:var(--tx3)">${u.email}</div>
-        <div style="font-size:11px;color:var(--tx3)">${u.cargo}</div>
-        ${u.disciplinas && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.join(', ')+'</div>' : ''}
+        <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)}</div>
+        <div style="font-size:11px;color:var(--tx3)">${escHTML(u.cargo)}</div>
+        ${Array.isArray(u.disciplinas) && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.map(d=>escHTML(d)).join(', ')+'</div>' : ''}
         ${isAdminAccount && !isVip ? '<div style="font-size:10px;color:#f59e0b;margin-top:4px">🔒 Aprovação requer admin VIP</div>' : ''}
       </div>
       <div style="display:flex;gap:6px">
-        ${canApprove ? `<button class="btn btn-g btn-xs approve-btn" data-user="${u.id}">✅ Aprovar</button>` : `<button class="btn btn-s btn-xs" disabled style="opacity:0.4" title="Apenas VIP pode aprovar admins">🔒 Aprovar</button>`}
-        <button class="btn btn-d btn-xs reject-btn" data-user="${u.id}">❌ Rejeitar</button>
+        ${canApprove ? `<button class="btn btn-g btn-xs approve-btn" data-user="${escAttr(u.id)}">✅ Aprovar</button>` : `<button class="btn btn-s btn-xs" disabled style="opacity:0.4" title="Apenas VIP pode aprovar admins">🔒 Aprovar</button>`}
+        <button class="btn btn-d btn-xs reject-btn" data-user="${escAttr(u.id)}">❌ Rejeitar</button>
       </div>
     </div>
   `}).join('') : '<div class="empty"><div class="empty-ico">👤</div><h3>Nenhum pendente</h3></div>';
   
   approvedDiv.innerHTML = approved.length ? approved.map(u => {
-    const discTag = u.disciplinas && u.disciplinas.length
-      ? '<div style="font-size:11px;color:var(--ac2);margin-top:3px">📚 '+u.disciplinas.join(', ')+'</div>'
+    const discTag = Array.isArray(u.disciplinas) && u.disciplinas.length
+      ? '<div style="font-size:11px;color:var(--ac2);margin-top:3px">📚 '+u.disciplinas.map(d=>escHTML(d)).join(', ')+'</div>'
       : (u.role === 'teacher' ? '<div style="font-size:11px;color:#f59e0b;margin-top:3px">⚠️ Sem disciplinas definidas</div>' : '');
     const profBadge = u.role === 'teacher' ? '<span style="font-size:10px;background:#3b82f6;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">PROF</span>' : '';
     const discBtn = u.role === 'teacher'
@@ -3713,13 +3713,13 @@ async function loadUsers() {
     // Só mostrar botão eliminar se: o utilizador alvo NÃO é VIP, OU quem está a ver É o próprio VIP
     const podeEliminar = !isThisUserVip || isVip;
     const btnEliminar = podeEliminar
-      ? '<button class="btn btn-d btn-xs" data-delete="'+u.id+'">🗑️ Eliminar</button>'
+      ? '<button class="btn btn-d btn-xs" data-delete="'+escAttr(u.id)+'">🗑️ Eliminar</button>'
       : '<span style="font-size:10px;color:#f59e0b;padding:2px 6px;background:rgba(245,158,11,.12);border-radius:6px" title="Conta protegida — apenas VIP pode eliminar">👑 VIP</span>';
     return '<div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">'
       + '<div style="flex:1;min-width:0">'
       + '<div style="font-weight:700;font-size:13px">'+(u.role==='teacher'&&u._teacherRoster?'<button type="button" class="btn-link btn-approved-teacher" data-teacher="'+escAttr(_sgeNormTeacherName(u.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(u.nome)+'</button>':escHTML(u.nome))+' '+profBadge+(isThisUserVip ? ' <span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">👑 VIP</span>' : '')+'</div>'
-      + '<div style="font-size:11px;color:var(--tx3)">'+u.email+'</div>'
-      + '<div style="font-size:11px;color:var(--tx3)">'+u.cargo+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+escHTML(u.email)+'</div>'
+      + '<div style="font-size:11px;color:var(--tx3)">'+escHTML(u.cargo)+'</div>'
       + discTag
       + '</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
@@ -16474,15 +16474,15 @@ function _renderResetSenhaUsers(users) {
     html += `<div class="card" style="border:1px solid rgba(245,158,11,.4);margin-bottom:14px" id="reset-pendentes-card">
       <div class="card-title" style="color:#f59e0b;margin-bottom:10px">🔑 Solicitações de Nova Senha (${pendingReset.length})</div>
       ${pendingReset.map(u => `
-        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${u.id}">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${escAttr(u.id)}">
           <div>
             <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
-            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)} · ${escHTML(u.cargo)}</div>
             <div style="font-size:11px;color:#f59e0b;margin-top:2px">🔑 Pedido em: ${u.resetSolicitadoEm ? new Date(u.resetSolicitadoEm).toLocaleString('pt-AO') : 'data desconhecida'}</div>
           </div>
           <div style="display:flex;gap:6px">
-            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}">✅ Aprovar</button>
-            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}">❌ Recusar</button>
+            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}">✅ Aprovar</button>
+            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}">❌ Recusar</button>
           </div>
         </div>
       `).join('')}
@@ -16496,10 +16496,10 @@ function _renderResetSenhaUsers(users) {
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px">
           <div>
             <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
-            <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
+            <div style="font-size:11px;color:var(--tx3)">${escHTML(u.email)} · ${escHTML(u.cargo)}</div>
             <div style="font-size:11px;color:#22c55e;margin-top:2px">✅ Reset aprovado — no próximo login a senha será redefinida</div>
           </div>
-          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}" title="Cancelar aprovação">🚫 Cancelar</button>
+          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${escAttr(u.id)}" data-nome="${escAttr(u.nome)}" title="Cancelar aprovação">🚫 Cancelar</button>
         </div>
       `).join('')}
     </div>`;

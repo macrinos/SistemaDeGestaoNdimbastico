@@ -97,7 +97,7 @@ BEGIN
     END IF;
   END IF;
 
-  IF TG_OP = 'INSERT' AND v_note_changed AND (
+  IF v_note_changed AND (
     NULLIF(NEW.data ->> 'alunoId', '') IS NULL
     OR NULLIF(NEW.data ->> 'disciplina', '') IS NULL
     OR NULLIF(NEW.data ->> 'anoLectivo', '') IS NULL
@@ -105,7 +105,7 @@ BEGIN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
       MESSAGE = 'SGE_NOTE_IDENTITY_REQUIRED',
-      DETAIL = 'Uma nota com classificações tem de identificar o aluno, a disciplina e o ano lectivo.';
+      DETAIL = 'Uma nota com classificações tem de identificar o aluno, a disciplina e o ano lectivo, tanto na criação como na actualização.';
   END IF;
 
   IF NOT v_note_changed THEN
