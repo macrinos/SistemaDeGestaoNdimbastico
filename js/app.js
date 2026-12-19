@@ -210,15 +210,10 @@ function fbWrite(col, id, data) {
     return;
   }
   _queueDoc(col, id, clean);
-  if (!SB) return;
-  if (_isQuotaExcedida()) return;
+  if (!SB || _sbManualPaused || _isQuotaExcedida()) return;
   if (col === 'historico') return; // histórico: só sync manual
-  // CORRECÇÃO BUG5: fbWrite apenas enfileira o doc localmente.
-  // A quota só é contada durante flushSyncQueue (sincronização agendada).
-  // Isto garante que a quota só é consumida no intervalo configurado.
-  _fbWriteLocal(col, id, clean);
-  _syncQueue.delete(col + '/' + id);
-  // NÃO contar quota aqui — é contada em flushSyncQueue
+  // A escrita fica na fila até ao intervalo configurado ou sync manual.
+  scheduleAutoSync();
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1183,7 +1178,6 @@ function _iniciarListeners() {
       if (!window.SGESync || !window.SGESync.estaActivo()) {
         await _sincronizarDoSupabase();
       }
-      flushSyncQueue(true);
     }, 500);
   }
 }
@@ -1360,14 +1354,16 @@ function initSupabase() {
   window.addEventListener('online', () => {
     isOnline = true;
     updateSBStatus('online');
-    // Ao voltar online, enviar tudo que ficou pendente
-    if (SB) {
-    // Recuperar notas pendentes de sessões anteriores antes do primeiro flush
-    setTimeout(async () => {
-      await _marcarDocsPendentes();
-      flushSyncQueue(true);
-    }, 1000);
-  }
+    if (SB && _getAutoSyncInterval() > 0) {
+      setTimeout(async () => {
+        await _marcarDocsPendentes();
+        // O módulo SGESync faz a comparação integral nesta reconexão.
+        // Aqui só se recupera a fila legada de comunicados/conversas.
+        if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+          await flushSyncQueue(true);
+        }
+      }, 8000);
+    }
   });
   window.addEventListener('offline', () => {
     // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
@@ -1748,7 +1744,9 @@ function updateOnlineStatus() {
   const wasOnline = isOnline;
   isOnline = navigator.onLine !== false; // só false se navigator explicitamente diz offline
   if (isOnline !== wasOnline) updateSBStatus(isOnline ? 'online' : 'offline');
-  if (isOnline && SB) setTimeout(() => flushSyncQueue(true), 500);
+  if (isOnline && !wasOnline && SB && _getAutoSyncInterval() > 0) {
+    setTimeout(() => _executarVerificacaoAutoSync(true), 8000);
+  }
 }
 
 function updateSBStatus(status) {
@@ -1866,11 +1864,24 @@ function _fbWriteLocal(col, id, data) {
   }
 }
 
+// Comparação determinística para as filas legadas (comunicados e conversas).
+function _autoSyncComparableValue(value) {
+  if (Array.isArray(value)) return value.map(_autoSyncComparableValue);
+  if (!value || typeof value !== 'object') return value;
+  const ignored = new Set(['_syncPending', '_updatedAt', 'updatedAt', 'updated_at']);
+  const result = {};
+  Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
+    result[key] = _autoSyncComparableValue(value[key]);
+  });
+  return result;
+}
+function _autoSyncRecordsEqual(local, remote) {
+  try {
+    return JSON.stringify(_autoSyncComparableValue(local)) === JSON.stringify(_autoSyncComparableValue(remote));
+  } catch (_) { return false; }
+}
+
 // ─── flushSyncQueue ────────────────────────────────────────────────────────────
-// Agrupa docs por colecção e envia cada grupo num único writeBatch.commit().
-// writeBatch() do supabase-init.js usa upsert(array) por colecção → 1 request
-// por colecção em vez de 1 setDoc por documento.
-// Exemplo: 40 alunos + 40 notas → 2 requests em paralelo em vez de 80 sequenciais.
 let _flushInProgress = false;
 async function flushSyncQueue(silent, incluirHistorico) {
   if (!SB) return;
@@ -1884,7 +1895,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
   _flushInProgress = true;
   const ss = document.getElementById('sync-status');
   const items = [..._syncQueue.values()];
-  const paraEnviar = incluirHistorico ? items : items.filter(x => x.col !== 'historico');
+  let paraEnviar = incluirHistorico ? items : items.filter(x => x.col !== 'historico');
 
   if (paraEnviar.length === 0) {
     _flushInProgress = false;
@@ -1894,25 +1905,46 @@ async function flushSyncQueue(silent, incluirHistorico) {
   }
 
   try {
+    // Consultar apenas os documentos que estão efectivamente na fila.
+    // Se a leitura falhar, não arriscar uma escrita cega nem limpar a fila.
+    const diferentes = [];
+    for (const item of paraEnviar) {
+      const ref = SB.doc(SB.collection(SB.db, item.col), String(item.id));
+      const snap = await SB.getDoc(ref);
+      const remoto = snap && snap.exists && snap.exists() ? snap.data() : null;
+      const key = item.col + '/' + item.id;
+      if (remoto && _autoSyncRecordsEqual(item.data, remoto)) {
+        if (_syncQueue.get(key) === item) _syncQueue.delete(key);
+        continue;
+      }
+      diferentes.push(item);
+    }
+    paraEnviar = diferentes;
+    if (paraEnviar.length === 0) {
+      if (ss) ss.textContent = '✅ Comparação concluída — não existem diferenças para enviar.';
+      updateSBStatus(isOnline ? 'online' : 'offline');
+      return;
+    }
+
     // ── writeBatch: 1 upsert por colecção em vez de 1 setDoc por doc ─────────
-    // SB.writeBatch() disponível via supabase-init.js — agrupa por colecção
-    // e executa em paralelo (Promise.all internamente no commit()).
     const useBatch = typeof SB.writeBatch === 'function';
 
     if (useBatch) {
       const batch = SB.writeBatch();
+      const batchItems = [];
       for (const item of paraEnviar) {
         if (_isQuotaExcedida()) break;
         const clean = cleanSupabaseData(item.data);
         if (!clean || typeof clean !== 'object' || Array.isArray(clean)) continue;
-        batch.set(
-          { col: item.col, id: item.id, _isDocRef: true },
-          clean
-        );
-        _syncQueue.delete(item.col + '/' + item.id);
-        _quotaAddOps(1);
+        batch.set({ col: item.col, id: item.id, _isDocRef: true }, clean);
+        batchItems.push(item);
       }
-      await batch.commit();
+      if (batchItems.length) await batch.commit();
+      for (const item of batchItems) {
+        const key = item.col + '/' + item.id;
+        if (_syncQueue.get(key) === item) _syncQueue.delete(key);
+      }
+      if (batchItems.length) _quotaAddOps(batchItems.length);
     } else {
       // Fallback: comportamento anterior (paralelo por colecção via Promise.all)
       const porColeccao = new Map();
@@ -1928,7 +1960,8 @@ async function flushSyncQueue(silent, incluirHistorico) {
             if (_isQuotaExcedida()) break;
             try {
               _fbWriteLocal(item.col, item.id, item.data);
-              _syncQueue.delete(item.col + '/' + item.id);
+              const key = item.col + '/' + item.id;
+              if (_syncQueue.get(key) === item) _syncQueue.delete(key);
               _quotaAddOps(1);
             } catch(e) {
               console.warn('[sync] Erro ao enfileirar', item.col + '/' + item.id, e.message || e);
@@ -1940,7 +1973,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
       await Promise.all(promises);
     }
 
-    const enviados = paraEnviar.length - _syncQueue.size;
+    const enviados = paraEnviar.filter(item => !_syncQueue.has(item.col + '/' + item.id)).length;
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
@@ -2053,51 +2086,86 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
   }
 }
 
-// scheduleAutoSync — debounce usando intervalo configurado nas Definições
-// Agrupa todas as edições do intervalo numa única operação batch
+// A sincronização automática verifica diferenças; não envia dados intactos.
+let _autoSyncRunPromise = null;
+let _lastAutoSyncRunAt = 0;
+
 function scheduleAutoSync() {
-  if (_isQuotaExcedida()) return;
-  clearTimeout(autoSyncTimer);
-  const interval = _getAutoSyncInterval(); // respeita config do utilizador
-  if (!interval) return; // autoSync desactivado
-  autoSyncTimer = setTimeout(() => {
-    if (SB && isOnline) flushSyncQueue(true); // rápido: só a queue
-  }, interval);
+  if (_getAutoSyncInterval() <= 0) return;
+  window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
-// Iniciar sincronização automática periódica
+async function _executarVerificacaoAutoSync(forcar) {
+  const interval = _getAutoSyncInterval();
+  if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
+  if (_autoSyncRunPromise) return _autoSyncRunPromise;
+  if (!forcar && _lastAutoSyncRunAt && Date.now() - _lastAutoSyncRunAt < interval) return;
+
+  _autoSyncRunPromise = (async () => {
+    try {
+      const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
+      if (temFilaAutomatica) await flushSyncQueue(true);
+      if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
+        _lastAutoSyncRunAt = Date.now();
+        return;
+      }
+      if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+        // Em cada intervalo, comparar TODAS as colecções locais com o servidor.
+        // Não usar pendingOnly: esse modo não detecta alterações remotas em registos
+        // que não tenham uma escrita local pendente.
+        const resultado = await window.SGESync.sincronizarTudo({ silent: true });
+        if (resultado && resultado.falhas) {
+          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes; a comparação será repetida no próximo intervalo.');
+        }
+        // Os registos novos e as alterações remotas são recebidos pelos listeners
+        // em tempo real. A rotina de carga inicial fica reservada ao login e à
+        // reconexão, evitando leituras e regravações redundantes em cada intervalo.
+      } else {
+        await _syncAllUnsyncedDocs(true, false);
+      }
+      _lastAutoSyncRunAt = Date.now();
+      window.__SGE_AUTO_SYNC_DIRTY = false;
+    } catch (error) {
+      console.warn('[SGE-AUTO-SYNC] Verificação automática adiada:', error && (error.message || error));
+    } finally {
+      _autoSyncRunPromise = null;
+    }
+  })();
+  return _autoSyncRunPromise;
+}
+
 function iniciarAutoSyncPeriodico() {
   if (autoSyncInterval) clearInterval(autoSyncInterval);
+  autoSyncInterval = null;
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = null;
+
   const interval = _getAutoSyncInterval();
   if (interval === 0) {
-    console.log('🚫 Sincronização automática desactivada');
+    console.log('🚫 Sincronização automática desligada; a sincronização manual continua disponível.');
     _atualizarStatusAutoSync();
     return;
   }
-  autoSyncInterval = setInterval(() => {
-    if (SB && isOnline && !_isQuotaExcedida()) {
-      console.log('🔄 Sincronização automática — intervalo: ' + (interval/1000) + 's');
-      flushSyncQueue(true);
-    }
-  }, interval);
-  console.log('🔄 Sincronização automática: a cada ' + (interval/1000) + 's');
+  autoSyncInterval = setInterval(() => _executarVerificacaoAutoSync(false), interval);
+  console.log('🔄 Verificação comparativa automática: a cada ' + (interval/60000) + ' minuto(s).');
   _atualizarStatusAutoSync();
 }
 
 function _getAutoSyncInterval() {
-  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
+  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
   try {
-    const valorGuardado = Number(localStorage.getItem('sge_autosync_interval'));
-    if (permitidos.includes(valorGuardado)) return valorGuardado;
+    const guardado = localStorage.getItem('sge_autosync_interval');
+    if (guardado !== null && guardado !== '') {
+      const valorGuardado = Number(guardado);
+      if (permitidos.includes(valorGuardado)) return valorGuardado;
+    }
   } catch(_) {}
-  // A sincronização automática é obrigatória para proteger os dados pendentes.
-  // Valores antigos/inválidos (incluindo 0) são normalizados para o padrão de 2 minutos.
-  return 120000;
+  return 300000;
 }
 
 function _setAutoSyncInterval(ms) {
-  const permitidos = [120000, 300000, 600000, 1800000, 3600000];
-  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 120000;
+  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
+  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 300000;
   try { localStorage.setItem('sge_autosync_interval', String(intervalo)); } catch(_) {}
 }
 
@@ -2107,17 +2175,14 @@ function _atualizarStatusAutoSync() {
   const v = _getAutoSyncInterval();
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
   if (v === 0) {
-    el.innerHTML = '🚫 <strong>Desactivada</strong> — os dados apenas sincronizam manualmente. '
-      + '<span style="color:var(--green)">✅ Quota da BD preservada ao máximo.</span>';
+    el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
+      + 'A sincronização manual e a recepção em tempo real continuam disponíveis.';
   } else {
-    const labels = {120000:'2 minutos',300000:'5 minutos',600000:'10 minutos',1800000:'30 minutos',3600000:'1 hora'};
+    const labels = {300000:'5 minutos',1800000:'30 minutos',3600000:'1 hora',86400000:'24 horas'};
     const label = labels[v] || Math.round(v/60000)+' min';
-    // CORRECÇÃO BUG5: quota só é usada durante sincronizações agendadas
-    el.innerHTML = '✅ <strong>Activa</strong> — a sincronizar a cada <strong>'+label+'</strong>. '
-      + '<span style="color:var(--tx3);font-size:10px">📊 Quota hoje: <strong>'+qHoje+'</strong> ops — '
-      + 'só é usada durante as sincronizações agendadas.</span>';
+    el.innerHTML = '✅ <strong>Activa</strong> — compara os dados a cada <strong>'+label+'</strong> '
+      + 'e só envia diferenças. <span style="color:var(--tx3);font-size:10px">Quota hoje: <strong>'+qHoje+'</strong> operações.</span>';
   }
-  // Actualizar o select se estiver visível
   const sel = document.getElementById('d-autosync-interval');
   if (sel) sel.value = String(v);
 }
@@ -2158,7 +2223,12 @@ async function syncToSupabase(silent) {
   updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
-    // 1. Enviar dados locais não sincronizados (com dedup — só envia o que não existe no servidor)
+    // 1. A sincronização manual ignora o intervalo e inclui todas as filas.
+    if (_syncQueue.size) {
+      await flushSyncQueue(true, true);
+      if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+    }
+    // 2. Reconciliar os registos locais com o servidor.
     if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
       const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
       if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
