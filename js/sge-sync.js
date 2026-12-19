@@ -1029,11 +1029,15 @@
 
   // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
   // continua a rejeitar escritas mesmo no intervalo entre verificações.
-  async function _ensureResetGeneration() {
+  async function _ensureResetGeneration(skipWait) {
     if (_resetGenerationBlocked) return false;
     if (_resetGenerationPromise) return _resetGenerationPromise;
     if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return false;
     if (Date.now() - _resetGenerationCheckedAt < _RESET_GENERATION_RECHECK_MS) return true;
+    if (!skipWait) {
+      if (_fullSyncPromise) await _fullSyncPromise.catch(() => {});
+      if (_localWriteFlush) await _localWriteFlush.catch(() => {});
+    }
 
     _resetGenerationPromise = (async () => {
       const fb = _SB();
@@ -1383,7 +1387,7 @@
   let _deleteFlushTimer = null;
   async function _flushPendingDeletes() {
     if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
-    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (!(await _ensureResetGeneration(true))) return { enviados: 0, falhas: 1, blocked: true };
     if (!_inicializado) { await _arrancar(); return { enviados: 0, falhas: 0, resetInvalidated: true }; }
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
