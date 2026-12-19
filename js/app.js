@@ -9412,7 +9412,7 @@ async function loadHonra(alunos,notas){
     const fotoHtml = it.a.foto
       ? '<img src="'+it.a.foto+'" style="width:36px;height:44px;object-fit:cover;border-radius:5px;border:1px solid var(--br2);flex-shrink:0">'
       : '<div style="width:36px;height:44px;border-radius:5px;border:1px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;background:var(--bg2)">👤</div>';
-    return '<div class="hc">'+fotoHtml+'<div class="hrank '+rc+'" style="margin-left:4px">'+ri+'</div><div style="flex:1"><div style="font-size:13px;font-weight:700">'+it.a.nome+'</div><div style="font-size:11px;color:var(--tx3)">'+cls(it.a.classe)+' · Turma '+it.a.turma+' · Nº '+it.a._nOrdemTurma+'</div></div><div class="h-avg">'+it.avg.toFixed(1)+'</div></div>';
+    return '<div class="hc">'+fotoHtml+'<div class="hrank '+rc+'" style="margin-left:4px">'+ri+'</div><div style="flex:1"><div style="font-size:13px;font-weight:700">'+escHTML(it.a.nome)+'</div><div style="font-size:11px;color:var(--tx3)">'+cls(it.a.classe)+' · Turma '+it.a.turma+' · Nº '+it.a._nOrdemTurma+'</div></div><div class="h-avg">'+it.avg.toFixed(1)+'</div></div>';
   }).join('');
 
   // Guardar dados para impressão
