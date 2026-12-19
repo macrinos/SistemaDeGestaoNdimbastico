@@ -80,6 +80,13 @@ const ALL_BTNS = [
   {id:'btn-hist-filtrar',    label:'Filtrar Histórico Escolar'},
   {id:'btn-novo-comunicado', label:'Criar Comunicado'},
   {id:'btn-nova-conversa',   label:'Iniciar Nova Conversa'},
+  {id:'btn-editar-desistidos',label:'Bloquear Edição dos Desistidos'},
+  {id:'btn-toggle-desistidos-pt',label:'Mostrar/Ocultar Notas dos Desistidos (Pauta Trimestral)'},
+  {id:'btn-toggle-desistidos-pg',label:'Mostrar/Ocultar Notas dos Desistidos (Pauta Geral)'},
+  {id:'btn-pn-import',         label:'Importar Notas Coladas'},
+  {id:'btn-nc-publicar',       label:'Publicar Comunicado'},
+  {id:'btn-iniciar-conversa',  label:'Iniciar Conversa'},
+  {id:'btn-exp-ano-completo',  label:'Exportar Ano Completo (PDF)'},
 ];
 
 const DOCS = [
