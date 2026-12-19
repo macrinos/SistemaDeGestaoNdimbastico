@@ -153,7 +153,7 @@ begin
   select string_agg(format('%I', attribute.attname), ', ' order by key_column.ordinality)
     into v_pk
   from pg_index index_data
-  cross join lateral unnest(index_data.indkey) with ordinality as key_column(attnum, ordinality)
+  cross join lateral unnest(index_data.indkey::smallint[]) with ordinality as key_column(attnum, ordinality)
   join pg_attribute attribute
     on attribute.attrelid = index_data.indrelid
    and attribute.attnum = key_column.attnum
@@ -185,7 +185,7 @@ begin
     and not exists (
       select 1
       from pg_index index_data
-      cross join lateral unnest(index_data.indkey) as key_column(attnum)
+      cross join lateral unnest(index_data.indkey::smallint[]) as key_column(attnum)
       where index_data.indrelid = v_rel
         and index_data.indisprimary
         and key_column.attnum = attribute.attnum
