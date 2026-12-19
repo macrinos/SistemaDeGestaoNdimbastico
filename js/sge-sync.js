@@ -1046,8 +1046,7 @@
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
       const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
       generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
-      delete generationHeaders['x-sge-generation'];
-      delete generationHeaders['X-SGE-GENERATION'];
+      generationHeaders['x-sge-generation'] = String(generation);
       client.rest.headers = generationHeaders;
       if (client.functions && client.functions.headers) {
         client.functions.headers = { ...generationHeaders };
