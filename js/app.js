@@ -4300,7 +4300,7 @@ async function _sgeValidarEdicaoNotaLocal(antes, depois) {
 }
 
 function _sgeMensagemErroGuardNota(error) {
-  const mensagem = String(error && (error.message || error.details) || '');
+  const mensagem = error ? [error.message, error.details].filter(Boolean).join(' ') : '';
   if (mensagem.includes('SGE_NOTE_DEADLINE_EXPIRED')) return 'O prazo de lançamento de notas terminou. Contacte o administrador.';
   if (mensagem.includes('SGE_NOTE_DEADLINE_INVALID')) return 'A data do prazo de lançamento é inválida. Contacte o administrador.';
   if (mensagem.includes('SGE_NOTE_DROPOUT_BLOCKED')) return 'O aluno está marcado como desistente e o bloqueio de edição está activo para este trimestre.';
@@ -8947,6 +8947,7 @@ async function salvarEdicaoTermo(aid) {
   });
 
   let guardadas = 0;
+  let bloqueadas = 0;
   for (const k of Object.keys(alteracoes)) {
     const { aid: aId, disc, ano, mt1, mt2, mt3 } = alteracoes[k];
     const id = notaKey(aId, disc, ano);
@@ -9002,9 +9003,13 @@ async function salvarEdicaoTermo(aid) {
 
     n._updatedAt = Date.now();
     n._editadoNoTermo = true; // marca para identificar edições do termo
-    if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) continue;
+    if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+      bloqueadas++;
+      continue;
+    }
     const resultadoTermo = await _guardarNotaNoServidor(n);
     if (resultadoTermo.blocked || (!resultadoTermo.synced && !resultadoTermo.offline)) {
+      bloqueadas++;
       toast(_sgeMensagemErroGuardNota(resultadoTermo.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
       continue;
     }
@@ -9014,7 +9019,11 @@ async function salvarEdicaoTermo(aid) {
 
   scheduleAutoSync();
   logAction('edicao', 'alunos', 'Notas editadas no Termo de Frequência do aluno ID:' + aid);
-  toast(guardadas + ' nota(s) guardada(s)! MAC(s) ajustado(s) automaticamente.', 'success');
+  if (bloqueadas > 0) {
+    toast(`${guardadas} nota(s) guardada(s); ${bloqueadas} bloqueada(s) ou não confirmada(s).`, 'warning', 7000);
+  } else {
+    toast(guardadas + ' nota(s) guardada(s)! MAC(s) ajustado(s) automaticamente.', 'success');
+  }
 
   // ── Perguntar sobre anos anteriores APENAS se alguma edição foi numa coluna de ano anterior ──
   const alunoActual = await dbGet('alunos', aid);
@@ -14780,6 +14789,8 @@ async function editarAlunoAnoAnt(alunoId) {
     }
 
     // 2. Guardar notas
+    let notasHistoricasGuardadas = 0;
+    let notasHistoricasFalhadas = 0;
     for (const disc of dd) {
       const get = c => {
         const el = moEdit.querySelector(`input[data-disc="${disc}"][data-campo="${c}"]`);
@@ -14797,17 +14808,26 @@ async function editarAlunoAnoAnt(alunoId) {
       n.mac2=mac2; n.npt2=npt2; n.mt2=calcMT(mac2,npt2);
       n.mac3=mac3; n.npt3=npt3; n.mt3=calcMT(mac3,npt3);
       n._updatedAt = Date.now();
-      if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) continue;
+      if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+        notasHistoricasFalhadas++;
+        continue;
+      }
       const resultadoHistorico = await _guardarNotaNoServidor(n);
       if (resultadoHistorico.blocked || (!resultadoHistorico.synced && !resultadoHistorico.offline)) {
+        notasHistoricasFalhadas++;
         toast(_sgeMensagemErroGuardNota(resultadoHistorico.error) || 'Não foi possível confirmar a gravação das notas no servidor.', 'error', 7000);
         continue;
       }
+      notasHistoricasGuardadas++;
     }
 
-    scheduleAutoSync();
+    if (notasHistoricasGuardadas > 0) scheduleAutoSync();
     logAction('edicao','alunos','Editado (ano ant. '+_anoDetalheAtual+'): '+aluno.nome+' · dados pessoais + notas');
-    (window.toast||function(){})('Dados e notas guardados com sucesso!', 'success');
+    if (notasHistoricasFalhadas > 0) {
+      (window.toast||function(){})('Dados pessoais guardados. ' + notasHistoricasGuardadas + ' nota(s) histórica(s) guardada(s), ' + notasHistoricasFalhadas + ' bloqueada(s) ou não confirmada(s).', 'warning', 7000);
+    } else {
+      (window.toast||function(){})('Dados e notas guardados com sucesso!', 'success');
+    }
     fechar();
     await abrirAnoDetalhe(_anoDetalheAtual);
   });
