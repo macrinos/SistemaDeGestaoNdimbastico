@@ -2110,20 +2110,18 @@ async function _executarVerificacaoAutoSync(forcar) {
         return;
       }
       if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-        let resultado = null;
-        if (forcar) {
-          // Reconexão: comparação integral para reconciliar também alterações remotas.
-          resultado = await window.SGESync.sincronizarTudo({ silent: true });
-        } else if (typeof window.SGESync.temAlteracoesPendentes === 'function') {
-          const temPendentes = await window.SGESync.temAlteracoesPendentes();
-          if (temPendentes) {
-            resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
-          }
-        } else {
-          resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
-        }
+        // Em cada intervalo, comparar TODAS as colecções locais com o servidor.
+        // Não usar pendingOnly: esse modo não detecta alterações remotas em registos
+        // que não tenham uma escrita local pendente.
+        const resultado = await window.SGESync.sincronizarTudo({ silent: true });
         if (resultado && resultado.falhas) {
-          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes.');
+          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes; a comparação será repetida no próximo intervalo.');
+        } else if (resultado && !resultado.offline &&
+                   window.SGESync && typeof window.SGESync.sincronizarAgora === 'function') {
+          // Depois da reconciliação dos IDs existentes, receber registos que só
+          // existam no servidor. A rotina inicial tem throttle próprio e deduplica
+          // por ID, pelo que registos intactos não são novamente gravados.
+          await window.SGESync.sincronizarAgora();
         }
       } else {
         await _syncAllUnsyncedDocs(true, false);
