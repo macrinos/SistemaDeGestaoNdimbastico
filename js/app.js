@@ -9034,6 +9034,8 @@ async function salvarEdicaoTermo(aid) {
           x.anoLectivo !== S.ano &&
           (x.masterId === alunoActual.masterId || x.processo === alunoActual.processo)
         );
+        let historicoGuardado = 0;
+        let historicoFalhou = 0;
         for (const aHist of anosAnteriores) {
           for (const e of edicoesPorAno.anterior) {
             if (e.ano === aHist.anoLectivo) {
@@ -9041,6 +9043,7 @@ async function salvarEdicaoTermo(aid) {
               let n = await dbGet('notas', id).catch(() => null);
               if (!n || Array.isArray(n) || typeof n !== 'object') n = { id, alunoId: aHist.id, disciplina: e.disc, anoLectivo: aHist.anoLectivo,
                 mac1:null,npt1:null,mt1:null,mac2:null,npt2:null,mt2:null,mac3:null,npt3:null,mt3:null };
+              const notaAntesEdicao = { ...n };
               ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (n[c] === undefined) n[c] = null; });
               n.id = id;
               if (e.mt1 !== undefined && e.mt1 !== null) {
@@ -9059,13 +9062,26 @@ async function salvarEdicaoTermo(aid) {
                 if (typeof r3 === 'object') { n.mac3 = r3.mac; n.npt3 = r3.npt; } else n.mac3 = r3;
               }
               n._updatedAt = Date.now();
-              fbWrite('notas', n.id, n); // BD primeiro
-              await dbPut('notas', n);   // IndexedDB cache
+              if (!(await _sgeValidarEdicaoNotaLocal(notaAntesEdicao, n))) {
+                historicoFalhou++;
+                continue;
+              }
+              const resultadoHistorico = await _guardarNotaNoServidor(n);
+              if (resultadoHistorico.blocked || (!resultadoHistorico.synced && !resultadoHistorico.offline)) {
+                historicoFalhou++;
+                toast(_sgeMensagemErroGuardNota(resultadoHistorico.error) || 'Não foi possível confirmar a gravação de uma nota de ano anterior.', 'error', 7000);
+                continue;
+              }
+              historicoGuardado++;
             }
           }
         }
-        scheduleAutoSync();
-        toast('Mini-Pautas dos anos anteriores actualizadas!', 'success');
+        if (historicoGuardado > 0) scheduleAutoSync();
+        if (historicoFalhou > 0) {
+          toast(`Mini-Pautas anteriores: ${historicoGuardado} nota(s) guardada(s), ${historicoFalhou} bloqueada(s) ou não confirmada(s).`, 'warning', 7000);
+        } else {
+          toast('Mini-Pautas dos anos anteriores actualizadas!', 'success');
+        }
       }
     }
     // Edições no ano actual → sem necessidade de perguntar (já foram guardadas acima)
