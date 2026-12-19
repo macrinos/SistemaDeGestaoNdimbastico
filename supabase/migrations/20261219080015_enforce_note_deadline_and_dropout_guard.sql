@@ -105,20 +105,66 @@ BEGIN
   -- Compare against Angola local time, independently of the device timezone.
   -- Active administrators retain the same deadline exemption as the UI.
   IF NOT private.is_admin() THEN
-    SELECT NULLIF(c.data #>> '{v,prazoLancamento}', '')
+    SELECT NULLIF(btrim(c.data #>> '{v,prazoLancamento}'), '')
       INTO v_deadline_text
       FROM public.cfg AS c
      WHERE c.id = 'main';
 
-    IF v_deadline_text ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN
+    -- A ausência de prazo é válida; qualquer valor preenchido tem de ser uma
+    -- data civil real. Uma configuração inválida bloqueia a alteração de notas.
+    IF v_deadline_text IS NOT NULL THEN
+      IF v_deadline_text !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}
+      v_now_luanda := clock_timestamp() AT TIME ZONE 'Africa/Luanda';
+
+      IF v_now_luanda > (v_deadline_date + time '23:59:59.999999') THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_EXPIRED',
+          DETAIL = 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.sge_guard_note_deadline_and_dropout() FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.sge_guard_note_deadline_and_dropout() FROM anon;
+REVOKE ALL ON FUNCTION private.sge_guard_note_deadline_and_dropout() FROM authenticated;
+
+DROP TRIGGER IF EXISTS sge_note_deadline_dropout_guard ON public.notas;
+
+CREATE TRIGGER sge_note_deadline_dropout_guard
+BEFORE INSERT OR UPDATE OF data
+ON public.notas
+FOR EACH ROW
+EXECUTE FUNCTION private.sge_guard_note_deadline_and_dropout();
+
+COMMENT ON FUNCTION private.sge_guard_note_deadline_and_dropout() IS
+  'Enforces the configured note deadline and manually enabled dropout lock on actual grade changes.';
+ THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
+      END IF;
+
       BEGIN
         v_deadline_date := v_deadline_text::date;
       EXCEPTION WHEN others THEN
-        v_deadline_date := NULL;
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
       END;
-    END IF;
 
-    IF v_deadline_date IS NOT NULL THEN
+      IF v_deadline_date IS NULL THEN
+        RAISE EXCEPTION USING
+          ERRCODE = '42501',
+          MESSAGE = 'SGE_NOTE_DEADLINE_INVALID',
+          DETAIL = 'A data configurada para o prazo de lançamento é inválida. Contacte o administrador.';
+      END IF
       v_now_luanda := clock_timestamp() AT TIME ZONE 'Africa/Luanda';
 
       IF v_now_luanda > (v_deadline_date + time '23:59:59.999999') THEN
