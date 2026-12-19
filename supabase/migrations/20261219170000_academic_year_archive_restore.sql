@@ -654,8 +654,8 @@ begin
   set generation = generation + 1,
       reset_at = now(),
       reset_by = auth.uid(),
-      report = jsonb_build_object(
-        'operation','academic_year_restore',
+      report = coalesce(report,'{}'::jsonb) || jsonb_build_object(
+        'last_operation','academic_year_restore',
         'restore_id',p_restore_id,
         'school_year',v_year,
         'source_sha256',v_job.source_sha256,
