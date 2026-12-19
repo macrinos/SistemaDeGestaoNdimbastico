@@ -532,6 +532,12 @@ async function updateDoc(docRef, partialData) {
   const merged   = _deepMerge((existing && existing.data) || {}, expanded);
   const row      = { id: docRef.id, data: merged };
 
+  // Mesmo chamadas legadas de update no histórico só podem criar se o ID não existir.
+  if (docRef.col === 'historico') {
+    await _insertHistoricoRows([row]);
+    return;
+  }
+
   const { error } = await _supabaseWrite
     .from(docRef.col)
     .upsert(row, { onConflict: 'id' });
