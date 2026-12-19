@@ -173,7 +173,8 @@
   const _SYNC_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutos entre syncs completos
   let _ultimaSyncCompleta = 0;
 
-  async function sincronizacaoInicial() {
+  async function sincronizacaoInicial(options) {
+    const opts = options || {};
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -216,29 +217,32 @@
       // ETAPA 2 — Enviar alterações pendentes em lotes controlados.
       // _sendLocalRecords confirma cada lote e só remove _syncPending após sucesso.
       // ────────────────────────────────────────────────────────────
-      const STORES_UP = ['alunos','notas','users','cfg','historico',
-                         'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
-      const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
-      const pendentes = [];
-      for (const store of STORES_UP) {
-        const todos = await _dbAll(store).catch(() => []);
-        (todos || []).forEach(obj => {
-          const id = store === 'cfg' ? (obj && (obj.k || obj.id)) : (obj && obj.id);
-          if (obj && id && obj._syncPending) {
-            pendentes.push({ store, table: STORE_COL[store] || store, id: String(id), data: obj });
-          }
-        });
-      }
-
       let enviados = 0;
-      if (pendentes.length) {
-        _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
-        const resultadoPendentes = await _sendLocalRecords(pendentes);
-        enviados = resultadoPendentes.enviados;
-        if (resultadoPendentes.falhas.length) {
-          _syncLog('⚠️', enviados + ' enviados; ' + resultadoPendentes.falhas.length + ' lote(s) continuam pendentes.', 'warning');
-        } else {
-          _syncLog('✅', enviados + ' registo(s) enviado(s) com confirmação.', 'success');
+      if (opts.uploadPending !== false) {
+        const STORES_UP = ['alunos','notas','users','cfg','historico',
+                           'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
+        const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
+        const pendentes = [];
+        for (const store of STORES_UP) {
+          const todos = await _dbAll(store).catch(() => []);
+          (todos || []).forEach(obj => {
+            const id = store === 'cfg' ? (obj && (obj.k || obj.id)) : (obj && obj.id);
+            if (obj && id && obj._syncPending) {
+              pendentes.push({ store, table: STORE_COL[store] || store, id: String(id), data: obj });
+            }
+          });
+        }
+  
+        let enviados = 0;
+        if (pendentes.length) {
+          _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
+          const resultadoPendentes = await _sendLocalRecords(pendentes);
+          enviados = resultadoPendentes.enviados;
+          if (resultadoPendentes.falhas.length) {
+            _syncLog('⚠️', enviados + ' enviados; ' + resultadoPendentes.falhas.length + ' lote(s) continuam pendentes.', 'warning');
+          } else {
+            _syncLog('✅', enviados + ' registo(s) enviado(s) com confirmação.', 'success');
+          }
         }
       }
 
@@ -920,30 +924,19 @@
   // ════════════════════════════════════════════════════════════════
 
   function _iniciarVisibilityHandler() {
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) return; // aba ficou oculta — não fazer nada
-
-      // Re-aplicar S actual (os listeners já actualizaram window.S em background)
+    document.addEventListener('visibilitychange', async () => {
+      if (document.hidden) return;
       if (typeof window.applySettings === 'function') {
         try { window.applySettings(); } catch(e) {}
       }
-      // Re-aplicar insignia se existir
-      if (window.S && window.S.insignia) {
-        _aplicarInsignia(window.S.insignia);
-      }
-      // Re-renderizar aba activa
-      _debounce('visibility-reload', () => {
-        _recarregarTabAtiva([_activeTabId()]);
-      }, 200);
-
-      // QUOTA FIX: threshold aumentado de 90s para 10 minutos.
-      // Antes, mudar de aba e voltar após 1m30s já disparava um sync completo
-      // de 8 colecções. Os listeners em tempo real mantêm os dados actualizados
-      // sem necessidade de re-sync tão frequente.
+      if (window.S && window.S.insignia) _aplicarInsignia(window.S.insignia);
+      _debounce('visibility-reload', () => _recarregarTabAtiva([_activeTabId()]), 200);
+      const intervalo = _getAutoSyncIntervalMs();
       const ultimaSync = window._lastSyncAt || 0;
-      if (Date.now() - ultimaSync > 10 * 60 * 1000) { // 10 minutos
-        console.log('[SGE-SYNC] Aba voltou ao foco após pausa longa — a re-sincronizar...');
-        sincronizacaoInicial();
+      if (intervalo > 0 && Date.now() - ultimaSync >= intervalo) {
+        console.log('[SGE-SYNC] Aplicação retomada — a comparar dados locais e remotos...');
+        await sincronizarTudo({ silent: true });
+        await sincronizacaoInicial({ uploadPending: true });
       }
     });
   }
@@ -959,10 +952,10 @@
     if (!(await _ensureResetGeneration())) return;
     _inicializado = true;
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
-    await sincronizacaoInicial();
+    const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
+    await sincronizacaoInicial({ uploadPending: autoSyncActiva });
     _iniciarTodosListeners();
-    // Recuperar registos locais antigos sem _syncPending depois do arranque.
-    setTimeout(() => sincronizarTudo({ silent: true }), 2500);
+    if (autoSyncActiva) setTimeout(() => sincronizarTudo({ silent: true }), 2500);
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -988,6 +981,14 @@
     conv_msgs_store: 'msgs_conversas',
     chat_store: 'chat_comunicados'
   };
+  const _AUTO_SYNC_INTERVALS = [300000, 1800000, 3600000, 86400000, 0];
+  function _getAutoSyncIntervalMs() {
+    try {
+      const value = Number(localStorage.getItem('sge_autosync_interval'));
+      if (_AUTO_SYNC_INTERVALS.includes(value)) return value;
+    } catch (_) {}
+    return 300000;
+  }
   const _localWriteQueue = new Map();
   let _localWriteTimer = null;
   let _localWriteFlush = null;
@@ -1029,9 +1030,10 @@
         await _arrancar();
         return;
       }
-      await _flushPendingDeletes();
-      await _flushLocalWriteQueue(true);
-      await sincronizarTudo({ silent: true });
+      if (_getAutoSyncIntervalMs() > 0) {
+        await _flushPendingDeletes();
+        await sincronizarTudo({ silent: true });
+      }
     }, _RESET_GENERATION_RETRY_MS);
   }
 
@@ -1182,14 +1184,29 @@
   function _syncCleanRecord(obj) {
     const clean = { ...obj };
     delete clean._syncPending;
-    // Manter a política anterior de não enviar imagens de grande dimensão
-    // dentro do documento principal de definições.
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
       delete clean.v.insignia;
     }
     return clean;
+  }
+
+  function _syncComparableValue(value) {
+    if (Array.isArray(value)) return value.map(_syncComparableValue);
+    if (!value || typeof value !== 'object') return value;
+    const ignored = new Set(['_syncPending', '_updatedAt', 'updatedAt', 'updated_at']);
+    const result = {};
+    Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
+      result[key] = _syncComparableValue(value[key]);
+    });
+    return result;
+  }
+
+  function _syncRecordsEqual(local, remote) {
+    try {
+      return JSON.stringify(_syncComparableValue(local)) === JSON.stringify(_syncComparableValue(remote));
+    } catch (_) { return false; }
   }
 
   function _canSyncStore(store, obj) {
@@ -1209,8 +1226,8 @@
     if (!id) return;
     const table = _STORE_TO_TABLE[store];
     _localWriteQueue.set(table + '/' + id, { store, table, id, data: obj });
-    clearTimeout(_localWriteTimer);
-    _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
+    // A fila fica persistida localmente e será reconciliada no intervalo configurado
+    // ou através da sincronização manual.
   }
 
   const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
@@ -1222,8 +1239,6 @@
     catch (error) { console.error('[SGE-SYNC] Não foi possível persistir configuração pendente:', error); return false; }
     const item = { store: '__custom_config__', table, id: String(id), data: { ...data } };
     _localWriteQueue.set(table + '/' + id, item);
-    clearTimeout(_localWriteTimer);
-    _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1200);
     return true;
   }
 
@@ -1341,9 +1356,9 @@
       if (result.falhas.length) {
         const transitiva = result.falhas.some(item => /fetch|network|timeout|offline|unavailable|temporar|502|503|429|resource/i.test((item.error && item.error.message) || ''));
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
-        if (transitiva) {
+        if (transitiva && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
-          _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 20000);
+          _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), _getAutoSyncIntervalMs());
         }
       }
       if (result.enviados && !silent) _toast('☁️ ' + result.enviados + ' alteração(ões) guardada(s) no Supabase.', 'success', 3500);
@@ -1470,6 +1485,11 @@
           const localTs = typeof localTsRaw === 'number' ? localTsRaw : (Date.parse(localTsRaw) || 0);
           const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw) || 0);
           const localMaisRecente = !!remoto && localTs > remoteTs;
+          if (remoto && _syncRecordsEqual(obj, remoto)) {
+            _localWriteQueue.delete(table + '/' + id);
+            if (pendente) await _clearLocalPending({ store, id: String(id), data: obj });
+            continue;
+          }
           if (pendente || !remoto || localMaisRecente) {
             aEnviar.push({ store, table, id: String(id), data: obj });
           }
@@ -1533,23 +1553,28 @@
         await _arrancar();
         return;
       }
-      await _flushPendingDeletes();
-      await _flushLocalWriteQueue(true);
-      await sincronizarTudo({ silent: true });
-      await sincronizacaoInicial();
-      await _flushPendingDeletes();
       _iniciarTodosListeners();
+      if (_getAutoSyncIntervalMs() <= 0) {
+        console.log('[SGE-SYNC] Sincronização automática desligada; alterações locais mantidas pendentes.');
+        return;
+      }
+      _ultimaSyncCompleta = 0;
+      await _flushPendingDeletes();
+      await sincronizarTudo({ silent: true });
+      await sincronizacaoInicial({ uploadPending: true });
+      await _flushPendingDeletes();
     }, _RECONEXAO_DELAY);
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
   window.addEventListener('sge-login-ok', () => {
     _inicializado = false; _prevCountPendentes = -1;
-    _ultimaSyncCompleta = 0; // reset throttle: login deve sempre sincronizar
+    _ultimaSyncCompleta = 0;
     setTimeout(async () => {
-      await sincronizacaoInicial();
+      const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
+      await sincronizacaoInicial({ uploadPending: autoSyncActiva });
       _iniciarTodosListeners();
-      await sincronizarTudo({ silent: true });
+      if (autoSyncActiva) await sincronizarTudo({ silent: true });
     }, 1500);
   });
 
