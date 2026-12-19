@@ -932,8 +932,18 @@
         error.sgeTransient = true;
         throw error;
       }
-      const { data: serverGeneration, error: generationError } =
-        await client.rpc('sge_get_reset_generation');
+      let generationTimeout = null;
+      const generationResult = await Promise.race([
+        client.rpc('sge_get_reset_generation'),
+        new Promise((_, reject) => {
+          generationTimeout = setTimeout(() => {
+            const error = new Error('Tempo limite ao validar a geração de segurança.');
+            error.sgeTransient = true;
+            reject(error);
+          }, 5000);
+        })
+      ]).finally(() => clearTimeout(generationTimeout));
+      const { data: serverGeneration, error: generationError } = generationResult;
       if (generationError) throw generationError;
       if (
         (typeof serverGeneration !== 'number' && typeof serverGeneration !== 'string') ||
@@ -1034,6 +1044,7 @@
 
       localStorage.setItem(_RESET_GENERATION_KEY, String(generation));
       _resetGenerationCheckedAt = Date.now();
+      window.__SGE_RESET_GENERATION_BLOCKED = false;
       if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
       _resetGenerationRetryTimer = null;
       _syncLog('🛡️', 'Geração de segurança validada (' + generation + ').', 'success');
@@ -1047,6 +1058,7 @@
         return false;
       }
       _resetGenerationBlocked = true;
+      window.__SGE_RESET_GENERATION_BLOCKED = true;
       console.error('[SGE-SYNC] Segurança da geração não validada; sincronização bloqueada:', error);
       _syncLog('⛔', 'Sincronização bloqueada por falha na validação de segurança.', 'error');
       _toast('Sincronização bloqueada: ' + (error.message || error), 'error', 9000);
@@ -1056,6 +1068,9 @@
     });
     return _resetGenerationPromise;
   }
+
+  // Disponibilizar a mesma validação ao fluxo de autenticação, antes de operações remotas.
+  window._sgeEnsureResetGeneration = _ensureResetGeneration;
 
   function _storeRecordId(store, obj) {
     if (!obj || typeof obj !== 'object') return null;

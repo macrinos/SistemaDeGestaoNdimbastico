@@ -5,6 +5,130 @@
   const clientReady = () => window._SB && window._SB._client && window._SB._client.auth;
   let client = null;
   let booted = false;
+  const OFFLINE_CREDENTIAL_KEY = 'sge_offline_credential_v1';
+  const OFFLINE_CREDENTIALS_KEY = 'sge_offline_credentials_v1';
+  const OFFLINE_PROFILES_KEY = 'sge_offline_profiles_v1';
+  const OFFLINE_PROFILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+  const PBKDF2_ITERATIONS = 600000;
+
+  function withTimeout(promise, ms, message) {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error(message || 'A operação excedeu o tempo limite.');
+          error.sgeTransient = true;
+          reject(error);
+        }, ms);
+      })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value) {
+    const binary = atob(value);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+  async function deriveOfflineVerifier(password, salt, iterations) {
+    if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
+      throw new Error('Este navegador não suporta a validação criptográfica offline.');
+    }
+    const material = await window.crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']
+    );
+    return new Uint8Array(await window.crypto.subtle.deriveBits({
+      name: 'PBKDF2', salt, iterations, hash: 'SHA-256'
+    }, material, 256));
+  }
+
+  async function saveOfflineCredential(email, password, userId) {
+    const salt = window.crypto.getRandomValues(new Uint8Array(16));
+    const verifier = await deriveOfflineVerifier(password, salt, PBKDF2_ITERATIONS);
+    const record = {
+      version: 1,
+      email: String(email || '').trim().toLowerCase(),
+      userId: String(userId || ''),
+      salt: bytesToBase64(salt),
+      verifier: bytesToBase64(verifier),
+      iterations: PBKDF2_ITERATIONS,
+      cachedAt: Date.now()
+    };
+    let records = {};
+    try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {}; } catch (_) {}
+    records[record.email] = record;
+    localStorage.setItem(OFFLINE_CREDENTIALS_KEY, JSON.stringify(records));
+    // Manter leitura retrocompatível com dispositivos que só tinham um registo.
+    localStorage.setItem(OFFLINE_CREDENTIAL_KEY, JSON.stringify(record));
+  }
+
+  function readOfflineCredential(email) {
+    try {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      let records = {};
+      try { records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {}; } catch (_) {}
+      const record = records[normalizedEmail] ||
+        JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY) || 'null');
+      if (!record || record.version !== 1 || record.email !== normalizedEmail ||
+          !record.userId || !record.salt || !record.verifier ||
+          !Number.isSafeInteger(record.iterations) || record.iterations < 100000 ||
+          !record.cachedAt || Date.now() - record.cachedAt > OFFLINE_PROFILE_MAX_AGE) return null;
+      return record;
+    } catch (_) { return null; }
+  }
+
+  function clearOfflineCredential(email) {
+    try {
+      const normalizedEmail = email ? String(email).trim().toLowerCase() : null;
+      let records = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIALS_KEY) || '{}') || {};
+      if (!normalizedEmail) {
+        localStorage.removeItem(OFFLINE_CREDENTIALS_KEY);
+        localStorage.removeItem(OFFLINE_CREDENTIAL_KEY);
+        return;
+      }
+      delete records[normalizedEmail];
+      localStorage.setItem(OFFLINE_CREDENTIALS_KEY, JSON.stringify(records));
+      const legacy = JSON.parse(localStorage.getItem(OFFLINE_CREDENTIAL_KEY) || 'null');
+      if (legacy && legacy.email === normalizedEmail) localStorage.removeItem(OFFLINE_CREDENTIAL_KEY);
+    } catch (_) {
+      try { localStorage.removeItem(OFFLINE_CREDENTIAL_KEY); } catch (_) {}
+    }
+  }
+
+  async function verifyOfflineCredential(email, password) {
+    const record = readOfflineCredential(email);
+    if (!record) return null;
+    try {
+      const candidate = await deriveOfflineVerifier(password, base64ToBytes(record.salt), record.iterations);
+      const expected = base64ToBytes(record.verifier);
+      if (candidate.length !== expected.length) return null;
+      let difference = 0;
+      for (let i = 0; i < candidate.length; i++) difference |= candidate[i] ^ expected[i];
+      return difference === 0 ? record : null;
+    } catch (error) {
+      console.warn('[SGE-AUTH] Não foi possível validar a credencial offline:', error);
+      return null;
+    }
+  }
+
+  async function enterWithOfflineCredentials(email, password) {
+    const credential = await verifyOfflineCredential(email, password);
+    if (!credential) return false;
+    const cached = readOfflineProfile(credential.userId);
+    if (!cached || String(cached.profile.email || '').trim().toLowerCase() !==
+        String(email || '').trim().toLowerCase()) return false;
+    return enterOfflineSession({
+      user: { id: credential.userId, email: credential.email }
+    }, cached);
+  }
 
   function showError(message) {
     const el = document.getElementById('login-error');
@@ -71,13 +195,37 @@
 
   function readOfflineProfile(userId) {
     try {
-      const cached = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      let profiles = {};
+      try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
+      const legacy = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      const cached = profiles[String(userId)] ||
+        (legacy && legacy.userId === userId ? legacy : null);
       if (!cached || cached.userId !== userId || !cached.profile || !cached.cachedAt) return null;
-      // Limitar o acesso offline a sete dias desde a última validação online.
-      if (Date.now() - cached.cachedAt > 7 * 24 * 60 * 60 * 1000) return null;
+      if (Date.now() - cached.cachedAt > OFFLINE_PROFILE_MAX_AGE) return null;
       if (cached.profile.status !== 'active') return null;
       return cached;
     } catch (_) { return null; }
+  }
+
+  function saveOfflineProfile(userId, profile, teacherExtra) {
+    const cached = { userId, profile, teacherExtra, cachedAt: Date.now() };
+    let profiles = {};
+    try { profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {}; } catch (_) {}
+    profiles[String(userId)] = cached;
+    localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
+    localStorage.setItem('sge_offline_profile', JSON.stringify(cached));
+  }
+
+  function clearOfflineProfile(userId) {
+    try {
+      const profiles = JSON.parse(localStorage.getItem(OFFLINE_PROFILES_KEY) || '{}') || {};
+      delete profiles[String(userId)];
+      localStorage.setItem(OFFLINE_PROFILES_KEY, JSON.stringify(profiles));
+      const legacy = JSON.parse(localStorage.getItem('sge_offline_profile') || 'null');
+      if (!userId || (legacy && legacy.userId === userId)) localStorage.removeItem('sge_offline_profile');
+    } catch (_) {
+      try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
+    }
   }
 
   function buildSessionUser(data, teacherExtra, session) {
@@ -141,17 +289,30 @@
 
   async function enterWithSession(session) {
     if (!session || !session.user) return false;
-    // Se o dispositivo já sabe que está sem rede, evitar esperar pelo timeout
-    // do Auth e retomar directamente o último perfil validado neste dispositivo.
     if (!navigator.onLine) {
       const cached = readOfflineProfile(session.user.id);
       if (cached) return enterOfflineSession(session, cached);
+    }
+    if (window.__SGE_OFFLINE_MODE && navigator.onLine) window.__SGE_OFFLINE_MODE = false;
+    if (navigator.onLine && typeof window._sgeEnsureResetGeneration === 'function') {
+      const generationValid = await withTimeout(
+        window._sgeEnsureResetGeneration(), 7000,
+        'Tempo limite ao validar a geração de segurança.'
+      ).catch(() => false);
+      if (!generationValid) {
+        if (!window.__SGE_RESET_GENERATION_BLOCKED) {
+          const cached = readOfflineProfile(session.user.id);
+          if (cached) return enterOfflineSession(session, cached);
+        }
+        showError('Não foi possível validar a segurança do sistema. Verifique a ligação e tente novamente.');
+        return false;
+      }
     }
     // Ler os metadados actuais no servidor: o JWT guardado no browser pode conter
     // metadados antigos depois de o Administrador restaurar o primeiro acesso.
     let authData = null, authError = null;
     try {
-      const result = await client.auth.getUser();
+      const result = await withTimeout(client.auth.getUser(), 7000, 'Tempo limite ao validar a sessão no servidor.');
       authData = result.data;
       authError = result.error;
     } catch (error) { authError = error; }
@@ -166,9 +327,9 @@
     session = Object.assign({}, session, { user: authData.user });
     let data = null;
     try {
-      const result = await client.from('profiles')
+      const result = await withTimeout(client.from('profiles')
         .select('id,full_name,email,role,status,disciplinas,permissions,avatar_url,avatar_emoji,created_at')
-        .eq('id', session.user.id).single();
+        .eq('id', session.user.id).single(), 7000, 'Tempo limite ao carregar o perfil no servidor.');
       if (result.error) throw result.error;
       data = result.data;
       if (!data) throw new Error('Perfil não encontrado.');
@@ -189,7 +350,8 @@
         showInvitePasswordSetup(session);
         return false;
       }
-      try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
+      clearOfflineProfile(data.id);
+      clearOfflineCredential(data.email || session.user.email);
       await client.auth.signOut();
       showError(data.status === 'blocked'
         ? 'Esta conta está bloqueada. Contacte o Administrador.'
@@ -230,9 +392,7 @@
       }
     }
     try {
-      localStorage.setItem('sge_offline_profile', JSON.stringify({
-        userId: data.id, profile: data, teacherExtra, cachedAt: Date.now()
-      }));
+      saveOfflineProfile(data.id, { ...data, email: data.email || session.user.email }, teacherExtra);
     } catch (error) { console.warn('[SGE-AUTH] Não foi possível guardar perfil offline:', error); }
     window.__SGE_OFFLINE_MODE = false;
     showConnectionStatus();
@@ -256,7 +416,6 @@
   }
 
   async function signIn() {
-    if (!client) { showError('A ligação ao Supabase ainda não está pronta. Recarregue a página.'); return; }
     const email = (document.getElementById('login-email')?.value || '').trim().toLowerCase();
     const password = document.getElementById('login-password')?.value || '';
     if (!email || !password) { showError('Introduza o e-mail e a palavra-passe.'); return; }
@@ -264,13 +423,37 @@
     if (btn) { btn.disabled = true; btn.textContent = 'A autenticar…'; }
     showError('');
     try {
-      const { data, error } = await client.auth.signInWithPassword({ email, password });
-      if (error) throw error;
-      await enterWithSession(data.session);
+      if (!navigator.onLine || !client) {
+        const enteredOffline = await enterWithOfflineCredentials(email, password);
+        if (!enteredOffline) showError('Credenciais offline não reconhecidas neste dispositivo ou perfil expirado. Ligue-se à Internet e inicie sessão.');
+        return;
+      }
+      const { data, error } = await withTimeout(
+        client.auth.signInWithPassword({ email, password }),
+        9000,
+        'Tempo limite ao contactar o servidor de autenticação.'
+      );
+      if (error) {
+        if (error.message === 'Invalid login credentials') clearOfflineCredential(email);
+        throw error;
+      }
+      const entered = await enterWithSession(data.session);
+      if (entered && !window.__SGE_OFFLINE_MODE) {
+        try { await saveOfflineCredential(email, password, data.session.user.id); }
+        catch (cacheError) {
+          console.warn('[SGE-AUTH] Não foi possível activar o acesso offline neste dispositivo:', cacheError);
+        }
+      }
     } catch (error) {
-      showError(error.message === 'Invalid login credentials'
-        ? 'E-mail ou palavra-passe incorrectos.'
-        : 'Não foi possível iniciar sessão: ' + error.message);
+      if (isNetworkFailure(error)) {
+        const enteredOffline = await enterWithOfflineCredentials(email, password).catch(() => false);
+        if (enteredOffline) return;
+        showError('Sem ligação e sem credenciais offline válidas neste dispositivo. Inicie sessão uma vez com Internet.');
+      } else {
+        showError(error.message === 'Invalid login credentials'
+          ? 'E-mail ou palavra-passe incorrectos.'
+          : 'Não foi possível iniciar sessão: ' + error.message);
+      }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Entrar'; }
     }
@@ -287,13 +470,15 @@
   }
 
   function install() {
-    if (booted || !clientReady()) return;
+    if (booted || (!clientReady() && !window._SB_CONFIG_MISSING)) return;
+    if (!clientReady() && window._SB_INIT_ERROR && navigator.onLine !== false) {
+      revealLoginIfAuthUnavailable();
+      return;
+    }
     booted = true;
-    client = window._SB._client;
+    client = clientReady() ? window._SB._client : null;
     const login = document.getElementById('login-screen');
     const main = document.getElementById('main-system');
-    // O estado visual inicial é controlado pelo bloqueio de arranque no HTML.
-    // Não mostrar o login antes de terminar a restauração da sessão Supabase.
     document.querySelectorAll('.login-tabs, #register-form').forEach(el => el.remove());
     document.querySelectorAll('#login-screen [data-login="register"]').forEach(el => el.remove());
 
@@ -306,7 +491,12 @@
         event.preventDefault(); event.stopImmediatePropagation(); forgotPassword();
       } else if (event.target.closest('#logout-btn')) {
         event.preventDefault(); event.stopImmediatePropagation();
-        client.auth.signOut().then(() => window.location.reload());
+        if (client) client.auth.signOut().then(() => window.location.reload());
+        else {
+          window.currentUser = null;
+          window.__SGE_OFFLINE_MODE = false;
+          window.location.reload();
+        }
       }
     }, true);
 
@@ -330,46 +520,58 @@
       if (bootScreen) bootScreen.remove();
     }
 
-    // Esperar pela restauração da sessão persistida antes de revelar qualquer
-    // ecrã. Isto elimina o salto visual login -> aplicação em cada actualização.
-    client.auth.getSession().then(async ({ data, error }) => {
-      if (error) console.warn('[SGE-AUTH] Não foi possível restaurar a sessão:', error.message);
-      if (data && data.session) {
-        const entered = await enterWithSession(data.session);
-        finishInitialAuth(!entered);
-      } else {
+    if (client) {
+      withTimeout(client.auth.getSession(), 5000, 'Tempo limite ao restaurar a sessão local.').then(async ({ data, error }) => {
+        if (error) console.warn('[SGE-AUTH] Não foi possível restaurar a sessão:', error.message);
+        if (data && data.session) {
+          const entered = await enterWithSession(data.session);
+          finishInitialAuth(!entered);
+        } else {
+          finishInitialAuth(true);
+        }
+      }).catch(error => {
+        console.warn('[SGE-AUTH] Falha ao verificar a sessão inicial:', error);
         finishInitialAuth(true);
-      }
-    }).catch(error => {
-      console.warn('[SGE-AUTH] Falha ao verificar a sessão inicial:', error);
+      });
+      client.auth.onAuthStateChange((event) => {
+        if (event === 'SIGNED_OUT') {
+          if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
+          window.__SGE_OFFLINE_MODE = false;
+          window.currentUser = null;
+          const status = document.getElementById('sge-connection-status');
+          if (status) status.style.display = 'none';
+          if (login) login.style.display = 'flex';
+          if (main) main.style.display = 'none';
+        }
+      });
+    } else {
+      // Sem a biblioteca Supabase em cache, continuar a permitir o login local.
       finishInitialAuth(true);
-    });
-    client.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') {
-        if (typeof finishInitialAuth === 'function') finishInitialAuth(true);
-        window.__SGE_OFFLINE_MODE = false;
-        window.currentUser = null;
-        try { localStorage.removeItem('sge_offline_profile'); } catch (_) {}
-        const status = document.getElementById('sge-connection-status');
-        if (status) status.style.display = 'none';
-        if (login) login.style.display = 'flex';
-        if (main) main.style.display = 'none';
-      }
-    });
+      showError('Sem ligação ao serviço de autenticação. Pode entrar com uma conta já validada neste dispositivo.');
+    }
+
     window.addEventListener('offline', showConnectionStatus);
     window.addEventListener('online', async () => {
       showConnectionStatus();
-      // Revalidar no servidor assim que a rede regressar; contas bloqueadas
-      // ou removidas deixam de poder continuar a sessão.
+      if (!client) {
+        showError('A ligação regressou. Actualize a página para carregar o serviço de autenticação e sincronizar.');
+        return;
+      }
       try {
-        const { data } = await client.auth.getSession();
-        if (data && data.session) await enterWithSession(data.session);
+        const { data } = await withTimeout(client.auth.getSession(), 7000, 'Tempo limite ao restaurar a sessão após reconexão.');
+        if (data && data.session) {
+          window.__SGE_OFFLINE_MODE = false;
+          await enterWithSession(data.session);
+        } else if (window.currentUser) {
+          window.__SGE_OFFLINE_MODE = true;
+          showConnectionStatus();
+        }
       } catch (error) {
         console.warn('[SGE-AUTH] Revalidação após reconexão adiada:', error.message);
       }
     });
     showConnectionStatus();
-    console.info('[SGE-AUTH] Supabase Auth ligado; registo público desactivado; cache de sessão offline activo.');
+    console.info('[SGE-AUTH] Autenticação inicializada; cliente Supabase:', client ? 'disponível' : 'indisponível; modo local activo');
   }
 
   function revealLoginIfAuthUnavailable() {
@@ -384,9 +586,12 @@
   }
 
   if (clientReady()) install();
-  else if (window._SB_CONFIG_MISSING) revealLoginIfAuthUnavailable();
-  else window.addEventListener('supabase-ready', () => {
+  else if (window._SB_CONFIG_MISSING) {
+    if (!window._SB_INIT_ERROR || navigator.onLine === false) install();
+    else revealLoginIfAuthUnavailable();
+  } else window.addEventListener('supabase-ready', () => {
     if (clientReady()) install();
+    else if (!window._SB_INIT_ERROR || navigator.onLine === false) install();
     else revealLoginIfAuthUnavailable();
   }, { once: true });
   // O ecrã inicial é libertado apenas por finishInitialAuth(), após validar a sessão.

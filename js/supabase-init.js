@@ -850,8 +850,18 @@ window.cleanSupabaseData = cleanSupabaseData;
   // Sem este cabeçalho, o PostgreSQL rejeitará qualquer escrita após a activação
   // da barreira de geração, incluindo sessões antigas ainda abertas.
   try {
-    const { data: resetGeneration, error: resetGenerationError } =
-      await _supabaseClient.rpc('sge_get_reset_generation');
+    let generationTimeout = null;
+    const generationResult = await Promise.race([
+      _supabaseClient.rpc('sge_get_reset_generation'),
+      new Promise((_, reject) => {
+        generationTimeout = setTimeout(() => {
+          const error = new Error('Tempo limite ao validar a geração de segurança.');
+          error.sgeTransient = true;
+          reject(error);
+        }, 5000);
+      })
+    ]).finally(() => clearTimeout(generationTimeout));
+    const { data: resetGeneration, error: resetGenerationError } = generationResult;
 
     if (resetGenerationError) {
       throw new Error(resetGenerationError.message || 'Falha ao validar a geração de reset.');
@@ -882,13 +892,24 @@ window.cleanSupabaseData = cleanSupabaseData;
         _supabaseClient.functions.headers = { ...generationHeaders };
       }
     window._SGE_RESET_GENERATION = generation;
+    window._SGE_GENERATION_PENDING = false;
     console.log('[SGE-v6] Geração de segurança carregada:', generation);
   } catch (eGeneration) {
-    console.error('[SGE-v6] Sincronização bloqueada: não foi possível validar a geração do reset.', eGeneration);
-    window._SB_CONFIG_MISSING = true;
-    window._SB_INIT_ERROR = 'Não foi possível validar a segurança da sincronização: ' + (eGeneration.message || eGeneration);
-    window.dispatchEvent(new Event('supabase-ready'));
-    return;
+    const message = String(eGeneration && (eGeneration.message || eGeneration) || '').toLowerCase();
+    const transient = !!(eGeneration && eGeneration.sgeTransient) ||
+      navigator.onLine === false ||
+      /failed to fetch|fetch failed|network|timeout|timed out|offline|connection|load failed|temporar|econn|enotfound|gateway|service unavailable/i.test(message);
+    if (!transient) {
+      console.error('[SGE-v6] Sincronização bloqueada: não foi possível validar a geração do reset.', eGeneration);
+      window._SB_CONFIG_MISSING = true;
+      window._SB_INIT_ERROR = 'Não foi possível validar a segurança da sincronização: ' + (eGeneration.message || eGeneration);
+      window.dispatchEvent(new Event('supabase-ready'));
+      return;
+    }
+    // A indisponibilidade de rede não pode impedir o acesso à sessão e aos dados
+    // locais. A sincronização continua fechada até validar a geração no servidor.
+    window._SGE_GENERATION_PENDING = true;
+    console.warn('[SGE-v6] Geração de segurança pendente por indisponibilidade de rede; acesso local permitido, escrita remota protegida.');
   }
 
   // 3. Escritas usam o mesmo cliente autenticado; nunca existe service_role no browser.
