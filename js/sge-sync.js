@@ -1484,6 +1484,13 @@
             if (pendente) await _clearLocalPending({ store, id: String(id), data: obj });
             continue;
           }
+          if (remoto && !pendente && remoteTs >= localTs && !_syncRecordsEqual(obj, remoto)) {
+            const servidorMaisRecente = { ...remoto, id: String(id) };
+            if (store === 'cfg') servidorMaisRecente.k = String(id);
+            await _dbPut(store, servidorMaisRecente);
+            _invalidarCache(store);
+            continue;
+          }
           if (pendente || !remoto || localMaisRecente) {
             aEnviar.push({ store, table, id: String(id), data: obj });
           }
