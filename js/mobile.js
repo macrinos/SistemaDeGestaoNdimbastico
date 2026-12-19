@@ -473,8 +473,8 @@ function _initMobileNav() {
   }, 200);
 
   // ── Bottom Nav ──
-  const botNav = document.createElement('nav');
-  botNav.id = 'sge-mob-botnav';
+  const botNav = document.getElementById('mobile-bottom-nav') || document.createElement('nav');
+  botNav.id = 'mobile-bottom-nav';
   const botItems = [
     {tab:'dashboard',   icon:'🏠', lbl:'Início'},
     {tab:'alunos',      icon:'👥', lbl:'Alunos'},
@@ -482,11 +482,10 @@ function _initMobileNav() {
     {tab:'pautastrim',  icon:'📈', lbl:'Pautas Trimestrais'},
   ];
   botNav.innerHTML = botItems.map(t =>
-    `<button class="mbot-btn${t.tab==='dashboard'?' active':''}" data-mbot="${t.tab}" type="button">
-      <span class="mbot-icon">${t.icon}</span><span>${t.lbl}</span>
-      ${t.badge?`<span class="mbot-badge" id="${t.badge}"></span>`:''}
+    `<button class="mob-nav-btn${t.tab==='dashboard'?' active':''}" data-mob-tab="${t.tab}" type="button">
+      <span class="mob-icon">${t.icon}</span><span>${t.lbl}</span>
     </button>`).join('');
-  document.body.appendChild(botNav);
+  if (!botNav.isConnected) document.body.appendChild(botNav);
 
   // ── Open / Close sidebar ──
   const openNav = () => {
@@ -522,7 +521,7 @@ function _initMobileNav() {
     const te = document.getElementById('sge-mob-title');
     if (te) te.textContent = (icon + ' ' + label).trim();
     sidebar.querySelectorAll('.msid-item').forEach(i => i.classList.toggle('active', i.dataset.tab === tab));
-    botNav.querySelectorAll('.mbot-btn').forEach(b => b.classList.toggle('active', b.dataset.mbot === tab));
+    botNav.querySelectorAll('.mob-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.mobTab === tab));
   };
 
   // ── Event Listeners ──
@@ -540,12 +539,8 @@ function _initMobileNav() {
     item.addEventListener('click', () => _goTab(item.dataset.tab));
   });
 
-  botNav.querySelectorAll('.mbot-btn[data-mbot]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const tab = btn.dataset.mbot;
-      if (tab === '__menu__') openNav();
-      else _goTab(tab);
-    });
+  botNav.querySelectorAll('.mob-nav-btn[data-mob-tab]').forEach(btn => {
+    btn.addEventListener('click', () => _goTab(btn.dataset.mobTab));
   });
 
   sidebar.querySelectorAll('.msid-tdot[data-theme]').forEach(d => {
