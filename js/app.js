@@ -10478,8 +10478,8 @@ async function resetarSistemaEscolar() {
     console.log('[SGE-RESET]', message);
   };
 
-  if (!user || user.role !== 'admin') {
-    toast('Acesso negado. Apenas o Administrador pode executar o reset.', 'error');
+  if (!user || user.role !== 'admin' || !isVip || String(user.email || '').trim().toLowerCase() !== 'macrinondimba@gmail.com' || window.__SGE_OFFLINE_MODE) {
+    toast('Acesso negado. Esta operação é exclusiva do Administrador VIP e exige uma sessão online.', 'error');
     return;
   }
 
@@ -13611,12 +13611,12 @@ ${riscoHTML}
   if (btnLimparNav) btnLimparNav.addEventListener('click', limparDadosNavegacao);
   const btnResetSistema = document.getElementById('btn-resetar-sistema');
   if (btnResetSistema) {
-    btnResetSistema.style.display = (window.currentUser && window.currentUser.role === 'admin') ? '' : 'none';
+    btnResetSistema.style.display = (window.currentUser && window.currentUser.role === 'admin' && window.currentUser.isVip === true && !window.__SGE_OFFLINE_MODE) ? '' : 'none';
     btnResetSistema.addEventListener('click', resetarSistemaEscolar);
   }
   window.addEventListener('sge-login-ok', event => {
     const user = (event.detail && event.detail.user) || window.currentUser;
-    if (btnResetSistema) btnResetSistema.style.display = (user && user.role === 'admin') ? '' : 'none';
+    if (btnResetSistema) btnResetSistema.style.display = (user && user.role === 'admin' && user.isVip === true && !window.__SGE_OFFLINE_MODE) ? '' : 'none';
   });
 
   // Sub-abas de alunos + sem turma
