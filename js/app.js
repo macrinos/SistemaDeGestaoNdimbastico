@@ -114,17 +114,8 @@ initChangePw();
 
 // Determinar se um utilizador é VIP (o primeiro utilizador criado no sistema)
 async function calcIsVip(user) {
-  if (!user) return false;
-  const allUsers = await dbAll('users');
-  // Se só existe um utilizador, é VIP
-  if (allUsers.length <= 1) return true;
-  // Ordenar por data de criação para encontrar o primeiro
-  const sorted = [...allUsers].sort((a, b) => {
-    const ca = a.createdAt || a.criadoEm || '';
-    const cb = b.createdAt || b.criadoEm || '';
-    return ca.localeCompare(cb);
-  });
-  return sorted[0] && sorted[0].id === user.id;
+  return !!user && user.role === 'admin' &&
+    String(user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
 }
 let S = {
   emoji:'🏫', sname:'SGE Escolar', escola:'Colégio BG0016 Raúl David',
