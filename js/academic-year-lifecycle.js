@@ -1098,7 +1098,7 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
  const host=$('ayl-import-validation');
  const report=message=>{if(host)host.insertAdjacentHTML('beforeend','<div class="muted" style="font-size:12px;margin-top:8px">'+esc(message)+'</div>');};
  const client=rawClient(),sourceSha=await sha256Hex(blob);
- let restoreId=null;
+ let restoreId=null,restorePointPath=null,restorePointSha=null;
  try{
   report('A registar o processo de restauro…');
   const begun=await client.rpc('begin_academic_year_restore',{
@@ -1110,18 +1110,18 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
   if(!restoreId)throw new Error('O Supabase não devolveu o identificador do restauro.');
 
   const point=await buildRestorePointZip(client,manifest.school_year,restoreId,host);
-  const pointSha=await sha256Hex(point.blob);
-  const pointPath='restore-points/'+restoreId+'/'+pointSha+'.zip';
+  restorePointSha=await sha256Hex(point.blob);
+  restorePointPath='restore-points/'+restoreId+'/'+restorePointSha+'.zip';
   report('A guardar a cópia pré-restauro no Storage privado…');
-  const upload=await client.storage.from('academic-year-archives').upload(pointPath,point.blob,{
+  const upload=await client.storage.from('academic-year-archives').upload(restorePointPath,point.blob,{
    contentType:'application/zip',cacheControl:'0',upsert:false
   });
   if(upload.error)throw upload.error;
-  const verification=await client.storage.from('academic-year-archives').download(pointPath);
+  const verification=await client.storage.from('academic-year-archives').download(restorePointPath);
   if(verification.error)throw verification.error;
-  if(await sha256Hex(verification.data)!==pointSha||verification.data.size!==point.blob.size)throw new Error('A cópia pré-restauro não passou na verificação SHA-256.');
+  if(await sha256Hex(verification.data)!==restorePointSha||verification.data.size!==point.blob.size)throw new Error('A cópia pré-restauro não passou na verificação SHA-256.');
   const attached=await client.rpc('attach_academic_year_restore_point',{
-   p_restore_id:restoreId,p_storage_path:pointPath,p_sha256:pointSha,
+   p_restore_id:restoreId,p_storage_path:restorePointPath,p_sha256:restorePointSha,
    p_file_size_bytes:point.blob.size,p_manifest:point.manifest
   });
   if(attached.error)throw attached.error;
@@ -1130,12 +1130,12 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
   report('Dados preparados. A executar a reposição transaccional do Ano Lectivo…');
   const applied=await client.rpc('apply_academic_year_restore',{p_restore_id:restoreId});
   if(applied.error)throw applied.error;
-  report('Restauro concluído. Cópia prévia: '+pointPath+' · SHA-256: '+pointSha);
+  report('Restauro concluído. Cópia prévia: '+restorePointPath+' · SHA-256: '+restorePointSha);
   if(window.toast)window.toast('Ano Lectivo '+manifest.school_year+' restaurado. A aplicação será actualizada.','success',8000);
   window.setTimeout(()=>window.location.reload(),1800);
   return applied.data;
  }catch(error){
-  report('Restauro não aplicado. Processo: '+(restoreId||'não iniciado')+'. A cópia prévia, se já criada, permanece no Storage. '+(error.message||String(error)));
+  report('Restauro não aplicado. Processo: '+(restoreId||'não iniciado')+'. '+(restorePointPath?'Cópia prévia guardada: '+restorePointPath+' · SHA-256: '+restorePointSha+'. ':'A cópia prévia ainda não foi criada. ')+(error.message||String(error)));
   throw error;
  }
 }
