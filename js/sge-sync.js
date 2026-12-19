@@ -1385,9 +1385,9 @@
   // Eliminações offline: tombstones persistentes para não perder deletes
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
-  async function _flushPendingDeletes() {
+  async function _flushPendingDeletes(skipGenerationWait) {
     if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
-    if (!(await _ensureResetGeneration(true))) return { enviados: 0, falhas: 1, blocked: true };
+    if (!(await _ensureResetGeneration(!!skipGenerationWait))) return { enviados: 0, falhas: 1, blocked: true };
     if (!_inicializado) { await _arrancar(); return { enviados: 0, falhas: 0, resetInvalidated: true }; }
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
@@ -1463,7 +1463,7 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
-      await _flushPendingDeletes();
+      await _flushPendingDeletes(true);
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
       const stores = Object.keys(_STORE_TO_TABLE).filter(store => _canSyncStore(store));
