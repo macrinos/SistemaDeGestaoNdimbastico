@@ -641,6 +641,14 @@ begin
     v_counts := v_counts || jsonb_build_object(v_table, v_count);
   end loop;
 
+  -- A aplicação regressa explicitamente ao ano arquivado como ano operacional.
+  -- O arquivo guarda a fotografia completa de cfg/main, mas esta pode ter sido
+  -- capturada depois de preparada a transição para o ano seguinte.
+  update public.cfg
+  set data = jsonb_set(data, '{v,ano}', to_jsonb(v_year), true),
+      updated_at = now()
+  where id = 'main';
+
   update public.academic_year_restore_jobs
   set status = 'applied', result_counts = v_counts, applied_at = now()
   where id = p_restore_id;
