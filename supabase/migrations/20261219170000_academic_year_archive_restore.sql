@@ -21,6 +21,8 @@ create table if not exists public.academic_year_restore_jobs (
 
 create index if not exists academic_year_restore_jobs_year_idx
   on public.academic_year_restore_jobs(school_year, created_at desc);
+create index if not exists academic_year_restore_jobs_active_idx
+  on public.academic_year_restore_jobs(created_at desc) where status = 'staging';
 
 create table if not exists public.academic_year_restore_staging (
   restore_id uuid not null references public.academic_year_restore_jobs(id) on delete cascade,
@@ -384,7 +386,8 @@ begin
   v_count := jsonb_array_length(p_rows);
   if v_count > 100 then raise exception 'Cada bloco pode conter no máximo 100 registos.'; end if;
   select status into v_status from public.academic_year_restore_jobs
-  where id = p_restore_id and restore_point_storage_path is not null;
+  where id = p_restore_id and restore_point_storage_path is not null
+  for update;
   if v_status is distinct from 'staging' then raise exception 'O restauro não está na fase de preparação ou falta a cópia prévia.'; end if;
 
   insert into public.academic_year_restore_staging(restore_id, table_name, chunk_index, rows, row_count)
