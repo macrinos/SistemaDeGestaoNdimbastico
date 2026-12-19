@@ -30,6 +30,7 @@
   const _unsubscribes    = {};
   let   _inicializado    = false;
   let   _syncEmCurso     = false;
+  let   _restauroEmCurso = false;
   let   _tentativaReconexao = null;
   let   _prevCountPendentes = -1;
   const _RECONEXAO_DELAY = 8000;
@@ -175,6 +176,7 @@
   let _ultimaVerificacaoComparativa = 0;
 
   async function sincronizacaoInicial() {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -793,6 +795,7 @@
   // ════════════════════════════════════════════════════════════════
 
   function _iniciarTodosListeners() {
+    if (_restauroEmCurso) return;
     if (!_SB()) {
       console.warn('[SGE-SYNC] Supabase não disponível — listeners não iniciados.');
       return;
@@ -917,7 +920,7 @@
   // ════════════════════════════════════════════════════════════════
 
   async function _arrancar() {
-    if (_inicializado) return;
+    if (_restauroEmCurso || _inicializado) return;
     if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
     if (!(await _ensureResetGeneration())) return;
@@ -1194,7 +1197,7 @@
   }
 
   function _queueLocalRecord(store, obj) {
-    if (!_canSyncStore(store, obj)) return;
+    if (_restauroEmCurso || !_canSyncStore(store, obj)) return;
     const id = _storeRecordId(store, obj);
     if (!id) return;
     const table = _STORE_TO_TABLE[store];
@@ -1206,7 +1209,7 @@
   const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
-    if (!_isAdmin() || !table || !id || !data) return false;
+    if (_restauroEmCurso || !_isAdmin() || !table || !id || !data) return false;
     const key = _customConfigStorageKey(table, id);
     try { localStorage.setItem(key, JSON.stringify(data)); }
     catch (error) { console.error('[SGE-SYNC] Não foi possível persistir configuração pendente:', error); return false; }
@@ -1315,6 +1318,7 @@
   }
 
   async function _flushLocalWriteQueue(silent) {
+    if (_restauroEmCurso) return { enviados: 0, falhas: [], paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise) {
@@ -1345,6 +1349,7 @@
   }
 
   function _prepareLocalWrite(store, obj) {
+    if (_restauroEmCurso) return obj;
     if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
     const id = _storeRecordId(store, obj);
     if (!id) return obj;
@@ -1352,7 +1357,7 @@
   }
 
   function _registerLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return;
+    if (_restauroEmCurso || window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return;
     _queueLocalRecord(store, obj);
   }
 
@@ -1360,6 +1365,7 @@
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
   async function _flushPendingDeletes() {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
@@ -1401,7 +1407,7 @@
   }
 
   function registarEliminacao(store, id) {
-    if (window.__SGE_SUPPRESS_REMOTE_APPLY || !store || id === undefined || id === null) return false;
+    if (_restauroEmCurso || window.__SGE_SUPPRESS_REMOTE_APPLY || !store || id === undefined || id === null) return false;
     const table = _STORE_TO_TABLE[store];
     if (!table || !_canSyncStore(store, { id: String(id) })) return false;
     const item = {
@@ -1420,6 +1426,7 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
