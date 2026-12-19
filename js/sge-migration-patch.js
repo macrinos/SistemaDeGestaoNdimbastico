@@ -429,9 +429,12 @@
           const totalOk   = resAlunos.ok   + resNotas.ok;
           const totalFail = resAlunos.fail  + resNotas.fail;
 
-          if (totalFail === 0) {
+          if (totalFail === 0 && (resNotas.cacheFail || 0) === 0) {
             _migLog(`✅ Migração completa! ${totalOk} registos guardados no Supabase.`, 'ok');
             _toast(`✅ ${totalOk} registos migrados e guardados no Supabase!`, 'success', 5000);
+          } else if (totalFail === 0) {
+            _migLog(`⚠️ Todas as notas foram confirmadas no Supabase, mas ${resNotas.cacheFail} registo(s) não actualizaram a cache local.`, 'wa');
+            _toast('⚠️ Os dados estão no Supabase, mas a cache local precisa de ser actualizada. Recarregue o sistema com ligação à Internet.', 'warning', 7000);
           } else {
             _migLog(`⚠️ ${totalOk} guardados no Supabase; ${totalFail} não foram confirmados. Reexecute a importação para repetir os registos falhados.`, 'wa');
             _toast(`⚠️ ${totalOk} guardados. ${totalFail} não foram confirmados; reexecute a importação para repetir os registos falhados.`, 'warning', 7000);
