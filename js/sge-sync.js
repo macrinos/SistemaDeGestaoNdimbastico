@@ -31,6 +31,7 @@
   let   _inicializado    = false;
   let   _syncEmCurso     = false;
   let   _restauroEmCurso = false;
+  let   _restauroRecarregarStores = false;
   let   _tentativaReconexao = null;
   let   _prevCountPendentes = -1;
   const _RECONEXAO_DELAY = 8000;
@@ -178,6 +179,8 @@
   async function sincronizacaoInicial() {
     if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    const recarregarStoresRestauro = _restauroRecarregarStores;
+    _restauroRecarregarStores = false;
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
     if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
@@ -250,8 +253,8 @@
         _fetch('comunicados_store'),
         _fetch('conversas_privadas'),
         _fetch('msgs_conversas'),
-        _fetch('historico'),
-        _fetch('chat_comunicados'),
+        recarregarStoresRestauro ? _fetch('historico') : Promise.resolve({ docs: [] }),
+        recarregarStoresRestauro ? _fetch('chat_comunicados') : Promise.resolve({ docs: [] }),
       ]);
 
       // Contagem total do servidor
