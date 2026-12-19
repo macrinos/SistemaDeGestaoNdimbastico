@@ -64,8 +64,8 @@ declare
     'cfg','config','school_settings','historico','comunicados_store','chat_comunicados',
     'conversas_privadas','msgs_conversas','academic_history_curricula',
     'academic_history_curriculum_disciplines','academic_history_students','academic_history_imports',
-    'academic_history_import_rows','academic_history_student_links','academic_history_enrollments',
-    'academic_history_grades','academic_year_closures','academic_year_results',
+    'academic_history_import_rows','academic_history_audit_log','academic_history_student_links','academic_history_enrollments',
+    'academic_history_grades','academic_year_audit_log','academic_year_closures','academic_year_results',
     'academic_year_identity_reviews','academic_year_transitions','academic_year_test_snapshots',
     'academic_history_import_row_archive','operational_academic_years',
     'operational_year_import_batches','operational_year_import_pending_reviews',
@@ -158,8 +158,8 @@ declare
     'cfg','config','school_settings','historico','comunicados_store','chat_comunicados',
     'conversas_privadas','msgs_conversas','academic_history_curricula',
     'academic_history_curriculum_disciplines','academic_history_students','academic_history_imports',
-    'academic_history_import_rows','academic_history_student_links','academic_history_enrollments',
-    'academic_history_grades','academic_year_closures','academic_year_results',
+    'academic_history_import_rows','academic_history_audit_log','academic_history_student_links','academic_history_enrollments',
+    'academic_history_grades','academic_year_audit_log','academic_year_closures','academic_year_results',
     'academic_year_identity_reviews','academic_year_transitions','academic_year_test_snapshots',
     'academic_history_import_row_archive','operational_academic_years',
     'operational_year_import_batches','operational_year_import_pending_reviews',
@@ -172,6 +172,7 @@ declare
   v_cols text;
   v_select text;
   v_updates text;
+  v_override text := '';
   v_field text;
   v_count bigint := 0;
 begin
@@ -263,15 +264,22 @@ begin
         and key_column.attnum = attribute.attnum
     );
 
-  if v_updates is null then
+  if exists (
+    select 1 from pg_attribute
+    where attrelid = v_rel and attnum > 0 and not attisdropped and attidentity <> ''
+  ) then
+    v_override := ' OVERRIDING SYSTEM VALUE';
+  end if;
+
+  if p_table_name in ('academic_history_audit_log','academic_year_audit_log') or v_updates is null then
     execute format(
-      'insert into public.%I (%s) select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do nothing',
-      p_table_name, v_cols, v_select, p_table_name, v_pk
+      'insert into public.%I (%s)%s select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do nothing',
+      p_table_name, v_cols, v_override, v_select, p_table_name, v_pk
     ) using v_rows;
   else
     execute format(
-      'insert into public.%I (%s) overriding system value select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do update set %s',
-      p_table_name, v_cols, v_select, p_table_name, v_pk, v_updates
+      'insert into public.%I (%s)%s select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do update set %s',
+      p_table_name, v_cols, v_override, v_select, p_table_name, v_pk, v_updates
     ) using v_rows;
   end if;
   get diagnostics v_count = row_count;
@@ -335,6 +343,7 @@ begin
     p_source_archive_id, p_closure_id, p_school_year, p_source_sha256, p_manifest, trim(p_reason), auth.uid()
   ) returning id into v_id;
 
+  perform set_config('app.sge_restore','on',true);
   insert into public.academic_year_audit_log(
     closure_id, entity_type, entity_id, action, reason, actor_id
   ) values (
@@ -441,6 +450,7 @@ begin
         reason = left(reason || E'\nCancelado: ' || coalesce(nullif(trim(p_reason),''),'operação interrompida'), 1000)
     where id = p_restore_id;
     delete from public.academic_year_restore_staging where restore_id = p_restore_id;
+    perform set_config('app.sge_restore','on',true);
     insert into public.academic_year_audit_log(
       closure_id, entity_type, entity_id, action, reason, actor_id, after_data
     ) values (
@@ -511,7 +521,7 @@ begin
     public.comunicados_store, public.chat_comunicados, public.conversas_privadas, public.msgs_conversas,
     public.academic_history_curricula, public.academic_history_curriculum_disciplines,
     public.academic_history_students, public.academic_history_imports, public.academic_history_import_rows,
-    public.academic_history_student_links, public.academic_history_enrollments, public.academic_history_grades,
+    public.academic_history_audit_log, public.academic_year_audit_log, public.academic_history_student_links, public.academic_history_enrollments, public.academic_history_grades,
     public.academic_year_closures, public.academic_year_results, public.academic_year_identity_reviews,
     public.academic_year_transitions, public.academic_year_test_snapshots,
     public.academic_history_import_row_archive, public.operational_academic_years,
@@ -553,11 +563,11 @@ begin
   -- Identidades/currículos primeiro; depois matrículas, classificações e dados operacionais.
   foreach v_table in array array[
     'academic_history_curricula','academic_history_curriculum_disciplines','academic_history_students',
-    'academic_history_imports','academic_history_import_rows','academic_history_student_links',
+    'academic_history_imports','academic_history_import_rows','academic_history_audit_log','academic_history_student_links',
     'academic_history_enrollments','academic_history_grades','alunos','notas','certificado_medias_ciclo',
     'school_settings','config','cfg','users','teachers','profiles','teacher_permissions',
     'comunicados_store','chat_comunicados','conversas_privadas','msgs_conversas',
-    'academic_year_closures','academic_year_results','academic_year_identity_reviews',
+    'academic_year_closures','academic_year_audit_log','academic_year_results','academic_year_identity_reviews',
     'academic_year_transitions','academic_year_test_snapshots','academic_history_import_row_archive',
     'operational_academic_years','operational_year_import_batches','operational_year_import_pending_reviews',
     'operational_year_roster_reconcile_batches','operational_year_roster_reconcile_items',
