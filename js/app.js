@@ -6164,7 +6164,7 @@ async function loadAlunos(){
   if(turma) alunos = alunos.filter(a=>a.turma===turma);
   if(periodo) alunos = alunos.filter(a=>a.periodo===periodo);
   const posicaoOriginal=new Map(alunos.map((a,i)=>[String(a.id),i]));
-  alunos.sort((a,b)=>_sgeRosterOrderValue(a)-_sgeRosterOrderValue(b) || posicaoOriginal.get(String(a.id))-posicaoOriginal.get(String(b.id)));
+  alunos.sort((a,b)=>String(a.classe||'').localeCompare(String(b.classe||''),'pt',{numeric:true}) || String(a.turma||'').localeCompare(String(b.turma||''),'pt',{numeric:true}) || _sgeRosterOrderValue(a)-_sgeRosterOrderValue(b) || posicaoOriginal.get(String(a.id))-posicaoOriginal.get(String(b.id)));
   const notas = await getAllNotasAno(); // OPT-2: cache em memória
   // Performance: mapas para lookup O(1)
   const notasMap = _buildNotasMap(notas);
