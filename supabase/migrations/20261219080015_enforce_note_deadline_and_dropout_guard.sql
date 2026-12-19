@@ -66,6 +66,44 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- A identidade de uma nota não pode ser deslocada para outro aluno,
+  -- disciplina ou ano lectivo por um UPDATE. Campos legados nulos podem ser
+  -- preenchidos, mas uma identidade já definida torna-se imutável.
+  IF TG_OP = 'UPDATE' THEN
+    IF NULLIF(OLD.data ->> 'alunoId', '') IS NOT NULL
+       AND NEW.data ->> 'alunoId' IS DISTINCT FROM OLD.data ->> 'alunoId' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '42501',
+        MESSAGE = 'SGE_NOTE_IDENTITY_IMMUTABLE',
+        DETAIL = 'O aluno associado a uma nota existente não pode ser alterado.';
+    END IF;
+    IF NULLIF(OLD.data ->> 'disciplina', '') IS NOT NULL
+       AND NEW.data ->> 'disciplina' IS DISTINCT FROM OLD.data ->> 'disciplina' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '42501',
+        MESSAGE = 'SGE_NOTE_IDENTITY_IMMUTABLE',
+        DETAIL = 'A disciplina associada a uma nota existente não pode ser alterada.';
+    END IF;
+    IF NULLIF(OLD.data ->> 'anoLectivo', '') IS NOT NULL
+       AND NEW.data ->> 'anoLectivo' IS DISTINCT FROM OLD.data ->> 'anoLectivo' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '42501',
+        MESSAGE = 'SGE_NOTE_IDENTITY_IMMUTABLE',
+        DETAIL = 'O ano lectivo associado a uma nota existente não pode ser alterado.';
+    END IF;
+  END IF;
+
+  IF TG_OP = 'INSERT' AND v_note_changed AND (
+    NULLIF(NEW.data ->> 'alunoId', '') IS NULL
+    OR NULLIF(NEW.data ->> 'disciplina', '') IS NULL
+    OR NULLIF(NEW.data ->> 'anoLectivo', '') IS NULL
+  ) THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '42501',
+      MESSAGE = 'SGE_NOTE_IDENTITY_REQUIRED',
+      DETAIL = 'Uma nota com classificações tem de identificar o aluno, a disciplina e o ano lectivo.';
+  END IF;
+
   IF NOT v_note_changed THEN
     RETURN NEW;
   END IF;
