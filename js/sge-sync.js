@@ -174,8 +174,7 @@
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
 
-  async function sincronizacaoInicial(options) {
-    const opts = options || {};
+  async function sincronizacaoInicial() {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -214,37 +213,9 @@
       await _fetch('cfg', query(collection(db,'cfg'), where('k','==','_ping'))).catch(() => {});
       _syncLog('✅', 'Conectado. A verificar dados locais...', 'success');
 
-      // ────────────────────────────────────────────────────────────
-      // ETAPA 2 — Enviar alterações pendentes em lotes controlados.
-      // _sendLocalRecords confirma cada lote e só remove _syncPending após sucesso.
-      // ────────────────────────────────────────────────────────────
-      let enviados = 0;
-      if (opts.uploadPending !== false) {
-        const STORES_UP = ['alunos','notas','users','cfg','historico',
-                           'comunicados_store','conversas_store','conv_msgs_store','chat_store'];
-        const STORE_COL = { conversas_store:'conversas_privadas', conv_msgs_store:'msgs_conversas', chat_store:'chat_comunicados' };
-        const pendentes = [];
-        for (const store of STORES_UP) {
-          const todos = await _dbAll(store).catch(() => []);
-          (todos || []).forEach(obj => {
-            const id = store === 'cfg' ? (obj && (obj.k || obj.id)) : (obj && obj.id);
-            if (obj && id && obj._syncPending) {
-              pendentes.push({ store, table: STORE_COL[store] || store, id: String(id), data: obj });
-            }
-          });
-        }
-
-        if (pendentes.length) {
-          _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
-          const resultadoPendentes = await _sendLocalRecords(pendentes);
-          enviados = resultadoPendentes.enviados;
-          if (resultadoPendentes.falhas.length) {
-            _syncLog('⚠️', enviados + ' enviados; ' + resultadoPendentes.falhas.length + ' lote(s) continuam pendentes.', 'warning');
-          } else {
-            _syncLog('✅', enviados + ' registo(s) enviado(s) com confirmação.', 'success');
-          }
-        }
-      }
+      // ETAPA 2 — O envio é delegado à reconciliação comparativa
+      // sincronizarTudo(), que confirma se o conteúdo local realmente difere.
+      const enviados = 0;
 
       // ────────────────────────────────────────────────────────────
       // ETAPA 3 — Buscar dados novos do servidor
@@ -937,7 +908,7 @@
       if (intervalo > 0 && Date.now() - ultimaSync >= intervalo) {
         console.log('[SGE-SYNC] Aplicação retomada — a comparar dados locais e remotos...');
         await sincronizarTudo({ silent: true });
-        await sincronizacaoInicial({ uploadPending: true });
+        await sincronizacaoInicial();
       }
     });
   }
@@ -954,7 +925,7 @@
     _inicializado = true;
     console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
     const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-    await sincronizacaoInicial({ uploadPending: autoSyncActiva });
+    await sincronizacaoInicial();
     _iniciarTodosListeners();
     if (autoSyncActiva) setTimeout(() => sincronizarTudo({ silent: true }), 2500);
   }
@@ -1563,7 +1534,7 @@
       _ultimaSyncCompleta = 0;
       await _flushPendingDeletes();
       await sincronizarTudo({ silent: true });
-      await sincronizacaoInicial({ uploadPending: true });
+      await sincronizacaoInicial();
       await _flushPendingDeletes();
     }, _RECONEXAO_DELAY);
   });
@@ -1574,7 +1545,7 @@
     _ultimaSyncCompleta = 0;
     setTimeout(async () => {
       const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-      await sincronizacaoInicial({ uploadPending: autoSyncActiva });
+      await sincronizacaoInicial();
       _iniciarTodosListeners();
       if (autoSyncActiva) await sincronizarTudo({ silent: true });
     }, 1500);
