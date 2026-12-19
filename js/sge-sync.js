@@ -1087,6 +1087,7 @@
       // Qualquer divergência entre marcador e servidor também invalida o cache.
       const mustInvalidate = stored === null ? generation > 0 : stored !== generation;
       if (mustInvalidate) {
+        _restauroRecarregarStores = true;
         _syncLog('🛡️', 'A invalidar dados locais de uma geração anterior…', 'warning');
         clearTimeout(_localWriteTimer);
         clearTimeout(_deleteFlushTimer);
