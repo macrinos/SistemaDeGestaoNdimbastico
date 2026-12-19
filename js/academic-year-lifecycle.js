@@ -1168,13 +1168,23 @@ async function validateArchiveBlob(blob,expectedSha){
  }
  return {manifest,files:verified,zip,blob};
 }
-function renderArchiveValidation(result,label){
+function renderArchiveValidation(result,label,sourceArchiveId=null){
  const host=$('ayl-import-validation');if(!host)return;
  const m=result.manifest;
+ pendingValidatedArchive=result;
+ pendingValidatedArchiveId=sourceArchiveId;
  host.innerHTML='<div class="alert a-ok"><strong>Arquivo validado</strong> · '+esc(label||'Ficheiro local')+'<br>Ano Lectivo: '+esc(m.school_year)+' · Versão do formato: '+esc(m.schema_version)+' · Ficheiros verificados: '+result.files.length+'</div>'+
   '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos</th></tr></thead><tbody>'+
   result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.records||0)+'</td></tr>').join('')+
-  '</tbody></table></div><div class="muted" style="font-size:12px;margin-top:8px">Esta validação não altera dados. A reposição do arquivo será disponibilizada numa acção separada, com cópia prévia do estado actual.</div>';
+  '</tbody></table></div>'+
+  (m.schema_version==='1.1.0'?'<div style="margin-top:10px"><button class="btn btn-p btn-sm" type="button" id="ayl-restore-validated">↻ Restaurar este Ano Lectivo</button><div id="ayl-restore-progress" class="muted" style="font-size:12px;margin-top:7px">Antes da reposição será criada e verificada uma cópia integral do estado actual.</div></div>':'<div class="alert a-w" style="margin-top:10px">Este formato pode ser consultado e exportado, mas não contém todos os dados necessários ao restauro integral.</div>');
+ $('ayl-restore-validated')?.addEventListener('click',async event=>{
+  const button=event.currentTarget,status=$('ayl-restore-progress');
+  button.disabled=true;button.textContent='A preparar restauro…';
+  try{await performArchiveRestore(pendingValidatedArchive,pendingValidatedArchiveId,label);}
+  catch(error){if(status)status.textContent='Restauro não concluído: '+(error.message||String(error));window.toast?.(error.message||String(error),'error',9000);}
+  finally{button.disabled=false;button.textContent='↻ Restaurar este Ano Lectivo';}
+ });
 }
 async function downloadArchiveRecord(archiveId){
  assertAdmin();
@@ -1189,7 +1199,7 @@ async function downloadArchiveRecord(archiveId){
  const url=URL.createObjectURL(downloaded.data),a=document.createElement('a');
  a.href=url;a.download=result.data.file_name||'arquivo-ano-lectivo.zip';a.style.display='none';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- renderArchiveValidation(checked,result.data.file_name);
+ renderArchiveValidation(checked,result.data.file_name,archiveId);
 }
 async function loadArchiveManager(){
  const host=$('ayl-archive-list');if(!host)return;
@@ -1203,11 +1213,15 @@ async function loadArchiveManager(){
   const years=new Map(closures.map(c=>[String(c.id),c]));
   archives.sort((a,b)=>String(b.uploaded_at||'').localeCompare(String(a.uploaded_at||'')));
   host.innerHTML=archives.length?'<div class="tbl-wrap"><table><thead><tr><th>Ano Lectivo</th><th>Versão</th><th>Tipo</th><th>Ficheiro</th><th>Data</th><th>Acção</th></tr></thead><tbody>'+
-   archives.map(a=>{const c=years.get(String(a.closure_id))||{};return '<tr><td>'+esc(c.school_year||'—')+'</td><td>'+Number(c.closure_version||0)+'</td><td>'+(a.is_test_archive?'Teste reversível':'Final')+'</td><td>'+esc(a.file_name||'ZIP')+'</td><td>'+esc(a.verified_at||a.uploaded_at||'—')+'</td><td><button class="btn btn-s btn-sm" type="button" data-ayl-archive-download="'+esc(a.id)+'">Verificar e exportar</button></td></tr>';}).join('')+
+   archives.map(a=>{const c=years.get(String(a.closure_id))||{};return '<tr><td>'+esc(c.school_year||'—')+'</td><td>'+Number(c.closure_version||0)+'</td><td>'+(a.is_test_archive?'Teste reversível':'Final')+'</td><td>'+esc(a.file_name||'ZIP')+'</td><td>'+esc(a.verified_at||a.uploaded_at||'—')+'</td><td><button class="btn btn-s btn-sm" type="button" data-ayl-archive-download="'+esc(a.id)+'">Verificar e exportar</button><button class="btn btn-p btn-sm" type="button" data-ayl-archive-restore="'+esc(a.id)+'">Restaurar</button></td></tr>';}).join('')+
    '</tbody></table></div>':'<div class="muted">Ainda não existem arquivos anuais verificados no Supabase.</div>';
   host.querySelectorAll('[data-ayl-archive-download]').forEach(button=>button.addEventListener('click',()=>{
    button.disabled=true;button.textContent='A verificar…';
    downloadArchiveRecord(button.dataset.aylArchiveDownload).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Verificar e exportar';});
+  }));
+  host.querySelectorAll('[data-ayl-archive-restore]').forEach(button=>button.addEventListener('click',()=>{
+   button.disabled=true;button.textContent='A preparar…';
+   restoreArchiveRecord(button.dataset.aylArchiveRestore).catch(error=>window.toast?.(error.message||String(error),'error',9000)).finally(()=>{button.disabled=false;button.textContent='Restaurar';});
   }));
  }catch(error){host.innerHTML='<div class="alert a-w">Não foi possível consultar os arquivos: '+esc(error.message||String(error))+'</div>';}
 }
