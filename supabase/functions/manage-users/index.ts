@@ -196,67 +196,6 @@ function teacherAssignments(t:any){
 }
 async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
 
-function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
-function teacherIdentity(name:string){
- const parts=str(name,160).split(/\s+/).filter(Boolean);
- if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
- const first=normalizedNamePart(parts[0]),last=normalizedNamePart(parts[parts.length-1]);
- if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
- return {first,email:first+last+"@gmail.com",password:first+"12345"};
-}
-function normalizeTeacherClass(value:any){
- const n=str(value,80).toLowerCase().replace(/[^a-z0-9]/g,"");
- if(n.includes("eja")&&/^1/.test(n))return "EJA1";
- if(n.includes("eja")&&/^2/.test(n))return "EJA2";
- const m=n.match(/[789]/);
- return m?m[0]:"";
-}
-function canonicalTeacherDisc(value:any){
- const raw=str(value,100),n=normalizedNamePart(raw);
- if(n.includes("port"))return "Língua Portuguesa";
- if(n.includes("ingl"))return "Língua Inglesa";
- if(n.includes("franc"))return "Língua Francesa";
- if(n.includes("mat"))return "Matemática";
- if(n.includes("biolog"))return "Biologia";
- if(n.includes("quim"))return "Química";
- if(n.startsWith("edf")||n==="educacaofisica"||n.includes("fismot"))return "Ed. Física";
- if(n.includes("fis"))return "Física";
- if(n.includes("geo"))return "Geografia";
- if(n.includes("hist"))return "História";
- if(n.includes("laboral"))return "Ed. Laboral";
- if(n.includes("evp")||n.includes("visual"))return "E.V.P";
- if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";
- return raw;
-}
-function teacherAssignments(t:any){
- const assignments:any[]=[];
- const grid=Array.isArray(t?.hor)?t.hor:[];
- const planned=new Set(arr(t?.ds).map(canonicalTeacherDisc));
- for(const line of grid){
-  if(!Array.isArray(line))continue;
-  for(const cell of line){
-   if(typeof cell!=="string"||!cell.trim())continue;
-   const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
-   if(!match)continue;
-   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
-   if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
-   if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
-    assignments.push({classe,turma,disciplina});
-  }
- }
- if(!assignments.length){
-  const man=t?.man&&typeof t.man==="object"?t.man:{};
-  const classe=normalizeTeacherClass(man.classe);
-  const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
-  for(const turma of turmas)for(const d of arr(t.ds).map(canonicalTeacherDisc)){
-   if(classe&&d)assignments.push({classe,turma,disciplina:d});
-  }
- }
- const classes=arr(assignments.map((x:any)=>x.classe));
- const turmas=arr(assignments.map((x:any)=>x.turma));
- const disciplinas=arr(assignments.map((x:any)=>x.disciplina));
- return {assignments,classes,turmas,disciplinas};
-}
 async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
  const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
