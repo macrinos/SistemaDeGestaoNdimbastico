@@ -1369,6 +1369,7 @@ function bindArchiveManager(){
  $('ayl-import-archive-file')?.addEventListener('change',async event=>{
   const file=event.target.files?.[0];if(!file)return;
   const host=$('ayl-import-validation');if(host)host.textContent='A validar ZIP e hashes internos…';
+  pendingValidatedArchive=null;pendingValidatedArchiveId=null;
   try{
    if(file.name.toLowerCase().endsWith('.json')||file.type==='application/json'){
     const parsed=JSON.parse(await file.text());
