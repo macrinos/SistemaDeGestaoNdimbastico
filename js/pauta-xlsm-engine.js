@@ -1184,6 +1184,32 @@
     const capacity = last-first+1;
     const columns = config.columns || {};
     const formulaColumn = config.birthDateFormula || '';
+    const ordinalColumn = config.ordinalColumn || 'A';
+    const nameColumn = config.nameColumn || 'B';
+    const sourceNameColumn = map.students && map.students.columns && map.students.columns.fullName;
+    const sourceNameSheet = map.sheets.students;
+    if (!sourceNameColumn || !sourceNameSheet) {
+      throw new Error('O mapa não identifica a coluna de nomes na folha Lista para ' + map.id + '.');
+    }
+    const sourceNameSheetRef = /^[A-Za-z_][A-Za-z0-9_.]*$/.test(sourceNameSheet)
+      ? sourceNameSheet
+      : "'" + String(sourceNameSheet).replace(/'/g, "''") + "'";
+    // Capturar a fórmula original antes de qualquer escrita. Cada modelo conserva
+    // a sua própria regra de conversão da data (incluindo o IFERROR do EJA).
+    let birthFormulaTemplate = null;
+    if (formulaColumn) {
+      for (let row=first; row<=configuredLast; row++) {
+        const cell = getCell(doc, formulaColumn + row);
+        const formula = firstByName(cell, 'f');
+        if (formula && formula.textContent) {
+          birthFormulaTemplate = { row, formula: formula.textContent };
+          break;
+        }
+      }
+      if (!birthFormulaTemplate) {
+        throw new Error('Não foi encontrada uma fórmula original de data de nascimento em ' + map.id + '.');
+      }
+    }
     const inputColumns = [...new Set(Object.values(columns).filter(Boolean))].filter(col=>col!==formulaColumn);
     for (let row=first; row<=last; row++) {
       for (const col of inputColumns) clearCellInput(doc,col+row);
@@ -1218,10 +1244,1018 @@
         if (col && value!=='' && value!==null && value!==undefined) setCellValue(doc,col+row,String(value),'text');
       }
     }
+    // Reconstruir a numeração e a identificação em todas as posições preparadas,
+    // incluindo as linhas que estavam incompletas nos modelos originais.
+    for (let row=first; row<=last; row++) {
+      const position = row - first + 1;
+      setCellValue(doc, ordinalColumn + row, 'Nº ' + position, 'text');
+      const sourceRow = Number(map.students.firstRow) + position - 1;
+      setCellFormula(doc, nameColumn + row, sourceNameSheetRef + '!' + sourceNameColumn + sourceRow);
+    }
     if (formulaColumn) {
-      const monthArray='{'+PORTUGUESE_MONTHS.map(month=>'"'+month+'"').join(',')+'}';
+      const templateRow = birthFormulaTemplate.row;
+      const templateFormula = birthFormulaTemplate.formula;
       for (let row=first;row<=last;row++) {
-        setCellFormula(doc,formulaColumn+row,'IF(OR(C'+row+'="",D'+row+'="",E'+row+'=""),"",DATE(E'+row+',MATCH(D'+row+','+monthArray+',0),C'+row+'))');
+        // Transladar apenas referências relativas à linha-base da fórmula original.
+        const translatedFormula = templateFormula.replace(/(\\$?[A-Z]{1,3})(\\$?)(\\d+)/g,
+          (match, column, absoluteRow, rowText) =>
+            Number(rowText) === templateRow && absoluteRow !== '
+  }
+  function repairBrokenTermReferences(pkg) {
+    const started = Date.now();
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('Não foi possível reparar referências: folha dos Termos ausente.');
+    const doc = pkg.docs[termName];
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Não foi possível reparar referências: folha dos Termos sem sheetData.');
+    let found = 0;
+    let repaired = 0;
+    let clearedOrphaned = 0;
+
+    // Indexar uma única vez. getCell/findRow percorrem milhares de linhas;
+    // chamá-los repetidamente para cada #REF! tornava a reparação quadrática
+    // e bloqueava a geração do modelo da 9.ª Classe.
+    const cellByRef = new Map();
+    for (const row of getRows(data)) {
+      for (const cell of Array.from(row.children)) {
+        if (cell.localName === 'c') cellByRef.set(cell.getAttribute('r'), cell);
+      }
+    }
+    const mergeByStart = new Map();
+    for (const node of Array.from(firstByName(doc, 'mergeCells')?.children || [])) {
+      if (node.localName !== 'mergeCell') continue;
+      const value = node.getAttribute('ref');
+      if (value) mergeByStart.set(value.split(':')[0], value);
+    }
+
+    for (const row of getRows(data)) {
+      const rowNum = Number(row.getAttribute('r'));
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        const formulaNode = firstByName(cell, 'f');
+        const formula = formulaNode && formulaNode.textContent || '';
+        if (!formula.includes('#REF!') || !/Pauta Final/i.test(formula)) continue;
+        found++;
+        const ref = cell.getAttribute('r');
+        const parsed = splitCellRef(ref);
+        if (!parsed) throw new Error('Referência de célula inválida durante a reparação: ' + ref);
+        let anchorRow = rowNum - 48;
+        let replacement = '';
+        while (anchorRow >= 1) {
+          const anchorCell = cellByRef.get(parsed.col + anchorRow);
+          const anchorFormulaNode = anchorCell && firstByName(anchorCell, 'f');
+          const anchorFormula = anchorFormulaNode && anchorFormulaNode.textContent || '';
+          if (anchorFormula && !anchorFormula.includes('#REF!') && /Pauta Final/i.test(anchorFormula)) {
+            const blockDelta = (rowNum - anchorRow) / 48;
+            if (!Number.isInteger(blockDelta) || blockDelta < 1) {
+              throw new Error('Deslocamento inválido ao reparar ' + ref + '.');
+            }
+            replacement = anchorFormula.replace(/(('Pauta Final'|Pauta Final)!\$?[A-Z]{1,3}\$?)(\d+)/gi,
+              (match, prefix, sheet, sourceRow) => prefix + String(Number(sourceRow) + blockDelta));
+            break;
+          }
+          anchorRow -= 48;
+        }
+        if (replacement && !replacement.includes('#REF!') && replacement !== formula) {
+          formulaNode.textContent = replacement;
+          repaired++;
+          continue;
+        }
+
+        // Só remover uma referência órfã quando a âncora e os oito blocos
+        // anteriores provam que aquela célula mesclada deve permanecer vazia.
+        const exactBrokenReference = /^\s*'?Pauta Final'?!#REF!\s*$/i.test(formula);
+        const mergeRef = mergeByStart.get(ref);
+        const mergeMatch = mergeRef && /^([A-Z]{1,3})(\d+):([A-Z]{1,3})(\d+)$/.exec(mergeRef);
+        let isConfirmedOrphan = exactBrokenReference && !!mergeMatch;
+        if (isConfirmedOrphan) {
+          const [, startCol, startRowText, endCol, endRowText] = mergeMatch;
+          isConfirmedOrphan = startCol === parsed.col && Number(startRowText) === rowNum &&
+            Number(endRowText) === rowNum && colNumber(endCol) >= colNumber(startCol);
+          for (let offset = 1; isConfirmedOrphan && offset <= 8; offset++) {
+            const peerRow = rowNum - (48 * offset);
+            const peerRef = parsed.col + peerRow;
+            const peerMerge = mergeByStart.get(peerRef);
+            const peerCell = cellByRef.get(peerRef);
+            const peerFormula = peerCell && firstByName(peerCell, 'f');
+            const expectedPeerMerge = startCol + peerRow + ':' + endCol + peerRow;
+            if (peerMerge !== expectedPeerMerge || peerFormula) isConfirmedOrphan = false;
+          }
+        }
+        if (isConfirmedOrphan) {
+          cell.removeChild(formulaNode);
+          clearedOrphaned++;
+          continue;
+        }
+        throw new Error('Não foi possível reconstruir com segurança a fórmula de ' + ref + '.');
+      }
+    }
+    if (repaired + clearedOrphaned !== found) {
+      throw new Error('Reparação incompleta das referências dos Termos: ' +
+        (repaired + clearedOrphaned) + '/' + found + '.');
+    }
+    return { found, repaired, clearedOrphaned, elapsedMs: Date.now() - started };
+  }
+  function writeTermStudentIdentity(pkg, map, students, disciplines) {
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
+    const doc = pkg.docs[termName];
+    const writer = createSheetCellWriter(doc);
+    const layout = map.studentData && map.studentData.layout;
+    const isSplitDate = layout === 'split-date-parts';
+    const isLegacyTransition = ['7a-transicao', '8a-transicao'].includes(map.id);
+    const write = (ref, value, kind = 'text') => {
+      if (writer.set(ref, value, kind, true) === false) {
+        throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
+      }
+    };
+    const stats = { students: 0, guardians: 0, contacts: 0, birthDates: 0 };
+    // O exemplar contém as designações curriculares na coluna «Disciplina».
+    // Os cinco modelos-base do Git têm essas células vazias; repô-las em cada
+    // bloco de 48 linhas sem alterar as posições nem as fórmulas das notas.
+    // EJA mantém 11 disciplinas: a posição de Educação Física fica vazia.
+    const isEja = String(map.id || '').startsWith('eja');
+    const termSubjectLabels = [
+      'L. Portuguesa',
+      'L. Estrangeira',
+      'Matemática',
+      'Biologia',
+      'Física',
+      'Química',
+      'Geografia',
+      'História',
+      isEja ? '' : 'Ed. Física',
+      'E. M. Cívica',
+      'Ed. Visual e Plástica',
+      'Ed. Laboral'
+    ];
+    if (!Array.isArray(disciplines) || disciplines.length !== 12) {
+      throw new Error('Não foi possível identificar as 12 posições curriculares para os Termos de Frequência.');
+    }
+    // Os modelos XLSM têm as células e a formatação do termo, mas alguns
+    // guardam os dizeres institucionais como strings vazias. Repor aqui o
+    // texto fixo do exemplar em cada bloco de 48 linhas, sem alterar estilos,
+    // mesclagens, imagens ou os campos variáveis do aluno.
+    const fixedHeader = {
+      E5:'REPÚBLICA DE ANGOLA',
+      E6:'GOVERNO PROVINCIAL DE BENGUELA',
+      E7:'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      E8:'DIRECÇÃO MUNICIPAL DA EDUCAÇÃO',
+      E9:'COLÉGIO Nº 0016 BLA RAÚL DAVID - CATUMBELA',
+      E11:'TERMO DE FREQUÊNCIA E EXAME DO I CICLO DO ENSINO SECUNDÁRIO',
+      W12:'Processo Nº',
+      E13:'Nome do aluno:',
+      O13:'natural',
+      T13:'município',
+      Y13:'província',
+      E14:'Nascido   aos',
+      J14:'filho de',
+      T14:'e de',
+      E15:'Portador do BI/Passaporte/Cédula Nº',
+      N15:'Emitido em',
+      S15:'aos',
+      E18:'Disciplina',
+      F18: String(map.id || '').startsWith('eja') ? '1º Ano' : '7ª Classe',
+      I18:'Turma ___',
+      K18:'Nº ___',
+      M18:'Rúbrica do(a) Director(a)',
+      N18: String(map.id || '').startsWith('eja') ? '2º Ano' : '8ª Classe',
+      Q18:'Turma ___',
+      S18:'Nº ___',
+      U18:'Rúbrica do(a) Director(a)',
+
+      AC18:'Rúbrica do(a) Director(a)',
+      F19:'Período: _________',
+      I19:'Ano Lectivo ______________',
+      N19:'Período: _________',
+      Q19:'Ano Lectivo ______________',
+      F20:'MT1',G20:'MT2',H20:'MT3',I20:'MFD',J20:'NE',K20:'MFED',L20:'NER/NEO',
+      N20:'MT1',O20:'MT2',P20:'MT3',Q20:'MFD',R20:'NE',S20:'MFED',T20:'NER/NEO',
+      V20:'MT1',W20:'MT2',X20:'MT3',Y20:'MFD',Z20:'NE',AA20:'MFED',AB20:'NER/NEO',
+      E33: isEja ? '' : 'Empreendedorismo',
+      E34:'Resultado Final',
+      E35:'O DIRECTOR DE TURMA',
+      E36:'Data',
+      F36:' ________ de ________ de_________',
+      N36:' ________ de ________ de_________',
+      V36:' ________ de ________ de_________',
+      E38:'INFORMAÇÕES IMPORTANTES',
+      E39:'Disciplina com maior aproveitamento',
+      H39:'______________________________________________________________________________________________________________________________________________________',
+      E40:'Tendências reveladas',
+      F40:'___________________________________________________________________________________________________________________________________________________________________',
+      E41:'Aproveitamento final do I Ciclo',
+      G41:'_____________________________________________________________________________________________________________________________________________________________',
+      E42:'Data de conclusão do I Ciclo',
+      G42:'________________________________ / ______________________________________________________ / _______________________________________',
+      E44:'O CONSELHO DE NOTAS',
+      K44:'O SUBDIRECTOR PEDAGÓGICO',
+      V44:'O DIRECTOR',
+      E45:'__________________________________',
+      E46:'__________________________________',
+      K46:'_______________________________________________',
+      V46:'____________________________________________',
+      E47:'__________________________________',
+      K47:'Lic. Raúl Sapalo José',
+      V47:'Dr. Fernando César',
+      L48:'_________/_________________/__________',
+      W48:'_________/_________________/__________'
+    };
+    for (let i = 0; i < students.length; i++) {
+      const student = students[i] || {};
+      const offset = i * 48;
+      // O número de ordem é escrito no bloco da matrícula actual ou do histórico;
+      // nunca deve ficar fixo na coluna AA (bloco da 9.ª Classe).
+      for (let subjectIndex = 0; subjectIndex < termSubjectLabels.length; subjectIndex++) {
+        write('E' + (21 + subjectIndex + offset), termSubjectLabels[subjectIndex]);
+      }
+      for (const [ref, value] of Object.entries(fixedHeader)) {
+        if (writer.set(ref.replace(/(\d+)$/, (_, row) => String(Number(row) + offset)), value, 'text', true) === false) {
+          throw new Error('Não foi possível repor o cabeçalho fixo do Termo de Frequência em ' + termName + '!' + ref + '.');
+        }
+      }
+      const name = String(student.nome || '').trim();
+      const naturalidade = String(student.nat || '').trim();
+      const municipio = String(student.mun || '').trim();
+      const provincia = String(student.prov || '').trim();
+      const father = String(student.pai || '').trim();
+      const mother = String(student.mae || '').trim();
+      const guardian = String(student.enc || '').trim();
+      const guardianContact = String(student.tel || '').trim();
+
+      const setRich = (ref, runs) => {
+        if (writer.setRichText(ref, runs, true) === false) {
+          throw new Error('Não foi possível preencher a identificação do aluno em ' + termName + '!' + ref + '.');
+        }
+      };
+      const underlineField = (value, width) => {
+        const text = String(value || '').trim();
+        return [
+          { text, bold: true, color: 'FF000000' },
+          { text: '_'.repeat(Math.max(0, width - text.length)), bold: false, color: 'FF000000' }
+        ];
+      };
+
+      // Os rótulos e preposições pertencem ao modelo; apenas os dados são
+      // variáveis. O número do processo ocupa a célula mesclada Y:AB.
+      const blackBold = value => [{ text: String(value || ''), bold: true, color: 'FF000000' }];
+      write('Y' + (12 + offset), student.processo || '');
+      setRich('F' + (13 + offset), blackBold(name));
+      // Os três valores têm posições próprias no cabeçalho do termo.
+      // Os campos variáveis seguem o exemplar: negrito preto; os rótulos e
+      // preposições fixas permanecem com o estilo original do modelo.
+      setRich('Q' + (13 + offset), blackBold(naturalidade));
+      setRich('V' + (13 + offset), blackBold(municipio));
+      setRich('AA' + (13 + offset), blackBold(provincia));
+
+      const birth = isEstimatedBirthDate(student) ? null : parseCalendarDate(student.dnasc);
+      const birthCell = 'F' + (14 + offset);
+      if (isSplitDate) {
+        write('G' + (14 + offset), '');
+        write('H' + (14 + offset), '');
+      }
+      // Não criar nem alterar mesclagens: cada modelo mantém exactamente
+      // a estrutura que já traz na origem, inclusive nos blocos adicionais.
+      setRich(birthCell, blackBold(birth ? formatPortugueseDate(student.dnasc) : ''));
+      // A coluna I é o espaçador entre a data de nascimento e «filho de».
+      // Alguns modelos antigos contêm um zero residual nesta posição; limpá-lo
+      // em todos os termos evita que apareça como dado do aluno no PDF.
+      write('I' + (14 + offset), '');
+      if (birth) stats.birthDates++;
+
+      setRich('L' + (14 + offset), blackBold(father));
+      setRich('V' + (14 + offset), blackBold(mother));
+      setRich('I' + (15 + offset), blackBold(student.bi || ''));
+      setRich('P' + (15 + offset), blackBold(student.biLoc || ''));
+      setRich('T' + (15 + offset), blackBold(formatPortugueseDate(student.biDat)));
+
+      // Preservar a mesclagem original E:AC do exemplar. Os rótulos fixos
+      // e os dados variáveis ficam na mesma célula, com os valores a negrito.
+      const guardianRow = 16 + offset;
+      const contactsRow = 17 + offset;
+      const workplace = String(student.localTrabalho || student.local_trabalho || student.trabalhoEnc || '').trim();
+      // Repor exactamente os comprimentos de sublinhado do exemplar:
+      // 52 caracteres para o Encarregado e 44 para o Local de trabalho.
+      setRich('E' + guardianRow, [
+        { text: 'Encarregado de educação', bold: false },
+        ...underlineField(guardian, 52),
+        { text: 'Local de trabalho', bold: false },
+        ...underlineField(workplace, 44)
+      ]);
+
+      // Reproduzir os três campos e os dois separadores do exemplar, sem
+      // introduzir espaços que não existem no texto original da célula.
+      const contactParts = guardianContact.split(/[\\/;,]+/).map(value => value.trim()).filter(Boolean).slice(0, 3);
+      setRich('E' + contactsRow, [
+        { text: 'Contactos', bold: false },
+        ...underlineField(contactParts[0] || '', 27),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[1] || '', 44),
+        { text: '/', bold: false },
+        ...underlineField(contactParts[2] || '', 38)
+      ]);
+      if (guardian) stats.guardians++;
+      if (guardianContact) stats.contacts++;
+      stats.students++;
+    }
+    return stats;
+  }
+
+  function createSheetCellWriter(doc) {
+    const data = firstByName(doc, 'sheetData');
+    if (!data) throw new Error('Folha sem sheetData.');
+    const rows = new Map();
+    const cells = new Map();
+    for (const row of Array.from(data.children).filter(node => node.localName === 'row')) {
+      const rowNum = Number(row.getAttribute('r'));
+      rows.set(rowNum, row);
+      for (const cell of Array.from(row.children).filter(node => node.localName === 'c')) {
+        cells.set(cell.getAttribute('r'), cell);
+      }
+    }
+    function getOrCreateCell(ref) {
+      const p = splitCellRef(ref);
+      if (!p) throw new Error('Referência de célula inválida: ' + ref);
+      let row = rows.get(p.row);
+      if (!row) {
+        row = doc.createElementNS(MAIN_NS, 'row');
+        row.setAttribute('r', String(p.row));
+        const next = Array.from(data.children).find(node => node.localName === 'row' && Number(node.getAttribute('r')) > p.row);
+        data.insertBefore(row, next || null);
+        rows.set(p.row, row);
+      }
+      let cell = cells.get(ref);
+      if (!cell) {
+        cell = doc.createElementNS(MAIN_NS, 'c');
+        cell.setAttribute('r', ref);
+        const targetCol = colNumber(p.col.replace('$', ''));
+        const next = Array.from(row.children).find(node => {
+          if (node.localName !== 'c') return false;
+          const parsed = splitCellRef(node.getAttribute('r'));
+          return parsed && colNumber(parsed.col.replace('$', '')) > targetCol;
+        });
+        row.insertBefore(cell, next || null);
+        cells.set(ref, cell);
+      }
+      return cell;
+    }
+    function clear(ref) {
+      const cell = cells.get(ref);
+      if (!cell || firstByName(cell, 'f')) return;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+    }
+    function set(ref, value, kind, replaceFormula = false) {
+      const cell = getOrCreateCell(ref);
+      if (firstByName(cell, 'f') && !replaceFormula) return false;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+      if (value === null || value === undefined || value === '') return true;
+      if (kind === 'number' && Number.isFinite(Number(value))) {
+        const v = doc.createElementNS(MAIN_NS, 'v');
+        v.textContent = String(Number(value));
+        cell.appendChild(v);
+      } else {
+        cell.setAttribute('t', 'inlineStr');
+        const is = doc.createElementNS(MAIN_NS, 'is');
+        const t = doc.createElementNS(MAIN_NS, 't');
+        t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
+        t.textContent = String(value);
+        is.appendChild(t);
+        cell.appendChild(is);
+      }
+      return true;
+    }
+    function setRichText(ref, runs, replaceFormula = false) {
+      const cell = getOrCreateCell(ref);
+      if (firstByName(cell, 'f') && !replaceFormula) return false;
+      for (const child of Array.from(cell.children)) {
+        if (child.localName === 'v' || child.localName === 'is' || child.localName === 'f') cell.removeChild(child);
+      }
+      cell.removeAttribute('t');
+      cell.setAttribute('t', 'inlineStr');
+      const is = doc.createElementNS(MAIN_NS, 'is');
+      for (const run of runs || []) {
+        if (run.text === null || run.text === undefined || run.text === '') continue;
+        const r = doc.createElementNS(MAIN_NS, 'r');
+        const rPr = doc.createElementNS(MAIN_NS, 'rPr');
+        const bold = doc.createElementNS(MAIN_NS, 'b');
+        if (!run.bold) bold.setAttribute('val', '0');
+        rPr.appendChild(bold);
+        if (run.color) {
+          const color = doc.createElementNS(MAIN_NS, 'color');
+          color.setAttribute('rgb', String(run.color));
+          rPr.appendChild(color);
+        }
+        r.appendChild(rPr);
+        const t = doc.createElementNS(MAIN_NS, 't');
+        t.setAttributeNS(XML_NS, 'xml:space', 'preserve');
+        t.textContent = String(run.text);
+        r.appendChild(t);
+        is.appendChild(r);
+      }
+      cell.appendChild(is);
+      return true;
+    }
+    return { clear, set, setRichText };
+  }
+  function writeMiniGrades(pkg, map, students, disciplines, notasMap, year, extraPerBlock, classLanguageKind) {
+    const doc = pkg.docs[map.sheets.miniGrades];
+    const mg = map.miniGrades;
+    extraPerBlock = extraPerBlock || 0;
+    const starts = mg.subjectBlockRows;
+    const capacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+    const writer = createSheetCellWriter(doc);
+    const inputCols = mg.writeOnlyInputColumns || [];
+    for (let d = 0; d < disciplines.length; d++) {
+      const start = starts[d] + d * extraPerBlock;
+      const disc = disciplines[d];
+      for (let j = 0; j < capacity; j++) {
+        const row = start + j;
+        for (const col of inputCols) writer.clear(col + row);
+      }
+      for (let i = 0; i < students.length; i++) {
+        const a = students[i];
+        const row = start + i;
+        let n = window.getN_map(notasMap, a.id, disc, year);
+        if (d === 1) {
+          const ownLanguage = languageDisc(languageKind(a) || classLanguageKind);
+          const ownNotes = window.getN_map(notasMap, a.id, ownLanguage, year);
+          if (noteHasValues(ownNotes)) n = ownNotes;
+          else n = window.getN_map(notasMap, a.id, languageDisc(classLanguageKind), year);
+        }
+        const writes = [
+          [mg.quarter1.mac, n.mac1, 'MAC1'],
+          [mg.quarter1.npt, n.npt1, 'NPT1'],
+          [mg.quarter2.mac, n.mac2, 'MAC2'],
+          [mg.quarter2.npt, n.npt2, 'NPT2'],
+          [mg.quarter3.mac, n.mac3, 'MAC3']
+        ];
+        if (mg.quarter3.npt) writes.push([mg.quarter3.npt, n.npt3, 'NPT3']);
+        if (mg.annual.exam) writes.push([mg.annual.exam, n.ne, 'NE']);
+        if (mg.annual.recovery) writes.push([mg.annual.recovery, n.rec, 'RECURSO']);
+        for (const [col, value, label] of writes) {
+          if (!col) continue;
+          const v = validMark(value, a.nome + ' · ' + disc + ' · ' + label);
+          if (writer.set(col + row, v, 'number') === false) {
+            throw new Error('O mapa tenta escrever numa célula calculada: Mini-Pautas!' + col + row + '.');
+          }
+        }
+      }
+    }
+  }
+  async function resolveTermHistory(students, classCode) {
+    const historicalClasses = classCode === '8' ? ['7'] :
+      classCode === '9' ? ['7','8'] :
+      classCode === 'EJA2' ? ['EJA1'] : [];
+    if (!historicalClasses.length) return new Map();
+    const api = window.AcademicHistory;
+    if (!api || typeof api.getTermData !== 'function') {
+      throw new Error('O Histórico Escolar central não está disponível. Não é possível gerar os Termos de Frequência com o histórico anterior.');
+    }
+    const user = window.currentUser || {};
+    const roles = [user.profileRole, user.role].map(role => String(role || '').toLowerCase());
+    const canRead = roles.some(role => role === 'admin' ||
+      ['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
+    if (!canRead) {
+      throw new Error('A conta actual não tem permissão para consultar o Histórico Escolar necessário aos Termos de Frequência.');
+    }
+    const result = new Map();
+    let cursor = 0;
+    const concurrency = Math.min(6, students.length);
+    await Promise.all(Array.from({ length: concurrency }, async () => {
+      while (cursor < students.length) {
+        const index = cursor++;
+        const student = students[index];
+        const data = await api.getTermData(student);
+        result.set(String(student.id), {
+          students: Array.isArray(data && data.students) ? data.students : [],
+          notes: Array.isArray(data && data.notes) ? data.notes : []
+        });
+      }
+    }));
+    return result;
+  }
+
+  function writeTermHistory(pkg, students, disciplines, historyByStudent, notesMap, currentYear, currentClass, currentGroup) {
+    const termName = Object.keys(pkg.docs).find(name =>
+      norm(name).replace(/[^a-z0-9]/g, '') === 'termosdefrequencia');
+    if (!termName) throw new Error('O modelo XLSM não contém a folha «Termos de Frequência».');
+    const doc = pkg.docs[termName];
+    // Indexar as células uma única vez: o termo contém milhares de linhas e
+    // a escrita de cada nota histórica não deve voltar a percorrer toda a folha.
+    const writer = createSheetCellWriter(doc);
+    const historyStarted = Date.now();
+    reportProgress('histórico XLSM: índice da folha criado', '');
+    const blockByClass = {
+      '7':  { title:'7ª Classe', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
+      '8':  { title:'8ª Classe', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' },
+      '9':  { title:'9ª Classe', startCol:'V', groupCol:'Y', orderCol:'AA', periodCol:'V', yearCol:'Y', dataCols:['V','W','X','Y'], resultCol:'V', directorCol:'V' },
+      EJA1: { title:'1º Ano', startCol:'F', groupCol:'I', orderCol:'K', periodCol:'F', yearCol:'I', dataCols:['F','G','H','I'], resultCol:'F', directorCol:'F' },
+      EJA2: { title:'2º Ano', startCol:'N', groupCol:'Q', orderCol:'S', periodCol:'N', yearCol:'Q', dataCols:['N','O','P','Q'], resultCol:'N', directorCol:'N' }
+    };
+    const statusLabelsByClass = {
+      '7': { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      '8': { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      EJA1: { aprovado:'TRANSITA', reprovado:'NÃO TRANSITA' },
+      '9': { aprovado:'APTO/A', reprovado:'NÃO APTO/A' },
+      EJA2: { aprovado:'APTO/A', reprovado:'NÃO APTO/A' }
+    };
+    const sharedStatusLabels = {
+      recurso:'EM RECURSO', transferido:'TRANSFERIDO/A', desistente:'DESISTENTE',
+      anulado:'ANULADO', por_apurar:'POR APURAR'
+    };
+    const statusLabelFor = (classCode, status) => {
+      const key = String(status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const labels = statusLabelsByClass[String(classCode || '')] || {};
+      if (['aprovado','apto','apto/a','transita'].includes(key)) return labels.aprovado || '';
+      if (['reprovado','nao aprovado','nao apto','nao apto/a','nao transita'].includes(key)) return labels.reprovado || '';
+      return sharedStatusLabels[key] || '';
+    };
+    const normDisciplineKey = value => String(value || '').normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isLanguageSlot = value => /^lingua(?:estrangeira|francesa|inglesa)$/.test(normDisciplineKey(value));
+    const put = (ref, value, kind) => {
+      if (value === null || value === undefined || value === '') return;
+      if (writer.set(ref, value, kind) === false) {
+        throw new Error('Não foi possível preencher o histórico: a célula ' + termName + '!' + ref + ' contém uma fórmula que deve ser preservada.');
+      }
+    };
+    const directors = window.S && Array.isArray(window.S.directores) ? window.S.directores : [];
+    const counts = { students:0, enrollments:0, grades:0 };
+    for (let i = 0; i < students.length; i++) {
+      const current = students[i];
+      const offset = i * 48;
+      const data = historyByStudent.get(String(current.id)) || { students:[], notes:[] };
+      for (const historic of data.students) {
+        const block = blockByClass[String(historic.classe || '')];
+        if (!block) continue;
+        const headerRow = 18 + offset;
+        const dataRow = 21 + offset;
+        const year = String(historic.anoLectivo || '').trim();
+        if (!year) throw new Error('O histórico de ' + current.nome + ' não identifica o ano lectivo; o Termo de Frequência foi cancelado.');
+        const group = String(historic.turma || '--');
+        const period = String(historic.periodo || '--');
+        const order = String(historic.ordem || '--');
+        put(block.startCol + headerRow, block.title, 'text');
+        put(block.groupCol + headerRow, 'Turma: ' + group, 'text');
+        put(block.orderCol + headerRow, 'Nº ' + order, 'text');
+        put(block.periodCol + (19 + offset), 'Período: ' + period, 'text');
+        put(block.yearCol + (19 + offset), 'Ano Lectivo ' + year, 'text');
+
+        const director = directors.find(item => item.classe === historic.classe && item.turma === historic.turma);
+        if (director && director.nome) put(block.directorCol + (35 + offset), director.nome, 'text');
+        const status = statusLabelFor(historic.classe, historic._historicoStatus);
+        if (status) put(block.resultCol + (34 + offset), status, 'text');
+
+        const notesByDiscipline = new Map();
+        for (const note of data.notes) {
+          if (!note || note.alunoId !== historic.id || String(note.anoLectivo || '') !== year) continue;
+          const key = isLanguageSlot(note.disciplina) ? '__language__' : normDisciplineKey(note.disciplina);
+          notesByDiscipline.set(key, note);
+        }
+        for (let d = 0; d < disciplines.length; d++) {
+          const discipline = disciplines[d];
+          const note = notesByDiscipline.get(isLanguageSlot(discipline) ? '__language__' : normDisciplineKey(discipline));
+          if (!note) continue;
+          const cols = block.dataCols;
+          const values = [note.mt1, note.mt2, note.mt3];
+          for (let j = 0; j < 3; j++) {
+            const value = values[j];
+            if (value !== null && value !== undefined && value !== '') {
+              put(cols[j] + (dataRow + d), value, 'number');
+              counts.grades++;
+            }
+          }
+          let mfd = note._historicMFD ?? null;
+          if (historic.classe !== '9' && historic.classe !== 'EJA2' &&
+              typeof window._sgeNotaFinalOficial === 'function') {
+            mfd = window._sgeNotaFinalOficial(historic, discipline, note, year, mfd, false);
+          }
+          if (mfd !== null && mfd !== undefined && mfd !== '') {
+            put(cols[3] + (dataRow + d), Math.round(Number(mfd)), 'number');
+            counts.grades++;
+          }
+        }
+        counts.students++;
+        counts.enrollments++;
+      }
+      // Preencher explicitamente o bloco da matrícula actual. MT1/MT2/MT3 são
+      // calculadas de MAC/NPT quando não existem pré-calculadas; a MFD usa essas MT.
+      // As fórmulas herdadas
+      // dos modelos não são fiáveis em todos os cinco XLSM; o Termo exportado é
+      // um retrato do ano lectivo activo, por isso estes campos são valores directos.
+      const currentBlock = blockByClass[String(currentClass || '')];
+      if (currentBlock) {
+        const group = String(currentGroup || current.turma || '--');
+        const directorsForCurrent = window.S && window.S.directores;
+        const directorForCurrent = Array.isArray(directorsForCurrent)
+          ? directorsForCurrent.find(item => String(item.classe) === String(currentClass) && String(item.turma) === group)
+          : (directorsForCurrent && (directorsForCurrent[String(currentClass) + group] || directorsForCurrent[String(currentClass) + ':' + group])) || {};
+        const period = String(current.periodo || directorForCurrent.periodo || '--');
+        const currentHeaderRow = 18 + offset;
+        const currentDataRow = 21 + offset;
+        const setCurrent = (ref, value, kind) => {
+          if (writer.set(ref, value, kind, true) === false) {
+            throw new Error('Não foi possível preencher a matrícula actual em ' + termName + '!' + ref + '.');
+          }
+        };
+        setCurrent(currentBlock.startCol + currentHeaderRow, currentBlock.title, 'text');
+        setCurrent(currentBlock.groupCol + currentHeaderRow, 'Turma: ' + group, 'text');
+        setCurrent(currentBlock.orderCol + currentHeaderRow, 'Nº ' + (i + 1), 'text');
+        setCurrent(currentBlock.periodCol + (19 + offset), 'Período: ' + period, 'text');
+        setCurrent(currentBlock.yearCol + (19 + offset), 'Ano Lectivo ' + String(currentYear || ''), 'text');
+
+        for (let d = 0; d < disciplines.length; d++) {
+          const discipline = disciplines[d];
+          let note = window.getN_map(notesMap, current.id, discipline, currentYear);
+          if (d === 1) {
+            const ownLanguage = languageDisc(languageKind(current) || (languageKind({ lingua: disciplines[1] }) || ''));
+            const ownNotes = window.getN_map(notesMap, current.id, ownLanguage, currentYear);
+            if (noteHasValues(ownNotes)) note = ownNotes;
+            else note = window.getN_map(notesMap, current.id, disciplines[1], currentYear);
+          }
+          const mt1 = note.mt1 !== null && note.mt1 !== undefined && note.mt1 !== ''
+            ? note.mt1 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac1, note.npt1) : null);
+          const mt2 = note.mt2 !== null && note.mt2 !== undefined && note.mt2 !== ''
+            ? note.mt2 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac2, note.npt2) : null);
+          const mt3 = note.mt3 !== null && note.mt3 !== undefined && note.mt3 !== ''
+            ? note.mt3 : (typeof window.calcMT === 'function' ? window.calcMT(note.mac3, note.npt3) : null);
+          const skipEjaPhysicalEducation = String(currentClass).startsWith('EJA') && d === 8;
+          const mfd = typeof window.calcMFD === 'function' && !skipEjaPhysicalEducation
+            ? window.calcMFD(mt1, mt2, mt3)
+            : null;
+          const values = skipEjaPhysicalEducation ? [null, null, null, null] : [mt1, mt2, mt3, mfd];
+          for (let colIndex = 0; colIndex < currentBlock.dataCols.length; colIndex++) {
+            const value = validMark(values[colIndex], current.nome + ' · ' + discipline + ' · Termo actual');
+            setCurrent(currentBlock.dataCols[colIndex] + (currentDataRow + d), value, 'number');
+            if (value !== null) counts.currentGrades = (counts.currentGrades || 0) + 1;
+          }
+        }
+        counts.currentEnrollments = (counts.currentEnrollments || 0) + 1;
+      }
+      if ((i + 1) % 10 === 0 || i === students.length - 1) {
+        reportProgress('histórico XLSM: alunos processados',
+          (i + 1) + '/' + students.length + ' | ' + counts.enrollments + ' matrículas | ' +
+          counts.grades + ' notas | ' + (Date.now() - historyStarted) + 'ms');
+      }
+    }
+    return counts;
+  }
+
+  function getMetadataDefaults(students, classCode, group) {
+    const directors = window.S && window.S.directores;
+    const dt = Array.isArray(directors)
+      ? directors.find(x => x.classe === classCode && x.turma === group) || {}
+      : (directors && (directors[classCode + group] || directors[classCode + ':' + group])) || {};
+    const shiftCounts = new Map();
+    students.forEach(a => {
+      const value=String(a.periodo||'').trim();
+      if(value)shiftCounts.set(value,(shiftCounts.get(value)||0)+1);
+    });
+    const frequentShift = [...shiftCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] || '';
+    return {
+      director: String(dt.nome || ''),
+      room: String(dt.sala || dt.salaNumero || dt.numeroSala || ''),
+      shift: String(dt.periodo || frequentShift || '')
+    };
+  }
+  function setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, overrides) {
+    const doc = pkg.docs[map.sheets.metadata];
+    const meta = map.metadata;
+    const classLabel = typeof window.cls === 'function' ? window.cls(classCode) : classCode;
+    // Os modelos de 7.ª, 8.ª e 9.ª guardam apenas o ordinal em Início!F7:
+    // as fórmulas do próprio modelo acrescentam « Classe» nos Termos.
+    // Escrever «9ª Classe» aqui duplicava o sufixo no cabeçalho exportado.
+    const classText = ['7','8','9'].includes(String(classCode))
+      ? String(classLabel).replace(/\s+Classe$/i, '').trim()
+      : classLabel;
+    const addr = value => String(value || '').split('!').pop();
+    const values = { ...getMetadataDefaults(students, classCode, group), ...(overrides || {}) };
+    setCellValue(doc, addr(meta.schoolYear), window.S && window.S.ano || '', 'text');
+    setCellValue(doc, addr(meta.class), classText, 'text');
+    setCellValue(doc, addr(meta.group), group, 'text');
+    setCellValue(doc, addr(meta.room), values.room || '', 'text');
+    setCellValue(doc, addr(meta.shift), values.shift ? String(values.shift).toUpperCase() : '', 'text');
+    if (meta.director) setCellValue(doc, addr(meta.director), values.director || '', 'text');
+    disciplines.forEach((d, i) => {
+      const subjectCell = 'C' + (11 + i);
+      const label = i === 1 && ['7','8','9'].includes(classCode)
+        ? languageDisc(classLanguageKind).toUpperCase() : d.toUpperCase();
+      setCellValue(doc, subjectCell, label, 'text');
+    });
+  }
+  function sanitizeFilePart(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Turma';
+  }
+  function clearFormulaCachedValues(pkg) {
+    const stats = { formulaCells: 0, cachedValuesRemoved: 0, typeAttributesRemoved: 0, sheetsChanged: 0 };
+    const entries = Object.entries(pkg.sheetXmlTexts);
+    // Limpar o XML original de todas as folhas sem serializar DOM. As folhas
+    // alteradas serão serializadas uma única vez mais abaixo e limpas nessa
+    // mesma passagem, evitando percorrer/serializar DOMs enormes duas vezes.
+    for (let index = 0; index < entries.length; index++) {
+      const [name, xmlText] = entries[index];
+      const cleaned = clearFormulaCachedValuesInXml(xmlText);
+      stats.formulaCells += cleaned.stats.formulaCells;
+      stats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
+      stats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
+      if (cleaned.xmlText !== xmlText) {
+        pkg.sheetXmlTexts[name] = cleaned.xmlText;
+        pkg.rawDirtySheets.add(name);
+        if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) stats.sheetsChanged++;
+      }
+      reportProgress('limpeza de caches por folha', (index + 1) + '/' + entries.length + ' · ' + name);
+    }
+    return stats;
+  }
+  function applyCalculationSettings(pkg) {
+    // A cadeia de cálculo fica obsoleta depois de inserir linhas e traduzir fórmulas.
+    // Removê-la permite ao Excel reconstruí-la a partir das fórmulas originais.
+    pkg.zip.remove('xl/calcChain.xml');
+    for (const rel of Array.from(pkg.packageRelsDoc.getElementsByTagNameNS(PKG_REL_NS, 'Relationship'))) {
+      if ((rel.getAttribute('Type') || '').endsWith('/calcChain')) rel.parentNode.removeChild(rel);
+    }
+    for (const override of Array.from(pkg.contentTypesDoc.getElementsByTagNameNS('http://schemas.openxmlformats.org/package/2006/content-types', 'Override'))) {
+      if (override.getAttribute('PartName') === '/xl/calcChain.xml') override.parentNode.removeChild(override);
+    }
+    const calcPr = firstByName(pkg.workbookDoc, 'calcPr');
+    const node = calcPr || pkg.workbookDoc.createElementNS(MAIN_NS, 'calcPr');
+    node.setAttribute('calcMode', 'auto');
+    node.setAttribute('fullCalcOnLoad', '1');
+    node.setAttribute('forceFullCalc', '1');
+    if (!calcPr) {
+      const wb = firstByName(pkg.workbookDoc, 'workbook');
+      wb.appendChild(node);
+    }
+  }
+  function expandForRoster(pkg, map, rosterCount) {
+    const listCapacity = map.students.lastPreparedRow - map.students.firstRow + 1;
+    if (rosterCount > listCapacity) {
+      expandSheet(pkg, map.sheets.students, map.students.firstRow, listCapacity, rosterCount);
+    }
+    // Actualizar contagens e intervalos estatísticos para o número real de alunos,
+    // inclusive nos modelos de 7.ª/8.ª que têm fórmulas com limite original de 60.
+    extendListRanges(pkg, map, map.students.firstRow + rosterCount - 1);
+
+    // A ficha Dados dos Alunos também tem uma capacidade própria no modelo.
+    // Expandir antes da escrita para que todos os campos administrativos e
+    // as fórmulas de data de nascimento tenham uma linha correspondente.
+    const studentDataConfig = map.studentData;
+    const studentDataSheet = map.sheets.studentData;
+    if (!studentDataConfig || !studentDataSheet || !pkg.docs[studentDataSheet]) {
+      throw new Error('O mapa ou a folha Dados dos Alunos não está configurado para ' + map.id + '.');
+    }
+    const studentDataFirst = Number(studentDataConfig.firstRow || 5);
+    const studentDataLast = Number(studentDataConfig.lastRow || (studentDataFirst + 59));
+    const studentDataCapacity = studentDataLast - studentDataFirst + 1;
+    const studentDataExtra = expandSheet(
+      pkg, studentDataSheet, studentDataFirst, studentDataCapacity, rosterCount
+    );
+
+    const miniExtra = expandMiniPauta(pkg, map, rosterCount);
+
+    // Expandir primeiro as folhas trimestrais. As fórmulas que forem copiadas
+    // depois para novas linhas da Pauta Final passam a apontar para as linhas
+    // recém-criadas de MT1/MT2/MT3, e não para o rodapé deslocado.
+    const summary = map.quarterSummarySheets;
+    let summaryExtra = 0;
+    if (summary && Array.isArray(summary.names)) {
+      for (const name of summary.names) {
+        const doc = pkg.docs[name];
+        const cap = rowFormulaCapacity(doc, 'A', summary.firstStudentRow, 300);
+        if (cap) summaryExtra = Math.max(summaryExtra, expandSheet(pkg, name, summary.firstStudentRow, cap, rosterCount));
+      }
+    }
+
+    // A Pauta Final é expandida por último, depois das folhas auxiliares.
+    const finalDoc = pkg.docs[map.sheets.finalGrade];
+    const finalCap = rowFormulaCapacity(finalDoc, 'A', map.finalGrade.firstStudentRow, 300);
+    if (!finalCap) throw new Error('Não foi possível determinar a capacidade de alunos da Pauta Final através das fórmulas originais.');
+    const finalExtra = expandSheet(pkg, map.sheets.finalGrade, map.finalGrade.firstStudentRow, finalCap, rosterCount);
+    return {
+      listCapacity,
+      studentDataCapacity: studentDataCapacity + studentDataExtra,
+      studentDataExtra,
+      miniExtra,
+      finalExtra,
+      summaryExtra
+    };
+  }
+  async function verifyAndGenerate(pkg, filename) {
+    const formulaCacheStats = clearFormulaCachedValues(pkg);
+    reportProgress('caches de fórmulas removidas', JSON.stringify(formulaCacheStats));
+    applyCalculationSettings(pkg);
+    let changedSheets;
+    if (Array.isArray(pkg.sheetObservers)) {
+      for (const entry of pkg.sheetObservers) {
+        if (entry.observer.takeRecords().length) pkg.dirtySheets.add(entry.name);
+        entry.observer.disconnect();
+      }
+      changedSheets = pkg.dirtySheets;
+    } else {
+      // Compatibilidade com ambientes sem MutationObserver: manter a serialização integral.
+      changedSheets = new Set(Object.keys(pkg.docs));
+    }
+    for (const name of changedSheets) {
+      const path = pkg.paths[name];
+      if (!path || !pkg.docs[name]) continue;
+      const serialized = serialize(pkg.docs[name]);
+      const cleaned = clearFormulaCachedValuesInXml(serialized);
+      pkg.zip.file(path, cleaned.xmlText);
+      formulaCacheStats.formulaCells += cleaned.stats.formulaCells;
+      formulaCacheStats.cachedValuesRemoved += cleaned.stats.cachedValuesRemoved;
+      formulaCacheStats.typeAttributesRemoved += cleaned.stats.typeAttributesRemoved;
+      if (cleaned.stats.cachedValuesRemoved || cleaned.stats.typeAttributesRemoved) {
+        formulaCacheStats.sheetsChanged++;
+      }
+    }
+    for (const name of pkg.rawDirtySheets) {
+      const path = pkg.paths[name];
+      // A folha alterada já foi serializada a partir do DOM acima; não
+      // substituir essa versão pela cópia XML anterior ao preenchimento.
+      if (path && !changedSheets.has(name)) pkg.zip.file(path, pkg.sheetXmlTexts[name]);
+    }
+    reportProgress('folhas XLSM serializadas', (changedSheets.size + pkg.rawDirtySheets.size) + '/' + pkg.totalSheetCount + ' | DOM ' + pkg.parsedSheetCount + '/' + pkg.totalSheetCount);
+    pkg.zip.file('xl/workbook.xml', serialize(pkg.workbookDoc));
+    pkg.zip.file('xl/_rels/workbook.xml.rels', serialize(pkg.packageRelsDoc));
+    pkg.zip.file('[Content_Types].xml', serialize(pkg.contentTypesDoc));
+    // XLSM é um ZIP de componentes que já incluem conteúdos comprimidos
+    // (imagens, VBA e outros binários). STORE evita recomprimir esses dados e
+    // elimina o principal custo de CPU sem alterar a compatibilidade XLSM.
+    reportProgress('a construir pacote ZIP sem recompressão', '');
+    const output = await pkg.zip.generateAsync({
+      type: 'uint8array',
+      compression: 'STORE',
+      streamFiles: false
+    });
+    reportProgress('pacote ZIP construído', output.byteLength + ' bytes');
+    // Reabrir o pacote gerado com verificação CRC e comparar o binário VBA.
+    reportProgress('a verificar integridade ZIP (CRC)', '');
+    const checkZip = await JSZip.loadAsync(output, { checkCRC32: true });
+    reportProgress('integridade ZIP confirmada', '');
+
+    const vbaAfterFile = checkZip.file('xl/vbaProject.bin');
+    if (!vbaAfterFile) throw new Error('Validação falhou: xl/vbaProject.bin desapareceu durante a geração.');
+    const vbaAfter = await vbaAfterFile.async('uint8array');
+    if (vbaAfter.length !== pkg.vbaBefore.length) throw new Error('Validação falhou: o tamanho do projecto VBA foi alterado.');
+    for (let i = 0; i < vbaAfter.length; i++) {
+      if (vbaAfter[i] !== pkg.vbaBefore[i]) throw new Error('Validação falhou: o conteúdo do projecto VBA foi alterado.');
+    }
+    const blob = new Blob([output], {
+      type: 'application/vnd.ms-excel.sheet.macroEnabled.12'
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return { bytes: blob.size, vbaBytes: vbaAfter.length };
+  }
+  async function generateSelectedPauta() {
+    if (busy) return;
+    busy = true;
+    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    const oldText = button ? button.textContent : '';
+    if (button) { button.disabled = true; button.textContent = '⏳ A gerar XLSM…'; }
+    try {
+      const classCode = document.getElementById('pg-cls')?.value || '';
+      const group = document.getElementById('pg-trm')?.value || '';
+      if (!classCode || !group) throw new Error('Seleccione primeiro a classe e a turma na Pauta Geral.');
+      const cfg = MAPS[classCode];
+      if (!cfg) throw new Error('Não existe modelo XLSM associado à classe ' + classCode + '.');
+      if (!window.S || !window.S.ano) throw new Error('O ano lectivo activo não está definido.');
+      if (typeof window.ensureDB === 'function') await window.ensureDB();
+      const [allStudents, allNotes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
+      const students = allStudents.filter(a => a.classe === classCode && a.turma === group)
+        .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
+      if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
+      const languageChoice = chooseClassLanguage(students);
+      let classLanguageKind = languageChoice.kind;
+      let disciplines = classDisciplines(students, classCode, classLanguageKind);
+      if (!Array.isArray(disciplines) || disciplines.length !== 12) {
+        throw new Error('A turma tem ' + (disciplines ? disciplines.length : 0) + ' disciplinas; o modelo XLSM exige exactamente 12 posições. Corrija a configuração de disciplinas antes de gerar.');
+      }
+      const mapResponse = await fetch(MAP_DIR + cfg.file, { cache: 'no-store' });
+      if (!mapResponse.ok) throw new Error('Não foi possível carregar o mapa de integração ' + cfg.file + '.');
+      const map = await mapResponse.json();
+      if (!map.subjectSlots || map.subjectSlots.length !== 12 || !map.miniGrades || !map.finalGrade) {
+        throw new Error('O mapa de integração está incompleto ou não contém os 12 slots de disciplina.');
+      }
+      const templateUrl = ROOT + cfg.template.split('/').map(encodeURIComponent).join('/');
+      reportProgress('a carregar modelo', cfg.template);
+      const pkg = await loadWorkbookPackage(templateUrl, map);
+      reportProgress('modelo carregado', pkg.parsedSheetCount + '/' + pkg.totalSheetCount + ' folhas analisadas em DOM');
+      for (const sheetName of Object.values(map.sheets)) {
+        if (sheetName && !pkg.docs[sheetName]) throw new Error('O modelo "' + cfg.template + '" não contém a folha obrigatória "' + sheetName + '".');
+      }
+      reportProgress('a preparar confirmação dos dados');
+      const users = await loadConfiguredTeachers();
+      const notesMap = window._buildNotasMap(allNotes);
+      const configuration = await confirmPautaConfiguration(languageChoice, {
+        classCode, group, year: window.S.ano,
+        classLabel: typeof window.cls === 'function' ? window.cls(classCode) : classCode,
+        students, users, notesMap, metadata: getMetadataDefaults(students, classCode, group),
+        disciplines, getDisciplines: kind => classDisciplines(students, classCode, kind)
+      });
+      if (!configuration) {
+        toast('Geração da Pauta XLSM cancelada. Nenhum ficheiro foi produzido.', 'info');
+        return;
+      }
+      classLanguageKind = configuration.languageKind;
+      disciplines = classDisciplines(students, classCode, classLanguageKind);
+      const classLanguage = languageLabel(classLanguageKind);
+      const otherLanguageCount = students.filter(a => languageKind(a) && languageKind(a) !== classLanguageKind).length;
+      reportProgress('a resolver professores');
+      const teachers = await resolveTeachers(pkg, map, classCode, group, disciplines, users, configuration.teachers);
+      reportProgress('professores resolvidos');
+      setMeta(pkg, map, classCode, group, students, disciplines, classLanguageKind, configuration.metadata);
+      reportProgress('metadados escritos');
+      const growth = expandForRoster(pkg, map, students.length);
+      reportProgress('estrutura expandida', JSON.stringify(growth));
+      const termReferenceStats = repairBrokenTermReferences(pkg);
+      reportProgress('referências inválidas dos Termos reparadas', JSON.stringify(termReferenceStats));
+      writeList(pkg, map, students, classLanguage);
+      reportProgress('lista de alunos escrita');
+      const studentDataStats = writeStudentData(pkg, map, students);
+      if (studentDataStats.written !== students.length || studentDataStats.omitted !== 0) {
+        throw new Error('A folha Dados dos Alunos não acomodou todos os registos (' +
+          studentDataStats.written + '/' + students.length + '). A geração foi cancelada para evitar uma pauta incompleta.');
+      }
+      reportProgress('Dados dos Alunos escritos', JSON.stringify(studentDataStats));
+      const termIdentityStats = writeTermStudentIdentity(pkg, map, students, disciplines);
+      const termPrintArea = setTermPrintArea(pkg, students.length);
+      reportProgress('identificação dos alunos escrita nos termos', JSON.stringify(termIdentityStats));
+      reportProgress('área de impressão dos Termos ajustada', JSON.stringify(termPrintArea));
+      writeMiniGrades(pkg, map, students, disciplines, notesMap, window.S.ano, growth.miniExtra, classLanguageKind);
+      reportProgress('mini-pautas escritas');
+      const termHistory = await resolveTermHistory(students, classCode);
+      reportProgress('histórico anterior carregado');
+      const historyStats = writeTermHistory(pkg, students, disciplines, termHistory, notesMap, window.S.ano, classCode, group);
+      reportProgress('histórico preenchido', JSON.stringify(historyStats));
+      const filename = 'Pauta_Geral_' + sanitizeFilePart(classCode) + '_Turma_' +
+        sanitizeFilePart(group) + '_' + sanitizeFilePart(window.S.ano) + '.xlsm';
+      reportProgress('a serializar e validar VBA');
+      const result = await verifyAndGenerate(pkg, filename);
+      reportProgress('XLSM gerado', result.bytes + ' bytes');
+      if (typeof window.logAction === 'function') {
+        window.logAction('exportacao', 'pautageral', 'Gerou pauta XLSM: ' + filename, {
+          classe: classCode, turma: group, anoLectivo: window.S.ano,
+          alunos: students.length, professores: teachers.filter(x => !!x.teacher).length, alunosOutraLingua: otherLanguageCount, dadosAlunosEscritos: studentDataStats.written, dadosAlunosOmitidos: studentDataStats.omitted, identificacaoTermos: termIdentityStats.students, encarregadosTermos: termIdentityStats.guardians, contactosTermos: termIdentityStats.contacts, historicoAlunos: historyStats.students, historicoRegistos: historyStats.grades, vbaBytes: result.vbaBytes
+        });
+      }
+      toast('Pauta XLSM gerada. ' + students.length + ' alunos; Dados dos Alunos: ' + studentDataStats.written + '/' + students.length + (studentDataStats.omitted ? ' (ATENÇÃO: ' + studentDataStats.omitted + ' sem espaço na folha Dados dos Alunos)' : '') + '; Identificação nos Termos: ' + termIdentityStats.students + '/' + students.length + '; encarregados: ' + termIdentityStats.guardians + '; contactos: ' + termIdentityStats.contacts + '; projecto VBA preservado (' + result.vbaBytes.toLocaleString('pt-PT') + ' bytes). ' + otherLanguageCount + ' aluno(s) com outra língua foram integrados na língua da turma.', studentDataStats.omitted ? 'warning' : 'success');
+    } catch (err) {
+      console.error('[Pauta XLSM] Falha na geração:', err);
+      toast(err && err.message ? err.message : 'Erro inesperado ao gerar a pauta XLSM.', 'error');
+    } finally {
+      busy = false;
+      if (button) { button.disabled = false; button.textContent = oldText || '📥 Gerar Pauta XLSM'; }
+    }
+  }
+  function reportProgress(stage, extra) {
+    try { if (typeof window.__SGE_PautaProgress === 'function') window.__SGE_PautaProgress(stage, extra || ''); } catch (_) {}
+  }
+  function init() {
+    const button = document.getElementById('btn-gerar-pauta-xlsm');
+    if (!button || button.dataset.sgeBound === '1') return;
+    button.dataset.sgeBound = '1';
+    button.addEventListener('click', generateSelectedPauta);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
+  window.SGEPautaXLSM = { gerar: generateSelectedPauta };
+})();
+              ? column + absoluteRow + row
+              : match);
+        const guardedFormula = 'IF(OR(C'+row+'="",D'+row+'="",E'+row+'=""),"",'+translatedFormula+')';
+        setCellFormula(doc,formulaColumn+row,guardedFormula);
+      }
+    }
+    // Não declarar a ficha completa se faltar numeração, nome ligado à Lista
+    // ou fórmula de data em qualquer aluno efectivo.
+    for (let i=0; i<students.length; i++) {
+      const row = first + i;
+      const ordinalCell = getCell(doc, ordinalColumn + row);
+      const nameCell = getCell(doc, nameColumn + row);
+      if (nodeText(ordinalCell) !== 'Nº ' + (i + 1)) {
+        throw new Error('Numeração incompleta em Dados dos Alunos!' + ordinalColumn + row + '.');
+      }
+      if (!cellFormula(nameCell)) {
+        throw new Error('Identificação do aluno sem fórmula em Dados dos Alunos!' + nameColumn + row + '.');
+      }
+      if (formulaColumn && !cellFormula(getCell(doc, formulaColumn + row))) {
+        throw new Error('Data de nascimento sem fórmula em Dados dos Alunos!' + formulaColumn + row + '.');
       }
     }
     return {written,omitted:Math.max(0,students.length-capacity),capacity};
