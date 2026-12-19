@@ -1545,7 +1545,7 @@
 
   async function temAlteracoesPendentes() {
     if (_localWriteQueue.size) return true;
-    const eliminacoes = await _dbAll('sync_deletions');
+    const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
     if ((eliminacoes || []).length) return true;
     for (const store of Object.keys(_STORE_TO_TABLE)) {
       const rows = await _dbAll(store);
@@ -1553,7 +1553,7 @@
     }
     if (_isAdmin()) {
       const key = _customConfigStorageKey('config', 'permissoes_professores');
-      if (localStorage.getItem(key)) return true;
+      try { if (localStorage.getItem(key)) return true; } catch (_) {}
     }
     return false;
   }
