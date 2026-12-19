@@ -62,7 +62,9 @@ test('o dispositivo pode manter credenciais e perfis offline de várias contas',
 });
 
 test('a reconexão não activa a sincronização sem uma sessão Supabase autenticada', () => {
-  const online = auth.slice(auth.indexOf("window.addEventListener('online'"), auth.indexOf("showConnectionStatus();\n    console.info"));
+  const onlineStart = auth.indexOf("window.addEventListener('online'");
+  const onlineEnd = auth.indexOf("console.info('[SGE-AUTH] Autenticação inicializada", onlineStart);
+  const online = auth.slice(onlineStart, onlineEnd);
   assert.match(online, /if \(data && data\.session\)/);
   assert.match(online, /else if \(window\.currentUser\)/);
   assert.match(online, /window\.__SGE_OFFLINE_MODE = true/);

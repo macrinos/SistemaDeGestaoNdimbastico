@@ -434,9 +434,14 @@
     if (btn) { btn.disabled = true; btn.textContent = 'A autenticar…'; }
     showError('');
     try {
-      if (!navigator.onLine || !client) {
+      if (!navigator.onLine) {
         const enteredOffline = await enterWithOfflineCredentials(email, password);
         if (!enteredOffline) showError('Credenciais offline não reconhecidas neste dispositivo ou perfil expirado. Ligue-se à Internet e inicie sessão.');
+        return;
+      }
+      if (!client) {
+        const enteredOffline = await enterWithOfflineCredentials(email, password);
+        if (!enteredOffline) showError('O serviço de autenticação não está carregado. Actualize a página quando tiver ligação à Internet.');
         return;
       }
       const { data, error } = await withTimeout(
