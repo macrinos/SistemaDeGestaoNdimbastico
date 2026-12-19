@@ -1038,11 +1038,13 @@ const RESTORE_ARCHIVE_MAP=[
  ['academic_history_curriculum_disciplines','historico/disciplinas-curriculares.json'],
  ['academic_history_imports','historico/importacoes.json'],
  ['academic_history_import_rows','historico/linhas-importadas.json'],
+ ['academic_history_audit_log','historico/auditoria-importacoes.json'],
  ['academic_year_closures','encerramento/processo.json'],
  ['academic_year_results','encerramento/resultados.json'],
  ['academic_year_identity_reviews','encerramento/revisoes-identidade.json'],
  ['academic_year_transitions','encerramento/transicoes.json'],
  ['academic_year_test_snapshots','encerramento/fotografia-teste-reversivel.json'],
+ ['academic_year_audit_log','encerramento/auditoria.json'],
  ['historico','auditoria/historico-legado-relacionado.json']
 ];
 async function buildRestorePointZip(client,schoolYear,restoreId,statusHost){
