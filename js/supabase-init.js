@@ -852,19 +852,32 @@ window.cleanSupabaseData = cleanSupabaseData;
   try {
     const { data: resetGeneration, error: resetGenerationError } =
       await _supabaseClient.rpc('sge_get_reset_generation');
+
+    if (resetGenerationError) {
+      throw new Error(resetGenerationError.message || 'Falha ao validar a geração de reset.');
+    }
+
+    if (
+      (typeof resetGeneration !== 'number' && typeof resetGeneration !== 'string') ||
+      (typeof resetGeneration === 'string' && !/^\d+$/.test(resetGeneration)) ||
+      (typeof resetGeneration === 'number' && !Number.isSafeInteger(resetGeneration))
+    ) {
+      throw new Error('O servidor não devolveu uma geração de reset válida.');
+    }
+
     const generation = Number(resetGeneration);
-    if (resetGenerationError || !Number.isSafeInteger(generation) || generation < 0) {
-      throw new Error(resetGenerationError?.message || 'Geração de reset inválida.');
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error('Geração de reset inválida.');
     }
     if (!_supabaseClient.rest || !_supabaseClient.rest.headers) {
       throw new Error('O cliente Supabase não permite configurar o cabeçalho de segurança.');
     }
     const generationHeaders = { ..._supabaseClient.rest.headers };
-      const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
-      generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
-      generationHeaders['x-sge-generation'] = String(generation);
-      _supabaseClient.rest.headers = generationHeaders;
+    const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
+    const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+    generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+    generationHeaders['x-sge-generation'] = String(generation);
+    _supabaseClient.headers = generationHeaders;      _supabaseClient.rest.headers = generationHeaders;
       if (_supabaseClient.functions && _supabaseClient.functions.headers) {
         _supabaseClient.functions.headers = { ...generationHeaders };
       }

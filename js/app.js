@@ -16,9 +16,9 @@ const DISC_BASE = ['Língua Portuguesa','Matemática','Biologia','Física','Quí
 const TOTAL_DISC = 12;
 
 // Permissões declaradas antes de qualquer inicialização/evento da interface.
-const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'comunicados', 'minipautas', 'boletim'];
+const DEFAULT_TEACHER_TABS_ACESSO = ['dashboard', 'minipautas', 'boletim'];
 const DEFAULT_TEACHER_TABS_EDICAO = ['minipautas']; // Por padrão, só podem editar mini-pautas
-const ALL_TABS = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
+const ALL_TABS = ['dashboard','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','historicoescolar','cartao','estatistica','users','definicoes'];
 const ALL_BTNS = [
   {id:'btn-imp-excel',      label:'Importar Alunos (Excel)'},
   {id:'btn-paste-lista',    label:'Colar Lista de Alunos'},
@@ -104,7 +104,6 @@ const TAB_TITLES = {
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
   cartao:'Cartão do Aluno',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
-  comunicados:'📢 Comunicados e Avisos'
 };
 
 let DB = null;
@@ -279,10 +278,11 @@ function _applyUpgrades(db, e) {
     h.createIndex('timestamp','timestamp');
     h.createIndex('area','area');
   }
-  // Stores usados pelos módulos de comunicados/conversas: criados no mesmo upgrade.
-  ['comunicados_store','conversas_store','chat_store','conv_msgs_store','sync_deletions'].forEach(name => {
-    if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, {keyPath:'id'});
+  // Remover os stores locais legados da funcionalidade descontinuada.
+  ['comunicados_store','conversas_store','chat_store','conv_msgs_store'].forEach(name => {
+    if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
   });
+  if (!db.objectStoreNames.contains('sync_deletions')) db.createObjectStore('sync_deletions', {keyPath:'id'});
 }
 
 
@@ -297,7 +297,7 @@ function _openDB(version) {
 
 const _SGE_REQUIRED_STORES = [
   'alunos','notas','cfg','users','historico',
-  'comunicados_store','conversas_store','chat_store','conv_msgs_store','sync_deletions'
+  'sync_deletions'
 ];
 
 function _dbHasRequiredStores(db) {
@@ -325,9 +325,11 @@ async function initDB() {
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
+        const legacyCommunicationStores = ['comunicados_store','conversas_store','chat_store','conv_msgs_store'];
         const result = {
           version: db.version,
-          missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name))
+          missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name)),
+          hasLegacyCommunicationStores: legacyCommunicationStores.some(name => db.objectStoreNames.contains(name))
         };
         db.close();
         resolve(result);
@@ -336,8 +338,9 @@ async function initDB() {
       probe.onblocked = () => reject(new Error('A base de dados está bloqueada por outro separador.'));
     });
 
-    // Se faltar algum store, força upgrade antes de permitir leituras/escritas.
-    const targetVersion = Math.max(9, info.version + (info.missing.length ? 1 : 0));
+    // Forçar upgrade se faltar algum store ou se ainda existirem stores legados de Comunicados.
+    const needsUpgrade = info.missing.length > 0 || info.hasLegacyCommunicationStores;
+    const targetVersion = Math.max(10, info.version + (needsUpgrade ? 1 : 0));
     const db = await _openDB(targetVersion);
     const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
     if (missing.length) {
@@ -721,7 +724,7 @@ function _renderPaginaAlunos() {
       + '<td style="padding:6px 8px">'
         + '<button class="btn btn-s btn-xs al-ver-btn" data-id="'+a.id+'" style="margin-right:3px">👁️</button>'
         + ((window.currentUser && [window.currentUser.role,window.currentUser.profileRole].some(role=>['admin','chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(String(role||'').toLowerCase()))) ? '<button class="btn btn-s btn-xs al-history-btn" data-id="'+a.id+'" title="Consultar Histórico Escolar" style="margin-right:3px">📚</button>' : '')
-        + '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>'
+        + ((window.currentUser && window.currentUser.role === 'admin') ? '<button class="btn btn-d btn-xs al-del-btn" data-id="'+a.id+'" data-nome="'+escAttr(a.nome||'')+'">🗑️</button>' : '')
       + '</td>'
       + '</tr>';
   }).join('');
@@ -1478,7 +1481,6 @@ function _marcarQuotaExcedida(origem) {
   if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
   if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
   if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
-  _pararWatchersNotificacao(); // cancelar os 4 onSnapshot de notificações
   clearTimeout(autoSyncTimer);
 
   // Desligar a rede — impede reconexões automáticas do WebSocket
@@ -1609,9 +1611,8 @@ function _pausarSupabaseManual() {
   if (_histPollingTimer)  { clearInterval(_histPollingTimer);  _histPollingTimer  = null; }
   if (_notasPollingTimer) { clearInterval(_notasPollingTimer); _notasPollingTimer = null; }
 
-  // 2b. Parar timer de notificações e todos os watchers onSnapshot de notificação
+  // 2b. Parar o timer das notificações administrativas.
   if (_notifCheckTimer) { clearInterval(_notifCheckTimer); _notifCheckTimer = null; }
-  _pararWatchersNotificacao();
 
   // 3. Parar sync automático
   clearTimeout(autoSyncTimer);
@@ -2417,10 +2418,9 @@ async function syncFromSupabase(silent) {
       }
     };
 
-    const [aSnap, nSnap, cSnap, uSnap, hSnap, comSnap, convSnap, msgsSnap] = await Promise.all([
+    const [aSnap, nSnap, cSnap, uSnap, hSnap] = await Promise.all([
       _fetch('alunos'), _fetch('notas'), _fetch('cfg'), _fetch('users'),
-      _fetch('historico'), _fetch('comunicados_store'),
-      _fetch('conversas_privadas'), _fetch('msgs_conversas')
+      _fetch('historico')
     ]);
 
     // Só importa se NÃO existir localmente (dedup silencioso)
@@ -2440,9 +2440,6 @@ async function syncFromSupabase(silent) {
       ...uSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.id)?_sgeUpsertRemoteUser(x):Promise.resolve(false); }),
       ...cSnap.docs.map(d => { const x=d.data?d.data():d; return (x&&x.k)?_importarSeNovo('cfg',x.k,x):Promise.resolve(false); }),
       ...hSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('historico', id, {...x,id}); }),
-      ...comSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('comunicados_store', id, {...x,id}); }),
-      ...convSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('conversas_store', id, {...x,id}); }),
-      ...msgsSnap.docs.map(d => { const x=d.data?d.data():d; const id=x&&(x.id||d.id); return _importarSeNovo('conv_msgs_store', id, {...x,id}); }),
     ];
     const resultados = await Promise.all(ops);
     const importados = resultados.filter(Boolean).length;
@@ -3352,14 +3349,7 @@ function applyPermissions() {
         return;
       }
       
-      // comunicados sempre visível para todos os utilizadores autenticados
-      if (tab === 'comunicados') {
-        btn.classList.remove('disabled');
-        btn.style.display = '';
-        return;
-      }
-      
-      if (allowedTabs.includes(tab)) {
+            if (allowedTabs.includes(tab)) {
         btn.classList.remove('disabled');
         btn.style.display = '';
       } else {
@@ -3478,32 +3468,72 @@ async function _apagarRegistosNuvem(col, ids) {
 }
 
 async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
-  _clienteSupabaseParaEliminacao();
-  const idsAlunos = [...new Set(alunos.map(a => String(a.id)))];
+  if (!currentUser || currentUser.role !== 'admin') {
+    throw new Error('Apenas o Administrador pode eliminar alunos e notas.');
+  }
+
+  const idsAlunos = [...new Set((alunos || [])
+    .filter(a => a && a.id !== undefined && a.id !== null)
+    .map(a => String(a.id).trim())
+    .filter(Boolean))];
+
+  if (!idsAlunos.length) {
+    toast('Não existem alunos válidos para eliminar.', 'info');
+    return;
+  }
+
+  const notasLocais = await dbAll('notas');
   const idSet = new Set(idsAlunos);
-  const [notasLocais, notasNuvem] = await Promise.all([
-    dbAll('notas'),
-    _obterRegistosNuvem('notas')
-  ]);
-  const notas = new Map();
-  (notasLocais || []).concat(notasNuvem || []).forEach(n => {
-    if (n && n.id && idSet.has(String(n.aid))) notas.set(String(n.id), n);
+  const notasAEliminar = (notasLocais || []).filter(
+    n => n && n.id && idSet.has(String(n.alunoId))
+  );
+
+  const raw = _sgeConselhoRawClient();
+  if (!raw || typeof raw.rpc !== 'function' || !raw.auth ||
+      typeof raw.auth.getSession !== 'function' || window.__SGE_OFFLINE_MODE) {
+    throw new Error('Supabase indisponível. Nenhum dado local foi eliminado.');
+  }
+
+  const sessao = await raw.auth.getSession();
+  if (sessao.error || !sessao.data || !sessao.data.session) {
+    throw new Error('Sessão Supabase inválida. Entre novamente.');
+  }
+
+  // Uma única transacção no servidor: notas e alunos são eliminados em conjunto.
+  const resposta = await raw.rpc('sge_delete_students_with_grades', {
+    p_student_ids: idsAlunos
   });
-  const idsNotas = [...notas.keys()];
-  const remoteNotaIds = new Set((notasNuvem || []).map(n => String(n.id)));
-  remoteAlunoIds = remoteAlunoIds || new Set();
 
-  // A nuvem é actualizada primeiro. Se falhar, os dados locais permanecem intactos.
-  await _apagarRegistosNuvem('notas', idsNotas.filter(id => remoteNotaIds.has(id)));
-  await _apagarRegistosNuvem('alunos', idsAlunos.filter(id => remoteAlunoIds.has(id)));
+  if (resposta.error) {
+    throw new Error(resposta.error.message || 'O Supabase recusou a eliminação.');
+  }
 
-  for (const id of idsNotas) await dbDel('notas', id);
-  for (const id of idsAlunos) await dbDel('alunos', id);
+  const resultado = resposta.data || {};
+  const totalAlunos = Number(resultado.deleted_students) || 0;
+  const totalNotas = Number(resultado.deleted_grades) || 0;
+
+  // Só limpar IndexedDB depois da confirmação da transacção remota.
+  for (const nota of notasAEliminar) {
+    await dbDel('notas', nota.id);
+  }
+  for (const id of idsAlunos) {
+    await dbDel('alunos', id);
+  }
 
   _invalidarCache('alunos');
   _invalidarCache('notas');
-  logAction('eliminacao','alunos',descricao + ': ' + idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos.');
-  toast(idsAlunos.length + ' alunos e ' + idsNotas.length + ' registos de notas removidos do sistema e do Supabase.', 'success');
+
+  logAction(
+    'eliminacao',
+    'alunos',
+    descricao + ': ' + totalAlunos + ' alunos e ' + totalNotas + ' registos de notas removidos.'
+  );
+
+  toast(
+    totalAlunos + ' alunos e ' + totalNotas + ' registos de notas removidos do sistema e do Supabase.',
+    'success'
+  );
+
   loadAlunos();
   loadDash();
 }
@@ -5021,18 +5051,6 @@ function _carregarTab(n) {
   }
   else if(n==='users' && currentUser.role === 'admin') loadUsers();
   else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
-  else if(n==='comunicados') {
-    initComunicados();
-    // Limpar badges de comunicados ao abrir a aba
-    ['com-badge','com-badge-sub'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) { el.textContent = '0'; el.style.display = 'none'; }
-    });
-    // Actualizar badge do nav
-    setTimeout(() => {
-      if (typeof _atualizarNavBadge === 'function') _atualizarNavBadge();
-    }, 100);
-  }
 }
 
 function applySettings(){
@@ -5707,8 +5725,7 @@ async function importarPasteSTLista() {
     const sx = sexoV.includes('F') ? 'F' : sexoV.includes('M') ? 'M' : (_detectarSexo(nome)||'M');
     const proc = await gerarProc();
     const dnasc = idadeV ? String(new Date().getFullYear() - idadeV) + '-01-01' : '';
-    let masterId = await findMasterIdByNome(nome);
-    if (!masterId) masterId = uid();
+    let masterId = uid();
     const _aST = {
       id: uid(), processo: proc, nome, sexo: sx, dnasc,
       pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', deficiencia:'Não tem',
@@ -5792,77 +5809,309 @@ function _similitudadeNomes(a, b) {
 
 // Verificar duplicado antes de matricular
 // Retorna Promise<boolean> — true = pode prosseguir, false = cancelado pelo utilizador
-async function _verificarNomeDuplicado(nomeNovo, alunosExistentes) {
-  const THRESHOLD = 0.98; // 98%
-  const nNorm = _normalizarNomeComparacao(nomeNovo);
+function _avaliarIdentidadeMatricula(nomeNovo, biNovo, dnascNovo, alunos, candidatos) {
+  const normalizarBI = valor =>
+    String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
-  for (const a of alunosExistentes) {
-    const sim = _similitudadeNomes(nomeNovo, a.nome);
-    if (sim >= THRESHOLD) {
-      // Nome 100% (ou quase 100%) igual — perguntar ao utilizador
-      const msg = `⚠️ Nome possivelmente duplicado!\n\n` +
-        `Novo aluno: "${nomeNovo}"\n` +
-        `Já existe: "${a.nome}" (Turma ${a.turma||'?'}, ${a.anoLectivo||'?'})\n\n` +
-        `Similaridade: ${Math.round(sim*100)}%\n\n` +
-        `Deseja manter AMBOS os registos?`;
-      return new Promise(resolve => {
-        _abrirModalDuplicado(nomeNovo, a.nome, a, sim, resolve);
-      });
+  const nomeNorm = _normalizarNomeComparacao(nomeNovo);
+  const biNorm = normalizarBI(biNovo);
+  const dataNorm = String(dnascNovo || '').trim();
+
+  const porNomeData = alunos.filter(a =>
+    _normalizarNomeComparacao(a.nome) === nomeNorm &&
+    String(a.dnasc || '').trim() === dataNorm
+  );
+
+  const idsCandidatos = [...new Set(
+    candidatos.map(a => String(a.masterId || '').trim()).filter(Boolean)
+  )];
+
+  const todosCandidatosIdentificados =
+    candidatos.length > 0 &&
+    candidatos.every(a => String(a.masterId || '').trim()) &&
+    idsCandidatos.length === 1;
+
+  const biCandidatos = candidatos
+    .map(a => normalizarBI(a.bi))
+    .filter(Boolean);
+
+  const biNomeData = porNomeData
+    .map(a => normalizarBI(a.bi))
+    .filter(Boolean);
+
+  let podeSerMesmaPessoa = false;
+  let masterId = null;
+  let motivo = 'Não existem dados suficientes para confirmar a identidade.';
+
+  if (biNorm) {
+    const haBIContraditorio =
+      biCandidatos.some(bi => bi !== biNorm) ||
+      biNomeData.some(bi => bi !== biNorm);
+
+    const registosBI = alunos.filter(
+      a => normalizarBI(a.bi) === biNorm
+    );
+
+    const idsBI = [...new Set(
+      registosBI.map(a => String(a.masterId || '').trim()).filter(Boolean)
+    )];
+
+    const todosRegistosBIIdentificados =
+      registosBI.length > 0 &&
+      registosBI.every(a => String(a.masterId || '').trim()) &&
+      idsBI.length === 1;
+
+    if (haBIContraditorio) {
+      motivo = 'Existem números de BI diferentes associados a registos com identidade semelhante.';
+    } else if (!todosCandidatosIdentificados) {
+      motivo = 'Os registos semelhantes não têm uma identidade única e comprovada.';
+    } else if (!todosRegistosBIIdentificados) {
+      motivo = 'O BI indicado não permite identificar um único registo principal.';
+    } else if (idsCandidatos[0] !== idsBI[0]) {
+      motivo = 'Os registos semelhantes e o BI apontam para identidades diferentes.';
+    } else {
+      podeSerMesmaPessoa = true;
+      masterId = idsBI[0];
+      motivo = 'BI coincidente e identidade principal inequívoca.';
+    }
+  } else {
+    const idsNomeData = [...new Set(
+      porNomeData.map(a => String(a.masterId || '').trim()).filter(Boolean)
+    )];
+
+    const todosNomeDataIdentificados =
+      porNomeData.length > 0 &&
+      porNomeData.every(a => String(a.masterId || '').trim()) &&
+      idsNomeData.length === 1;
+
+    const biSemContradicao = biNomeData.length <= 1;
+
+    if (!dataNorm || porNomeData.length === 0) {
+      motivo = 'Sem BI, é necessário nome e data de nascimento exactamente coincidentes.';
+    } else if (!biSemContradicao) {
+      motivo = 'Existem números de BI contraditórios associados ao mesmo nome e data de nascimento.';
+    } else if (!todosCandidatosIdentificados || !todosNomeDataIdentificados) {
+      motivo = 'Os registos encontrados não permitem confirmar uma identidade única.';
+    } else if (idsCandidatos[0] !== idsNomeData[0]) {
+      motivo = 'Os registos semelhantes apontam para identidades diferentes.';
+    } else {
+      podeSerMesmaPessoa = true;
+      masterId = idsNomeData[0];
+      motivo = 'Nome e data de nascimento coincidentes, sem conflito de identidade.';
     }
   }
-  return true; // sem duplicado — prosseguir
+
+  return {
+    canSame: podeSerMesmaPessoa,
+    masterId,
+    reason: motivo
+  };
 }
 
-// Modal de confirmação de duplicado
-function _abrirModalDuplicado(nomeNovo, nomeExist, alunoExist, sim, callback) {
+async function _verificarNomeDuplicado(nomeNovo, alunosExistentes, biNovo, dnascNovo) {
+  const THRESHOLD = 0.98;
+  const normalizarBI = valor =>
+    String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  const biNovoNorm = normalizarBI(biNovo);
+
+  const candidatos = alunosExistentes
+    .map(a => {
+      const biCoincidente = !!biNovoNorm &&
+        normalizarBI(a.bi) === biNovoNorm;
+
+      return {
+        aluno: a,
+        similaridade: _similitudadeNomes(nomeNovo, a.nome),
+        porBI: biCoincidente
+      };
+    })
+    .filter(item =>
+      item.similaridade >= THRESHOLD || item.porBI
+    )
+    .sort((a, b) => {
+      if (a.porBI !== b.porBI) return a.porBI ? -1 : 1;
+      return b.similaridade - a.similaridade;
+    });
+
+  if (!candidatos.length) {
+    return { decision: 'new' };
+  }
+
+  const alunosCandidatos = candidatos.map(item => item.aluno);
+
+  const identidade = _avaliarIdentidadeMatricula(
+    nomeNovo,
+    biNovo,
+    dnascNovo,
+    alunosExistentes,
+    alunosCandidatos
+  );
+
+  return new Promise(resolve => {
+    _abrirModalDuplicado(
+      nomeNovo,
+      biNovo,
+      dnascNovo,
+      candidatos,
+      identidade,
+      resolve
+    );
+  });
+}
+
+// Modal de confirmação de identidade na matrícula.
+function _abrirModalDuplicado(nomeNovo, biNovo, dnascNovo, candidatos, identidade, callback) {
   let mo = document.getElementById('mo-dup-aluno');
+
   if (!mo) {
     mo = document.createElement('div');
     mo.id = 'mo-dup-aluno';
     mo.className = 'mo';
-    mo.innerHTML = `
-      <div class="mo-box" style="max-width:480px;border:2px solid #f59e0b">
-        <div class="mo-hd" style="background:rgba(245,158,11,.12)">
-          <div class="mo-title" style="color:#f59e0b;display:flex;gap:8px;align-items:center">
-            <span style="font-size:22px">⚠️</span> <span>Nome Possivelmente Duplicado</span>
-          </div>
-        </div>
-        <div style="padding:14px 0">
-          <div style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:14px">
-            <div style="font-size:12px;color:var(--tx3);margin-bottom:4px">A matricular:</div>
-            <div id="mo-dup-novo" style="font-size:14px;font-weight:700;color:var(--ac2)"></div>
-            <div style="margin-top:10px;font-size:12px;color:var(--tx3);margin-bottom:4px">Já existe no sistema:</div>
-            <div id="mo-dup-exist" style="font-size:14px;font-weight:700;color:#f59e0b"></div>
-            <div id="mo-dup-exist-info" style="font-size:11px;color:var(--tx3);margin-top:3px"></div>
-            <div id="mo-dup-sim" style="margin-top:8px;font-size:12px;font-weight:700"></div>
-          </div>
-          <div style="font-size:12px;color:var(--tx2);margin-bottom:4px">O que deseja fazer?</div>
-        </div>
-        <div class="mo-ft" style="display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn btn-d" id="btn-dup-cancelar" style="flex:1">❌ Cancelar Matrícula</button>
-          <button class="btn btn-yl" id="btn-dup-manter" style="flex:1">✅ Manter Ambos</button>
-        </div>
-      </div>`;
     document.body.appendChild(mo);
   }
 
-  document.getElementById('mo-dup-novo').textContent  = nomeNovo;
-  document.getElementById('mo-dup-exist').textContent = nomeExist;
-  document.getElementById('mo-dup-exist-info').textContent =
-    `Turma ${alunoExist.turma||'?'} · ${alunoExist.classe||'?'}ª · Ano ${alunoExist.anoLectivo||'?'}`;
-  const simEl = document.getElementById('mo-dup-sim');
-  simEl.textContent = `Similaridade: ${Math.round(sim*100)}%`;
-  simEl.style.color = sim >= 0.999 ? '#ef4444' : '#f59e0b';
+  mo.innerHTML = `
+    <div class="mo-box" style="max-width:560px;border:2px solid #f59e0b">
+      <div class="mo-hd" style="background:rgba(245,158,11,.12)">
+        <div class="mo-title" style="color:#f59e0b;display:flex;gap:8px;align-items:center">
+          <span style="font-size:22px">⚠️</span>
+          <span>Verificação de possível aluno duplicado</span>
+        </div>
+      </div>
 
-  // Wire buttons
-  const btnC = document.getElementById('btn-dup-cancelar');
-  const btnM = document.getElementById('btn-dup-manter');
-  const nBtnC = btnC.cloneNode(true);
-  const nBtnM = btnM.cloneNode(true);
-  btnC.parentNode.replaceChild(nBtnC, btnC);
-  btnM.parentNode.replaceChild(nBtnM, btnM);
-  nBtnC.addEventListener('click', () => { mo.classList.remove('open'); callback(false); });
-  nBtnM.addEventListener('click', () => { mo.classList.remove('open'); callback(true); });
+      <div style="padding:14px 0">
+        <div style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:12px">
+          <div style="font-size:12px;color:var(--tx3);margin-bottom:4px">Novo registo:</div>
+          <div style="font-size:14px;font-weight:700;color:var(--ac2)" id="mo-dup-novo"></div>
+          <div id="mo-dup-novo-info" style="font-size:12px;color:var(--tx2);margin-top:5px"></div>
+        </div>
+
+        <div style="font-size:12px;font-weight:700;margin:12px 0 7px">
+          Registos semelhantes encontrados:
+        </div>
+        <div id="mo-dup-candidatos" style="max-height:220px;overflow-y:auto"></div>
+
+        <div id="mo-dup-motivo"
+          style="font-size:12px;padding:10px;border-radius:8px;background:var(--bg2);margin-top:12px">
+        </div>
+
+        <div style="font-size:12px;color:var(--tx2);margin-top:10px">
+          Confirme os documentos e a data de nascimento antes de decidir.
+        </div>
+      </div>
+
+      <div class="mo-ft" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-d" id="btn-dup-cancelar" style="flex:1">
+          Cancelar matrícula
+        </button>
+        <button class="btn btn-yl" id="btn-dup-diferentes" style="flex:1">
+          Pessoas diferentes
+        </button>
+        <button class="btn btn-p" id="btn-dup-mesma" style="flex:1">
+          Mesma pessoa
+        </button>
+      </div>
+    </div>`;
+
+  document.getElementById('mo-dup-novo').textContent = nomeNovo;
+
+  document.getElementById('mo-dup-novo-info').textContent =
+    `BI: ${String(biNovo || '').trim() || 'Não indicado'} · ` +
+    `Nascimento: ${String(dnascNovo || '').trim() || 'Não indicado'}`;
+
+  const lista = document.getElementById('mo-dup-candidatos');
+
+  candidatos.forEach(item => {
+    const aluno = item.aluno;
+    const card = document.createElement('div');
+
+    card.style.cssText =
+      'background:var(--bg2);border-radius:8px;padding:10px;margin-bottom:7px';
+
+    const nome = document.createElement('div');
+    nome.style.cssText = 'font-size:13px;font-weight:700;color:#f59e0b';
+    nome.textContent = aluno.nome || 'Nome não indicado';
+
+    const dados = document.createElement('div');
+    dados.style.cssText = 'font-size:11px;color:var(--tx3);margin-top:4px';
+    dados.textContent =
+      `BI: ${String(aluno.bi || '').trim() || 'Não indicado'} · ` +
+      `Nascimento: ${String(aluno.dnasc || '').trim() || 'Não indicado'}`;
+
+    const contexto = document.createElement('div');
+    contexto.style.cssText = 'font-size:11px;color:var(--tx3);margin-top:3px';
+    contexto.textContent =
+      `Turma: ${aluno.turma || '?'} · Classe: ${aluno.classe || '?'}ª · ` +
+      `Ano lectivo: ${aluno.anoLectivo || '?'}`;
+
+    const similaridade = document.createElement('div');
+    similaridade.style.cssText = 'font-size:11px;margin-top:4px';
+    similaridade.textContent = item.porBI
+      ? 'Correspondência de BI normalizado'
+      : `Similaridade do nome: ${Math.round(item.similaridade * 100)}%`;
+
+    card.append(nome, dados, contexto, similaridade);
+    lista.appendChild(card);
+  });
+
+  const motivo = document.getElementById('mo-dup-motivo');
+  motivo.textContent = identidade.reason;
+  motivo.style.color = identidade.canSame ? '#16a34a' : '#d97706';
+
+  const btnCancelar = document.getElementById('btn-dup-cancelar');
+  const btnDiferentes = document.getElementById('btn-dup-diferentes');
+  const btnMesma = document.getElementById('btn-dup-mesma');
+
+  const existeCorrespondenciaBI = candidatos.some(item => item.porBI);
+
+  btnDiferentes.disabled = existeCorrespondenciaBI;
+  btnDiferentes.title = existeCorrespondenciaBI
+    ? 'Existe correspondência de BI. Não é permitido criar outra identidade.'
+    : 'Confirmar que são pessoas diferentes';
+
+  btnMesma.disabled = !identidade.canSame;
+  btnMesma.title = identidade.canSame
+    ? 'Confirmar que é a mesma pessoa'
+    : identidade.reason;
+
+  let concluido = false;
+
+  const terminar = decisao => {
+    if (concluido) return;
+
+    if (decisao?.decision === 'different' && existeCorrespondenciaBI) return;
+
+    if (
+      decisao?.decision === 'same' &&
+      (
+        !identidade?.canSame ||
+        !identidade?.masterId ||
+        decisao.masterId !== identidade.masterId
+      )
+    ) return;
+
+    concluido = true;
+    mo.classList.remove('open');
+    callback(decisao);
+  };
+
+  btnCancelar.addEventListener('click', () =>
+    terminar({ decision: 'cancel' })
+  );
+
+  btnDiferentes.addEventListener('click', () =>
+    terminar({ decision: 'different' })
+  );
+
+  btnMesma.addEventListener('click', () => {
+    if (!identidade.canSame || !identidade.masterId) return;
+
+    terminar({
+      decision: 'same',
+      masterId: identidade.masterId
+    });
+  });
 
   mo.classList.add('open');
 }
@@ -5881,24 +6130,62 @@ async function matricular(){
   const nome=gv('m-nome'), sexo=gv('m-sexo'), dnasc=gv('m-dnasc'), classe=gv('m-cls');
   if(!nome||!sexo||!dnasc||!classe){ toast('Preencha os campos obrigatórios (*)','error'); return; }
   let proc=gv('m-proc');
-  if(proc){
-    const todos = await getAllAlunosAno(); // OPT-1
-    const procNorm=String(parseInt(proc)||proc).trim(); if(todos.find(a=>String(parseInt(a.processo)||a.processo).trim()===procNorm && a.anoLectivo===S.ano)){ toast('Número de processo já existe.','error'); return; }
-  // Validar BI duplicado
-  const biVal = (document.getElementById('m-bi')?.value||'').trim();
-  if(biVal){
-    const biDup=todos.find(a=>a.bi===biVal && a.anoLectivo===S.ano);
-    if(biDup){ toast(`BI ${biVal} já pertence a ${biDup.nome}. Verifique os dados.`,'error'); return; }
+  const todos = await getAllAlunosAno();
+
+  if (proc) {
+    const procNorm = String(parseInt(proc) || proc).trim();
+
+    if (todos.find(a =>
+      String(parseInt(a.processo) || a.processo).trim() === procNorm &&
+      a.anoLectivo === S.ano
+    )) {
+      toast('Número de processo já existe.', 'error');
+      return;
+    }
+  } else {
+    proc = await gerarProc();
   }
-  } else { proc = await gerarProc(); }
+
+  // Validar BI duplicado independentemente do processo
+  const biVal = (document.getElementById('m-bi')?.value || '').trim();
+  const biKey = biVal.toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+  if (biKey) {
+    const biDup = todos.find(a =>
+      String(a.bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === biKey &&
+      a.anoLectivo === S.ano
+    );
+
+    if (biDup) {
+      toast(`BI ${biVal} já pertence a ${biDup.nome}. Verifique os dados.`, 'error');
+      return;
+    }
+  }
   // ── Verificar nome duplicado antes de matricular ──────────────────────
   const _todosParaDup = await dbAll('alunos');
-  const _podeMatricular = await _verificarNomeDuplicado(nome, _todosParaDup);
-  if (!_podeMatricular) return; // utilizador cancelou
+  const _biMatricula = (document.getElementById('m-bi')?.value || '').trim();
 
-  let masterId = await findMasterIdByNome(nome);
-  if (!masterId) masterId = await findMasterIdByProcesso(proc);
-  if (!masterId) masterId = uid();
+  const _decisaoIdentidade = await _verificarNomeDuplicado(
+    nome,
+    _todosParaDup,
+    _biMatricula,
+    dnasc
+  );
+
+  if (!_decisaoIdentidade || _decisaoIdentidade.decision === 'cancel') {
+    return;
+  }
+
+  const masterId =
+    _decisaoIdentidade.decision === 'same'
+      ? _decisaoIdentidade.masterId
+      : uid();
+
+  if (!masterId) {
+    toast('Não foi possível determinar a identidade do aluno. Matrícula cancelada.', 'error');
+    return;
+  }
+
   const a = {
     id:uid(), processo:proc, nome, sexo, dnasc, masterId,
     pai:gv('m-pai'), mae:gv('m-mae'), enc:gv('m-enc'), tel:gv('m-tel'), email:gv('m-email'),
@@ -5920,11 +6207,33 @@ async function matricular(){
   setTimeout(()=>{ const b=document.querySelector('[data-alsub="semturma"]'); if(b) b.click(); },200);
 }
 
-async function findMasterIdByNome(nome) {
-  const todos = await getAllAlunosAno(); // OPT-1
-  const nomeLow = nome.trim().toLowerCase();
-  const match = todos.find(a => a.nome.trim().toLowerCase() === nomeLow && a.masterId);
-  return match ? match.masterId : null;
+async function findMasterIdByNome(nome, bi, dnasc) {
+  const todos = await dbAll('alunos');
+  const nomeKey = _normalizarNomeComparacao(String(nome || ''));
+  const biKey = String(bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const dataKey = String(dnasc || '').trim().slice(0, 10);
+  const comMaster = (todos || []).filter(a => a && a.masterId);
+
+  const idsUnicos = rows => [...new Set(rows.map(a => String(a.masterId)))];
+
+  // O BI é o identificador mais forte: só ligar se apontar para um único masterId.
+  if (biKey) {
+    const porBI = comMaster.filter(a =>
+      String(a.bi || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === biKey
+    );
+    const idsBI = idsUnicos(porBI);
+    if (idsBI.length === 1) return idsBI[0];
+    if (idsBI.length > 1) return null; // conflito: nunca escolher o primeiro registo
+  }
+
+  // Sem correspondência inequívoca de BI, exigir nome normalizado + data exacta.
+  if (!nomeKey || !dataKey) return null;
+  const porNomeData = comMaster.filter(a =>
+    _normalizarNomeComparacao(String(a.nome || '')) === nomeKey &&
+    String(a.dnasc || '').trim().slice(0, 10) === dataKey
+  );
+  const idsNomeData = idsUnicos(porNomeData);
+  return idsNomeData.length === 1 ? idsNomeData[0] : null;
 }
 
 async function findMasterIdByProcesso(processo) {
@@ -6338,15 +6647,31 @@ async function loadAlunos(){
 function escAttr(s){return(s||'').replace(/"/g,'&quot;');}
 
 async function apagarAluno(id,nome){
-  if(!confirm('Apagar o aluno "'+nome+'"?')) return;
-  // BD primeiro (primário), depois local
-  if (SB && isOnline) {
-    try { const {db,doc,collection,deleteDoc}=SB; await deleteDoc(doc(collection(db,'alunos'),id)); } catch(e){ scheduleAutoSync(); }
-  } else { scheduleAutoSync(); }
-  await dbDel('alunos',id);
-  _invalidarCache('alunos'); // OPT-2
-  logAction('eliminacao','alunos','Eliminado: '+nome);
-  loadAlunos(); loadDash();
+  if (!currentUser || currentUser.role !== 'admin') {
+    toast('Apenas o Administrador pode apagar alunos.', 'error');
+    return;
+  }
+  if (!confirm('Apagar o aluno "'+nome+'" e todas as respectivas notas?')) return;
+  try {
+    const [alunoLocal, alunosRemotos] = await Promise.all([
+      dbGet('alunos', id),
+      _obterRegistosNuvem('alunos')
+    ]);
+    const alunoRemoto = (alunosRemotos || []).find(a => String(a.id) === String(id));
+    const aluno = alunoLocal || alunoRemoto;
+    if (!aluno) {
+      toast('O aluno já não existe no sistema.', 'warning');
+      return;
+    }
+    await _eliminarListasAlunos(
+      [aluno],
+      'Eliminação do aluno ' + (nome || aluno.nome || id),
+      new Set((alunosRemotos || []).map(a => String(a.id)))
+    );
+  } catch (e) {
+    console.error('[SGE] Erro ao apagar aluno:', e);
+    toast('O aluno e as notas não foram apagados localmente porque o Supabase não confirmou a operação: ' + (e.message || e), 'error');
+  }
 }
 
 async function verAluno(id){
@@ -10787,8 +11112,7 @@ async function confirmarImportacaoExcel(){
       const age=student.age;
       const proc=await gerarProc();
       const dnasc=age?String(new Date().getFullYear()-age)+'-01-01':'';
-      let masterId=await findMasterIdByNome(student.name);
-      if(!masterId) masterId=uid();
+      let masterId=uid();
       const aluno={
         id:uid(), processo:proc, nome:student.name, sexo:student.gender||'M',
         dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'',
@@ -10867,8 +11191,7 @@ async function importarPasteLista(){
     if (_isDup) { skip++; continue; }
     const proc = await gerarProc();
     const dnasc = idadeV ? String(new Date().getFullYear()-idadeV)+'-01-01' : '';
-    let masterId = await findMasterIdByNome(nome);
-    if(!masterId) masterId=uid();
+    let masterId = uid();
     const _aPaste = { id:uid(), processo:proc, nome, sexo:sx, dnasc, pai:'', mae:'', enc:'', tel:'', email:'', nat:'', mun:'', prov:'', bi:'', biLoc:'', biDat:'', classe:c, turma:t, periodo:p, lingua:l, foto:'', anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now() };
     fbWrite('alunos', _aPaste.id, _aPaste); // BD primeiro
     await dbPut('alunos', _aPaste);          // IndexedDB cache
@@ -11495,7 +11818,7 @@ async function processarMigracaoXlsm(file) {
             continue;
           }
 
-          let masterId = await (window.findMasterIdByNome||async function(){return null})(nomeLimpo).catch(()=>null);
+          let masterId = null;
           if (!masterId) masterId = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
           const proc = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
 
@@ -11595,8 +11918,7 @@ async function processarMigracaoXlsm(file) {
             // Se não encontrou e estamos em modo "Todas", criar o aluno automaticamente
             if (!aluno && todasTurmas) {
               // Verificar se existe noutro ano lectivo (masterId)
-              let masterIdNovo = await (window.findMasterIdByNome||async function(){return null})(nomeXlsm.trim()).catch(()=>null);
-              if (!masterIdNovo) masterIdNovo = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
+              let masterIdNovo = (window.uid||function(){return "id_"+Date.now()+"_"+Math.random().toString(36).slice(2)})();
               const procNovo = await (window.gerarProc||async function(){return "P"+Date.now()})().catch(()=> 'P' + Date.now());
               const sexoNovo = (window._detectarSexo||function(){return "M"})(nomeXlsm.trim()) || 'M';
               const novoAlunoMig = {
@@ -15350,46 +15672,6 @@ function renderNotifPanel() {
       const mo = document.getElementById('mo-notif-detalhe');
       if (mo) mo.dataset.notifId = nid;
 
-      // Botão "Abrir Conversa": visível só para notificações de mensagens privadas
-      const btnAbrirConv = document.getElementById('btn-notif-d-abrir-conv');
-      if (btnAbrirConv) {
-        if (notif.convId) {
-          btnAbrirConv.style.display = '';
-          // Substituir listener para evitar duplicados
-          const novo = btnAbrirConv.cloneNode(true);
-          btnAbrirConv.parentNode.replaceChild(novo, btnAbrirConv);
-          novo.addEventListener('click', () => {
-            closeMo('mo-notif-detalhe');
-            // Navegar para tab Comunicados → sub-aba Conversas → abrir conversa
-            if (typeof showTab === 'function') showTab('comunicados');
-            setTimeout(() => {
-              // Activar sub-aba Conversas
-              document.querySelectorAll('[data-comsub]').forEach(b => b.classList.remove('active'));
-              const subBtn = document.querySelector('[data-comsub="conversas"]');
-              if (subBtn) subBtn.classList.add('active');
-              const painelCom = document.getElementById('com-painel-comunicados');
-              const painelConv = document.getElementById('com-painel-conversas');
-              if (painelCom)  painelCom.style.display  = 'none';
-              if (painelConv) painelConv.style.display  = '';
-              const btnNovaConv = document.getElementById('btn-nova-conversa');
-              if (btnNovaConv) btnNovaConv.style.display = '';
-              // Carregar lista de conversas e abrir a conversa correcta
-              if (typeof loadConversas === 'function') {
-                loadConversas().then(() => {
-                  if (typeof abrirConversa === 'function') abrirConversa(notif.convId, null);
-                }).catch(() => {
-                  if (typeof abrirConversa === 'function') abrirConversa(notif.convId, null);
-                });
-              } else if (typeof abrirConversa === 'function') {
-                abrirConversa(notif.convId, null);
-              }
-            }, 200);
-          });
-        } else {
-          btnAbrirConv.style.display = 'none';
-        }
-      }
-
       openMo('mo-notif-detalhe');
     });
   });
@@ -15429,7 +15711,6 @@ async function verificarNotificacoes() {
   const novas = [];
   const agora = Date.now();
   const isAdmin = currentUser.role === 'admin';
-  const isProf  = currentUser.role === 'teacher';
 
   try {
     // ════════════════════════════════════════════════════════════
@@ -15504,88 +15785,9 @@ async function verificarNotificacoes() {
         });
       }
 
-      // 4. Novas mensagens de chat (comunicados + conversas privadas) desde o último login
-      const chatMsgs = await dbAll('chat_store').catch(()=>[]);
-      const convMsgs = await dbAll('conv_msgs_store').catch(()=>[]);
-      const todasMsgs = [...(chatMsgs||[]), ...(convMsgs||[])];
-      const novasMsgs = todasMsgs.filter(m =>
-        (m.ts||0) > ultimoLogin && m.autorId !== currentUser.id
-      );
-      if (novasMsgs.length) {
-        const autores = [...new Set(novasMsgs.map(m=>m.autorNome||'?'))];
-        novas.push({
-          id: 'adm_msgs_' + Math.floor(ultimoLogin/60000),
-          tipo: 'info', icone: '💬',
-          titulo: `${novasMsgs.length} nova${novasMsgs.length>1?'s':''} mensagem${novasMsgs.length>1?'ns':''} de chat`,
-          corpo: 'De: ' + autores.slice(0,4).join(', ') + (autores.length>4?'...':''),
-          detalhe: novasMsgs.slice(0,15).map(m =>
-            `• ${m.autorNome||'?'} — "${(m.texto||'').slice(0,60)}${(m.texto||'').length>60?'...':''}" — ${new Date(m.ts||0).toLocaleString('pt-AO')}`
-          ).join('\n'),
-          ts: Math.max(...novasMsgs.map(m=>m.ts||0))
-        });
-      }
     }
 
-    // ════════════════════════════════════════════════════════════
-    // PROFESSOR: Novas mensagens + novos comunicados
-    // ════════════════════════════════════════════════════════════
-    if (isProf) {
-      const ultimoLoginTs = (() => {
-        try {
-          const raw = localStorage.getItem('sge_prof_last_notif_' + currentUser.id);
-          return raw ? parseInt(raw) : (agora - 24*60*60*1000);
-        } catch(e) { return agora - 24*60*60*1000; }
-      })();
 
-      // 1. Novos comunicados desde o último login
-      const comunicados = await dbAll('comunicados_store').catch(()=>[]);
-      const novosComs = comunicados.filter(c => {
-        if ((c.ts||0) <= ultimoLoginTs) return false;
-        if (c.publico === 'professores') return true;
-        if (c.publico === 'todos') return true;
-        if (c.publico === 'turma') {
-          const minhasTurmas = (currentUser.classes||[]);
-          return minhasTurmas.includes(c.turma);
-        }
-        return false;
-      });
-      if (novosComs.length) {
-        novas.push({
-          id: 'prof_coms_' + Math.floor(ultimoLoginTs/60000),
-          tipo: 'info', icone: '📢',
-          titulo: `${novosComs.length} novo${novosComs.length>1?'s':''} comunicado${novosComs.length>1?'s':''}`,
-          corpo: novosComs.slice(0,3).map(c=>c.titulo||'(sem título)').join(' · '),
-          detalhe: novosComs.slice(0,10).map(c =>
-            `📢 ${c.titulo||'(sem título)'}\nDe: ${c.autorNome||'?'} — ${new Date(c.ts||0).toLocaleString('pt-AO')}\n${(c.corpo||'').slice(0,100)}${(c.corpo||'').length>100?'...':''}`
-          ).join('\n\n'),
-          ts: Math.max(...novosComs.map(c=>c.ts||0))
-        });
-      }
-
-      // 2. Novas mensagens de chat dirigidas ao professor
-      const chatMsgs = await dbAll('chat_store').catch(()=>[]);
-      const convMsgs = await dbAll('conv_msgs_store').catch(()=>[]);
-      const todasMsgs = [...(chatMsgs||[]), ...(convMsgs||[])];
-      const novasMsgs = todasMsgs.filter(m =>
-        (m.ts||0) > ultimoLoginTs && m.autorId !== currentUser.id
-      );
-      if (novasMsgs.length) {
-        const autores = [...new Set(novasMsgs.map(m=>m.autorNome||'?'))];
-        novas.push({
-          id: 'prof_msgs_' + Math.floor(ultimoLoginTs/60000),
-          tipo: 'info', icone: '💬',
-          titulo: `${novasMsgs.length} nova${novasMsgs.length>1?'s':''} mensagem${novasMsgs.length>1?'ns':''}`,
-          corpo: 'De: ' + autores.slice(0,4).join(', ') + (autores.length>4?'...':''),
-          detalhe: novasMsgs.slice(0,15).map(m =>
-            `• ${m.autorNome||'?'} — "${(m.texto||'').slice(0,60)}${(m.texto||'').length>60?'...':''}" — ${new Date(m.ts||0).toLocaleString('pt-AO')}`
-          ).join('\n'),
-          ts: Math.max(...novasMsgs.map(m=>m.ts||0))
-        });
-      }
-
-      // Guardar timestamp para próxima verificação
-      try { localStorage.setItem('sge_prof_last_notif_' + currentUser.id, String(agora)); } catch(e) {}
-    }
 
   } catch(e) { console.warn('[notificações]', e); }
 
@@ -15599,62 +15801,8 @@ function iniciarVerificacaoNotificacoes() {
   if (_notifCheckTimer) clearInterval(_notifCheckTimer);
   // Intervalo reduzido para 30s — garante actualização quasi-instantânea
   _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
-  // Iniciar notificações do browser em tempo real
-  _iniciarNotificacoesBrowser();
 }
 
-// ── NOTIFICAÇÕES DO BROWSER — delegadas ao sge-comunicados.js ──────────────
-// As funções abaixo são stubs de compatibilidade. A lógica real está em
-// sge-comunicados.js que gere watchers, badges e notificações do browser.
-let _browserNotifPermission = false;
-let _notifBrowserLastTs = {};
-
-async function _pedirPermissaoNotifBrowser() {
-  // Delegado ao sge-comunicados.js
-  if (typeof Notification === 'undefined') return false;
-  if (Notification.permission === 'granted') { _browserNotifPermission = true; return true; }
-  if (Notification.permission === 'denied') return false;
-  try { const p = await Notification.requestPermission(); _browserNotifPermission = p === 'granted'; return _browserNotifPermission; } catch(e) { return false; }
-}
-function _dispararNotifBrowser(titulo, corpo) {
-  if (!_browserNotifPermission || !('Notification' in window) || Notification.permission !== 'granted') return;
-  try { new Notification(titulo, { body: corpo, icon: '/favicon.ico' }); } catch(e) {}
-}
-// Handles dos watchers — geridos pelo sge-comunicados.js
-let _notifWatchers = {};
-function _pararWatchersNotificacao() {
-  Object.values(_notifWatchers).forEach(u => { if (u) try { u(); } catch(e) {} });
-  _notifWatchers = {};
-}
-function _iniciarNotificacoesBrowser() {
-  // Delegado a sge-comunicados.js — evitar duplicação de listeners
-  console.log('[SGE] _iniciarNotificacoesBrowser: delegado ao sge-comunicados.js');
-}
-function _adicionarNotifInterna(notif) {
-  // Manter compatibilidade com código existente
-  if (!notif || !notif.id) return;
-  if (!window._notificacoes) window._notificacoes = [];
-  if (window._notificacoes.find(n => n.id === notif.id)) return;
-  window._notificacoes.unshift(notif);
-  if (window._notificacoes.length > 50) window._notificacoes.length = 50;
-  if (typeof renderNotifPanel === 'function') renderNotifPanel();
-  if (typeof atualizarBadgeNotif === 'function') atualizarBadgeNotif();
-  _sgeFlashTitle('🔔 Nova notificação!');
-}
-function _incrementarBadgeComunicados() {
-  // Delegado ao sge-comunicados.js
-  if (typeof window._atualizarNavBadge === 'function') {
-    const badge = document.getElementById('com-badge');
-    const badgeSub = document.getElementById('com-badge-sub');
-    [badge, badgeSub].forEach(b => {
-      if (!b) return;
-      const n = (parseInt(b.textContent) || 0) + 1;
-      b.textContent = n; b.style.display = '';
-    });
-    window._atualizarNavBadge();
-  }
-  _sgeFlashTitle('🔔 Nova mensagem!');
-}
 let _sgeFlashTitleTimer = null;
 function _sgeFlashTitle(msg) {
   if (_sgeFlashTitleTimer) return;
@@ -16383,11 +16531,6 @@ function _applySidebarAvatar(foto) {
   }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════
-// ═══════════════════════════════════════════════════════════════════════════
-// MÓDULO DE COMUNICADOS — movido para sge-comunicados.js
-// Todas as funções de comunicados, chat e conversas estão em sge-comunicados.js
-
 // MÓDULO: GESTÃO DE RESET DE SENHA NA ABA DE UTILIZADORES
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -16521,7 +16664,6 @@ iniciarSessaoUI = async function(user) {
   initChangePw();
   initProfilePhoto();
   initProfilePersonalization();
-  _ensureComunicadosStore();
   // Mostrar avatar
   if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
   // Carregar comparação de turmas no dashboard
@@ -16538,14 +16680,12 @@ if (_origLoadDash) {
   // Override via prototype trick isn't possible in IIFE scope, so we hook via tab load
 }
 
-// Hook tab change para comunicados e dashboard
+// Hook tab change para o dashboard
 const _origShowTab = typeof showTab === 'function' ? showTab : null;
 if (_origShowTab) {
   showTab = function(tab) {
     _origShowTab(tab);
-    if (tab === 'comunicados') {
-      initComunicados();
-    } else if (tab === 'dashboard') {
+    if (tab === 'dashboard') {
       setTimeout(loadDashboardComparacaoTurmas, 300);
     }
   };
