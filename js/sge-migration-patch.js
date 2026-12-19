@@ -138,30 +138,77 @@
   //    por uma versão que acumula e usa sbBatchWrite no final.
   // ════════════════════════════════════════════════════════════════
 
-  // Buffer de notas pendentes para escrita em batch
+  // Buffer de notas pendentes. Cada nota começa por uma leitura da cache e
+  // do Supabase para nunca substituir classificações que não fazem parte da
+  // importação por valores null.
   const _notaBuffer = new Map(); // key → nota object
+  const _notaBufferLoads = new Map(); // key → Promise de leitura inicial
 
-  function _bufferNota(aid, disc, ano, campo, val) {
-    if (!aid || !disc || !ano || !campo) return;
+  async function _bufferNota(aid, disc, ano, campo, val) {
+    if (!aid || !disc || !ano || !campo) return null;
     const notaKey = typeof window.notaKey === 'function'
       ? window.notaKey(aid, disc, ano)
-      : `${aid}__${disc}__${ano.replace(/\//g, '_')}`;
+      : `${aid}__${disc}__${ano.replace(/\\//g, '_')}`;
 
     let n = _notaBuffer.get(notaKey);
     if (!n) {
-      n = {
-        id: notaKey, alunoId: aid, disciplina: disc, anoLectivo: ano,
-        mac1: null, npt1: null, mt1: null,
-        mac2: null, npt2: null, mt2: null,
-        mac3: null, npt3: null, mt3: null,
-        ne: null, rec: null,
-        _updatedAt: Date.now(), _syncPending: true
-      };
-      _notaBuffer.set(notaKey, n);
+      let loading = _notaBufferLoads.get(notaKey);
+      if (!loading) {
+        loading = (async () => {
+          const local = typeof window.dbGet === 'function'
+            ? await window.dbGet('notas', notaKey).catch(() => null)
+            : null;
+
+          const sb = _SB();
+          if (!sb || typeof sb.getDoc !== 'function' || typeof sb.doc !== 'function' || typeof sb.collection !== 'function') {
+            throw new Error('Não foi possível consultar a nota existente no Supabase antes da migração.');
+          }
+          const ref = sb.doc(sb.collection(sb.db, 'notas'), notaKey);
+          const snapshot = await sb.getDoc(ref);
+          const remoto = snapshot && snapshot.exists() ? snapshot.data() : null;
+
+          const validarIdentidade = (registo, origem) => {
+            if (!registo) return;
+            const esperado = { alunoId: String(aid), disciplina: String(disc), anoLectivo: String(ano) };
+            for (const [campoId, valor] of Object.entries(esperado)) {
+              if (registo[campoId] !== undefined && registo[campoId] !== null &&
+                  String(registo[campoId]) !== valor) {
+                throw new Error(`Identidade incompatível na nota ${notaKey} (${origem}: ${campoId}). A migração foi interrompida para evitar sobrescrita.`);
+              }
+            }
+          };
+          validarIdentidade(local, 'cache local');
+          validarIdentidade(remoto, 'Supabase');
+
+          // Uma edição local pendente prevalece; caso contrário, a versão
+          // remota prevalece sobre uma cache potencialmente desactualizada.
+          const localPendente = !!(local && local._syncPending === true);
+          const base = localPendente
+            ? { ...(remoto || {}), ...(local || {}) }
+            : { ...(local || {}), ...(remoto || {}) };
+
+          return {
+            mac1: null, npt1: null, mt1: null,
+            mac2: null, npt2: null, mt2: null,
+            mac3: null, npt3: null, mt3: null,
+            ne: null, rec: null,
+            ...base,
+            id: notaKey, alunoId: aid, disciplina: disc, anoLectivo: ano,
+            _updatedAt: Date.now(), _syncPending: true
+          };
+        })();
+        _notaBufferLoads.set(notaKey, loading);
+      }
+      try {
+        n = await loading;
+        _notaBuffer.set(notaKey, n);
+      } finally {
+        _notaBufferLoads.delete(notaKey);
+      }
     }
 
     n[campo] = val;
-    // Recalcular MT se for mac/npt
+    // Recalcular MT usando os valores preservados dos restantes campos.
     if (campo !== 'ne' && campo !== 'rec') {
       const t = campo.slice(-1);
       const calcMT = typeof window.calcMT === 'function' ? window.calcMT : (a, b) => {
@@ -171,7 +218,9 @@
       n['mt' + t] = calcMT(n['mac' + t], n['npt' + t]);
     }
     n._updatedAt = Date.now();
+    n._syncPending = true;
     _notaBuffer.set(notaKey, n);
+    return n;
   }
 
   /**
@@ -222,19 +271,23 @@
 
       // ── Limpar buffer de notas de migrações anteriores ──
       _notaBuffer.clear();
+      _notaBufferLoads.clear();
 
       // ── Interceptar _migSaveNota para usar buffer ──────────────────
       const _origMigSaveNota = window._migSaveNota;
       window._migSaveNota = async function (aid, disc, ano, campo, val) {
-        // Acumular no buffer (não escrever ainda)
-        _bufferNota(aid, disc, ano, campo, val);
-        // Também guardar no IDB local imediatamente para a UI ficar reactiva
-        if (typeof window.dbGet === 'function' && typeof window.dbPut === 'function') {
-          const notaId = typeof window.notaKey === 'function'
-            ? window.notaKey(aid, disc, ano)
-            : `${aid}__${disc}__${ano.replace(/\//g, '_')}`;
-          const n = _notaBuffer.get(notaId);
-          if (n) await window.dbPut('notas', n).catch(() => {});
+        // A leitura local/remota é aguardada antes de alterar qualquer campo.
+        const n = await _bufferNota(aid, disc, ano, campo, val);
+        // Persistir a nota completa na cache sem a colocar prematuramente na
+        // fila de sincronização. O flush envia o objecto consolidado ao servidor.
+        if (n && typeof window.dbPut === 'function') {
+          const suppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+          window.__SGE_SUPPRESS_AUTO_SYNC = true;
+          try {
+            await window.dbPut('notas', { ...n });
+          } finally {
+            window.__SGE_SUPPRESS_AUTO_SYNC = suppressAnterior;
+          }
         }
       };
 
@@ -314,6 +367,7 @@
         if (_origMigSaveNota) window._migSaveNota = _origMigSaveNota;
         _alunosParaEscrever.length = 0;
         _notaBuffer.clear();
+        _notaBufferLoads.clear();
       }
     };
 
