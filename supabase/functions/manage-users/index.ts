@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, x-sge-generation","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
 const roles=new Set(["admin","director","subdirector_pedagogico","subdirector_administrativo","chefe_secretaria","secretario_administrativo","secretario_pedagogico","teacher"]);
 const labels:Record<string,string>={admin:"Administrador",director:"Director",subdirector_pedagogico:"Subdirector Pedagógico",subdirector_administrativo:"Subdirector Administrativo",chefe_secretaria:"Chefe de Secretaria",secretario_administrativo:"Secretário Administrativo",secretario_pedagogico:"Secretário Pedagógico",teacher:"Professor"};
