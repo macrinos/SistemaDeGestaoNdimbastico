@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-autosync-diff-20261219-cache-refresh-20261219-1';
+const SW_VERSION = 'sge-v6.3-student-personal-data-angola-dpa-syncfix-20261213-redesign1-topbar2-eval5-history-import-ui-comunicados-batch-review-pautafinal-fastcopy-comunicados-badge-fix-history-resume-schoolname-auto-match-chat-read-history-commit-permission-20261214-mobile6-visualrollback1-layoutrestore2-prepr55-visualrestore-prepr55-visualrestore2-docx-cachefix1-clean-xlsm-models1-reset-generation-guard2-statistics-school-aproveitamento7-termos-unificados-20261216-2-termos-colunas28-linhas55-assinaturas-data-20261217-disciplinas-nomes-completos-20261217-termo-numero-ordem-meta-colunas-20261217-mfd-arredondado-20261217-offline-sync-recovery1-autosync-diff-20261219-cache-refresh-20261219-1-backup-restore1';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
