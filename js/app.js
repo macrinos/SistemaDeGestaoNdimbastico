@@ -2116,13 +2116,10 @@ async function _executarVerificacaoAutoSync(forcar) {
         const resultado = await window.SGESync.sincronizarTudo({ silent: true });
         if (resultado && resultado.falhas) {
           console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes; a comparação será repetida no próximo intervalo.');
-        } else if (resultado && !resultado.offline &&
-                   window.SGESync && typeof window.SGESync.sincronizarAgora === 'function') {
-          // Depois da reconciliação dos IDs existentes, receber registos que só
-          // existam no servidor. A rotina inicial tem throttle próprio e deduplica
-          // por ID, pelo que registos intactos não são novamente gravados.
-          await window.SGESync.sincronizarAgora();
         }
+        // Os registos novos e as alterações remotas são recebidos pelos listeners
+        // em tempo real. A rotina de carga inicial fica reservada ao login e à
+        // reconexão, evitando leituras e regravações redundantes em cada intervalo.
       } else {
         await _syncAllUnsyncedDocs(true, false);
       }
