@@ -363,6 +363,10 @@ begin
   if not private.is_admin() then raise exception 'Apenas o administrador pode executar um restauro.'; end if;
   select * into v_job from public.academic_year_restore_jobs where id = p_restore_id for update;
   if not found or v_job.status <> 'staging' then raise exception 'Processo de restauro inexistente ou já executado.'; end if;
+  if coalesce((v_job.source_manifest -> 'counts' ->> 'operacional/alunos.json')::integer, 0) <= 0
+     or coalesce((v_job.source_manifest -> 'counts' ->> 'encerramento/processo.json')::integer, 0) <> 1 then
+    raise exception 'O arquivo não contém uma lista de alunos e um processo anual íntegros.';
+  end if;
   if v_job.restore_point_storage_path is null or v_job.restore_point_sha256 is null then
     raise exception 'A cópia integral do estado actual tem de estar guardada antes do restauro.';
   end if;
