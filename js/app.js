@@ -15573,12 +15573,12 @@ function atualizarBannerPrazo() {
     banner.style.background = 'rgba(239,68,68,.12)';
     banner.style.border = '1px solid rgba(239,68,68,.35)';
     banner.style.color = '#fca5a5';
-    banner.innerHTML = `âš ï¸ ${diasRestantes} dia${diasRestantes !== 1 ? 's' : ''} para o fim do lanÃ§amento de notas`;
+    banner.innerHTML = `⚠️ ${diasRestantes} dia${diasRestantes !== 1 ? 's' : ''} para o fim do lançamento de notas`;
   } else {
     banner.style.background = 'rgba(245,158,11,.12)';
     banner.style.border = '1px solid rgba(245,158,11,.4)';
     banner.style.color = '#fde68a';
-    banner.innerHTML = `â° ${diasRestantes} dias para o fim do lanÃ§amento de notas`;
+    banner.innerHTML = `⏰ ${diasRestantes} dias para o fim do lançamento de notas`;
   }
 }
 
