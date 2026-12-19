@@ -193,7 +193,7 @@ begin
 
   if v_updates is null then
     execute format(
-      'insert into public.%I (%s) overriding system value select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do nothing',
+      'insert into public.%I (%s) select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do nothing',
       p_table_name, v_cols, v_select, p_table_name, v_pk
     ) using v_rows;
   else
