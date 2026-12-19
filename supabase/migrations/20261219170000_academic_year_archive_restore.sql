@@ -597,7 +597,7 @@ begin
       where item.value ->> 'id' in (
         'main','config_permissoes_professores','desistidos_bloqueio','__cn_decisoes_' || v_year
       );
-    elsif v_table in ('alunos','notas') then
+    elsif v_table = 'notas' then
       select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
       from jsonb_array_elements(v_rows) item(value)
       where item.value -> 'data' ->> 'anoLectivo' = v_year;
