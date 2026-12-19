@@ -242,7 +242,54 @@
     if (_notaBuffer.size === 0) return { ok: 0, fail: 0 };
     const notas = [..._notaBuffer.values()];
     _notaBuffer.clear();
-    return sbBatchWrite('notas', notas, onProgress);
+
+    const sb = _SB();
+    const client = sb && (sb._client || (sb.db && sb.db._supabaseClient));
+    if (!client || typeof client.rpc !== 'function') {
+      console.error('[MIG-PATCH] RPC segura para importação XLSM indisponível.');
+      return { ok: 0, fail: notas.length };
+    }
+
+    const clean = typeof window.cleanSupabaseData === 'function'
+      ? window.cleanSupabaseData
+      : (x => x);
+    let ok = 0;
+    let fail = 0;
+    let done = 0;
+
+    // A RPC valida o administrador no servidor e activa o bypass apenas
+    // dentro da transacção da importação. Não existe fallback para upsert
+    // directo, pois isso voltaria a sujeitar a migração ao bloqueio normal.
+    for (let i = 0; i < notas.length; i += BATCH_SIZE) {
+      const batch = notas.slice(i, i + BATCH_SIZE).map(n => clean({ ...n }));
+      try {
+        const { data, error } = await client.rpc('sge_import_xlsm_notes', { p_notes: batch });
+        if (error) throw error;
+        const confirmed = Number(data);
+        if (!Number.isInteger(confirmed) || confirmed !== batch.length) {
+          throw new Error('A RPC não confirmou a gravação integral do lote XLSM.');
+        }
+        ok += confirmed;
+
+        if (typeof window.dbPut === 'function') {
+          const previous = window.__SGE_SUPPRESS_AUTO_SYNC;
+          window.__SGE_SUPPRESS_AUTO_SYNC = true;
+          try {
+            for (const note of batch) {
+              await window.dbPut('notas', { ...note, _syncPending: false });
+            }
+          } finally {
+            window.__SGE_SUPPRESS_AUTO_SYNC = previous;
+          }
+        }
+      } catch (e) {
+        console.error('[MIG-PATCH] Falha na importação XLSM segura:', e && e.message ? e.message : e);
+        fail += batch.length;
+      }
+      done += batch.length;
+      if (onProgress) onProgress(done, notas.length);
+    }
+    return { ok, fail };
   }
 
   // ════════════════════════════════════════════════════════════════
