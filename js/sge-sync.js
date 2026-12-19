@@ -170,8 +170,9 @@
   // em cascata (login + online + visibilitychange). Este throttle
   // garante que não corre mais de uma vez a cada 5 minutos.
   // ════════════════════════════════════════════════════════════════
-  const _SYNC_MIN_INTERVAL = 5 * 60 * 1000; // 5 minutos entre syncs completos
+  const _SYNC_MIN_INTERVAL = 5 * 60 * 1000;
   let _ultimaSyncCompleta = 0;
+  let _ultimaVerificacaoComparativa = 0;
 
   async function sincronizacaoInicial(options) {
     const opts = options || {};
@@ -364,7 +365,8 @@
 
       _invalidarCache();
       _setLastSyncAt(Date.now());
-      _ultimaSyncCompleta = Date.now(); // throttle: registar tempo da sync completa
+      _ultimaSyncCompleta = Date.now();
+      _ultimaVerificacaoComparativa = Date.now();
       _recarregarTabAtiva([_activeTabId()]);
 
       // ── Resultado final ──────────────────────────────────────────
@@ -931,7 +933,7 @@
       if (window.S && window.S.insignia) _aplicarInsignia(window.S.insignia);
       _debounce('visibility-reload', () => _recarregarTabAtiva([_activeTabId()]), 200);
       const intervalo = _getAutoSyncIntervalMs();
-      const ultimaSync = window._lastSyncAt || 0;
+      const ultimaSync = Math.max(window._lastSyncAt || 0, _ultimaVerificacaoComparativa);
       if (intervalo > 0 && Date.now() - ultimaSync >= intervalo) {
         console.log('[SGE-SYNC] Aplicação retomada — a comparar dados locais e remotos...');
         await sincronizarTudo({ silent: true });
@@ -1517,6 +1519,7 @@
           : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + ' locais verificados.',
           falhas ? 'warning' : 'success', 6000);
       }
+      _ultimaVerificacaoComparativa = Date.now();
       return { enviados, falhas, totalLocal, pendentes: aEnviar.length };
     })().catch(error => {
       console.error('[SGE-SYNC] Sincronização completa falhou:', error);
