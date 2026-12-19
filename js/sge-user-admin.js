@@ -21,7 +21,22 @@
   async function invoke(action, payload) {
     const client = sb();
     if (!client) throw new Error('Cliente Supabase indisponível.');
-    const result = await client.functions.invoke('manage-users', {body:Object.assign({action:action},payload || {})});
+    const rawGeneration = window._SGE_RESET_GENERATION;
+    if (rawGeneration === null || rawGeneration === undefined || rawGeneration === '') {
+      throw new Error('Geração de segurança indisponível. Recarregue a aplicação antes de efectuar alterações.');
+    }
+    const generation = Number(rawGeneration);
+    if (!Number.isSafeInteger(generation) || generation < 0) {
+      throw new Error('Geração de segurança inválida. Recarregue a aplicação antes de efectuar alterações.');
+    }
+    const headers = { ...(client.functions && client.functions.headers ? client.functions.headers : {}) };
+    const clientInfoKey = Object.keys(headers).find(key => key.toLowerCase() === 'x-client-info') || 'x-client-info';
+    const clientInfoBase = String(headers[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+    headers[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
+    const result = await client.functions.invoke('manage-users', {
+      body: Object.assign({action:action},payload || {}),
+      headers
+    });
     if (result.error) {
       let message = result.error.message || 'Erro na operação.';
       try { if (result.error.context && result.error.context.json) { const b = await result.error.context.json(); message = b.error || message; } } catch (_) {}
