@@ -818,7 +818,7 @@ async function archiveCurrentClosure(){
    'encerramento/fotografia-teste-reversivel.json':testSnapshot
   };
   const zip=new JSZip(),fileManifest=[],counts={};
-  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
+  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nInclui dados operacionais, notas, decisões oficiais do Conselho, Histórico Escolar, matrículas, transições, professores, perfis e permissões, configurações, comunicação institucional e auditoria.\n\nOs perfis e permissões são exportados sem palavras-passe, tokens ou sessões; as contas de autenticação continuam geridas pelo Supabase Auth.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); são preservados os metadados, hashes e linhas interpretadas.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
   payloads['LEIA-ME.txt']=readme;
   for(const [path,value] of Object.entries(payloads)){
    const content=typeof value==='string'?value:JSON.stringify(value,null,2);
@@ -994,6 +994,83 @@ function renderRows(title,rows){
  rows.map(({student,result})=>'<tr><td>'+esc(student.nome)+'</td><td>'+esc(student.processo||'—')+'</td><td>'+esc(student.classe)+'</td><td>'+esc(student.turma||'—')+'</td><td>'+esc(result.label)+'</td><td>'+esc((result.gradeCheck.missing||[]).join(', ')||'—')+'</td></tr>').join('')+
  '</tbody></table></div></details>';
 }
+async function validateArchiveBlob(blob,expectedSha){
+ if(!(blob instanceof Blob)||!blob.size)throw new Error('Ficheiro de arquivo vazio ou inválido.');
+ if(expectedSha){
+  const actual=await sha256Hex(blob);
+  if(actual!==String(expectedSha).toLowerCase())throw new Error('SHA-256 do ZIP não corresponde ao registo do Supabase.');
+ }
+ if(!window.JSZip)throw new Error('Biblioteca JSZip indisponível. Não é possível validar o arquivo.');
+ const zip=await window.JSZip.loadAsync(blob);
+ const manifestFile=zip.file('manifest.json');
+ if(!manifestFile)throw new Error('Arquivo inválido: manifest.json em falta.');
+ const manifest=JSON.parse(await manifestFile.async('string'));
+ if(!manifest||!manifest.schema_version||!Array.isArray(manifest.files)||!manifest.school_year)throw new Error('Manifesto incompleto ou incompatível.');
+ const verified=[];
+ for(const entry of manifest.files){
+  if(!entry||typeof entry.path!=='string'||!/^[0-9a-f]{64}$/i.test(String(entry.sha256||'')))throw new Error('Manifesto contém uma referência de ficheiro inválida.');
+  const file=zip.file(entry.path);
+  if(!file)throw new Error('Ficheiro em falta no ZIP: '+entry.path);
+  const content=await file.async('string');
+  const digest=await sha256Hex(content);
+  if(digest!==entry.sha256.toLowerCase())throw new Error('Integridade falhou em '+entry.path+'.');
+  verified.push({path:entry.path,records:Number(entry.records||0),size:Number(entry.size_bytes||0)});
+ }
+ return {manifest,files:verified,zip};
+}
+function renderArchiveValidation(result,label){
+ const host=$('ayl-import-validation');if(!host)return;
+ const m=result.manifest;
+ host.innerHTML='<div class="alert a-ok"><strong>Arquivo validado</strong> · '+esc(label||'Ficheiro local')+'<br>Ano Lectivo: '+esc(m.school_year)+' · Versão do formato: '+esc(m.schema_version)+' · Ficheiros verificados: '+result.files.length+'</div>'+
+  '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos</th></tr></thead><tbody>'+
+  result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.records||0)+'</td></tr>').join('')+
+  '</tbody></table></div><div class="muted" style="font-size:12px;margin-top:8px">Esta validação não altera dados. A reposição do arquivo será disponibilizada numa acção separada, com cópia prévia do estado actual.</div>';
+}
+async function downloadArchiveRecord(archiveId){
+ assertAdmin();
+ const client=rawClient();
+ const result=await client.from('academic_year_archives').select('*').eq('id',archiveId).maybeSingle();
+ if(result.error)throw result.error;
+ if(!result.data||result.data.archive_status!=='verified')throw new Error('Arquivo não encontrado ou ainda não verificado.');
+ const downloaded=await client.storage.from(result.data.storage_bucket||'academic-year-archives').download(result.data.storage_path);
+ if(downloaded.error)throw downloaded.error;
+ const checked=await validateArchiveBlob(downloaded.data,result.data.sha256);
+ if(downloaded.data.size!==Number(result.data.file_size_bytes))throw new Error('O tamanho do ZIP não corresponde aos metadados registados.');
+ const url=URL.createObjectURL(downloaded.data),a=document.createElement('a');
+ a.href=url;a.download=result.data.file_name||'arquivo-ano-lectivo.zip';a.style.display='none';
+ document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ renderArchiveValidation(checked,result.data.file_name);
+}
+async function loadArchiveManager(){
+ const host=$('ayl-archive-list');if(!host)return;
+ host.innerHTML='<div class="muted">A consultar arquivos no Supabase…</div>';
+ try{
+  const client=rawClient();
+  const [archives,closures]=await Promise.all([
+   fetchAllRows(client,'academic_year_archives',q=>q.eq('archive_status','verified')),
+   fetchAllRows(client,'academic_year_closures')
+  ]);
+  const years=new Map(closures.map(c=>[String(c.id),c]));
+  archives.sort((a,b)=>String(b.uploaded_at||'').localeCompare(String(a.uploaded_at||'')));
+  host.innerHTML=archives.length?'<div class="tbl-wrap"><table><thead><tr><th>Ano Lectivo</th><th>Versão</th><th>Ficheiro</th><th>Data</th><th>Acção</th></tr></thead><tbody>'+
+   archives.map(a=>{const c=years.get(String(a.closure_id))||{};return '<tr><td>'+esc(c.school_year||'—')+'</td><td>'+Number(c.closure_version||0)+'</td><td>'+esc(a.file_name||'ZIP')+'</td><td>'+esc(a.verified_at||a.uploaded_at||'—')+'</td><td><button class="btn btn-s btn-sm" type="button" data-ayl-archive-download="'+esc(a.id)+'">Verificar e exportar</button></td></tr>';}).join('')+
+   '</tbody></table></div>':'<div class="muted">Ainda não existem arquivos anuais verificados no Supabase.</div>';
+  host.querySelectorAll('[data-ayl-archive-download]').forEach(button=>button.addEventListener('click',()=>{
+   button.disabled=true;button.textContent='A verificar…';
+   downloadArchiveRecord(button.dataset.aylArchiveDownload).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Verificar e exportar';});
+  }));
+ }catch(error){host.innerHTML='<div class="alert a-w">Não foi possível consultar os arquivos: '+esc(error.message||String(error))+'</div>';}
+}
+function bindArchiveManager(){
+ $('ayl-refresh-archives')?.addEventListener('click',()=>loadArchiveManager());
+ $('ayl-import-archive-file')?.addEventListener('change',async event=>{
+  const file=event.target.files?.[0];if(!file)return;
+  const host=$('ayl-import-validation');if(host)host.textContent='A validar ZIP e hashes internos…';
+  try{const checked=await validateArchiveBlob(file);renderArchiveValidation(checked,file.name);}
+  catch(error){if(host)host.innerHTML='<div class="alert a-w">Arquivo rejeitado: '+esc(error.message||String(error))+'</div>';}
+  finally{event.target.value='';}
+ });
+}
 function open(){
  try{
   assertAdmin();
@@ -1003,7 +1080,10 @@ function open(){
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-start-reversible" type="button">🛡️ Preparar teste reversível</button><button class="btn btn-s" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
    '<div id="ayl-test-entry-status" class="muted" style="font-size:12px;margin:6px 0 10px">O teste só começa quando guardar a consolidação. Até lá, esta acção limita-se a analisar os dados e seleccionar o modo reversível.</div>'+
+   '<section class="card" style="padding:12px;margin:12px 0"><h4 style="margin:0 0 8px">📦 Arquivos e cópias de segurança</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-s btn-sm" id="ayl-refresh-archives" type="button">Actualizar lista</button><label class="btn btn-s btn-sm" for="ayl-import-archive-file">Validar ficheiro ZIP</label><input id="ayl-import-archive-file" type="file" accept=".zip,application/zip" style="display:none"></div><div id="ayl-archive-list" style="margin-top:10px"></div><div id="ayl-import-validation" style="margin-top:10px"></div></section>'+
    '<div id="ayl-analysis-result"></div><div id="ayl-archive-action"></div>';
+  bindArchiveManager();
+  loadArchiveManager();
   const run=()=>analyze().catch(error=>{console.error('[Ano Lectivo] Análise:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);});
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
