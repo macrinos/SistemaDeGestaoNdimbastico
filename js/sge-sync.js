@@ -1714,6 +1714,7 @@
     if (window.S && anoLectivo) window.S.ano = String(anoLectivo);
     _ultimaSyncCompleta = 0;
     _ultimaVerificacaoComparativa = 0;
+    _resetGenerationCheckedAt = 0;
     _prevCountPendentes = -1;
     _restauroRecarregarStores = true;
     _inicializado = false;
