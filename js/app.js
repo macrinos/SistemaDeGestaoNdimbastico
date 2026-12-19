@@ -4366,8 +4366,11 @@ async function saveNota(aid, disc, ano, campo, val) {
 
   // O prazo também é validado aqui, não apenas nos eventos visuais dos campos.
   const _prazoSaveNota = (typeof _getPrazoInfo === 'function') ? _getPrazoInfo() : null;
-  if (_prazoSaveNota && _prazoSaveNota.expirado && (!currentUser || currentUser.role !== 'admin')) {
-    if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+  if (_prazoSaveNota && (_prazoSaveNota.expirado || _prazoSaveNota.invalido) && (!currentUser || currentUser.role !== 'admin')) {
+    const mensagemPrazo = _prazoSaveNota.invalido
+      ? 'A data do prazo de lançamento é inválida. Contacte o administrador para corrigir as definições.'
+      : 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+    if (typeof toast === 'function') toast(mensagemPrazo, 'error');
     return null;
   }
 
@@ -4501,8 +4504,11 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   // Bloquear se prazo de lançamento expirou (apenas professores)
   if (typeof _getPrazoInfo === 'function' && (!currentUser || currentUser.role !== 'admin')) {
     const _pz = _getPrazoInfo();
-    if (_pz && _pz.expirado) {
-      if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+    if (_pz && (_pz.expirado || _pz.invalido)) {
+      const mensagemPrazo = _pz.invalido
+        ? 'A data do prazo de lançamento é inválida. Contacte o administrador para corrigir as definições.'
+        : 'O prazo de lançamento de notas terminou. Contacte o administrador.';
+      if (typeof toast === 'function') toast(mensagemPrazo, 'error');
       return null;
     }
   }
@@ -14908,15 +14914,24 @@ function abrirSeccaoDoTab(tabName) {
 // Retorna { dataTs, diasRestantes, expirado, encerradoOntem } ou null
 function _getPrazoInfo() {
   const prazo = S.prazoLancamento;
-  if (!prazo) return null;
-  const prazoTs = new Date(prazo + 'T22:59:59.999Z').getTime(); // Fim do dia em Africa/Luanda (UTC+1)
+  if (prazo === null || prazo === undefined || String(prazo).trim() === '') return null;
+  // Aceitar apenas uma data civil real no formato YYYY-MM-DD.
+  const prazoTexto = String(prazo).trim();
+  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(prazoTexto);
+  if (!match) return { dataTs: NaN, diasRestantes: 0, expirado: true, encerradoOntem: false, invalido: true };
+  const ano = Number(match[1]), mes = Number(match[2]), dia = Number(match[3]);
+  const dataUTC = new Date(Date.UTC(ano, mes - 1, dia));
+  if (dataUTC.getUTCFullYear() !== ano || dataUTC.getUTCMonth() !== mes - 1 || dataUTC.getUTCDate() !== dia) {
+    return { dataTs: NaN, diasRestantes: 0, expirado: true, encerradoOntem: false, invalido: true };
+  }
+  const prazoTs = Date.UTC(ano, mes - 1, dia, 22, 59, 59, 999); // Fim do dia em Africa/Luanda (UTC+1)
   const agora = Date.now();
   const msRestantes = prazoTs - agora;
   const diasRestantes = Math.ceil(msRestantes / (1000 * 60 * 60 * 24));
   const expirado = agora > prazoTs;
   // "Prazo encerrado" mostra por 1 dia (no dia seguinte ao prazo)
   const encerradoOntem = expirado && diasRestantes === 0;
-  return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem };
+  return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem, invalido: false };
 }
 
 function atualizarBannerPrazo() {
@@ -15006,6 +15021,12 @@ function atualizarPreviewPrazo() {
     preview.style.background = 'var(--bg2)';
     preview.style.color = 'var(--tx3)';
     preview.innerHTML = '📅 Sem prazo definido. As Mini-Pautas ficam sempre acessíveis.';
+    return;
+  }
+  if (info.invalido) {
+    preview.style.background = 'rgba(239,68,68,.1)';
+    preview.style.color = '#fca5a5';
+    preview.innerHTML = '🔒 Data de prazo inválida. O lançamento de notas está bloqueado até a configuração ser corrigida.';
     return;
   }
   const dt = new Date(info.dataTs).toLocaleDateString('pt-AO');
