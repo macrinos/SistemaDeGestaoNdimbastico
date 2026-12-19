@@ -368,7 +368,7 @@ begin
     raise exception 'O arquivo não contém uma lista de alunos e um processo anual íntegros.';
   end if;
   if v_job.restore_point_storage_path is null or v_job.restore_point_sha256 is null then
-    raise exception 'A cópia integral do estado actual tem de estar guardada antes do restauro.';
+    raise exception 'A cópia pré-restauro verificada tem de estar guardada antes do restauro.';
   end if;
   foreach v_table in array v_required loop
     if not exists (
