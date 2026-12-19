@@ -39,7 +39,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = pg_catalog, public, private
-as $
+as $$
 begin
   if current_setting('app.sge_restore', true) = 'on' then
     if tg_op = 'DELETE' then return old; else return new; end if;
@@ -54,9 +54,9 @@ begin
   end if;
   if tg_op = 'DELETE' then return old; else return new; end if;
 end;
-$;
+$$;
 
-do $
+do $$
 declare
   v_table text;
   v_tables text[] := array[
@@ -81,7 +81,7 @@ begin
     );
   end loop;
 end;
-$;
+$$;
 
 alter table public.academic_year_restore_jobs enable row level security;
 alter table public.academic_year_restore_staging enable row level security;
@@ -406,7 +406,7 @@ returns text
 language plpgsql
 security definer
 set search_path = pg_catalog, public, private, auth
-as $
+as $$
 declare
   v_job public.academic_year_restore_jobs%rowtype;
 begin
@@ -431,7 +431,7 @@ begin
   end if;
   return v_job.status;
 end;
-$;
+$$;
 
 create or replace function public.apply_academic_year_restore(p_restore_id uuid)
 returns jsonb
