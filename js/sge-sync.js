@@ -1282,6 +1282,7 @@
   // Eliminações offline: tombstones persistentes para não perder deletes
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
+  let _legacyDeleteWarningShown = false;
   async function _flushPendingDeletes() {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     const fb = _SB();
@@ -1289,49 +1290,108 @@
       return { enviados: 0, falhas: 0 };
     }
     const pendentes = await _dbAll('sync_deletions').catch(() => []);
-    let enviados = 0, falhas = 0;
+    const porTabela = new Map();
     for (const item of pendentes || []) {
       if (!item || !item.id || !item.table || !item.recordId) continue;
       if (!_canSyncStore(item.store, { id: item.recordId })) continue;
-      try {
-        const ref = fb.doc(fb.collection(fb.db, item.table), String(item.recordId));
-        const remoteSnap = await fb.getDoc(ref);
-        const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists() ? remoteSnap.data() : null;
-        const remoteTsRaw = remote && (remote._updatedAt || remote.updatedAt || remote.updated_at);
-        const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw || '') || 0);
-        if (remote && remoteTs > (item.deletedAt || 0)) {
-          const restored = { ...remote, id: String(item.recordId) };
-          if (item.store === 'cfg') restored.k = String(item.recordId);
-          await _dbPut(item.store, restored);
-          await _dbDel('sync_deletions', item.id);
-          console.warn('[SGE-SYNC] Eliminação cancelada: o servidor tem uma versão mais recente de ' + item.table + '/' + item.recordId);
-          continue;
+      // Tombstones antigos não registavam o papel de quem os criou. Não os
+      // executar automaticamente: podem ter sido gerados pela antiga limpeza
+      // local da cache de professores e causar eliminações reais no servidor.
+      if ((item.store === 'alunos' || item.store === 'notas') &&
+          (!item.deletedByRole || (item.store === 'alunos' && item.deletedByRole !== 'admin'))) {
+        bloqueadas++;
+        continue;
+      }
+      if (!porTabela.has(item.table)) porTabela.set(item.table, []);
+      porTabela.get(item.table).push(item);
+    }
+
+    let enviados = 0, falhas = 0, conflitos = 0, bloqueadas = 0;
+    // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
+    // getDoc + DELETE individuais para cada tombstone offline.
+    for (const [table, items] of porTabela) {
+      for (let offset = 0; offset < items.length; offset += 100) {
+        const lote = items.slice(offset, offset + 100);
+        try {
+          const client = fb.db && fb.db._supabaseClient;
+          if (!client || typeof client.from !== 'function' || typeof fb.writeBatch !== 'function') {
+            throw new Error('O adaptador Supabase não suporta reconciliação de eliminações em batch.');
+          }
+          const ids = [...new Set(lote.map(item => String(item.recordId)))];
+          const { data: rows, error } = await client.from(table).select('id,data').in('id', ids);
+          if (error) throw new Error(error.message || 'Falha ao consultar registos remotos.');
+          const remotoPorId = new Map((rows || []).map(row => [
+            String(row.id),
+            { ...(row.data && typeof row.data === 'object' ? row.data : {}), id: String(row.id) }
+          ]));
+
+          const paraApagar = [];
+          const jaResolvidos = [];
+          for (const item of lote) {
+            const id = String(item.recordId);
+            const remote = remotoPorId.get(id) || null;
+            const remoteTsRaw = remote && (remote._updatedAt || remote.updatedAt || remote.updated_at);
+            const remoteTs = typeof remoteTsRaw === 'number' ? remoteTsRaw : (Date.parse(remoteTsRaw || '') || 0);
+            if (remote && remoteTs > (item.deletedAt || 0)) {
+              const restored = { ...remote, id };
+              if (item.store === 'cfg') restored.k = id;
+              await _dbPut(item.store, restored);
+              await _dbDel('sync_deletions', item.id);
+              conflitos++;
+              jaResolvidos.push(item);
+            } else if (remote) {
+              paraApagar.push(item);
+            } else {
+              // O registo já não existe no servidor: a eliminação está satisfeita.
+              jaResolvidos.push(item);
+            }
+          }
+
+          if (paraApagar.length) {
+            const batch = fb.writeBatch();
+            const collectionRef = fb.collection(fb.db, table);
+            for (const item of paraApagar) {
+              batch.delete(fb.doc(collectionRef, String(item.recordId)));
+            }
+            await batch.commit();
+          }
+
+          for (const item of [...paraApagar, ...jaResolvidos]) {
+            await _dbDel('sync_deletions', item.id);
+          }
+          enviados += paraApagar.length + jaResolvidos.length;
+        } catch (error) {
+          falhas += lote.length;
+          console.warn('[SGE-SYNC] Lote de eliminações offline não enviado:', table, lote.length, error.message || error);
         }
-        await fb.deleteDoc(ref);
-        await _dbDel('sync_deletions', item.id);
-        enviados++;
-      } catch (error) {
-        falhas++;
-        console.warn('[SGE-SYNC] Eliminação pendente não enviada:', item.table + '/' + item.recordId, error.message || error);
       }
     }
-    if (enviados) console.log('[SGE-SYNC] Eliminações offline sincronizadas:', enviados);
+
+    if (bloqueadas && !_legacyDeleteWarningShown) {
+      _legacyDeleteWarningShown = true;
+      console.warn('[SGE-SYNC] Existem eliminações antigas sem papel de origem; ficaram bloqueadas para revisão e não foram aplicadas ao servidor:', bloqueadas);
+    }
+    if (conflitos) console.warn('[SGE-SYNC] Eliminações canceladas para preservar versões remotas mais recentes:', conflitos);
+    if (enviados) console.log('[SGE-SYNC] Eliminações offline reconciliadas:', enviados);
     if (falhas && _isOnline()) {
       clearTimeout(_deleteFlushTimer);
       _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
     }
-    return { enviados, falhas };
+    return { enviados, falhas, bloqueadas };
   }
 
   function registarEliminacao(store, id) {
     if (window.__SGE_SUPPRESS_REMOTE_APPLY || !store || id === undefined || id === null) return false;
     const table = _STORE_TO_TABLE[store];
     if (!table || !_canSyncStore(store, { id: String(id) })) return false;
+    const user = _currentUser();
+    if (store === 'alunos' && (!user || user.role !== 'admin')) return false;
     const item = {
       id: table + '/' + String(id),
       store, table, recordId: String(id),
       deletedAt: Date.now(),
-      deletedBy: (_currentUser() && _currentUser().id) || null
+      deletedBy: (user && user.id) || null,
+      deletedByRole: (user && user.role) || null
     };
     _dbPut('sync_deletions', item).then(() => {
       clearTimeout(_deleteFlushTimer);

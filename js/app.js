@@ -424,6 +424,19 @@ const dbDel = async (store, key) => {
   }
   return result;
 };
+// Elimina apenas do IndexedDB/cache local. Não cria uma eliminação remota.
+// Usar quando o servidor já confirmou a operação ou quando se restringe a cache
+// local de uma sessão, sem alterar os dados partilhados no Supabase.
+const dbDelLocalOnly = async (store, key) => {
+  const anterior = window.__SGE_SUPPRESS_REMOTE_APPLY;
+  window.__SGE_SUPPRESS_REMOTE_APPLY = true;
+  try {
+    return await dbDel(store, key);
+  } finally {
+    window.__SGE_SUPPRESS_REMOTE_APPLY = anterior || false;
+  }
+};
+window.dbDelLocalOnly = dbDelLocalOnly;
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
 window.dbAll = dbAll;
@@ -2397,7 +2410,8 @@ async function _sgeUpsertRemoteUser(obj) {
 window._sgeUpsertRemoteUser=_sgeUpsertRemoteUser;
 
 // ── Download da BD — com dedup (não importa o que já existe localmente) ──
-async function syncFromSupabase(silent) {
+async function syncFromSupabase(silent, options) {
+  const legacyHistoryOnly = !!(options && options.legacyHistoryOnly);
   const _syncSuppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
   window.__SGE_SUPPRESS_AUTO_SYNC = true;
   // Não bloquear a leitura manual por navigator.onLine/isOnline: essa indicação
@@ -2429,8 +2443,15 @@ async function syncFromSupabase(silent) {
       }
     };
 
+    // O SGESync já sincroniza alunos, notas, cfg e users no arranque.
+    // Nesta chamada de sessão, descarregar apenas o histórico legado evita
+    // repetir quatro leituras REST sem retirar a opção de sincronização manual.
+    const vazio = { docs: [] };
     const [aSnap, nSnap, cSnap, uSnap, hSnap] = await Promise.all([
-      _fetch('alunos'), _fetch('notas'), _fetch('cfg'), _fetch('users'),
+      legacyHistoryOnly ? Promise.resolve(vazio) : _fetch('alunos'),
+      legacyHistoryOnly ? Promise.resolve(vazio) : _fetch('notas'),
+      legacyHistoryOnly ? Promise.resolve(vazio) : _fetch('cfg'),
+      legacyHistoryOnly ? Promise.resolve(vazio) : _fetch('users'),
       _fetch('historico')
     ]);
 
@@ -2892,13 +2913,13 @@ async function _sgeRestrictTeacherLocalCache(){
  for(const a of students){
   const pair=String(_sgeNormalizeClass(a.classe))+'_'+String(a.turma||'').toUpperCase();
   if(allowedPairs.has(pair))studentById.set(String(a.id),a);
-  else await dbDel('alunos',a.id);
+  else await dbDelLocalOnly('alunos',a.id);
  }
  const notes=await dbAll('notas');
  for(const n of notes){
   const student=studentById.get(String(n.alunoId||''));
   if(!student){
-   await dbDel('notas',n.id);
+   await dbDelLocalOnly('notas',n.id);
    continue;
   }
   const allowed=assignments.some(x=>
@@ -2906,7 +2927,7 @@ async function _sgeRestrictTeacherLocalCache(){
    String(x.turma||'').toUpperCase()===String(student.turma||'').toUpperCase() &&
    _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(n.disciplina)
   );
-  if(!allowed)await dbDel('notas',n.id);
+  if(!allowed)await dbDelLocalOnly('notas',n.id);
  }
  _invalidarCache();
 }
@@ -2951,7 +2972,7 @@ async function iniciarSessaoUI(user) {
 
   // Buscar os dados permitidos pela sessão e pelas políticas RLS
   if (SB && isOnline) {
-    await syncFromSupabase();
+    await syncFromSupabase(true, { legacyHistoryOnly: true });
   }
   // Tab já foi definida para dashboard antes de mostrar o sistema (sem piscadela)
   // Apenas actualizar o título e carregar os dados do dashboard
@@ -3525,10 +3546,10 @@ async function _eliminarListasAlunos(alunos, descricao, remoteAlunoIds) {
 
   // Só limpar IndexedDB depois da confirmação da transacção remota.
   for (const nota of notasAEliminar) {
-    await dbDel('notas', nota.id);
+    await dbDelLocalOnly('notas', nota.id);
   }
   for (const id of idsAlunos) {
-    await dbDel('alunos', id);
+    await dbDelLocalOnly('alunos', id);
   }
 
   _invalidarCache('alunos');
