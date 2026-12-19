@@ -1321,7 +1321,9 @@
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise) {
       clearTimeout(_localWriteTimer);
-      _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), 1800);
+      _localWriteTimer = setTimeout(() => {
+        if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+      }, 1800);
       return { enviados: 0, falhas: [] };
     }
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
@@ -1333,7 +1335,9 @@
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
         if (transitiva && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
-          _localWriteTimer = setTimeout(() => _flushLocalWriteQueue(true), _getAutoSyncIntervalMs());
+          _localWriteTimer = setTimeout(() => {
+            if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
+          }, _getAutoSyncIntervalMs());
         }
       }
       if (result.enviados && !silent) _toast('☁️ ' + result.enviados + ' alteração(ões) guardada(s) no Supabase.', 'success', 3500);
