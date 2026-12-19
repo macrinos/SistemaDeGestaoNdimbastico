@@ -1271,13 +1271,29 @@ async function loadArchiveManager(){
   }));
  }catch(error){host.innerHTML='<div class="alert a-w">Não foi possível consultar os arquivos: '+esc(error.message||String(error))+'</div>';}
 }
+function renderLegacyBackupPreview(data,label){
+ const host=$('ayl-import-validation');if(!host)return;
+ const counts={alunos:Array.isArray(data.alunos)?data.alunos.length:0,notas:Array.isArray(data.notas)?data.notas.length:0,users:Array.isArray(data.users)?data.users.length:0,settings:data.settings&&typeof data.settings==='object'?Object.keys(data.settings).length:0};
+ host.innerHTML='<div class="alert a-w"><strong>Backup JSON legado detectado</strong> · '+esc(label)+'<br>Versão: '+esc(data.v??'desconhecida')+' · Ano Lectivo: '+esc(data.anoLectivo||data.ano||'não identificado')+'</div>'+
+  '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos/chaves</th></tr></thead><tbody>'+
+  Object.entries(counts).map(([key,value])=>'<tr><td>'+esc(key)+'</td><td>'+value+'</td></tr>').join('')+
+  '</tbody></table></div><div class="muted" style="font-size:12px;margin-top:8px">Este formato antigo não contém Histórico Escolar, decisões do Conselho, atribuições completas, auditoria nem todos os dados do Supabase. Pode ser consultado, mas não será aceite para um restauro integral. Utilize um arquivo ZIP anual 1.1.0.</div>';
+ pendingValidatedArchive=null;pendingValidatedArchiveId=null;
+}
 function bindArchiveManager(){
  $('ayl-refresh-archives')?.addEventListener('click',()=>loadArchiveManager());
  $('ayl-import-archive-file')?.addEventListener('change',async event=>{
   const file=event.target.files?.[0];if(!file)return;
   const host=$('ayl-import-validation');if(host)host.textContent='A validar ZIP e hashes internos…';
-  try{const checked=await validateArchiveBlob(file);renderArchiveValidation(checked,file.name);}
-  catch(error){if(host)host.innerHTML='<div class="alert a-w">Arquivo rejeitado: '+esc(error.message||String(error))+'</div>';}
+  try{
+   if(file.name.toLowerCase().endsWith('.json')||file.type==='application/json'){
+    const legacy=JSON.parse(await file.text());
+    if(!legacy||Number(legacy.v)!==4||!Array.isArray(legacy.alunos)||!Array.isArray(legacy.notas))throw new Error('JSON não reconhecido como backup SGE legado.');
+    renderLegacyBackupPreview(legacy,file.name);
+   }else{
+    const checked=await validateArchiveBlob(file);renderArchiveValidation(checked,file.name);
+   }
+  }catch(error){if(host)host.innerHTML='<div class="alert a-w">Arquivo rejeitado: '+esc(error.message||String(error))+'</div>';}
   finally{event.target.value='';}
  });
 }
@@ -1290,7 +1306,7 @@ function open(){
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-start-reversible" type="button">🛡️ Preparar teste reversível</button><button class="btn btn-s" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
    '<div id="ayl-test-entry-status" class="muted" style="font-size:12px;margin:6px 0 10px">O teste só começa quando guardar a consolidação. Até lá, esta acção limita-se a analisar os dados e seleccionar o modo reversível.</div>'+
-   '<section class="card" style="padding:12px;margin:12px 0"><h4 style="margin:0 0 8px">📦 Arquivos e cópias de segurança</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-s btn-sm" id="ayl-refresh-archives" type="button">Actualizar lista</button><label class="btn btn-s btn-sm" for="ayl-import-archive-file">Validar ficheiro ZIP</label><input id="ayl-import-archive-file" type="file" accept=".zip,application/zip" style="display:none"></div><div id="ayl-archive-list" style="margin-top:10px"></div><div id="ayl-restore-history" style="margin-top:10px"></div><div id="ayl-import-validation" style="margin-top:10px"></div></section>'+
+   '<section class="card" style="padding:12px;margin:12px 0"><h4 style="margin:0 0 8px">📦 Arquivos e cópias de segurança</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-s btn-sm" id="ayl-refresh-archives" type="button">Actualizar lista</button><label class="btn btn-s btn-sm" for="ayl-import-archive-file">Validar ZIP/JSON</label><input id="ayl-import-archive-file" type="file" accept=".zip,.json,application/zip,application/json" style="display:none"></div><div id="ayl-archive-list" style="margin-top:10px"></div><div id="ayl-restore-history" style="margin-top:10px"></div><div id="ayl-import-validation" style="margin-top:10px"></div></section>'+
    '<div id="ayl-analysis-result"></div><div id="ayl-archive-action"></div>';
   bindArchiveManager();
   loadArchiveManager();
