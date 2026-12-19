@@ -148,7 +148,7 @@
     if (!aid || !disc || !ano || !campo) return null;
     const notaKey = typeof window.notaKey === 'function'
       ? window.notaKey(aid, disc, ano)
-      : `${aid}__${disc}__${ano.replace(/\\//g, '_')}`;
+      : `${aid}__${disc}__${ano.replace(/\//g, '_')}`;
 
     let n = _notaBuffer.get(notaKey);
     if (!n) {
@@ -180,12 +180,23 @@
           validarIdentidade(local, 'cache local');
           validarIdentidade(remoto, 'Supabase');
 
-          // Uma edição local pendente prevalece; caso contrário, a versão
-          // remota prevalece sobre uma cache potencialmente desactualizada.
+          // A versão remota prevalece em conflitos. Valores locais não nulos
+          // são recuperados apenas quando o remoto ainda não tem classificação.
+          // Se ambos têm valores diferentes e a cache está pendente, interromper
+          // em vez de descartar silenciosamente uma edição local concorrente.
           const localPendente = !!(local && local._syncPending === true);
-          const base = localPendente
-            ? { ...(remoto || {}), ...(local || {}) }
-            : { ...(local || {}), ...(remoto || {}) };
+          const base = { ...(local || {}), ...(remoto || {}) };
+          const camposNota = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+          for (const campoNota of camposNota) {
+            const valorLocal = local && local[campoNota];
+            const valorRemoto = remoto && remoto[campoNota];
+            const localTemValor = valorLocal !== null && valorLocal !== undefined && valorLocal !== '';
+            const remotoTemValor = valorRemoto !== null && valorRemoto !== undefined && valorRemoto !== '';
+            if (localPendente && localTemValor && remotoTemValor && Number(valorLocal) !== Number(valorRemoto)) {
+              throw new Error(`Conflito entre a cache local pendente e o Supabase na nota ${notaKey}, campo ${campoNota}. A migração foi interrompida para evitar perda de dados.`);
+            }
+            if (localTemValor && !remotoTemValor) base[campoNota] = valorLocal;
+          }
 
           return {
             mac1: null, npt1: null, mt1: null,
