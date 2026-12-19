@@ -234,12 +234,18 @@ BEGIN
       DETAIL = 'A importação XLSM de notas requer uma sessão de administrador activa.';
   END IF;
 
-  IF p_notes IS NULL OR jsonb_typeof(p_notes) <> 'array'
-     OR jsonb_array_length(p_notes) > 20 THEN
+  IF p_notes IS NULL OR jsonb_typeof(p_notes) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION USING
       ERRCODE = '22023',
       MESSAGE = 'SGE_XLSM_IMPORT_INVALID_BATCH',
-      DETAIL = 'O lote de importação XLSM deve ser um array com, no máximo, 20 notas.';
+      DETAIL = 'O lote de importação XLSM tem de ser um array JSON.';
+  END IF;
+
+  IF jsonb_array_length(p_notes) > 20 THEN
+    RAISE EXCEPTION USING
+      ERRCODE = '22023',
+      MESSAGE = 'SGE_XLSM_IMPORT_INVALID_BATCH',
+      DETAIL = 'O lote de importação XLSM deve conter, no máximo, 20 notas.';
   END IF;
 
   PERFORM set_config('sge.allow_xlsm_import', 'on', true);
@@ -265,13 +271,19 @@ BEGIN
     END IF;
 
     v_import_fields := v_item -> '_sgeImportFields';
-    IF jsonb_typeof(v_import_fields) IS DISTINCT FROM 'array'
-       OR jsonb_array_length(v_import_fields) = 0
+    IF jsonb_typeof(v_import_fields) IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION USING
+        ERRCODE = '22023',
+        MESSAGE = 'SGE_XLSM_IMPORT_INVALID_FIELDS',
+        DETAIL = 'A lista de campos importados tem de ser um array JSON.';
+    END IF;
+
+    IF jsonb_array_length(v_import_fields) = 0
        OR jsonb_array_length(v_import_fields) > 11 THEN
       RAISE EXCEPTION USING
         ERRCODE = '22023',
         MESSAGE = 'SGE_XLSM_IMPORT_INVALID_FIELDS',
-        DETAIL = 'A nota tem de identificar os campos avaliativos efectivamente importados.';
+        DETAIL = 'A nota tem de identificar entre 1 e 11 campos avaliativos importados.';
     END IF;
 
     v_data := v_item - 'id' - '_syncPending' - '_sb_created_at' - '_sb_updated_at' - '_sgeImportFields';
@@ -286,7 +298,7 @@ BEGIN
 
     FOR v_field IN SELECT jsonb_array_elements_text(v_import_fields)
     LOOP
-      IF v_field NOT IN (
+      IF v_field IS NULL OR v_field NOT IN (
         'mac1','npt1','mt1','mac2','npt2','mt2',
         'mac3','npt3','mt3','ne','rec'
       ) OR NOT (v_data ? v_field) THEN
