@@ -2105,17 +2105,22 @@ async function _executarVerificacaoAutoSync(forcar) {
         _lastAutoSyncRunAt = Date.now();
         return;
       }
-      if (window.SGESync && typeof window.SGESync.temAlteracoesPendentes === 'function' &&
-          typeof window.SGESync.sincronizarTudo === 'function') {
-        const temPendentes = await window.SGESync.temAlteracoesPendentes();
-        if (temPendentes) {
-          const resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
-          if (resultado && resultado.falhas) {
-            console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes.');
+      if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
+        let resultado = null;
+        if (forcar) {
+          // Reconexão: comparação integral para reconciliar também alterações remotas.
+          resultado = await window.SGESync.sincronizarTudo({ silent: true });
+        } else if (typeof window.SGESync.temAlteracoesPendentes === 'function') {
+          const temPendentes = await window.SGESync.temAlteracoesPendentes();
+          if (temPendentes) {
+            resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
           }
+        } else {
+          resultado = await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
         }
-      } else if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-        await window.SGESync.sincronizarTudo({ silent: true, pendingOnly: true });
+        if (resultado && resultado.falhas) {
+          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes.');
+        }
       } else {
         await _syncAllUnsyncedDocs(true, false);
       }
