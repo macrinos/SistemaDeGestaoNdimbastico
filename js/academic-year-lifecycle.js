@@ -1061,12 +1061,18 @@ async function buildRestorePointZip(client,schoolYear,restoreId,statusHost){
  if(blob.size>104857600)throw new Error('A cópia pré-restauro excede o limite de 100 MB do Storage ('+blob.size+' bytes). O restauro foi cancelado sem alterar dados.');
  return {blob,manifest};
 }
-async function stageArchiveForRestore(client,restoreId,zip,statusHost){
+async function stageArchiveForRestore(client,restoreId,checked,statusHost){
+ const zip=checked.zip,manifest=checked.manifest;
  for(const [table,path] of RESTORE_ARCHIVE_MAP){
+  const verifiedFile=checked.files.find(entry=>entry.path===path);
+  if(!verifiedFile)throw new Error('O manifesto não valida o conteúdo obrigatório '+path+'.');
   const file=zip.file(path);
   if(!file)throw new Error('O arquivo não contém '+path+'.');
   const rows=JSON.parse(await file.async('string'));
   if(!Array.isArray(rows))throw new Error('O conteúdo de '+path+' não é uma lista de registos.');
+  if(Number(verifiedFile.records)!==rows.length||Number(manifest.counts?.[path])!==rows.length){
+   throw new Error('A quantidade de registos de '+path+' não corresponde ao manifesto.');
+  }
   const chunks=Math.max(1,Math.ceil(rows.length/100));
   for(let index=0;index<chunks;index++){
    if(statusHost)statusHost.textContent='A preparar '+table+': bloco '+(index+1)+'/'+chunks+'…';
@@ -1120,7 +1126,7 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
   });
   if(attached.error)throw attached.error;
 
-  await stageArchiveForRestore(client,restoreId,zip,host);
+  await stageArchiveForRestore(client,restoreId,checked,host);
   report('Dados preparados. A executar a reposição transaccional do Ano Lectivo…');
   const applied=await client.rpc('apply_academic_year_restore',{p_restore_id:restoreId});
   if(applied.error)throw applied.error;
