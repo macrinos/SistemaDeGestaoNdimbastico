@@ -745,7 +745,7 @@ async function archiveCurrentClosure(){
   const [
    users,profiles,teacherPermissions,teachers,allCfg,configRows,
    schoolSettingsAll,announcements,chatAnnouncements,privateConversations,conversationMessages,
-   operationalYear,operationalImports,operationalImportReviews,rosterBatches,rosterItems,rosterReviews,
+   operationalYear,operationalImports,operationalImportReviews,rosterBatches,rosterReviews,
    archivedImportRows,yearStatistics,testSnapshot
   ]=await Promise.all([
    fetchAllRows(client,'users'),
@@ -763,7 +763,6 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'operational_year_import_batches',q=>q.eq('school_year',year)),
    fetchAllRows(client,'operational_year_import_pending_reviews',q=>q.eq('school_year',year)),
    fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year)),
-   fetchAllRows(client,'operational_year_roster_reconcile_items',q=>q.in('batch_id',[])),
    fetchAllRows(client,'operational_year_roster_reconcile_pending_reviews',q=>q.eq('school_year',year)),
    fetchAllRows(client,'academic_history_import_row_archive',q=>q.eq('source_school_year',year)),
    fetchAllRows(client,'estatisticas_escolares',q=>q.eq('ano_lectivo',year)),
