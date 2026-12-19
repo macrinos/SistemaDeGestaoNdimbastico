@@ -1215,6 +1215,9 @@ function renderArchiveValidation(result,label,sourceArchiveId=null){
   '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos</th></tr></thead><tbody>'+
   result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.records||0)+'</td></tr>').join('')+
   '</tbody></table></div>'+
+  '<details style="margin-top:8px"><summary>Ver hashes SHA-256 dos ficheiros</summary><div class="tbl-wrap"><table><thead><tr><th>Ficheiro</th><th>Bytes</th><th>SHA-256</th></tr></thead><tbody>'+
+  result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.size_bytes||0)+'</td><td style="font-size:10px;word-break:break-all">'+esc(f.sha256||'')+'</td></tr>').join('')+
+  '</tbody></table></div></details>'+
   (m.schema_version==='1.1.0'&&!m.is_test_archive?'<div style="margin-top:10px"><button class="btn btn-p btn-sm" type="button" id="ayl-restore-validated">↻ Restaurar este Ano Lectivo</button><div id="ayl-restore-progress" class="muted" style="font-size:12px;margin-top:7px">Antes da reposição será criada e verificada uma cópia das tabelas e configurações actuais, sem credenciais Auth.</div></div>':'<div class="alert a-w" style="margin-top:10px">'+(m.is_test_archive?'Arquivo de teste reversível: pode ser consultado e exportado, mas não usado como restauro oficial.':'Este formato pode ser consultado e exportado, mas não contém todos os dados necessários ao restauro integral.')+'</div>');
  $('ayl-restore-validated')?.addEventListener('click',async event=>{
   const button=event.currentTarget,status=$('ayl-restore-progress');
