@@ -466,25 +466,18 @@ async function _insertHistoricoRows(rows) {
   }
   if (!porId.size) return 0;
 
-  const existentes = new Set();
-  const pageSize = 500;
-  let offset = 0;
-  while (true) {
-    const { data, error } = await _supabaseClient
-      .from('historico')
-      .select('id')
-      .order('id', { ascending: true })
-      .range(offset, offset + pageSize - 1);
-    if (error) throw new Error('[historico] Falha ao consultar identificadores existentes: ' + error.message);
-
-    const pagina = data || [];
-    pagina.forEach(row => {
-      if (row && row.id !== undefined && row.id !== null) existentes.add(String(row.id));
-    });
-    if (pagina.length < pageSize) break;
-    offset += pageSize;
+  const idsCandidatos = [...porId.keys()];
+  const { data: encontrados, error: erroConsulta } = await _supabaseClient
+    .from('historico')
+    .select('id')
+    .in('id', idsCandidatos);
+  if (erroConsulta) {
+    throw new Error('[historico] Falha ao consultar identificadores existentes: ' + erroConsulta.message);
   }
 
+  const existentes = new Set((encontrados || [])
+    .filter(row => row && row.id !== undefined && row.id !== null)
+    .map(row => String(row.id)));
   const novos = [...porId.values()].filter(row => !existentes.has(String(row.id)));
   if (!novos.length) return 0;
 
