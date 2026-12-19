@@ -1941,18 +1941,20 @@ async function flushSyncQueue(silent, incluirHistorico) {
 
     if (useBatch) {
       const batch = SB.writeBatch();
+      const batchItems = [];
       for (const item of paraEnviar) {
         if (_isQuotaExcedida()) break;
         const clean = cleanSupabaseData(item.data);
         if (!clean || typeof clean !== 'object' || Array.isArray(clean)) continue;
         batch.set({ col: item.col, id: item.id, _isDocRef: true }, clean);
+        batchItems.push(item);
       }
-      await batch.commit();
-      for (const item of paraEnviar) {
+      if (batchItems.length) await batch.commit();
+      for (const item of batchItems) {
         const key = item.col + '/' + item.id;
         if (_syncQueue.get(key) === item) _syncQueue.delete(key);
       }
-      _quotaAddOps(paraEnviar.length);
+      if (batchItems.length) _quotaAddOps(batchItems.length);
     } else {
       // Fallback: comportamento anterior (paralelo por colecção via Promise.all)
       const porColeccao = new Map();
@@ -1968,7 +1970,8 @@ async function flushSyncQueue(silent, incluirHistorico) {
             if (_isQuotaExcedida()) break;
             try {
               _fbWriteLocal(item.col, item.id, item.data);
-              _syncQueue.delete(item.col + '/' + item.id);
+              const key = item.col + '/' + item.id;
+              if (_syncQueue.get(key) === item) _syncQueue.delete(key);
               _quotaAddOps(1);
             } catch(e) {
               console.warn('[sync] Erro ao enfileirar', item.col + '/' + item.id, e.message || e);
@@ -1980,7 +1983,7 @@ async function flushSyncQueue(silent, incluirHistorico) {
       await Promise.all(promises);
     }
 
-    const enviados = paraEnviar.length - _syncQueue.size;
+    const enviados = paraEnviar.filter(item => !_syncQueue.has(item.col + '/' + item.id)).length;
     const colsEnviadas = new Set(paraEnviar.map(i => i.col)).size;
     const hora = new Date().toLocaleTimeString('pt-AO');
     setLastSyncAt(Date.now());
@@ -2148,8 +2151,11 @@ function iniciarAutoSyncPeriodico() {
 function _getAutoSyncInterval() {
   const permitidos = [300000, 1800000, 3600000, 86400000, 0];
   try {
-    const valorGuardado = Number(localStorage.getItem('sge_autosync_interval'));
-    if (permitidos.includes(valorGuardado)) return valorGuardado;
+    const guardado = localStorage.getItem('sge_autosync_interval');
+    if (guardado !== null && guardado !== '') {
+      const valorGuardado = Number(guardado);
+      if (permitidos.includes(valorGuardado)) return valorGuardado;
+    }
   } catch(_) {}
   return 300000;
 }
