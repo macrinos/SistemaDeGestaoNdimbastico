@@ -80,8 +80,9 @@ test('o formulário continua funcional offline quando o SDK Supabase não está 
 });
 
 test('as consultas auxiliares de administrador e professor não bloqueiam indefinidamente o login', () => {
-  assert.match(auth, /Tempo limite ao ler o espelho de utilizador/);
+  assert.match(auth, /Tempo limite ao carregar o perfil no servidor/);
   assert.match(auth, /Tempo limite ao actualizar o espelho do perfil/);
-  assert.match(auth, /Tempo limite ao validar o estatuto VIP/);
   assert.match(auth, /Tempo limite ao carregar as permissões do professor/);
+  assert.match(auth, /data\.isVip = data\.role === 'admin'[\s\S]*?session\.user\.email/);
+  assert.doesNotMatch(auth, /check_admin_vip|Tempo limite ao validar o estatuto VIP|Tempo limite ao ler o espelho de utilizador/);
 });
