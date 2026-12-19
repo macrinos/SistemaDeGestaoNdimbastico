@@ -111,9 +111,6 @@
 <!-- Utilitários globais -->
 <script defer src="js/utils.js"></script>
 
-<!-- Módulo de Comunicados, Avisos e Conversas (separado do app.js) -->
-<script defer src="js/sge-comunicados.js"></script>
-
 <!-- Patch de integração: window.logout global + sge-login-ok + aprovação em tempo real (DEPOIS do app.js) -->
 <script defer src="js/sge-app-patch.js"></script>
 
@@ -231,7 +228,6 @@
   
   <div class="s-nav" id="s-nav">
     <button class="nav-btn active" data-tab="dashboard"><span class="nav-icon">🏠</span>Menu Principal</button>
-    <button class="nav-btn" data-tab="comunicados"><span class="nav-icon">📢</span>Comunicados <span id="com-badge" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:4px">0</span></button>
     <div class="nav-section" data-section="secretaria">
       <div class="nav-section-hd" onclick="toggleNavSection('secretaria')"><span>🗂️ SECRETARIA</span><span class="nav-section-arrow" id="nav-arr-secretaria">▾</span></div>
       <div class="nav-section-body" id="nav-body-secretaria">
@@ -300,9 +296,10 @@
     <span class="mob-icon">📊</span>
     <span>Mini-Pautas</span>
   </button>
-  <button class="mob-nav-btn" data-mob-tab="pautastrim">
-    <span class="mob-icon">📈</span>
-    <span>Pautas Trimestrais</span>
+  <button class="mob-nav-btn" data-mob-tab="more">
+    <span class="mob-icon">☰</span>
+    <span>Mais</span>
+    <span class="mob-badge" id="mbot-more"></span>
   </button>
 </nav>
 
@@ -2055,40 +2052,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
       </div>
       <div id="hist-pagination" style="display:flex;justify-content:center;gap:6px;margin-top:14px;flex-wrap:wrap"></div>
     </div><!-- fim tab-historico -->
-
-    <!-- COMUNICADOS TAB -->
-    <div class="tab-pane" id="tab-comunicados">
-      <!-- Cabeçalho unificado: título + sub-abas + botões no topo -->
-      <div class="sh" style="flex-wrap:wrap;gap:8px;align-items:center">
-        <div class="sh-title" style="flex-shrink:0">📢 Comunicados e Mensagens</div>
-        <!-- Sub-abas integradas no cabeçalho -->
-        <div class="itabs" id="com-subtabs" style="margin:0;flex:1;min-width:160px">
-          <button class="itab active" data-comsub="comunicados">📢 Comunicados <span id="com-badge-sub" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:4px">0</span></button>
-          <button class="itab" data-comsub="conversas">💬 Conversas <span id="conv-badge" style="display:none;background:#3b82f6;color:#fff;border-radius:10px;padding:1px 6px;font-size:10px;margin-left:4px">0</span></button>
-        </div>
-        <!-- Botões de acção no mesmo cabeçalho -->
-        <div class="sh-actions" style="flex-shrink:0">
-          <div id="com-admin-actions" style="display:none">
-            <button class="btn btn-p btn-sm" id="btn-novo-comunicado">➕ Novo Comunicado</button>
-          </div>
-          <button class="btn btn-s btn-sm" id="btn-nova-conversa" style="display:none">💬 Nova Conversa</button>
-        </div>
-      </div>
-
-      <!-- Painel: Comunicados -->
-      <div id="com-painel-comunicados">
-        <div style="margin-bottom:10px"><input type="text" class="fc" id="com-search" placeholder="🔍 Pesquisar comunicados..." oninput="loadComunicados()" style="max-width:360px"></div>
-        <div id="comunicados-container" style="display:grid;gap:12px"></div>
-      </div>
-
-      <!-- Painel: Conversas Privadas -->
-      <div id="com-painel-conversas" style="display:none">
-        <div id="conversas-lista" style="display:grid;gap:10px"></div>
-      </div>
-
-    </div><!-- fim tab-comunicados -->
-
-  </div><!-- fim #content -->
+</div><!-- fim #content -->
 
 <div class="mo" id="mo-anos">
   <div class="mo-box">
@@ -2377,7 +2341,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
     <div id="mo-notif-d-corpo" style="padding:4px 0 10px;font-size:13px;color:var(--tx2);line-height:1.6"></div>
     <div id="mo-notif-d-detalhe" style="margin-top:10px;padding:12px;background:var(--bg2);border-radius:8px;font-size:11px;color:var(--tx3);white-space:pre-wrap;max-height:300px;overflow-y:auto;display:none"></div>
     <div class="mo-ft" style="gap:8px">
-      <button class="btn btn-s" id="btn-notif-d-abrir-conv" style="display:none">💬 Abrir Conversa</button>
+
       <button class="btn btn-p" id="btn-notif-d-ok">✓ Entendido</button>
     </div>
   </div>
@@ -2424,96 +2388,6 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
     </div>
   </div>
 </div>
-
-<!-- MODAL: Novo Comunicado -->
-<div class="mo" id="mo-novo-comunicado">
-  <div class="mo-box lg">
-    <div class="mo-hd"><div class="mo-title">📢 Novo Comunicado</div><button class="mo-close" data-close="mo-novo-comunicado">✕</button></div>
-    <div class="fg"><label class="fl">Título *</label><input type="text" class="fc" id="nc-titulo" placeholder="Título do comunicado" maxlength="120"></div>
-    <div class="fg"><label class="fl">Mensagem *</label><textarea class="fc" id="nc-corpo" rows="4" placeholder="Escreva o comunicado..." style="resize:vertical" maxlength="3000"></textarea></div>
-    <div class="g2">
-      <div class="fg">
-        <label class="fl">Público-alvo</label>
-        <select class="fc" id="nc-publico">
-          <option value="todos">Todos os utilizadores</option>
-          <option value="professores">Só Professores</option>
-          <option value="turma">Só uma Turma específica</option>
-        </select>
-      </div>
-      <div class="fg" id="nc-turma-group" style="display:none">
-        <label class="fl">Turma</label>
-        <input type="text" class="fc" id="nc-turma" placeholder="ex: A, 7A, 8B...">
-      </div>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-      <input type="checkbox" id="nc-permitir-resposta" style="width:16px;height:16px">
-      <label for="nc-permitir-resposta" style="font-size:13px;cursor:pointer">Permitir que os professores respondam (chat)</label>
-    </div>
-    <div class="fg">
-      <label class="fl">Tipo</label>
-      <select class="fc" id="nc-tipo">
-        <option value="info">ℹ️ Informação</option>
-        <option value="aviso">⚠️ Aviso</option>
-        <option value="urgente">🚨 Urgente</option>
-      </select>
-    </div>
-    <div class="fg">
-      <label class="fl">📎 Anexo (ficheiro local — opcional)</label>
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
-        <label for="nc-anexo-file" style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;background:var(--bg2);border:1px solid var(--br2);border-radius:8px;cursor:pointer;font-size:12px;font-weight:600;color:var(--tx);transition:.15s;white-space:nowrap">
-          📁 Escolher ficheiro
-        </label>
-        <input type="file" id="nc-anexo-file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.png,.jpg,.jpeg" style="display:none">
-        <button type="button" class="btn btn-d btn-xs" id="btn-nc-anexo-rm" style="display:none;flex-shrink:0">🗑️ Remover</button>
-      </div>
-      <div id="nc-anexo-preview" style="font-size:11px;color:var(--ac2);margin-top:6px;font-weight:600"></div>
-      <div style="font-size:10px;color:var(--tx3);margin-top:2px">Máx. 5 MB · PDF, Word, Excel, PowerPoint, imagens</div>
-    </div>
-    <div class="mo-ft">
-      <button class="btn btn-s" data-close="mo-novo-comunicado">Cancelar</button>
-      <button class="btn btn-p" id="btn-nc-publicar">📢 Publicar</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: Chat Comunicado -->
-<div class="mo" id="mo-chat-comunicado">
-  <div class="mo-box lg" style="max-width:620px;display:flex;flex-direction:column;height:75vh;padding:0;overflow:hidden">
-    <div class="mo-hd" style="padding:16px 20px;border-bottom:1px solid var(--br);flex-shrink:0">
-      <div>
-        <div class="mo-title" id="chat-com-title">💬 Chat</div>
-        <div id="chat-com-members" style="font-size:11px;color:var(--tx3);margin-top:2px"></div>
-      </div>
-      <button class="mo-close" data-close="mo-chat-comunicado">✕</button>
-    </div>
-    <div style="position:relative;flex:1;overflow:hidden;display:flex;flex-direction:column">
-      <div id="chat-com-body" style="flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:8px"></div>
-      <div id="chat-com-typing" class="chat-typing-indicator" style="display:none;padding:4px 20px 0;flex-shrink:0"></div>
-      <div id="chat-com-new-banner" style="display:none;position:absolute;bottom:8px;left:50%;transform:translateX(-50%)">
-        <div class="chat-new-msgs-banner" onclick="document.getElementById('chat-com-body').scrollTop=document.getElementById('chat-com-body').scrollHeight;document.getElementById('chat-com-new-banner').style.display='none'">
-          ⬇️ <span id="chat-com-new-count">0</span> nova(s) mensagem(ns)
-        </div>
-      </div>
-    </div>
-    <div id="chat-com-offline-notice" style="display:none;padding:5px 20px;background:rgba(245,158,11,.1);border-top:1px solid rgba(245,158,11,.2);font-size:11px;color:#f59e0b;flex-shrink:0">
-      📴 Offline — as mensagens serão enviadas quando a ligação for restaurada (<span id="chat-com-queue-count">0</span> em fila)
-    </div>
-    <div style="padding:12px 20px;border-top:1px solid var(--br);flex-shrink:0;display:flex;gap:8px;align-items:center">
-      <input type="text" class="fc" id="chat-com-input" placeholder="Escreva uma mensagem..." style="flex:1" maxlength="1000">
-      <span id="chat-com-charcount" style="font-size:10px;color:var(--tx3);flex-shrink:0;min-width:34px;text-align:right">0/1000</span>
-      <button class="btn btn-p btn-sm" id="btn-chat-com-send">Enviar</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: Visualizações de comunicado (admin) -->
-<div class="mo" id="mo-com-visualizacoes">
-  <div class="mo-box" style="max-width:500px">
-    <div class="mo-hd"><div class="mo-title">👁️ Quem Visualizou</div><button class="mo-close" data-close="mo-com-visualizacoes">✕</button></div>
-    <div id="com-viz-list" style="max-height:400px;overflow-y:auto"></div>
-  </div>
-</div>
-
 <!-- MODAL: Confirmar Matrícula Individual -->
 <div class="mo" id="mo-conf">
   <div class="mo-box" style="max-width:420px">
@@ -2542,59 +2416,6 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
     </div>
   </div>
 </div>
-
-<!-- MODAL: Nova Conversa Privada -->
-<div class="mo" id="mo-nova-conversa">
-  <div class="mo-box" style="max-width:480px">
-    <div class="mo-hd">
-      <div class="mo-title">💬 Nova Conversa</div>
-      <button class="mo-close" data-close="mo-nova-conversa">✕</button>
-    </div>
-    <div style="padding:4px 0 12px">
-      <div style="font-size:12px;color:var(--tx2);margin-bottom:14px">Selecione um ou mais utilizadores para iniciar uma conversa privada.</div>
-      <div class="fc" style="margin-bottom:12px;padding:0;border:none">
-        <input type="text" id="conv-search-user" class="fc" placeholder="🔍 Pesquisar por nome..." style="margin-bottom:10px">
-        <div id="conv-user-list" style="max-height:260px;overflow-y:auto;display:grid;gap:6px"></div>
-      </div>
-      <div id="conv-selected-preview" style="font-size:11px;color:var(--tx3);min-height:18px"></div>
-    </div>
-    <div class="mo-ft">
-      <button class="btn btn-s" data-close="mo-nova-conversa">Cancelar</button>
-      <button class="btn btn-p" id="btn-iniciar-conversa">💬 Iniciar Conversa</button>
-    </div>
-  </div>
-</div>
-
-<!-- MODAL: Chat de Conversa Privada -->
-<div class="mo" id="mo-conv-privada">
-  <div class="mo-box lg" style="max-width:620px;display:flex;flex-direction:column;height:78vh;padding:0;overflow:hidden">
-    <div class="mo-hd" style="padding:14px 20px;border-bottom:1px solid var(--br);flex-shrink:0">
-      <div style="flex:1;min-width:0">
-        <input class="conv-name-edit" id="conv-priv-title-input" value="Conversa" title="Clique para editar o nome da conversa" maxlength="60">
-        <div id="conv-priv-members" style="font-size:11px;color:var(--tx3);margin-top:2px"></div>
-      </div>
-      <button class="mo-close" data-close="mo-conv-privada">✕</button>
-    </div>
-    <div style="position:relative;flex:1;overflow:hidden;display:flex;flex-direction:column">
-      <div id="conv-priv-body" style="flex:1;overflow-y:auto;padding:14px 20px;display:flex;flex-direction:column;gap:8px"></div>
-      <div id="conv-priv-typing" class="chat-typing-indicator" style="display:none;padding:4px 20px 0;flex-shrink:0"></div>
-      <div id="conv-priv-new-banner" style="display:none;position:absolute;bottom:8px;left:50%;transform:translateX(-50%)">
-        <div class="chat-new-msgs-banner" onclick="document.getElementById('conv-priv-body').scrollTop=document.getElementById('conv-priv-body').scrollHeight;document.getElementById('conv-priv-new-banner').style.display='none'">
-          ⬇️ <span id="conv-priv-new-count">0</span> nova(s) mensagem(ns)
-        </div>
-      </div>
-    </div>
-    <div id="conv-priv-offline-notice" style="display:none;padding:5px 20px;background:rgba(245,158,11,.1);border-top:1px solid rgba(245,158,11,.2);font-size:11px;color:#f59e0b;flex-shrink:0">
-      📴 Offline — as mensagens serão enviadas quando a ligação for restaurada (<span id="conv-priv-queue-count">0</span> em fila)
-    </div>
-    <div style="padding:12px 20px;border-top:1px solid var(--br);flex-shrink:0;display:flex;gap:8px;align-items:center">
-      <input type="text" class="fc" id="conv-priv-input" placeholder="Escreva uma mensagem..." style="flex:1" maxlength="1000">
-      <span id="conv-priv-charcount" style="font-size:10px;color:var(--tx3);flex-shrink:0;min-width:34px;text-align:right">0/1000</span>
-      <button class="btn btn-p btn-sm" id="btn-conv-priv-send">Enviar</button>
-    </div>
-  </div>
-</div>
-
 <div id="toasts"></div>
 
 <!-- MODAL: Opções de PDF -->

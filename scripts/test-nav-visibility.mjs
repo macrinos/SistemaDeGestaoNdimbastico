@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+let app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+app = app.replace(/\r\n/g, "\n");
 const start = app.indexOf('function atualizarVisibilidadeSecoesNav()');
 const endMarker = '\n}\n\nfunction abrirSeccaoDoTab';
 const end = app.indexOf(endMarker, start);

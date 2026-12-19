@@ -4,14 +4,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('js/app.js', 'utf8');
-const certificatesSource = fs.readFileSync('js/certificados.js', 'utf8');
+const source = fs.readFileSync('js/app.js', 'utf8').replace(/\r\n/g, '\n');
+const certificatesSource = fs.readFileSync('js/certificados.js', 'utf8').replace(/\r\n/g, '\n');
 const start = source.indexOf('const _sgeConselhoDecisoesPorAno = new Map();');
-const endMarker = '\n}\n\nasync function _sgeIntegrarDecisoesActaLocal';
-const end = source.indexOf(endMarker, start);
+const resolverStart = source.indexOf('function _sgeNotaFinalOficial', start);
+const resolverEnd = source.indexOf('\n}', resolverStart);
 assert.notEqual(start, -1, 'Mapa central das decisões do Conselho encontrado');
-assert.notEqual(end, -1, 'Resolvedor oficial encontrado');
-const implementation = source.slice(start, end + 2);
+assert.notEqual(resolverStart, -1, 'Resolvedor oficial encontrado');
+assert.ok(resolverEnd > resolverStart, 'Fim do resolvedor oficial encontrado');
+// O renderer auxiliar pode existir entre o mapa e o resolvedor; extrair até ao fecho real da função.
+const implementation = source.slice(start, resolverEnd + 2);
 
 function resolverContext() {
   const context = {

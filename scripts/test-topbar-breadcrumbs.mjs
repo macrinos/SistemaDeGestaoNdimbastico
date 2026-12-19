@@ -7,7 +7,9 @@ const script = readFileSync(new URL('../js/sge-topbar.js', import.meta.url), 'ut
 const dom = new JSDOM(html, { runScripts:'outside-only', url:'https://sge.test/' });
 const { window } = dom;
 window.eval(script);
-const tabs = ['dashboard','comunicados','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','definicoes','users','controlo','historico'];
+const tabs = ['dashboard','matricula','alunos','dados','minipautas','pautastrim','pautageral','conselho','boletim','termos','certificados','cartao','estatistica','definicoes','users','controlo','historico'];
+assert.equal(window.document.querySelector('#s-nav .nav-btn[data-tab="comunicados"]'), null,
+  'A navegação não deve apresentar a aba removida de Comunicados.');
 const clean = value => String(value||'').replace(/^[^\p{L}\p{N}]+/u,'').trim();
 const results=[];
 for (const tab of tabs) {
