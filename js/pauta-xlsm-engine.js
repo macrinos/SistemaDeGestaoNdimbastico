@@ -1257,7 +1257,7 @@
       const templateFormula = birthFormulaTemplate.formula;
       for (let row=first;row<=last;row++) {
         // Transladar apenas referências relativas à linha-base da fórmula original.
-        const translatedFormula = templateFormula.replace(/(\\$?[A-Z]{1,3})(\\$?)(\\d+)/g,
+        const translatedFormula = templateFormula.replace(/(\$?[A-Z]{1,3})(\$?)(\d+)/g,
           (match, column, absoluteRow, rowText) =>
             Number(rowText) === templateRow && absoluteRow !== '
   }
