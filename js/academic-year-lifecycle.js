@@ -1146,14 +1146,26 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
   window.setTimeout(()=>window.location.reload(),1800);
   return applied.data;
  }catch(error){
+  let restoreCancelled=!restoreId,cancelError=null;
+  if(restoreId&&!restoreApplied){
+   const cancelled=await client.rpc('cancel_academic_year_restore',{
+    p_restore_id:restoreId,p_reason:'Restauro interrompido: '+(error.message||String(error))
+   });
+   if(cancelled.error)cancelError=cancelled.error;
+   else if(cancelled.data==='applied')restoreApplied=true;
+   else restoreCancelled=true;
+  }
   if(syncPaused&&restoreApplied){
    try{await syncApi.finalizarRestauro(manifest.school_year);syncPaused=false;}
-   catch(syncError){report('O Supabase já recebeu o restauro, mas a cache local não terminou de actualizar: '+(syncError.message||String(syncError))+'. Não faça alterações neste dispositivo até actualizar a aplicação.');}
-  }else if(syncPaused){
+   catch(syncError){report('O Supabase já recebeu o restauro, mas a cache local não terminou de actualizar: '+(syncError.message||String(syncError))+'. A sincronização permanece em pausa.');}
+  }else if(syncPaused&&restoreCancelled){
    try{await syncApi.cancelarRestauro();syncPaused=false;}
    catch(syncError){report('A sincronização local não conseguiu retomar automaticamente: '+(syncError.message||String(syncError)));}
+  }else if(syncPaused&&cancelError){
+   report('Não foi possível confirmar se o restauro foi aplicado ou cancelado. A sincronização deste dispositivo permanece em pausa para evitar sobrescrever dados. Verifique o histórico de restauros.');
   }
-  report((restoreApplied?'Restauro aplicado no Supabase. ':'Restauro não aplicado. ')+'Processo: '+(restoreId||'não iniciado')+'. '+(restorePointPath?'Cópia prévia guardada: '+restorePointPath+' · SHA-256: '+restorePointSha+'. ':'A cópia prévia ainda não foi criada. ')+(error.message||String(error)));
+  const stateLabel=restoreApplied?'Restauro aplicado no Supabase. ':cancelError?'Estado do restauro por confirmar. ':'Restauro não aplicado.';
+  report(stateLabel+'Processo: '+(restoreId||'não iniciado')+'. '+(restorePointPath?'Cópia prévia guardada: '+restorePointPath+' · SHA-256: '+restorePointSha+'. ':'A cópia prévia ainda não foi criada. ')+(error.message||String(error)));
   throw error;
  }
 }
