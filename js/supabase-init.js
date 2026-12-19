@@ -452,10 +452,59 @@ async function getDoc(docRef) {
 }
 
 // ── setDoc ────────────────────────────────────────────────────────
+// Histórico é append-only: consultar IDs existentes e inserir apenas os novos.
+// ignoreDuplicates gera resolução ON CONFLICT DO NOTHING, sem exigir UPDATE.
+async function _insertHistoricoRows(rows) {
+  if (!_supabaseClient || !_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
+
+  const porId = new Map();
+  for (const row of (rows || [])) {
+    if (row && row.id !== undefined && row.id !== null && String(row.id) !== '') {
+      const id = String(row.id);
+      if (!porId.has(id)) porId.set(id, { ...row, id });
+    }
+  }
+  if (!porId.size) return 0;
+
+  const existentes = new Set();
+  const pageSize = 500;
+  let offset = 0;
+  while (true) {
+    const { data, error } = await _supabaseClient
+      .from('historico')
+      .select('id')
+      .order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error('[historico] Falha ao consultar identificadores existentes: ' + error.message);
+
+    const pagina = data || [];
+    pagina.forEach(row => {
+      if (row && row.id !== undefined && row.id !== null) existentes.add(String(row.id));
+    });
+    if (pagina.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  const novos = [...porId.values()].filter(row => !existentes.has(String(row.id)));
+  if (!novos.length) return 0;
+
+  const { error } = await _supabaseWrite
+    .from('historico')
+    .upsert(novos, { onConflict: 'id', ignoreDuplicates: true });
+  if (error) throw new Error('[historico] Falha ao inserir novos registos: ' + error.message);
+  return novos.length;
+}
+
 async function setDoc(docRef, data, options) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
 
   const row = _docToSbRow(docRef.id, data);
+
+  // Nunca actualizar um registo histórico já existente.
+  if (docRef.col === 'historico') {
+    await _insertHistoricoRows([row]);
+    return;
+  }
 
   if (options && options.merge) {
     // Ler o documento actual e fazer merge
@@ -520,6 +569,7 @@ function writeBatch() {
 
       // ── Agrupar por colecção ──────────────────────────────────────
       const upsertByCol = new Map(); // col → [{id, data}]
+      const historicoRows = [];      // histórico é append-only
       const deleteByCol = new Map(); // col → [id]
       const mergeOps    = [];        // operações merge (setDoc com merge:true) — individuais
 
@@ -531,13 +581,24 @@ function writeBatch() {
         } else if (op.type === 'set' && op.opts && op.opts.merge) {
           mergeOps.push(op); // merge precisa de leitura prévia — não faz parte do batch
         } else if (op.type === 'set' || op.type === 'update') {
-          if (!upsertByCol.has(col)) upsertByCol.set(col, []);
-          upsertByCol.get(col).push(_docToSbRow(op.ref.id, op.data));
+          const row = _docToSbRow(op.ref.id, op.data);
+          if (col === 'historico') {
+            historicoRows.push(row);
+          } else {
+            if (!upsertByCol.has(col)) upsertByCol.set(col, []);
+            upsertByCol.get(col).push(row);
+          }
         }
       }
 
       // ── Executar tudo em paralelo ─────────────────────────────────
       const promises = [];
+
+      // Histórico: consultar IDs e inserir só os ausentes; conflitos concorrentes
+      // são ignorados no PostgreSQL sem qualquer tentativa de UPDATE.
+      if (historicoRows.length) {
+        promises.push(_insertHistoricoRows(historicoRows));
+      }
 
       // upsert em array por colecção (1 request por colecção)
       for (const [col, rows] of upsertByCol) {
