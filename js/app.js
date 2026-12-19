@@ -14917,7 +14917,7 @@ function _getPrazoInfo() {
   if (prazo === null || prazo === undefined || String(prazo).trim() === '') return null;
   // Aceitar apenas uma data civil real no formato YYYY-MM-DD.
   const prazoTexto = String(prazo).trim();
-  const match = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(prazoTexto);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(prazoTexto);
   if (!match) return { dataTs: NaN, diasRestantes: 0, expirado: true, encerradoOntem: false, invalido: true };
   const ano = Number(match[1]), mes = Number(match[2]), dia = Number(match[3]);
   const dataUTC = new Date(Date.UTC(ano, mes - 1, dia));
