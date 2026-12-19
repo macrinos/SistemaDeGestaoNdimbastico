@@ -6439,7 +6439,13 @@ async function salvarEdit(){
   a.enc=a.pai || a.mae || ''; // Pai tem prioridade; sem pai, usar a mãe.
   a.tel=gv('ed-tel'); a.email=gv('ed-email');
   a.prov=gv('ed-prov'); a.mun=gv('ed-mun'); a.nat=a.mun || ''; // Naturalidade acompanha sempre o município seleccionado. a.deficiencia=gv('ed-deficiencia')||'Não tem'; a.bi=gv('ed-bi'); a.biLoc=gv('ed-biloc'); a.biDat=gv('ed-bidat');
-  a.classe=gv('ed-cls'); a.turma=gv('ed-trm'); a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
+  const classeAnterior=a.classe,turmaAnterior=a.turma;
+  const novaClasse=gv('ed-cls'),novaTurma=gv('ed-trm');
+  if(novaClasse!==classeAnterior||novaTurma!==turmaAnterior){
+    const todosOrdem=await getAllAlunosAno();
+    a._ordemLista=_sgeNextRosterOrder(todosOrdem,novaClasse,novaTurma,a.anoLectivo||S.ano);
+  }
+  a.classe=novaClasse; a.turma=novaTurma; a.periodo=gv('ed-per'); a.lingua=gv('ed-lng');
   const nf=gv('ed-foto-data'); if(nf) a.foto=nf;
   a._updatedAt = Date.now();
   fbWrite('alunos', a.id, a); // BD primeiro
