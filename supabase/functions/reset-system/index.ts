@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type, sb-api-key-compatibility","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
 const url=Deno.env.get("SUPABASE_URL")!,anon=Deno.env.get("SUPABASE_ANON_KEY")!,service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const adminDb=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
@@ -8,6 +8,7 @@ async function requireAdmin(req:Request){
  const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
  const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
  const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
+ if(String(data.user.email||"").trim().toLowerCase()!=="macrinondimba@gmail.com")throw new Error("Operação reservada exclusivamente ao Administrador VIP.");
  const {data:p,error:e}=await adminDb.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
  if(e||!p||p.role!=="admin"||p.status!=="active")throw new Error("Apenas o Administrador activo pode resetar o sistema.");
  return data.user;
