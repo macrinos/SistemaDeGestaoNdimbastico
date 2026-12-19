@@ -774,8 +774,9 @@ async function archiveCurrentClosure(){
   const rosterItemsForYear=rosterBatchIds.length
    ? await fetchRowsByIds(client,'operational_year_roster_reconcile_items','batch_id',rosterBatchIds)
    : [];
+  const restoreStudents=Array.from(new Map([...students,...nextYearStudents].map(row=>[String(row.id),row])).values());
   const payloads={
-   'operacional/alunos.json':students,
+   'operacional/alunos.json':restoreStudents,
    'operacional/notas.json':notes,
    'operacional/medias-certificados.json':certificateMeans,
    'operacional/anos-operacionais.json':operationalYear,
@@ -1031,7 +1032,7 @@ const RESTORE_ARCHIVE_MAP=[
  ['comunicados_store','comunicacao/comunicados.json'],['chat_comunicados','comunicacao/comunicados-chat.json'],
  ['conversas_privadas','comunicacao/conversas-privadas.json'],['msgs_conversas','comunicacao/mensagens-conversas.json'],
  ['academic_history_students','historico/identidades.json'],
- ['academic_history_student_links','historico/ligacoes-ano-corrente.json'],
+ ['academic_history_student_links','historico/ligacoes-todos-os-anos.json'],
  ['academic_history_enrollments','historico/matriculas-todas-as-classes-e-anos.json'],
  ['academic_history_grades','historico/classificacoes.json'],
  ['academic_history_curricula','historico/curriculos.json'],
@@ -1202,7 +1203,7 @@ async function validateArchiveBlob(blob,expectedSha){
   const content=await file.async('string');
   const digest=await sha256Hex(content);
   if(digest!==entry.sha256.toLowerCase())throw new Error('Integridade falhou em '+entry.path+'.');
-  verified.push({path:entry.path,records:Number(entry.records||0),size:Number(entry.size_bytes||0)});
+  verified.push({path:entry.path,records:Number(entry.records||0),size:Number(entry.size_bytes||0),size_bytes:Number(entry.size_bytes||0),sha256:digest});
  }
  return {manifest,files:verified,zip,blob,archiveSha256};
 }
