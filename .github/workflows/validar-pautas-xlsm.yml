@@ -1,0 +1,72 @@
+name: Validar motor de pautas XLSM
+
+on:
+  push:
+    branches:
+      - feat/mapas-integracao-pautas-xlsm
+      - fix/pauta-xlsm-correccoes
+    paths:
+      - 'js/pauta-xlsm-engine.js'
+      - 'docs/pauta-geral/maps/**'
+      - 'scripts/validate_pauta_xlsm_engine.mjs'
+      - 'scripts/test_pauta_xlsm_engine_integration.mjs'
+      - 'index.html'
+      - 'js/app.js'
+      - '.github/workflows/validar-pautas-xlsm.yml'
+  pull_request:
+    paths:
+      - '.github/workflows/validar-pautas-xlsm.yml'
+      - 'js/pauta-xlsm-engine.js'
+      - 'docs/pauta-geral/maps/**'
+      - 'scripts/validate_pauta_xlsm_engine.mjs'
+      - 'scripts/test_pauta_xlsm_engine_integration.mjs'
+      - 'index.html'
+      - 'js/app.js'
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Obter código
+        uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Instalar dependências de teste XLSM
+        run: npm install --no-save jsdom@26 jszip@3.10.1
+      - name: Verificar sintaxe JavaScript
+        run: node --check js/pauta-xlsm-engine.js
+      - name: Validar cinco mapas e integração
+        run: node scripts/validate_pauta_xlsm_engine.mjs
+      - name: Gerar e validar integralmente os cinco modelos XLSM
+        timeout-minutes: 25
+        run: node scripts/test_pauta_xlsm_engine_integration.mjs --core-models-only
+      - name: Validar confirmação, empate e cancelamento da língua
+        timeout-minutes: 10
+        run: node scripts/test_pauta_xlsm_engine_integration.mjs --language-cases-only
+      - name: Preparar modelos originais para comparação visual
+        if: always()
+        run: |
+          mkdir -p artifacts/modelos-originais
+          cp modelos/pauta-*.xlsm artifacts/modelos-originais/
+      - name: Publicar modelos originais de referência
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: modelos-originais-${{ github.run_number }}
+          path: artifacts/modelos-originais/*.xlsm
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publicar XLSM de teste para inspecção manual
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pautas-xlsm-geradas-${{ github.run_number }}
+          path: artifacts/pautas-xlsm/*.xlsm
+          if-no-files-found: error
+          retention-days: 7

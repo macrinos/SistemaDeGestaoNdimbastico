@@ -1,0 +1,234 @@
+name: Validar migração do Histórico Escolar
+# Revisão de estrutura: as saídas de auditoria omitem todos os dados pessoais e valores de notas.
+
+concurrency:
+  group: validar-historico-escolar-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - feat/historico-escolar-central
+    paths:
+      - ".github/workflows/validar-historico-escolar.yml"
+      - "supabase/migrations/20261213200000_academic_history_core.sql"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
+      - "supabase/migrations/20261215*.sql"
+      - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
+      - "js/academic-history*.js"
+      - "js/app.js"
+      - "js/certificados.js"
+      - "index.html"
+      - "tests/academic-history*.test.js"
+      - "scripts/audit-historic-xlsm.js"
+      - "modelos-historico-escolar/*.xlsm"
+  pull_request:
+    paths:
+      - ".github/workflows/validar-historico-escolar.yml"
+      - "supabase/migrations/20261213200000_academic_history_core.sql"
+      - "supabase/migrations/20261213213000_academic_history_workflows.sql"
+      - "supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"
+      - "supabase/migrations/20261215*.sql"
+      - "docs/HISTORICO-ESCOLAR-ARQUITECTURA.md"
+      - "js/academic-history*.js"
+      - "js/app.js"
+      - "js/certificados.js"
+      - "index.html"
+      - "tests/academic-history*.test.js"
+      - "scripts/audit-historic-xlsm.js"
+      - "modelos-historico-escolar/*.xlsm"
+
+permissions:
+  contents: read
+
+jobs:
+  sql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar parser PostgreSQL
+        run: python -m pip install pglast
+      - name: Verificar sintaxe dos módulos JavaScript
+        run: |
+          node --check js/academic-history-matching.js
+          node --check js/academic-history-xlsm.js
+          node --check js/academic-history.js
+          node --check js/app.js
+          node --check js/certificados.js
+          node --check scripts/audit-historic-xlsm.js
+      - name: Converter os modelos XLSM para MarkItDown
+        run: |
+          python -m pip install 'markitdown[xlsx]'
+          python - <<'PY'
+          from pathlib import Path
+          from markitdown import MarkItDown
+
+          files = sorted(Path("modelos-historico-escolar").glob("*.xlsm"))
+          assert len(files) == 10, f"Esperados 10 ficheiros XLSM no inventário, encontrados {len(files)}"
+          converter = MarkItDown()
+          for path in files:
+              converted = converter.convert(str(path))
+              content = converted.text_content or ""
+              assert content.strip(), f"MarkItDown não produziu texto para {path.name}"
+              # Não imprimir nem guardar o conteúdo: pode conter dados pessoais de alunos.
+              print(f"{path.name}: conversão MarkItDown OK ({len(content)} caracteres, conteúdo omitido)")
+          PY
+      - name: Instalar SheetJS para validar os modelos reais
+        run: |
+          npm install --no-save https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz --audit
+          node -e "const XLSX=require('xlsx'); if(XLSX.version!=='0.20.3') throw new Error('Versão SheetJS inesperada: '+XLSX.version); console.log('SheetJS '+XLSX.version+' confirmado')"
+      - name: Testar extração estrutural dos seis modelos de transição
+        run: |
+          set -o pipefail
+          node scripts/audit-historic-xlsm.js | tee historic-xlsm-audit.json
+      - name: Publicar relatório estrutural sanitizado
+        uses: actions/upload-artifact@v4
+        with:
+          name: historic-xlsm-audit
+          path: historic-xlsm-audit.json
+          retention-days: 3
+      - name: Testar correspondência e leitura XLSM
+        run: node --test tests/academic-history-matching.test.js tests/academic-history-xlsm.test.js tests/academic-history-integration.test.js tests/academic-history-report.test.js tests/academic-history-import-report.test.js
+      - name: Validar sintaxe SQL e invariantes de segurança
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+
+          paths = [
+              Path("supabase/migrations/20261213200000_academic_history_core.sql"),
+              Path("supabase/migrations/20261213213000_academic_history_workflows.sql"),
+              Path("supabase/migrations/20261214150000_academic_history_bulk_reject_all.sql"),
+              Path("supabase/migrations/20261214143141_academic_history_grade_repair.sql"),
+              Path("supabase/migrations/20261214143550_academic_history_grade_repair_privileges.sql"),
+              Path("supabase/migrations/20261214143815_academic_history_grade_repair_private_function.sql"),
+              Path("supabase/migrations/20261215154748_academic_history_import_report_aggregate.sql"),
+              Path("supabase/migrations/20261215162000_academic_history_replace_all_imports_and_report_statuses.sql"),
+              Path("supabase/migrations/20261215163000_academic_history_audit_replaced_action.sql"),
+              Path("supabase/migrations/20261215174500_academic_history_archive_rejected_duplicates.sql"),
+              Path("supabase/migrations/20261215180000_academic_history_archive_report_transition_statuses.sql"),
+              Path("supabase/migrations/20261215195000_manual_academic_history_term_edits.sql"),
+          ]
+          parsed_count = 0
+          for path in paths:
+              sql = path.read_text(encoding="utf-8")
+              statements = parse_sql(sql)
+              parsed_count += len(statements)
+              print(f"{path.name}: {len(statements)} statements — syntax OK")
+
+          manual_term_sql = paths[-1].read_text(encoding="utf-8")
+          assert "function private.save_manual_academic_history_term_internal" in manual_term_sql.lower()
+          assert "function public.save_manual_academic_history_term" in manual_term_sql.lower()
+          assert "security definer" in manual_term_sql.lower()
+          assert "security invoker" in manual_term_sql.lower()
+          assert "private.can_manage_academic_history()" in manual_term_sql
+          assert "revoke all on function private.save_manual_academic_history_term_internal" in manual_term_sql.lower()
+          assert "academic_history_audit_log" in manual_term_sql
+          assert "grade_source=case when" in manual_term_sql.lower()
+          assert "required_for_enrollment=true" in manual_term_sql.lower()
+          assert "round((coalesce(v_mt1,0)+coalesce(v_mt2,0)+coalesce(v_mt3,0))/3,0)" in manual_term_sql.lower()
+          assert "revoke all on function public.save_manual_academic_history_term" in manual_term_sql.lower()
+          core = paths[0].read_text(encoding="utf-8")
+          required = [
+              "academic_history_curricula",
+              "academic_history_curriculum_disciplines",
+              "academic_history_students",
+              "academic_history_imports",
+              "academic_history_import_rows",
+              "academic_history_student_links",
+              "academic_history_enrollments",
+              "academic_history_grades",
+              "academic_history_audit_log",
+          ]
+          for name in required:
+              assert f"public.{name}" in core, f"Missing table declaration: {name}"
+              assert f"'{name}'" in core, f"Missing RLS registration: {name}"
+          assert "create schema if not exists private" in core.lower()
+          assert "grant usage on schema private to authenticated" in core.lower()
+          assert "revoke all on schema private from public, anon" in core.lower()
+          assert "private.can_manage_academic_history()" in core
+          assert "p.status = 'active'" in core
+          assert "enable row level security" in core.lower()
+          assert "do $rls$" in core.lower()
+          assert "end $rls$;" in core.lower()
+          assert "end $;" not in core.lower()
+          assert "revoke all on table" in core.lower()
+          assert "grant select, insert on table public.academic_history_audit_log" in core.lower()
+          assert "revoke update, delete on table public.academic_history_audit_log" in core.lower()
+          assert "revoke insert, update, delete on table public.academic_history_curricula" in core.lower()
+          assert "revoke insert, update, delete on table public.academic_history_curriculum_disciplines" in core.lower()
+          assert "revoke update, delete on table public.academic_history_grades" in core.lower()
+          assert "revoke update, delete on table public.academic_history_enrollments" in core.lower()
+          assert "revoke delete on table public.academic_history_import_rows" in core.lower()
+          assert "unique (import_id, source_sheet, source_row)" in core.lower()
+          assert "academic_history_imports_active_sha256_unique" in core
+          assert "unique (enrollment_id, discipline_code, discipline_variant, grade_type)" in core.lower()
+          assert "unique (academic_student_id, class_code, school_year)" in core.lower()
+          repair_sql = paths[3].read_text(encoding="utf-8")
+          repair_privileges_sql = paths[4].read_text(encoding="utf-8")
+          repair_private_sql = paths[5].read_text(encoding="utf-8")
+          assert "function public.refresh_academic_history_import_pending_rows" in repair_sql.lower()
+          assert "identity_source" in repair_sql
+          assert "function public.repair_academic_history_import_committed_grades" in repair_sql.lower()
+          assert "security invoker" in repair_sql.lower()
+          assert "security definer" in repair_privileges_sql.lower()
+          assert "function private.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "security definer" in repair_private_sql.lower()
+          assert "function public.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "security invoker" in repair_private_sql.lower()
+          assert "revoke all on function private.repair_academic_history_import_committed_grades" in repair_private_sql.lower()
+          assert "grant execute on function private.repair_academic_history_import_committed_grades(uuid,jsonb) to authenticated" in repair_private_sql.lower()
+          assert "grant execute on function public.repair_academic_history_import_committed_grades(uuid,jsonb) to authenticated" in repair_private_sql.lower()
+          bulk_reject_sql = paths[2].read_text(encoding="utf-8")
+          assert "v_action not in ('confirmed_existing', 'create_new', 'duplicate', 'rejected')" in bulk_reject_sql
+          assert "private.can_manage_academic_history()" in bulk_reject_sql
+          assert "security definer" not in bulk_reject_sql.lower()
+          workflow_sql = paths[1].read_text(encoding="utf-8")
+          assert "from public.academic_history_students s" in workflow_sql
+          assert "for update" in workflow_sql.lower()
+          assert "Aceite explícito da primeira ocorrência%" in workflow_sql
+          for fn in [
+              "create_academic_history_import", "stage_academic_history_rows",
+              "search_academic_history_candidates", "review_academic_history_row",
+              "commit_academic_history_import", "fail_academic_history_import", "get_academic_history_import",
+              "get_student_academic_history", "list_academic_history_imports",
+              "check_academic_history_duplicate"
+          ]:
+              assert f"function public.{fn}" in workflow_sql.lower(), f"Missing RPC: {fn}"
+          assert workflow_sql.lower().count("security invoker") >= 9
+          assert "security definer" not in workflow_sql.lower()
+          assert "for update" in workflow_sql.lower()
+          assert "private.can_manage_academic_history()" in workflow_sql
+          index_html = Path("index.html").read_text(encoding="utf-8")
+          assert "xlsx-0.20.3/package/dist/xlsx.full.min.js" in index_html
+          assert "xlsx/0.18.5" not in index_html
+          history_js = Path("js/academic-history.js").read_text(encoding="utf-8")
+          assert "activeLanguage" not in history_js
+          assert "certificateOrder" in history_js
+          assert "historicalLanguageFor(e,variant)" in history_js
+          assert "calcHistoricMFD" not in history_js
+          assert "const mfd=g.mfd==null||g.mfd===''?null:Number(g.mfd)" in history_js
+          app_js = Path("js/app.js").read_text(encoding="utf-8")
+          assert "n._historicMFD ?? null" in app_js
+          assert "choices.length===1&&choices[0].exact" in history_js
+          assert ("exact:evalOne.decision==='auto_link'" in history_js or "exact:currentMatch.decision==='auto_link'" in history_js)
+          assert "const pendingForContext=allRows.some(r=>['candidate','pending'].includes(r.match_status))" in history_js
+          assert "let commit=null,commitError=null" in history_js
+          assert "const technicalFailure=pendingImports.some(x=>x.error||x.commitError)" in history_js
+          commit_sql = workflow_sql.split("create or replace function public.commit_academic_history_import", 1)[1]
+          assert "v_exact_matches" not in commit_sql
+          stage_sql = workflow_sql.split("create or replace function public.stage_academic_history_rows", 1)[1].split("create or replace function public.search_academic_history_candidates", 1)[0]
+          assert "null,\n       null," in stage_sql
+          assert "source_process_number',''" not in stage_sql
+          assert "source_process_normalized',''" not in stage_sql
+          assert "O processo vem exclusivamente do aluno actual seleccionado pela Secretaria" in commit_sql
+          assert "s.process_number_normalized = v_current->>'process_number_normalized'" in commit_sql
+          assert "null,\n        null," in commit_sql
+          stage_sql = workflow_sql.split("create or replace function public.stage_academic_history_rows", 1)[1].split("create or replace function public.search_academic_history_candidates", 1)[0]
+          assert "v_import.import_status <> 'parsing'" in stage_sql
+          review_sql = workflow_sql.split("create or replace function public.review_academic_history_row", 1)[1].split("create or replace function public.commit_academic_history_import", 1)[0]
+          assert "v_import_status <> 'review'" in review_sql
+          print(f"SQL parse OK: {parsed_count} statements across {len(paths)} migrations")
+          print(f"Security, RLS and transactional invariants OK: {len(required)} tables and 10 RPCs")
+          PY

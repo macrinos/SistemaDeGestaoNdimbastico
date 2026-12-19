@@ -1,0 +1,543 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
+const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
+const roles=new Set(["admin","director","subdirector_pedagogico","subdirector_administrativo","chefe_secretaria","secretario_administrativo","secretario_pedagogico","teacher"]);
+const labels:Record<string,string>={admin:"Administrador",director:"Director",subdirector_pedagogico:"Subdirector Pedagógico",subdirector_administrativo:"Subdirector Administrativo",chefe_secretaria:"Chefe de Secretaria",secretario_administrativo:"Secretário Administrativo",secretario_pedagogico:"Secretário Pedagógico",teacher:"Professor"};
+const url=Deno.env.get("SUPABASE_URL")!, anon=Deno.env.get("SUPABASE_ANON_KEY")!, service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
+const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
+const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
+function mirror(p:any,x:any={}){return {id:p.id,nome:p.full_name||p.email,email:p.email,cargo:labels[p.role]||"Utilizador",role:p.role,status:p.status==="active"?"approved":p.status,disciplinas:p.disciplinas||[],classes:x.classes||[],turmas:x.turmas||[],permissions:p.permissions||{},createdAt:p.created_at,updatedAt:p.updated_at};}
+function isActiveVipProfile(first:any, callerId:string){
+ return !!first&&first.role==="admin"&&first.status==="active"&&String(first.id)===String(callerId);
+}
+function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
+ if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
+ const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
+ if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
+ return true;
+}
+function assertNonVipRosterIntegrity(previousRows:any[],incomingRows:any[]){
+ const previous=new Set(previousRows.map((t:any)=>String(t.id)));
+ const incoming=new Set(incomingRows.map((t:any)=>String(t.id)));
+ const removed=[...previous].filter(id=>!incoming.has(id));
+ if(removed.length)throw new Error("Apenas o Administrador VIP pode remover professores ou contas da lista operacional.");
+ const incomingById=new Map<string,any>(incomingRows.map((t:any):[string,any]=>[String(t.id),t]));
+ const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
+ for(const previousRow of previousRows){
+  if(!previousRow.authUserId)continue;
+  const next=incomingById.get(String(previousRow.id));
+  if(!next||String(next.authUserId||"")!==String(previousRow.authUserId))throw new Error("Apenas o Administrador VIP pode alterar ou desligar vínculos entre professores e contas existentes.");
+ }
+ for(const next of incomingRows){
+  if(!next.authUserId)continue;
+  const previousRow=previousById.get(String(next.id));
+  if(!previousRow||String(previousRow.authUserId||"")!==String(next.authUserId))throw new Error("Apenas o Administrador VIP pode associar contas existentes a professores.");
+ }
+}
+function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
+ const previousById=new Map<string,any>(previousRows.map((t:any):[string,any]=>[String(t.id),t]));
+ for(const next of incomingRows){
+  const previous=previousById.get(String(next.id));
+  if(previous?.authUserId&&str(next.email,254).toLowerCase()&&str(next.email,254).toLowerCase()!==str(previous.email,254).toLowerCase())
+   throw new Error("O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho. Use a operação própria de gestão de conta.");
+ }
+}
+async function requireAdmin(req:Request, action:string){
+ const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
+ const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
+ const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
+ const {data:p,error:e}=await dbRead.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
+ if(e)throw e;
+ const {data:firstProfiles,error:vipError}=await dbRead.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=isActiveVipProfile(firstProfiles?.[0],data.user.id);
+ assertAdminActionAccess(p,isVip,action);
+ const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
+ if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
+ const generation=Number(resetState.generation);
+ // Consultas sem efeitos laterais não dependem da geração enviada pelo browser.
+ // Todas as acções que alteram dados continuam estritamente protegidas.
+ const readOnlyActions=new Set(["get_teacher_roster","list","check_admin_vip"]);
+ if(!Number.isSafeInteger(generation)||generation<0)
+  throw new Error("Geração de segurança inválida no servidor.");
+ if(!readOnlyActions.has(action)){
+  const clientInfo=req.headers.get("x-client-info")||"";
+  const match=clientInfo.match(/sge-generation=(\d+)/);
+  if(!match||Number(match[1])!==generation)
+   throw new Error("A sessão está desactualizada após uma alteração de segurança. Recarregue a aplicação antes de efectuar alterações.");
+ }
+ const requestDb=createClient(url,service,{
+  global:{headers:{"x-client-info":"sge-manage-users/1 sge-generation="+generation}},
+  auth:{persistSession:false,autoRefreshToken:false}
+ });
+ return {actor:data.user,db:requestDb,isVip};
+}
+async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
+ const {data:p,error}=await db.from("profiles").select("id,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
+ const {data:firstProfiles,error:vipError}=await db.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
+ const isVip=isActiveVipProfile(firstProfiles?.[0],id);
+ const removes=p.role==="admin"&&p.status==="active"&&((role!==undefined&&role!=="admin")||(status!==undefined&&status!=="active"));
+ if(isVip&&removes)throw new Error("O Administrador VIP não pode ser bloqueado, desactivado ou rebaixado.");
+ if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
+}
+async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
+async function readAccountSnapshots(db:any,id:string){
+ const tables=[["profiles","id"],["teacher_permissions","user_id"],["users","id"]] as const;
+ const snapshots:any[]=[];
+ for(const [table,key] of tables){
+  const {data,error}=await db.from(table).select("*").eq(key,id).maybeSingle();
+  if(error)throw error;
+  snapshots.push({table,key,row:data||null});
+ }
+ return snapshots;
+}
+async function restoreAccountSnapshots(db:any,snapshots:any[],id:string){
+ const failures:string[]=[];
+ for(const item of snapshots){
+  const result=item.row
+   ?await db.from(item.table).upsert(item.row,{onConflict:item.key})
+   :await db.from(item.table).delete().eq(item.key,id);
+  if(result.error)failures.push(item.table+": "+result.error.message);
+ }
+ return failures;
+}
+function authUserIsBanned(user:any){
+ const until=Date.parse(String(user?.banned_until||""));
+ return Number.isFinite(until)&&until>Date.now();
+}
+function authBanRestoreDuration(user:any){
+ const until=Date.parse(String(user?.banned_until||""));
+ if(!Number.isFinite(until)||until<=Date.now())return "none";
+ return Math.max(1,Math.ceil((until-Date.now())/1000))+"s";
+}
+async function listAllAuthUsers(authAdmin:any,perPage=1000){
+ const users=[];
+ for(let page=1;page<=10000;page++){
+  const {data,error}=await authAdmin.listUsers({page,perPage});
+  if(error)throw error;
+  const batch=Array.isArray(data?.users)?data.users:[];
+  users.push(...batch);
+  if(batch.length<perPage)return users;
+ }
+ throw new Error("A paginação Auth excedeu o limite de segurança de 10000 páginas.");
+}
+async function listAllRows(db:any,table:string,columns:string,orderBy="id",pageSize=500){
+ const rows=[];
+ for(let from=0;from<5000000;from+=pageSize){
+  let query=db.from(table).select(columns).order(orderBy,{ascending:true});
+  if(orderBy!=="id")query=query.order("id",{ascending:true});
+  const {data,error}=await query.range(from,from+pageSize-1);
+  if(error)throw error;
+  const batch=Array.isArray(data)?data:[];
+  rows.push(...batch);
+  if(batch.length<pageSize)return rows;
+ }
+ throw new Error("A paginação da tabela "+table+" excedeu o limite de segurança.");
+}
+
+function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
+function normalizedPersonName(v:string){return str(v,160).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim();}
+function teacherIdentity(name:string){
+ const parts=str(name,160).split(/\s+/).filter(Boolean);
+ if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
+ const first=normalizedNamePart(parts[0]),last=normalizedNamePart(parts[parts.length-1]);
+ if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
+ return {first,email:first+last+"@gmail.com",password:first+"12345"};
+}
+function normalizeTeacherClass(value:any){
+ const n=str(value,80).toLowerCase().replace(/[^a-z0-9]/g,"");
+ if(n.includes("eja")&&/^1/.test(n))return "EJA1";
+ if(n.includes("eja")&&/^2/.test(n))return "EJA2";
+ const m=n.match(/[789]/);
+ return m?m[0]:"";
+}
+function canonicalTeacherDisc(value:any){
+ const raw=str(value,100),n=normalizedNamePart(raw);
+ if(n.includes("port"))return "Língua Portuguesa";
+ if(n.includes("ingl"))return "Língua Inglesa";
+ if(n.includes("franc"))return "Língua Francesa";
+ if(n.includes("mat"))return "Matemática";
+ if(n.includes("biolog"))return "Biologia";
+ if(n.includes("quim"))return "Química";
+ if(n.startsWith("edf")||n==="educacaofisica"||n.includes("fismot"))return "Ed. Física";
+ if(n.includes("fis"))return "Física";
+ if(n.includes("geo"))return "Geografia";
+ if(n.includes("hist"))return "História";
+ if(n.includes("laboral"))return "Ed. Laboral";
+ if(n.includes("evp")||n.includes("visual"))return "E.V.P";
+ if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";
+ return raw;
+}
+function teacherAssignments(t:any){
+ const assignments:any[]=[];
+ const grid=Array.isArray(t?.hor)?t.hor:[];
+ const planned=new Set(arr(t?.ds).map(canonicalTeacherDisc));
+ for(const line of grid){
+  if(!Array.isArray(line))continue;
+  for(const cell of line){
+   if(typeof cell!=="string"||!cell.trim())continue;
+   const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
+   if(!match)continue;
+   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
+   if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
+   if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
+    assignments.push({classe,turma,disciplina});
+  }
+ }
+ if(!assignments.length){
+  const man=t?.man&&typeof t.man==="object"?t.man:{};
+  const classe=normalizeTeacherClass(man.classe);
+  const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+  for(const turma of turmas)for(const d of arr(t.ds).map(canonicalTeacherDisc)){
+   if(classe&&d)assignments.push({classe,turma,disciplina:d});
+  }
+ }
+ const classes=arr(assignments.map((x:any)=>x.classe));
+ const turmas=arr(assignments.map((x:any)=>x.turma));
+ const disciplinas=arr(assignments.map((x:any)=>x.disciplina));
+ return {assignments,classes,turmas,disciplinas};
+}
+async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserveStatus=false){
+ const a=teacherAssignments(t),name=str(t.nome,160);
+ const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
+ const {data:oldPermission,error:pe0}=await db.from("teacher_permissions").select("*").eq("user_id",id).maybeSingle();if(pe0)throw pe0;
+ const {data:oldMirror,error:me0}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me0)throw me0;
+ let accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
+ try{
+  const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:String(t.id),full_name:name,email,role:"teacher",status:accountStatus,disciplinas:a.disciplinas,updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+  if(pe)throw pe;
+  const extra={teacherName:name,disciplinas:a.disciplinas,classes:a.classes,turmas:a.turmas,assignments:a.assignments};
+  const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+  await saveMirror(db,p,extra);
+  return {profile:p,extra};
+ }catch(error){
+  const rollback:any[]=[];
+  const restore=async(table:string,key:string,previous:any)=>{
+   const result=previous?await db.from(table).upsert(previous,{onConflict:key}):await db.from(table).delete().eq(key,id);
+   if(result.error)rollback.push(table+": "+result.error.message);
+  };
+  await restore("users","id",oldMirror);
+  await restore("teacher_permissions","user_id",oldPermission);
+  await restore("profiles","id",oldProfile);
+  if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
+  throw error;
+ }
+}
+async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
+ const name=str(t.nome,160);
+ const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
+ const {data:oldPermission,error:pe0}=await db.from("teacher_permissions").select("*").eq("user_id",id).maybeSingle();if(pe0)throw pe0;
+ const {data:oldMirror,error:me}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me)throw me;
+ const accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
+ try{
+  const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
+  if(pe)throw pe;
+  const {error:permissionDeleteError}=await db.from("teacher_permissions").delete().eq("user_id",id);if(permissionDeleteError)throw permissionDeleteError;
+  await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
+  return p;
+ }catch(error){
+  const rollback:any[]=[];
+  const mirrorResult=oldMirror?await db.from("users").upsert(oldMirror,{onConflict:"id"}):await db.from("users").delete().eq("id",id);
+  if(mirrorResult.error)rollback.push("users: "+mirrorResult.error.message);
+  const permissionResult=oldPermission?await db.from("teacher_permissions").upsert(oldPermission,{onConflict:"user_id"}):await db.from("teacher_permissions").delete().eq("user_id",id);
+  if(permissionResult.error)rollback.push("teacher_permissions: "+permissionResult.error.message);
+  const profileResult=oldProfile?await db.from("profiles").upsert(oldProfile,{onConflict:"id"}):await db.from("profiles").delete().eq("id",id);
+  if(profileResult.error)rollback.push("profiles: "+profileResult.error.message);
+  if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
+  throw error;
+ }
+}
+function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEmailValue:any){
+ const profileEmail=str(profileEmailValue,254).toLowerCase();
+ const authEmail=str(authEmailValue,254).toLowerCase();
+ const rosterEmail=str(rosterEmailValue,254).toLowerCase();
+ if(!profileEmail||!authEmail||authEmail!==profileEmail)
+  throw new Error("O e-mail do perfil diverge do e-mail Auth. Sincronização suspensa para evitar inconsistência.");
+ if(rosterEmail&&rosterEmail!==profileEmail)
+  throw new Error("O e-mail da conta não pode ser alterado pela sincronização da Força de Trabalho. Actualize Auth e perfil pela operação própria de gestão de conta.");
+ return profileEmail;
+}
+async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
+ const liveTeachers=(Array.isArray(roster?.profs)?roster.profs:[]).filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+ const liveIds=new Set(liveTeachers.map((t:any)=>String(t.id)));
+ // Registos arquivados deixam de ser operacionais, mas não autorizam apagar contas antigas.
+ const preservedIds=new Set<string>((Array.isArray(roster?.profs)?roster.profs:[])
+  .filter((t:any)=>t&&t.func==="Registo legado (não operacional)").map((t:any)=>String(t.id)));
+ for(const row of (Array.isArray(roster?.forcaTrabalho)?roster.forcaTrabalho:[])){
+  const legacyId=row?.registoOperacionalAnterior?.id;
+  if(legacyId!==undefined&&legacyId!==null)preservedIds.add(String(legacyId));
+ }
+ let synced=0,removed=0,failed:any[]=[];
+ const allProfiles=await listAllRows(db,"profiles","id,teacher_id,role","id",500);
+ const linkedProfiles=allProfiles.filter((p:any)=>p.role==="teacher"&&p.teacher_id!==null&&p.teacher_id!==undefined);
+ const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+ const authById=new Map<string,any>(allAuthUsers.map((user:any):[string,any]=>[String(user.id),user]));
+ // A sincronização nunca elimina contas Auth nem perfis automaticamente.
+ // Uma ausência no roster pode significar arquivo, licença, mudança de categoria ou legado.
+ const candidatesForReview=(linkedProfiles||[]).filter((p:any)=>p.teacher_id&&!liveIds.has(String(p.teacher_id))&&!preservedIds.has(String(p.teacher_id)))
+  .map((p:any)=>({teacherId:String(p.teacher_id),userId:String(p.id)}));
+
+ for(const t of liveTeachers){
+  if(!t.authUserId)continue;
+  try{
+   const {data:existing,error:xe}=await db.from("profiles").select("id,role,email,teacher_id").eq("id",String(t.authUserId)).maybeSingle();if(xe)throw xe;
+   if(!existing||existing.role!=="teacher"||String(existing.teacher_id||"")!==String(t.id)){failed.push({teacher:str(t.nome),error:"O vínculo da conta não corresponde ao identificador operacional. A conta não foi alterada."});continue;}
+   const authRecord=authById.get(String(t.authUserId));
+   let profileEmail;
+   try{profileEmail=validatedTeacherEmail(existing.email,authRecord?.email,t.email);}
+   catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"E-mail de conta inconsistente."});continue;}
+   await upsertTeacherProfile(db,t,String(t.authUserId),profileEmail,true);
+   synced++;
+  }catch(e){failed.push({teacher:str(t.nome),error:e instanceof Error?e.message:"Falha ao sincronizar"});}
+ }
+ return {synced,removed:0,preservedUnmatched:candidatesForReview.length,candidatesForReview,failed};
+}
+
+
+Deno.serve(async(req:Request)=>{
+ if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
+ if(req.method!=="POST")return response(405,{error:"Método não permitido."});
+ try{
+  const b=await req.json().catch(()=>({})), action=str(b.action,30);
+  const {actor,db,isVip}=await requireAdmin(req,action);
+
+  if(action==="check_admin_vip")return response(200,{isVip});
+  if(action==="get_teacher_roster"){
+   const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
+   return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
+  }
+  if(action==="save_teacher_roster"){
+   const roster=b.roster;
+   if(!roster||typeof roster!=="object"||!Array.isArray(roster.profs))return response(400,{error:"Lista de professores inválida."});
+   if(roster.profs.length>1000)return response(400,{error:"A lista excede o limite de 1000 registos."});
+   const ids=new Set<string>();
+   for(const t of roster.profs){
+    if(!t||!str(t.id,100)||!str(t.nome,160))return response(400,{error:"Existe um registo de professor sem identificador ou nome."});
+    if(ids.has(String(t.id)))return response(400,{error:"Existem identificadores duplicados na lista de professores."});
+    ids.add(String(t.id));
+   }
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(old?.data?.profs?.length&&!roster.profs.length&&!b.confirm_empty)return response(409,{error:"A lista recebida está vazia e a lista central contém professores. Confirme explicitamente a sincronização vazia para evitar apagar toda a equipa."});
+   const previousRows=Array.isArray(old?.data?.profs)?old.data.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor")):[];
+   const incomingRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   assertRosterAccountEmailsStable(previousRows,incomingRows);
+   if(!isVip)assertNonVipRosterIntegrity(previousRows,incomingRows);
+   const updatedAt=new Date().toISOString();
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   try{
+    const result=await syncTeacherRoster(db,roster,false);
+    return response(result.failed.length?207:200,{saved:true,updated_at:updatedAt,teachers:roster.profs.length,...result});
+   }catch(syncError){
+    const rollback=old
+     ?await db.from("teachers").upsert({id:"main",data:old.data,updated_at:old.updated_at},{onConflict:"id"})
+     :await db.from("teachers").delete().eq("id","main");
+    if(rollback.error)throw new Error("A sincronização falhou e não foi possível repor o roster anterior: "+rollback.error.message);
+    throw syncError;
+   }
+  }
+  if(action==="sync_teachers"){
+   const {data:row,error}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(error)throw error;
+   if(!row?.data||!Array.isArray(row.data.profs))return response(404,{error:"Ainda não existe uma lista partilhada de professores."});
+   const result=await syncTeacherRoster(db,row.data,false);
+   return response(result.failed.length?207:200,result);
+  }
+  if(action==="generate_teacher_accounts"){
+   const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
+   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
+   const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
+   const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
+   if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
+   const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+   const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
+   const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
+   for(const t of teachers){
+    const name=str(t.nome,160),teacherId=String(t.id);
+    try{
+     const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     if(authUser){
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
+      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
+      authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+     }
+     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
+     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
+    }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
+   }
+   for(const t of staff){
+    const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"admin",cargo=labels[role];
+    try{
+     const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
+     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     if(authUser){
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
+      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
+      authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+     }
+     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
+     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
+    }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
+   }
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
+   if(saveError)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:saveError.message,message:"As contas criadas foram preservadas, mas o vínculo no roster não foi guardado. Repita a geração para reconciliar as contas existentes sem alterar as palavras-passe."});
+   return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
+  }
+  if(action==="list"){
+   const profiles=await listAllRows(db,"profiles","id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at","created_at",500);
+   const ids=profiles.map((p:any)=>p.id);
+   const permissions:any[]=[];
+   for(let i=0;i<ids.length;i+=500){
+    const {data:batch,error:pe}=await db.from("teacher_permissions").select("user_id,data").in("user_id",ids.slice(i,i+500));if(pe)throw pe;
+    permissions.push(...(batch||[]));
+   }
+   const pmap=new Map(permissions.map((x:any)=>[x.user_id,x.data||{}]));
+   const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
+   const amap=new Map(allAuthUsers.map((x:any)=>[x.id,x]));
+   const profileIds=new Set(profiles.map((p:any)=>String(p.id)));
+   const orphanAuthAccounts=allAuthUsers.filter((a:any)=>!profileIds.has(String(a.id))).map((a:any)=>({id:a.id,email:a.email||"",createdAt:a.created_at||null,lastSignInAt:a.last_sign_in_at||null,invitedAt:a.invited_at||null}));
+   const users=profiles.map((p:any)=>{const x:any=pmap.get(p.id)||{},a:any=amap.get(p.id)||{};return {...mirror(p,x),profileRole:p.role,status:p.status,permissions:p.permissions||{},authAccountMissing:!a.id,lastSignInAt:(a.user_metadata&&a.user_metadata.sge_password_setup_required)?null:(a.last_sign_in_at||null),firstAccessPending:!!(a.user_metadata&&a.user_metadata.sge_password_setup_required),invitedAt:a.invited_at||null,emailConfirmedAt:a.email_confirmed_at||null};});
+   return response(200,{users,actorId:actor.id,orphanAuthAccounts});
+  }
+  if(action==="invite"){
+   const name=str(b.full_name),email=str(b.email,254).toLowerCase(),role=str(b.role,60),disc=arr(b.disciplinas),classes=arr(b.classes),turmas=arr(b.turmas);
+   if(name.length<3||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return response(400,{error:"Indique nome completo e e-mail válido."});
+   if(!roles.has(role))return response(400,{error:"Cargo inválido."});
+   const {data:inv,error:ie}=await db.auth.admin.inviteUserByEmail(email,{data:{full_name:name,sge_password_setup_required:true},redirectTo:"https://sge152515unificado.netlify.app/"});if(ie||!inv.user)throw ie||new Error("Não foi possível enviar o convite.");
+   try{
+    const {data:p,error:pe}=await db.from("profiles").upsert({id:inv.user.id,teacher_id:null,full_name:name,email,role,status:"pending",disciplinas:role==="teacher"?disc:[],permissions:{}},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
+    const extra:any=role==="teacher"?{disciplinas:disc,classes,turmas}:{};
+    if(role==="teacher"){const {error:te}=await db.from("teacher_permissions").upsert({user_id:p.id,data:extra},{onConflict:"user_id"});if(te)throw te;}
+    await saveMirror(db,p,extra);return response(200,{user:{...mirror(p,extra),profileRole:role,status:"pending",classes:extra.classes||[],turmas:extra.turmas||[]},message:"Convite enviado; o utilizador define a própria palavra-passe."});
+   }catch(e){
+    const cleanupErrors:any[]=[];
+    for(const [table,key] of [["users","id"],["teacher_permissions","user_id"],["profiles","id"]] as string[][]){
+     const cleanup=await db.from(table).delete().eq(key,inv.user.id);
+     if(cleanup.error)cleanupErrors.push(table+": "+cleanup.error.message);
+    }
+    const authCleanup=await db.auth.admin.deleteUser(inv.user.id);
+    if(authCleanup.error)cleanupErrors.push("auth: "+authCleanup.error.message);
+    if(cleanupErrors.length)throw new Error("Falha ao concluir o convite e limpeza incompleta dos registos: "+cleanupErrors.join("; "));
+    throw e;
+   }
+  }
+  if(action==="restore_first_access"){
+   const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});
+   const {data:p,error:pe}=await db.from("profiles").select("id,full_name,email,role,status").eq("id",id).maybeSingle();if(pe)throw pe;
+   if(!p)throw new Error("Utilizador não encontrado.");
+   if(p.role!=="teacher")return response(400,{error:"A restauração do primeiro acesso só está disponível para professores."});
+   if(p.status!=="active")return response(400,{error:"Só é possível restaurar o acesso de um professor activo. Active ou desbloqueie a conta primeiro."});
+   const identity=teacherIdentity(p.full_name||p.email);
+   const {data:authData,error:authError}=await db.auth.admin.getUserById(id);if(authError||!authData?.user)throw authError||new Error("Conta Auth não encontrada.");
+   const metadata={...(authData.user.user_metadata||{}),full_name:p.full_name||authData.user.user_metadata?.full_name||"",sge_password_setup_required:true,sge_password_restored_at:new Date().toISOString()};
+   const {error:updateError}=await db.auth.admin.updateUserById(id,{password:identity.password,user_metadata:metadata});if(updateError)throw updateError;
+   return response(200,{restored:true,userId:id,temporaryPassword:identity.password,message:"Primeiro acesso restaurado. O professor terá de definir uma nova palavra-passe."});
+  }
+  if(action==="update"){
+    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});await protectLastAdmin(db,id,b.role,b.status);
+    if(id===actor.id&&((b.role&&b.role!=="admin")||b.status==="blocked"))return response(400,{error:"Não pode rebaixar ou bloquear a sua própria conta."});
+    const patch:any={updated_at:new Date().toISOString()};
+    if(b.full_name!==undefined)patch.full_name=str(b.full_name);
+    if(b.role!==undefined){if(!roles.has(str(b.role,60)))return response(400,{error:"Cargo inválido."});patch.role=str(b.role,60);}
+    if(b.status!==undefined){if(!["pending","active","blocked"].includes(str(b.status,30)))return response(400,{error:"Estado inválido."});patch.status=str(b.status,30);}
+    if(b.disciplinas!==undefined)patch.disciplinas=arr(b.disciplinas);
+    if(b.permissions!==undefined)patch.permissions=b.permissions&&typeof b.permissions==="object"?b.permissions:{};
+    const snapshots=await readAccountSnapshots(db,id);
+    if(!snapshots[0].row)throw new Error("Perfil não encontrado.");
+    const nextRole=patch.role||snapshots[0].row.role;
+    if(nextRole!=="teacher"||snapshots[0].row.role!=="teacher"){
+     patch.teacher_id=null;
+     patch.disciplinas=[];
+    }
+    const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
+    if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; edição cancelada.");
+    const shouldChangeBan=patch.status==="blocked"||patch.status==="active";
+    const authWasBanned=authUserIsBanned(authData.user);
+    const authBanRestoreUntil=Date.parse(String(authData.user.banned_until||""));
+    const authBanRestore=authBanRestoreDuration(authData.user);
+    let authBanChangeAttempted=false;
+    try{
+     const {data:p,error:pe}=await db.from("profiles").update(patch).eq("id",id).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();if(pe)throw pe;
+     const oldPermission=snapshots[1].row;
+     let extra:any={...(oldPermission?.data||{})};
+     if(nextRole!=="teacher"){
+      extra={};
+      const {error:te}=await db.from("teacher_permissions").delete().eq("user_id",id);if(te)throw te;
+     }else{
+      if(snapshots[0].row.role!=="teacher")extra={};
+      else{
+       if(b.classes!==undefined)extra.classes=arr(b.classes);
+       if(b.turmas!==undefined)extra.turmas=arr(b.turmas);
+       if(b.disciplinas!==undefined)extra.disciplinas=arr(b.disciplinas);
+      }
+      const {error:te}=await db.from("teacher_permissions").upsert({user_id:id,data:extra},{onConflict:"user_id"});if(te)throw te;
+     }
+     await saveMirror(db,p,extra);
+     if(shouldChangeBan){
+      authBanChangeAttempted=true;
+      const {error:banError}=await db.auth.admin.updateUserById(id,{ban_duration:patch.status==="blocked"?"876000h":"none"});
+      if(banError){
+       const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
+       if(verifyError||!verifyData?.user||authUserIsBanned(verifyData.user)!==(patch.status==="blocked"))
+        throw new Error("Falha ao actualizar o estado Auth"+(verifyError?"; não foi possível confirmar o estado final: "+verifyError.message:"; estado Auth não corresponde ao perfil: "+banError.message));
+      }
+     }
+     return response(200,{user:{...mirror(p,extra),profileRole:p.role,status:p.status,classes:extra.classes||[],turmas:extra.turmas||[]}});
+    }catch(e){
+     const authRollback:any[]=[];
+     if(authBanChangeAttempted){
+      const {error:authRestoreError}=await db.auth.admin.updateUserById(id,{ban_duration:authBanRestore});
+      const {data:authRestoreData,error:authVerifyError}=await db.auth.admin.getUserById(id);
+      const restoredUntil=Date.parse(String(authRestoreData?.user?.banned_until||""));
+      const banStateRestored=authWasBanned&&authBanRestoreUntil>Date.now()
+       ?Number.isFinite(restoredUntil)&&Math.abs(restoredUntil-authBanRestoreUntil)<=30000
+       :!authUserIsBanned(authRestoreData?.user);
+      if(authVerifyError||!authRestoreData?.user||!banStateRestored)
+       authRollback.push("Auth: não foi possível confirmar a reposição do estado e da duração do bloqueio anterior"+(authVerifyError?": "+authVerifyError.message:authRestoreError?": "+authRestoreError.message:""));
+     }
+     const rollback=await restoreAccountSnapshots(db,snapshots,id);
+     if(rollback.length||authRollback.length)throw new Error("Falha ao actualizar a conta e reposição incompleta dos dados: "+[...authRollback,...rollback].join("; "));
+     throw e;
+    }
+   }
+   if(action==="delete"){
+    const id=str(b.id,80);if(!id)return response(400,{error:"ID em falta."});if(id===actor.id)return response(400,{error:"Não pode eliminar a sua própria conta."});
+    await protectLastAdmin(db,id,"deleted","deleted");
+    const snapshots=await readAccountSnapshots(db,id);
+    if(!snapshots[0].row)throw new Error("Perfil não encontrado.");
+    const {data:authData,error:authReadError}=await db.auth.admin.getUserById(id);
+    if(authReadError||!authData?.user)throw authReadError||new Error("Conta Auth não encontrada; eliminação cancelada.");
+    try{
+     for(const item of [snapshots[1],snapshots[0],snapshots[2]]){
+      const dynamicDb:any=db;
+      const result=await dynamicDb.from(item.table).delete().eq(item.key,id);
+      if(result.error)throw result.error;
+     }
+    }catch(e){
+     const rollback=await restoreAccountSnapshots(db,snapshots,id);
+     if(rollback.length)throw new Error("Falha ao remover os registos e reposição incompleta: "+rollback.join("; "));
+     throw e;
+    }
+    const {error:deleteError}=await db.auth.admin.deleteUser(id);
+    if(deleteError){
+     const {data:verifyData,error:verifyError}=await db.auth.admin.getUserById(id);
+     if(verifyData?.user){
+      const rollback=await restoreAccountSnapshots(db,snapshots,id);
+      if(rollback.length)throw new Error("A eliminação Auth falhou e a reposição dos registos também falhou: "+rollback.join("; "));
+      throw deleteError;
+     }
+     if(verifyError&&(verifyError.status!==404&&verifyError.code!=="user_not_found"))
+      throw new Error("Resultado da eliminação Auth indeterminado; os registos da base de dados já foram removidos. Verifique a conta Auth antes de repetir: "+verifyError.message);
+    }
+    return response(200,{deleted:id,message:"Conta e perfil removidos do Supabase Auth e da base de dados."});
+   }
+   return response(400,{error:"Acção desconhecida."});
+ }catch(e){const message=e instanceof Error?e.message:"Erro interno.";console.error("[manage-users]",message);return response(/Sessão|Administrador|autenticada|expirada/i.test(message)?403:400,{error:message});}
+});
