@@ -4364,6 +4364,13 @@ async function saveNota(aid, disc, ano, campo, val) {
     return null;
   }
 
+  // O prazo também é validado aqui, não apenas nos eventos visuais dos campos.
+  const _prazoSaveNota = (typeof _getPrazoInfo === 'function') ? _getPrazoInfo() : null;
+  if (_prazoSaveNota && _prazoSaveNota.expirado && (!currentUser || currentUser.role !== 'admin')) {
+    if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
+    return null;
+  }
+
   // ══ VERIFICAR SE ALUNO ESTÁ DESISTIDO E O BLOQUEIO ESTÁ ACTIVO ══
   // Bloquear lançamento apenas se: aluno está desistido E o admin activou o bloqueio manual
   if (campo !== 'ne' && campo !== 'rec') {
@@ -4492,7 +4499,7 @@ async function saveNota(aid, disc, ano, campo, val) {
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
-  if (typeof _getPrazoInfo === 'function' && currentUser && currentUser.role !== 'admin') {
+  if (typeof _getPrazoInfo === 'function' && (!currentUser || currentUser.role !== 'admin')) {
     const _pz = _getPrazoInfo();
     if (_pz && _pz.expirado) {
       if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
