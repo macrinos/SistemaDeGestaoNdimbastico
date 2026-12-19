@@ -1239,6 +1239,28 @@ async function downloadArchiveRecord(archiveId){
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  renderArchiveValidation(checked,result.data.file_name,archiveId);
 }
+async function downloadArchiveJsonRecord(archiveId){
+ assertAdmin();
+ const client=rawClient();
+ const result=await client.from('academic_year_archives').select('*').eq('id',archiveId).maybeSingle();
+ if(result.error)throw result.error;
+ if(!result.data||result.data.archive_status!=='verified')throw new Error('Arquivo não encontrado ou ainda não verificado.');
+ const downloaded=await client.storage.from(result.data.storage_bucket||'academic-year-archives').download(result.data.storage_path);
+ if(downloaded.error)throw downloaded.error;
+ const checked=await validateArchiveBlob(downloaded.data,result.data.sha256);
+ if(downloaded.data.size!==Number(result.data.file_size_bytes))throw new Error('O tamanho do ZIP não corresponde aos metadados registados.');
+ const files={};
+ for(const entry of checked.manifest.files||[]){
+  const file=checked.zip.file(entry.path);if(!file)throw new Error('Ficheiro em falta: '+entry.path);
+  files[entry.path]=await file.async('string');
+ }
+ const jsonBlob=new Blob([JSON.stringify({format:'SGE_ARCHIVE_JSON_1.1',manifest:checked.manifest,files})],{type:'application/json;charset=utf-8'});
+ if(jsonBlob.size>104857600)throw new Error('O JSON completo excede 100 MB. Utilize a exportação ZIP, que é mais compacta.');
+ const url=URL.createObjectURL(jsonBlob),a=document.createElement('a');
+ a.href=url;a.download=String(result.data.file_name||'arquivo-ano-lectivo.zip').replace(/\.zip$/i,'.json');
+ a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ renderArchiveValidation(checked,result.data.file_name,archiveId);
+}
 async function downloadRestorePointRecord(restoreId){
  assertAdmin();
  const client=rawClient();
@@ -1314,11 +1336,15 @@ async function loadArchiveManager(){
   const years=new Map(closures.map(c=>[String(c.id),c]));
   archives.sort((a,b)=>String(b.uploaded_at||'').localeCompare(String(a.uploaded_at||'')));
   host.innerHTML=archives.length?'<div class="tbl-wrap"><table><thead><tr><th>Ano Lectivo</th><th>Versão</th><th>Tipo</th><th>Ficheiro</th><th>Data</th><th>Acção</th></tr></thead><tbody>'+
-   archives.map(a=>{const c=years.get(String(a.closure_id))||{};return '<tr><td>'+esc(c.school_year||'—')+'</td><td>'+Number(c.closure_version||0)+'</td><td>'+(a.is_test_archive?'Teste reversível':'Final')+'</td><td>'+esc(a.file_name||'ZIP')+'</td><td>'+esc(a.verified_at||a.uploaded_at||'—')+'</td><td><button class="btn btn-s btn-sm" type="button" data-ayl-archive-download="'+esc(a.id)+'">Verificar e exportar</button><button class="btn btn-p btn-sm" type="button" data-ayl-archive-restore="'+esc(a.id)+'">Restaurar</button></td></tr>';}).join('')+
+   archives.map(a=>{const c=years.get(String(a.closure_id))||{};return '<tr><td>'+esc(c.school_year||'—')+'</td><td>'+Number(c.closure_version||0)+'</td><td>'+(a.is_test_archive?'Teste reversível':'Final')+'</td><td>'+esc(a.file_name||'ZIP')+'</td><td>'+esc(a.verified_at||a.uploaded_at||'—')+'</td><td><button class="btn btn-s btn-sm" type="button" data-ayl-archive-download="'+esc(a.id)+'">Exportar ZIP</button><button class="btn btn-s btn-sm" type="button" data-ayl-archive-json="'+esc(a.id)+'">Exportar JSON</button><button class="btn btn-p btn-sm" type="button" data-ayl-archive-restore="'+esc(a.id)+'">Restaurar</button></td></tr>';}).join('')+
    '</tbody></table></div>':'<div class="muted">Ainda não existem arquivos anuais verificados no Supabase.</div>';
   host.querySelectorAll('[data-ayl-archive-download]').forEach(button=>button.addEventListener('click',()=>{
    button.disabled=true;button.textContent='A verificar…';
    downloadArchiveRecord(button.dataset.aylArchiveDownload).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Verificar e exportar';});
+  }));
+  host.querySelectorAll('[data-ayl-archive-json]').forEach(button=>button.addEventListener('click',()=>{
+   button.disabled=true;button.textContent='A preparar JSON…';
+   downloadArchiveJsonRecord(button.dataset.aylArchiveJson).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Exportar JSON';});
   }));
   host.querySelectorAll('[data-ayl-archive-restore]').forEach(button=>button.addEventListener('click',()=>{
    button.disabled=true;button.textContent='A preparar…';
@@ -1342,9 +1368,22 @@ function bindArchiveManager(){
   const host=$('ayl-import-validation');if(host)host.textContent='A validar ZIP e hashes internos…';
   try{
    if(file.name.toLowerCase().endsWith('.json')||file.type==='application/json'){
-    const legacy=JSON.parse(await file.text());
-    if(!legacy||Number(legacy.v)!==4||!Array.isArray(legacy.alunos)||!Array.isArray(legacy.notas))throw new Error('JSON não reconhecido como backup SGE legado.');
-    renderLegacyBackupPreview(legacy,file.name);
+    const parsed=JSON.parse(await file.text());
+    if(parsed?.format==='SGE_ARCHIVE_JSON_1.1'&&parsed.manifest&&parsed.files&&typeof parsed.files==='object'){
+     if(!window.JSZip)throw new Error('A biblioteca ZIP não está disponível nesta versão da aplicação.');
+     const zip=new window.JSZip();
+     for(const entry of parsed.manifest.files||[]){
+      const content=parsed.files[entry.path];
+      if(typeof content!=='string')throw new Error('Conteúdo em falta no JSON: '+entry.path);
+      zip.file(entry.path,content);
+     }
+     zip.file('manifest.json',JSON.stringify(parsed.manifest,null,2));
+     const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+     const checked=await validateArchiveBlob(blob);
+     renderArchiveValidation(checked,file.name);
+    }else if(parsed&&Number(parsed.v)===4&&Array.isArray(parsed.alunos)&&Array.isArray(parsed.notas)){
+     renderLegacyBackupPreview(parsed,file.name);
+    }else throw new Error('JSON não reconhecido como arquivo SGE completo ou backup legado.');
    }else{
     const checked=await validateArchiveBlob(file);renderArchiveValidation(checked,file.name);
    }
