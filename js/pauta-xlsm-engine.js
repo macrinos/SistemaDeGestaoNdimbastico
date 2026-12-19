@@ -1259,7 +1259,30 @@
         // Transladar apenas referências relativas à linha-base da fórmula original.
         const translatedFormula = templateFormula.replace(/(\$?[A-Z]{1,3})(\$?)(\d+)/g,
           (match, column, absoluteRow, rowText) =>
-            Number(rowText) === templateRow && absoluteRow !== '
+            Number(rowText) === templateRow && absoluteRow !== '$'
+              ? column + absoluteRow + row
+              : match);
+        const guardedFormula = 'IF(OR(C'+row+'="",D'+row+'="",E'+row+'=""),"",'+translatedFormula+')';
+        setCellFormula(doc,formulaColumn+row,guardedFormula);
+      }
+    }
+    // Não declarar a ficha completa se faltar numeração, nome ligado à Lista
+    // ou fórmula de data em qualquer aluno efectivo.
+    for (let i=0; i<students.length; i++) {
+      const row = first + i;
+      const ordinalCell = getCell(doc, ordinalColumn + row);
+      const nameCell = getCell(doc, nameColumn + row);
+      if (nodeText(ordinalCell) !== 'Nº ' + (i + 1)) {
+        throw new Error('Numeração incompleta em Dados dos Alunos!' + ordinalColumn + row + '.');
+      }
+      if (!cellFormula(nameCell)) {
+        throw new Error('Identificação do aluno sem fórmula em Dados dos Alunos!' + nameColumn + row + '.');
+      }
+      if (formulaColumn && !cellFormula(getCell(doc, formulaColumn + row))) {
+        throw new Error('Data de nascimento sem fórmula em Dados dos Alunos!' + formulaColumn + row + '.');
+      }
+    }
+    return {written,omitted:Math.max(0,students.length-capacity),capacity};
   }
   function repairBrokenTermReferences(pkg) {
     const started = Date.now();
