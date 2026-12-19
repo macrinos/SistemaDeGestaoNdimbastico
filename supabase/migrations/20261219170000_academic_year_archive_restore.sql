@@ -380,6 +380,23 @@ begin
   v_year := v_job.school_year;
   v_closure := v_job.closure_id;
 
+  -- Bloqueia escritas concorrentes nestas tabelas durante a transacção de reposição.
+  lock table
+    public.alunos, public.notas, public.certificado_medias_ciclo,
+    public.users, public.profiles, public.teacher_permissions, public.teachers,
+    public.cfg, public.config, public.school_settings, public.historico,
+    public.comunicados_store, public.chat_comunicados, public.conversas_privadas, public.msgs_conversas,
+    public.academic_history_curricula, public.academic_history_curriculum_disciplines,
+    public.academic_history_students, public.academic_history_imports, public.academic_history_import_rows,
+    public.academic_history_student_links, public.academic_history_enrollments, public.academic_history_grades,
+    public.academic_year_closures, public.academic_year_results, public.academic_year_identity_reviews,
+    public.academic_year_transitions, public.academic_year_test_snapshots,
+    public.academic_history_import_row_archive, public.operational_academic_years,
+    public.operational_year_import_batches, public.operational_year_import_pending_reviews,
+    public.operational_year_roster_reconcile_batches, public.operational_year_roster_reconcile_items,
+    public.operational_year_roster_reconcile_pending_reviews, public.estatisticas_escolares
+  in share row exclusive mode;
+
   -- Reposição estritamente limitada ao Ano Lectivo seleccionado.
   delete from public.academic_history_grades g
    using public.academic_history_enrollments e
