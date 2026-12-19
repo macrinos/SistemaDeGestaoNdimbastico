@@ -600,6 +600,12 @@ begin
       where item.value ->> 'id' in (
         'main','config_permissoes_professores','desistidos_bloqueio','__cn_decisoes_' || v_year
       );
+    elsif v_table = 'alunos' then
+      -- O arquivo também transporta alunos já criados para o ano seguinte.
+      -- Um restauro anual só pode repor os alunos do ano seleccionado.
+      select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
+      from jsonb_array_elements(v_rows) item(value)
+      where item.value -> 'data' ->> 'anoLectivo' = v_year;
     elsif v_table = 'notas' then
       select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
       from jsonb_array_elements(v_rows) item(value)
