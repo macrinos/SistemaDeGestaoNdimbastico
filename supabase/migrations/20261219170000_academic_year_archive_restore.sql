@@ -229,6 +229,7 @@ begin
   if length(trim(coalesce(p_reason,''))) < 10 then raise exception 'A justificação deve ter pelo menos 10 caracteres.'; end if;
   if p_school_year is null or p_closure_id is null then raise exception 'Ano Lectivo e processo de encerramento são obrigatórios.'; end if;
   if coalesce(p_manifest ->> 'schema_version','') <> '1.1.0'
+     or coalesce(p_manifest ->> 'is_test_archive','false') = 'true'
      or p_manifest ->> 'school_year' <> p_school_year
      or p_manifest ->> 'closure_id' <> p_closure_id::text then
     raise exception 'O arquivo não corresponde ao formato, Ano Lectivo ou processo indicado.';
@@ -238,7 +239,7 @@ begin
     from public.academic_year_archives
     where id = p_source_archive_id and archive_status = 'verified';
     if not found then raise exception 'O arquivo de origem não existe ou não está verificado no Supabase.'; end if;
-    if v_archive.sha256 <> p_source_sha256 or v_archive.closure_id <> p_closure_id then
+    if v_archive.is_test_archive or v_archive.sha256 <> p_source_sha256 or v_archive.closure_id <> p_closure_id then
       raise exception 'Os metadados do arquivo de origem não correspondem ao ZIP validado.';
     end if;
   end if;
