@@ -42,5 +42,5 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /offline-sync-recovery1/);
+  assert.match(sw, /backup-restore1/);
 });
