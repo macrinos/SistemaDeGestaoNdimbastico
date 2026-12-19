@@ -2,7 +2,7 @@
 (function(){
 'use strict';
 const VERSION='0.7.0';
-let installed=false, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, lastClosureIsTest=false, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null, lastPendingIdentityCount=null, lastPendingTransitionCount=null;
+let installed=false, pendingValidatedArchive=null, pendingValidatedArchiveId=null, lastAnalysis=null, lastClosureId=null, lastClosureSchoolYear=null, lastClosureNextYear=null, lastClosureVersion=null, lastClosureReopenReason=null, lastClosurePreviousStatus=null, lastClosureIsTest=false, reviewStarted=false, lastClosureStatus=null, lastArchiveBlob=null, lastArchiveMeta=null, lastTransitionSummary=null, lastPendingIdentityCount=null, lastPendingTransitionCount=null;
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function nextYear(year){
@@ -994,6 +994,156 @@ function renderRows(title,rows){
  rows.map(({student,result})=>'<tr><td>'+esc(student.nome)+'</td><td>'+esc(student.processo||'—')+'</td><td>'+esc(student.classe)+'</td><td>'+esc(student.turma||'—')+'</td><td>'+esc(result.label)+'</td><td>'+esc((result.gradeCheck.missing||[]).join(', ')||'—')+'</td></tr>').join('')+
  '</tbody></table></div></details>';
 }
+const RESTORE_POINT_TABLES=[
+ ['alunos','id'],['notas','id'],['users','id'],['profiles','id'],['teacher_permissions','id'],['teachers','id'],
+ ['cfg','id'],['config','id'],['school_settings','id'],['historico','id'],['comunicados_store','id'],
+ ['chat_comunicados','id'],['conversas_privadas','id'],['msgs_conversas','id'],
+ ['academic_history_curricula','id'],['academic_history_curriculum_disciplines','id'],
+ ['academic_history_students','id'],['academic_history_imports','id'],['academic_history_import_rows','id'],
+ ['academic_history_student_links','id'],['academic_history_enrollments','id'],['academic_history_grades','id'],
+ ['academic_history_audit_log','id'],['academic_year_closures','id'],['academic_year_results','id'],
+ ['academic_year_identity_reviews','id'],['academic_year_transitions','id'],['academic_year_test_snapshots','closure_id'],
+ ['academic_year_audit_log','id'],['academic_history_import_row_archive','id'],
+ ['operational_academic_years','school_year'],['operational_year_import_batches','batch_id'],
+ ['operational_year_import_pending_reviews','review_id'],['operational_year_roster_reconcile_batches','batch_id'],
+ ['operational_year_roster_reconcile_items','id'],['operational_year_roster_reconcile_pending_reviews','review_id'],
+ ['certificado_medias_ciclo','aluno_id'],['estatisticas_escolares','id']
+];
+const RESTORE_ARCHIVE_MAP=[
+ ['alunos','operacional/alunos.json'],['notas','operacional/notas.json'],
+ ['certificado_medias_ciclo','operacional/medias-certificados.json'],
+ ['operational_academic_years','operacional/anos-operacionais.json'],
+ ['operational_year_import_batches','operacional/lotes-importacao.json'],
+ ['operational_year_import_pending_reviews','operacional/revisoes-importacao-pendentes.json'],
+ ['operational_year_roster_reconcile_batches','operacional/lotes-reconciliacao-turmas.json'],
+ ['operational_year_roster_reconcile_items','operacional/itens-reconciliacao-turmas.json'],
+ ['operational_year_roster_reconcile_pending_reviews','operacional/revisoes-reconciliacao-pendentes.json'],
+ ['academic_history_import_row_archive','operacional/arquivo-linhas-importacao-historica.json'],
+ ['estatisticas_escolares','operacional/estatisticas-escolares.json'],
+ ['school_settings','escola/todas-configuracoes-escola.json'],['config','escola/configuracoes-gerais.json'],
+ ['cfg','escola/configuracoes-completas.json'],
+ ['users','utilizadores/registos-operacionais.json'],['profiles','utilizadores/perfis-sem-credenciais.json'],
+ ['teacher_permissions','utilizadores/permissoes-professores.json'],
+ ['teachers','professores/registos-e-atribuicoes.json'],
+ ['comunicados_store','comunicacao/comunicados.json'],['chat_comunicados','comunicacao/comunicados-chat.json'],
+ ['conversas_privadas','comunicacao/conversas-privadas.json'],['msgs_conversas','comunicacao/mensagens-conversas.json'],
+ ['academic_history_students','historico/identidades.json'],
+ ['academic_history_student_links','historico/ligacoes-ano-corrente.json'],
+ ['academic_history_enrollments','historico/matriculas-todas-as-classes-e-anos.json'],
+ ['academic_history_grades','historico/classificacoes.json'],
+ ['academic_history_curricula','historico/curriculos.json'],
+ ['academic_history_curriculum_disciplines','historico/disciplinas-curriculares.json'],
+ ['academic_history_imports','historico/importacoes.json'],
+ ['academic_history_import_rows','historico/linhas-importadas.json'],
+ ['academic_year_closures','encerramento/processo.json'],
+ ['academic_year_results','encerramento/resultados.json'],
+ ['academic_year_identity_reviews','encerramento/revisoes-identidade.json'],
+ ['academic_year_transitions','encerramento/transicoes.json'],
+ ['academic_year_test_snapshots','encerramento/fotografia-teste-reversivel.json'],
+ ['historico','auditoria/historico-legado-relacionado.json']
+];
+async function buildRestorePointZip(client,schoolYear,restoreId,statusHost){
+ const zip=new JSZip(),files=[];
+ for(let i=0;i<RESTORE_POINT_TABLES.length;i++){
+  const [table,order]=RESTORE_POINT_TABLES[i];
+  if(statusHost)statusHost.textContent='A criar cópia prévia: '+table+' ('+(i+1)+'/'+RESTORE_POINT_TABLES.length+')…';
+  const rows=await fetchAllRows(client,table,null,order);
+  const path='tables/'+table+'.json',content=JSON.stringify(rows);
+  const hash=await sha256Hex(content),bytes=new TextEncoder().encode(content);
+  files.push({path,sha256:hash,size_bytes:bytes.byteLength,records:rows.length});
+  zip.file(path,content);
+ }
+ const manifest={schema_version:'restore-point-1.0.0',restore_id:restoreId,created_at:new Date().toISOString(),active_school_year:String(window.S?.ano||''),restoring_school_year:schoolYear,credentials_included:false,auth_users_included:false,files};
+ zip.file('manifest.json',JSON.stringify(manifest,null,2));
+ const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
+ if(blob.size>104857600)throw new Error('A cópia pré-restauro excede o limite de 100 MB do Storage ('+blob.size+' bytes). O restauro foi cancelado sem alterar dados.');
+ return {blob,manifest};
+}
+async function stageArchiveForRestore(client,restoreId,zip,statusHost){
+ for(const [table,path] of RESTORE_ARCHIVE_MAP){
+  const file=zip.file(path);
+  if(!file)throw new Error('O arquivo não contém '+path+'.');
+  const rows=JSON.parse(await file.async('string'));
+  if(!Array.isArray(rows))throw new Error('O conteúdo de '+path+' não é uma lista de registos.');
+  const chunks=Math.max(1,Math.ceil(rows.length/100));
+  for(let index=0;index<chunks;index++){
+   if(statusHost)statusHost.textContent='A preparar '+table+': bloco '+(index+1)+'/'+chunks+'…';
+   const batch=rows.slice(index*100,(index+1)*100);
+   const staged=await client.rpc('stage_academic_year_restore_chunk',{
+    p_restore_id:restoreId,p_table_name:table,p_chunk_index:index,p_rows:batch
+   });
+   if(staged.error)throw new Error('Falha ao preparar '+table+': '+staged.error.message);
+  }
+ }
+}
+async function performArchiveRestore(checked,sourceArchiveId,label){
+ assertAdmin();
+ const manifest=checked?.manifest,blob=checked?.blob,zip=checked?.zip;
+ if(!manifest||!zip||!(blob instanceof Blob))throw new Error('Arquivo validado incompleto.');
+ if(manifest.schema_version!=='1.1.0')throw new Error('Este arquivo não contém o formato integral 1.1.0. Só é possível restaurar arquivos novos; os antigos podem ser exportados e consultados.');
+ if(!manifest.closure_id||!manifest.school_year)throw new Error('O arquivo não identifica o Ano Lectivo e o processo de encerramento.');
+ const accepted=window.confirm('RESTAURAR O ANO LECTIVO '+manifest.school_year+'?\n\nOs registos operacionais, matrículas, classificações e decisões desse ano serão substituídos pelos dados do arquivo. Os outros anos não serão eliminados. Será criada primeiro uma cópia integral do estado actual. Esta operação é administrativa e ficará auditada.');
+ if(!accepted)return null;
+ const reason=window.prompt('Justificação obrigatória para o restauro (mínimo 10 caracteres):');
+ if(reason===null)return null;
+ if(String(reason).trim().length<10)throw new Error('A justificação deve ter pelo menos 10 caracteres.');
+ const host=$('ayl-import-validation');
+ const report=message=>{if(host)host.insertAdjacentHTML('beforeend','<div class="muted" style="font-size:12px;margin-top:8px">'+esc(message)+'</div>');};
+ const client=rawClient(),sourceSha=await sha256Hex(blob);
+ let restoreId=null;
+ try{
+  report('A registar o processo de restauro…');
+  const begun=await client.rpc('begin_academic_year_restore',{
+   p_source_archive_id:sourceArchiveId||null,p_school_year:String(manifest.school_year),
+   p_closure_id:manifest.closure_id,p_source_sha256:sourceSha,p_manifest:manifest,p_reason:String(reason).trim()
+  });
+  if(begun.error)throw begun.error;
+  restoreId=begun.data;
+  if(!restoreId)throw new Error('O Supabase não devolveu o identificador do restauro.');
+
+  const point=await buildRestorePointZip(client,manifest.school_year,restoreId,host);
+  const pointSha=await sha256Hex(point.blob);
+  const pointPath='restore-points/'+restoreId+'/'+pointSha+'.zip';
+  report('A guardar a cópia pré-restauro no Storage privado…');
+  const upload=await client.storage.from('academic-year-archives').upload(pointPath,point.blob,{
+   contentType:'application/zip',cacheControl:'0',upsert:false
+  });
+  if(upload.error)throw upload.error;
+  const verification=await client.storage.from('academic-year-archives').download(pointPath);
+  if(verification.error)throw verification.error;
+  if(await sha256Hex(verification.data)!==pointSha||verification.data.size!==point.blob.size)throw new Error('A cópia pré-restauro não passou na verificação SHA-256.');
+  const attached=await client.rpc('attach_academic_year_restore_point',{
+   p_restore_id:restoreId,p_storage_path:pointPath,p_sha256:pointSha,
+   p_file_size_bytes:point.blob.size,p_manifest:point.manifest
+  });
+  if(attached.error)throw attached.error;
+
+  await stageArchiveForRestore(client,restoreId,zip,host);
+  report('Dados preparados. A executar a reposição transaccional do Ano Lectivo…');
+  const applied=await client.rpc('apply_academic_year_restore',{p_restore_id:restoreId});
+  if(applied.error)throw applied.error;
+  report('Restauro concluído. Cópia prévia: '+pointPath+' · SHA-256: '+pointSha);
+  if(window.toast)window.toast('Ano Lectivo '+manifest.school_year+' restaurado. A aplicação será actualizada.','success',8000);
+  window.setTimeout(()=>window.location.reload(),1800);
+  return applied.data;
+ }catch(error){
+  report('Restauro não aplicado. Processo: '+(restoreId||'não iniciado')+'. A cópia prévia, se já criada, permanece no Storage. '+(error.message||String(error)));
+  throw error;
+ }
+}
+async function restoreArchiveRecord(archiveId){
+ assertAdmin();
+ const client=rawClient();
+ const result=await client.from('academic_year_archives').select('*').eq('id',archiveId).maybeSingle();
+ if(result.error)throw result.error;
+ if(!result.data||result.data.archive_status!=='verified')throw new Error('Arquivo não encontrado ou ainda não verificado.');
+ const downloaded=await client.storage.from(result.data.storage_bucket||'academic-year-archives').download(result.data.storage_path);
+ if(downloaded.error)throw downloaded.error;
+ const checked=await validateArchiveBlob(downloaded.data,result.data.sha256);
+ if(downloaded.data.size!==Number(result.data.file_size_bytes))throw new Error('O tamanho do ZIP não corresponde aos metadados registados.');
+ renderArchiveValidation(checked,result.data.file_name,archiveId);
+ return performArchiveRestore(checked,archiveId,result.data.file_name);
+}
 async function validateArchiveBlob(blob,expectedSha){
  if(!(blob instanceof Blob)||!blob.size)throw new Error('Ficheiro de arquivo vazio ou inválido.');
  if(expectedSha){
@@ -1016,7 +1166,7 @@ async function validateArchiveBlob(blob,expectedSha){
   if(digest!==entry.sha256.toLowerCase())throw new Error('Integridade falhou em '+entry.path+'.');
   verified.push({path:entry.path,records:Number(entry.records||0),size:Number(entry.size_bytes||0)});
  }
- return {manifest,files:verified,zip};
+ return {manifest,files:verified,zip,blob};
 }
 function renderArchiveValidation(result,label){
  const host=$('ayl-import-validation');if(!host)return;
