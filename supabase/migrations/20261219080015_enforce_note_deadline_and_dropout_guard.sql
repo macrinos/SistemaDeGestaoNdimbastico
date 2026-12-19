@@ -74,21 +74,21 @@ BEGIN
   -- disciplina ou ano lectivo por um UPDATE. Campos legados nulos podem ser
   -- preenchidos, mas uma identidade já definida torna-se imutável.
   IF TG_OP = 'UPDATE' THEN
-    IF NULLIF(OLD.data ->> 'alunoId', '') IS NOT NULL
+    IF NULLIF(btrim(OLD.data ->> 'alunoId'), '') IS NOT NULL
        AND NEW.data ->> 'alunoId' IS DISTINCT FROM OLD.data ->> 'alunoId' THEN
       RAISE EXCEPTION USING
         ERRCODE = '42501',
         MESSAGE = 'SGE_NOTE_IDENTITY_IMMUTABLE',
         DETAIL = 'O aluno associado a uma nota existente não pode ser alterado.';
     END IF;
-    IF NULLIF(OLD.data ->> 'disciplina', '') IS NOT NULL
+    IF NULLIF(btrim(OLD.data ->> 'disciplina'), '') IS NOT NULL
        AND NEW.data ->> 'disciplina' IS DISTINCT FROM OLD.data ->> 'disciplina' THEN
       RAISE EXCEPTION USING
         ERRCODE = '42501',
         MESSAGE = 'SGE_NOTE_IDENTITY_IMMUTABLE',
         DETAIL = 'A disciplina associada a uma nota existente não pode ser alterada.';
     END IF;
-    IF NULLIF(OLD.data ->> 'anoLectivo', '') IS NOT NULL
+    IF NULLIF(btrim(OLD.data ->> 'anoLectivo'), '') IS NOT NULL
        AND NEW.data ->> 'anoLectivo' IS DISTINCT FROM OLD.data ->> 'anoLectivo' THEN
       RAISE EXCEPTION USING
         ERRCODE = '42501',
@@ -98,9 +98,9 @@ BEGIN
   END IF;
 
   IF v_note_changed AND (
-    NULLIF(NEW.data ->> 'alunoId', '') IS NULL
-    OR NULLIF(NEW.data ->> 'disciplina', '') IS NULL
-    OR NULLIF(NEW.data ->> 'anoLectivo', '') IS NULL
+    NULLIF(btrim(NEW.data ->> 'alunoId'), '') IS NULL
+    OR NULLIF(btrim(NEW.data ->> 'disciplina'), '') IS NULL
+    OR NULLIF(btrim(NEW.data ->> 'anoLectivo'), '') IS NULL
   ) THEN
     RAISE EXCEPTION USING
       ERRCODE = '42501',
@@ -117,7 +117,7 @@ BEGIN
   -- matching saveNota()/salvarNotaLocal() in the client.
   IF current_setting('sge.allow_xlsm_import', true) IS DISTINCT FROM 'on'
      AND v_max_dropout_tri IS NOT NULL
-     AND NULLIF(NEW.data ->> 'alunoId', '') IS NOT NULL THEN
+     AND NULLIF(btrim(NEW.data ->> 'alunoId'), '') IS NOT NULL THEN
 
     SELECT COALESCE(c.data ->> 'bloqueado' = 'true', false)
       INTO v_dropout_enabled

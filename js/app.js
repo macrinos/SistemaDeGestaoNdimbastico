@@ -3705,7 +3705,7 @@ async function loadUsers() {
       : (u.role === 'teacher' ? '<div style="font-size:11px;color:#f59e0b;margin-top:3px">⚠️ Sem disciplinas definidas</div>' : '');
     const profBadge = u.role === 'teacher' ? '<span style="font-size:10px;background:#3b82f6;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">PROF</span>' : '';
     const discBtn = u.role === 'teacher'
-      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+u.id+'" data-nome="'+escAttr(u.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
+      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+escAttr(u.id)+'" data-nome="'+escAttr(u.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
       : '';
     // ── FIX2: Verificar se este utilizador é o VIP (primeiro admin criado) ──
     // O botão eliminar NÃO é mostrado para o utilizador VIP, excepto ao próprio VIP
@@ -3724,8 +3724,8 @@ async function loadUsers() {
       + '</div>'
       + '<div style="display:flex;gap:6px;flex-wrap:wrap">'
       + discBtn
-      + '<button class="btn btn-s btn-xs btn-edit-user" data-uid="'+u.id+'" data-nome="'+escAttr(u.nome||'')+'">✏️ Editar</button>'
-      + '<button class="btn btn-s btn-xs btn-notif-user" data-uid="'+u.id+'" title="Reenviar notificação de aprovação">🔔</button>'
+      + '<button class="btn btn-s btn-xs btn-edit-user" data-uid="'+escAttr(u.id)+'" data-nome="'+escAttr(u.nome||'')+'">✏️ Editar</button>'
+      + '<button class="btn btn-s btn-xs btn-notif-user" data-uid="'+escAttr(u.id)+'" title="Reenviar notificação de aprovação">🔔</button>'
       + btnEliminar
       + '</div>'
       + '</div>';
