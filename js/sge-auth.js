@@ -360,31 +360,21 @@
     }
     // O VIP é validado no servidor pela data original de criação do perfil.
     // O espelho legado preserva createdAt; nunca o substitui pela data do último login.
-    data.isVip = false;
+    // A identidade VIP da interface é determinada pelo e-mail autenticado no Supabase Auth.
+    // As operações privilegiadas continuam autorizadas exclusivamente pela Edge Function.
+    data.isVip = data.role === 'admin' &&
+      String(session.user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
     if (data.role === 'admin') {
-      let existingMirror = null;
-      const mirrorRead = await withTimeout(
-        client.from('users').select('data').eq('id', data.id).maybeSingle(),
-        5000, 'Tempo limite ao ler o espelho de utilizador.'
-      ).catch(error => ({ error }));
-      if (mirrorRead.error) console.warn('[SGE-AUTH] Não foi possível ler o espelho de utilizador:', mirrorRead.error.message);
-      else existingMirror = mirrorRead.data;
       const legacyUser = {
         id: data.id, nome: data.full_name || session.user.email, email: data.email || session.user.email,
         cargo: cargoLabel(data.role), role: 'admin', status: 'approved', disciplinas: data.disciplinas || [],
-        createdAt: data.created_at || (existingMirror && existingMirror.data && existingMirror.data.createdAt) || new Date().toISOString()
+        createdAt: data.created_at || new Date().toISOString()
       };
       const mirrorWrite = await withTimeout(
         client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' }),
         5000, 'Tempo limite ao actualizar o espelho do perfil.'
       ).catch(error => ({ error }));
       if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
-      const vipCheck = await withTimeout(
-        client.functions.invoke('manage-users', { body: { action: 'check_admin_vip' } }),
-        5000, 'Tempo limite ao validar o estatuto VIP.'
-      ).catch(error => ({ error }));
-      if (vipCheck.error) console.warn('[SGE-AUTH] Não foi possível validar o estatuto VIP; as áreas administrativas ficam bloqueadas:', vipCheck.error.message);
-      data.isVip = !vipCheck.error && !!(vipCheck.data && vipCheck.data.isVip === true);
     }
 
     let teacherExtra = {};
