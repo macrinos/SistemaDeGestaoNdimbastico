@@ -956,8 +956,11 @@
   const _AUTO_SYNC_INTERVALS = [300000, 1800000, 3600000, 86400000, 0];
   function _getAutoSyncIntervalMs() {
     try {
-      const value = Number(localStorage.getItem('sge_autosync_interval'));
-      if (_AUTO_SYNC_INTERVALS.includes(value)) return value;
+      const stored = localStorage.getItem('sge_autosync_interval');
+      if (stored !== null && stored !== '') {
+        const value = Number(stored);
+        if (_AUTO_SYNC_INTERVALS.includes(value)) return value;
+      }
     } catch (_) {}
     return 300000;
   }
