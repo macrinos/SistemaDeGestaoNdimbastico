@@ -20,7 +20,8 @@ test('o login offline exige email, palavra-passe correcta e perfil activo ainda 
   assert.match(auth, /readOfflineProfile\(credential\.userId\)/);
   assert.match(auth, /cached\.profile\.status !== 'active'/);
   assert.match(auth, /OFFLINE_PROFILE_MAX_AGE\s*=\s*7 \* 24 \* 60 \* 60 \* 1000/);
-  assert.match(auth, /if \(!navigator\.onLine \|\| !client\)[\s\S]*?enterWithOfflineCredentials\(email, password\)/);
+  assert.match(auth, /if \(!navigator\.onLine\)[\s\S]*?enterWithOfflineCredentials\(email, password\)/);
+  assert.match(auth, /if \(!client\)[\s\S]*?enterWithOfflineCredentials\(email, password\)/);
 });
 
 test('terminar sessão não apaga a credencial offline previamente validada', () => {
