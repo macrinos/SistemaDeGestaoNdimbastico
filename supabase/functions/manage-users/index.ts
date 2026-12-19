@@ -359,7 +359,7 @@ Deno.serve(async(req:Request)=>{
    const teacherRows=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
    const staffRows=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[];
    const profiles=await listAllRows(db,"profiles","id,role,status","created_at",500);
-   const profileById=new Map(profiles.map((p:any)=>[String(p.id),p]));
+   const profileById=new Map<string,any>(profiles.map((p:any):[string,any]=>[String(p.id),p]));
    const authUsers=await listAllAuthUsers(db.auth.admin,1000);
    let reconciledTeachers=0,reconciledStaff=0,skipped=0;
    const failed:any[]=[];
