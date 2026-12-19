@@ -6244,6 +6244,14 @@ function _sgeRosterProcessValue(aluno){
   const valor=/^\d+$/.test(processo)?Number(processo):0;
   return Number.isFinite(valor)&&valor>0?valor:0;
 }
+function _sgeRosterSourceOrderValue(aluno){
+  const candidatos=[aluno&&aluno.ordemOriginal,aluno&&aluno.numeroOrdem,aluno&&aluno.nOrdem,aluno&&aluno.ordem];
+  for(const candidato of candidatos){
+    const valor=Number(candidato);
+    if(Number.isFinite(valor)&&valor>0)return valor;
+  }
+  return 0;
+}
 function _sgeRosterOrderMap(alunos){
   const grupos=new Map(),resultado=new Map();
   (alunos||[]).forEach((aluno,index)=>{
@@ -6255,9 +6263,13 @@ function _sgeRosterOrderMap(alunos){
   grupos.forEach(itens=>{
     const antigos=itens.filter(x=>!_sgeRosterExplicitOrderValue(x.aluno));
     const comOrdem=itens.filter(x=>_sgeRosterExplicitOrderValue(x.aluno)>0);
-    // Para registos antigos, usar o Nº de processo numérico; se não existir,
-    // manter a posição recebida do IndexedDB como último critério estável.
+    // Para registos antigos, respeitar primeiro o nº de ordem original do Excel.
+    // O nº de processo é apenas um último fallback quando não existe essa referência.
     antigos.sort((a,b)=>{
+      const oa=_sgeRosterSourceOrderValue(a.aluno),ob=_sgeRosterSourceOrderValue(b.aluno);
+      if(oa&&ob&&oa!==ob)return oa-ob;
+      if(oa&&!ob)return -1;
+      if(ob&&!oa)return 1;
       const pa=_sgeRosterProcessValue(a.aluno),pb=_sgeRosterProcessValue(b.aluno);
       if(pa&&pb&&pa!==pb)return pa-pb;
       if(pa&&!pb)return -1;
