@@ -1258,6 +1258,20 @@ async function downloadRestorePointRecord(restoreId){
  a.href=url;a.download='copia-pre-restauro-'+String(job.school_year).replace(/[^A-Za-z0-9_-]+/g,'-')+'-'+restoreId+'.zip';
  a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
+async function cancelRestoreRecord(restoreId){
+ assertAdmin();
+ const reason=window.prompt('Justificação para cancelar o processo de restauro (mínimo 10 caracteres):');
+ if(reason===null)return null;
+ if(String(reason).trim().length<10)throw new Error('A justificação deve ter pelo menos 10 caracteres.');
+ const result=await rawClient().rpc('cancel_academic_year_restore',{
+  p_restore_id:restoreId,p_reason:String(reason).trim()
+ });
+ if(result.error)throw result.error;
+ if(result.data==='applied')window.toast?.('Este restauro já foi aplicado; não foi cancelado.','warning',7000);
+ else window.toast?.('Processo de restauro cancelado. As gravações foram desbloqueadas.','success',6000);
+ await loadRestoreHistory();
+ return result.data;
+}
 async function loadRestoreHistory(){
  const host=$('ayl-restore-history');if(!host)return;
  try{
@@ -1265,11 +1279,15 @@ async function loadRestoreHistory(){
   jobs.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
   host.innerHTML='<h5 style="margin:14px 0 7px">Cópias criadas antes dos restauros</h5>'+
    (jobs.length?'<div class="tbl-wrap"><table><thead><tr><th>Ano</th><th>Estado</th><th>Data</th><th>Cópia anterior</th></tr></thead><tbody>'+
-   jobs.map(job=>'<tr><td>'+esc(job.school_year)+'</td><td>'+esc(job.status)+'</td><td>'+esc(job.created_at||'—')+'</td><td>'+(job.restore_point_storage_path?'<button class="btn btn-s btn-sm" type="button" data-ayl-restore-point="'+esc(job.id)+'">Descarregar e verificar</button>':'Ainda não criada')+'</td></tr>').join('')+
+   jobs.map(job=>'<tr><td>'+esc(job.school_year)+'</td><td>'+esc(job.status)+'</td><td>'+esc(job.created_at||'—')+'</td><td>'+(job.restore_point_storage_path?'<button class="btn btn-s btn-sm" type="button" data-ayl-restore-point="'+esc(job.id)+'">Descarregar e verificar</button>':'Ainda não criada')+(job.status==='staging'?' <button class="btn btn-s btn-sm" type="button" data-ayl-restore-cancel="'+esc(job.id)+'">Cancelar</button>':'')+'</td></tr>').join('')+
    '</tbody></table></div>':'<div class="muted">Ainda não foram executados restauros.</div>');
   host.querySelectorAll('[data-ayl-restore-point]').forEach(button=>button.addEventListener('click',()=>{
    button.disabled=true;button.textContent='A verificar…';
    downloadRestorePointRecord(button.dataset.aylRestorePoint).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Descarregar e verificar';});
+  }));
+  host.querySelectorAll('[data-ayl-restore-cancel]').forEach(button=>button.addEventListener('click',()=>{
+   button.disabled=true;button.textContent='A cancelar…';
+   cancelRestoreRecord(button.dataset.aylRestoreCancel).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Cancelar';});
   }));
  }catch(error){
   host.innerHTML='<div class="muted" style="font-size:12px">Histórico de cópias pré-restauro disponível depois de aplicar a migração do módulo.</div>';
