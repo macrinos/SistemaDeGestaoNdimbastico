@@ -1090,7 +1090,7 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
  if(!manifest||!zip||!(blob instanceof Blob))throw new Error('Arquivo validado incompleto.');
  if(manifest.schema_version!=='1.1.0')throw new Error('Este arquivo não contém o formato integral 1.1.0. Só é possível restaurar arquivos novos; os antigos podem ser exportados e consultados.');
  if(!manifest.closure_id||!manifest.school_year)throw new Error('O arquivo não identifica o Ano Lectivo e o processo de encerramento.');
- const accepted=window.confirm('RESTAURAR O ANO LECTIVO '+manifest.school_year+'?\n\nOs registos operacionais, matrículas, classificações e decisões desse ano serão substituídos pelos dados do arquivo. Os outros anos não serão eliminados. Será criada primeiro uma cópia integral do estado actual. Esta operação é administrativa e ficará auditada.');
+ const accepted=window.confirm('RESTAURAR O ANO LECTIVO '+manifest.school_year+'?\n\nOs registos operacionais, matrículas, classificações e decisões desse ano serão substituídos pelos dados do arquivo. Os outros anos não serão eliminados. Será criada primeiro uma cópia prévia das tabelas e configurações actuais, sem credenciais Auth. Esta operação é administrativa e ficará auditada.');
  if(!accepted)return null;
  const reason=window.prompt('Justificação obrigatória para o restauro (mínimo 10 caracteres):');
  if(reason===null)return null;
@@ -1185,7 +1185,7 @@ function renderArchiveValidation(result,label,sourceArchiveId=null){
   '<div class="tbl-wrap"><table><thead><tr><th>Conteúdo</th><th>Registos</th></tr></thead><tbody>'+
   result.files.map(f=>'<tr><td>'+esc(f.path)+'</td><td>'+Number(f.records||0)+'</td></tr>').join('')+
   '</tbody></table></div>'+
-  (m.schema_version==='1.1.0'?'<div style="margin-top:10px"><button class="btn btn-p btn-sm" type="button" id="ayl-restore-validated">↻ Restaurar este Ano Lectivo</button><div id="ayl-restore-progress" class="muted" style="font-size:12px;margin-top:7px">Antes da reposição será criada e verificada uma cópia integral do estado actual.</div></div>':'<div class="alert a-w" style="margin-top:10px">Este formato pode ser consultado e exportado, mas não contém todos os dados necessários ao restauro integral.</div>');
+  (m.schema_version==='1.1.0'?'<div style="margin-top:10px"><button class="btn btn-p btn-sm" type="button" id="ayl-restore-validated">↻ Restaurar este Ano Lectivo</button><div id="ayl-restore-progress" class="muted" style="font-size:12px;margin-top:7px">Antes da reposição será criada e verificada uma cópia das tabelas e configurações actuais, sem credenciais Auth.</div></div>':'<div class="alert a-w" style="margin-top:10px">Este formato pode ser consultado e exportado, mas não contém todos os dados necessários ao restauro integral.</div>');
  $('ayl-restore-validated')?.addEventListener('click',async event=>{
   const button=event.currentTarget,status=$('ayl-restore-progress');
   button.disabled=true;button.textContent='A preparar restauro…';
