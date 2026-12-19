@@ -1336,6 +1336,7 @@
   async function _flushLocalWriteQueue(silent) {
     if (_restauroEmCurso) return { enviados: 0, falhas: [], paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
+    if (!_inicializado) { await _arrancar(); return { enviados: 0, falhas: [], resetInvalidated: true }; }
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise) {
       clearTimeout(_localWriteTimer);
@@ -1383,6 +1384,7 @@
   async function _flushPendingDeletes() {
     if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (!_inicializado) { await _arrancar(); return { enviados: 0, falhas: 0, resetInvalidated: true }; }
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
       return { enviados: 0, falhas: 0 };
