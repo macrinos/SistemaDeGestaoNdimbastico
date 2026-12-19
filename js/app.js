@@ -16604,8 +16604,9 @@ async function _injectResetSenhaSection() {
     const t=type==='mp'?gv('mp-trm'):type==='pt'?gv('pt-trm'):gv('pg-trm');
     const d=type==='mp'?gv('mp-dis'):'';
     const tri=type==='mp'?gv('mp-tri')||'1':type==='pt'?gv('pt-tri')||'1':'';
+    const viewState=type==='mp'?String(!!window._mpDesistidosBloqueados):String(!!window._sgeMostrarNotasDesistidos);
     if(!c||!t||(type==='mp'&&!d))return null;
-    return [user,String(currentUser.role||''),String(S.ano||''),c,t,d,tri].join('|');
+    return [user,String(currentUser.role||''),String(S.ano||''),c,t,d,tri,viewState].join('|');
   }
   function containerFor(type){
     return document.getElementById(type==='mp'?'mp-container':type==='pt'?'pt-container':'pg-container');
@@ -16635,7 +16636,8 @@ async function _injectResetSenhaSection() {
   }
   async function renderCached(type,original){
     const key=keyFor(type),container=containerFor(type);
-    if(!key||!container)return original.call(this);
+    if(!container)return original.call(this);
+    if(!key){storeCurrent(type);current[type]=null;return original.call(this);}
     if(type==='mp'&&window.__SGE_PAUTA_FORCE_PERMISSION_CHECK&&currentUser&&currentUser.role==='teacher'){
       window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=false;
       try{
