@@ -740,6 +740,8 @@ async function archiveCurrentClosure(){
    return context.includes(year);
   });
   const yearAudit=await fetchAllRows(client,'academic_year_audit_log',q=>q.eq('closure_id',lastClosureId));
+  // O ZIP representa o estado arquivado, não o estado transitório anterior ao RPC de registo.
+  const archivedClosure={...closure,status:'archived',archived_at:closure.archived_at||new Date().toISOString()};
   // Fotografia complementar: estrutura escolar, contas/perfis e comunicação institucional.
   // Nunca são exportadas credenciais, tokens ou sessões de auth.users.
   const [
@@ -809,7 +811,7 @@ async function archiveCurrentClosure(){
    'historico/linhas-importadas.json':importRows,
    'historico/auditoria-importacoes.json':historyAudit,
    'auditoria/historico-legado-relacionado.json':legacyAudit,
-   'encerramento/processo.json':[closure],
+   'encerramento/processo.json':[archivedClosure],
    'encerramento/resultados.json':results,
    'encerramento/decisoes-conselho.json':councilDecisions,
    'encerramento/revisoes-identidade.json':identityReviews,
