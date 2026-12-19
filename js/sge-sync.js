@@ -1267,6 +1267,7 @@
   // Eliminações offline: tombstones persistentes para não perder deletes
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
+  let _legacyDeleteWarningShown = false;
   async function _flushPendingDeletes() {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     const fb = _SB();
@@ -1278,11 +1279,19 @@
     for (const item of pendentes || []) {
       if (!item || !item.id || !item.table || !item.recordId) continue;
       if (!_canSyncStore(item.store, { id: item.recordId })) continue;
+      // Tombstones antigos não registavam o papel de quem os criou. Não os
+      // executar automaticamente: podem ter sido gerados pela antiga limpeza
+      // local da cache de professores e causar eliminações reais no servidor.
+      if ((item.store === 'alunos' || item.store === 'notas') &&
+          (!item.deletedByRole || (item.store === 'alunos' && item.deletedByRole !== 'admin'))) {
+        bloqueadas++;
+        continue;
+      }
       if (!porTabela.has(item.table)) porTabela.set(item.table, []);
       porTabela.get(item.table).push(item);
     }
 
-    let enviados = 0, falhas = 0, conflitos = 0;
+    let enviados = 0, falhas = 0, conflitos = 0, bloqueadas = 0;
     // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
     // getDoc + DELETE individuais para cada tombstone offline.
     for (const [table, items] of porTabela) {
@@ -1343,24 +1352,31 @@
       }
     }
 
+    if (bloqueadas && !_legacyDeleteWarningShown) {
+      _legacyDeleteWarningShown = true;
+      console.warn('[SGE-SYNC] Existem eliminações antigas sem papel de origem; ficaram bloqueadas para revisão e não foram aplicadas ao servidor:', bloqueadas);
+    }
     if (conflitos) console.warn('[SGE-SYNC] Eliminações canceladas para preservar versões remotas mais recentes:', conflitos);
     if (enviados) console.log('[SGE-SYNC] Eliminações offline reconciliadas:', enviados);
     if (falhas && _isOnline()) {
       clearTimeout(_deleteFlushTimer);
       _deleteFlushTimer = setTimeout(() => _flushPendingDeletes(), 20000);
     }
-    return { enviados, falhas };
+    return { enviados, falhas, bloqueadas };
   }
 
   function registarEliminacao(store, id) {
     if (window.__SGE_SUPPRESS_REMOTE_APPLY || !store || id === undefined || id === null) return false;
     const table = _STORE_TO_TABLE[store];
     if (!table || !_canSyncStore(store, { id: String(id) })) return false;
+    const user = _currentUser();
+    if (store === 'alunos' && (!user || user.role !== 'admin')) return false;
     const item = {
       id: table + '/' + String(id),
       store, table, recordId: String(id),
       deletedAt: Date.now(),
-      deletedBy: (_currentUser() && _currentUser().id) || null
+      deletedBy: (user && user.id) || null,
+      deletedByRole: (user && user.role) || null
     };
     _dbPut('sync_deletions', item).then(() => {
       clearTimeout(_deleteFlushTimer);
