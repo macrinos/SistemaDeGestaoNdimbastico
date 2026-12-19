@@ -328,8 +328,6 @@ begin
     raise exception 'O arquivo não corresponde ao formato, Ano Lectivo ou processo indicado.';
   end if;
   if coalesce(p_source_sha256,'') !~ '^[0-9a-f]{64}
-
-  insert into public.academic_year_restore_jobs(
     source_archive_id, closure_id, school_year, source_sha256, source_manifest, reason, created_by
   ) values (
     p_source_archive_id, p_closure_id, p_school_year, p_source_sha256, p_manifest, trim(p_reason), auth.uid()
