@@ -48,12 +48,19 @@
 
   function ensureInviteButton() {
     const actions = document.querySelector('#tab-users .sh-actions');
-    if (!actions || actions.querySelector('#btn-invite-user')) return;
-    const button = document.createElement('button');
-    button.id = 'btn-invite-user'; button.className = 'btn btn-p btn-sm';
-    button.textContent = '＋ Criar utilizador';
+    if (!actions) return;
+    let button = actions.querySelector('#btn-invite-user');
+    if (!button) {
+      button = document.createElement('button');
+      button.id = 'btn-invite-user';
+      button.className = 'btn btn-p btn-sm';
+      button.type = 'button';
+      button.textContent = '＋ Criar utilizador';
+      actions.prepend(button);
+    }
+    if (button.dataset.sgeInviteBound === '1') return;
+    button.dataset.sgeInviteBound = '1';
     button.addEventListener('click', function(){ editor(null); });
-    actions.prepend(button);
   }
 
   function checks(id, items, selected, labelFn) {
