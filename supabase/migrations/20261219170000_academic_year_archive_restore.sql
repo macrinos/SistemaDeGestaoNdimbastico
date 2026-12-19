@@ -32,6 +32,55 @@ create table if not exists public.academic_year_restore_staging (
   primary key (restore_id, table_name, chunk_index)
 );
 
+create or replace function private.sge_block_writes_during_academic_restore()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public, private
+as $
+begin
+  if current_setting('app.sge_restore', true) = 'on' then
+    if tg_op = 'DELETE' then return old; else return new; end if;
+  end if;
+  if exists (
+    select 1 from public.academic_year_restore_jobs
+    where status = 'staging'
+      and created_at > now() - interval '2 hours'
+  ) then
+    raise exception 'O sistema está a preparar/restaurar um Ano Lectivo. As gravações estão temporariamente bloqueadas; tente novamente dentro de instantes.'
+      using errcode = '55006';
+  end if;
+  if tg_op = 'DELETE' then return old; else return new; end if;
+end;
+$;
+
+do $
+declare
+  v_table text;
+  v_tables text[] := array[
+    'alunos','notas','certificado_medias_ciclo','users','profiles','teacher_permissions','teachers',
+    'cfg','config','school_settings','historico','comunicados_store','chat_comunicados',
+    'conversas_privadas','msgs_conversas','academic_history_curricula',
+    'academic_history_curriculum_disciplines','academic_history_students','academic_history_imports',
+    'academic_history_import_rows','academic_history_student_links','academic_history_enrollments',
+    'academic_history_grades','academic_year_closures','academic_year_results',
+    'academic_year_identity_reviews','academic_year_transitions','academic_year_test_snapshots',
+    'academic_history_import_row_archive','operational_academic_years',
+    'operational_year_import_batches','operational_year_import_pending_reviews',
+    'operational_year_roster_reconcile_batches','operational_year_roster_reconcile_items',
+    'operational_year_roster_reconcile_pending_reviews','estatisticas_escolares'
+  ];
+begin
+  foreach v_table in array v_tables loop
+    execute format('drop trigger if exists sge_guard_academic_year_restore on public.%I', v_table);
+    execute format(
+      'create trigger sge_guard_academic_year_restore before insert or update or delete on public.%I for each row execute function private.sge_block_writes_during_academic_restore()',
+      v_table
+    );
+  end loop;
+end;
+$;
+
 alter table public.academic_year_restore_jobs enable row level security;
 alter table public.academic_year_restore_staging enable row level security;
 
@@ -226,6 +275,14 @@ declare
   v_id uuid;
 begin
   if not private.is_admin() then raise exception 'Apenas o administrador pode restaurar arquivos anuais.'; end if;
+  perform pg_advisory_xact_lock(hashtext('sge_academic_year_restore')::bigint);
+  update public.academic_year_restore_jobs
+  set status = 'cancelled',
+      reason = left(reason || ' [cancelado automaticamente: processo abandonado há mais de 2 horas]', 1000)
+  where status = 'staging' and created_at <= now() - interval '2 hours';
+  if exists (select 1 from public.academic_year_restore_jobs where status = 'staging' and created_at > now() - interval '2 hours') then
+    raise exception 'Já existe um restauro em preparação. Aguarde a sua conclusão ou cancele-o antes de iniciar outro.';
+  end if;
   if length(trim(coalesce(p_reason,''))) < 10 then raise exception 'A justificação deve ter pelo menos 10 caracteres.'; end if;
   if p_school_year is null or p_closure_id is null then raise exception 'Ano Lectivo e processo de encerramento são obrigatórios.'; end if;
   if coalesce(p_manifest ->> 'schema_version','') <> '1.1.0'
@@ -333,6 +390,41 @@ begin
 end;
 $$;
 
+create or replace function public.cancel_academic_year_restore(
+  p_restore_id uuid,
+  p_reason text
+)
+returns text
+language plpgsql
+security definer
+set search_path = pg_catalog, public, private, auth
+as $
+declare
+  v_job public.academic_year_restore_jobs%rowtype;
+begin
+  if not private.is_admin() then raise exception 'Apenas o administrador pode cancelar um restauro.'; end if;
+  select * into v_job from public.academic_year_restore_jobs where id = p_restore_id for update;
+  if not found then raise exception 'Processo de restauro não encontrado.'; end if;
+  if v_job.status = 'applied' then return 'applied'; end if;
+  if v_job.status = 'staging' then
+    update public.academic_year_restore_jobs
+    set status = 'cancelled',
+        reason = left(reason || E'\nCancelado: ' || coalesce(nullif(trim(p_reason),''),'operação interrompida'), 1000)
+    where id = p_restore_id;
+    delete from public.academic_year_restore_staging where restore_id = p_restore_id;
+    insert into public.academic_year_audit_log(
+      closure_id, entity_type, entity_id, action, reason, actor_id, after_data
+    ) values (
+      v_job.closure_id, 'academic_year_restore', p_restore_id::text, 'restore_cancelled',
+      coalesce(nullif(trim(p_reason),''),'Restauro cancelado pelo administrador.'), auth.uid(),
+      jsonb_build_object('school_year',v_job.school_year,'source_sha256',v_job.source_sha256)
+    );
+    return 'cancelled';
+  end if;
+  return v_job.status;
+end;
+$;
+
 create or replace function public.apply_academic_year_restore(p_restore_id uuid)
 returns jsonb
 language plpgsql
@@ -379,6 +471,7 @@ begin
   end loop;
   v_year := v_job.school_year;
   v_closure := v_job.closure_id;
+  perform set_config('app.sge_restore','on',true);
 
   -- Bloqueia escritas concorrentes nestas tabelas durante a transacção de reposição.
   lock table
@@ -536,10 +629,13 @@ revoke all on function public.begin_academic_year_restore(uuid,text,uuid,text,js
 revoke all on function public.attach_academic_year_restore_point(uuid,text,text,bigint,jsonb) from public, anon;
 revoke all on function public.stage_academic_year_restore_chunk(uuid,text,integer,jsonb) from public, anon;
 revoke all on function public.apply_academic_year_restore(uuid) from public, anon;
+revoke all on function public.cancel_academic_year_restore(uuid,text) from public, anon;
+revoke all on function private.sge_block_writes_during_academic_restore() from public, anon, authenticated;
 grant execute on function public.begin_academic_year_restore(uuid,text,uuid,text,jsonb,text) to authenticated;
 grant execute on function public.attach_academic_year_restore_point(uuid,text,text,bigint,jsonb) to authenticated;
 grant execute on function public.stage_academic_year_restore_chunk(uuid,text,integer,jsonb) to authenticated;
 grant execute on function public.apply_academic_year_restore(uuid) to authenticated;
+grant execute on function public.cancel_academic_year_restore(uuid,text) to authenticated;
 
 comment on table public.academic_year_restore_jobs is 'Processos auditáveis de reposição de arquivos anuais, com cópia prévia do estado actual.';
 comment on table public.academic_year_restore_staging is 'Blocos temporários validados de dados de um arquivo anual antes da reposição transaccional.';
