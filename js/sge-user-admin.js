@@ -284,11 +284,11 @@
         const total=Number(result.reconciled||0);
         const failed=Array.isArray(result.failed)?result.failed:[];
         toast('Contas reconciliadas: '+total+' (professores: '+Number(result.reconciledTeachers||0)+'; Direcção/administrativos: '+Number(result.reconciledStaff||0)+'). Problemas: '+failed.length+'.','success',9000);
+        await loadUsers();
         if(failed.length){
           const target=document.getElementById('users-pending');
           if(target)target.insertAdjacentHTML('afterbegin','<div class="alert a-wa"><b>Contas que precisam de revisão:</b><ul>'+failed.map(x=>'<li>'+esc(x.name||x.email)+': '+esc(x.reason)+'</li>').join('')+'</ul></div>');
         }
-        await loadUsers();
       }catch(error){toast(error.message,'error');}
       finally{reconcile.disabled=false;reconcile.textContent=oldLabel;}
     });
