@@ -30,6 +30,8 @@
   const _unsubscribes    = {};
   let   _inicializado    = false;
   let   _syncEmCurso     = false;
+  let   _restauroEmCurso = false;
+  let   _restauroRecarregarStores = false;
   let   _tentativaReconexao = null;
   let   _prevCountPendentes = -1;
   const _RECONEXAO_DELAY = 8000;
@@ -174,7 +176,10 @@
   let _ultimaVerificacaoComparativa = 0;
 
   async function sincronizacaoInicial() {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    const recarregarStoresRestauro = _restauroRecarregarStores;
+    _restauroRecarregarStores = false;
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
     if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
@@ -194,7 +199,7 @@
 
       const {
         db, collection,
-        getDocs: _fbGetDocs, getDoc, setDoc, doc, query, where
+        getDocs: _fbGetDocs, getDocsFromServer: _fbGetDocsFromServer, getDoc, setDoc, doc, query, where
       } = fb;
       const _getDocs  = _fbGetDocs || fb.getDocs;
 
@@ -204,7 +209,10 @@
       // getDocs serve do cache quando os dados ainda são recentes e só vai
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
-        try { return await _getDocs(q || collection(db, col)); }
+        try {
+          const getter = recarregarStoresRestauro && _fbGetDocsFromServer ? _fbGetDocsFromServer : _getDocs;
+          return await getter(q || collection(db, col));
+        }
         catch(e) { console.warn('[SGE-SYNC] Erro ao buscar', col, e.message); return { docs: [] }; }
       };
 
@@ -705,6 +713,7 @@
   // ════════════════════════════════════════════════════════════════
 
   function _iniciarTodosListeners() {
+    if (_restauroEmCurso) return;
     if (!_SB()) {
       console.warn('[SGE-SYNC] Supabase não disponível — listeners não iniciados.');
       return;
@@ -826,7 +835,7 @@
   // ════════════════════════════════════════════════════════════════
 
   async function _arrancar() {
-    if (_inicializado) return;
+    if (_restauroEmCurso || _inicializado) return;
     if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
     if (!(await _ensureResetGeneration())) return;
@@ -1328,7 +1337,12 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (!_inicializado) {
+      await _arrancar();
+      return { enviados: 0, falhas: 0, resetInvalidated: true };
+    }
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
     const fb = _SB();
@@ -1517,9 +1531,91 @@
     }, 1500);
   });
 
+  async function prepararRestauro() {
+    if (_restauroEmCurso) throw new Error('Já existe um restauro em preparação neste dispositivo.');
+    if (!_isOnline() || !_currentUser()) throw new Error('O restauro exige ligação à Internet e sessão autenticada.');
+    if (!_inicializado) await _arrancar();
+    const syncResult = await sincronizarTudo({ silent: true });
+    if (syncResult?.offline || syncResult?.blocked || syncResult?.paused || Number(syncResult?.falhas || 0) > 0) {
+      throw new Error('Não foi possível concluir a sincronização prévia. Resolva as pendências locais antes de restaurar.');
+    }
+    const deletions = await _flushPendingDeletes();
+    const writes = await _flushLocalWriteQueue(true);
+    if (Number(deletions?.falhas || 0) > 0 || (writes?.falhas || []).length) {
+      throw new Error('Existem alterações locais que não puderam ser enviadas ao Supabase.');
+    }
+    if (await temAlteracoesPendentes()) {
+      throw new Error('Ainda existem alterações locais pendentes. O restauro foi interrompido para não perder dados.');
+    }
+    const deadline = Date.now() + 30000;
+    while ((_syncEmCurso || _fullSyncPromise || _localWriteFlush) && Date.now() < deadline) {
+      if (_fullSyncPromise) await _fullSyncPromise.catch(() => {});
+      if (_localWriteFlush) await _localWriteFlush.catch(() => {});
+      if (_syncEmCurso) await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    if (_syncEmCurso || _fullSyncPromise || _localWriteFlush) {
+      throw new Error('A sincronização ainda está activa. Tente novamente quando terminar.');
+    }
+    _restauroEmCurso = true;
+    clearTimeout(_localWriteTimer);
+    clearTimeout(_deleteFlushTimer);
+    _pararTodosListeners();
+    return true;
+  }
+
+  async function cancelarRestauro() {
+    if (!_restauroEmCurso) return false;
+    _restauroEmCurso = false;
+    _inicializado = false;
+    _prevCountPendentes = -1;
+    _pararTodosListeners();
+    await _arrancar();
+    return true;
+  }
+
+  async function finalizarRestauro(anoLectivo) {
+    clearTimeout(_localWriteTimer);
+    clearTimeout(_deleteFlushTimer);
+    _pararTodosListeners();
+    const db = typeof window.ensureDB === 'function' ? await window.ensureDB() : null;
+    if (!db) throw new Error('Não foi possível abrir a base local para actualizar a cache após o restauro.');
+    const stores = Array.from(db.objectStoreNames || []);
+    if (stores.length) {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(stores, 'readwrite');
+        stores.forEach(name => tx.objectStore(name).clear());
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Falha ao limpar a cache local.'));
+        tx.onabort = () => reject(tx.error || new Error('A limpeza da cache local foi interrompida.'));
+      });
+    }
+    _localWriteQueue.clear();
+    try {
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const key = localStorage.key(index);
+        if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+      }
+      ['sge_adm_permissoes_tabs_acesso','sge_adm_permissoes_tabs_edicao','sge_adm_permissoes_btns']
+        .forEach(key => localStorage.removeItem(key));
+    } catch (error) {
+      console.warn('[SGE-SYNC] Não foi possível limpar todas as preferências locais após o restauro:', error);
+    }
+    if (window.S && anoLectivo) window.S.ano = String(anoLectivo);
+    _ultimaSyncCompleta = 0;
+    _ultimaVerificacaoComparativa = 0;
+    _resetGenerationCheckedAt = 0;
+    _prevCountPendentes = -1;
+    _restauroRecarregarStores = true;
+    _inicializado = false;
+    _restauroEmCurso = false;
+    await _arrancar();
+    return true;
+  }
+
   // ── API Pública ───────────────────────────────────────────────────
   window.SGESync = {
     iniciar: async function () {
+      if (_restauroEmCurso) return false;
       _inicializado = false; _prevCountPendentes = -1;
       _pararTodosListeners();
       await _arrancar();
@@ -1542,9 +1638,12 @@
       return { eliminacoes, alteracoes };
     },
     flushEliminacoes: _flushPendingDeletes,
-    reiniciarListeners: function () { _pararTodosListeners(); _iniciarTodosListeners(); },
+    reiniciarListeners: function () { if (_restauroEmCurso) return; _pararTodosListeners(); _iniciarTodosListeners(); },
     estaActivo: () => _inicializado,
     aplicarInsignia: _aplicarInsignia,
+    prepararRestauro,
+    cancelarRestauro,
+    finalizarRestauro,
   };
 
   // ── Estilos do badge de pulse ─────────────────────────────────────
