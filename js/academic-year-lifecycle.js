@@ -1092,7 +1092,7 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
  if(manifest.schema_version!=='1.1.0')throw new Error('Este arquivo não contém o formato integral 1.1.0. Só é possível restaurar arquivos novos; os antigos podem ser exportados e consultados.');
  if(manifest.is_test_archive)throw new Error('Arquivos de teste reversível não podem ser usados como restauro oficial.');
  if(!manifest.closure_id||!manifest.school_year)throw new Error('O arquivo não identifica o Ano Lectivo e o processo de encerramento.');
- const accepted=window.confirm('RESTAURAR O ANO LECTIVO '+manifest.school_year+'?\n\nOs registos operacionais, matrículas, classificações e decisões desse ano serão substituídos pelos dados do arquivo. Os outros anos não serão eliminados. Será criada primeiro uma cópia prévia das tabelas e configurações actuais, sem credenciais Auth. Esta operação é administrativa e ficará auditada.');
+ const accepted=window.confirm('RESTAURAR O ANO LECTIVO '+manifest.school_year+'?\n\nOs registos operacionais, matrículas, classificações e decisões desse ano serão substituídos pelos dados do arquivo. Os outros anos não serão eliminados. Será criada primeiro uma cópia prévia das tabelas e configurações actuais, sem credenciais Auth. Os perfis só serão repostos para contas Auth que ainda existam; contas eliminadas terão de ser recriadas separadamente. Esta operação é administrativa e ficará auditada.');
  if(!accepted)return null;
  const reason=window.prompt('Justificação obrigatória para o restauro (mínimo 10 caracteres):');
  if(reason===null)return null;
