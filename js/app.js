@@ -145,7 +145,9 @@ initChangePw();
 async function calcIsVip(user) {
   if (!user) return false;
   return String(user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
-}let S = {
+}
+
+let S = {
   emoji:'🏫', sname:'SGE Escolar', escola:'Colégio BG0016 Raúl David',
   ano:'2025/2026', insignia:null,
   cab1:'REPÚBLICA DE ANGOLA', cab2:'GOVERNO PROVINCIAL DE BENGUELA',
