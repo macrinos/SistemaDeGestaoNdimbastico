@@ -374,10 +374,17 @@ const dbPut = async (store, obj) => {
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     syncApi.registarAlteracao(store, preparado);
   }
+  if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
+    window._sgeInvalidarPautasPorRegisto(store, preparado);
+  }
   return result;
 };
 const dbDel = async (store, key) => {
+  const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
+  if (typeof window._sgeInvalidarPautasPorRegisto === 'function') {
+    window._sgeInvalidarPautasPorRegisto(store, anterior || { id: key });
+  }
   const syncApi = window.SGESync;
   if (!window.__SGE_SUPPRESS_REMOTE_APPLY && syncApi && typeof syncApi.registarEliminacao === 'function') {
     syncApi.registarEliminacao(store, key);
@@ -6726,12 +6733,12 @@ window.addEventListener('focus',function(){
   _sgeLoadTeacherDashboardStats().catch(e=>console.warn('[SGE] Estatísticas de professores:',e.message));
  }
  if(document.getElementById('tab-minipautas')?.classList.contains('active')){
-  loadMP().catch(e=>console.warn('[SGE] Actualização da mini-pauta:',e.message));
+  window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=true;
+  loadMP().catch(e=>console.warn('[SGE] Validação da mini-pauta:',e.message));
  }
 });
 async function loadMP(){
   await ensureDB();
-  _invalidarCache('alunos');
   const _tMP=(typeof getDocTypo==='function')?getDocTypo('minipauta'):{fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'11px'};
   const cont=$('mp-container');
   // Re-popular selector de disciplinas filtrando pelas disciplinas do professor
@@ -12581,6 +12588,7 @@ function bindEvents(){
   });
 
   document.getElementById('logout-btn').addEventListener('click', () => {
+    if (typeof window._sgeLimparCachePautas === 'function') window._sgeLimparCachePautas();
     currentUser = null;
     isVip = false;
     localStorage.removeItem('sge_adm_session_id');
@@ -16575,5 +16583,131 @@ async function _injectResetSenhaSection() {
   });
 }
 
+
+
+/* ═══════════════════════════════════════════════════════════════════════
+   CACHE DE PAUTAS POR UTILIZADOR
+   Mantém os nós DOM e os eventos ligados ao formulário entre mudanças de
+   turma/separador. Apenas as turmas afectadas por alterações de alunos/notas
+   são invalidadas; as permissões dos professores são revalidadas ao regressar
+   o foco à aplicação.
+   ═══════════════════════════════════════════════════════════════════════ */
+(function(){
+  const caches={mp:new Map(),pt:new Map(),pg:new Map()};
+  const current={mp:null,pt:null,pg:null};
+  const LIMIT=48;
+
+  function keyFor(type){
+    const user=currentUser&&currentUser.id?String(currentUser.id):'';
+    if(!user)return null;
+    const c=type==='mp'?gv('mp-cls'):type==='pt'?gv('pt-cls'):gv('pg-cls');
+    const t=type==='mp'?gv('mp-trm'):type==='pt'?gv('pt-trm'):gv('pg-trm');
+    const d=type==='mp'?gv('mp-dis'):'';
+    const tri=type==='mp'?gv('mp-tri')||'1':type==='pt'?gv('pt-tri')||'1':'';
+    if(!c||!t||(type==='mp'&&!d))return null;
+    return [user,String(currentUser.role||''),String(S.ano||''),c,t,d,tri].join('|');
+  }
+  function containerFor(type){
+    return document.getElementById(type==='mp'?'mp-container':type==='pt'?'pt-container':'pg-container');
+  }
+  function detach(container){
+    const fragment=document.createDocumentFragment();
+    while(container.firstChild)fragment.appendChild(container.firstChild);
+    return fragment;
+  }
+  function storeCurrent(type){
+    const oldKey=current[type],container=containerFor(type);
+    if(!oldKey||!container||!container.childNodes.length)return;
+    const record=caches[type].get(oldKey)||{};
+    record.fragment=detach(container);
+    caches[type].set(oldKey,record);
+    current[type]=null;
+    while(caches[type].size>LIMIT)caches[type].delete(caches[type].keys().next().value);
+  }
+  async function metadata(key){
+    const [user,role,ano,classe,turma,disc,tri]=key.split('|');
+    let studentIds=[];
+    try{
+      const all=await getAllAlunosAno();
+      studentIds=all.filter(a=>String(a.classe||'')===classe&&String(a.turma||'')===turma).map(a=>String(a.id));
+    }catch(_){}
+    return {user,role,ano,classe,turma,disc,tri,studentIds};
+  }
+  async function renderCached(type,original){
+    const key=keyFor(type),container=containerFor(type);
+    if(!key||!container)return original.call(this);
+    if(type==='mp'&&window.__SGE_PAUTA_FORCE_PERMISSION_CHECK&&currentUser&&currentUser.role==='teacher'){
+      window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=false;
+      try{
+        const assignments=await _sgeGetOwnMiniPautaAssignments(true);
+        const valid=assignments.some(x=>
+          _sgeNormalizeClass(x.classe)===_sgeNormalizeClass(gv('mp-cls'))&&
+          String(x.turma||'').trim().toUpperCase()===String(gv('mp-trm')||'').trim().toUpperCase()&&
+          _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(gv('mp-dis'))
+        );
+        if(!valid){caches.mp.delete(key);if(current.mp===key)current.mp=null;}
+      }catch(_){caches.mp.delete(key);if(current.mp===key)current.mp=null;}
+    }else if(type==='mp'){
+      window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=false;
+    }
+    if(current[type]===key)return;
+    storeCurrent(type);
+    const cached=caches[type].get(key);
+    if(cached&&cached.fragment){
+      while(container.firstChild)container.removeChild(container.firstChild);
+      container.appendChild(cached.fragment);
+      current[type]=key;
+      return;
+    }
+    await original.call(this);
+    current[type]=key;
+    caches[type].set(key,{meta:await metadata(key)});
+    while(caches[type].size>LIMIT)caches[type].delete(caches[type].keys().next().value);
+  }
+
+  const originalMP=loadMP,originalPT=loadPT,originalPG=loadPG;
+  loadMP=function(){return renderCached('mp',originalMP);};
+  loadPT=function(){return renderCached('pt',originalPT);};
+  loadPG=function(){return renderCached('pg',originalPG);};
+  window.loadMP=loadMP;window.loadPT=loadPT;window.loadPG=loadPG;
+
+  window._sgeInvalidarPautasPorRegisto=function(store,record){
+    if(store!=='alunos'&&store!=='notas')return;
+    const id=String(store==='notas'?(record&&(record.alunoId||record.studentId)||''):(record&&record.id||''));
+    if(!id)return;
+    const changedClass=store==='alunos'?String(record.classe||''):'';
+    const changedTurma=store==='alunos'?String(record.turma||''):'';
+    for(const type of ['mp','pt','pg']){
+      for(const [key,entry] of caches[type]){
+        const meta=entry.meta||{};
+        const sameStudent=(meta.studentIds||[]).includes(id);
+        const sameDestination=store==='alunos'&&changedClass&&changedTurma&&
+          meta.ano===String(record.anoLectivo||S.ano||'')&&meta.classe===changedClass&&meta.turma===changedTurma;
+        const sameDiscipline=store!=='notas'||type!=='mp'||
+          !record.disciplina||_sgeCanonicalDisc(meta.disc)===_sgeCanonicalDisc(record.disciplina);
+        if((sameStudent||sameDestination)&&sameDiscipline){
+          caches[type].delete(key);
+          if(current[type]===key){
+            current[type]=null;
+            if(store==='alunos'&&document.getElementById(type==='mp'?'tab-minipautas':type==='pt'?'tab-pautastrim':'tab-pautageral')?.classList.contains('active')){
+              window.__SGE_PAUTA_REFRESH_PENDING=window.__SGE_PAUTA_REFRESH_PENDING||false;
+              if(!window.__SGE_PAUTA_REFRESH_PENDING){
+                window.__SGE_PAUTA_REFRESH_PENDING=true;
+                setTimeout(()=>{
+                  window.__SGE_PAUTA_REFRESH_PENDING=false;
+                  const fn=type==='mp'?window.loadMP:type==='pt'?window.loadPT:window.loadPG;
+                  if(typeof fn==='function')fn();
+                },0);
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+  window._sgeLimparCachePautas=function(){
+    Object.keys(caches).forEach(type=>{caches[type].clear();current[type]=null;});
+  };
+})();
 
 })();

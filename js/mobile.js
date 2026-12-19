@@ -478,9 +478,8 @@ function _initMobileNav() {
   const botItems = [
     {tab:'dashboard',   icon:'🏠', lbl:'Início'},
     {tab:'alunos',      icon:'👥', lbl:'Alunos'},
-    {tab:'minipautas',  icon:'📊', lbl:'Pautas'},
-    {tab:'comunicados', icon:'📢', lbl:'Avisos',  badge:'mbot-com'},
-    {tab:'__menu__',    icon:'⋯',  lbl:'Mais',    badge:'mbot-more'},
+    {tab:'minipautas',  icon:'📊', lbl:'Mini-Pautas'},
+    {tab:'pautastrim',  icon:'📈', lbl:'Pautas Trimestrais'},
   ];
   botNav.innerHTML = botItems.map(t =>
     `<button class="mbot-btn${t.tab==='dashboard'?' active':''}" data-mbot="${t.tab}" type="button">
