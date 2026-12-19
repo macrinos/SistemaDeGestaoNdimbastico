@@ -213,9 +213,8 @@
       await _fetch('cfg', query(collection(db,'cfg'), where('k','==','_ping'))).catch(() => {});
       _syncLog('✅', 'Conectado. A verificar dados locais...', 'success');
 
-      // ETAPA 2 — O envio é delegado à reconciliação comparativa
-      // sincronizarTudo(), que confirma se o conteúdo local realmente difere.
-      const enviados = 0;
+      // ETAPA 2 — Os envios ficam a cargo de sincronizarTudo(), que compara
+      // o conteúdo local com o remoto antes de efectuar qualquer escrita.
 
       // ────────────────────────────────────────────────────────────
       // ETAPA 3 — Buscar dados novos do servidor
@@ -352,7 +351,7 @@
       }
 
       console.log(
-        `[SGE-SYNC] ✅ Sync completo | enviados:${enviados} | alunos:${nAlunos} ` +
+        `[SGE-SYNC] ✅ Verificação inicial concluída | alunos:${nAlunos} ` +
         `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs}`
       );
 
