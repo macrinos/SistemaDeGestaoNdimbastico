@@ -232,8 +232,7 @@
             }
           });
         }
-  
-        let enviados = 0;
+
         if (pendentes.length) {
           _syncLog('📤', 'A enviar ' + pendentes.length + ' alteração(ões) pendente(s)...', 'info');
           const resultadoPendentes = await _sendLocalRecords(pendentes);
