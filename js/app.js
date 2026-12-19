@@ -3686,7 +3686,7 @@ async function loadUsers() {
     return `
     <div class="user-card" style="background:var(--bg2);border-radius:8px;padding:12px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:10px">
       <div>
-        <div style="font-weight:700;font-size:13px">${u.nome} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
+        <div style="font-weight:700;font-size:13px">${escHTML(u.nome)} ${isAdminAccount ? '<span style="font-size:10px;background:#f59e0b;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">ADMIN</span>' : ''}</div>
         <div style="font-size:11px;color:var(--tx3)">${u.email}</div>
         <div style="font-size:11px;color:var(--tx3)">${u.cargo}</div>
         ${u.disciplinas && u.disciplinas.length ? '<div style="font-size:11px;color:var(--ac2)">'+u.disciplinas.join(', ')+'</div>' : ''}
@@ -3705,7 +3705,7 @@ async function loadUsers() {
       : (u.role === 'teacher' ? '<div style="font-size:11px;color:#f59e0b;margin-top:3px">⚠️ Sem disciplinas definidas</div>' : '');
     const profBadge = u.role === 'teacher' ? '<span style="font-size:10px;background:#3b82f6;color:#fff;padding:1px 7px;border-radius:10px;margin-left:4px">PROF</span>' : '';
     const discBtn = u.role === 'teacher'
-      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+u.id+'" data-nome="'+u.nome.replace(/"/g,'&quot;')+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
+      ? '<button class="btn btn-s btn-xs btn-edit-discs" data-uid="'+u.id+'" data-nome="'+escAttr(u.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(u.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(u.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(u.turmas||[]))+'">📚 Disciplinas</button>'
       : '';
     // ── FIX2: Verificar se este utilizador é o VIP (primeiro admin criado) ──
     // O botão eliminar NÃO é mostrado para o utilizador VIP, excepto ao próprio VIP
@@ -5368,7 +5368,7 @@ async function loadSemTurma() {
         <input type="checkbox" class="st-chk" data-id="${a.id}" ${checked} style="display:${_modoSelST?'':'none'};cursor:pointer">
       </td>
       <td style="padding:6px 8px">${i+1}</td>
-      <td style="padding:6px 8px;font-weight:600">${a.nome}</td>
+      <td style="padding:6px 8px;font-weight:600">${escHTML(a.nome)}</td>
       <td style="padding:6px 8px">${dn}</td>
       <td style="padding:6px 8px">${genero}</td>
       <td style="padding:6px 8px">${cls(a.classe)||a.classe||'--'}</td>
@@ -6204,7 +6204,7 @@ async function loadAlunos(){
     return '<tr class="'+(rep==='repetente'?'rep':'')+'" data-id="'+a.id+'">'
       +'<td>'+(i+1)+'</td>'
       +'<td><span style="color:var(--ac2);font-weight:700">'+(a.processo||'--')+'</span></td>'
-      +'<td>'+a.nome+'</td>'
+      +'<td>'+escHTML(a.nome)+'</td>'
       +'<td>'+(a.sexo==='M'?'👨 M':'👩 F')+'</td>'
       +'<td title="'+(a.dnasc||'—')+'">'+idade(a.dnasc)+'</td>'
       +'<td>'+cls(a.classe)+'</td>'
@@ -6284,7 +6284,7 @@ async function verAluno(id){
   $('mo-ver-body').innerHTML=
     '<div class="flex gap aic mb">'
     +(a.foto?'<img src="'+a.foto+'" style="width:70px;height:88px;object-fit:cover;border-radius:8px;border:2px solid var(--br2);flex-shrink:0">':'<div style="width:70px;height:88px;border-radius:8px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:28px;flex-shrink:0">👤</div>')
-    +'<div style="flex:1"><div style="font-size:18px;font-weight:800">'+a.nome+'</div>'
+    +'<div style="flex:1"><div style="font-size:18px;font-weight:800">'+escHTML(a.nome)+'</div>'
     +'<div style="font-size:12px;color:var(--tx3)">Processo: <span style="color:var(--ac2)">'+a.processo+'</span></div>'
     +'<div style="font-size:12px;color:var(--tx3)">'+cls(a.classe)+' · Turma '+a.turma+' · '+(a.periodo||'--')+'</div>'
     +'<div style="margin-top:6px">'+sitBadge(sit)+'</div></div></div>'
@@ -6449,7 +6449,7 @@ async function loadDados(){
     h+='<div class="card" style="border-left:3px solid '+(rep?'#ef4444':'#22c55e')+'">'
       +'<div class="flex gap aic">'
       +(a.foto?'<img src="'+a.foto+'" style="width:50px;height:62px;object-fit:cover;border-radius:6px;flex-shrink:0">':'<div style="width:50px;height:62px;border-radius:6px;border:2px dashed var(--br2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">👤</div>')
-      +'<div style="flex:1"><div style="font-size:15px;font-weight:700">'+a.nome+'</div>'
+      +'<div style="flex:1"><div style="font-size:15px;font-weight:700">'+escHTML(a.nome)+'</div>'
       +'<div style="font-size:12px;color:var(--tx3)">Proc: '+a.processo+' · '+cls(a.classe)+' Turma '+a.turma+' · '+(a.periodo||'')+'</div>'
       +'<div style="margin-top:5px">'+sitBadge(sit)+'</div></div>'
       +'<div class="flex gap" style="gap:6px">'
@@ -6479,7 +6479,7 @@ function _flashCell(inputEl) {
 function _checkPrazoNota(inputEl) {
   if (!inputEl) return false;
   const pz = (typeof _getPrazoInfo==='function') ? _getPrazoInfo() : null;
-  if (pz && pz.expirado && currentUser && currentUser.role !== 'admin') {
+  if (pz && pz.expirado && (!currentUser || currentUser.role !== 'admin')) {
     if (typeof toast === 'function') toast('O prazo de lançamento de notas terminou. Contacte o administrador.', 'error');
     inputEl.value = inputEl.dataset.anterior || '';
     return true; // bloqueado
@@ -6791,7 +6791,7 @@ async function loadMP(){
     // FIX3: usar _mpDesistidosBloqueados (bloqueio manual persistido na BD)
     if(isDesistido && window._mpDesistidosBloqueados) {
       rows+='<tr style="background:rgba(239,68,68,.06)"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
-        +'<td style="padding:4px 4px;color:#ef4444;font-weight:600">'+a.nome+'</td>'
+        +'<td style="padding:4px 4px;color:#ef4444;font-weight:600">'+escHTML(a.nome)+'</td>'
         +'<td colspan="3" style="text-align:center;padding:4px;font-size:11px;color:#ef4444;font-weight:600">🚫 Desistido — notas bloqueadas</td>'
         +'</tr>';
       return;
@@ -7602,7 +7602,7 @@ async function loadConselho(){
     rows+='<tr style="background:'+rowBg+'" id="cn-row-'+a.id+'">'
       +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
       +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:#111">'
-        +a.nome
+        +escHTML(a.nome)
         +'<button class="btn-cn-votado no-print" data-aid="'+a.id+'" data-nome="'+escAttr(a.nome)+'" data-discs="'+discsNegJson+'" data-notas="'+notasNegJson+'" style="margin-left:8px;font-size:10px;padding:2px 8px;background:#2563eb;color:#fff;border:none;border-radius:4px;cursor:pointer;vertical-align:middle">🗳️ Votado</button>'
       +'</td>'
       +cellsHtml
@@ -7948,7 +7948,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
       const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
       tabelaVotados += '<tr>'
         +(di===0?'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
-            +'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+            +'<td rowspan="'+totalDiscs+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+escHTML(v.nome)+'</td>':'')
         +'<td style="border:1px solid #ccc;padding:4px 8px">'+d+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#2563eb;font-weight:700">+'+pts+'</td>'
@@ -7959,7 +7959,7 @@ function _abrirJanelaActaPDF(c, t, texto, dtN, escola) {
       const notaOrig = v.notasNeg&&v.notasNeg[d]||'?';
       tabelaVotados += '<tr>'
         +(di===0&&v.discsVotadas.length===0?'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+(i+1)+'</td>'
-            +'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+v.nome+'</td>':'')
+            +'<td rowspan="'+(v.naoVotadas.length)+'" style="border:1px solid #ccc;padding:4px 8px;font-weight:600;vertical-align:middle">'+escHTML(v.nome)+'</td>':'')
         +'<td style="border:1px solid #ccc;padding:4px 8px;color:#dc2626">'+d+' (Recurso)</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center">'+notaOrig+'</td>'
         +'<td style="border:1px solid #ccc;padding:4px 8px;text-align:center;color:#dc2626">—</td>'
@@ -8358,7 +8358,7 @@ async function loadPG(){
     const rowBg=isDesistidoPG?'#fff5f5':(idx%2===0?'#fff':'#f8fafc');
     rows+='<tr style="background:'+rowBg+'">'
       +'<td style="text-align:center;border:1px solid #ddd;font-size:'+_pgFs+';padding:3px;color:#666">'+(idx+1)+'</td>'
-      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:'+(isDesistidoPG?'#ef4444':'#111')+'">'+a.nome+'</td>'
+      +'<td style="border:1px solid #ddd;font-size:'+_pgFsS+';font-weight:600;padding:3px 5px;color:'+(isDesistidoPG?'#ef4444':'#111')+'">'+escHTML(a.nome)+'</td>'
       +cellsHtml
       +'<td style="text-align:center;border:1px solid #ccc;font-size:10px;font-weight:bold;padding:3px;background:'+(isDesistidoPG?'#fff5f5':'#ecfdf5')+';color:'+mediaClr+'">'+media+'</td>'
       +'<td style="text-align:center;border:1px solid #ccc;font-size:9px;font-weight:bold;padding:3px;color:'+sitClr+'">'+sit+'</td>'
@@ -8459,7 +8459,7 @@ async function loadBol(){
         pgs += '</div>';
         // Dados do aluno
         pgs += '<div style="font-size:7px;border-bottom:1px solid #ddd;padding-bottom:1mm;margin-bottom:1mm;flex-shrink:0;line-height:1.4">';
-        pgs += '<strong>'+(idx2+1+(pageIdx*POR_PAGINA))+'.</strong> <strong>'+a.nome+'</strong><br>';
+        pgs += '<strong>'+(idx2+1+(pageIdx*POR_PAGINA))+'.</strong> <strong>'+escHTML(a.nome)+'</strong><br>';
         pgs += cls(a.classe)+' T.'+a.turma+' · '+S.ano+' · Nº '+a.processo;
         pgs += '</div>';
         // Tabela de notas
@@ -8501,7 +8501,7 @@ async function loadTermos(){
   if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
   let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
   alunos.forEach(a=>{
-    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+a.nome.split(' ')[0]+'</button>';
+    h+='<button class="btn btn-s btn-sm btn-ter" data-id="'+a.id+'" data-classe="'+a.classe+'">📜 '+escHTML(a.nome.split(' ')[0])+'</button>';
   });
   h+='</div></div>';
   lista.innerHTML=h;
@@ -8733,7 +8733,7 @@ async function previewTermo(aid, modoEdicao){
   const cab = gerarCab(false,'termo', { classe:a.classe, turma:a.turma, periodo:a.periodo||'', sala: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).sala||'', dirTurma: ((S.directores||[]).find(d=>d.classe===a.classe&&d.turma===a.turma)||{}).nome||'' });
   const dadosPessoais=`<div style="border:1px solid #ccc;border-radius:4px;padding:10px 12px;margin-bottom:10px;font-family:Arial,sans-serif;font-size:10px;color:#111;line-height:2.0">
     <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:5px 0">
-      <span style="flex:2"><strong>Nome do Aluno:</strong> ${a.nome}</span>
+      <span style="flex:2"><strong>Nome do Aluno:</strong> ${escHTML(a.nome)}</span>
       <span style="flex:1;margin-left:10px"><strong>Pai:</strong> ${a.pai||'___________________'}</span>
       <span style="flex:1;margin-left:10px"><strong>Mãe:</strong> ${a.mae||'___________________'}</span>
     </div>
@@ -9279,9 +9279,9 @@ async function loadEst(){
       <td class="tc ${medFc(x.medT2,10)}">${x.medT2}</td>
       <td class="tc ${medFc(x.medT3,10)}">${x.medT3}</td>
       <td class="tc fw7 ${medFc(x.medFin,10)}">${x.medFin}</td>
-      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.best?x.best.a.nome:'--'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.best?escHTML(x.best.a.nome):'--'}</td>
       <td class="tc ok-c fw7">${x.best?x.best.v.toFixed(1):'--'}</td>
-      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.worst?x.worst.a.nome:'--'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${x.worst?escHTML(x.worst.a.nome):'--'}</td>
       <td class="tc er-c fw7">${x.worst?x.worst.v.toFixed(1):'--'}</td>
       <td class="tc"><span class="badge ${x.pct>=50?'b-ok':'b-er'}">${x.pct}%</span></td>
       <td class="tc ${x.neg>0?'er-c fw7':''}">${x.neg>0?x.neg:'—'}</td>
@@ -9311,7 +9311,7 @@ async function loadEst(){
     } else {
       riscoEl.innerHTML='<div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Classe</th><th>Turma</th><th>Nº Negativas</th><th>Situação</th></tr></thead><tbody>'
         +riscoAlunos.map(({a,neg})=>`<tr>
-          <td><strong>${a.nome}</strong></td>
+          <td><strong>${escHTML(a.nome)}</strong></td>
           <td>${cls(a.classe)}</td>
           <td class="tc">Turma ${a.turma}</td>
           <td class="tc"><span class="badge b-er" style="font-weight:800;font-size:12px">${neg}</span></td>
@@ -9443,7 +9443,7 @@ function _imprimirQuadroHonra() {
     return '<tr style="background:'+rowBg+'">'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:12px;font-weight:700;color:#555">'+(i+1)+'º</td>'
       +fotoCell
-      +'<td style="padding:5px 8px;border:1px solid #ddd;font-weight:700;font-size:12px">'+it.a.nome+'</td>'
+      +'<td style="padding:5px 8px;border:1px solid #ddd;font-weight:700;font-size:12px">'+escHTML(it.a.nome)+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px">'+cls(it.a.classe)+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;font-weight:600">'+it.a.turma+'</td>'
       +'<td style="padding:5px 8px;border:1px solid #ddd;text-align:center;font-size:11px;color:#555">'+(it.a._nOrdemTurma||'-')+'º</td>'
@@ -9575,7 +9575,7 @@ async function loadConf(){
   tbody.querySelectorAll('.btn-cf').forEach(b=>b.addEventListener('click',()=>{
     confirmAlunoData={ id:b.dataset.id, proc:b.dataset.proc, nome:b.dataset.nome, cls:b.dataset.cls, sit:b.dataset.sit };
     const pc = proxCls(b.dataset.cls, b.dataset.sit);
-    $('mo-conf-info').innerHTML = '<strong>'+b.dataset.nome+'</strong><br>'+cls(b.dataset.cls)+' → <span style="color:var(--ac2)">'+cls(pc)+'</span>';
+    $('mo-conf-info').innerHTML = '<strong>'+escHTML(b.dataset.nome)+'</strong><br>'+cls(b.dataset.cls)+' → <span style="color:var(--ac2)">'+cls(pc)+'</span>';
     const sel=$('mo-conf-trm');
     sel.innerHTML='<option value="">-- Selec --</option>';
     TURMAS.forEach(t=>sel.innerHTML+='<option value="'+t+'">'+t+'</option>');
@@ -10225,7 +10225,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
 
     if (chkLista) {
       logP('📋 Lista: '+cls_l+' T'+turma_l+'...');
-      let listaRows = g.alunos.map((a,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td><td style="text-align:center">${a.sexo||''}</td><td style="text-align:center">${(window.idade||function(){return ''})(a.dnasc)||''}</td><td style="text-align:center">${a.periodo||''}</td></tr>`).join('');
+      let listaRows = g.alunos.map((a,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td><td style="text-align:center">${a.sexo||''}</td><td style="text-align:center">${(window.idade||function(){return ''})(a.dnasc)||''}</td><td style="text-align:center">${a.periodo||''}</td></tr>`).join('');
       htmlCompleto += `<div class="page" style="font-family:${docFF_list}">
         ${cab}<h2>LISTA DE ALUNOS · ${cls_l} · Turma ${turma_l}</h2>
         <h3>Ano Lectivo ${anoSel} · ${g.alunos.length} Alunos</h3>
@@ -10245,7 +10245,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
           const cells=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mt=n['mt'+tri]; if(mt===null){sem++;return'<td style="text-align:center">--</td>';} if(mt<10)neg++; return`<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`; }).join('');
           let sit; if(sem>=5)sit='Desistido/a'; else if(neg>0)sit=(g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'; else sit=(g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita';
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
-          ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+          ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
         const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
         const _cabPT = (window.gerarCab||function(){return ''})(true,'pautatrim',_cabInfo);
@@ -10276,7 +10276,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         }).join('');
         const sit=(sem>=5)?'Desistido/a':(neg>0)?(isExamePacote?'Não Apto/a':'Não Transita'):(isExamePacote?'Apto/a':'Transita');
         const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
-        pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
+        pgRows+=`<tr><td style="text-align:center">${i+1}</td><td>${escHTML(a.nome||'')}</td>${mfds}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
       }
       const thD=dd.map(d=>`<th style="text-align:center;font-size:7px">${d.slice(0,10)}</th>`).join('');
       const _cabPG = (window.gerarCab||function(){return ''})(false,'pautageral',_cabInfo);
@@ -10297,7 +10297,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         let dn='';if(a.dnasc){const p=a.dnasc.split('-');dn=p.length===3?p[2]+'/'+p[1]+'/'+p[0]:a.dnasc;}
         htmlCompleto+=`<div class="page" style="font-family:${docFF_ter}">
           ${cab}<h2>TERMO DE FREQUÊNCIA</h2><h3>Ano Lectivo ${anoSel}</h3>
-          <table style="margin:6px 0;font-size:9px"><tr><td style="border:none;width:50%"><strong>Nome:</strong> ${(a.nome||'').replace(/</g,'&lt;')}</td><td style="border:none"><strong>Classe:</strong> ${g.classe}</td><td style="border:none"><strong>Turma:</strong> ${g.turma}</td></tr><tr><td style="border:none"><strong>Nasc.:</strong> ${dn}</td><td style="border:none"><strong>Sexo:</strong> ${a.sexo||''}</td><td style="border:none"><strong>Período:</strong> ${a.periodo||''}</td></tr></table>
+          <table style="margin:6px 0;font-size:9px"><tr><td style="border:none;width:50%"><strong>Nome:</strong> ${escHTML(a.nome||'')}</td><td style="border:none"><strong>Classe:</strong> ${g.classe}</td><td style="border:none"><strong>Turma:</strong> ${g.turma}</td></tr><tr><td style="border:none"><strong>Nasc.:</strong> ${dn}</td><td style="border:none"><strong>Sexo:</strong> ${a.sexo||''}</td><td style="border:none"><strong>Período:</strong> ${a.periodo||''}</td></tr></table>
           <table style="font-size:8px"><thead><tr style="background:#dde"><th rowspan="2" style="text-align:left">Disciplina</th><th colspan="3">1º Trim.</th><th colspan="3">2º Trim.</th><th colspan="3">3º Trim.</th><th rowspan="2">MFD</th></tr><tr style="background:#dde"><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th><th>MAC</th><th>NPT</th><th>MT</th></tr></thead><tbody>${dRows}</tbody></table>
           <div style="margin-top:6px;font-size:9px"><strong>Situação Final:</strong> <span style="color:${sitC};font-weight:700">${sit}</span></div>
           <div class="sigs">${_sigBlocks(Sv,'termo')}</div></div>`;
@@ -10317,7 +10317,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
           htmlCompleto+=`<div class="page" style="font-family:${docFF_cert}">
             ${cab}<div style="text-align:center;font-size:15px;font-weight:bold;letter-spacing:3px;margin:10px 0 4px">CERTIFICADO</div>
             <div style="display:flex;justify-content:flex-end;margin-bottom:8px"><div style="border:1.5px solid #333;padding:3px 12px;font-size:10px;font-weight:bold">Nº <span style="color:#c00">${Sv.certNum||'____'}</span></div></div>
-            <div style="font-size:10px;line-height:2.0;text-align:justify;margin-bottom:8px">a) <strong>${Sv.dir||'____'}</strong>, certifica que <strong style="color:#dc2626">${(a.nome||'').replace(/</g,'&lt;')}</strong>, filho(a) de <u>${(a.pai||'____').replace(/</g,'&lt;')}</u> e de <u>${(a.mae||'____').replace(/</g,'&lt;')}</u>, nascido(a) aos <u>${dn}</u>, concluiu no ano lectivo <u>${anoSel}</u> o <strong>${cicloTitulo(a.classe)}</strong>, com a Média Final de <strong>${mGeral!==null?(window.numExt||function(n){return n.toString();})(mGeral):'__'}</strong> valores.</div>
+            <div style="font-size:10px;line-height:2.0;text-align:justify;margin-bottom:8px">a) <strong>${Sv.dir||'____'}</strong>, certifica que <strong style="color:#dc2626">${escHTML(a.nome||'')}</strong>, filho(a) de <u>${(a.pai||'____').replace(/</g,'&lt;')}</u> e de <u>${(a.mae||'____').replace(/</g,'&lt;')}</u>, nascido(a) aos <u>${dn}</u>, concluiu no ano lectivo <u>${anoSel}</u> o <strong>${cicloTitulo(a.classe)}</strong>, com a Média Final de <strong>${mGeral!==null?(window.numExt||function(n){return n.toString();})(mGeral):'__'}</strong> valores.</div>
             ${tabela}
             <div style="font-size:10px;margin:6px 0">Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do processo individual n.º <u>${Sv.certProcessoNum||'____'}</u> e do livro de registo n.º <u>${Sv.certLivroNum||'____'}</u>.</div>
             <div style="font-size:10px;margin-bottom:4px">${linhab}</div>
@@ -14906,9 +14906,9 @@ function _getPrazoInfo() {
   const agora = Date.now();
   const msRestantes = prazoTs - agora;
   const diasRestantes = Math.ceil(msRestantes / (1000 * 60 * 60 * 24));
-  const expirado = diasRestantes < 0;
+  const expirado = agora > prazoTs;
   // "Prazo encerrado" mostra por 1 dia (no dia seguinte ao prazo)
-  const encerradoOntem = diasRestantes === -1;
+  const encerradoOntem = expirado && diasRestantes === 0;
   return { dataTs: prazoTs, diasRestantes, expirado, encerradoOntem };
 }
 
@@ -16322,13 +16322,13 @@ function _renderResetSenhaUsers(users) {
       ${pendingReset.map(u => `
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px" data-reset-row="${u.id}">
           <div>
-            <div style="font-weight:600;font-size:13px">${u.nome}</div>
+            <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
             <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
             <div style="font-size:11px;color:#f59e0b;margin-top:2px">🔑 Pedido em: ${u.resetSolicitadoEm ? new Date(u.resetSolicitadoEm).toLocaleString('pt-AO') : 'data desconhecida'}</div>
           </div>
           <div style="display:flex;gap:6px">
-            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${u.id}" data-nome="${u.nome}">✅ Aprovar</button>
-            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${u.id}" data-nome="${u.nome}">❌ Recusar</button>
+            <button class="btn btn-g btn-xs btn-aprovar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}">✅ Aprovar</button>
+            <button class="btn btn-d btn-xs btn-rejeitar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}">❌ Recusar</button>
           </div>
         </div>
       `).join('')}
@@ -16341,11 +16341,11 @@ function _renderResetSenhaUsers(users) {
       ${approvedReset.map(u => `
         <div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px">
           <div>
-            <div style="font-weight:600;font-size:13px">${u.nome}</div>
+            <div style="font-weight:600;font-size:13px">${escHTML(u.nome)}</div>
             <div style="font-size:11px;color:var(--tx3)">${u.email} · ${u.cargo}</div>
             <div style="font-size:11px;color:#22c55e;margin-top:2px">✅ Reset aprovado — no próximo login a senha será redefinida</div>
           </div>
-          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${u.id}" data-nome="${u.nome}" title="Cancelar aprovação">🚫 Cancelar</button>
+          <button class="btn btn-d btn-xs btn-cancelar-reset" data-uid="${u.id}" data-nome="${escAttr(u.nome)}" title="Cancelar aprovação">🚫 Cancelar</button>
         </div>
       `).join('')}
     </div>`;
