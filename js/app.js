@@ -579,7 +579,26 @@ async function getAllNotasAno() {
           (!_anoActivo || String(row.data.anoLectivo || '') === String(_anoActivo)))
         .map(row => ({ id: String(row.id), ...row.data }));
 
-      _memCache.notas = remotas;
+      // Uma leitura remota não pode apagar da interface notas que já foram
+      // guardadas localmente e ainda aguardam sincronização.
+      let notasVisiveis = remotas;
+      try {
+        let locaisPendentes = _anoActivo
+          ? await dbByIdx('notas', 'ano', _anoActivo)
+          : await dbAll('notas');
+        if (_anoActivo) {
+          locaisPendentes = locaisPendentes.filter(n => String(n && n.anoLectivo || '') === String(_anoActivo));
+        }
+        const porId = new Map(remotas.map(n => [String(n.id), n]));
+        locaisPendentes.forEach(n => {
+          if (n && n.id && n._syncPending) porId.set(String(n.id), n);
+        });
+        notasVisiveis = [...porId.values()];
+      } catch (mergeError) {
+        console.warn('[SGE] Não foi possível reconciliar notas locais pendentes com a leitura remota:', mergeError);
+      }
+
+      _memCache.notas = notasVisiveis;
       _memCache._tsNotas = Date.now();
       if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
       return _memCache.notas;
@@ -6217,6 +6236,12 @@ async function exportarRelatorioAnomaliasAlunos() {
 
 // Ordem persistente da lista por classe/turma/ano lectivo.
 function _sgeRosterOrderValue(aluno){
+  // Os registos anteriores à introdução de _ordemLista não podem depender
+  // da ordem lexicográfica dos IDs no IndexedDB. O Nº de processo é sequencial
+  // no sistema e serve de referência estável para esses registos antigos.
+  const processo=String(aluno&&aluno.processo!=null?aluno.processo:'').trim();
+  const ordemProcesso=/^\d+$/.test(processo)?Number(processo):0;
+  if(Number.isFinite(ordemProcesso)&&ordemProcesso>0)return ordemProcesso;
   const ordem=Number(aluno&&aluno._ordemLista);
   return Number.isFinite(ordem)&&ordem>0?ordem:0;
 }
@@ -10969,24 +10994,18 @@ async function importarPasteNotas(){
   if(!temCabecalho){const amostra=(linhas[0]||'').split('\t');colNome=/^\s*\d+\s*$/.test(amostra[0]||'')?1:0;colMac=colNome+1;colNpt=colNome+2;}
   if(colMac<0)colMac=colNome+1;
   if(colNpt<0)colNpt=colMac+1;
-  let actualizados=0,campoGuardados=0,naoEncontrados=0,ambiguos=0,nomeDivergente=0,invalidos=0,duplicados=0;
+  let actualizados=0,campoGuardados=0,naoEncontrados=0,processosNaoEncontrados=0,ambiguos=0,nomeDivergente=0,invalidos=0,duplicados=0;
   const processados=new Set();
   for(let i=temCabecalho?1:0;i<linhas.length;i++){
     const cols=linhas[i].split('\t'),nome=String(cols[colNome]||'').trim();
     if(!nome)continue;
-    const procKey=colProc>=0?_sgeImportProcessKey(cols[colProc]):'';
-    let aluno=null;
-    if(procKey&&byProcess.has(procKey)){
-      const compat=byProcess.get(procKey).map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((a,b)=>b.score-a.score);
-      if(compat.length===1&&compat[0].score>=0.92)aluno=compat[0].a;
-      else if(compat.length>1&&compat[0].score>=0.96&&compat[0].score-compat[1].score>=0.15)aluno=compat[0].a;
-      else{if(compat.length===1)nomeDivergente++;else ambiguos++;continue;}
-    }else{
-      const exact=byName.get(_sgeImportNormText(nome))||[];
-      if(exact.length===1)aluno=exact[0];
-      else if(exact.length>1){ambiguos++;continue;}
-      else{naoEncontrados++;continue;}
-    }
+    const processo=colProc>=0?String(cols[colProc]||'').trim():'';
+    const match=_sgeMatchImportAluno({nome,processo},alunos,byProcess,byName);
+    if(match.status==='process-not-found'){processosNaoEncontrados++;continue;}
+    if(match.status==='name-mismatch'){nomeDivergente++;continue;}
+    if(match.status==='ambiguous'){ambiguos++;continue;}
+    if(match.status==='missing'||match.status==='notfound'){naoEncontrados++;continue;}
+    const aluno=match.aluno;
     if(processados.has(String(aluno.id))){duplicados++;continue;}
     const macRaw=String(cols[colMac]??'').trim(),nptRaw=String(cols[colNpt]??'').trim();
     const mac=macRaw===''?null:_sgeImportReadScore(macRaw),npt=nptRaw===''?null:_sgeImportReadScore(nptRaw);
@@ -10998,9 +11017,14 @@ async function importarPasteNotas(){
     if(saved){actualizados++;campoGuardados+=saved;processados.add(String(aluno.id));}
   }
   closeMo('mo-paste-notas');
-  if(campoGuardados){_lastNotasSyncAt=0;await loadMP();_sgeSincronizarNotasEmSegundoPlano();}
+  if(campoGuardados){
+    _lastNotasSyncAt=0;
+    loadMP().catch(error=>console.warn('[Mini-Pauta] Não foi possível actualizar a vista após a importação:',error));
+    _sgeSincronizarNotasEmSegundoPlano();
+  }
   const msg='Importação local concluída: '+actualizados+' aluno(s), '+campoGuardados+' campo(s) de nota disponíveis imediatamente.'+
     (naoEncontrados?' '+naoEncontrados+' nome(s) não encontrado(s).':'')+
+    (processosNaoEncontrados?' '+processosNaoEncontrados+' número(s) de processo inexistente(s) ignorado(s).':'')+
     (ambiguos?' '+ambiguos+' correspondência(s) ambígua(s) ignorada(s).':'')+
     (nomeDivergente?' '+nomeDivergente+' processo(s) com nome incompatível ignorado(s).':'')+
     (duplicados?' '+duplicados+' linha(s) repetida(s) ignorada(s).':'')+
@@ -11018,18 +11042,22 @@ function _sgeImportProcessKey(value){
   return String(value==null?'':value).trim().toLowerCase().replace(/[^a-z0-9]/g,'');
 }
 function _sgeImportNameScore(a,b){
-  const aa=_sgeImportNormText(a),bb=_sgeImportNormText(b);
+  const normalizar=value=>String(value==null?'':value)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+  const aa=normalizar(a),bb=normalizar(b);
   if(!aa||!bb)return 0;
   if(aa===bb)return 1;
-  const ta=aa.match(/[a-z0-9]+/g)||[],tb=bb.match(/[a-z0-9]+/g)||[];
+  const ta=aa.split(' '),tb=bb.split(' ');
   const ca=new Map(),cb=new Map();
   ta.forEach(x=>ca.set(x,(ca.get(x)||0)+1));
   tb.forEach(x=>cb.set(x,(cb.get(x)||0)+1));
   let common=0;
   ca.forEach((n,k)=>common+=Math.min(n,cb.get(k)||0));
   const tokenScore=(2*common)/(ta.length+tb.length||1);
+  const compactA=aa.replace(/\s/g,''),compactB=bb.replace(/\s/g,'');
   const grams=x=>{const out=new Set();for(let i=0;i<x.length-1;i++)out.add(x.slice(i,i+2));return out;};
-  const ga=grams(aa),gb=grams(bb);let same=0;
+  const ga=grams(compactA),gb=grams(compactB);let same=0;
   ga.forEach(x=>{if(gb.has(x))same++;});
   const bigramScore=ga.size+gb.size?2*same/(ga.size+gb.size):0;
   return Math.max(tokenScore,bigramScore);
@@ -11038,7 +11066,8 @@ function _sgeMatchImportAluno(row,alunos,byProcess,byName){
   const nome=String(row.nome||'').trim(),proc=_sgeImportProcessKey(row.processo);
   if(!nome)return {status:'missing'};
   const nomeKey=_sgeImportNormText(nome);
-  if(proc&&byProcess.has(proc)){
+  if(proc){
+    if(!byProcess.has(proc))return {status:'process-not-found'};
     const scored=byProcess.get(proc).map(a=>({a,score:_sgeImportNameScore(nome,a.nome)})).sort((x,y)=>y.score-x.score);
     if(scored.length===1)return scored[0].score>=0.92?{status:'matched',aluno:scored[0].a,method:'processo+nome'}:{status:'name-mismatch'};
     if(scored.length>1&&scored[0].score>=0.96&&scored[0].score-scored[1].score>=0.15)return {status:'matched',aluno:scored[0].a,method:'processo+nome'};
@@ -11226,10 +11255,11 @@ async function importarNotasExcel(file,config){
       if(p){if(!byProcess.has(p))byProcess.set(p,[]);byProcess.get(p).push(a);}
       if(n){if(!byName.has(n))byName.set(n,[]);byName.get(n).push(a);}
     });
-    let matched=0,fieldsSaved=0,notFound=0,ambiguous=0,nameMismatch=0,noTurma=0,invalid=0;
+    let matched=0,fieldsSaved=0,notFound=0,processNotFound=0,ambiguous=0,nameMismatch=0,noTurma=0,invalid=0;
     const processed=new Set(),updatedStudents=new Set();
     for(const row of allRows){
       const match=_sgeMatchImportAluno(row,alunos,byProcess,byName);
+      if(match.status==='process-not-found'){processNotFound++;continue;}
       if(match.status==='notfound'||match.status==='missing'){notFound++;continue;}
       if(match.status==='name-mismatch'){nameMismatch++;continue;}
       if(match.status==='ambiguous'){ambiguous++;continue;}
@@ -11254,13 +11284,17 @@ async function importarNotasExcel(file,config){
     }
     const msg='Importação local concluída: '+updatedStudents.size+' aluno(s) actualizado(s), '+fieldsSaved+' campo(s) de nota disponíveis imediatamente.'+
       (notFound?' '+notFound+' aluno(s) não encontrado(s).':'')+
+      (processNotFound?' '+processNotFound+' número(s) de processo inexistente(s) ignorado(s).':'')+
       (ambiguous?' '+ambiguous+' correspondência(s) ambígua(s) ignorada(s).':'')+
       (nameMismatch?' '+nameMismatch+' número(s) de processo com nome incompatível ignorado(s).':'')+
       (noTurma?' '+noTurma+' aluno(s) sem disciplina configurada para a turma.':'')+
       (invalid?' '+invalid+' registo(s) não gravado(s) por validação/permissão.':'')+
       (fieldsSaved?' A sincronização com a base de dados prossegue em segundo plano.':'');
     toast(msg,fieldsSaved?'success':'warning',8000);
-    if(gv('mp-cls')===config.classe){_lastNotasSyncAt=0;loadMP();}
+    if(gv('mp-cls')===config.classe){
+      _lastNotasSyncAt=0;
+      loadMP().catch(error=>console.warn('[Mini-Pauta] Não foi possível actualizar a vista após a importação Excel:',error));
+    }
     if(fieldsSaved)_sgeSincronizarNotasEmSegundoPlano();
     logAction('importacao','notas','Importação Excel de notas: '+updatedStudents.size+' aluno(s), '+fieldsSaved+' campo(s), classe '+config.classe+', trimestre '+config.tri+'.');
   }catch(error){
