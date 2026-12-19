@@ -5508,7 +5508,7 @@ async function confirmarDistTurmas() {
     idx += tam;
   }
 
-  // Guardar com turma atribuída, ordenados A-Z dentro de cada turma
+  // Guardar com turma atribuída, preservando a sequência definida para cada grupo.
   let total = 0;
   for (let i = 0; i < nTurmas; i++) {
     const turma = nomesTurmas[i];
