@@ -740,13 +740,65 @@ async function archiveCurrentClosure(){
    return context.includes(year);
   });
   const yearAudit=await fetchAllRows(client,'academic_year_audit_log',q=>q.eq('closure_id',lastClosureId));
+  // Fotografia complementar: estrutura escolar, contas/perfis e comunicação institucional.
+  // Nunca são exportadas credenciais, tokens ou sessões de auth.users.
+  const [
+   users,profiles,teacherPermissions,teachers,allCfg,configRows,
+   schoolSettingsAll,announcements,chatAnnouncements,privateConversations,conversationMessages,
+   operationalYear,operationalImports,operationalImportReviews,rosterBatches,rosterItems,rosterReviews,
+   archivedImportRows,yearStatistics,testSnapshot
+  ]=await Promise.all([
+   fetchAllRows(client,'users'),
+   fetchAllRows(client,'profiles'),
+   fetchAllRows(client,'teacher_permissions'),
+   fetchAllRows(client,'teachers'),
+   fetchAllRows(client,'cfg'),
+   fetchAllRows(client,'config'),
+   fetchAllRows(client,'school_settings'),
+   fetchAllRows(client,'comunicados_store'),
+   fetchAllRows(client,'chat_comunicados'),
+   fetchAllRows(client,'conversas_privadas'),
+   fetchAllRows(client,'msgs_conversas'),
+   fetchAllRows(client,'operational_academic_years',q=>q.eq('school_year',year)),
+   fetchAllRows(client,'operational_year_import_batches',q=>q.eq('school_year',year)),
+   fetchAllRows(client,'operational_year_import_pending_reviews',q=>q.eq('school_year',year)),
+   fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year)),
+   fetchAllRows(client,'operational_year_roster_reconcile_items',q=>q.in('batch_id',[])),
+   fetchAllRows(client,'operational_year_roster_reconcile_pending_reviews',q=>q.eq('school_year',year)),
+   fetchAllRows(client,'academic_history_import_row_archive',q=>q.eq('source_school_year',year)),
+   fetchAllRows(client,'estatisticas_escolares',q=>q.eq('ano_lectivo',year)),
+   fetchAllRows(client,'academic_year_test_snapshots',q=>q.eq('closure_id',lastClosureId))
+  ]);
+  const rosterBatchIds=rosterBatches.map(row=>row.batch_id).filter(Boolean);
+  const rosterItemsForYear=rosterBatchIds.length
+   ? await fetchRowsByIds(client,'operational_year_roster_reconcile_items','batch_id',rosterBatchIds)
+   : [];
   const payloads={
    'operacional/alunos.json':students,
    'operacional/notas.json':notes,
    'operacional/medias-certificados.json':certificateMeans,
+   'operacional/anos-operacionais.json':operationalYear,
+   'operacional/lotes-importacao.json':operationalImports,
+   'operacional/revisoes-importacao-pendentes.json':operationalImportReviews,
+   'operacional/lotes-reconciliacao-turmas.json':rosterBatches,
+   'operacional/itens-reconciliacao-turmas.json':rosterItemsForYear,
+   'operacional/revisoes-reconciliacao-pendentes.json':rosterReviews,
+   'operacional/arquivo-linhas-importacao-historica.json':archivedImportRows,
+   'operacional/estatisticas-escolares.json':yearStatistics,
    'transicao/alunos-novo-ano.json':nextYearStudents,
    'escola/definicoes-escola.json':schoolSettings,
    'escola/configuracoes-ano.json':yearConfig,
+   'escola/todas-configuracoes-escola.json':schoolSettingsAll,
+   'escola/configuracoes-gerais.json':configRows,
+   'escola/configuracoes-completas.json':allCfg,
+   'utilizadores/registos-operacionais.json':users,
+   'utilizadores/perfis-sem-credenciais.json':profiles,
+   'utilizadores/permissoes-professores.json':teacherPermissions,
+   'professores/registos-e-atribuicoes.json':teachers,
+   'comunicacao/comunicados.json':announcements,
+   'comunicacao/comunicados-chat.json':chatAnnouncements,
+   'comunicacao/conversas-privadas.json':privateConversations,
+   'comunicacao/mensagens-conversas.json':conversationMessages,
    'historico/identidades.json':historyStudents,
    'historico/ligacoes-ano-corrente.json':historyLinks,
    'historico/ligacoes-todos-os-anos.json':allHistoryLinks,
@@ -763,7 +815,8 @@ async function archiveCurrentClosure(){
    'encerramento/decisoes-conselho.json':councilDecisions,
    'encerramento/revisoes-identidade.json':identityReviews,
    'encerramento/transicoes.json':transitions,
-   'encerramento/auditoria.json':yearAudit
+   'encerramento/auditoria.json':yearAudit,
+   'encerramento/fotografia-teste-reversivel.json':testSnapshot
   };
   const zip=new JSZip(),fileManifest=[],counts={};
   const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
@@ -778,7 +831,7 @@ async function archiveCurrentClosure(){
    zip.file(path,content);
   }
   const manifest={
-   schema_version:'1.0.0',
+   schema_version:'1.1.0',
    closure_id:lastClosureId,
    school_year:year,
    next_school_year:closure.next_school_year,
@@ -788,6 +841,9 @@ async function archiveCurrentClosure(){
    counts,
    files:fileManifest,
    next_year_students_count:nextYearStudents.length,
+   included_domains:['alunos','notas','conselho','historico_escolar','transicao','professores','perfis_e_permissoes','configuracoes','comunicacao','auditoria'],
+   credentials_included:false,
+   auth_users_included:false,
    original_excel_files_included:false,
    original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.'
   };
