@@ -14909,7 +14909,7 @@ function abrirSeccaoDoTab(tabName) {
 function _getPrazoInfo() {
   const prazo = S.prazoLancamento;
   if (!prazo) return null;
-  const prazoTs = new Date(prazo + 'T23:59:59').getTime();
+  const prazoTs = new Date(prazo + 'T22:59:59.999Z').getTime(); // Fim do dia em Africa/Luanda (UTC+1)
   const agora = Date.now();
   const msRestantes = prazoTs - agora;
   const diasRestantes = Math.ceil(msRestantes / (1000 * 60 * 60 * 24));
