@@ -1100,8 +1100,13 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
  const host=$('ayl-import-validation');
  const report=message=>{if(host)host.insertAdjacentHTML('beforeend','<div class="muted" style="font-size:12px;margin-top:8px">'+esc(message)+'</div>');};
  const client=rawClient(),sourceSha=await sha256Hex(blob);
- let restoreId=null,restorePointPath=null,restorePointSha=null;
+ const syncApi=window.SGESync;
+ if(!syncApi||typeof syncApi.prepararRestauro!=='function'||typeof syncApi.finalizarRestauro!=='function')throw new Error('O módulo de sincronização ainda não suporta restauro. Actualize a aplicação e tente novamente.');
+ let restoreId=null,restorePointPath=null,restorePointSha=null,syncPaused=false,restoreApplied=false;
  try{
+  report('A sincronizar as alterações locais e a pausar a sincronização…');
+  await syncApi.prepararRestauro();
+  syncPaused=true;
   report('A registar o processo de restauro…');
   const begun=await client.rpc('begin_academic_year_restore',{
    p_source_archive_id:sourceArchiveId||null,p_school_year:String(manifest.school_year),
@@ -1132,12 +1137,23 @@ async function performArchiveRestore(checked,sourceArchiveId,label){
   report('Dados preparados. A executar a reposição transaccional do Ano Lectivo…');
   const applied=await client.rpc('apply_academic_year_restore',{p_restore_id:restoreId});
   if(applied.error)throw applied.error;
+  restoreApplied=true;
+  report('Dados restaurados no Supabase. A limpar e reidratar a cache local…');
+  await syncApi.finalizarRestauro(manifest.school_year);
+  syncPaused=false;
   report('Restauro concluído. Cópia prévia: '+restorePointPath+' · SHA-256: '+restorePointSha);
   if(window.toast)window.toast('Ano Lectivo '+manifest.school_year+' restaurado. A aplicação será actualizada.','success',8000);
   window.setTimeout(()=>window.location.reload(),1800);
   return applied.data;
  }catch(error){
-  report('Restauro não aplicado. Processo: '+(restoreId||'não iniciado')+'. '+(restorePointPath?'Cópia prévia guardada: '+restorePointPath+' · SHA-256: '+restorePointSha+'. ':'A cópia prévia ainda não foi criada. ')+(error.message||String(error)));
+  if(syncPaused&&restoreApplied){
+   try{await syncApi.finalizarRestauro(manifest.school_year);syncPaused=false;}
+   catch(syncError){report('O Supabase já recebeu o restauro, mas a cache local não terminou de actualizar: '+(syncError.message||String(syncError))+'. Não faça alterações neste dispositivo até actualizar a aplicação.');}
+  }else if(syncPaused){
+   try{await syncApi.cancelarRestauro();syncPaused=false;}
+   catch(syncError){report('A sincronização local não conseguiu retomar automaticamente: '+(syncError.message||String(syncError)));}
+  }
+  report((restoreApplied?'Restauro aplicado no Supabase. ':'Restauro não aplicado. ')+'Processo: '+(restoreId||'não iniciado')+'. '+(restorePointPath?'Cópia prévia guardada: '+restorePointPath+' · SHA-256: '+restorePointSha+'. ':'A cópia prévia ainda não foi criada. ')+(error.message||String(error)));
   throw error;
  }
 }
