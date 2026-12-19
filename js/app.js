@@ -2121,6 +2121,8 @@ async function _executarVerificacaoAutoSync(forcar) {
       }
       _lastAutoSyncRunAt = Date.now();
       window.__SGE_AUTO_SYNC_DIRTY = false;
+    } catch (error) {
+      console.warn('[SGE-AUTO-SYNC] Verificação automática adiada:', error && (error.message || error));
     } finally {
       _autoSyncRunPromise = null;
     }
