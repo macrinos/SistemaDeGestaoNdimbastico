@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const migration = readFileSync(new URL('../supabase/migrations/20261214233000_register_academic_year_archive.sql', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const restoreMigration = readFileSync(new URL('../supabase/migrations/20261219170000_academic_year_archive_restore.sql', import.meta.url), 'utf8');
 
 assert.equal(migration.split('$$').length - 1, 2, 'A RPC de arquivo deve ter delimitadores SQL completos.');
 assert.ok(migration.includes('security invoker'), 'A RPC deve respeitar RLS.');
@@ -23,6 +24,7 @@ assert.ok(js.includes('new JSZip()'), 'A cópia exportável deve ser criada em Z
 assert.ok(js.includes('async function fetchAllRows'), 'A exportação deve paginar os dados sem truncar no limite REST.');
 assert.ok(js.includes('allHistoryLinks'), 'O arquivo deve preservar ligações históricas de todos os anos para as identidades incluídas.');
 assert.ok(js.includes('nextYearStudents') && js.includes('transicao/alunos-novo-ano.json'), 'O arquivo final deve incluir os registos operacionais criados para o novo ano.');
+assert.match(restoreMigration, /elsif v_table = 'alunos' then[\\s\\S]*?item\\.value -> 'data' ->> 'anoLectivo' = v_year/, 'O restauro não pode repor alunos criados para anos lectivos seguintes.');
 assert.ok(js.includes('academic_history_enrollments'), 'O arquivo deve incluir o histórico de matrículas.');
 assert.ok(js.includes('academic_history_grades'), 'O arquivo deve incluir classificações históricas.');
 assert.ok(js.includes('academic_history_import_rows'), 'O arquivo deve incluir linhas de importação interpretadas.');
