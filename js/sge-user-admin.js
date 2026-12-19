@@ -58,6 +58,14 @@
       button.textContent = '＋ Criar utilizador';
       actions.prepend(button);
     }
+    if (!actions.querySelector('#btn-reconcile-generated-users')) {
+      const reconcile = document.createElement('button');
+      reconcile.id = 'btn-reconcile-generated-users';
+      reconcile.className = 'btn btn-s btn-sm';
+      reconcile.type = 'button';
+      reconcile.textContent = '↻ Corrigir contas incompletas';
+      actions.appendChild(reconcile);
+    }
   }
 
   function checks(id, items, selected, labelFn) {
@@ -255,12 +263,34 @@
   function bind() {
     if(window._sgeUserAdminBound)return;window._sgeUserAdminBound=true;
     ensureInviteButton();
-    document.addEventListener('click',function(e){
+    document.addEventListener('click',async function(e){
       const button=e.target.closest('#btn-invite-user');
-      if(!button)return;
+      if(button){
+        e.preventDefault();
+        if(!isVip()){toast('Apenas o Administrador VIP pode criar utilizadores.','error');return;}
+        editor(null);
+        return;
+      }
+      const reconcile=e.target.closest('#btn-reconcile-generated-users');
+      if(!reconcile)return;
       e.preventDefault();
-      if(!isVip()){toast('Apenas o Administrador VIP pode criar utilizadores.','error');return;}
-      editor(null);
+      if(!isVip()){toast('Apenas o Administrador VIP pode reconciliar contas.','error');return;}
+      if(!confirm('O sistema vai associar as contas Auth incompletas aos registos da Força de Trabalho, apenas quando nome, identificador e e-mail coincidirem. As palavras-passe não serão alteradas. Continuar?'))return;
+      reconcile.disabled=true;
+      const oldLabel=reconcile.textContent;
+      reconcile.textContent='A corrigir…';
+      try{
+        const result=await invoke('reconcile_generated_accounts');
+        const total=Number(result.reconciled||0);
+        const failed=Array.isArray(result.failed)?result.failed:[];
+        toast('Contas reconciliadas: '+total+' (professores: '+Number(result.reconciledTeachers||0)+'; Direcção/administrativos: '+Number(result.reconciledStaff||0)+'). Problemas: '+failed.length+'.','success',9000);
+        if(failed.length){
+          const target=document.getElementById('users-pending');
+          if(target)target.insertAdjacentHTML('afterbegin','<div class="alert a-wa"><b>Contas que precisam de revisão:</b><ul>'+failed.map(x=>'<li>'+esc(x.name||x.email)+': '+esc(x.reason)+'</li>').join('')+'</ul></div>');
+        }
+        await loadUsers();
+      }catch(error){toast(error.message,'error');}
+      finally{reconcile.disabled=false;reconcile.textContent=oldLabel;}
     });
     document.addEventListener('click',async function(e){
       const b=e.target.closest('[data-user-approve],[data-user-edit],[data-user-block],[data-user-unblock],[data-user-delete],[data-user-reject],[data-user-restore]');
