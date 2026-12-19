@@ -4358,20 +4358,45 @@ async function _guardarNotaNoServidor(nota) {
       }
 
       const confirmada = { ...nota, _syncPending: false };
+      let cacheFail = false;
+      let cacheError = null;
       const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
       window.__SGE_SUPPRESS_AUTO_SYNC = true;
       try {
         await dbPut('notas', confirmada);
+      } catch (erroCache) {
+        // A confirmação remota já ocorreu: uma falha IndexedDB não pode
+        // transformar a nota numa gravação pendente nem provocar novo sync.
+        cacheFail = true;
+        cacheError = erroCache;
+        console.error('[SGE] Supabase confirmou a nota, mas a cache local falhou:', erroCache);
       } finally {
         window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
       }
-      _invalidarCache('notas');
-      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
-        window.DataManager.invalidar('notas');
+
+      if (cacheFail) {
+        // Invalidar apenas a cache em memória. Não anunciar uma actualização
+        // local que não foi persistida nem invalidar consumidores como se
+        // a IndexedDB já contivesse a versão confirmada.
+        _invalidarCache('notas');
+        if (typeof toast === 'function') {
+          toast('⚠️ O Supabase confirmou a nota, mas não foi possível actualizar a cache local. A gravação está concluída no servidor; actualize os dados quando a ligação local estiver disponível.', 'warning', 7000);
+        }
+      } else {
+        _invalidarCache('notas');
+        if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+          window.DataManager.invalidar('notas');
+        }
+        _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
       }
-      _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
       if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
-      return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
+      return {
+        nota: confirmada,
+        synced: true,
+        offline: false,
+        serverRow: gravada,
+        ...(cacheFail ? { cacheFail: true, cacheError } : {})
+      };
     } catch (error) {
       console.error('[SGE] Falha ao gravar/confirmar nota no Supabase:', error);
       const bloqueioRegra = _sgeMensagemErroGuardNota(error);
