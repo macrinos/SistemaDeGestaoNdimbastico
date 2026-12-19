@@ -31,7 +31,7 @@
     }
     const headers = { ...(client.functions && client.functions.headers ? client.functions.headers : {}) };
     const clientInfoKey = Object.keys(headers).find(key => key.toLowerCase() === 'x-client-info') || 'x-client-info';
-    const clientInfoBase = String(headers[clientInfoKey] || '').replace(/\\s+sge-generation=\\d+/g, '').trim();
+    const clientInfoBase = String(headers[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
     headers[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
     const result = await client.functions.invoke('manage-users', {
       body: Object.assign({action:action},payload || {}),
