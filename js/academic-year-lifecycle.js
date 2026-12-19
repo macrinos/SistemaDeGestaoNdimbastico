@@ -1209,6 +1209,44 @@ async function downloadArchiveRecord(archiveId){
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  renderArchiveValidation(checked,result.data.file_name,archiveId);
 }
+async function downloadRestorePointRecord(restoreId){
+ assertAdmin();
+ const client=rawClient();
+ const result=await client.from('academic_year_restore_jobs').select('*').eq('id',restoreId).maybeSingle();
+ if(result.error)throw result.error;
+ const job=result.data;
+ if(!job?.restore_point_storage_path||!job.restore_point_sha256)throw new Error('A cópia pré-restauro ainda não está disponível.');
+ const downloaded=await client.storage.from('academic-year-archives').download(job.restore_point_storage_path);
+ if(downloaded.error)throw downloaded.error;
+ if(await sha256Hex(downloaded.data)!==job.restore_point_sha256||downloaded.data.size!==Number(job.restore_point_size_bytes))throw new Error('A cópia pré-restauro não passou na verificação de integridade.');
+ const zip=await window.JSZip.loadAsync(downloaded.data),mf=zip.file('manifest.json');
+ if(!mf)throw new Error('Manifesto da cópia pré-restauro em falta.');
+ const manifest=JSON.parse(await mf.async('string'));
+ for(const entry of manifest.files||[]){
+  const file=zip.file(entry.path);if(!file)throw new Error('Ficheiro em falta: '+entry.path);
+  if(await sha256Hex(await file.async('string'))!==entry.sha256)throw new Error('Hash inválido em '+entry.path+'.');
+ }
+ const url=URL.createObjectURL(downloaded.data),a=document.createElement('a');
+ a.href=url;a.download='copia-pre-restauro-'+String(job.school_year).replace(/[^A-Za-z0-9_-]+/g,'-')+'-'+restoreId+'.zip';
+ a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function loadRestoreHistory(){
+ const host=$('ayl-restore-history');if(!host)return;
+ try{
+  const jobs=await fetchAllRows(rawClient(),'academic_year_restore_jobs',null,'created_at');
+  jobs.sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  host.innerHTML='<h5 style="margin:14px 0 7px">Cópias criadas antes dos restauros</h5>'+
+   (jobs.length?'<div class="tbl-wrap"><table><thead><tr><th>Ano</th><th>Estado</th><th>Data</th><th>Cópia anterior</th></tr></thead><tbody>'+
+   jobs.map(job=>'<tr><td>'+esc(job.school_year)+'</td><td>'+esc(job.status)+'</td><td>'+esc(job.created_at||'—')+'</td><td>'+(job.restore_point_storage_path?'<button class="btn btn-s btn-sm" type="button" data-ayl-restore-point="'+esc(job.id)+'">Descarregar e verificar</button>':'Ainda não criada')+'</td></tr>').join('')+
+   '</tbody></table></div>':'<div class="muted">Ainda não foram executados restauros.</div>');
+  host.querySelectorAll('[data-ayl-restore-point]').forEach(button=>button.addEventListener('click',()=>{
+   button.disabled=true;button.textContent='A verificar…';
+   downloadRestorePointRecord(button.dataset.aylRestorePoint).catch(error=>window.toast?.(error.message||String(error),'error',8000)).finally(()=>{button.disabled=false;button.textContent='Descarregar e verificar';});
+  }));
+ }catch(error){
+  host.innerHTML='<div class="muted" style="font-size:12px">Histórico de cópias pré-restauro disponível depois de aplicar a migração do módulo.</div>';
+ }
+}
 async function loadArchiveManager(){
  const host=$('ayl-archive-list');if(!host)return;
  host.innerHTML='<div class="muted">A consultar arquivos no Supabase…</div>';
@@ -1252,10 +1290,11 @@ function open(){
    '<div class="alert a-in">Este assistente prepara o encerramento de <strong>'+esc(window.S.ano)+'</strong> e a transição para <strong>'+esc(nextYear(window.S.ano))+'</strong>. Nesta primeira etapa só é feita leitura e validação; não são alterados alunos, notas ou definições.</div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0"><button class="btn btn-p" id="ayl-start-reversible" type="button">🛡️ Preparar teste reversível</button><button class="btn btn-s" id="ayl-analyze">🔎 Analisar ano lectivo</button><button class="btn btn-s" id="ayl-refresh" type="button">Actualizar análise</button><button class="btn btn-s" id="ayl-resume" type="button">Retomar processo existente</button></div>'+
    '<div id="ayl-test-entry-status" class="muted" style="font-size:12px;margin:6px 0 10px">O teste só começa quando guardar a consolidação. Até lá, esta acção limita-se a analisar os dados e seleccionar o modo reversível.</div>'+
-   '<section class="card" style="padding:12px;margin:12px 0"><h4 style="margin:0 0 8px">📦 Arquivos e cópias de segurança</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-s btn-sm" id="ayl-refresh-archives" type="button">Actualizar lista</button><label class="btn btn-s btn-sm" for="ayl-import-archive-file">Validar ficheiro ZIP</label><input id="ayl-import-archive-file" type="file" accept=".zip,application/zip" style="display:none"></div><div id="ayl-archive-list" style="margin-top:10px"></div><div id="ayl-import-validation" style="margin-top:10px"></div></section>'+
+   '<section class="card" style="padding:12px;margin:12px 0"><h4 style="margin:0 0 8px">📦 Arquivos e cópias de segurança</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn btn-s btn-sm" id="ayl-refresh-archives" type="button">Actualizar lista</button><label class="btn btn-s btn-sm" for="ayl-import-archive-file">Validar ficheiro ZIP</label><input id="ayl-import-archive-file" type="file" accept=".zip,application/zip" style="display:none"></div><div id="ayl-archive-list" style="margin-top:10px"></div><div id="ayl-restore-history" style="margin-top:10px"></div><div id="ayl-import-validation" style="margin-top:10px"></div></section>'+
    '<div id="ayl-analysis-result"></div><div id="ayl-archive-action"></div>';
   bindArchiveManager();
   loadArchiveManager();
+  loadRestoreHistory();
   const run=()=>analyze().catch(error=>{console.error('[Ano Lectivo] Análise:',error);if(window.toast)window.toast(error.message||String(error),'error',7000);});
   $('ayl-analyze')?.addEventListener('click',run);
   $('ayl-refresh')?.addEventListener('click',run);
