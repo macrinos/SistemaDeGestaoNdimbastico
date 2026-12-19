@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const cors = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const response=(status:number,data:Record<string,unknown>)=>new Response(JSON.stringify(data),{status,headers:cors});
+const ADMIN_VIP_EMAIL="macrinondimba@gmail.com";
 const roles=new Set(["admin","director","subdirector_pedagogico","subdirector_administrativo","chefe_secretaria","secretario_administrativo","secretario_pedagogico","teacher"]);
 const labels:Record<string,string>={admin:"Administrador",director:"Director",subdirector_pedagogico:"Subdirector Pedagógico",subdirector_administrativo:"Subdirector Administrativo",chefe_secretaria:"Chefe de Secretaria",secretario_administrativo:"Secretário Administrativo",secretario_pedagogico:"Secretário Pedagógico",teacher:"Professor"};
 const url=Deno.env.get("SUPABASE_URL")!, anon=Deno.env.get("SUPABASE_ANON_KEY")!, service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -10,6 +11,37 @@ const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshTok
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 function mirror(p:any,x:any={}){return {id:p.id,nome:p.full_name||p.email,email:p.email,cargo:labels[p.role]||"Utilizador",role:p.role,status:p.status==="active"?"approved":p.status,disciplinas:p.disciplinas||[],classes:x.classes||[],turmas:x.turmas||[],permissions:p.permissions||{},createdAt:p.created_at,updatedAt:p.updated_at};}
+async function requireAdmin(req:Request, action:string){
+ const token=(req.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
+ const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
+ const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
+ const {data:p,error:e}=await dbRead.from("profiles").select("id,email,role,status").eq("id",data.user.id).maybeSingle();
+ if(e)throw e;
+ const authEmail=str(data.user.email,254).toLowerCase(),profileEmail=str(p?.email,254).toLowerCase();
+ const isVip=!!p&&p.role==="admin"&&p.status==="active"&&String(p.id)===String(data.user.id)&&authEmail===ADMIN_VIP_EMAIL&&profileEmail===ADMIN_VIP_EMAIL;
+ assertAdminActionAccess(p,isVip,action);
+ const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
+ if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
+ const generation=Number(resetState.generation);
+ const readOnlyActions=new Set(["get_teacher_roster","list","check_admin_vip"]);
+ if(!Number.isSafeInteger(generation)||generation<0)throw new Error("Geração de segurança inválida no servidor.");
+ if(!readOnlyActions.has(action)){
+  const clientInfo=req.headers.get("x-client-info")||"",match=clientInfo.match(/sge-generation=(\\d+)/);
+  if(!match||Number(match[1])!==generation)throw new Error("A sessão está desactualizada após uma alteração de segurança. Recarregue a aplicação antes de efectuar alterações.");
+ }
+ const requestDb=createClient(url,service,{global:{headers:{"x-client-info":"sge-manage-users/1 sge-generation="+generation}},auth:{persistSession:false,autoRefreshToken:false}});
+ return {actor:data.user,db:requestDb,isVip};
+}
+async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
+ const {data:p,error}=await db.from("profiles").select("id,email,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
+ const profileIsVip=str(p.email,254).toLowerCase()===ADMIN_VIP_EMAIL;
+ let authIsVip=false;
+ const {data:authData,error:authError}=await db.auth.admin.getUserById(id);
+ if(!authError&&authData?.user)authIsVip=str(authData.user.email,254).toLowerCase()===ADMIN_VIP_EMAIL;
+ const removes=p.role==="admin"&&p.status==="active"&&((role!==undefined&&role!=="admin")||(status!==undefined&&status!=="active"));
+ if(removes&&(profileIsVip||authIsVip))throw new Error("A conta Admin VIP não pode ser bloqueada, desactivada ou rebaixada.");
+ if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
+}
 function isActiveVipProfile(first:any, callerId:string){
  return !!first&&first.role==="admin"&&first.status==="active"&&String(first.id)===String(callerId);
 }
@@ -45,44 +77,6 @@ function assertRosterAccountEmailsStable(previousRows:any[],incomingRows:any[]){
    throw new Error("O e-mail de uma conta ligada não pode ser alterado através da Força de Trabalho. Use a operação própria de gestão de conta.");
  }
 }
-async function requireAdmin(req:Request, action:string){
- const token=(req.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");if(!token)throw new Error("Sessão não autenticada.");
- const caller=createClient(url,anon,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false,autoRefreshToken:false}});
- const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
- const {data:p,error:e}=await dbRead.from("profiles").select("id,role,status").eq("id",data.user.id).maybeSingle();
- if(e)throw e;
- const {data:firstProfiles,error:vipError}=await dbRead.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
- const isVip=isActiveVipProfile(firstProfiles?.[0],data.user.id);
- assertAdminActionAccess(p,isVip,action);
- const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
- if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
- const generation=Number(resetState.generation);
- // Consultas sem efeitos laterais não dependem da geração enviada pelo browser.
- // Todas as acções que alteram dados continuam estritamente protegidas.
- const readOnlyActions=new Set(["get_teacher_roster","list","check_admin_vip"]);
- if(!Number.isSafeInteger(generation)||generation<0)
-  throw new Error("Geração de segurança inválida no servidor.");
- if(!readOnlyActions.has(action)){
-  const clientInfo=req.headers.get("x-client-info")||"";
-  const match=clientInfo.match(/sge-generation=(\d+)/);
-  if(!match||Number(match[1])!==generation)
-   throw new Error("A sessão está desactualizada após uma alteração de segurança. Recarregue a aplicação antes de efectuar alterações.");
- }
- const requestDb=createClient(url,service,{
-  global:{headers:{"x-client-info":"sge-manage-users/1 sge-generation="+generation}},
-  auth:{persistSession:false,autoRefreshToken:false}
- });
- return {actor:data.user,db:requestDb,isVip};
-}
-async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
- const {data:p,error}=await db.from("profiles").select("id,role,status").eq("id",id).maybeSingle();if(error)throw error;if(!p)throw new Error("Utilizador não encontrado.");
- const {data:firstProfiles,error:vipError}=await db.from("profiles").select("id,role,status").order("created_at",{ascending:true}).order("id",{ascending:true}).limit(1);if(vipError)throw vipError;
- const isVip=isActiveVipProfile(firstProfiles?.[0],id);
- const removes=p.role==="admin"&&p.status==="active"&&((role!==undefined&&role!=="admin")||(status!==undefined&&status!=="active"));
- if(isVip&&removes)throw new Error("O Administrador VIP não pode ser bloqueado, desactivado ou rebaixado.");
- if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
-}
-async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
 async function readAccountSnapshots(db:any,id:string){
  const tables=[["profiles","id"],["teacher_permissions","user_id"],["users","id"]] as const;
  const snapshots:any[]=[];
@@ -199,6 +193,69 @@ function teacherAssignments(t:any){
  const disciplinas=arr(assignments.map((x:any)=>x.disciplina));
  return {assignments,classes,turmas,disciplinas};
 }
+async function saveMirror(db:any,p:any,x:any={}){const {error}=await db.from("users").upsert({id:p.id,data:mirror(p,x)},{onConflict:"id"});if(error)throw error;}
+
+function normalizedNamePart(v:string){return String(v||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");}
+function teacherIdentity(name:string){
+ const parts=str(name,160).split(/\s+/).filter(Boolean);
+ if(parts.length<2)throw new Error("O professor precisa de pelo menos nome e apelido para gerar as credenciais: "+name);
+ const first=normalizedNamePart(parts[0]),last=normalizedNamePart(parts[parts.length-1]);
+ if(!first||!last)throw new Error("Não foi possível normalizar o nome: "+name);
+ return {first,email:first+last+"@gmail.com",password:first+"12345"};
+}
+function normalizeTeacherClass(value:any){
+ const n=str(value,80).toLowerCase().replace(/[^a-z0-9]/g,"");
+ if(n.includes("eja")&&/^1/.test(n))return "EJA1";
+ if(n.includes("eja")&&/^2/.test(n))return "EJA2";
+ const m=n.match(/[789]/);
+ return m?m[0]:"";
+}
+function canonicalTeacherDisc(value:any){
+ const raw=str(value,100),n=normalizedNamePart(raw);
+ if(n.includes("port"))return "Língua Portuguesa";
+ if(n.includes("ingl"))return "Língua Inglesa";
+ if(n.includes("franc"))return "Língua Francesa";
+ if(n.includes("mat"))return "Matemática";
+ if(n.includes("biolog"))return "Biologia";
+ if(n.includes("quim"))return "Química";
+ if(n.startsWith("edf")||n==="educacaofisica"||n.includes("fismot"))return "Ed. Física";
+ if(n.includes("fis"))return "Física";
+ if(n.includes("geo"))return "Geografia";
+ if(n.includes("hist"))return "História";
+ if(n.includes("laboral"))return "Ed. Laboral";
+ if(n.includes("evp")||n.includes("visual"))return "E.V.P";
+ if(n.includes("emc")||n.includes("moral")||n.includes("cidadania"))return "E.M.C";
+ return raw;
+}
+function teacherAssignments(t:any){
+ const assignments:any[]=[];
+ const grid=Array.isArray(t?.hor)?t.hor:[];
+ const planned=new Set(arr(t?.ds).map(canonicalTeacherDisc));
+ for(const line of grid){
+  if(!Array.isArray(line))continue;
+  for(const cell of line){
+   if(typeof cell!=="string"||!cell.trim())continue;
+   const parts=cell.split(/\r?\n/),match=str(parts[0],100).match(/^(.+?)\s*-\s*([A-R])\s*$/i);
+   if(!match)continue;
+   const classe=normalizeTeacherClass(match[1]),turma=match[2].toUpperCase(),disciplina=canonicalTeacherDisc(parts[1]||t.ds?.[0]||"");
+   if(!classe||!disciplina||(planned.size&&!planned.has(disciplina)))continue;
+   if(!assignments.some((x:any)=>x.classe===classe&&x.turma===turma&&x.disciplina===disciplina))
+    assignments.push({classe,turma,disciplina});
+  }
+ }
+ if(!assignments.length){
+  const man=t?.man&&typeof t.man==="object"?t.man:{};
+  const classe=normalizeTeacherClass(man.classe);
+  const turmas=str(man.turma,300).split(/[,;\s]+/).map((x:string)=>x.trim().toUpperCase()).filter((x:string)=>/^[A-R]$/.test(x));
+  for(const turma of turmas)for(const d of arr(t.ds).map(canonicalTeacherDisc)){
+   if(classe&&d)assignments.push({classe,turma,disciplina:d});
+  }
+ }
+ const classes=arr(assignments.map((x:any)=>x.classe));
+ const turmas=arr(assignments.map((x:any)=>x.turma));
+ const disciplinas=arr(assignments.map((x:any)=>x.disciplina));
+ return {assignments,classes,turmas,disciplinas};
+}
 async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserveStatus=false){
  const a=teacherAssignments(t),name=str(t.nome,160);
  const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
@@ -225,30 +282,7 @@ async function upsertTeacherProfile(db:any,t:any,id:string,email:string,preserve
   throw error;
  }
 }
-async function upsertStaffProfile(db:any,t:any,id:string,email:string,role:string,preserveStatus=false){
- const name=str(t.nome,160);
- const {data:oldProfile,error:oe}=await db.from("profiles").select("*").eq("id",id).maybeSingle();if(oe)throw oe;
- const {data:oldPermission,error:pe0}=await db.from("teacher_permissions").select("*").eq("user_id",id).maybeSingle();if(pe0)throw pe0;
- const {data:oldMirror,error:me}=await db.from("users").select("*").eq("id",id).maybeSingle();if(me)throw me;
- const accountStatus=preserveStatus?(oldProfile?.status||"active"):"active";
- try{
-  const {data:p,error:pe}=await db.from("profiles").upsert({id,teacher_id:null,full_name:name,email,role,status:accountStatus,disciplinas:[],updated_at:new Date().toISOString()},{onConflict:"id"}).select("id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at").single();
-  if(pe)throw pe;
-  const {error:permissionDeleteError}=await db.from("teacher_permissions").delete().eq("user_id",id);if(permissionDeleteError)throw permissionDeleteError;
-  await saveMirror(db,p,{staffGroup:str(t.grupo,80),staffCategory:str(t.categoria,120)});
-  return p;
- }catch(error){
-  const rollback:any[]=[];
-  const mirrorResult=oldMirror?await db.from("users").upsert(oldMirror,{onConflict:"id"}):await db.from("users").delete().eq("id",id);
-  if(mirrorResult.error)rollback.push("users: "+mirrorResult.error.message);
-  const permissionResult=oldPermission?await db.from("teacher_permissions").upsert(oldPermission,{onConflict:"user_id"}):await db.from("teacher_permissions").delete().eq("user_id",id);
-  if(permissionResult.error)rollback.push("teacher_permissions: "+permissionResult.error.message);
-  const profileResult=oldProfile?await db.from("profiles").upsert(oldProfile,{onConflict:"id"}):await db.from("profiles").delete().eq("id",id);
-  if(profileResult.error)rollback.push("profiles: "+profileResult.error.message);
-  if(rollback.length)throw new Error("Falha na sincronização e na reposição dos dados anteriores: "+rollback.join("; "));
-  throw error;
- }
-}
+
 function validatedTeacherEmail(profileEmailValue:any,authEmailValue:any,rosterEmailValue:any){
  const profileEmail=str(profileEmailValue,254).toLowerCase();
  const authEmail=str(authEmailValue,254).toLowerCase();
@@ -296,14 +330,15 @@ async function syncTeacherRoster(db:any,roster:any,allowRemovals=true){
 }
 
 
+
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
  if(req.method!=="POST")return response(405,{error:"Método não permitido."});
  try{
   const b=await req.json().catch(()=>({})), action=str(b.action,30);
   const {actor,db,isVip}=await requireAdmin(req,action);
-
   if(action==="check_admin_vip")return response(200,{isVip});
+
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
@@ -345,51 +380,46 @@ Deno.serve(async(req:Request)=>{
   }
   if(action==="generate_teacher_accounts"){
    const {data:row,error:re}=await db.from("teachers").select("data").eq("id","main").maybeSingle();if(re)throw re;
-   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista da Força de Trabalho ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
+   if(!row?.data||!Array.isArray(row.data.profs))return response(400,{error:"A lista de professores ainda não foi sincronizada. Abra primeiro «Gerir Professores»."});
    const roster=row.data,teachers=roster.profs.filter((t:any)=>t&&(!t.func||t.func==="Professor"));
-   const force=Array.isArray(roster.forcaTrabalho)?roster.forcaTrabalho:[],direction=force.filter((t:any)=>t&&t.grupo==="Direcção do Colégio"),administrative=force.filter((t:any)=>t&&t.grupo==="Pessoal administrativo"),staff=[...direction,...administrative];
-   if(teachers.length!==72||direction.length!==3||administrative.length!==9)return response(400,{error:"Mapa incompleto ou inconsistente. Esperados: 72 professores frente ao aluno, 3 membros da Direcção e 9 funcionários administrativos. Não foram criadas contas."});
-   const allAuthUsers=await listAllAuthUsers(db.auth.admin,1000);
-   const authByEmail=new Map(allAuthUsers.map((u:any)=>[String(u.email||"").toLowerCase(),u]));
+   const {data:authData,error:authError}=await db.auth.admin.listUsers({page:1,perPage:1000});if(authError)throw authError;
+   const authByEmail=new Map((authData.users||[]).map((u:any)=>[String(u.email||"").toLowerCase(),u]));
    const credentials:any[]=[],skipped:any[]=[],conflicts:any[]=[];
    for(const t of teachers){
     const name=str(t.nome,160),teacherId=String(t.id);
     try{
      const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
-     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
+     let authUserId=str(t.authUserId,80);
+     let authUser:any=authUserId?(authData.users||[]).find((u:any)=>u.id===authUserId):null;
+     if(!authUser)authUser=authByEmail.get(email)||null;
      if(authUser){
-      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email,full_name").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role==="teacher"&&String(profile.teacher_id||"")===teacherId&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
-      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de professor inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertTeacherProfile(db,t,authUserId,email,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role:"teacher",reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
+      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
+      if(profile&&profile.role!=="teacher"){conflicts.push({name,email,reason:"Este e-mail já pertence a uma conta que não é de professor."});continue;}
+      if(profile?.teacher_id&&String(profile.teacher_id)!==teacherId){conflicts.push({name,email,reason:"A conta já está associada a outro professor."});continue;}
+      authUserId=authUser.id;
+      await upsertTeacherProfile(db,t,authUserId,email,true);
+      t.authUserId=authUserId;t.email=email;
+      skipped.push({name,email,reason:"A conta já existia; a palavra-passe não foi alterada."});
+      continue;
      }
-     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}});
-     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertTeacherProfile(db,t,authUserId,email);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
-     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId,role:"teacher",cargo:"Professor"});authByEmail.set(email,created.user);
+     const {data:created,error:ce}=await db.auth.admin.createUser({
+      email,password:identity.password,email_confirm:true,
+      user_metadata:{full_name:name,sge_teacher_id:teacherId,sge_password_setup_required:true}
+     });
+     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");
+     authUserId=created.user.id;
+     try{
+      await upsertTeacherProfile(db,t,authUserId,email);
+     }catch(e){await db.auth.admin.deleteUser(authUserId);throw e;}
+     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();
+     credentials.push({name,email,password:identity.password,teacherId});
+     authByEmail.set(email,created.user);
     }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta"});}
    }
-   for(const t of staff){
-    const name=str(t.nome,160),role=t.grupo==="Direcção do Colégio"?"director":"admin",cargo=labels[role];
-    try{
-     const identity=teacherIdentity(name),email=str(t.email||identity.email,254).toLowerCase();
-     let authUserId=str(t.authUserId,80),authUser:any=authUserId?allAuthUsers.find((u:any)=>u.id===authUserId):null;if(!authUser)authUser=authByEmail.get(email)||null;
-     if(authUser){
-      const {data:profile,error:pe}=await db.from("profiles").select("id,role,teacher_id,full_name,email").eq("id",authUser.id).maybeSingle();if(pe)throw pe;
-      const profileMatches=!!profile&&profile.id===authUser.id&&profile.role===role&&profile.teacher_id==null&&normalizedPersonName(profile.full_name)===normalizedPersonName(name)&&String(profile.email||"").trim().toLowerCase()===email&&String(authUser.email||"").trim().toLowerCase()===email;
-      if(!profileMatches){conflicts.push({name,email,reason:"A conta existente não tem perfil, nome, e-mail ou vínculo de funcionário inequivocamente correspondente. Não foi reutilizada nem alterada."});continue;}
-      authUserId=authUser.id;await upsertStaffProfile(db,t,authUserId,email,role,true);t.authUserId=authUserId;t.email=email;skipped.push({name,email,role,cargo,reason:"A conta já existia; a palavra-passe não foi alterada."});continue;
-     }
-     const {data:created,error:ce}=await db.auth.admin.createUser({email,password:identity.password,email_confirm:true,user_metadata:{full_name:name,sge_staff_group:t.grupo,sge_staff_category:t.categoria,sge_password_setup_required:true}});
-     if(ce||!created.user)throw ce||new Error("O Supabase Auth não devolveu o utilizador criado.");authUserId=created.user.id;
-     try{await upsertStaffProfile(db,t,authUserId,email,role);}catch(e){const cleanup=await db.auth.admin.deleteUser(authUserId);if(cleanup.error)throw new Error("Falha ao criar o perfil e não foi possível reverter a conta Auth criada: "+cleanup.error.message);throw e;}
-     t.authUserId=authUserId;t.email=email;t.accountCreatedAt=new Date().toISOString();credentials.push({name,email,password:identity.password,teacherId:"",role,cargo,grupo:t.grupo});authByEmail.set(email,created.user);
-    }catch(e){conflicts.push({name,error:e instanceof Error?e.message:"Falha ao criar conta de funcionário"});}
-   }
-   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});
-   if(saveError)return response(207,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:false,rosterSaveError:saveError.message,message:"As contas criadas foram preservadas, mas o vínculo no roster não foi guardado. Repita a geração para reconciliar as contas existentes sem alterar as palavras-passe."});
-   return response(200,{created:credentials.length,createdTeachers:credentials.filter((x:any)=>x.role==="teacher").length,createdStaff:credentials.filter((x:any)=>x.role!=="teacher").length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts,rosterSaved:true});
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:roster,updated_at:new Date().toISOString()},{onConflict:"id"});if(saveError)throw saveError;
+   return response(200,{created:credentials.length,alreadyExisted:skipped.length,failed:conflicts.length,credentials,skipped,conflicts});
   }
+
   if(action==="list"){
    const profiles=await listAllRows(db,"profiles","id,full_name,email,role,status,disciplinas,permissions,avatar_url,created_at,updated_at","created_at",500);
    const ids=profiles.map((p:any)=>p.id);
