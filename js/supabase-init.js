@@ -522,6 +522,12 @@ async function setDoc(docRef, data, options) {
 async function updateDoc(docRef, partialData) {
   if (!_supabaseWrite) throw new Error('[SGE-v6] Supabase não inicializado');
 
+  // Histórico é append-only: não ler nem actualizar um registo já existente.
+  if (docRef.col === 'historico') {
+    await _insertHistoricoRows([_docToSbRow(docRef.id, partialData)]);
+    return;
+  }
+
   // Ler documento actual
   const { data: existing, error: readErr } = await _supabaseClient
     .from(docRef.col).select('*').eq('id', docRef.id).maybeSingle();
@@ -531,12 +537,6 @@ async function updateDoc(docRef, partialData) {
   const expanded = _expandDotNotation(partialData);
   const merged   = _deepMerge((existing && existing.data) || {}, expanded);
   const row      = { id: docRef.id, data: merged };
-
-  // Mesmo chamadas legadas de update no histórico só podem criar se o ID não existir.
-  if (docRef.col === 'historico') {
-    await _insertHistoricoRows([row]);
-    return;
-  }
 
   const { error } = await _supabaseWrite
     .from(docRef.col)
