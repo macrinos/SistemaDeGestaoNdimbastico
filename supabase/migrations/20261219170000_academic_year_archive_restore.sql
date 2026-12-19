@@ -482,7 +482,7 @@ begin
   delete from public.academic_year_restore_staging where restore_id = p_restore_id;
   return jsonb_build_object('restore_id', p_restore_id, 'school_year', v_year, 'counts', v_counts);
 end;
-$;
+$$;
 
 revoke all on function private.sge_restore_staged_rows(uuid,text) from public, anon, authenticated;
 revoke all on function private.sge_restore_filter_rows(jsonb,text,text) from public, anon, authenticated;
