@@ -17,8 +17,7 @@ async function requireAdmin(req:Request, action:string){
  const {data,error}=await caller.auth.getUser(token);if(error||!data.user)throw new Error("Sessão inválida ou expirada.");
  const {data:p,error:e}=await dbRead.from("profiles").select("id,email,role,status").eq("id",data.user.id).maybeSingle();
  if(e)throw e;
- const authEmail=str(data.user.email,254).toLowerCase(),profileEmail=str(p?.email,254).toLowerCase();
- const isVip=!!p&&p.role==="admin"&&p.status==="active"&&String(p.id)===String(data.user.id)&&authEmail===ADMIN_VIP_EMAIL&&profileEmail===ADMIN_VIP_EMAIL;
+ const isVip=isActiveVipProfile(p,data.user.id,data.user.email||"");
  assertAdminActionAccess(p,isVip,action);
  const {data:resetState,error:resetError}=await dbRead.from("sge_system_reset_state").select("generation").eq("id",true).maybeSingle();
  if(resetError||!resetState)throw new Error("Não foi possível validar a geração de segurança do sistema.");
@@ -42,10 +41,12 @@ async function protectLastAdmin(db:any,id:string,role?:string,status?:string){
  if(removes&&(profileIsVip||authIsVip))throw new Error("A conta Admin VIP não pode ser bloqueada, desactivada ou rebaixada.");
  if(removes){const {count,error:e}=await db.from("profiles").select("id",{count:"exact",head:true}).eq("role","admin").eq("status","active");if(e)throw e;if((count||0)<=1)throw new Error("Não é possível remover, bloquear ou rebaixar o último Administrador activo.");}
 }
-function isActiveVipProfile(first:any, callerId:string){
- return !!first&&first.role==="admin"&&first.status==="active"&&String(first.id)===String(callerId);
+function isActiveVipProfile(profile:any,callerId:string,callerEmail:string){
+ return !!profile&&profile.role==="admin"&&profile.status==="active"&&String(profile.id)===String(callerId)&&
+  str(profile.email,254).toLowerCase()===ADMIN_VIP_EMAIL&&str(callerEmail,254).toLowerCase()===ADMIN_VIP_EMAIL;
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
+ if(action==="check_admin_vip")return true;
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
  const vipOnlyActions=new Set(["list","invite","update","delete","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
