@@ -143,6 +143,7 @@
   // importação por valores null.
   const _notaBuffer = new Map(); // key → nota object
   const _notaBufferLoads = new Map(); // key → Promise de leitura inicial
+  const _notaBufferFields = new Map(); // key → Set de campos efectivamente importados
 
   async function _bufferNota(aid, disc, ano, campo, val) {
     if (!aid || !disc || !ano || !campo) return null;
@@ -187,15 +188,24 @@
           const localPendente = !!(local && local._syncPending === true);
           const base = { ...(local || {}), ...(remoto || {}) };
           const camposNota = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+          const valorComparavel = valor => {
+            if (valor === undefined || valor === null || valor === '') return null;
+            const numero = Number(valor);
+            return Number.isFinite(numero) ? numero : String(valor);
+          };
           for (const campoNota of camposNota) {
-            const valorLocal = local && local[campoNota];
-            const valorRemoto = remoto && remoto[campoNota];
-            const localTemValor = valorLocal !== null && valorLocal !== undefined && valorLocal !== '';
-            const remotoTemValor = valorRemoto !== null && valorRemoto !== undefined && valorRemoto !== '';
-            if (localPendente && localTemValor && remotoTemValor && Number(valorLocal) !== Number(valorRemoto)) {
+            const localTemCampo = !!local && Object.prototype.hasOwnProperty.call(local, campoNota);
+            const remotoTemCampo = !!remoto && Object.prototype.hasOwnProperty.call(remoto, campoNota);
+            const valorLocal = localTemCampo ? local[campoNota] : undefined;
+            const valorRemoto = remotoTemCampo ? remoto[campoNota] : undefined;
+            if (localPendente && localTemCampo && remotoTemCampo &&
+                valorComparavel(valorLocal) !== valorComparavel(valorRemoto)) {
               throw new Error(`Conflito entre a cache local pendente e o Supabase na nota ${notaKey}, campo ${campoNota}. A migração foi interrompida para evitar perda de dados.`);
             }
+            const localTemValor = valorLocal !== null && valorLocal !== undefined && valorLocal !== '';
+            const remotoTemValor = valorRemoto !== null && valorRemoto !== undefined && valorRemoto !== '';
             if (localTemValor && !remotoTemValor) base[campoNota] = valorLocal;
+            else if (localPendente && localTemCampo && !remotoTemCampo) base[campoNota] = valorLocal;
           }
 
           return {
@@ -220,6 +230,8 @@
 
     n[campo] = val;
     // Recalcular MT usando os valores preservados dos restantes campos.
+    const camposImportados = _notaBufferFields.get(notaKey) || new Set();
+    camposImportados.add(campo);
     if (campo !== 'ne' && campo !== 'rec') {
       const t = campo.slice(-1);
       const calcMT = typeof window.calcMT === 'function' ? window.calcMT : (a, b) => {
@@ -227,7 +239,9 @@
         return Math.round(((a || 0) + (b || 0)) / 2 * 100) / 100;
       };
       n['mt' + t] = calcMT(n['mac' + t], n['npt' + t]);
+      camposImportados.add('mt' + t);
     }
+    _notaBufferFields.set(notaKey, camposImportados);
     n._updatedAt = Date.now();
     n._syncPending = true;
     _notaBuffer.set(notaKey, n);
@@ -255,41 +269,55 @@
       : (x => x);
     let ok = 0;
     let fail = 0;
+    let cacheFail = 0;
     let done = 0;
 
     // A RPC valida o administrador no servidor e activa o bypass apenas
     // dentro da transacção da importação. Não existe fallback para upsert
     // directo, pois isso voltaria a sujeitar a migração ao bloqueio normal.
     for (let i = 0; i < notas.length; i += BATCH_SIZE) {
-      const batch = notas.slice(i, i + BATCH_SIZE).map(n => clean({ ...n }));
+      const batch = notas.slice(i, i + BATCH_SIZE).map(n => {
+        const fields = _notaBufferFields.get(n.id);
+        return clean({ ...n, _sgeImportFields: fields ? [...fields] : [] });
+      });
+      let confirmed = 0;
       try {
         const { data, error } = await client.rpc('sge_import_xlsm_notes', { p_notes: batch });
         if (error) throw error;
-        const confirmed = Number(data);
+        confirmed = Number(data);
         if (!Number.isInteger(confirmed) || confirmed !== batch.length) {
           throw new Error('A RPC não confirmou a gravação integral do lote XLSM.');
         }
         ok += confirmed;
-
-        if (typeof window.dbPut === 'function') {
-          const previous = window.__SGE_SUPPRESS_AUTO_SYNC;
-          window.__SGE_SUPPRESS_AUTO_SYNC = true;
-          try {
-            for (const note of batch) {
-              await window.dbPut('notas', { ...note, _syncPending: false });
-            }
-          } finally {
-            window.__SGE_SUPPRESS_AUTO_SYNC = previous;
-          }
-        }
       } catch (e) {
         console.error('[MIG-PATCH] Falha na importação XLSM segura:', e && e.message ? e.message : e);
         fail += batch.length;
       }
+
+      // A gravação remota já está confirmada. Uma falha posterior no IndexedDB
+      // não deve ser contabilizada como falha do Supabase nem provocar reenvio.
+      if (confirmed === batch.length && typeof window.dbPut === 'function') {
+        const previous = window.__SGE_SUPPRESS_AUTO_SYNC;
+        window.__SGE_SUPPRESS_AUTO_SYNC = true;
+        try {
+          for (const note of batch) {
+            const { _sgeImportFields, ...cacheNote } = note;
+            try {
+              await window.dbPut('notas', { ...cacheNote, _syncPending: false });
+            } catch (cacheError) {
+              cacheFail++;
+              console.warn('[MIG-PATCH] Supabase confirmou a nota, mas a cache local não foi actualizada:', note.id, cacheError);
+            }
+          }
+        } finally {
+          window.__SGE_SUPPRESS_AUTO_SYNC = previous;
+        }
+      }
+
       done += batch.length;
       if (onProgress) onProgress(done, notas.length);
     }
-    return { ok, fail };
+    return { ok, fail, cacheFail };
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -311,15 +339,21 @@
     window.processarMigracaoXlsm = async function (file) {
       const fb = _SB();
       const online = _isOnline();
+      const optNotas = document.getElementById('mig-opt-notas');
+      const wantsNotes = !optNotas || optNotas.checked !== false;
 
-      // Verificar se o Supabase está configurado
-      if (!fb) {
-        _toast('⚠️ Supabase não inicializado. Os dados serão guardados apenas localmente.', 'warning', 5000);
-        return _origProcessar.call(this, file);
+      // Notas XLSM exigem a RPC administrativa. Nunca usar fbWrite antigo
+      // offline/sem Supabase, pois a sincronização normal não tem o bypass.
+      if (!fb && wantsNotes) {
+        _toast('Importação de notas XLSM indisponível: inicialize o Supabase e estabeleça ligação à Internet. Nenhuma nota foi importada.', 'error', 7000);
+        return;
       }
-
-      if (!online) {
-        _toast('⚠️ Sem ligação à internet. Os dados serão guardados localmente e sincronizados quando online.', 'warning', 5000);
+      if (!online && wantsNotes) {
+        _toast('Importação de notas XLSM requer ligação à Internet para usar a validação segura do Supabase. Nenhuma nota foi importada.', 'error', 7000);
+        return;
+      }
+      if (!fb || !online) {
+        _toast('A importação de notas está desactivada; os restantes dados serão processados apenas localmente.', 'warning', 5000);
         return _origProcessar.call(this, file);
       }
 
@@ -330,23 +364,15 @@
       // ── Limpar buffer de notas de migrações anteriores ──
       _notaBuffer.clear();
       _notaBufferLoads.clear();
+      _notaBufferFields.clear();
 
       // ── Interceptar _migSaveNota para usar buffer ──────────────────
       const _origMigSaveNota = window._migSaveNota;
       window._migSaveNota = async function (aid, disc, ano, campo, val) {
-        // A leitura local/remota é aguardada antes de alterar qualquer campo.
-        const n = await _bufferNota(aid, disc, ano, campo, val);
-        // Persistir a nota completa na cache sem a colocar prematuramente na
-        // fila de sincronização. O flush envia o objecto consolidado ao servidor.
-        if (n && typeof window.dbPut === 'function') {
-          const suppressAnterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-          window.__SGE_SUPPRESS_AUTO_SYNC = true;
-          try {
-            await window.dbPut('notas', { ...n });
-          } finally {
-            window.__SGE_SUPPRESS_AUTO_SYNC = suppressAnterior;
-          }
-        }
+        // Manter a consolidação apenas em memória até a RPC confirmar a gravação.
+        // Uma falha não deixa notas artificiais em cache nem permite que a
+        // sincronização normal contorne o bypass específico da importação.
+        await _bufferNota(aid, disc, ano, campo, val);
       };
 
       // ── Interceptar fbWrite para alunos criados na migração ────────
@@ -395,6 +421,9 @@
             const notasOffset = _alunosParaEscrever.length;
             resNotas = await _flushNotaBuffer((d, t) => onProg(notasOffset + d, total));
             _migLog(`  📊 Notas: ${resNotas.ok} enviadas ao Supabase${resNotas.fail > 0 ? ', ' + resNotas.fail + ' falhou' : ''}.`, resNotas.fail > 0 ? 'wa' : 'ok');
+            if (resNotas.cacheFail > 0) {
+              _migLog(`  ⚠️ ${resNotas.cacheFail} notas confirmadas no Supabase não puderam actualizar a cache local; os dados remotos permanecem gravados.`, 'wa');
+            }
           }
 
           const totalOk   = resAlunos.ok   + resNotas.ok;
@@ -404,10 +433,10 @@
             _migLog(`✅ Migração completa! ${totalOk} registos guardados no Supabase.`, 'ok');
             _toast(`✅ ${totalOk} registos migrados e guardados no Supabase!`, 'success', 5000);
           } else {
-            _migLog(`⚠️ ${totalOk} guardados no Supabase, ${totalFail} ficaram pendentes (serão sincronizados automaticamente).`, 'wa');
-            _toast(`⚠️ ${totalOk} guardados. ${totalFail} pendentes — serão sincronizados quando possível.`, 'warning', 6000);
-            // Agendar re-sincronização
-            if (typeof window.scheduleAutoSync === 'function') window.scheduleAutoSync();
+            _migLog(`⚠️ ${totalOk} guardados no Supabase; ${totalFail} não foram confirmados. Reexecute a importação para repetir os registos falhados.`, 'wa');
+            _toast(`⚠️ ${totalOk} guardados. ${totalFail} não foram confirmados; reexecute a importação para repetir os registos falhados.`, 'warning', 7000);
+            // Só agendar sync para documentos de alunos que ficaram pendentes.
+            if (resAlunos.fail > 0 && typeof window.scheduleAutoSync === 'function') window.scheduleAutoSync();
           }
 
           // Invalidar cache e recarregar UI
@@ -426,6 +455,7 @@
         _alunosParaEscrever.length = 0;
         _notaBuffer.clear();
         _notaBufferLoads.clear();
+        _notaBufferFields.clear();
       }
     };
 
