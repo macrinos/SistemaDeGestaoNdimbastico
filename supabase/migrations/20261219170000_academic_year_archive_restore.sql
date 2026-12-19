@@ -440,6 +440,7 @@ declare
   v_job public.academic_year_restore_jobs%rowtype;
   v_rows jsonb;
   v_count bigint;
+  v_generation bigint;
   v_counts jsonb := '{}'::jsonb;
   v_required text[] := array[
     'alunos','notas','certificado_medias_ciclo','users','profiles','teacher_permissions','teachers',
@@ -623,7 +624,24 @@ begin
     )
   );
   delete from public.academic_year_restore_staging where restore_id = p_restore_id;
-  return jsonb_build_object('restore_id', p_restore_id, 'school_year', v_year, 'counts', v_counts);
+  -- Incrementa a geração global para que todos os dispositivos invalidem caches antigos
+  -- antes de voltarem a sincronizar; impede que notas locais antigas reescrevam o arquivo.
+  update public.sge_system_reset_state
+  set generation = generation + 1,
+      reset_at = now(),
+      reset_by = auth.uid(),
+      report = jsonb_build_object(
+        'operation','academic_year_restore',
+        'restore_id',p_restore_id,
+        'school_year',v_year,
+        'source_sha256',v_job.source_sha256,
+        'restore_point_sha256',v_job.restore_point_sha256,
+        'counts',v_counts
+      )
+  where id = true
+  returning generation into v_generation;
+  if v_generation is null then raise exception 'Não foi possível actualizar a geração de sincronização após o restauro.'; end if;
+  return jsonb_build_object('restore_id', p_restore_id, 'school_year', v_year, 'generation',v_generation, 'counts', v_counts);
 end;
 $$;
 
