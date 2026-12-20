@@ -296,6 +296,51 @@ function _initMobileNav() {
   `;
   document.body.appendChild(sidebar);
 
+  // Sincronização manual acessível na interface mobile (bidireccional).
+  // Usa o mesmo serviço e as mesmas restrições de permissões do desktop.
+  if (!document.getElementById('sge-mobile-sync-btn')) {
+    const syncBtn = document.createElement('button');
+    syncBtn.id = 'sge-mobile-sync-btn';
+    syncBtn.type = 'button';
+    syncBtn.textContent = '☁️ Sync';
+    syncBtn.setAttribute('aria-label', 'Sincronizar dados com a base de dados');
+    syncBtn.title = 'Sincronizar dados locais e remotos';
+    syncBtn.style.cssText = 'position:fixed;right:14px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:12000;border:0;border-radius:24px;padding:11px 16px;background:#1769d2;color:#fff;font:700 13px system-ui,sans-serif;box-shadow:0 4px 14px #0003;cursor:pointer;touch-action:manipulation';
+    syncBtn.addEventListener('click', async () => {
+      const service = window.SGESync;
+      if (!service || typeof service.sincronizarTudo !== 'function') {
+        if (typeof window.toast === 'function') window.toast('O serviço de sincronização ainda não está disponível.','warning',5000);
+        return;
+      }
+      if (syncBtn.disabled) return;
+      syncBtn.disabled = true;
+      syncBtn.textContent = '⏳ Sync…';
+      try {
+        const result = await service.sincronizarTudo({ silent: false });
+        const pending = typeof service.flushPendentes === 'function'
+          ? await service.flushPendentes(false) : null;
+        const failedFull = Number(result && result.falhas || 0);
+        const failedQueue = Number(pending && pending.alteracoes && pending.alteracoes.falhas
+          ? pending.alteracoes.falhas.length : 0);
+        if (failedFull || failedQueue) {
+          throw new Error((failedFull + failedQueue) + ' operação(ões) continuam pendentes. Verifique a ligação e as permissões.');
+        }
+        if (typeof window.toast === 'function') {
+          window.toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.','success',4500);
+        }
+      } catch (error) {
+        console.error('[SGE-MOBILE-SYNC]', error);
+        if (typeof window.toast === 'function') {
+          window.toast('⚠️ Sincronização incompleta: ' + (error && error.message || error),'warning',7000);
+        }
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = '☁️ Sync';
+      }
+    });
+    document.body.appendChild(syncBtn);
+  }
+
   // ── Botão Sair — lógica real de logout ──────────────────────────
   setTimeout(function() {
     var mobLogoutBtn = document.getElementById('sge-mob-logout-btn');
