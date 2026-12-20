@@ -371,7 +371,8 @@
       if (s) alunos = alunos.filter(a => a.nome.toLowerCase().includes(s) || (a.processo || '').includes(s));
       if (c) alunos = alunos.filter(a => a.classe === c);
       if (t) alunos = alunos.filter(a => a.turma === t);
-      alunos.sort((a, b) => a.nome.localeCompare(b.nome));
+      if(typeof global.sgeOrdenarAlunosPorLista==='function')alunos=global.sgeOrdenarAlunosPorLista(alunos);
+      else alunos.sort((a, b) => a.nome.localeCompare(b.nome));
 
       const cont = document.getElementById('da-list');
       if (!cont) return;
