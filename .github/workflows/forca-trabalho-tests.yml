@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/forca-de-trabalho-89-funcionarios
+      - fix/gestao-professores-integracao-mcn
     paths:
       - 'Sistema_Gestao_Professores (11).html'
       - 'supabase/functions/manage-users/index.ts'
