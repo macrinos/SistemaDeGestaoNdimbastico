@@ -48,26 +48,30 @@ test('arranque do sistema principal é Local-First e não sincroniza automaticam
   const startAt = source.indexOf('async function _arrancar()');
   const queueAt = source.indexOf('// FILA OFFLINE', startAt);
   const start = source.slice(startAt, queueAt > startAt ? queueAt : startAt + 1800);
-  assert.match(start, /Modo Local-First/);
+  assert.ok(start.includes('Modo Local-First'));
   assert.equal(start.includes('sincronizacaoInicial('), false);
   assert.equal(start.includes('sincronizarTudo('), false);
   assert.equal(start.includes('_iniciarTodosListeners('), false);
-  assert.match(source, /Ligação restaurada\\. Os dados locais permanecem intactos/);
+  assert.ok(source.includes('Ligação restaurada. Os dados locais permanecem intactos'));
 });
 
 test('Gestão de Professores só consulta o roster após clique explícito em Sync', () => {
   const source = read('Sistema_Gestao_Professores (11).html');
   const start = source.slice(source.indexOf('async function start(){'), source.indexOf(' const syncButton=btn();'));
-  assert.doesNotMatch(start, /refreshRemote\\(|get_teacher_roster|client\\.from\\(/);
-  assert.doesNotMatch(source, /addEventListener\\('focus'|addEventListener\\('visibilitychange'|addEventListener\\('online'/);
-  assert.match(source, /await refreshRemote\\(\\{manual:true\\}\\)/);
-  assert.match(source, /autoSyncEnabled\\(\\)\\{return false;\\}/);
+  assert.equal(start.includes('refreshRemote('), false);
+  assert.equal(start.includes('get_teacher_roster'), false);
+  assert.equal(start.includes('client.from('), false);
+  assert.equal(source.includes("addEventListener('focus'"), false);
+  assert.equal(source.includes("addEventListener('visibilitychange'"), false);
+  assert.equal(source.includes("addEventListener('online'"), false);
+  assert.ok(source.includes('await refreshRemote({manual:true})'));
+  assert.ok(source.includes('function autoSyncEnabled(){return false;}'));
 });
 
 test('ordem persistente da Lista dos Alunos é reutilizada em documentos', () => {
   const app = read('js/app.js');
-  assert.match(app, /window\\.sgeOrdenarAlunosPorLista=function/);
-  assert.match(read('js/certificados.js'), /sgeOrdenarAlunosPorLista/);
-  assert.match(read('js/print-templates-78.js'), /sgeOrdenarAlunosPorLista/);
-  assert.match(read('js/sge-perf2.js'), /sgeOrdenarAlunosPorLista/);
+  assert.ok(app.includes('window.sgeOrdenarAlunosPorLista=function'));
+  assert.ok(read('js/certificados.js').includes('sgeOrdenarAlunosPorLista'));
+  assert.ok(read('js/print-templates-78.js').includes('sgeOrdenarAlunosPorLista'));
+  assert.ok(read('js/sge-perf2.js').includes('sgeOrdenarAlunosPorLista'));
 });
