@@ -40,7 +40,7 @@ test('history and notifications do not run periodic polling', () => {
 test('mobile navigation has no permanent polling loop', () => {
   const mobile = read('js/mobile.js');
   assert.doesNotMatch(mobile, /setInterval\s*\(\s*_sync/);
-  assert.match(mobile, /sge-mob-network-indicator\\[data-state="offline"\\][\\s\\S]*?#ef4444/);
+  assert.match(mobile, /sge-mob-network-indicator\[data-state="offline"\][\s\S]*?#ef4444/);
   assert.match(mobile, /setTimeout\(_sync, 800\)/);
 });
 
@@ -90,7 +90,7 @@ test('offline state has no persistent text notice and quota warning is temporary
   assert.match(status, /const syncNotice = document\.getElementById\('sync-status'\)/);
   assert.match(status, /if \(syncNotice\) syncNotice\.textContent = ''/);
   const mobile = read('js/mobile.js');
-  assert.match(mobile, /sge-mob-network-indicator\[data-state="offline"\].*#ef4444/);
+  assert.match(mobile, /sge-mob-network-indicator\[data-state="offline"\][\s\S]*?#ef4444/);
   assert.match(mobile, /'warning',5000\)/);
   const quota = section(app, 'function _marcarQuotaExcedida', '// ─── Forçar reconexão Supabase');
   assert.match(quota, /toast\([^;]*'warning', 5000\)/);
