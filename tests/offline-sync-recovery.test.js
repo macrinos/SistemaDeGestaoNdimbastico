@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import vm from 'node:vm';
 
 const sync = fs.readFileSync(new URL('../js/sge-sync.js', import.meta.url), 'utf8');
 const sw = fs.readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const init = fs.readFileSync(new URL('../js/supabase-init.js', import.meta.url), 'utf8');
+const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+const teachers = fs.readFileSync(new URL('../Sistema_Gestao_Professores (11).html', import.meta.url), 'utf8');
 
 test('falhas transitórias de rede não activam bloqueio permanente da geração', () => {
   assert.match(sync, /function _isTransientGenerationError\(error\)/);
@@ -42,5 +46,41 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.4-no-comunicados-20261219-autosync-cache-refresh1/);
+  assert.match(sw, /sge-v6\.5-mcn-offline-20261220/);
+});
+
+test('a instalação principal aponta exclusivamente para a MCN', () => {
+  assert.match(init, /https:\/\/rqmkhnzuovpcgrsbbcdm\.supabase\.co/);
+  assert.match(init, /projectId: 'rqmkhnzuovpcgrsbbcdm'/);
+  assert.doesNotMatch(init, /fffnlfuaivihjyychffy/);
+  assert.match(app, /indexedDB\.open\('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm'/);
+  assert.doesNotMatch(app, /indexedDB\.open\('SGEv4'/);
+});
+
+test('as filas e marcadores locais são separados por projecto', () => {
+  assert.match(sync, /sge_reset_generation_rqmkhnzuovpcgrsbbcdm/);
+  assert.match(sync, /sge_sync_pending_rqmkhnzuovpcgrsbbcdm_/);
+});
+
+test('o módulo de professores não reutiliza nem publica o roster antigo', () => {
+  assert.match(teachers, /rh_prof_v2_rqmkhnzuovpcgrsbbcdm/);
+  assert.match(teachers, /profs:\[\],hs:\[\],extra:\[\]/);
+  assert.doesNotMatch(teachers, /\bD0\b/);
+  assert.doesNotMatch(teachers, /fffnlfuaivihjyychffy|sb-fffnlfuaivihjyychffy/);
+  assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
+  assert.match(teachers, /addEventListener\('online'/);
+  assert.match(teachers, /Sessão administrativa previamente validada/);
+});
+
+test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
+  assert.match(sw, /Sistema_Gestao_Professores%20\(11\)\.html/);
+  assert.match(sw, /mammoth@1\.6\.0/);
+  assert.match(sw, /caches\.match\(req\)/);
+});
+
+test('os scripts inline do módulo de professores mantêm sintaxe JavaScript válida', () => {
+  const scripts = [...teachers.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .map(match => match[1]).filter(source => source.trim());
+  assert.ok(scripts.length >= 2, 'scripts inline encontrados');
+  scripts.forEach((source, index) => new vm.Script(source, { filename: 'teachers-inline-' + index + '.js' }));
 });
