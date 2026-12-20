@@ -89,3 +89,28 @@ test('os scripts inline do módulo de professores mantêm sintaxe JavaScript vá
   assert.ok(scripts.length >= 2, 'scripts inline encontrados');
   scripts.forEach((source, index) => new vm.Script(source, { filename: 'teachers-inline-' + index + '.js' }));
 });
+
+
+test('o módulo de professores bloqueia bootstrap e envio local sem confirmação explícita', () => {
+  assert.match(teachers, /const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(teachers, /if\(!booted\|\|!cloudRosterReady\)return/);
+  assert.match(teachers, /if\(!cloudRosterReady\)[\s\S]*?if\(!manual\)throw new Error/);
+  assert.match(teachers, /saveRemote\(\{manual:true\}\)/);
+  assert.match(teachers, /Ainda não foi possível confirmar se a MCN já tem uma lista central/);
+  assert.match(teachers, /A primeira publicação exige confirmação no botão/);
+  assert.doesNotMatch(teachers, /await saveRemote\(\);\s*show\(\);\s*status\('✓ Primeira lista enviada/);
+});
+
+test('alterações locais não validadas são preservadas e não entram na fila automática', () => {
+  assert.match(teachers, /LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(teachers, /else if\(!c\)\{?localStorage\.setItem\(LOCAL_DIRTY_KEY,'1'\)/);
+  assert.match(teachers, /else if\(!cloudRosterReady\&\&\(pending\|\|localDirty\)\)/);
+  assert.match(teachers, /Nada foi enviado nem substituído/);
+});
+
+test('mudança de geração arquiva dados locais antes de os isolar', () => {
+  assert.match(teachers, /_archive_generation_/);
+  assert.match(teachers, /localStorage\.setItem\(archiveKey,oldData\)/);
+  assert.match(teachers, /não foi possível arquivar os dados locais anteriores/);
+  assert.match(teachers, /localStorage\.removeItem\(ROSTER_STATE_KEY\)/);
+});
