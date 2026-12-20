@@ -197,16 +197,27 @@ function forcaDate(c){
 }
 function forcaFindExisting(r,used){
  const all=(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&!used.has(String(p.id)));
- if(r.agente){const a=all.filter(p=>String(p.ag||'').trim()===r.agente);if(a.length===1)return{p:a[0],method:'agente'};if(a.length>1)return{p:null,method:'ambiguo-agente',ambiguous:true};}
- const n=forcaNorm(r.nome),m=all.filter(p=>forcaNorm(p.nome)===n);
- if(m.length===1)return{p:m[0],method:'nome-exacto'};
- return{p:null,method:m.length>1?'ambiguo-nome':'novo',ambiguous:m.length>1};
+ const agente=String(r.agente||'').trim();
+ const n=forcaNorm(r.nome),byName=n?all.filter(p=>forcaNorm(p.nome)===n):[];
+ const byAgent=agente?all.filter(p=>String(p.ag||'').trim()===agente):[];
+ if(byAgent.length>1)return{p:null,method:'ambiguo-agente',ambiguous:true};
+ if(byName.length>1)return{p:null,method:'ambiguo-nome',ambiguous:true};
+ if(byAgent.length===1&&byName.length===1&&String(byAgent[0].id)!==String(byName[0].id))
+  return{p:null,method:'conflito-agente-nome',ambiguous:true};
+ if(byAgent.length===1)return{p:byAgent[0],method:'agente'};
+ if(byName.length===1)return{p:byName[0],method:'nome-exacto'};
+ return{p:null,method:'novo',ambiguous:false};
 }
 function forcaPrevious(r){
  const old=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false);
- if(r.agente){const a=old.filter(x=>x.agente===r.agente);if(a.length===1)return a[0];}
- const n=forcaNorm(r.nome),m=old.filter(x=>forcaNorm(x.nome)===n);
- return m.length===1?m[0]:null;
+ const agente=String(r.agente||'').trim(),n=forcaNorm(r.nome);
+ const byAgent=agente?old.filter(x=>String(x.agente||'').trim()===agente):[];
+ const byName=n?old.filter(x=>forcaNorm(x.nome)===n):[];
+ if(byAgent.length>1)throw new Error('Número de agente duplicado na Força de Trabalho: '+agente+'. Nenhuma alteração foi aplicada.');
+ if(byName.length>1)throw new Error('Nome duplicado na Força de Trabalho: '+r.nome+'. Nenhuma alteração foi aplicada.');
+ if(byAgent.length===1&&byName.length===1&&byAgent[0]!==byName[0])
+  throw new Error('Conflito de identidade: o número de agente e o nome «'+r.nome+'» identificam registos diferentes na Força de Trabalho. Resolva o conflito antes de importar. Nenhuma alteração foi aplicada.');
+ return byAgent[0]||byName[0]||null;
 }
 function formacaoGarantir(p){
  if(!p||typeof p!=='object')return;
@@ -937,9 +948,14 @@ async function importarMapasComplementares(inp){
   const active=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(r.grupo));
   const resolve=(nome,agente)=>{
    const ag=String(agente||'').replace(/\D/g,'');
-   if(ag){const m=active.filter(r=>String(r.agente||'').replace(/\D/g,'')===ag);if(m.length===1)return{ft:m[0],method:'agente'};if(m.length>1)return{ambiguous:true,candidates:m};}
-   const n=forcaNorm(nome||''),exact=active.filter(r=>forcaNorm(r.nome)===n);
-   if(exact.length===1)return{ft:exact[0],method:'nome exacto'};if(exact.length>1)return{ambiguous:true,candidates:exact};
+   const n=forcaNorm(nome||''),exact=n?active.filter(r=>forcaNorm(r.nome)===n):[];
+   const byAgent=ag?active.filter(r=>String(r.agente||'').replace(/\D/g,'')===ag):[];
+   if(byAgent.length>1)return{ambiguous:true,candidates:byAgent,reason:'agente duplicado'};
+   if(exact.length>1)return{ambiguous:true,candidates:exact,reason:'nome duplicado'};
+   if(byAgent.length===1&&exact.length===1&&byAgent[0]!==exact[0])
+    return{ambiguous:true,candidates:[byAgent[0],exact[0]],reason:'agente e nome identificam professores diferentes'};
+   if(byAgent.length===1)return{ft:byAgent[0],method:'agente'};
+   if(exact.length===1)return{ft:exact[0],method:'nome exacto'};
    let sourceName=nome||'';
    if(sourceName){const am=planMatchCadastro(sourceName,aliases);if(am.ambiguous)return{ambiguous:true,candidates:am.candidates};if(am.alias){const m=active.filter(r=>String(r.agente||'').replace(/\D/g,'')===String(am.alias.agente));if(m.length===1)return{ft:m[0],method:'agente via Cadastro'};if(m.length>1)return{ambiguous:true,candidates:m};}}
    const scored=active.map(ft=>({ft,...planNomeScore(sourceName,ft.nome)})).filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors)).sort((a,b)=>b.score-a.score);
