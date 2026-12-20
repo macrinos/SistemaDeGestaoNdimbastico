@@ -367,7 +367,7 @@ function _initMobileNav() {
       } catch (error) {
         console.error('[SGE-MOBILE-SYNC]', error);
         if (typeof window.toast === 'function') {
-          window.toast('⚠️ Sincronização incompleta: ' + (error && error.message || error),'warning',7000);
+          window.toast('⚠️ Sincronização incompleta: ' + (error && error.message || error),'warning',5000);
         }
       } finally {
         syncBtn.disabled = false;
