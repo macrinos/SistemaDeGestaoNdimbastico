@@ -470,6 +470,14 @@ show();
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
  const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';
  const btn=()=>document.getElementById('btn-cloud-sync');
+ function autoSyncEnabled(){
+  try{
+   const stored=localStorage.getItem('sge_autosync_interval');
+   if(stored===null||stored==='')return true;
+   const interval=Number(stored);
+   return !Number.isFinite(interval)||interval!==0;
+  }catch(_){return false;}
+ }
  function status(message,error){
   const el=document.getElementById('cloud-status');
   if(el){el.textContent=message;el.style.color=error?'#ffd1d1':'#d9fbe5';}
@@ -543,8 +551,14 @@ show();
    if(remote&&Array.isArray(remote.profs)){
     remoteRosterExists=true;
     if(cloudRosterReady&&pending){
-     status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
-     await saveRemote();
+     if(autoSyncEnabled()){
+      status('Foram encontradas alterações locais de uma instalação já validada. A enviar…');
+      await saveRemote();
+     }else{
+      lastRemoteAt=Date.now();
+      show();
+      status('Existem alterações locais pendentes. A sincronização automática está desligada; nada foi enviado. Use ☁️ Sync para sincronizar manualmente.');
+     }
     }else if(!cloudRosterReady&&(pending||localDirty)){
      lastRemoteAt=Date.now();
      show();
@@ -582,9 +596,12 @@ show();
   }finally{loading=false;}
  }
  window.__SGE_TEACHERS_QUEUE_SYNC=function(){
-  if(!booted||!cloudRosterReady)return;
+  if(!booted||!cloudRosterReady||!autoSyncEnabled())return;
   clearTimeout(timer);
-  timer=setTimeout(async function(){try{await saveRemote();}catch(e){console.error('[SGE-TEACHERS] Sincronização automática falhou:',e.message||e);}},900);
+  timer=setTimeout(async function(){
+   if(!autoSyncEnabled())return;
+   try{await saveRemote();}catch(e){console.error('[SGE-TEACHERS] Sincronização automática falhou:',e.message||e);}
+  },900);
  };
  async function start(){
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
