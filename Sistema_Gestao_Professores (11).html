@@ -545,7 +545,8 @@ show();
    if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
  }
- async function refreshRemote(){
+ async function refreshRemote(options){
+  const manual=!!(options&&options.manual);
   if(!booted||loading)return;
   if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return;}
   loading=true;
@@ -597,6 +598,7 @@ show();
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
   }catch(e){
+   if(manual)throw e;
    const message=String(e&&e.message||e||'');
    if(navigator.onLine===false||/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(message)){
     show();status('Sem ligação ao servidor — a lista local continua disponível e as alterações ficam guardadas neste dispositivo.');
@@ -685,7 +687,7 @@ show();
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
   try{
    if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados continuam guardados localmente.');
-   await refreshRemote();
+   await refreshRemote({manual:true});
    const pending=localStorage.getItem(PENDING_KEY)==='1';
    const localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';
    if(pending||localDirty||!remoteRosterExists)await saveRemote({manual:true});
