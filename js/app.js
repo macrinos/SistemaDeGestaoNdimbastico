@@ -2244,50 +2244,92 @@ async function _marcarDocsPendentes() {
 
 // syncToSupabase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
 async function syncToSupabase(silent) {
-  // A sincronização manual deve tentar o Supabase mesmo quando navigator.onLine
-  // deixou isOnline=false por engano (comum em PWA/redes móveis).
-  // A conectividade real será determinada pelo resultado das operações Supabase.
+  // Sync manual único para desktop e mobile: primeiro receber dados remotos,
+  // depois enviar/reconciliar alterações locais pendentes.
   if (!SB) {
-    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning');
+    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning', 5000);
     return;
   }
   if (_isQuotaExcedida()) {
-    if (!silent) toast('⚠️ Quota excedida. Clique em "Tentar novamente" no painel de sync.', 'warning');
+    if (!silent) toast('⚠️ Quota excedida. Verifique o painel de sincronização.', 'warning', 5000);
     return;
   }
   if (window._isSupabaseManualPaused && window._isSupabaseManualPaused()) {
-    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning');
+    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning', 5000);
     return;
   }
+
   const ss = document.getElementById('sync-status');
   updateSBStatus('syncing');
-  if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
+  if (ss) ss.textContent = '🔄 A receber e sincronizar dados...';
+
   try {
-    // O histórico de auditoria pendente também só é enviado nesta acção explícita.
+    // 1. Persistir localmente a auditoria pendente. O envio ocorre apenas
+    // nesta acção explícita.
     await _flushLogQueue();
-    // 1. A sincronização manual ignora o intervalo e inclui todas as filas.
+
+    // 2. Descarregar primeiro alunos, notas, utilizadores e configurações
+    // através da mesma rotina usada no botão mobile. Isto garante que um
+    // dispositivo novo recebe os dados antes da reconciliação de saída.
+    const service = window.SGESync;
+    if (!service || typeof service.sincronizarAgora !== 'function' ||
+        typeof service.sincronizarTudo !== 'function') {
+      throw new Error('O serviço de sincronização manual não está disponível.');
+    }
+
+    const recebido = await service.sincronizarAgora({ manual: true });
+    if (!recebido || recebido.ok !== true) {
+      const reason = recebido && recebido.reason === 'offline-or-unavailable'
+        ? 'Não foi possível estabelecer ligação ao Supabase. Os dados locais foram preservados.'
+        : recebido && recebido.reason === 'sync-in-progress'
+          ? 'Já existe uma sincronização em curso.'
+          : recebido && recebido.blocked
+            ? 'A validação de segurança não foi concluída. Tente novamente.'
+            : 'A recepção dos dados remotos não foi concluída.';
+      throw new Error(reason);
+    }
+
+    // 3. Preservar o envio da fila legada (comunicados/conversas, etc.).
     if (_syncQueue.size) {
       await flushSyncQueue(true, true);
-      if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+      if (_syncQueue.size) {
+        throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+      }
     }
-    // 2. Reconciliar os registos locais com o servidor.
-    if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-      const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
-      if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
-    } else {
-      await _syncAllUnsyncedDocs(true, true);
+
+    // 4. Enviar/reconciliar as alterações locais e as eliminações pendentes.
+    const resultado = await service.sincronizarTudo({ silent: true });
+    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
+      throw new Error('Algumas alterações não foram confirmadas; permanecem pendentes neste dispositivo.');
     }
-    // 2. Receber dados novos sem os voltar a colocar na fila de saída.
-    const anteriorSupressao = window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    try { await syncFromSupabase(true); }
-    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anteriorSupressao || false; }
-    if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
-    if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
+    const pendentes = typeof service.flushPendentes === 'function'
+      ? await service.flushPendentes(true) : null;
+    const falhasPendentes = Number(pendentes && pendentes.alteracoes &&
+      pendentes.alteracoes.falhas ? pendentes.alteracoes.falhas.length : 0);
+    if (falhasPendentes) {
+      throw new Error(falhasPendentes + ' operação(ões) continuam pendentes de envio.');
+    }
+
+    _invalidarCache();
+    if (ss) ss.textContent = '✅ Sincronização completa — ' +
+      new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.', 'success', 5000);
+
+    // Actualizar imediatamente a vista activa com os dados acabados de receber.
+    const active = document.querySelector('.tab-pane.active');
+    const tabId = active ? active.id.replace('tab-', '') : '';
+    const reload = {
+      dashboard: 'loadDash', alunos: 'loadAlunos', minipautas: 'loadMP',
+      pautastrim: 'loadPT', pautageral: 'loadPG', estatistica: 'loadEst',
+      boletim: 'loadBol', users: 'loadUsers'
+    };
+    if (reload[tabId] && typeof window[reload[tabId]] === 'function') {
+      await window[reload[tabId]]();
+    }
   } catch(e) {
     console.error('[syncToSupabase] Erro:', e);
-    if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
-    if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
+    if (ss) ss.textContent = '❌ Sincronização incompleta: ' + (e.message || e);
+    if (!silent) toast('⚠️ Sincronização incompleta: ' + (e.message || e), 'warning', 5000);
   } finally {
     updateSBStatus(isOnline ? 'online' : 'offline');
   }
