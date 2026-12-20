@@ -444,9 +444,9 @@ async function importarMapasComplementares(inp){
     set('medio','habilitacoes','fmHab');set('medio','especialidade','fmEsp');set('medio','instituicao','fmInst');
     set('superior','habilitacoes','fsHab');set('superior','especialidade','fsEsp');set('superior','instituicao','fsInst');
     set('mestrado','habilitacoes','msHab');set('mestrado','especialidade','msEsp');set('mestrado','instituicao','msInst');
-    formacaoAplicarFT(ft,p);
     if(values.categoria)p.cat=values.categoria;
     if(values.habilitacoesGerais)p.hab=values.habilitacoesGerais;
+    formacaoAplicarFT(ft,p);
     if(values.coord)p.coord=values.coord;
     if(values.cont1)p.cont1=values.cont1;
     if(values.cont2)p.cont2=values.cont2;
