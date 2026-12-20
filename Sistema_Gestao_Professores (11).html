@@ -466,7 +466,7 @@ show();
  const client=window.supabase.createClient(URL,KEY,{
   auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
  });
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false;
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
  const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';
  const btn=()=>document.getElementById('btn-cloud-sync');
@@ -496,9 +496,11 @@ show();
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
-   const message=remoteRosterExists
-    ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da MCN. Confirma que pretende enviar a lista LOCAL completa?'
-    :'A MCN ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
+   const message=!remoteRosterKnown
+    ?'Ainda não foi possível confirmar se a MCN já tem uma lista central. O envio poderá substituir dados existentes. Confirma que pretende enviar a lista LOCAL completa?'
+    :remoteRosterExists
+     ?'A lista local ainda não foi validada nesta instalação. Enviar agora irá substituir a lista central de professores da MCN. Confirma que pretende enviar a lista LOCAL completa?'
+     :'A MCN ainda não tem uma lista central de professores. Confirma que pretende criar a lista central a partir dos dados guardados LOCALMENTE neste dispositivo?';
    if(!window.confirm(message))throw new Error('Envio inicial cancelado. Os dados continuam guardados neste dispositivo.');
   }
   if(syncing)return;
@@ -535,6 +537,7 @@ show();
    status('A consultar a lista central…');
    const result=await invoke('get_teacher_roster');
    const remote=result.roster;
+   remoteRosterKnown=true;
    let pending=false,localDirty=false;
    try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
    if(remote&&Array.isArray(remote.profs)){
