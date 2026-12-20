@@ -2297,6 +2297,8 @@ async function syncToSupabase(silent) {
   updateSBStatus('syncing');
   if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
   try {
+    // O histórico de auditoria pendente também só é enviado nesta acção explícita.
+    await _flushLogQueue();
     // 1. A sincronização manual ignora o intervalo e inclui todas as filas.
     if (_syncQueue.size) {
       await flushSyncQueue(true, true);
