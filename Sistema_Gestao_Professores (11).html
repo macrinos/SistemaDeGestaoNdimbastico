@@ -1209,7 +1209,7 @@ show();
   const setGenerationHeader=target=>{
    if(!target||!target.headers)throw new Error('Não foi possível configurar o cabeçalho de segurança do módulo.');
    const headers={...target.headers},key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
-   headers[key]=(String(headers[key]||'').replace(/\\s+sge-generation=\\d+/g,'').trim()+' sge-generation='+generation).trim();
+   headers[key]=(String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim()+' sge-generation='+generation).trim();
    headers['x-sge-generation']=String(generation);target.headers=headers;
   };
   setGenerationHeader(client.rest);setGenerationHeader(client.functions);
