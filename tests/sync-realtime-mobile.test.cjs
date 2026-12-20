@@ -97,7 +97,9 @@ test('avisos de ligação desaparecem e mobile mantém apenas indicador discreto
   const auth = read('js/sge-auth.js');
   const mobile = read('js/mobile.js');
   assert.match(auth, /connectionStatusTimer = setTimeout\(\(\) => \{ if \(el && el\.isConnected\) el\.style\.display = 'none'; \}, 5200\)/);
-  assert.match(auth, /sge-connection-status-close/);\n  assert.match(auth, /Fechar aviso de ligação/);\n  assert.match(mobile, /sge-mob-network-indicator/);
+  assert.match(auth, /sge-connection-status-close/);
+  assert.match(auth, /Fechar aviso de ligação/);
+  assert.match(mobile, /sge-mob-network-indicator/);
   assert.match(mobile, /data-state="offline"/);
 });
 
