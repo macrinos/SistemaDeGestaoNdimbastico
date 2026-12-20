@@ -2250,7 +2250,7 @@ function _atualizarStatusAutoSync() {
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
   if (v === 0) {
     el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
-      + 'A sincronização manual e a recepção em tempo real continuam disponíveis.';
+      + 'Os dados remotos são actualizados apenas através de ☁️ Sync.';
   } else {
     const labels = {300000:'5 minutos',1800000:'30 minutos',3600000:'1 hora',86400000:'24 horas'};
     const label = labels[v] || Math.round(v/60000)+' min';
@@ -2999,11 +2999,11 @@ async function _flushLogQueue() {
     const entry = _logQueue[0];
     try {
       if (DB && DB.objectStoreNames.contains('historico')) {
-        fbWrite('historico', entry.id, entry); // BD primeiro
-        await dbPut('historico', entry);  // IndexedDB cache
+        // Persistir primeiro no IndexedDB; o envio remoto fica reservado ao Sync.
+        await dbPut('historico', entry);
         _logQueue.shift();
       } else {
-        break; // DB still not ready, try again later
+        break; // DB ainda não está pronta; preservar a entrada em memória.
       }
     } catch(e) {
       console.warn('[historico] Erro ao guardar entrada:', e);
@@ -3013,9 +3013,8 @@ async function _flushLogQueue() {
     }
   }
   _logFlushing = false;
-  // Sincronizar histórico na BD
-  if (_logQueue.length > 0) setTimeout(_flushLogQueue, 2000);
-  else scheduleAutoSync();
+  // Não repetir automaticamente: as entradas ficam pendentes para o próximo Sync.
+  if (_logQueue.length > 0) console.warn('[historico] Entradas aguardam persistência local/Sync explícito.');
 }
 
 function logAction(tipo, area, descricao, opcoes) {
@@ -16128,7 +16127,8 @@ async function init(){
     // ────────────────────────────────────────────────────────────────────────
 
     await initDB();
-    // O histórico pendente é enviado apenas durante ☁️ Sync.
+    // Persistir localmente qualquer evento de arranque; sem envio remoto.
+    await _flushLogQueue();
     await loadCfg();
     initSupabase();
     // Não iniciar listeners remotos durante o arranque.
