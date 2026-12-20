@@ -170,7 +170,7 @@ test('importa os três mapas usando as linhas de dados correctas e a prioridade 
   assert.equal(h.db.mapasComplementaresMeta.professores, 1);
   assert.equal(h.saves, 1);
   assert.equal(h.shows, 1);
-  assert.match(h.alerts.at(-1), /sincronização continua manual/i);
+  assert.match(h.alerts.at(-1), /sincronização (?:continua|permanece) manual/i);
 });
 
 test('professores ausentes da Força de Trabalho são excluídos sem bloquear os restantes nem criar perfis', async () => {
