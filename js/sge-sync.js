@@ -354,6 +354,10 @@
       _recarregarTabAtiva([_activeTabId()]);
 
       // ── Resultado final ──────────────────────────────────────────
+      // Esta rotina só descarrega alunos, notas e utilizadores. Comunicação,
+      // conversas e mensagens não são sincronizadas neste fluxo; não contar
+      // variáveis inexistentes nem interromper uma sincronização já concluída.
+      const nCom = 0, nConv = 0, nMsgs = 0;
       const novosTotal = nAlunos + nNotas + nUsers + nCom + nConv + nMsgs;
       const hora = new Date().toLocaleTimeString('pt-AO', { hour:'2-digit', minute:'2-digit' });
 
