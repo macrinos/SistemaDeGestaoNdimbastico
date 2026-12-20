@@ -114,3 +114,11 @@ test('mudança de geração arquiva dados locais antes de os isolar', () => {
   assert.match(teachers, /não foi possível arquivar os dados locais anteriores/);
   assert.match(teachers, /localStorage\.removeItem\(ROSTER_STATE_KEY\)/);
 });
+
+
+test('a geração anterior é comparada antes de actualizar o marcador local', () => {
+  const comparison = teachers.indexOf('if(remoteGeneration!==localGeneration)');
+  const marker = teachers.indexOf('localStorage.setItem(GENERATION_KEY,String(remoteGeneration))');
+  assert.ok(comparison >= 0 && marker > comparison, 'a comparação deve ocorrer antes da escrita da nova geração');
+  assert.equal(teachers.match(/localStorage\.setItem\(GENERATION_KEY,String\(remoteGeneration\)\)/g)?.length, 1);
+});
