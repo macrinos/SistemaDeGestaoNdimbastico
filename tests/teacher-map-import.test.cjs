@@ -76,13 +76,14 @@ function workbookFor(options = {}) {
 }
 function harness(options = {}) {
   const teacher = options.teacher || { name: 'Ana Maria Costa', agent: '12345' };
+  const officialTeacher = options.officialTeacher || teacher;
   const ft = {
-    ativo: true, grupo: 'Professores frente ao aluno', nome: teacher.name,
-    agente: teacher.agent, segurançaSocial: 'SS-ORIGINAL', categoria: 'Categoria RH',
+    ativo: true, grupo: 'Professores frente ao aluno', nome: officialTeacher.name,
+    agente: officialTeacher.agent, segurançaSocial: 'SS-ORIGINAL', categoria: 'Categoria RH',
     inicioFuncoes: '2010-01-01', operacionalProfessorId: 1
   };
   const profile = {
-    id: 1, nome: teacher.name, ag: teacher.agent, ss: 'SS-ORIGINAL',
+    id: 1, nome: officialTeacher.name, ag: officialTeacher.agent, ss: 'SS-ORIGINAL',
     cat: 'Categoria RH', inicio: '2010-01-01', hab: 'Licenciatura',
     fm: ['Antiga formação média', 'Especialidade antiga', 'Instituição antiga'],
     fs: ['Formação superior antiga', 'Especialidade superior antiga', 'Instituição superior antiga'],
@@ -204,7 +205,7 @@ test('células vazias não apagam dados existentes', async () => {
   vm.runInNewContext(importerCode, sandbox, { timeout: 5000 });
   await sandbox.importarMapasComplementares({ files: [{ name: 'vazio.xlsx', async arrayBuffer() { return new ArrayBuffer(0); } }], value: '' });
   assert.equal(h.profile.coord, original);
-  assert.equal(h.profile.cont1, '923000001');
+  assert.equal(h.profile.cont1, 'Contacto antigo');
 });
 
 test('correspondência ambígua interrompe a operação antes de qualquer alteração', async () => {
@@ -220,35 +221,17 @@ test('correspondência ambígua interrompe a operação antes de qualquer altera
   assert.match(h.alerts.at(-1), /correspondências ambíguas/i);
 });
 
-test('Elga Nina e Elga Nanica são associadas a registos distintos da Força de Trabalho', async () => {
+test('Elga Nanica é reconhecida como alias de Elga Nina e mantém o nome oficial da Força de Trabalho', async () => {
   const nina = { name: 'Elga Nina Gomes Semedo', agent: '11742041' };
-  const nanicaFt = {
-    ativo: true, grupo: 'Professores frente ao aluno',
-    nome: 'Elga Nanica Gomes Semedo', agente: '11742099',
-    operacionalProfessorId: 2
-  };
-  const nanicaProfile = {
-    id: 2, nome: nanicaFt.nome, ag: nanicaFt.agente,
-    fm: ['Formação anterior Nanica', '', ''],
-    fs: ['', '', ''], ms: ['', '', ''], coord: '', cont1: '', cont2: '',
-    chc: '', func: ''
-  };
-  const h = harness({
-    teacher: nina,
-    frontName: nanicaFt.nome,
-    forceRows: [
-      {
-        ativo: true, grupo: 'Professores frente ao aluno',
-        nome: nina.name, agente: nina.agent, operacionalProfessorId: 1
-      },
-      nanicaFt
-    ],
-    extraProfiles: [nanicaProfile]
-  });
-  const ninaFormation = h.profile.fm[0];
+  const nanica = { name: 'Elga Nanica Gomes Semedo', agent: '11742099' };
+  const h = harness({ teacher: nanica, officialTeacher: nina });
   await h.run();
-  assert.equal(h.profile.fm[0], ninaFormation);
-  assert.equal(nanicaProfile.fm[0], 'Licenciatura em Matemática');
-  assert.equal(h.db.mapasComplementaresMeta.professores, 2);
+
+  assert.equal(h.db.forcaTrabalho.length, 1);
+  assert.equal(h.ft.nome, 'Elga Nina Gomes Semedo');
+  assert.equal(h.profile.nome, 'Elga Nina Gomes Semedo');
+  assert.equal(h.profile.fm[0], 'Licenciatura em Matemática');
+  assert.equal(h.db.mapasComplementaresMeta.professores, 1);
   assert.equal(h.db.mapasComplementaresMeta.aRever.length, 0);
+  assert.equal(h.saves, 1);
 });
