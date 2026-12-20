@@ -19,6 +19,8 @@ test('Realtime regista o listener antes de abrir o canal', () => {
 test('falha de leitura remota não é convertida em colecção vazia', () => {
   const source = read('js/sge-sync.js');
   assert.match(source, /Não foi possível carregar/);
+  assert.match(source, /remoteTs > localTs/);
+  assert.match(source, /if \(local\._syncPending\) continue/);
   assert.doesNotMatch(source, /catch\(e\)\s*\{\s*console\.warn\('\[SGE-SYNC\] Erro ao buscar',[\s\S]*?return \{ docs: \[\] \}/);
 });
 
@@ -36,7 +38,7 @@ test('módulo de professores não tenta publicar uma lista local vazia', () => {
 });
 
 test('migration activa Realtime apenas nas tabelas operacionais previstas', () => {
-  const source = read('supabase/migrations/20261220143000_enable_sge_realtime_publication.sql');
+  const source = read('supabase/migrations/20261220103052_enable_sge_realtime_publication.sql');
   for (const table of ['alunos', 'notas', 'users', 'cfg', 'config']) assert.ok(source.includes(table));
   assert.match(source, /pg_publication_tables/);
 });
