@@ -44,11 +44,12 @@ test('mobile navigation has no permanent polling loop', () => {
   assert.match(mobile, /setTimeout\(_sync, 800\)/);
 });
 
-test('pending audit log is flushed only by the explicit sync flow', () => {
+test('audit history is persisted locally and never retried to the server in background', () => {
   const app = read('js/app.js');
-  const init = section(app, 'async function init()', '// Após initSupabase, adicionar:');
+  const queue = section(app, 'async function _flushLogQueue()', 'function logAction');
   const manualSync = section(app, 'async function syncToSupabase(silent)', 'async function dbPutSafe');
-  assert.doesNotMatch(init, /_flushLogQueue\(/);
+  assert.match(queue, /await dbPut\('historico', entry\)/);
+  assert.doesNotMatch(queue, /fbWrite\(|setTimeout\s*\(/);
   assert.match(manualSync, /await _flushLogQueue\(\)/);
 });
 
