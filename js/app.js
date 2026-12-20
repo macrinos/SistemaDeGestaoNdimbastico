@@ -845,7 +845,12 @@ async function _sgeGetTeacherRoster(force) {
   if (error) throw new Error(error.message || 'Não foi possível obter a lista central de professores.');
   if (data && data.error) throw new Error(data.error);
   const roster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
-  if (roster) { _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now(); }
+  if (roster) {
+    _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
+    // Cache local partilhada com o módulo Gestão de Professores e disponível offline.
+    try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
+    catch(error) { console.warn('[SGE] Não foi possível guardar o roster local:', error); }
+  }
   return roster;
 }
 function _sgeNormTeacherName(v) {
@@ -1247,26 +1252,10 @@ function _onSupabaseReady() {
     window._mpDesistidosBloqueados = !!(cfg && cfg.bloqueado);
   }).catch(() => { window._mpDesistidosBloqueados = false; });
 
-  // Testar se a BD está acessível antes de iniciar listeners
-  if (SB && isOnline) {
-    const { db, doc, getDoc } = SB;
-    getDoc(doc(db, 'cfg', 'main')).then(() => {
-      _iniciarListeners();
-    }).catch((e) => {
-      if (e && e.message && (e.message.includes('permissions') || e.message.includes('policy'))) {
-        const cfg = window._readStoredCfg() || {};
-        const label = cfg.label || cfg.projectId || (cfg.supabaseUrl || '').split('//')[1]?.split('.')[0] || '?';
-        console.error('[SGE] BD inacessível:', e.message);
-        setTimeout(() => toast(`⚠️ Base de dados "${label}" inacessível. Verifique as permissões (RLS) no Supabase. Recarregue após corrigir.`, 'error', 10000), 1000);
-      } else {
-        console.warn('[SGE] Aviso ao testar ligação BD:', e.message || e);
-      }
-      // Iniciar mesmo assim — sistema funciona offline via IndexedDB
-      _iniciarListeners();
-    });
-  } else {
-    _iniciarListeners();
-  }
+  // Local-First: iniciar imediatamente a interface e os listeners locais.
+  // Não aguardar uma leitura remota de cfg/main, que podia atrasar o arranque
+  // vários segundos quando a rede estava indisponível.
+  _iniciarListeners();
 }
 
 function _iniciarListeners() {
@@ -13270,7 +13259,15 @@ function bindEvents(){
 
   // BD sync buttons
   const btnSyncCloud = document.getElementById('btn-sync-cloud');
-  if (btnSyncCloud) btnSyncCloud.addEventListener('click',()=>syncToSupabase(false));
+  if (btnSyncCloud) btnSyncCloud.addEventListener('click', async () => {
+    await syncToSupabase(false);
+    // O roster de professores é um recurso separado das tabelas alunos/notas.
+    // Só o descarregar após o clique explícito em Sync, guardando-o para uso offline.
+    if (currentUser && currentUser.role === 'admin' && navigator.onLine !== false && !window.__SGE_OFFLINE_MODE) {
+      try { await _sgeGetTeacherRoster(true); }
+      catch(error) { console.warn('[SGE] Roster de professores não actualizado na cache offline:', error); }
+    }
+  });
   
   const btnSyncUp = document.getElementById('btn-sync-up');
   if (btnSyncUp) btnSyncUp.addEventListener('click',()=>syncToSupabase(false));
