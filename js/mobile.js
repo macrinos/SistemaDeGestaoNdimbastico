@@ -318,7 +318,7 @@ function _initMobileNav() {
       try {
         // Primeiro descarregar/reconciliar novidades remotas; depois confirmar envios locais pendentes.
         if (typeof service.sincronizarAgora === 'function') {
-          const initial = await service.sincronizarAgora();
+          const initial = await service.sincronizarAgora({ manual: true });
           if (!initial || initial.ok !== true) {
             const reason = initial && initial.reason === 'throttled'
               ? 'A verificação remota foi limitada temporariamente. Tente novamente dentro de alguns minutos.'
