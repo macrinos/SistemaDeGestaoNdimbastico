@@ -839,13 +839,7 @@
       }
       if (window.S && window.S.insignia) _aplicarInsignia(window.S.insignia);
       _debounce('visibility-reload', () => _recarregarTabAtiva([_activeTabId()]), 200);
-      const intervalo = _getAutoSyncIntervalMs();
-      const ultimaSync = Math.max(window._lastSyncAt || 0, _ultimaVerificacaoComparativa);
-      if (intervalo > 0 && Date.now() - ultimaSync >= intervalo) {
-        console.log('[SGE-SYNC] Aplicação retomada — a comparar dados locais e remotos...');
-        await sincronizarTudo({ silent: true });
-        await sincronizacaoInicial();
-      }
+      // Regressar à janela apenas reaplica a UI local; nunca inicia sincronização.
     });
   }
 
@@ -855,15 +849,12 @@
 
   async function _arrancar() {
     if (_inicializado) return;
-    if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
-    if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
-    if (!(await _ensureResetGeneration())) return;
+    if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
+    if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
+    // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
+    // descarregar, subscrever Realtime nem enviar dados durante o arranque.
     _inicializado = true;
-    console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
-    const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-    await sincronizacaoInicial();
-    _iniciarTodosListeners();
-    if (autoSyncActiva) setTimeout(() => sincronizarTudo({ silent: true }), 2500);
+    console.log('[SGE-SYNC] Modo Local-First activo; sincronização aguardará acção explícita do utilizador.');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1585,39 +1576,14 @@
   // listeners/envios. Se o servidor ainda estiver indisponível, a validação
   // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
-    console.log('[SGE-SYNC] Rede restaurada — a validar segurança e retomar sincronização…');
-    _resetGenerationCheckedAt = 0;
-    clearTimeout(_tentativaReconexao);
-    _tentativaReconexao = setTimeout(async () => {
-      const generationReady = await _ensureResetGeneration();
-      if (!generationReady) return;
-      if (!_inicializado) {
-        await _arrancar();
-        return;
-      }
-      _iniciarTodosListeners();
-      if (_getAutoSyncIntervalMs() <= 0) {
-        console.log('[SGE-SYNC] Sincronização automática desligada; alterações locais mantidas pendentes.');
-        return;
-      }
-      _ultimaSyncCompleta = 0;
-      await _flushPendingDeletes();
-      await sincronizarTudo({ silent: true });
-      await sincronizacaoInicial();
-      await _flushPendingDeletes();
-    }, _RECONEXAO_DELAY);
+    console.log('[SGE-SYNC] Ligação restaurada. Os dados locais permanecem intactos; use ☁️ Sync para sincronizar.');
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
   window.addEventListener('sge-login-ok', () => {
-    _inicializado = false; _prevCountPendentes = -1;
-    _ultimaSyncCompleta = 0;
-    setTimeout(async () => {
-      const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-      await sincronizacaoInicial();
-      _iniciarTodosListeners();
-      if (autoSyncActiva) await sincronizarTudo({ silent: true });
-    }, 1500);
+    _inicializado = false; _prevCountPendentes = -1; _ultimaSyncCompleta = 0;
+    // O login apenas activa a camada local. A sincronização é manual.
+    setTimeout(_arrancar, 0);
   });
 
   // ── API Pública ───────────────────────────────────────────────────
