@@ -419,16 +419,20 @@ async function importarForca(inp){
   const ws=wb.getWorksheet('ACTUALIZADO (2)')||wb.worksheets[0];if(!ws)throw new Error('O ficheiro não contém uma folha de cálculo.');
   const grupos={'DIRECCAODOCOLEGIO':'Direcção do Colégio','PROFESSORESFRENTEAOALUNO':'Professores frente ao aluno','PROFESSORESSEMHORARIOS':'Professores sem horários','PESSOALADMINISTRATIVO':'Pessoal administrativo','FUNCIONARIOSDOENTES':'Funcionários doentes'};
   const expected={'Direcção do Colégio':3,'Professores frente ao aluno':72,'Professores sem horários':3,'Pessoal administrativo':9,'Funcionários doentes':2};
+  const columnCount=Number(ws.columnCount||ws.actualColumnCount||0);
+  const modernLayout=columnCount>=22;
   let grupo='',rows=[];
   for(let i=1;i<=ws.rowCount;i++){
-   const row=ws.getRow(i),cells=Array.from({length:13},(_,j)=>row.getCell(j+1));
+   const row=ws.getRow(i),cells=Array.from({length:modernLayout?22:13},(_,j)=>row.getCell(j+1));
    const labels=cells.map(c=>forcaNorm(forcaCellText(c)).toUpperCase());
    const section=Object.keys(grupos).find(k=>labels.includes(k));
    if(section){grupo=grupos[section];continue;}
    const ordem=forcaCellText(cells[0]),nome=forcaCellText(cells[3]);
    if(!grupo||!/^\d+$/.test(ordem)||!nome)continue;
-   const sexo=forcaCellText(cells[11]).toUpperCase();
-   rows.push({ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[9]),inicioFuncoes:forcaDate(cells[10]),sexo:['M','F'].includes(sexo)?sexo:'',observacoes:forcaCellText(cells[12])});
+   const sexo=forcaCellText(cells[modernLayout?20:11]).toUpperCase();
+   const r={ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[modernLayout?18:9]),inicioFuncoes:forcaDate(cells[modernLayout?19:10]),sexo:['M','F'].includes(sexo)?sexo:'',observacoes:forcaCellText(cells[modernLayout?21:12])};
+   if(modernLayout)r.formacao={medio:{habilitacoes:forcaCellText(cells[9]),especialidade:forcaCellText(cells[10]),instituicao:forcaCellText(cells[11])},superior:{habilitacoes:forcaCellText(cells[12]),especialidade:forcaCellText(cells[13]),instituicao:forcaCellText(cells[14])},mestrado:{habilitacoes:forcaCellText(cells[15]),especialidade:forcaCellText(cells[16]),instituicao:forcaCellText(cells[17])}};
+   rows.push(r);
   }
   const counts={};rows.forEach(r=>counts[r.grupo]=(counts[r.grupo]||0)+1);
   if(rows.length!==89||Object.keys(expected).some(k=>counts[k]!==expected[k]))throw new Error('Estrutura inesperada: foram lidos '+rows.length+' registos. Esperado: 89 (3 Direcção, 72 frente ao aluno, 3 sem horários, 9 administrativos e 2 doentes). Nada foi alterado.');
@@ -515,7 +519,13 @@ async function importarForca(inp){
       if((actual===null||actual===undefined||String(actual).trim()==='')&&anterior!==null&&anterior!==undefined&&String(anterior).trim()!=='')r[k]=anterior;
      });
      if(prev.registoOperacionalAnterior)r.registoOperacionalAnterior=prev.registoOperacionalAnterior;
-     if(prev.formacao&&typeof prev.formacao==='object')r.formacao=JSON.parse(JSON.stringify(prev.formacao));
+     if(prev.formacao&&typeof prev.formacao==='object'){
+      const incoming=r.formacao&&typeof r.formacao==='object'?r.formacao:{};
+      r.formacao=JSON.parse(JSON.stringify(prev.formacao));
+      ['medio','superior','mestrado'].forEach(n=>['habilitacoes','especialidade','instituicao'].forEach(k=>{
+       const v=incoming[n]&&incoming[n][k];if(v!==null&&v!==undefined&&String(v).trim()!=='')r.formacao[n]=r.formacao[n]||{},r.formacao[n][k]=v;
+      }));
+     }
       if(prev.nome&&String(prev.nome).trim())r.nome=prev.nome;
     }
    if(r.grupo!=='Professores frente ao aluno'){r.operacionalProfessorId=null;r.correspondencia='apenas-forca-trabalho';return;}
