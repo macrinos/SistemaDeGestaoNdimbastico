@@ -128,9 +128,13 @@ test('o Service Worker não exclui o domínio Netlify da aplicação do cache of
   const start = sw.indexOf('const BYPASS_DOMAINS = [');
   const end = sw.indexOf('];', start);
   assert.ok(start >= 0 && end > start, 'lista de domínios excluídos encontrada');
-  const bypass = sw.slice(start, end);
-  assert.doesNotMatch(bypass, /netlify\\.app/);
-  assert.ok(sw.includes("return hostname === d || hostname.endsWith('.' + d);"));
+  const bypassSource = sw.slice(start, sw.indexOf('function _isApiRequest', start));
+  assert.doesNotMatch(bypassSource, /'netlify\.app'/);
+  const sandbox = { URL };
+  vm.runInNewContext(bypassSource + '\nthis.shouldBypass = _shouldBypass;', sandbox);
+  assert.equal(sandbox.shouldBypass('https://sge152515unificado.netlify.app/index.html'), false);
+  assert.equal(sandbox.shouldBypass('https://rqmkhnzuovpcgrsbbcdm.supabase.co/rest/v1/profiles'), true);
+  assert.equal(sandbox.shouldBypass('https://evil-supabase.co/rest/v1/profiles'), false);
   assert.ok(sw.includes("caches.match(req)"));
   assert.ok(sw.includes("caches.match('/index.html')"));
 });
