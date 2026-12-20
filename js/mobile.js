@@ -535,7 +535,8 @@ function _initMobileNav() {
     }
   };
 
-  setInterval(_sync, 1500); // fallback para alterações que o MutationObserver não capture
+  // Sincronização inicial da interface mobile; alterações seguintes são
+  // propagadas pelo MutationObserver, sem ciclo permanente de CPU.
   setTimeout(_sync, 800);
 
   // ── MutationObserver: reagir imediatamente a mudanças de texto/atributos nos badges ──
@@ -555,7 +556,15 @@ function _initMobileNav() {
         document.querySelector('#sidebar')
     ].filter(Boolean);
 
-    const _mo = new MutationObserver(() => _sync());
+    let _syncScheduled = false;
+    const _mo = new MutationObserver(() => {
+      if (_syncScheduled) return;
+      _syncScheduled = true;
+      requestAnimationFrame(() => {
+        _syncScheduled = false;
+        _sync();
+      });
+    });
     _moTargets.forEach(el => {
       _mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class','src','style'] });
     });
