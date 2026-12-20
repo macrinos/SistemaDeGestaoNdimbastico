@@ -309,13 +309,7 @@
     });
 
     document.addEventListener('click',async function(e){
-      const open=e.target.closest('#btn-gerir-professores');
-      if(open){
-        e.preventDefault();
-        if(!isAdmin()){toast('Apenas o Administrador pode gerir professores.','error');return;}
-        window.open('Sistema_Gestao_Professores%20%2811%29.html','_blank','noopener');
-        return;
-      }
+
       const gen=e.target.closest('#btn-gerar-contas-professores');
       if(gen){e.preventDefault();try{await generateTeacherAccounts();}catch(_){}return;}
       const docx=e.target.closest('#btn-mapa-credenciais-professores');
