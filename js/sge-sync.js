@@ -872,7 +872,7 @@
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
-  const _RESET_GENERATION_KEY = 'sge_reset_generation';
+  const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1126,7 +1126,7 @@
     // ou através da sincronização manual.
   }
 
-  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
+  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
     if (!_isAdmin() || !table || !id || !data) return false;
