@@ -1816,6 +1816,8 @@ function updateSBStatus(status) {
     // Estado offline contínuo apenas pela luz vermelha, sem texto fixo.
     if (txt) txt.textContent = '';
     if (dot) dot.classList.remove('pulse');
+    const syncNotice = document.getElementById('sync-status');
+    if (syncNotice) syncNotice.textContent = '';
   }
 }
 
@@ -2330,7 +2332,7 @@ async function syncToSupabase(silent) {
     }
   } catch(e) {
     console.error('[syncToSupabase] Erro:', e);
-    if (ss) ss.textContent = '❌ Sincronização incompleta: ' + (e.message || e);
+    if (ss) ss.textContent = '';
     if (!silent) toast('⚠️ Sincronização incompleta: ' + (e.message || e), 'warning', 5000);
   } finally {
     updateSBStatus(isOnline ? 'online' : 'offline');
