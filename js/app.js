@@ -1486,42 +1486,8 @@ function _marcarQuotaExcedida(origem) {
     SB.disableNetwork(SB.db).catch(() => {});
   }
 
-  // ── Reset automático à meia-noite (quota renova a 00:00 UTC) ────
-  // Calcula ms até à próxima meia-noite UTC + 5 min de margem
-  (function _agendarResetQuotaMeiaNoite() {
-    const _agora = new Date();
-    const _amanha = new Date(Date.UTC(_agora.getUTCFullYear(), _agora.getUTCMonth(), _agora.getUTCDate() + 1, 0, 5, 0)); // 00:05 UTC
-    const _msAteMeiaNoite = _amanha.getTime() - Date.now();
-    console.log('[quota] Reset automático agendado para', _amanha.toISOString(), '(em', Math.round(_msAteMeiaNoite/60000), 'min)');
-    setTimeout(async () => {
-      if (!_quotaExcedida) return; // já foi resolvido manualmente
-      console.log('[quota] A tentar reset automático de quota (meia-noite UTC)...');
-      _quotaExcedida = false;
-      _quotaBackoffUntil = 0;
-      if (SB && SB.enableNetwork) {
-        try { await SB.enableNetwork(SB.db); } catch(_) {}
-      }
-      // Testar ligação antes de reactivar listeners
-      try {
-        await _probeFbConnectivity();
-        if (_fbReallyOnline) {
-          _iniciarListeners && _iniciarListeners();
-          typeof iniciarAutoSyncPeriodico === 'function' && iniciarAutoSyncPeriodico();
-          updateSBStatus('online');
-          const ss = document.getElementById('sync-status');
-          if (ss) ss.textContent = '✅ BD reactivada automaticamente (nova quota diária).';
-          toast('✅ Sincronização reactivada (nova quota disponível).', 'success', 5000);
-        } else {
-          // Sem acesso ao servidor — reagendar para a próxima hora
-          _quotaExcedida = true;
-          _agendarResetQuotaMeiaNoite();
-        }
-      } catch(e) {
-        _quotaExcedida = true;
-        _agendarResetQuotaMeiaNoite();
-      }
-    }, _msAteMeiaNoite);
-  })();
+  // A quota não é revalidada automaticamente. O utilizador pode tentar
+  // novamente através do controlo explícito de ligação/Sync.
 
   // Mostrar aviso persistente na UI
   updateSBStatus('offline');
