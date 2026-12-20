@@ -221,9 +221,9 @@ test('correspondência ambígua interrompe a operação antes de qualquer altera
   assert.match(h.alerts.at(-1), /correspondências ambíguas/i);
 });
 
-test('Elga Nanica é reconhecida como alias de Elga Nina e mantém o nome oficial da Força de Trabalho', async () => {
+test('Elga Nanica só é associada a Elga Nina quando o agente oficial confirma a identidade', async () => {
   const nina = { name: 'Elga Nina Gomes Semedo', agent: '11742041' };
-  const nanica = { name: 'Elga Nanica Gomes Semedo', agent: '11742099' };
+  const nanica = { name: 'Elga Nanica Gomes Semedo', agent: '11742041' };
   const h = harness({ teacher: nanica, officialTeacher: nina });
   await h.run();
 
