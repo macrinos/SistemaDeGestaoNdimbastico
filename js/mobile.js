@@ -79,17 +79,8 @@ function _registerSW() {
   navigator.serviceWorker.register('/sw.js', { scope: '/' })
     .then(reg => {
       console.log('[SGE PWA] ✅ Service Worker registado:', reg.scope);
-      // Notificar SW de nova versão disponível
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        if (!nw) return;
-        nw.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            console.log('[SGE PWA] Nova versão disponível — a actualizar...');
-            nw.postMessage({ type: 'SKIP_WAITING' });
-          }
-        });
-      });
+      // A confirmação de actualização é gerida pelo aviso explícito do index.html.
+      // Não activar nem substituir o Service Worker automaticamente no mobile.
     })
     .catch(e => console.warn('[SGE PWA] SW não registado:', e.message));
 }
