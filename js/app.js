@@ -1282,15 +1282,7 @@ function _iniciarListeners() {
     _iniciarListenerCfgTempoReal();
     _iniciarListenerUsersPendentes();
   }
-  // Sincronização inicial da BD para IndexedDB (cache local)
-  if (isOnline) {
-    setTimeout(async () => {
-      // Só sincronizar do Supabase se sge-sync.js não fez já a sync inicial
-      if (!window.SGESync || !window.SGESync.estaActivo()) {
-        await _sincronizarDoSupabase();
-      }
-    }, 500);
-  }
+  // Local-First: não descarregar dados remotos durante o arranque. A sincronização é manual.
 }
 
 // ── Listener em tempo real para alunos ──────────────────────────────────────
