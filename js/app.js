@@ -1261,28 +1261,10 @@ function _onSupabaseReady() {
 }
 
 function _iniciarListeners() {
-  // O listener de licença arranca sempre (necessário para revogação imediata).
-  // Sem licenças externas ou painel central.
-  if (_sbManualPaused) {
-    console.log('[SGE] BD pausada manualmente — listeners de dados não iniciados.');
-    _atualizarBotaoPausa();
-    return;
-  }
-  // Listeners de dados (alunos, notas, users, cfg, permissões) geridos pelo sge-sync.js
-  // que garante sincronização sem duplicação. Apenas o histórico de professores
-  // e a sincronização inicial do Supabase são geridos aqui.
-  _iniciarListenerHistoricoProfessores();
-  // sge-sync.js gere: _iniciarListenerAlunosTempoReal, _iniciarListenerNotasTempoReal,
-  // _iniciarListenerUsersTempoReal, _iniciarListenerUsersPendentes, _iniciarListenerCfgTempoReal
-  // Se sge-sync.js não estiver disponível, activar listeners de fallback
-  if (!window.SGESync || !window.SGESync.estaActivo()) {
-    _iniciarListenerNotasTempoReal();
-    _iniciarListenerAlunosTempoReal();
-    _iniciarListenerUsersTempoReal();
-    _iniciarListenerCfgTempoReal();
-    _iniciarListenerUsersPendentes();
-  }
-  // Local-First: não descarregar dados remotos durante o arranque. A sincronização é manual.
+  // Compatibilidade com chamadas antigas: não criar listeners/polling remotos.
+  // A recepção de dados é feita exclusivamente pelo botão ☁️ Sync.
+  if (_sbManualPaused) _atualizarBotaoPausa();
+  console.log('[SGE] Listeners remotos suspensos — sincronização manual activa.');
 }
 
 // ── Listener em tempo real para alunos ──────────────────────────────────────
@@ -14217,10 +14199,7 @@ async function loadControlTab() {
     return;
   }
 
-  // Recarregar sempre a fonte de verdade antes de desenhar as caixas.
-  // Assim, mudar de aba não repõe os valores predefinidos do armazenamento local.
-  await carregarPermissoesDoSupabase();
-
+  // Desenhar a partir das permissões locais. A consulta remota é manual.
   const permTabsAcesso = getPermTabsAcesso();
   const permTabsEdicao = getPermTabsEdicao();
   const permBtns = getPermBtns();
@@ -14514,9 +14493,9 @@ function setupPermissoesListener() {
   // Esta função mantém o listener local como fallback caso o sge-sync.js não esteja carregado.
   if (!SB || !SB.db) return;
   if (_sbManualPaused || _isQuotaExcedida()) return;
-  // Se sge-sync.js já está activo, não criar listener duplicado
-  if (window.SGESync && window.SGESync.estaActivo()) {
-    console.log('[SGE] setupPermissoesListener: delegado ao sge-sync.js');
+  // O modo Local-First não mantém listeners remotos em segundo plano.
+  if (window.SGESync) {
+    console.log('[SGE] setupPermissoesListener: actualização reservada a ☁️ Sync.');
     return;
   }
   // Cancelar listener anterior se existir
@@ -16147,18 +16126,18 @@ async function init(){
     // ────────────────────────────────────────────────────────────────────────
 
     await initDB();
-    await _flushLogQueue(); // Processar histórico pendente
+    // O histórico pendente é enviado apenas durante ☁️ Sync.
     await loadCfg();
     initSupabase();
-    setupPermissoesListener(); // única chamada — duplicata removida (causava 2 listeners na BD)
+    // Não iniciar listeners remotos durante o arranque.
     bindEvents();
     bindClearButtons();
     bindAnosAnteriores();
     bindControlTab();
     startClock();
-    await carregarPermissoesDoSupabase();
+    // As permissões locais são usadas até ao próximo Sync manual.
 
-    // INICIAR SINCRONIZAÇÃO AUTOMÁTICA A CADA 2 MINUTOS
+    // Sincronização automática desactivada por política Local-First.
     if (typeof iniciarAutoSyncPeriodico === 'function') {
       iniciarAutoSyncPeriodico();
     }
@@ -16194,7 +16173,6 @@ async function init(){
           currentUser = user;
           isVip = await calcIsVip(user); user.isVip = isVip;
           await iniciarSessaoUI(user);
-          await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor
           if (currentUser.role === 'teacher') {
             aplicarPermissoesParaProfessor();
