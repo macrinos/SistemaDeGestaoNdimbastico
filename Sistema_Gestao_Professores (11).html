@@ -261,7 +261,7 @@ function planMatchCadastro(nome,aliases){
  if(!exact.length)return {missing:true,needsReview:true};
  const byAgent=new Map();
  exact.forEach(x=>{
-  const ag=String(x.agente||'').replace(/\\D/g,'');
+  const ag=String(x.agente||'').replace(/\D/g,'');
   if(ag){if(!byAgent.has(ag))byAgent.set(ag,[]);byAgent.get(ag).push(x);}
  });
  if(byAgent.size===1)return {alias:byAgent.values().next().value[0],method:'nome exacto no Cadastro'};
