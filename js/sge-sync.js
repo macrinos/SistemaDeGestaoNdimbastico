@@ -204,8 +204,16 @@
       // getDocs serve do cache quando os dados ainda são recentes e só vai
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
-        try { return await _getDocs(q || collection(db, col)); }
-        catch(e) { console.warn('[SGE-SYNC] Erro ao buscar', col, e.message); return { docs: [] }; }
+        try {
+          const snap = await _getDocs(q || collection(db, col));
+          if (!snap || !Array.isArray(snap.docs)) throw new Error('Resposta inválida ao consultar ' + col + '.');
+          return snap;
+        } catch(e) {
+          // Uma falha de rede/permissão nunca pode ser confundida com uma
+          // colecção vazia: isso anunciava sincronização concluída sem dados.
+          console.error('[SGE-SYNC] Falha ao buscar ' + col + ':', e);
+          throw new Error('Não foi possível carregar "' + col + '" do Supabase: ' + (e && e.message || e));
+        }
       };
 
       // Breve verificação de ligação
