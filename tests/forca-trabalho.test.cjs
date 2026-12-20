@@ -76,11 +76,12 @@ function buildRows(db, options = {}) {
         employee.habilitacoes || '',
         employee.especialidade || '',
         employee.instituicao || '',
-        '',
-        '',
-        '',
-        employee.sexo || '',
-        ''
+        employee.instituicaoMedia || '',
+        employee.medioHab || '', employee.medioEsp || '', employee.medioInst || '',
+        employee.superiorHab || '', employee.superiorEsp || '', employee.superiorInst || '',
+        employee.mestradoHab || '', employee.mestradoEsp || '', employee.mestradoInst || '',
+        employee.nascimento || '', employee.inicioFuncoes || '',
+        employee.sexo || '', employee.observacoes || ''
       ];
       rows.push(values);
     });
@@ -154,6 +155,7 @@ function createHarness(options = {}) {
   const rows = buildRows(db, options);
   const worksheet = {
     rowCount: rows.length,
+    columnCount: 22,
     getRow(index) {
       const row = rows[index - 1] || [];
       return {
@@ -181,6 +183,7 @@ function createHarness(options = {}) {
     confirm: () => true,
     alert: () => undefined,
     console: { error: () => undefined },
+    isTec: p => /^(T[eé]c|T\. )/.test(p.hab || ''),
     mkP(options) {
       const p = Object.assign({ id: 0, func: '' }, options);
       db.profs.push(p);
@@ -238,7 +241,7 @@ test('os dois pares reais de Segurança Social repetidos são deixados em branco
     assert.ok(row, 'Registo de teste em falta: ' + fixtureName);
     row[3] = sourceName;
     row[2] = number;
-    row[12] = 'TEST_DUPLICATE_SS_PAIR';
+    row[21] = 'TEST_DUPLICATE_SS_PAIR';
   });
   await h.importAgain();
   const affected = h.db.forcaTrabalho.filter(r => r.observacoes === 'TEST_DUPLICATE_SS_PAIR');
@@ -662,7 +665,7 @@ test('sync_teachers passa db e roster à função de sincronização', () => {
   );
 });
 
-test('a aba Lista dos Professores é substituída por Força de Trabalho com as 5 secções e 13 colunas do modelo', () => {
+test('a aba Lista dos Professores é substituída por Força de Trabalho com as 5 secções e 22 colunas do modelo', () => {
   const tabsStart = html.indexOf('const TABS=[');
   const tabsEnd = html.indexOf('let fsel=', tabsStart);
   assert.ok(tabsStart >= 0 && tabsEnd > tabsStart, 'Lista de separadores não encontrada.');
@@ -689,12 +692,12 @@ test('a aba Lista dos Professores é substituída por Força de Trabalho com as 
   }
 
   assert.match(view,
-    /const cols=\['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias','Especialidade','Instituição de formação','Instituição de formação média','Data de nascimento','Data de início de funções','Sexo','Observações'\]/,
+    /const cols=\['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias \(gerais\)','Especialidade \(geral\)','Instituição de formação \(geral\)','Instituição de formação média','Habilitações — Médio','Especialidade — Médio','Instituição — Médio','Habilitações — Superior','Especialidade — Superior','Instituição — Superior','Habilitações — Mestrado','Especialidade — Mestrado','Instituição — Mestrado','Data de nascimento','Data de início de funções','Sexo','Observações'\]/,
     'As 13 colunas devem respeitar a ordem do modelo.');
   assert.match(view, /cols\.ftHeader=true/, 'A vista deve usar cabeçalhos hierárquicos do modelo.');
   assert.match(html, /<th colspan="3">Número<\/th><th rowspan="3">Nome<\/th>/, 'Os cabeçalhos agrupados devem incluir três níveis.');
   assert.match(html, /forca-table\{width:2203px;min-width:2203px;max-width:none;table-layout:fixed/, 'A tabela deve ter largura ampla e permitir deslocamento horizontal.');
-  assert.match(html, /<colgroup>\$\{widths\.map/, 'As larguras das 13 colunas devem ser definidas individualmente.');
+  assert.match(html, /<colgroup>\$\{widths\.map/, 'As larguras das 22 colunas devem ser definidas individualmente.');
   assert.match(view, /ed\('d',r\.nascimento/,
     'A data de nascimento deve ser editável.');
   assert.match(view, /ed\('d',r\.inicioFuncoes/,
