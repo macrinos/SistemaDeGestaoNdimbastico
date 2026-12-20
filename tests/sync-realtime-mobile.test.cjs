@@ -96,7 +96,9 @@ test('falha ou execução ignorada na reconciliação inicial impede falso suces
 test('avisos de ligação desaparecem e mobile mantém apenas indicador discreto', () => {
   const auth = read('js/sge-auth.js');
   const mobile = read('js/mobile.js');
-  assert.match(auth, /connectionStatusTimer = setTimeout\(\(\) => \{ if \(el && el\.isConnected\) el\.style\.display = 'none'; \}, 6200\)/);
+  assert.match(auth, /connectionStatusTimer = setTimeout\(\(\) => \{ if \(el && el\.isConnected\) el\.style\.display = 'none'; \}, 5200\)/);
+  assert.match(auth, /sge-connection-status-close/);
+  assert.match(auth, /Fechar aviso de ligação/);
   assert.match(mobile, /sge-mob-network-indicator/);
   assert.match(mobile, /data-state="offline"/);
 });
@@ -122,4 +124,24 @@ test('botão Sync desktop apresenta uma acção explícita em larguras compactas
   assert.match(topbar, /syncLabel\.textContent = '☁️ Sync'/);
   assert.match(topbar, /Sincronizar dados — estado actual:/);
   assert.match(css, /tb-sync-pill \{width:auto;min-width:72px/);
+});
+
+
+test('sync inicial não referencia contadores de colecções que não descarrega', () => {
+  const source = read('js/sge-sync.js');
+  const start = source.indexOf('async function sincronizacaoInicial(options = {})');
+  const end = source.indexOf('// HELPERS DE PERMISSÕES', start);
+  const body = source.slice(start, end);
+  assert.match(body, /const nCom = 0, nConv = 0, nMsgs = 0/);
+  assert.match(body, /const novosTotal = nAlunos \+ nNotas \+ nUsers \+ nCom \+ nConv \+ nMsgs/);
+});
+
+test('notificações toast têm fecho manual e remoção automática', () => {
+  const app = read('js/app.js');
+  const start = app.indexOf('function toast(msg, type, dur)');
+  const end = app.indexOf('function openMo', start);
+  const body = app.slice(start, end);
+  assert.match(body, /className = 'toast-close'/);
+  assert.match(body, /addEventListener\('click', removeToast\)/);
+  assert.match(body, /removalTimer = setTimeout\(removeToast, dur\)/);
 });

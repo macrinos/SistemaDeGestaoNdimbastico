@@ -28,14 +28,14 @@ test('falhas transitórias de rede não activam bloqueio permanente da geração
   assert.match(handler, /_scheduleResetGenerationRetry\(\)/);
 });
 
-test('a recuperação tenta validar a geração antes de reenviar dados pendentes', () => {
-  const onlineStart = sync.indexOf("window.addEventListener('online', () => {", sync.indexOf('// Reconexão automática: validar primeiro'));
+test('recuperar a ligação não inicia sincronização remota automática', () => {
+  const marker = sync.indexOf('// Reconexão automática: validar primeiro');
+  const onlineStart = sync.indexOf("window.addEventListener('online', () => {", marker);
   const onlineEnd = sync.indexOf('\n  });', onlineStart);
+  assert.ok(marker >= 0 && onlineStart > marker && onlineEnd > onlineStart, 'listener online encontrado');
   const handler = sync.slice(onlineStart, onlineEnd);
-  assert.match(handler, /_resetGenerationCheckedAt = 0/);
-  assert.match(handler, /await _ensureResetGeneration\(\)/);
-  assert.ok(handler.indexOf('await _ensureResetGeneration()') < handler.indexOf('await _flushPendingDeletes()'));
-  assert.match(handler, /if \(!_inicializado\)\s*\{\s*await _arrancar\(\)/);
+  assert.match(handler, /Ligação restaurada\. Os dados locais permanecem intactos/);
+  assert.doesNotMatch(handler, /_ensureResetGeneration|_flushPendingDeletes|sincronizarTudo|sincronizacaoInicial|_arrancar/);
 });
 
 test('as alterações e eliminações continuam persistidas localmente para recuperação', () => {
@@ -46,7 +46,7 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.6-mcn-offline-20261220/);
+  assert.match(sw, /sge-v6\.10-offline-cache-query-fix-20261220/);
 });
 
 test('a instalação principal aponta exclusivamente para a MCN', () => {
@@ -71,7 +71,7 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
   assert.doesNotMatch(teachers, /\bD0\b/);
   assert.doesNotMatch(teachers, /fffnlfuaivihjyychffy|sb-fffnlfuaivihjyychffy/);
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
-  assert.match(teachers, /addEventListener\('online'/);
+  assert.doesNotMatch(teachers, /addEventListener\(['"]online['"]/);
   assert.match(teachers, /Sessão administrativa previamente validada/);
   assert.match(teachers, /'x-sge-generation':String\(remoteGeneration\)/);
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
@@ -80,7 +80,7 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
 test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
   assert.match(sw, /Sistema_Gestao_Professores%20\(11\)\.html/);
   assert.match(sw, /mammoth@1\.6\.0/);
-  assert.match(sw, /caches\.match\(req\)/);
+  assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
 });
 
 test('os scripts inline do módulo de professores mantêm sintaxe JavaScript válida', () => {
@@ -93,7 +93,7 @@ test('os scripts inline do módulo de professores mantêm sintaxe JavaScript vá
 
 test('o módulo de professores bloqueia bootstrap e envio local sem confirmação explícita', () => {
   assert.match(teachers, /const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm'/);
-  assert.match(teachers, /if\(!booted\|\|!cloudRosterReady\)return/);
+  assert.match(teachers, /if\(!cloudRosterReady\)[\s\S]*?if\(!manual\)throw new Error/);
   assert.match(teachers, /if\(!cloudRosterReady\)[\s\S]*?if\(!manual\)throw new Error/);
   assert.match(teachers, /saveRemote\(\{manual:true\}\)/);
   assert.match(teachers, /Ainda não foi possível confirmar se a MCN já tem uma lista central/);
@@ -101,11 +101,12 @@ test('o módulo de professores bloqueia bootstrap e envio local sem confirmaçã
   assert.doesNotMatch(teachers, /await saveRemote\(\);\s*show\(\);\s*status\('✓ Primeira lista enviada/);
 });
 
-test('alterações locais não validadas são preservadas e não entram na fila automática', () => {
+test('alterações locais ficam guardadas e aguardam sincronização manual', () => {
   assert.match(teachers, /LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm'/);
-  assert.match(teachers, /else if\(!c\)\{?localStorage\.setItem\(LOCAL_DIRTY_KEY,'1'\)/);
-  assert.match(teachers, /else if\(!cloudRosterReady\&\&\(pending\|\|localDirty\)\)/);
-  assert.match(teachers, /Nada foi enviado nem substituído/);
+  assert.match(teachers, /localStorage\.setItem\(KEY,JSON\.stringify\(DB\)\)/);
+  assert.match(teachers, /else if\(!c\)\{localStorage\.setItem\(LOCAL_DIRTY_KEY,'1'\)\}/);
+  assert.match(teachers, /Sincronização exclusivamente manual: save\(\) nunca agenda operações remotas/);
+  assert.match(teachers, /Nenhum dado foi enviado nem apagado/);
 });
 
 test('mudança de geração arquiva dados locais antes de os isolar', () => {
@@ -135,8 +136,8 @@ test('o Service Worker não exclui o domínio Netlify da aplicação do cache of
   assert.equal(sandbox.shouldBypass('https://sge152515unificado.netlify.app/index.html'), false);
   assert.equal(sandbox.shouldBypass('https://rqmkhnzuovpcgrsbbcdm.supabase.co/rest/v1/profiles'), true);
   assert.equal(sandbox.shouldBypass('https://evil-supabase.co/rest/v1/profiles'), false);
-  assert.ok(sw.includes("caches.match(req)"));
-  assert.ok(sw.includes("caches.match('/index.html')"));
+  assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
+  assert.ok(sw.includes("caches.match('/index.html', { ignoreSearch: true })"));
 });
 
 test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cache', () => {
@@ -150,15 +151,11 @@ test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cach
   }
 });
 
-test('Força de Trabalho respeita a opção global de desligar a sincronização automática', () => {
-  assert.ok(teachers.includes('function autoSyncInterval(){'));
-  assert.ok(teachers.includes('function autoSyncEnabled(){return autoSyncInterval()>0;}'));
-  assert.ok(teachers.includes("localStorage.getItem('sge_autosync_interval')"));
-  assert.ok(teachers.includes('const allowed=[300000,1800000,3600000,86400000,0]'));
-  assert.ok(teachers.includes('if(!booted||!cloudRosterReady||!autoSyncEnabled())return;'));
-  assert.ok(teachers.includes('const delay=autoSyncInterval();'));
-  assert.ok(teachers.includes('},delay);'));
-  assert.ok(teachers.includes('if(autoSyncEnabled()){'));
-  assert.ok(teachers.includes('A sincronização automática está desligada; nada foi enviado.'));
+test('Força de Trabalho mantém a sincronização automática permanentemente desligada', () => {
+  assert.ok(teachers.includes('function autoSyncEnabled(){return false;}'));
   assert.ok(teachers.includes('saveRemote({manual:true})'));
+  assert.ok(teachers.includes('await refreshRemote({manual:true})'));
+  assert.doesNotMatch(teachers, /addEventListener\(['"]online['"]/);
+  assert.doesNotMatch(teachers, /setInterval\s*\(/);
+  assert.match(teachers, /Não sincronizar ao regressar à janela\/separador nem quando a ligação regressa/);
 });

@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.9-offline-ux-teachers-cache-20261220';
+const SW_VERSION = 'sge-v6.10-offline-cache-query-fix-20261220';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -163,10 +163,13 @@ self.addEventListener('fetch', function(event) {
         }
         return resp;
       }).catch(function() {
-        return caches.match(req).then(function(page) {
+        // Os scripts e estilos são solicitados com parâmetros ?v=...
+        // enquanto o pré-cache guarda os caminhos sem query string.
+        // Ignorar a pesquisa permite reutilizar o asset pré-cacheado offline.
+        return caches.match(req, { ignoreSearch: true }).then(function(page) {
           if (page) return page;
-          return caches.match('/index.html').then(function(cached) {
-            return cached || caches.match('/');
+          return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
+            return cached || caches.match('/', { ignoreSearch: true });
           });
         });
       })
@@ -194,7 +197,7 @@ self.addEventListener('fetch', function(event) {
   const isStatic = /\.(js|css|woff2?|ttf|otf|eot|png|jpg|jpeg|webp|gif|svg|ico|docx)(\?.*)?$/.test(url);
   if (isStatic) {
     event.respondWith(
-      caches.match(req).then(function(cached) {
+      caches.match(req, { ignoreSearch: true }).then(function(cached) {
         if (cached) return cached;
         return fetch(req).then(function(resp) {
           if (resp.ok) {

@@ -277,16 +277,30 @@
     if (!el) {
       el = document.createElement('div');
       el.id = 'sge-connection-status';
-      el.style.cssText = 'position:fixed;z-index:10070;top:8px;left:50%;transform:translateX(-50%);padding:7px 13px;border-radius:20px;font:600 12px system-ui;box-shadow:0 2px 12px #0003;pointer-events:none;white-space:nowrap';
+      el.style.cssText = 'position:fixed;z-index:10070;top:calc(8px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:7px 10px 7px 13px;border-radius:20px;font:600 12px system-ui;box-shadow:0 2px 12px #0003;white-space:nowrap;pointer-events:auto';
+      const label = document.createElement('span');
+      label.id = 'sge-connection-status-label';
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.id = 'sge-connection-status-close';
+      close.textContent = '×';
+      close.setAttribute('aria-label', 'Fechar aviso de ligação');
+      close.style.cssText = 'border:0;background:transparent;color:inherit;font:700 18px/1 system-ui;padding:0 2px;cursor:pointer;touch-action:manipulation';
+      close.addEventListener('click', () => {
+        if (connectionStatusTimer) clearTimeout(connectionStatusTimer);
+        el.style.display = 'none';
+      });
+      el.append(label, close);
       document.body.appendChild(el);
     }
     const offline = !navigator.onLine || !!window.__SGE_OFFLINE_MODE;
-    el.textContent = offline ? '● MODO OFFLINE — dados guardados neste dispositivo' : '● LIGAÇÃO RESTABELECIDA — Sync manual disponível';
+    const label = el.querySelector('#sge-connection-status-label');
+    if (label) label.textContent = offline ? '● MODO OFFLINE — dados guardados neste dispositivo' : '● LIGAÇÃO RESTABELECIDA — Sync manual disponível';
     el.style.background = offline ? '#92400e' : '#166534';
     el.style.color = '#fff';
-    el.style.display = 'block';
+    el.style.display = 'flex';
     if (connectionStatusTimer) clearTimeout(connectionStatusTimer);
-    connectionStatusTimer = setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 6200);
+    connectionStatusTimer = setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 5200);
   }
 
   async function enterWithSession(session) {

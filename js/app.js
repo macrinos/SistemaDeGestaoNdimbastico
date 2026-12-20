@@ -4786,7 +4786,6 @@ function toast(msg, type, dur) {
   const c = document.getElementById('toasts');
   if (!c) {
     console.log('Toast (criando container):', msg);
-    // Create container if it doesn't exist
     const newContainer = document.createElement('div');
     newContainer.id = 'toasts';
     document.body.appendChild(newContainer);
@@ -4795,9 +4794,26 @@ function toast(msg, type, dur) {
   }
   const el = document.createElement('div');
   el.className='toast '+(type==='success'?'ok':type==='error'?'er':type==='warning'?'wa':'');
-  el.innerHTML=(ic[type==='success'?'ok':type==='error'?'er':type==='warning'?'wa':'info']||'ℹ️')+' '+msg;
+  const label = document.createElement('span');
+  label.className = 'toast-message';
+  label.textContent = (ic[type==='success'?'ok':type==='error'?'er':type==='warning'?'wa':'info']||'ℹ️')+' '+String(msg == null ? '' : msg);
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.textContent = '×';
+  close.setAttribute('aria-label', 'Fechar aviso');
+  close.style.cssText = 'margin-left:auto;flex:0 0 auto;border:0;background:transparent;color:inherit;font-size:20px;line-height:1;padding:0 2px;cursor:pointer;touch-action:manipulation';
+  let removalTimer = null;
+  const removeToast = () => {
+    if (removalTimer) clearTimeout(removalTimer);
+    el.style.opacity='0';
+    el.style.transition='opacity .2s';
+    setTimeout(()=>el.remove(),220);
+  };
+  close.addEventListener('click', removeToast);
+  el.append(label, close);
   c.appendChild(el);
-  setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity .3s';setTimeout(()=>el.remove(),320);},dur);
+  removalTimer = setTimeout(removeToast, dur);
 }
 
 function openMo(id){const m=$(id);if(m)m.classList.add('open');}
