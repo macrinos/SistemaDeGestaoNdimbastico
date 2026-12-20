@@ -40,7 +40,7 @@ test('history and notifications do not run periodic polling', () => {
 test('mobile navigation has no permanent polling loop', () => {
   const mobile = read('js/mobile.js');
   assert.doesNotMatch(mobile, /setInterval\s*\(\s*_sync/);
-  assert.match(mobile, /requestAnimationFrame\(/);
+  assert.match(mobile, /sge-mob-network-indicator\\[data-state="offline"\\][\\s\\S]*?#ef4444/);
   assert.match(mobile, /setTimeout\(_sync, 800\)/);
 });
 
