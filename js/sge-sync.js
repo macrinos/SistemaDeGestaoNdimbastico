@@ -173,17 +173,17 @@
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
 
-  async function sincronizacaoInicial() {
-    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+  async function sincronizacaoInicial(options = {}) {
+    if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
-    if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
+    if (!(options && options.manual) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
-      return;
+      return { ok: false, skipped: true, reason: 'throttled' };
     }
     const fb = _SB();
-    if (!fb || !_isOnline()) return;
-    if (_syncEmCurso) return;
+    if (!fb || !_isOnline()) return { ok: false, skipped: true, reason: 'offline-or-unavailable' };
+    if (_syncEmCurso) return { ok: false, skipped: true, reason: 'sync-in-progress' };
     _syncEmCurso = true;
 
     try {
@@ -204,8 +204,16 @@
       // getDocs serve do cache quando os dados ainda são recentes e só vai
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
-        try { return await _getDocs(q || collection(db, col)); }
-        catch(e) { console.warn('[SGE-SYNC] Erro ao buscar', col, e.message); return { docs: [] }; }
+        try {
+          const snap = await _getDocs(q || collection(db, col));
+          if (!snap || !Array.isArray(snap.docs)) throw new Error('Resposta inválida ao consultar ' + col + '.');
+          return snap;
+        } catch(e) {
+          // Uma falha de rede/permissão nunca pode ser confundida com uma
+          // colecção vazia: isso anunciava sincronização concluída sem dados.
+          console.error('[SGE-SYNC] Falha ao buscar ' + col + ':', e);
+          throw new Error('Não foi possível carregar "' + col + '" do Supabase: ' + (e && e.message || e));
+        }
       };
 
       // Breve verificação de ligação
@@ -220,13 +228,16 @@
       _syncLog('🔍', 'Buscando dados novos no servidor...', 'info');
       const ano = (window.S && window.S.ano) ? window.S.ano : null;
 
-      // Carregar IDs locais em BATCH (um _dbAll → Set → lookup O(1))
-      // MUITO mais rápido que um _dbGet por documento
-      const [setAlunos, setNotas, setUsers] = await Promise.all([
-        _dbAll('alunos').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('notas' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('users' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+      // Carregar registos locais uma vez por store. Além de evitar N leituras
+      // individuais, permite reconciliar dados remotos mais recentes sem
+      // substituir alterações locais ainda pendentes.
+      const [localAlunos, localNotas, localUsers] = await Promise.all([
+        _dbAll('alunos'), _dbAll('notas'), _dbAll('users')
       ]);
+      const porId = rows => new Map((rows || []).filter(x => x && x.id).map(x => [String(x.id), x]));
+      const [mapAlunos, mapNotas, mapUsers] = [
+        porId(localAlunos), porId(localNotas), porId(localUsers)
+      ];
 
       // Buscar servidor em paralelo (todas as colecções de uma vez)
       const [alunosSnap, notasSnap, usersSnap, cfgSnap, configSnap] = await Promise.all([
@@ -251,33 +262,50 @@
       // ────────────────────────────────────────────────────────────
       // ETAPA 4 — Guardar localmente com dedup via Set (sem dbGet)
       // ────────────────────────────────────────────────────────────
-      const _salvarBatch = async (store, snap, idSet) => {
-        let novos = 0;
+      const _timestamp = value => {
+        if (typeof value === 'number') return value;
+        const parsed = Date.parse(value || '');
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const _salvarBatch = async (store, snap, localById) => {
+        let alterados = 0;
         const ops = [];
         for (const d of (snap.docs || [])) {
           const data = d.data ? d.data() : d;
-          const id   = (data && data.id) ? data.id : d.id;
+          const id = String((data && data.id) || d.id || '');
           if (!id) continue;
+          const local = localById.get(id);
           if (store === 'users' && typeof window._sgeUpsertRemoteUser === 'function') {
-            if (!idSet.has(id)) novos++;
+            if (!local) alterados++;
             // Os perfis remotos podem conter contas legadas com e-mail repetido.
-            // Reconciliar por e-mail antes de gravar no IndexedDB, mesmo se o ID já existir.
-            ops.push(window._sgeUpsertRemoteUser({ ...data, id }).catch(() => false));
+            ops.push(window._sgeUpsertRemoteUser({ ...data, id }).catch(error => {
+              console.warn('[SGE-SYNC] Perfil remoto não aplicado:', id, error);
+              return false;
+            }));
             continue;
           }
-          if (!idSet.has(id)) {
-            novos++;
-            ops.push(_dbPut(store, { ...data, id }).catch(() => {}));
+          if (!local) {
+            alterados++;
+            ops.push(_dbPut(store, { ...data, id }));
+            continue;
+          }
+          // Nunca substituir uma alteração offline/local ainda não enviada.
+          if (local._syncPending) continue;
+          const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
+          const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
+          if (remoteTs > localTs) {
+            alterados++;
+            ops.push(_dbPut(store, { ...data, id }));
           }
         }
         await Promise.all(ops);
-        return novos;
+        return alterados;
       };
 
       const [nAlunos, nNotas, nUsers] = await Promise.all([
-        _salvarBatch('alunos', alunosSnap, setAlunos),
-        _salvarBatch('notas', notasSnap, setNotas),
-        _salvarBatch('users', usersSnap, setUsers),
+        _salvarBatch('alunos', alunosSnap, mapAlunos),
+        _salvarBatch('notas', notasSnap, mapNotas),
+        _salvarBatch('users', usersSnap, mapUsers),
       ]);
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
@@ -340,10 +368,12 @@
         `[SGE-SYNC] ✅ Verificação inicial concluída | alunos:${nAlunos} ` +
         `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs}`
       );
+      return { ok: true, recebidos: novosTotal };
 
     } catch(e) {
       console.error('[SGE-SYNC] Erro na sincronização:', e);
       _syncLog('⚠️', 'Erro: ' + (e.message || String(e)), 'error');
+      throw e;
     } finally {
       _syncEmCurso = false;
     }
@@ -811,13 +841,7 @@
       }
       if (window.S && window.S.insignia) _aplicarInsignia(window.S.insignia);
       _debounce('visibility-reload', () => _recarregarTabAtiva([_activeTabId()]), 200);
-      const intervalo = _getAutoSyncIntervalMs();
-      const ultimaSync = Math.max(window._lastSyncAt || 0, _ultimaVerificacaoComparativa);
-      if (intervalo > 0 && Date.now() - ultimaSync >= intervalo) {
-        console.log('[SGE-SYNC] Aplicação retomada — a comparar dados locais e remotos...');
-        await sincronizarTudo({ silent: true });
-        await sincronizacaoInicial();
-      }
+      // Regressar à janela apenas reaplica a UI local; nunca inicia sincronização.
     });
   }
 
@@ -827,15 +851,12 @@
 
   async function _arrancar() {
     if (_inicializado) return;
-    if (!_SB())           { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
-    if (!_currentUser())  { window.addEventListener('sge-login-ok',   _arrancar, { once: true }); return; }
-    if (!(await _ensureResetGeneration())) return;
+    if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
+    if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
+    // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
+    // descarregar, subscrever Realtime nem enviar dados durante o arranque.
     _inicializado = true;
-    console.log('[SGE-SYNC] A inicializar sincronização em tempo real…');
-    const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-    await sincronizacaoInicial();
-    _iniciarTodosListeners();
-    if (autoSyncActiva) setTimeout(() => sincronizarTudo({ silent: true }), 2500);
+    console.log('[SGE-SYNC] Modo Local-First activo; sincronização aguardará acção explícita do utilizador.');
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1557,39 +1578,14 @@
   // listeners/envios. Se o servidor ainda estiver indisponível, a validação
   // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
-    console.log('[SGE-SYNC] Rede restaurada — a validar segurança e retomar sincronização…');
-    _resetGenerationCheckedAt = 0;
-    clearTimeout(_tentativaReconexao);
-    _tentativaReconexao = setTimeout(async () => {
-      const generationReady = await _ensureResetGeneration();
-      if (!generationReady) return;
-      if (!_inicializado) {
-        await _arrancar();
-        return;
-      }
-      _iniciarTodosListeners();
-      if (_getAutoSyncIntervalMs() <= 0) {
-        console.log('[SGE-SYNC] Sincronização automática desligada; alterações locais mantidas pendentes.');
-        return;
-      }
-      _ultimaSyncCompleta = 0;
-      await _flushPendingDeletes();
-      await sincronizarTudo({ silent: true });
-      await sincronizacaoInicial();
-      await _flushPendingDeletes();
-    }, _RECONEXAO_DELAY);
+    console.log('[SGE-SYNC] Ligação restaurada. Os dados locais permanecem intactos; use ☁️ Sync para sincronizar.');
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
   window.addEventListener('sge-login-ok', () => {
-    _inicializado = false; _prevCountPendentes = -1;
-    _ultimaSyncCompleta = 0;
-    setTimeout(async () => {
-      const autoSyncActiva = _getAutoSyncIntervalMs() > 0;
-      await sincronizacaoInicial();
-      _iniciarTodosListeners();
-      if (autoSyncActiva) await sincronizarTudo({ silent: true });
-    }, 1500);
+    _inicializado = false; _prevCountPendentes = -1; _ultimaSyncCompleta = 0;
+    // O login apenas activa a camada local. A sincronização é manual.
+    setTimeout(_arrancar, 0);
   });
 
   // ── API Pública ───────────────────────────────────────────────────

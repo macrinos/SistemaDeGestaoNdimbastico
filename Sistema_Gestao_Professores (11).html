@@ -28,7 +28,7 @@ const DIAS=['2ª Feira','3ª Feira','4ª Feira','5ª Feira','6ª Feira'],LH=['RE
 let DB,tab=0,filtro='TODOS',hsel=1,E=[],cloudRosterReady=false;
 try{DB=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
 DB=DB||{ano:'2026/2027',cfg:{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
-let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
+let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;/* Sincronização exclusivamente manual: save() nunca agenda operações remotas. */};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=Array.isArray(DB.hs)?DB.hs:[];DB.forcaTrabalho=Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[];
 const AL=()=>DB.ano.replace('/','-'),cl=(a,b)=>a.localeCompare(b,'pt',{numeric:true});
@@ -464,7 +464,7 @@ show();
  const URL='https://rqmkhnzuovpcgrsbbcdm.supabase.co';
  const KEY='sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo';
  const client=window.supabase.createClient(URL,KEY,{
-  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:true}
  });
  let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
@@ -479,7 +479,7 @@ show();
    return allowed.includes(interval)?interval:300000;
   }catch(_){return 0;}
  }
- function autoSyncEnabled(){return autoSyncInterval()>0;}
+ function autoSyncEnabled(){return false;}
  function status(message,error){
   const el=document.getElementById('cloud-status');
   if(el){el.textContent=message;el.style.color=error?'#ffd1d1':'#d9fbe5';}
@@ -504,6 +504,12 @@ show();
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
   const manual=!!(options&&options.manual);
+  // Nunca criar/substituir o roster central com uma lista vazia por falta de
+  // dados locais nesta instalação. O HTML do módulo contém a aplicação, não
+  // uma cópia automática do localStorage de outro dispositivo.
+  if(!Array.isArray(DB.profs)||DB.profs.length===0){
+   throw new Error('Este dispositivo não tem professores guardados localmente. A lista central da MCN também não foi encontrada. A lista de professores não está incorporada no código HTML do GitHub; é necessário recuperar a lista a partir do dispositivo onde foi criada ou de uma cópia de segurança. Nenhum dado foi enviado nem apagado.');
+  }
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
    const message=!remoteRosterKnown
@@ -539,7 +545,8 @@ show();
    if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
  }
- async function refreshRemote(){
+ async function refreshRemote(options){
+  const manual=!!(options&&options.manual);
   if(!booted||loading)return;
   if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return;}
   loading=true;
@@ -591,22 +598,14 @@ show();
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
   }catch(e){
+   if(manual)throw e;
    const message=String(e&&e.message||e||'');
    if(navigator.onLine===false||/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(message)){
     show();status('Sem ligação ao servidor — a lista local continua disponível e as alterações ficam guardadas neste dispositivo.');
    }else gate(message+' Se acabou de iniciar sessão no sistema principal, feche esta janela e abra novamente «Gerir Professores».');
   }finally{loading=false;}
  }
- window.__SGE_TEACHERS_QUEUE_SYNC=function(){
-  if(!booted||!cloudRosterReady||!autoSyncEnabled())return;
-  clearTimeout(timer);
-  const delay=autoSyncInterval();
-  if(!delay)return;
-  timer=setTimeout(async function(){
-   if(!autoSyncEnabled())return;
-   try{await saveRemote();}catch(e){console.error('[SGE-TEACHERS] Sincronização automática falhou:',e.message||e);}
-  },delay);
- };
+ window.__SGE_TEACHERS_QUEUE_SYNC=function(){if(timer){clearTimeout(timer);timer=null;}return false;};
  async function start(){
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
   status('A validar a sessão do Administrador…');
@@ -636,16 +635,11 @@ show();
    status('Sessão administrativa previamente validada. A trabalhar em modo offline.');
   }else{
    if(sessionError)throw sessionError;
-   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
-   if(profileError)throw profileError;
-   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
-   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
-   if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
-   remoteGeneration=Number(resetState.generation);
-   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
-   try{
-    localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));
-   }catch(_){}
+   // Não consultar profiles nem o estado de reset durante o arranque.
+   // A autorização e a geração remotas serão validadas apenas no clique Sync.
+   const trusted=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
+   remoteGeneration=trusted?Number(trust.generation):Number(localStorage.getItem(GENERATION_KEY)||0);
+   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração local de segurança é inválida.');
   }
 
   const localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
@@ -680,18 +674,33 @@ show();
   let rosterState=null;try{rosterState=JSON.parse(localStorage.getItem(ROSTER_STATE_KEY)||'null');}catch(_){}
   cloudRosterReady=!!(rosterState&&rosterState.userId===activeUserId&&Number(rosterState.generation)===remoteGeneration);
   booted=true;
-  if(offline){show();status('Offline — pode consultar e editar os dados guardados neste dispositivo. As alterações serão sincronizadas quando a ligação regressar.');}
-  else await refreshRemote();
+  show();
+  status(offline?'Offline — dados locais carregados. Use ☁️ Sync quando tiver ligação.':'Dados locais carregados. A base de dados só será consultada ao pressionar ☁️ Sync.');
  }
  const syncButton=btn();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
-  try{await saveRemote({manual:true});alert('Sincronização concluída com sucesso.');}
-  catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
+  try{
+   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados continuam guardados localmente.');
+   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',activeUserId).maybeSingle();
+   if(profileError)throw profileError;
+   if(!profile||profile.role!=='admin'||profile.status!=='active')throw new Error('Apenas o Administrador activo pode sincronizar o roster.');
+   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+   if(resetError||!resetState)throw new Error('Não foi possível validar a geração de segurança. Os dados locais foram preservados.');
+   const verifiedGeneration=Number(resetState.generation),localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
+   if(!Number.isSafeInteger(verifiedGeneration)||verifiedGeneration<0||verifiedGeneration!==localGeneration)throw new Error('A geração de segurança mudou. A sincronização foi bloqueada para proteger os dados locais; contacte o Administrador antes de continuar.');
+   remoteGeneration=verifiedGeneration;
+   try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
+   await refreshRemote({manual:true});
+   const pending=localStorage.getItem(PENDING_KEY)==='1';
+   const localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';
+   if(pending||localDirty||!remoteRosterExists)await saveRemote({manual:true});
+   else if(cloudRosterReady)status('✓ Lista central actualizada e dados locais reconciliados.');
+   alert('Sincronização concluída com sucesso.');
+  }catch(e){alert('Não foi possível sincronizar os professores.\\n\\n'+(e.message||String(e)));}
  });
- window.addEventListener('focus',function(){if(booted&&Date.now()-lastRemoteAt>5000)refreshRemote();});
- document.addEventListener('visibilitychange',function(){if(!document.hidden&&booted&&Date.now()-lastRemoteAt>5000)refreshRemote();});
- window.addEventListener('online',function(){if(booted)refreshRemote();});
+ // Não sincronizar ao regressar à janela/separador nem quando a ligação regressa.
+ // A única entrada para operações remotas de roster é o clique explícito em ☁️ Sync.
  start().catch(e=>gate(e.message||String(e)));
 })();
 </script>

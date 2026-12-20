@@ -1,0 +1,93 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('Realtime regista o listener antes de abrir o canal', () => {
+  const source = read('js/supabase-init.js');
+  const register = source.indexOf('entry.listeners.set(listenId');
+  const connect = source.indexOf('entry.connect();', register);
+  assert.ok(register >= 0 && connect > register, 'o listener tem de existir antes de _connect()');
+  assert.match(source, /entry\.connect = _connect/);
+});
+
+test('falha de leitura remota não é convertida em colecção vazia', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /Não foi possível carregar/);
+  assert.match(source, /remoteTs > localTs/);
+  assert.match(source, /if \(local\._syncPending\) continue/);
+  assert.doesNotMatch(source, /catch\(e\)\s*\{\s*console\.warn\('\[SGE-SYNC\] Erro ao buscar',[\s\S]*?return \{ docs: \[\] \}/);
+});
+
+test('mobile disponibiliza sincronização manual através do serviço central', () => {
+  const source = read('js/mobile.js');
+  assert.match(source, /sge-mobile-sync-btn/);
+  assert.match(source, /service\.sincronizarTudo\(\{ silent: false \}\)/);
+  assert.match(source, /service\.flushPendentes\(false\)/);
+});
+
+test('módulo de professores não tenta publicar uma lista local vazia', () => {
+  const source = read('Sistema_Gestao_Professores (11).html');
+  assert.match(source, /if\(!Array\.isArray\(DB\.profs\)\|\|DB\.profs\.length===0\)/);
+  assert.match(source, /Nenhum dado foi enviado nem apagado/);
+});
+
+test('migration activa Realtime apenas nas tabelas operacionais previstas', () => {
+  const source = read('supabase/migrations/20261220103052_enable_sge_realtime_publication.sql');
+  for (const table of ['alunos', 'notas', 'users', 'cfg', 'config']) assert.ok(source.includes(table));
+  assert.match(source, /pg_publication_tables/);
+});
+
+test('arranque do sistema principal é Local-First e não sincroniza automaticamente', () => {
+  const source = read('js/sge-sync.js');
+  const startAt = source.indexOf('async function _arrancar()');
+  const queueAt = source.indexOf('// FILA OFFLINE', startAt);
+  const start = source.slice(startAt, queueAt > startAt ? queueAt : startAt + 1800);
+  assert.ok(start.includes('Modo Local-First'));
+  assert.equal(start.includes('sincronizacaoInicial('), false);
+  assert.equal(start.includes('sincronizarTudo('), false);
+  assert.equal(start.includes('_iniciarTodosListeners('), false);
+  assert.ok(source.includes('Ligação restaurada. Os dados locais permanecem intactos'));
+});
+
+test('Gestão de Professores só consulta o roster após clique explícito em Sync', () => {
+  const source = read('Sistema_Gestao_Professores (11).html');
+  const start = source.slice(source.indexOf('async function start(){'), source.indexOf(' const syncButton=btn();'));
+  assert.equal(start.includes('refreshRemote('), false);
+  assert.equal(start.includes('get_teacher_roster'), false);
+  assert.equal(start.includes('client.from('), false);
+  assert.equal(source.includes("addEventListener('focus'"), false);
+  assert.equal(source.includes("addEventListener('visibilitychange'"), false);
+  assert.equal(source.includes("addEventListener('online'"), false);
+  assert.ok(source.includes('await refreshRemote({manual:true})'));
+  assert.ok(source.includes('function autoSyncEnabled(){return false;}'));
+});
+
+test('ordem persistente da Lista dos Alunos é reutilizada em documentos', () => {
+  const app = read('js/app.js');
+  assert.ok(app.includes('window.sgeOrdenarAlunosPorLista=function'));
+  assert.ok(read('js/certificados.js').includes('sgeOrdenarAlunosPorLista'));
+  assert.ok(read('js/print-templates-78.js').includes('sgeOrdenarAlunosPorLista'));
+  assert.ok(read('js/sge-perf2.js').includes('sgeOrdenarAlunosPorLista'));
+});
+
+test('falha ou execução ignorada na reconciliação inicial impede falso sucesso no Sync mobile', () => {
+  const sync = read('js/sge-sync.js');
+  const mobile = read('js/mobile.js');
+  const start = sync.indexOf('async function sincronizacaoInicial(options = {})');
+  const end = sync.indexOf('// HELPERS DE PERMISSÕES', start);
+  assert.ok(start >= 0 && end > start, 'a função de reconciliação inicial deve ser localizada');
+  const initial = sync.slice(start, end);
+  assert.match(initial, /return \{ ok: false, skipped: true, reason: 'offline-or-unavailable' \}/);
+  assert.match(initial, /return \{ ok: false, skipped: true, reason: 'sync-in-progress' \}/);
+  assert.match(initial, /if \(!\(options && options\.manual\) && agora - _ultimaSyncCompleta/);
+  assert.match(initial, /return \{ ok: true, recebidos: novosTotal \}/);
+  assert.match(initial, /catch\(e\)\s*\{[\s\S]*?throw e;\s*\} finally/);
+  assert.match(mobile, /const initial = await service\.sincronizarAgora\(\{ manual: true \}\s*\)/);
+  assert.match(mobile, /if \(!initial \|\| initial\.ok !== true\)/);
+});

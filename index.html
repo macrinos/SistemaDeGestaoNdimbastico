@@ -71,27 +71,27 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
 <!-- Supabase init (depois do SDK) — com paginação automática e onSnapshot optimizado -->
-<script defer src="js/supabase-init.js"></script>
+<script defer src="js/supabase-init.js?v=20261220-realtime-subscribe1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=20261219-smart-autosync1"></script>
+<script defer src="js/sge-sync.js?v=local-first-20261220"></script>
 
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
 <script defer src="/js/certificados-docx.js?v=20261214-language-reviewfix2"></script>
-<script defer src="js/certificados.js?v=20261214-medias-zero7"></script>
+<script defer src="js/certificados.js?v=local-first-20261220"></script>
 
 <!-- Dados territoriais oficiais de Angola (21 províncias / 326 municípios) -->
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=20261214-year-data-access1"></script>
+<script defer src="js/app.js?v=local-first-20261220"></script>
 <script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=20261216-termos-paginacao-13"></script>
 
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
 <script defer src="js/documents-models.js"></script>
-<script defer src="js/print-templates-78.js"></script>
+<script defer src="js/print-templates-78.js?v=local-first-20261220"></script>
 <script defer src="js/statistics-school-report.js"></script>
 <script defer src="js/statistics-model-78.js"></script>
 
@@ -103,7 +103,7 @@
 <script defer src="js/sge-topbar.js"></script>
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
-<script defer src="js/mobile.js"></script>
+<script defer src="js/mobile.js?v=local-first-20261220"></script>
 
 
 
@@ -123,7 +123,7 @@
 <script defer src="js/sge-import-modelo.js"></script>
 
 <!-- Performance Patch v2: DocumentFragment, dirty-check, índices, separação dados/UI (ÚLTIMO) -->
-<script defer src="js/sge-perf2.js"></script>
+<script defer src="js/sge-perf2.js?v=local-first-20261220"></script>
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
 <script defer src="js/sge-auth.js"></script>

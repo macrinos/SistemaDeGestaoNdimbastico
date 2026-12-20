@@ -725,7 +725,9 @@ function _muxGetOrCreate(col) {
     entry.channel = ch;
   }
 
-  _connect();
+  // A ligação só é iniciada depois de o primeiro listener estar registado.
+  // Expor o método na entrada permite reutilizar o mesmo canal multiplexado.
+  entry.connect = _connect;
   return entry;
 }
 
@@ -752,6 +754,9 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
   const entry = _muxGetOrCreate(col);
   if (!entry.dead) {
     entry.listeners.set(listenId, { ref: queryOrDocRef, cb: callback, errCb: errorCallback });
+    // Corrige a ordem anterior: _connect() era chamado com listeners.size === 0
+    // e regressava sem criar canal; agora o listener existe antes da subscrição.
+    if (typeof entry.connect === 'function' && !entry.channel) entry.connect();
   }
 
   // Retornar função de unsubscribe

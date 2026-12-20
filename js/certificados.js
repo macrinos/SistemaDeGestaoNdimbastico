@@ -321,8 +321,8 @@ async function calcularMediasTodosCertificados() {
   try {
     const [todosAlunos,todasNotas]=await Promise.all([getAllAlunosAno(),getAllNotasAno()]);
     const dadosPartilhados={todos:todosAlunos,notas:todasNotas};
-    const alunos=todosAlunos.filter(a=>['9','EJA2'].includes(String(a.classe)))
-      .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
+    const alunosBase=todosAlunos.filter(a=>['9','EJA2'].includes(String(a.classe)));
+    const alunos=typeof window.sgeOrdenarAlunosPorLista==='function'?window.sgeOrdenarAlunosPorLista(alunosBase):alunosBase.sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-PT'));
     if(!alunos.length){
       if(progress)progress.textContent='Não existem alunos da 9.ª Classe ou do 2.º Ano EJA no ano lectivo activo.';
       renderResultadosMediasCertificados([]);return;
@@ -499,7 +499,8 @@ async function loadCertificados() {
   if (cls)  alunos = alunos.filter(a => a.classe === cls);
   if (trm)  alunos = alunos.filter(a => a.turma  === trm);
 
-  alunos.sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
+  if(typeof window.sgeOrdenarAlunosPorLista==='function')alunos=window.sgeOrdenarAlunosPorLista(alunos);
+  else alunos.sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
 
   if (!alunos.length) {
     lista.innerHTML = '<div class="empty"><div class="empty-ico">🎓</div><h3>Nenhum aluno encontrado</h3><p style="color:var(--tx3);font-size:12px">Seleccione classe e turma, ou verifique se há alunos matriculados no ano lectivo <strong>'+(Sv.ano||'?')+'</strong>.</p></div>';
