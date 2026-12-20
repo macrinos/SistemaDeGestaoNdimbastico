@@ -129,9 +129,10 @@
       else if (classes.contains('online')) { state = 'online'; label = 'Online'; }
       else { state = 'offline'; label = label.toLowerCase().includes('offline') ? label : 'Offline'; }
       syncPill.dataset.state = state;
-      syncLabel.textContent = label.replace(/\s*[·•].*$/, '') || (state === 'online' ? 'Online' : state === 'syncing' ? 'A sincronizar' : 'Offline');
+      syncLabel.textContent = '☁️ Sync';
       syncPill.disabled = !!(syncButton && syncButton.disabled);
-      syncPill.title = syncButton && syncButton.title ? syncButton.title : 'Sincronizar';
+      syncPill.title = 'Sincronizar dados — estado actual: ' + label;
+      syncPill.setAttribute('aria-label', 'Sincronizar dados. Estado actual: ' + label);
     };
     function syncSourceExists() { return !!(statusSource && syncPill && syncLabel); }
     if (syncSourceExists()) {

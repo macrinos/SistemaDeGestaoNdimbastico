@@ -271,6 +271,7 @@
     return true;
   }
 
+  let connectionStatusTimer = null;
   function showConnectionStatus() {
     let el = document.getElementById('sge-connection-status');
     if (!el) {
@@ -280,11 +281,12 @@
       document.body.appendChild(el);
     }
     const offline = !navigator.onLine || !!window.__SGE_OFFLINE_MODE;
-    el.textContent = offline ? '● MODO OFFLINE — alterações guardadas neste dispositivo' : '● LIGAÇÃO RESTABELECIDA — a sincronizar';
+    el.textContent = offline ? '● MODO OFFLINE — dados guardados neste dispositivo' : '● LIGAÇÃO RESTABELECIDA — Sync manual disponível';
     el.style.background = offline ? '#92400e' : '#166534';
     el.style.color = '#fff';
     el.style.display = 'block';
-    if (!offline) setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 6000);
+    if (connectionStatusTimer) clearTimeout(connectionStatusTimer);
+    connectionStatusTimer = setTimeout(() => { if (el && el.isConnected) el.style.display = 'none'; }, 6200);
   }
 
   async function enterWithSession(session) {
