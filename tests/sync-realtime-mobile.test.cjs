@@ -91,3 +91,35 @@ test('falha ou execução ignorada na reconciliação inicial impede falso suces
   assert.match(mobile, /const initial = await service\.sincronizarAgora\(\{ manual: true \}\s*\)/);
   assert.match(mobile, /if \(!initial \|\| initial\.ok !== true\)/);
 });
+
+
+test('avisos de ligação desaparecem e mobile mantém apenas indicador discreto', () => {
+  const auth = read('js/sge-auth.js');
+  const mobile = read('js/mobile.js');
+  assert.match(auth, /connectionStatusTimer = setTimeout\(\(\) => \{ if \(el && el\.isConnected\) el\.style\.display = 'none'; \}, 6200\)/);
+  assert.match(mobile, /sge-mob-network-indicator/);
+  assert.match(mobile, /data-state="offline"/);
+});
+
+test('Sync manual guarda o roster de professores para utilização offline', () => {
+  const app = read('js/app.js');
+  const mobile = read('js/mobile.js');
+  assert.match(app, /localStorage\.setItem\('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON\.stringify\(roster\)\)/);
+  assert.match(app, /await _sgeGetTeacherRoster\(true\)/);
+  assert.match(app, /window\.sgeCacheTeacherRosterOffline = function\(\)/);
+  assert.match(mobile, /window\.sgeCacheTeacherRosterOffline\(\)/);
+});
+
+test('arranque do sistema não espera por uma leitura remota de cfg/main', () => {
+  const app = read('js/app.js');
+  assert.doesNotMatch(app, /getDoc\(doc\(db, 'cfg', 'main'\)\)/);
+  assert.match(app, /Local-First: iniciar imediatamente a interface e os listeners locais/);
+});
+
+test('botão Sync desktop apresenta uma acção explícita em larguras compactas', () => {
+  const topbar = read('js/sge-topbar.js');
+  const css = read('css/styles.css');
+  assert.match(topbar, /syncLabel\.textContent = '☁️ Sync'/);
+  assert.match(topbar, /Sincronizar dados — estado actual:/);
+  assert.match(css, /tb-sync-pill \{width:auto;min-width:72px/);
+});
