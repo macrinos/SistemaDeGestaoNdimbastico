@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.5-mcn-offline-20261220';
+const SW_VERSION = 'sge-v6.6-mcn-offline-20261220';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -45,6 +45,9 @@ const PRECACHE_ASSETS = [
   // Bibliotecas externas essenciais: ficam disponíveis no cache para arranque offline.
   'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
   'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js',
+  // URLs exactas usadas pelo módulo de professores (cdnjs).
+  'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
@@ -65,7 +68,6 @@ const BYPASS_DOMAINS = [
   'supabase.co',
   'supabase.in',
   'netlify.com',
-  'netlify.app',
   'github.io'
 ];
 
@@ -80,7 +82,12 @@ const API_PATTERNS = [
 function _shouldBypass(url) {
   try {
     const hostname = new URL(url).hostname;
-    return BYPASS_DOMAINS.some(function(d) { return hostname.endsWith(d); });
+    // Comparação por limite de domínio: evita falsos positivos como
+    // "evil-supabase.co". O domínio netlify.app não é excluído:
+    // é a origem da aplicação e tem de passar pelo cache offline.
+    return BYPASS_DOMAINS.some(function(d) {
+      return hostname === d || hostname.endsWith('.' + d);
+    });
   } catch(e) { return false; }
 }
 
