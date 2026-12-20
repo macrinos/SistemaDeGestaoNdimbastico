@@ -258,21 +258,15 @@ function planNomeScore(a,b){
 }
 function planMatchCadastro(nome,aliases){
  const n=forcaNorm(nome),exact=aliases.filter(x=>forcaNorm(x.nome)===n);
- if(exact.length===1)return {alias:exact[0],method:'nome exacto'};
- if(exact.length>1)return {ambiguous:true,candidates:exact};
- const sourceTokens=planTokens(nome).filter(t=>t.length>=3);
- if(sourceTokens.length<2)return {missing:true};
- const scored=aliases.map(x=>{
-  const targetTokens=planTokens(x.nome).filter(t=>t.length>=3);
-  const hits=sourceTokens.filter(t=>targetTokens.some(u=>planTokenSimilar(t,u))).length;
-  const coverage=hits/sourceTokens.length;
-  const anchors=planTokenSimilar(sourceTokens[0],targetTokens[0]||'')&&planTokenSimilar(sourceTokens[sourceTokens.length-1],targetTokens[targetTokens.length-1]||'');
-  return {alias:x,hits,coverage,anchors};
- }).filter(x=>x.hits>=2&&x.coverage>=0.75&&x.anchors).sort((a,b)=>b.coverage-a.coverage||b.hits-a.hits);
- if(!scored.length)return {missing:true};
- if(scored.length>1&&scored[0].coverage===scored[1].coverage&&scored[0].hits===scored[1].hits)
-  return {ambiguous:true,candidates:scored.filter(x=>x.coverage===scored[0].coverage&&x.hits===scored[0].hits).map(x=>x.alias)};
- return {alias:scored[0].alias,method:'nome aproximado'};
+ if(!exact.length)return {missing:true,needsReview:true};
+ const byAgent=new Map();
+ exact.forEach(x=>{
+  const ag=String(x.agente||'').replace(/\\D/g,'');
+  if(ag){if(!byAgent.has(ag))byAgent.set(ag,[]);byAgent.get(ag).push(x);}
+ });
+ if(byAgent.size===1)return {alias:byAgent.values().next().value[0],method:'nome exacto no Cadastro'};
+ if(byAgent.size>1)return {ambiguous:true,candidates:exact};
+ return {missing:true,needsReview:true};
 }
 function formacaoGarantir(p){
  if(!p||typeof p!=='object')return;
@@ -340,11 +334,9 @@ async function importarMapasComplementares(inp){
     if(found.length===1)return {ft:found[0],method:'agente via Cadastro'};
     if(found.length>1)return {ambiguous:true,candidates:found};
    }
-   const scored=active.map(ft=>({ft,...planNomeScore(nome,ft.nome)}))
-    .filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors)).sort((a,b)=>b.score-a.score||b.hits-a.hits);
-   if(scored.length===1||(scored.length>1&&(scored[0].score>scored[1].score||scored[0].hits>scored[1].hits)))return {ft:scored[0].ft,method:'nome aproximado forte'};
-   if(scored.length>1)return {ambiguous:true,candidates:scored.filter(x=>x.score===scored[0].score&&x.hits===scored[0].hits).map(x=>x.ft)};
-   return {missing:true};
+   // Não associar por semelhança textual: a Força de Trabalho é a fonte de verdade.
+   // Correspondências não exactas ficam por rever e nunca são aplicadas automaticamente.
+   return {missing:true,needsReview:true};
   };
   const profile=ft=>{
    const eligible=(DB.profs||[]).filter(p=>!p.func||p.func==='Professor');
@@ -361,13 +353,18 @@ async function importarMapasComplementares(inp){
    if(exact.length>1)return {ambiguous:true,candidates:exact};
    return {missing:true};
   };
-  const patches=new Map(),missing=[],ambiguous=[],incomplete=[];const read={cad:0,coo:0,fre:0};
+  const patches=new Map(),missing=[],ambiguous=[],incomplete=[],review=[];const read={cad:0,coo:0,fre:0};
   const add=(sheet,rowNo,nome,agente,values,priority)=>{
    if(!nome){incomplete.push(sheet+' linha '+rowNo+': nome em falta');return;}
    if(!Object.values(values).some(value=>value!==null&&value!==undefined&&String(value).trim()!=='')){incomplete.push(sheet+' linha '+rowNo+': sem campos complementares preenchidos');return;}
    const m=resolve(nome,agente);
    if(m.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': '+nome+' → '+(m.candidates||[]).map(x=>x.nome).join(' / '));return;}
-   if(m.missing){missing.push(sheet+' linha '+rowNo+': '+nome+' (ausente da Força de Trabalho)');return;}
+   if(m.missing){
+    const item=sheet+' linha '+rowNo+': '+nome;
+    if(sheet==='Frente ao Aluno')review.push(item+' (sem correspondência exacta; confirmar na Força de Trabalho)');
+    else missing.push(item+' (ausente da Força de Trabalho)');
+    return;
+   }
    const pm=profile(m.ft);
    if(pm.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': perfil operacional ambíguo — '+nome);return;}
    if(pm.missing){missing.push(sheet+' linha '+rowNo+': '+nome+' (sem perfil operacional ligado)');return;}
@@ -422,6 +419,7 @@ async function importarMapasComplementares(inp){
    'Professores associados a perfis operacionais: '+patches.size,
    'Campos não vazios a actualizar: '+totalFields,
    'Professores ausentes da Força de Trabalho ou sem perfil operacional: '+missing.length,
+   'Nomes não associados automaticamente e a rever na Força de Trabalho: '+review.length,
    'Linhas incompletas ignoradas: '+incomplete.length,
    'Conflitos entre mapas resolvidos pela prioridade Frente ao Aluno → Coordenadores → Cadastro: '+[...patches.values()].reduce((n,x)=>n+(x.conflicts||[]).length,0),
    '',
@@ -434,6 +432,7 @@ async function importarMapasComplementares(inp){
    'Confirmar a importação?'
   ];
   if(missing.length)preview.push('','EXCLUÍDOS (máximo 15):',...missing.slice(0,15).map(x=>'• '+x));
+  if(review.length)preview.push('','A REVER — NÃO ASSOCIADOS AUTOMATICAMENTE (máximo 20):',...review.slice(0,20).map(x=>'• '+x));
   if(incomplete.length)preview.push('','INCOMPLETOS (máximo 10):',...incomplete.slice(0,10).map(x=>'• '+x));
   if(!confirm(preview.join('\n')))return;
   const snapshot=JSON.stringify(DB);
@@ -452,7 +451,7 @@ async function importarMapasComplementares(inp){
     if(values.cont2)p.cont2=values.cont2;
     if(values.chc)p.chc=values.chc;
    });
-   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:patches.size,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice(),conflitos:[...patches.values()].flatMap(x=>x.conflicts||[])};
+   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:patches.size,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),aRever:review.slice(),incompletos:incomplete.slice(),conflitos:[...patches.values()].flatMap(x=>x.conflicts||[])};
    save();show();
    alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+patches.size+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nDados pessoais, horários semanais e Planificação Docente preservados. A sincronização continua manual através de ☁️ Sync.');
   }catch(applyError){DB=JSON.parse(snapshot);throw applyError;}
