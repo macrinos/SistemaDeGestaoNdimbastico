@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - feat/forca-de-trabalho-89-funcionarios
+      - fix/gestao-professores-integracao-mcn
     paths:
       - 'Sistema_Gestao_Professores (11).html'
       - 'supabase/functions/manage-users/index.ts'
       - 'tests/forca-trabalho.test.cjs'
+      - 'tests/teacher-map-import.test.cjs'
+      - 'tests/teacher-sync-safety.test.cjs'
       - '.github/workflows/forca-trabalho-tests.yml'
   pull_request:
     branches:
@@ -16,6 +19,8 @@ on:
       - 'Sistema_Gestao_Professores (11).html'
       - 'supabase/functions/manage-users/index.ts'
       - 'tests/forca-trabalho.test.cjs'
+      - 'tests/teacher-map-import.test.cjs'
+      - 'tests/teacher-sync-safety.test.cjs'
       - '.github/workflows/forca-trabalho-tests.yml'
 
 jobs:
@@ -30,4 +35,4 @@ jobs:
         with:
           node-version: '22'
       - name: Executar testes offline da Força de Trabalho
-        run: node --test tests/forca-trabalho.test.cjs
+        run: node --test tests/forca-trabalho.test.cjs tests/teacher-map-import.test.cjs tests/teacher-sync-safety.test.cjs

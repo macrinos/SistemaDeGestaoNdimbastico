@@ -28,7 +28,7 @@ const DIAS=['2ª Feira','3ª Feira','4ª Feira','5ª Feira','6ª Feira'],LH=['RE
 let DB,tab=0,filtro='TODOS',hsel=1,E=[],cloudRosterReady=false;
 try{DB=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
 DB=DB||{ano:'2026/2027',cfg:{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
-let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;/* Sincronização exclusivamente manual: save() nunca agenda operações remotas. */};
+let dirty=false;const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';const save=c=>{try{DB._localUpdatedAt=new Date().toISOString();localStorage.setItem(KEY,JSON.stringify(DB));if(cloudRosterReady){localStorage.setItem(PENDING_KEY,'1');localStorage.removeItem(LOCAL_DIRTY_KEY)}else if(!c){localStorage.setItem(LOCAL_DIRTY_KEY,'1')}}catch(e){}if(!c)dirty=true;if(cloudRosterReady)try{if(window.__SGE_TEACHERS_QUEUE_SYNC)window.__SGE_TEACHERS_QUEUE_SYNC()}catch(e){}};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 DB.cfg.col=DB.cfg.col||'Colégio Nº 4016 BLA Raúl David - Catumbela';DB.hs=Array.isArray(DB.hs)?DB.hs:[];DB.forcaTrabalho=Array.isArray(DB.forcaTrabalho)?DB.forcaTrabalho:[];
 const AL=()=>DB.ano.replace('/','-'),cl=(a,b)=>a.localeCompare(b,'pt',{numeric:true});
@@ -38,11 +38,12 @@ const byId=id=>DB.profs.find(p=>p.id==id),pt=t=>DB.profs.filter(p=>!p.func&&p.tu
 const isTec=p=>/^(T[eé]c|T\. )/.test(p.hab||'');
 function der(p){if(!p.hor)return null;const o={tl:0,n:0,d:{}};p.hor.forEach(r=>r.forEach(c=>{if(!c||!c.trim())return;o.tl++;const [a,b]=c.split('\n'),m=a.match(/^(.+?)\s*-\s*([A-Za-z])\s*$/);if(!m)return;const k=cd(b)||p.ds[0]||'',q=m[1].trim();((o.d[k]=o.d[k]||{})[q]=o.d[k][q]||new Set).add(m[2])}));
  Object.values(o.d).forEach(x=>Object.values(x).forEach(s=>o.n+=s.size));return o.tl?o:null}
-function info(p){const d=der(p),ds=p.ds.filter(Boolean),m=p.man||{};let r;
- if(d){const ks=Object.keys(d.d),f=o=>Object.keys(o).sort(cl).map(c=>c+' - '+[...o[c]].sort().join(',')).join('/');
+function info(p){const d=der(p),ds=p.ds.filter(Boolean),m=p.man||{},pl=p.planificacaoImportada;let r;
+ if(pl)r={turma:pl.turma||m.turma||'',classe:pl.classe||m.classe||'',adic:pl.disciplinaAdicional||'',tl:Number(pl.lectiva)||0,n:(String(pl.turma||'').match(/\b[A-Z]\b/g)||[]).length};
+ else if(d){const ks=Object.keys(d.d),f=o=>Object.keys(o).sort(cl).map(c=>c+' - '+[...o[c]].sort().join(',')).join('/');
   r={turma:ks.length>1?ks.map(k=>k+' ('+f(d.d[k])+')').join('/'):ks.length?f(d.d[ks[0]]):'',classe:[...new Set(ks.flatMap(k=>Object.keys(d.d[k])))].sort(cl).join('/'),adic:ks.filter(k=>k!==ds[0]).join(', ')||'0',tl:d.tl,n:d.n}}
  else r={turma:m.turma||'',classe:m.classe||'',adic:p.adic||'0',tl:+m.tl||0,n:(String(m.turma||'').match(/\b[A-Z]\b/g)||[]).length};
- r.adic=(p.ds[1]&&p.ds[1]!==ds[0])?p.ds[1]:'';r.tot=r.tl+(+p.cargo||0);return r}
+ r.adic=(p.ds[1]&&p.ds[1]!==ds[0])?p.ds[1]:(pl&&pl.disciplinaAdicional&&!/^0(?:[,.]0+)?$/.test(String(pl.disciplinaAdicional).trim())?pl.disciplinaAdicional:'');r.tot=r.tl+(+p.cargo||0);return r}
 const sel=(o,c)=>(o.includes(c)||!c?o:[...o,c]);
 const ed=(k,v,f,o,fit)=>({v,ed:{k,f,o,fit}});
 function head(cols){if(cols.ftHeader)return '<tr><th colspan="3">Número</th><th rowspan="3">Nome</th><th rowspan="3">Categoria</th><th colspan="2">Habilitações</th><th colspan="2">Instituição</th><th>Data de</th><th rowspan="3">Data de início de funções</th><th rowspan="3">Sexo</th><th rowspan="3">Observações</th></tr><tr><th>Ord.</th><th>Agente</th><th>Seg. Social</th><th>Literárias</th><th>Especialid.</th><th>de formação</th><th>Insti. Form Média</th><th>Nascimento</th></tr><tr>'+Array.from({length:8},()=>'<th class="ft-empty">&nbsp;</th>').join('')+'</tr>';const hg=cols.some(c=>c.g);let a='',b='';cols.forEach((c,i)=>{if(!hg)return a+=`<th>${esc(c.h)}</th>`;if(!c.g)return a+=`<th rowspan=2>${esc(c.h)}</th>`;if(!i||cols[i-1].g!==c.g){let n=0;while(cols[i+n]&&cols[i+n].g===c.g)n++;a+=`<th colspan=${n}>${esc(c.g)}</th>`}b+=`<th>${esc(c.h)}</th>`});return `<tr>${a}</tr>`+(b?`<tr>${b}</tr>`:'')}
@@ -152,16 +153,16 @@ const TABS=[
  const xr=(l,ad)=>l.map((p,i)=>[i+1,p.nome,ed('s',p.hab,v=>p.hab=v,HAB),ed('t',p.inst,v=>p.inst=v),ed('t',p.esp,v=>p.esp=v),ad,ed('t',p.obs,v=>p.obs=v)]),ex={adm:xr(DB.profs.filter(p=>p.func==='Serviço Administrativo'),'Serv. Administ'),doe:xr(DB.profs.filter(p=>p.func==='Professor Doente'),'')};
  if(filtro==='TODOS'){[['PROFESSORES QUE EXERCEM TRABALHOS ADMINISTRATIVOS',ex.adm],['PROFESSORES DOENTES',ex.doe]].forEach(([k,l])=>{rows.push([{v:k,cs:14,b:1},...Array(13).fill(null)]);l.forEach(r=>rows.push(['',r[0],r[1],'','','',r[2],r[3],r[4],r[5],'',r[6],'','']))})}
  return{key:'plan',tr,ex:filtro==='TODOS'?ex:null,name:'Planificação',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DE PLANIFICAÇÃO DOCENTE/'+AL(),cols:[{h:'Turno'},{h:'Nº de Ord.'},{h:'Nome do (a) professor (a)'},{h:'Disciplina que lecciona'},{h:'Classe'},{h:'Turma'},{h:'Habilitações Literárias'},{h:'Instituição Formadora'},{h:'Especialidade'},{h:'Disciplina Adicional'},{h:'Lectiva',g:'Carga Horária'},{h:'Cargo',g:'Carga Horária'},{h:'TOTAL'},{h:'OBSERVAÇÃO'}],rows,foot:[...sign(DB.cfg.dp),...info4],
- ctrl:`<select onchange="filtro=this.value;show()">${['TODOS',...TU].map(x=>`<option value="${x}"${x===filtro?' selected':''}>${x==='TODOS'?'Todos os Professores':TT[x]}</option>`).join('')}</select>`}}],
+ ctrl:`<label title="Importar o MAPA DE PLANIFICAÇÃO DOCENTE 2026 A 2027" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:#1769aa;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;margin:5px 8px 5px 0;white-space:nowrap">📥 IMPORTAR PLANIFICAÇÃO DOCENTE 2026/2027<input type=file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importarPlanificacaoDocente(this)"></label><label title="Importar Cadastro, Coordenadores, Professores Frente ao Aluno e Distribuição a partir do mesmo livro Excel" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:#276749;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;margin:5px 8px 5px 0;white-space:nowrap">📚 IMPORTAR MAPAS COMPLEMENTARES<input type=file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importarMapasComplementares(this)"></label><select onchange="filtro=this.value;show()">${['TODOS',...TU].map(x=>`<option value="${x}"${x===filtro?' selected':''}>${x==='TODOS'?'Todos os Professores':TT[x]}</option>`).join('')}</select>`}}],
 ['Distribuição de Professores',()=>{const rows=[],tr=[];TU.forEach(t=>{const gs=grp(pt(t),p=>p.ds[0]||'—'),n=pt(t).length+gs.length-1;let first=1;gs.forEach((g,gi)=>{g.l.forEach((p,i)=>{const f=info(p),R=[first?{v:t,rs:n,b:1}:null,i?null:{v:g.k,rs:g.l.length},i?null:{v:g.l.length,rs:g.l.length},p.nome,f.classe,f.n,f.tl];first=0;rows.push(R);tr.push(R)});if(gi<gs.length-1)tr.push({sep:1})})});
  return{key:'dist',tr,name:'Distribuição',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'DISTRIBUIÇÃO DE PROFESSORES - ANO LECTIVO DE '+DB.ano,cols:['PERIODOS','DISCIPLINAS','Nº DE PROF.','NOME DO PROFESSOR','CLASSES','Nº DE TURMAS','TEMPOS LECTIVOS'].map(h=>({h})),rows,foot:[...sign(DB.cfg.dp),...info4]}}],
 ['Docentes',()=>{const rows=[],tr=[];TU.forEach((t,ti)=>{if(ti)tr.push({sep:1});pt(t).forEach((p,i)=>{const f=info(p),R=[i?null:{v:t,rs:pt(t).length,b:1},i+1,p.nome,p.ds[0]||'',f.classe,f.adic==='0'?'':f.adic];rows.push(R);tr.push(R)})});
  return{key:'doc',tr,name:'Docentes',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DE PLANIFICAÇÃO DOCENTE/'+AL(),cols:['Turno','Nº de Ord.','Nome do (a) professor (a)','Disciplina que lecciona','Classe','Disciplina Adicional'].map(h=>({h})),rows,foot:[...sign(DB.cfg.dp),...info4]}}],
 ['Cadastro dos Professores',()=>({key:'cad',name:'Cadastro',lines:['REPÚBLICA DE ANGOLA','GOVERNO PROVINCIAL DE BENGUELA','ADMINISTRAÇÃO MUNICIPAL DA CATUMBELA','DIRECÇÃO MUNICIPAL DA CATUMBELA'],title:'MAPA DE DISTRIBUIÇÃO DE PROFESSORES',cols:['Nº','AGENTE','NOME DO PROFESSOR','ESPECIALIDADE\n NO MÉDIO','ESPECIALIDADE \nNA FACULDADE','DISCIPLINA QUE LECCIONA','CARGA HORÁRIA CURRICULAR','CLASSE','CARGA HORÁRIA DO PROFESSR','PERÍODO'].map(h=>({h})),foot:['Direcção Municipal da Educação','Município da Catumbela'],
- rows:[...DOC()].sort((a,b)=>cl(a.nome,b.nome)).map((p,i)=>{const f=info(p);return[i+1,p.ag,p.nome,ed('t',p.espMed,v=>p.espMed=v),ed('t',p.espFac,v=>p.espFac=v),p.ds.filter(Boolean).join('/'),ed('t',p.chc,v=>p.chc=v),f.classe,f.tot,TT[p.turno]||'']})})],
-['Coordenadores de Disciplina',()=>{const L=DOC().filter(p=>+p.cargo===6||p.coord),rows=[];TU.forEach(t=>{const l=L.filter(p=>p.turno===t);l.forEach((p,i)=>rows.push([i?null:{v:t,rs:l.length,b:1},i+1,p.ag,ed('t',p.ss,v=>p.ss=v),p.nome,p.cat,p.hab,p.espMed,p.espFac,p.fm[2],p.inst,ed('t',p.coord,v=>p.coord=v),p.inicio,ed('t',p.cont1,v=>p.cont1=v),ed('t',p.cont2,v=>p.cont2=v)]))});
+ rows:[...DOC()].sort((a,b)=>cl(a.nome,b.nome)).map((p,i)=>{const f=info(p);return[i+1,p.ag,p.nome,ed('t',formacaoValor(p,'medio','especialidade'),v=>formacaoDefinir(p,'medio','especialidade',v)),ed('t',formacaoValor(p,'superior','especialidade'),v=>formacaoDefinir(p,'superior','especialidade',v)),p.ds.filter(Boolean).join('/'),ed('t',p.chc,v=>p.chc=v),f.classe,f.tot,TT[p.turno]||'']})})],
+['Coordenadores de Disciplina',()=>{const L=DOC().filter(p=>+p.cargo===6||p.coord),rows=[];TU.forEach(t=>{const l=L.filter(p=>p.turno===t);l.forEach((p,i)=>rows.push([i?null:{v:t,rs:l.length,b:1},i+1,p.ag,ed('t',p.ss,v=>p.ss=v),p.nome,p.cat,p.hab,formacaoValor(p,'medio','especialidade'),formacaoValor(p,'superior','especialidade'),formacaoValor(p,'medio','instituicao'),formacaoValor(p,'superior','instituicao'),ed('t',p.coord,v=>p.coord=v),p.inicio,ed('t',p.cont1,v=>p.cont1=v),ed('t',p.cont2,v=>p.cont2=v)]))});
  return{key:'coo',name:'Coordenadores',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DE PLANIFICAÇÃO DE COORDENADORES DE DISCIPLINA/'+AL(),cols:[{h:'Turno'},{h:'Nº de Ord.'},{h:'Agente',g:'Número'},{h:'Seg. Social',g:'Número'},{h:'Nome do (a) professor (a)'},{h:'Categoria'},{h:'Habilitações Literárias'},{h:'Médio',g:'Especialidade'},{h:'Superior',g:'Especialidade'},{h:'Médio',g:'Inst. De Formação'},{h:'Superior',g:'Inst. De Formação'},{h:'Disciplina que coordena'},{h:'Data de Início de função'},{h:'Unitel',g:'Contacto'},{h:'Alternativo',g:'Contacto'}],rows,foot:sign(DB.cfg.dc),ctrl:`<span>Coordenador = Cargo 6 na Planificação (ou disciplina preenchida).</span>`}}],
-['Professores Frente ao Aluno',()=>{const rows=[],ds=[...new Set(DOC().map(p=>p.ds[0]).filter(Boolean))].sort((a,b)=>{const x=DISC.indexOf(a),y=DISC.indexOf(b);return (x<0?99:x)-(y<0?99:y)||cl(a,b)});ds.forEach(d=>{const l=DOC().filter(p=>p.ds[0]===d).sort((a,b)=>cl(a.nome,b.nome));l.forEach((p,i)=>{const t=isTec(p);rows.push([i?null:{v:d,rs:l.length,b:1},i+1,p.nome,p.cat,t?p.hab:ed('t',p.fm[0],v=>p.fm[0]=v),p.espMed,t?p.inst:ed('t',p.fm[2],v=>p.fm[2]=v),t?ed('t',p.fs[0],v=>p.fs[0]=v):p.hab,p.espFac,t?ed('t',p.fs[2],v=>p.fs[2]=v):p.inst,ed('t',p.ms[0],v=>p.ms[0]=v),ed('t',p.ms[1],v=>p.ms[1]=v),ed('t',p.ms[2],v=>p.ms[2]=v),ed('d',p.inicio,v=>p.inicio=v)])})});
+['Professores Frente ao Aluno',()=>{const rows=[],ds=[...new Set(DOC().map(p=>p.ds[0]).filter(Boolean))].sort((a,b)=>{const x=DISC.indexOf(a),y=DISC.indexOf(b);return (x<0?99:x)-(y<0?99:y)||cl(a,b)});ds.forEach(d=>{const l=DOC().filter(p=>p.ds[0]===d).sort((a,b)=>cl(a.nome,b.nome));l.forEach((p,i)=>{formacaoGarantir(p);rows.push([i?null:{v:d,rs:l.length,b:1},i+1,p.nome,p.cat,ed('t',formacaoValor(p,'medio','habilitacoes'),v=>formacaoDefinir(p,'medio','habilitacoes',v)),ed('t',formacaoValor(p,'medio','especialidade'),v=>formacaoDefinir(p,'medio','especialidade',v)),ed('t',formacaoValor(p,'medio','instituicao'),v=>formacaoDefinir(p,'medio','instituicao',v)),ed('t',formacaoValor(p,'superior','habilitacoes'),v=>formacaoDefinir(p,'superior','habilitacoes',v)),ed('t',formacaoValor(p,'superior','especialidade'),v=>formacaoDefinir(p,'superior','especialidade',v)),ed('t',formacaoValor(p,'superior','instituicao'),v=>formacaoDefinir(p,'superior','instituicao',v)),ed('t',formacaoValor(p,'mestrado','habilitacoes'),v=>formacaoDefinir(p,'mestrado','habilitacoes',v)),ed('t',formacaoValor(p,'mestrado','especialidade'),v=>formacaoDefinir(p,'mestrado','especialidade',v)),ed('t',formacaoValor(p,'mestrado','instituicao'),v=>formacaoDefinir(p,'mestrado','instituicao',v)),ed('d',p.inicio,v=>p.inicio=v)])})});
  const g=a=>['Habilitações Literárias','Especialidade','Instit. De Formação'].map(h=>({h,g:a}));
  return{key:'fre',name:'Frente ao Aluno',lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DE PROFESSORES FRENTE AO ALUNO POR DISCIPLINA/'+AL(),cols:[{h:'Disciplina'},{h:'Nº'},{h:'Nome do (a) Professor (a)'},{h:'Categoria'},...g('Formação Média'),...g('Formação Superior'),...g('Mestrado'),{h:'Data de Início de Funções'}],rows,foot:sign(DB.cfg.df)}}],
 ['Ficha Individual do Professor',()=>{const all=DB.profs;if(!fsel||!byId(fsel))fsel=(DOC()[0]||all[0]).id;const p=byId(fsel);
@@ -196,42 +197,179 @@ function forcaDate(c){
 }
 function forcaFindExisting(r,used){
  const all=(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&!used.has(String(p.id)));
- const byAgent=r.agente?all.filter(p=>String(p.ag||'').trim()===String(r.agente).trim()):[];
+ const agente=String(r.agente||'').trim();
  const n=forcaNorm(r.nome),byName=n?all.filter(p=>forcaNorm(p.nome)===n):[];
- // Quando um agente está duplicado no cadastro, o nome exacto pode
- // desambiguar a identidade — desde que a pessoa encontrada também
- // pertença ao conjunto desse agente. O mesmo princípio vale no sentido
- // inverso: o agente pode resolver nomes repetidos.
- if(byAgent.length&&byName.length){
-  const both=byAgent.filter(p=>byName.includes(p));
-  if(both.length===1)return{p:both[0],method:'agente+nome-exacto'};
-  if(both.length>1)return{p:null,method:'ambiguo-agente-e-nome',ambiguous:true};
-  // Agente e nome apontam para pessoas diferentes: não escolher por
-  // aproximação nem actualizar um registo potencialmente errado.
-  return{p:null,method:'conflito-agente-nome',ambiguous:true};
- }
- if(byAgent.length===1)return{p:byAgent[0],method:'agente'};
+ const byAgent=agente?all.filter(p=>String(p.ag||'').trim()===agente):[];
  if(byAgent.length>1)return{p:null,method:'ambiguo-agente',ambiguous:true};
+ if(byName.length>1)return{p:null,method:'ambiguo-nome',ambiguous:true};
+ if(byAgent.length===1&&byName.length===1&&String(byAgent[0].id)!==String(byName[0].id))
+  return{p:null,method:'conflito-agente-nome',ambiguous:true};
+ if(byAgent.length===1)return{p:byAgent[0],method:'agente'};
  if(byName.length===1)return{p:byName[0],method:'nome-exacto'};
- return{p:null,method:byName.length>1?'ambiguo-nome':'novo',ambiguous:byName.length>1};
+ return{p:null,method:'novo',ambiguous:false};
 }
 function forcaPrevious(r){
- const old=DB.forcaTrabalho||[];
- if(r.agente){const a=old.filter(x=>x.agente===r.agente);if(a.length===1)return a[0];}
- const n=forcaNorm(r.nome),m=old.filter(x=>forcaNorm(x.nome)===n);
- return m.length===1?m[0]:null;
+ const old=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false);
+ const agente=String(r.agente||'').trim(),n=forcaNorm(r.nome);
+ const byAgent=agente?old.filter(x=>String(x.agente||'').trim()===agente):[];
+ const byName=n?old.filter(x=>forcaNorm(x.nome)===n):[];
+ if(byAgent.length>1)throw new Error('Número de agente duplicado na Força de Trabalho: '+agente+'. Nenhuma alteração foi aplicada.');
+ if(byName.length>1)throw new Error('Nome duplicado na Força de Trabalho: '+r.nome+'. Nenhuma alteração foi aplicada.');
+ if(byAgent.length===1&&byName.length===1&&byAgent[0]!==byName[0])
+  throw new Error('Conflito de identidade: o número de agente e o nome «'+r.nome+'» identificam registos diferentes na Força de Trabalho. Resolva o conflito antes de importar. Nenhuma alteração foi aplicada.');
+ return byAgent[0]||byName[0]||null;
 }
+function formacaoGarantir(p){
+ if(!p||typeof p!=='object')return;
+ p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fs=Array.isArray(p.fs)?p.fs:['','',''];p.ms=Array.isArray(p.ms)?p.ms:['','',''];
+ while(p.fm.length<3)p.fm.push('');while(p.fs.length<3)p.fs.push('');while(p.ms.length<3)p.ms.push('');
+ if(!p.formacaoAcademicaMigrada){
+  /* Preserva a correspondência histórica que os mapas já apresentavam: Técnico Médio no nível médio; Bacharel/Licenciado/Mestre/Doutor no superior. */
+  if(isTec(p)){if(!String(p.fm[0]||'').trim())p.fm[0]=p.hab||'';if(!String(p.fm[2]||'').trim())p.fm[2]=p.inst||'';}
+  else{if(!String(p.fs[0]||'').trim())p.fs[0]=p.hab||'';if(!String(p.fs[2]||'').trim())p.fs[2]=p.inst||'';}
+  p.formacaoAcademicaMigrada=1;
+ }
+ if(!String(p.fm[1]||'').trim()&&String(p.espMed||'').trim())p.fm[1]=p.espMed;
+ if(!String(p.fs[1]||'').trim()&&String(p.espFac||'').trim())p.fs[1]=p.espFac;
+}
+function formacaoFTGarantir(r){
+ r.formacao=r.formacao&&typeof r.formacao==='object'?r.formacao:{};
+ ['medio','superior','mestrado'].forEach(n=>{r.formacao[n]=r.formacao[n]&&typeof r.formacao[n]==='object'?r.formacao[n]:{};['habilitacoes','especialidade','instituicao'].forEach(k=>{if(r.formacao[n][k]===undefined)r.formacao[n][k]='';});});
+ return r.formacao;
+}
+function formacaoAplicarFT(r,p){
+ if(!r||!p)return;const f=formacaoFTGarantir(r);formacaoGarantir(p);
+ [['medio','fm'],['superior','fs'],['mestrado','ms']].forEach(([nivel,prop])=>{
+  const a=f[nivel],arr=p[prop];['habilitacoes','especialidade','instituicao'].forEach((k,i)=>{const v=a[k];if(v!==null&&v!==undefined&&String(v).trim()!=='')arr[i]=v;});
+ });
+ p.espMed=p.fm[1]||p.espMed||'';p.espFac=p.fs[1]||p.espFac||'';
+}
+function formacaoFTSet(r,nivel,campo,valor){
+ const f=formacaoFTGarantir(r);f[nivel][campo]=valor;
+ const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
+ if(p){formacaoDefinir(p,nivel,campo,valor);save();}
+}
+function formacaoValor(p,nivel,campo){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel];return a[{habilitacoes:0,especialidade:1,instituicao:2}[campo]]||'';}
+function formacaoDefinir(p,nivel,campo,valor){formacaoGarantir(p);const a={medio:p.fm,superior:p.fs,mestrado:p.ms}[nivel],i={habilitacoes:0,especialidade:1,instituicao:2}[campo];a[i]=valor;if(nivel==='medio'&&campo==='especialidade')p.espMed=valor;if(nivel==='superior'&&campo==='especialidade')p.espFac=valor;}
 function forcaSet(r,key,value){
  r[key]=value;
  const p=(DB.profs||[]).find(x=>String(x.id)===String(r.operacionalProfessorId||''));
  if(!p)return;
  const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',inicioFuncoes:'inicio',sexo:'sexo',observacoes:'obs'};
  if(fields[key])p[fields[key]]=value;
- if(key==='instituicaoMedia'){p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=value;}
+ if(key==='instituicaoMedia'){formacaoGarantir(p);p.fm[2]=value;const f=formacaoFTGarantir(r);f.medio.instituicao=value;}
 }
 
+function forcaNovo(){
+ const grupos=['Direcção do Colégio','Professores frente ao aluno','Professores sem horários','Pessoal administrativo','Funcionários doentes'];
+ const escolha=prompt('Adicionar funcionário à Força de Trabalho:\n\n'+grupos.map((g,i)=>(i+1)+'. '+g).join('\n')+'\n\nIndique o número da secção:','2');
+ if(escolha===null)return;
+ const gi=Number(escolha);
+ if(!Number.isInteger(gi)||gi<1||gi>grupos.length)return alert('Secção inválida.');
+ const grupo=grupos[gi-1];
+ const pedir=(rotulo,valor='')=>prompt(rotulo,valor);
+ const nome=pedir('Nome completo do funcionário:');
+ if(nome===null)return;
+ if(!nome.trim())return alert('O nome é obrigatório.');
+ const agente=pedir('Número de agente:');
+ if(agente===null)return;
+ const ss=pedir('Número de Segurança Social:');
+ if(ss===null)return;
+ const categoria=pedir('Categoria profissional:');
+ if(categoria===null)return;
+ const habilitacoes=pedir('Habilitações literárias:');
+ if(habilitacoes===null)return;
+ const especialidade=pedir('Especialidade:');
+ if(especialidade===null)return;
+ const instituicao=pedir('Instituição de formação:');
+ if(instituicao===null)return;
+ const instituicaoMedia=pedir('Instituição de formação média:');
+ if(instituicaoMedia===null)return;
+ const nascimento=pedir('Data de nascimento (AAAA-MM-DD):');
+ if(nascimento===null)return;
+ const inicioFuncoes=pedir('Data de início de funções (AAAA-MM-DD):');
+ if(inicioFuncoes===null)return;
+ const sexo=pedir('Sexo (M ou F; deixar vazio se não indicado):','M');
+ if(sexo===null)return;
+ const observacoes=pedir('Observações:');
+ if(observacoes===null)return;
+
+ const n=forcaNorm(nome);
+ const ag=String(agente).trim();
+ const ssn=String(ss).trim();
+ const activos=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false);
+ if(ag&&activos.some(x=>String(x.agente||'').trim()===ag))
+  return alert('Já existe um funcionário activo com este número de agente.');
+ if(ssn&&activos.some(x=>String(x.segurancaSocial||'').trim()===ssn))
+  return alert('Já existe um funcionário activo com este número de Segurança Social.');
+ if(activos.some(x=>forcaNorm(x.nome)===n))
+  return alert('Já existe um funcionário activo com este nome. Verifique os registos antes de continuar.');
+ if(sexo.trim()&&!['M','F'].includes(sexo.trim().toUpperCase()))
+  return alert('O sexo deve ser M, F ou ficar vazio.');
+
+ const datas=[nascimento,inicioFuncoes].filter(Boolean);
+ if(datas.some(d=>!forcaData(d)))
+  return alert('Uma das datas não é válida. Utilize o formato AAAA-MM-DD.');
+
+ const ordem=Math.max(0,...activos.filter(x=>x.grupo===grupo).map(x=>Number(x.ordem)||0))+1;
+ const r={
+  ftId:'FT-'+Date.now()+'-'+Math.random().toString(36).slice(2,8),
+  ativo:true,ordem,agente:ag,segurançaSocial:ssn,nome:nome.trim(),
+  categoria:categoria.trim(),habilitacoes:habilitacoes.trim(),
+  especialidade:especialidade.trim(),instituicao:instituicao.trim(),
+  instituicaoMedia:instituicaoMedia.trim(),nascimento:nascimento.trim(),
+  inicioFuncoes:inicioFuncoes.trim(),sexo:sexo.trim().toUpperCase(),
+  observacoes:observacoes.trim(),grupo,formacao:{medio:{habilitacoes:'',especialidade:'',instituicao:instituicaoMedia.trim()},superior:{habilitacoes:'',especialidade:'',instituicao:''},mestrado:{habilitacoes:'',especialidade:'',instituicao:''}}
+ };
+
+ if(grupo==='Professores frente ao aluno'){
+  const candidatos=(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&
+   (ag&&String(p.ag||'').trim()===ag||forcaNorm(p.nome)===n));
+  if(candidatos.length>1)return alert('Existem vários perfis operacionais possíveis. Resolva a correspondência antes de adicionar este professor.');
+  let p=candidatos[0];
+  if(!p)p=mkP({nome:r.nome,ag:r.agente,ss:r.segurancaSocial,sexo:r.sexo,
+   cat:r.categoria,hab:r.habilitacoes,esp:r.especialidade,inst:r.instituicao,
+   inicio:r.inicioFuncoes,obs:r.observacoes,func:'Professor',turno:'MANHÃ'});
+  r.operacionalProfessorId=p.id;
+  p.nome=r.nome;p.ag=r.agente;p.ss=r.segurancaSocial;p.sexo=r.sexo;
+  p.cat=r.categoria;p.hab=r.habilitacoes;p.esp=r.especialidade;
+  p.inst=r.instituicao;p.inicio=r.inicioFuncoes;p.obs=r.observacoes;
+  p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=r.instituicaoMedia;
+ }
+ DB.forcaTrabalho=DB.forcaTrabalho||[];
+ DB.forcaTrabalho.push(r);
+ save();show();
+ alert('Funcionário adicionado à Força de Trabalho. Os dados foram guardados localmente. A sincronização continua exclusivamente manual.');
+}
+
+function forcaData(v){
+ if(!v)return true;
+ const m=String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+ if(!m)return false;
+ const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+ return d.getUTCFullYear()===+m[1]&&d.getUTCMonth()===+m[2]-1&&d.getUTCDate()===+m[3];
+}
+
+function forcaRemover(){
+ const activos=(DB.forcaTrabalho||[]).filter(x=>x.ativo!==false);
+ const chave=prompt('Remover funcionário da lista activa.\n\nIndique o número de agente ou o nome exacto:');
+ if(chave===null||!chave.trim())return;
+ const q=forcaNorm(chave);
+ let encontrados=activos.filter(r=>String(r.agente||'').trim()===chave.trim());
+ if(!encontrados.length)encontrados=activos.filter(r=>forcaNorm(r.nome)===q);
+ if(encontrados.length!==1){
+  if(encontrados.length>1)return alert('Existem vários registos correspondentes. Utilize o número de agente.');
+  return alert('Não foi encontrado um funcionário activo com esses dados.');
+ }
+ const r=encontrados[0];
+ if(!confirm('Arquivar este funcionário?\n\n'+r.nome+'\nAgente: '+(r.agente||'Não indicado')+'\n\nO registo e o perfil operacional serão preservados. Não serão apagados horários, histórico ou conta de acesso.'))return;
+ r.ativo=false;
+ r.arquivadoEm=new Date().toISOString();
+ save();show();
+ alert('Funcionário arquivado. Os dados históricos e o perfil operacional foram preservados localmente.');
+}
 function forcaView(){
- const all=DB.forcaTrabalho||[],q=forcaNorm(FTQ);
+ const all=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false),q=forcaNorm(FTQ);
  const groups=[
   {key:'Direcção do Colégio',label:'DIRECÇÃO DO COLÉGIO'},
   {key:'Professores frente ao aluno',label:'PROFESSORES FRENTE AO ALUNO'},
@@ -246,7 +384,7 @@ function forcaView(){
  selected.forEach(g=>{
   const members=all.filter(r=>r.grupo===g.key&&matches(r)).sort((a,b)=>(Number(a.ordem)||0)-(Number(b.ordem)||0));
   if(!members.length)return;
-  rows.push([{v:g.label,cs:13,b:1}]);
+  rows.push([{v:g.label,cs:22,b:1}]);
   members.forEach(r=>{
    visible++;
    rows.push([
@@ -259,6 +397,7 @@ function forcaView(){
     ed('t',r.especialidade,v=>forcaSet(r,'especialidade',v)),
     ed('t',r.instituicao,v=>forcaSet(r,'instituicao',v)),
     ed('t',r.instituicaoMedia,v=>forcaSet(r,'instituicaoMedia',v)),
+    ...['medio','superior','mestrado'].flatMap(n=>['habilitacoes','especialidade','instituicao'].map(k=>ed('t',formacaoFTGarantir(r)[n][k],v=>formacaoFTSet(r,n,k,v)))),
     ed('d',r.nascimento,v=>forcaSet(r,'nascimento',v)),
     ed('d',r.inicioFuncoes,v=>forcaSet(r,'inicioFuncoes',v)),
     ed('s',r.sexo,v=>forcaSet(r,'sexo',v),['M','F']),
@@ -266,10 +405,10 @@ function forcaView(){
    ]);
   });
  });
- const ctrl='<b>Pesquisar:</b> <input id="ftq" style="width:220px;padding:4px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as secções</option>'+groups.map(g=>'<option value="'+esc(g.key)+'"'+(FTF===g.key?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select> <label class=btn>Importar modelo Excel (.xlsx)<input type=file accept=".xlsx" hidden onchange="importarForca(this)"></label> <span>'+visible+' de '+all.length+' registos</span>';
- const cols=['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias','Especialidade','Instituição de formação','Instituição de formação média','Data de nascimento','Data de início de funções','Sexo','Observações'];cols.ftHeader=true;
+ const ctrl='<button onclick="forcaNovo()">＋ Adicionar funcionário</button> <button class=r onclick="forcaRemover()">Arquivar funcionário</button> <b>Pesquisar:</b> <input id="ftq" style="width:220px;padding:4px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as secções</option>'+groups.map(g=>'<option value="'+esc(g.key)+'"'+(FTF===g.key?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select> <label title="Seleccionar o mapa Excel guardado no computador" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:#1769aa;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;margin:5px 8px 5px 0;white-space:nowrap">📥 IMPORTAR MAPA EXCEL<input type=file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importarForca(this)"></label> <span>'+visible+' de '+all.length+' registos</span>';
+ const cols=['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias (gerais)','Especialidade (geral)','Instituição de formação (geral)','Instituição de formação média','Habilitações — Médio','Especialidade — Médio','Instituição — Médio','Habilitações — Superior','Especialidade — Superior','Instituição — Superior','Habilitações — Mestrado','Especialidade — Mestrado','Instituição — Mestrado','Data de nascimento','Data de início de funções','Sexo','Observações'];cols.ftHeader=true;
  const meta=DB.forcaTrabalhoMeta||{};
- const foot=meta.importadoEm?['Importado em: '+meta.importadoEm,'Correspondências por agente: '+(meta.porAgente||0)+' · por nome exacto: '+(meta.porNome||0)+' · novos professores: '+(meta.novosProfessores||0),'Registos operacionais antigos preservados como legado: '+(meta.legadosPreservados||0)]:['Ainda não foi importado o ficheiro com os dados reais da Força de Trabalho.'];
+ const foot=meta.importadoEm?['Importado em: '+meta.importadoEm,'Correspondências por agente: '+(meta.correspondenciasPorAgente||0)+' · por nome exacto: '+(meta.correspondenciasPorNome||0)+' · novos professores: '+(meta.novosProfessores||0),'Registos operacionais antigos preservados como legado: '+(meta.legadosPreservados||0)]:['Ainda não foi importado o ficheiro com os dados reais da Força de Trabalho.'];
  return{name:'Forca_de_Trabalho_'+String(DB.ano||'').replace('/','-'),lines:[...LH.slice(0,3),DB.cfg.col.toUpperCase()],title:'MAPA DA FORÇA DE TRABALHO — ANO LECTIVO '+DB.ano,cols,rows,foot,ctrl};
 }
 async function importarForca(inp){
@@ -280,16 +419,20 @@ async function importarForca(inp){
   const ws=wb.getWorksheet('ACTUALIZADO (2)')||wb.worksheets[0];if(!ws)throw new Error('O ficheiro não contém uma folha de cálculo.');
   const grupos={'DIRECCAODOCOLEGIO':'Direcção do Colégio','PROFESSORESFRENTEAOALUNO':'Professores frente ao aluno','PROFESSORESSEMHORARIOS':'Professores sem horários','PESSOALADMINISTRATIVO':'Pessoal administrativo','FUNCIONARIOSDOENTES':'Funcionários doentes'};
   const expected={'Direcção do Colégio':3,'Professores frente ao aluno':72,'Professores sem horários':3,'Pessoal administrativo':9,'Funcionários doentes':2};
+  const columnCount=Number(ws.columnCount||ws.actualColumnCount||0);
+  const modernLayout=columnCount>=22;
   let grupo='',rows=[];
   for(let i=1;i<=ws.rowCount;i++){
-   const row=ws.getRow(i),cells=Array.from({length:13},(_,j)=>row.getCell(j+1));
+   const row=ws.getRow(i),cells=Array.from({length:modernLayout?22:13},(_,j)=>row.getCell(j+1));
    const labels=cells.map(c=>forcaNorm(forcaCellText(c)).toUpperCase());
    const section=Object.keys(grupos).find(k=>labels.includes(k));
    if(section){grupo=grupos[section];continue;}
    const ordem=forcaCellText(cells[0]),nome=forcaCellText(cells[3]);
    if(!grupo||!/^\d+$/.test(ordem)||!nome)continue;
-   const sexo=forcaCellText(cells[11]).toUpperCase();
-   rows.push({ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[9]),inicioFuncoes:forcaDate(cells[10]),sexo:['M','F'].includes(sexo)?sexo:'',observacoes:forcaCellText(cells[12])});
+   const sexo=forcaCellText(cells[modernLayout?20:11]).toUpperCase();
+   const r={ordem,agente:forcaDigits(cells[1]),segurançaSocial:forcaDigits(cells[2]),nome,categoria:forcaCellText(cells[4]),grupo,habilitacoes:forcaCellText(cells[5]),especialidade:forcaCellText(cells[6]),instituicao:forcaCellText(cells[7]),instituicaoMedia:forcaCellText(cells[8]),nascimento:forcaDate(cells[modernLayout?18:9]),inicioFuncoes:forcaDate(cells[modernLayout?19:10]),sexo:['M','F'].includes(sexo)?sexo:'',observacoes:forcaCellText(cells[modernLayout?21:12])};
+   if(modernLayout)r.formacao={medio:{habilitacoes:forcaCellText(cells[9]),especialidade:forcaCellText(cells[10]),instituicao:forcaCellText(cells[11])},superior:{habilitacoes:forcaCellText(cells[12]),especialidade:forcaCellText(cells[13]),instituicao:forcaCellText(cells[14])},mestrado:{habilitacoes:forcaCellText(cells[15]),especialidade:forcaCellText(cells[16]),instituicao:forcaCellText(cells[17])}};
+   rows.push(r);
   }
   const counts={};rows.forEach(r=>counts[r.grupo]=(counts[r.grupo]||0)+1);
   if(rows.length!==89||Object.keys(expected).some(k=>counts[k]!==expected[k]))throw new Error('Estrutura inesperada: foram lidos '+rows.length+' registos. Esperado: 89 (3 Direcção, 72 frente ao aluno, 3 sem horários, 9 administrativos e 2 doentes). Nada foi alterado.');
@@ -307,37 +450,125 @@ async function importarForca(inp){
    return {row:r,match:m};
   });
   if(ambiguous.length)throw new Error('Correspondências ambíguas no cadastro actual: '+ambiguous.join('; ')+'. Resolva-as antes de importar. Nenhum dado foi alterado.');
-  const dateWarnings=rows.filter(r=>!r.nascimento||!r.inicioFuncoes).length;
+  const dateWarnings=rows.filter(r=>!r.nascimento||!r.inicioFuncoes).length;  const forcaAntigaPreview=(DB.forcaTrabalho||[]).slice();
+  const prevUsadosPreview=new Set();
+  const novosPreview=[],alteradosPreview=[],iguaisPreview=[];
+  const camposPreview=['ordem','agente','segurançaSocial','nome','categoria','habilitacoes','especialidade','instituicao','instituicaoMedia','nascimento','inicioFuncoes','sexo','observacoes'];
+
+  rows.forEach(r=>{
+   const prev=forcaPrevious(r);
+   if(!prev){novosPreview.push(r);return;}
+   prevUsadosPreview.add(prev);
+   const diferencas=camposPreview.filter(k=>{
+    const actual=r[k],anterior=prev[k];
+    return actual!==null&&actual!==undefined&&String(actual).trim()!==''&&
+     String(actual).trim()!==String(anterior===null||anterior===undefined?'':anterior).trim();
+   });
+   if(diferencas.length)alteradosPreview.push({row:r,campos:diferencas});
+   else iguaisPreview.push(r);
+  });
+
+  const preservadosPreview=forcaAntigaPreview.filter(r=>!prevUsadosPreview.has(r));
+  const listar=(arr,fn)=>arr.slice(0,12).map(fn);
   const warningLines=[
-   'Pré-validação do ficheiro: '+rows.length+' registos (72 professores operacionais + 17 outros funcionários).',
-   'Correspondências: '+matches.agente+' por nº de agente; '+matches.nome+' por nome exacto; '+matches.novos+' novos perfis.',
-   'Nº de Segurança Social repetidos detectados: '+dupSS.length+'. Todos os valores afectados foram deixados em branco.',
-   'Registos com pelo menos uma data vazia ou inválida: '+dateWarnings+'.',
+   'PRÉ-VISUALIZAÇÃO — IMPORTAÇÃO DA FORÇA DE TRABALHO',
    '',
-   'A importação NÃO elimina perfis existentes, não altera Directores de Turma e não converte funcionários não docentes em professores.',
-   'Apenas os 72 professores frente ao aluno serão associados/actualizados no cadastro operacional. Os outros 17 ficam apenas na Força de Trabalho.',
+   'Registos encontrados no Excel: '+rows.length,
+   'Novos registos: '+novosPreview.length,
+   'Registos com alterações: '+alteradosPreview.length,
+   'Registos sem diferenças detectadas: '+iguaisPreview.length,
+   'Registos antigos a preservar: '+preservadosPreview.length,
    '',
-   'Ao confirmar, os 89 registos substituirão a lista Força de Trabalho. O módulo poderá sincronizar as alterações com o Supabase conforme a configuração actual.',
-   'Confirma a importação?'
+   'CORRESPONDÊNCIAS DOS PROFESSORES',
+   'Por número de agente: '+matches.agente,
+   'Por nome exacto: '+matches.nome,
+   'Novos perfis operacionais: '+matches.novos,
+   '',
+   'NOVOS REGISTOS (máximo 12):',
+   ...listar(novosPreview,r=>' + '+r.nome+' ['+r.grupo+']'),
+   '',
+   'REGISTOS ALTERADOS (máximo 12):',
+   ...listar(alteradosPreview,x=>' ~ '+x.row.nome+' — '+x.campos.join(', ')),
+   '',
+   'REGISTOS PRESERVADOS (máximo 12):',
+   ...listar(preservadosPreview,r=>' = '+r.nome+' ['+r.grupo+']'),
+   '',
+   'Segurança Social repetida: '+dupSS.length+' valor(es) serão limpos nos registos afectados.',
+   'Registos com datas vazias ou inválidas: '+dateWarnings+'.',
+   '',
+   'Os campos vazios no Excel não apagam dados complementares existentes.',
+   'Os perfis operacionais não correspondidos não serão eliminados.',
+   'Os Directores de Turma e os vínculos existentes não serão removidos.',
+   '',
+   'A importação será guardada apenas localmente.',
+   'O envio para o Supabase só ocorrerá quando carregar manualmente em ☁️ Sync.',
+   '',
+   'Confirma a aplicação destas alterações?'
   ];
   if(!confirm(warningLines.join('\n')))return;
   const finalUsed=new Set(),nextId=Math.max(0,...(DB.profs||[]).map(p=>Number(p.id)||0))+1;
   let newId=nextId;
+  const antigosPreservados=new Set();
+  const forcaAntiga=(DB.forcaTrabalho||[]).slice();
   rows.forEach(r=>{
-   const prev=forcaPrevious(r);if(prev&&prev.registoOperacionalAnterior)r.registoOperacionalAnterior=prev.registoOperacionalAnterior;
+   const prev=forcaPrevious(r);
+   if(prev)antigosPreservados.add(prev);
+    if(prev){
+     ['ordem','agente','segurançaSocial','nome','categoria','habilitacoes','especialidade','instituicao','instituicaoMedia','nascimento','inicioFuncoes','sexo','observacoes'].forEach(k=>{
+      const actual=r[k],anterior=prev[k];
+      if((actual===null||actual===undefined||String(actual).trim()==='')&&anterior!==null&&anterior!==undefined&&String(anterior).trim()!=='')r[k]=anterior;
+     });
+     if(prev.registoOperacionalAnterior)r.registoOperacionalAnterior=prev.registoOperacionalAnterior;
+     if(prev.formacao&&typeof prev.formacao==='object'){
+      const incoming=r.formacao&&typeof r.formacao==='object'?r.formacao:{};
+      r.formacao=JSON.parse(JSON.stringify(prev.formacao));
+      ['medio','superior','mestrado'].forEach(n=>['habilitacoes','especialidade','instituicao'].forEach(k=>{
+       const v=incoming[n]&&incoming[n][k];if(v!==null&&v!==undefined&&String(v).trim()!=='')r.formacao[n]=r.formacao[n]||{},r.formacao[n][k]=v;
+      }));
+     }
+      if(prev.nome&&String(prev.nome).trim())r.nome=prev.nome;
+    }
    if(r.grupo!=='Professores frente ao aluno'){r.operacionalProfessorId=null;r.correspondencia='apenas-forca-trabalho';return;}
    const m=forcaFindExisting(r,finalUsed);
    if(m.p){
     const p=m.p;finalUsed.add(String(p.id));
-    p.nome=r.nome;p.ag=r.agente;p.ss=r.segurançaSocial;p.sexo=r.sexo;p.inicio=r.inicioFuncoes;p.func='';p.cat=r.categoria;p.hab=r.habilitacoes;p.esp=r.especialidade;p.inst=r.instituicao;p.obs=r.observacoes;p.fm=Array.isArray(p.fm)?p.fm:['','',''];p.fm[2]=r.instituicaoMedia;
+    const put=(k,v)=>{if(v!==null&&v!==undefined&&String(v).trim()!=='')p[k]=v};
+     put('nome',r.nome);put('ag',r.agente);put('ss',r['segurançaSocial']);
+     put('sexo',r.sexo);put('inicio',r.inicioFuncoes);put('cat',r.categoria);
+     put('hab',r.habilitacoes);put('esp',r.especialidade);put('inst',r.instituicao);
+     put('obs',r.observacoes);
+     p.fm=Array.isArray(p.fm)?p.fm:['','',''];
+     if(r.instituicaoMedia!==null&&r.instituicaoMedia!==undefined&&String(r.instituicaoMedia).trim()!=='')p.fm[2]=r.instituicaoMedia;
+     formacaoAplicarFT(r,p);
     r.operacionalProfessorId=p.id;r.correspondencia=m.method;
    }else{
     const p=mkP({id:newId++,nome:r.nome,ag:r.agente,ss:r.segurançaSocial,sexo:r.sexo,turno:'',inicio:r.inicioFuncoes,cat:r.categoria,hab:r.habilitacoes,esp:r.especialidade,inst:r.instituicao,obs:r.observacoes,fm:['','',r.instituicaoMedia],func:''});
     finalUsed.add(String(p.id));r.operacionalProfessorId=p.id;r.correspondencia='novo-registo';
    }
   });
-  DB.forcaTrabalho=rows;DB.forcaModeloVersion=2;
-  DB.forcaTrabalhoMeta={modelo:'ACTUALIZADO (2)',ficheiro:file.name||'modelo-forca-trabalho.xlsx',importadoEm:new Date().toISOString(),total:rows.length,porCategoria:counts,correspondenciasPorAgente:matches.agente,correspondenciasPorNome:matches.nome,novosProfessores:matches.novos,segurancasSociaisRepetidas:dupSS.length,registosComDatasEmFaltaOuInvalidas:dateWarnings};
+  const registosForaDoExcel=forcaAntiga.filter(r=>!antigosPreservados.has(r));
+   registosForaDoExcel.forEach(r=>{
+    r.registoPreservadoForaDoExcel=true;
+   });
+   DB.forcaTrabalho=rows.concat(registosForaDoExcel);
+   DB.forcaModeloVersion=3;DB.formacaoAcademicaVersion=1;
+DB.forcaTrabalhoMeta=DB.forcaTrabalhoMeta||{};
+DB.forcaTrabalhoMeta.legadosPreservados=registosForaDoExcel.length;
+DB.forcaTrabalhoMeta.total=DB.forcaTrabalho.length;
+  DB.forcaTrabalhoMeta={
+   modelo:'ACTUALIZADO (2)',
+   ficheiro:file.name||'modelo-forca-trabalho.xlsx',
+   importadoEm:new Date().toISOString(),
+   total:DB.forcaTrabalho.length,
+   totalImportado:rows.length,
+   legadosPreservados:registosForaDoExcel.length,
+   porCategoria:counts,
+   correspondenciasPorAgente:matches.agente,
+   correspondenciasPorNome:matches.nome,
+   novosProfessores:matches.novos,
+   segurancasSociaisRepetidas:dupSS.length,
+   registosComDatasEmFaltaOuInvalidas:dateWarnings
+  };
   save();show();
   alert('Importação concluída: 89 registos.\nPerfis docentes correspondidos por agente: '+matches.agente+'; por nome exacto: '+matches.nome+'; novos: '+matches.novos+'.\nOs 17 funcionários não docentes foram mantidos exclusivamente na Força de Trabalho. Não foram removidos perfis nem vínculos de Director de Turma.');
  }catch(e){alert('Não foi possível importar a Força de Trabalho: '+(e.message||String(e)));console.error('[SGE-FORCA]',e);}
@@ -350,9 +581,19 @@ const insig=()=>{try{const m=TPLW.model.media[3];return `data:image/${m.extensio
 function hmClose(){document.getElementById('hm').style.display='none'}
 function newHor(){document.getElementById('hdl').innerHTML=DOC().map(p=>`<option value="${esc(p.nome)}" label="${p.hor?'já tem horário':'sem horário'}">`).join('');document.getElementById('hn').value='';document.getElementById('hm').style.display='flex'}
 function mkHor(){const n=document.getElementById('hn').value.trim();if(!n)return alert('Indique o nome do professor.');let p=DB.profs.find(x=>x.nome===n)||matchP(n);
+  const ftMatches=(DB.forcaTrabalho||[]).filter(r=>r.grupo==='Professores frente ao aluno'&&forcaNorm(r.nome)===forcaNorm(n));
+  if(ftMatches.length!==1)return alert(ftMatches.length?'Existem vários registos na Força de Trabalho com esse nome. Corrija a correspondência antes de criar o horário.':'Este professor não está registado na Força de Trabalho. Registe-o primeiro nessa aba.');
+  const ft=ftMatches[0];
+  if(ft.operacionalProfessorId&&p&&String(ft.operacionalProfessorId)!==String(p.id))return alert('O registo da Força de Trabalho está associado a outro perfil operacional. É necessária uma revisão.');
+  if(ft.operacionalProfessorId&&!p)p=DB.profs.find(x=>String(x.id)===String(ft.operacionalProfessorId));
+  if(p&&!ft.operacionalProfessorId)ft.operacionalProfessorId=p.id;
  if(p&&p.func)return alert('Esta pessoa tem a função «'+p.func+'» e não leccionou com horário. Altere a função na Lista dos Professores se necessário.');
  if(p&&p.hor&&p.hor.flat().some(x=>x&&x.trim())&&!confirm('Este professor já tem horário. Substituir por um horário em branco?'))return;
- if(!p)p=mkP({nome:n,turno:document.getElementById('ht').value});
+ if(!p){
+   p=mkP({nome:ft.nome,ag:ft.agente,ss:ft['seguran'+'çaSocial'],sexo:ft.sexo,turno:document.getElementById('ht').value,inicio:ft.inicioFuncoes,cat:ft.categoria,hab:ft.habilitacoes,esp:ft.especialidade,inst:ft.instituicao,obs:ft.observacoes,fm:['','','']});
+   if(ft.instituicaoMedia)p.fm[2]=ft.instituicaoMedia;
+   ft.operacionalProfessorId=p.id;
+  }
  const ref=DOC().find(x=>x!==p&&x.turno===p.turno&&x.hrs);p.hrs=(ref?ref.hrs:HORARIOS_PADRAO).slice();p.hor=Array.from({length:6},()=>Array(5).fill(''));hsel=p.id;hmClose();save();show()}
 function fsearch(q){const s=document.getElementById('fs'),n=nz(q),L=DB.profs.filter(p=>!n||nz(p.nome).includes(n));s.innerHTML=L.map(p=>`<option value=${p.id}${p.id==fsel?' selected':''}>${esc(p.nome)}</option>`).join('')||'<option value="" disabled>(nenhum encontrado)</option>'}
 function fenter(){const s=document.getElementById('fs'),o=[...s.options].find(x=>x.value);if(o){fsel=o.value;show()}}
@@ -377,7 +618,7 @@ async function fichaWb(){const p=byId(fsel),f=info(p),wb=new ExcelJS.Workbook(),
  sec('FUNÇÕES, CARGO E CARGA HORÁRIA');kv1('Disciplina(s) que lecciona',p.ds.filter(Boolean).join(' / ')||'—');kv1('Disciplina adicional',f.adic||'—');kv1('Cargo',cargo);kv1('Classe(s)',f.classe||'—');kv1('Turmas ('+DB.ano+')',f.turma||'—');kv2([['Tempos lectivos',f.tl],['Tempos de cargo',+p.cargo||0],['Carga horária total',f.tot],['Nº de turmas',f.n]]);
  sec('HABILITAÇÕES LITERÁRIAS E FORMAÇÃO ACADÉMICA');kv1('Habilitações literárias',p.hab||'—');kv1('Instituição de formação',p.inst||'—');kv1('Especialidade',p.esp||'—');
  const hd=(a)=>{put(r,1,1,a[0],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,2,3,a[1],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,4,5,a[2],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});put(r,6,7,a[3],{b:1,bd:1,al:'center',fill:'FFDFE7F1'});r++},rw=(a)=>{put(r,1,1,a[0],{bd:1,al:'center'});put(r,2,3,a[1],{bd:1});put(r,4,5,a[2],{bd:1});put(r,6,7,a[3],{bd:1});r++};
- hd(['Nível','Habilitações','Especialidade','Instituição de formação']);rw(['Médio',isT?p.hab:p.fm[0],p.espMed,isT?p.inst:p.fm[2]]);rw(['Superior',isT?p.fs[0]:p.hab,p.espFac,isT?p.fs[2]:p.inst]);rw(['Mestrado',p.ms[0],p.ms[1],p.ms[2]]);
+ hd(['Nível','Habilitações','Especialidade','Instituição de formação']);rw(['Médio',formacaoValor(p,'medio','habilitacoes'),formacaoValor(p,'medio','especialidade'),formacaoValor(p,'medio','instituicao')]);rw(['Superior',formacaoValor(p,'superior','habilitacoes'),formacaoValor(p,'superior','especialidade'),formacaoValor(p,'superior','instituicao')]);rw(['Mestrado',formacaoValor(p,'mestrado','habilitacoes'),formacaoValor(p,'mestrado','especialidade'),formacaoValor(p,'mestrado','instituicao')]);
  if(fhor){sec('HORÁRIO DO PROFESSOR');if(p.hor){['HORAS','TEMPOS',...DIAS].forEach((h,i)=>put(r,i+1,i+1,h,{b:1,bd:1,al:'center',fill:'FFDFE7F1'}));r++;p.hor.forEach((row,k)=>{ws.getRow(r).height=32;put(r,1,1,(p.hrs||[])[k]||'',{bd:1,al:'center'});put(r,2,2,(k+1)+'º',{bd:1,al:'center'});row.forEach((c,j)=>put(r,3+j,3+j,c,{bd:1,al:'center'}));r++})}else{put(r,1,7,'Sem horário (função sem tempos lectivos).',{});r++}}
  r++;[DB.cfg.dp,'O Subdirector Pedagógico','_______________________________',DB.cfg.sub].forEach(l=>{put(r,1,7,l,{al:'center'});r++});return wb}
 async function fichaXl(){if(!window.ExcelJS)return alert('Biblioteca Excel indisponível (verifique a Internet).');const wb=await fichaWb();dl(new Blob([await wb.xlsx.writeBuffer()]),'Ficha_'+byId(fsel).nome.replace(/\s+/g,'_')+'.xlsx')}
@@ -394,7 +635,7 @@ function ficha(p,ro){let nn=0;const f=info(p),dt=dtLabel(p),isT=isTec(p),fx=['Se
  ${sec('DADOS PESSOAIS E PROFISSIONAIS')}${kv([['Nome completo',p.nome]],1)}${kv([['Nº de Agente',p.ag],['Nº Segurança Social',p.ss],['Sexo',sx],['Categoria / Grau',p.cat||'—'],['Turno',TT[p.turno]||'—'],['Função',p.func||'Professor'],['Contacto (Unitel)',p.cont1],['Contacto alternativo',p.cont2],['Data de início de funções',dmy(p.inicio)],['Tempo de serviço',ts_||'—']])}
  ${sec('FUNÇÕES, CARGO E CARGA HORÁRIA')}${kv([['Disciplina(s) que lecciona',p.ds.filter(Boolean).join(' / ')||'—'],['Disciplina adicional',f.adic||'—'],['Cargo',cargo],['Classe(s)',f.classe||'—'],['Turmas (ano lectivo '+DB.ano+')',f.turma||'—']],1)}${kv([['Tempos lectivos',f.tl],['Tempos de cargo',+p.cargo||0],['Carga horária total',f.tot],['Nº de turmas',f.n]])}
  ${sec('HABILITAÇÕES LITERÁRIAS E FORMAÇÃO ACADÉMICA')}${kv([['Habilitações literárias',p.hab||'—'],['Instituição de formação',p.inst||'—'],['Especialidade',p.esp||'—']],1)}
- <table class="fi g"><tr><th>Nível</th><th>Habilitações</th><th>Especialidade</th><th>Instituição de formação</th></tr><tr><td>Médio</td><td>${esc(isT?p.hab:p.fm[0])}</td><td>${esc(p.espMed)}</td><td>${esc(isT?p.inst:p.fm[2])}</td></tr><tr><td>Superior</td><td>${esc(isT?p.fs[0]:p.hab)}</td><td>${esc(p.espFac)}</td><td>${esc(isT?p.fs[2]:p.inst)}</td></tr><tr><td>Mestrado</td><td>${esc(p.ms[0])}</td><td>${esc(p.ms[1])}</td><td>${esc(p.ms[2])}</td></tr></table>
+ <table class="fi g"><tr><th>Nível</th><th>Habilitações</th><th>Especialidade</th><th>Instituição de formação</th></tr><tr><td>Médio</td><td>${esc(formacaoValor(p,'medio','habilitacoes'))}</td><td>${esc(formacaoValor(p,'medio','especialidade'))}</td><td>${esc(formacaoValor(p,'medio','instituicao'))}</td></tr><tr><td>Superior</td><td>${esc(formacaoValor(p,'superior','habilitacoes'))}</td><td>${esc(formacaoValor(p,'superior','especialidade'))}</td><td>${esc(formacaoValor(p,'superior','instituicao'))}</td></tr><tr><td>Mestrado</td><td>${esc(formacaoValor(p,'mestrado','habilitacoes'))}</td><td>${esc(formacaoValor(p,'mestrado','especialidade'))}</td><td>${esc(formacaoValor(p,'mestrado','instituicao'))}</td></tr></table>
  ${fhor?sec('HORÁRIO DO PROFESSOR')+hor:''}
  ${p.obs?`${sec('OBSERVAÇÕES')}<p>${esc(p.obs)}</p>`:''}
  <div style="margin-top:14px">${[DB.cfg.dp,'O Subdirector Pedagógico','_______________________________',DB.cfg.sub].map(l=>`<div style="text-align:center">${esc(l)}</div>`).join('')}</div></div>`}
@@ -403,7 +644,7 @@ function mkP(o){const id=Math.max(0,...DB.profs.map(p=>p.id))+1,p={id,nome:'Novo
 function addP(f){mkP(f?{func:f,turno:'',nome:f==='Serviço Administrativo'?'Novo (sem horário)':'Novo membro da Direcção'}:{});save();show()}
 function rmP(id){const p=byId(id);if(p&&confirm('Remover '+p.nome+'?')){DB.profs=DB.profs.filter(x=>x!==p);Object.keys(DB.dtm).forEach(k=>{if(DB.dtm[k]==p.id)delete DB.dtm[k]});save()}show()}
 function dash(){
- const P=DB.profs||[],all=DB.forcaTrabalho||[],hasMap=all.length>0;
+ const P=DB.profs||[],all=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false),hasMap=all.length>0;
  const byGroup=g=>hasMap?all.filter(r=>r.grupo===g):P.filter(x=>g==='Direcção do Colégio'?DIRF.includes(x.func):g==='Pessoal administrativo'?x.func==='Serviço Administrativo':g==='Funcionários doentes'?x.func==='Professor Doente':g==='Professores sem horários'?(!DOC().some(d=>d.id===x.id)&&x.func==='Professor'):x.func==='Professor');
  const staff=hasMap?all:P.map(x=>({nome:x.nome,sexo:x.sexo,grupo:DIRF.includes(x.func)?'Direcção do Colégio':x.func==='Serviço Administrativo'?'Pessoal administrativo':x.func==='Professor Doente'?'Funcionários doentes':'Professores frente ao aluno'}));
  const N=staff.length,sx=(l,k)=>l.filter(x=>String(x.sexo||'').toUpperCase()===k);
@@ -460,6 +701,359 @@ function parseXl(ws){const B=[];let cur=null,hdr=0;ws.eachRow((row,r)=>{const ce
 async function parseDocx(f){const html=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value,d=new DOMParser().parseFromString(html,'text/html'),B=[];let cur=null;
  [...d.body.children].forEach(n=>{const t=n.textContent;let m;if((m=t.match(/NOME DO PROFESSOR:\s*(.*)/i))&&n.tagName!=='TABLE'){cur={nome:m[1].trim(),disc:'',g:[]};B.push(cur)}else if(cur&&n.tagName!=='TABLE'&&(m=t.match(/DISCIPLINA QUE LECCIONA:\s*(.*)/i)))cur.disc=m[1].trim();
   else if(cur&&n.tagName==='TABLE')[...n.rows].forEach(r=>{const c=[...r.cells].map(x=>[...x.querySelectorAll('p')].map(p=>p.textContent.trim()).join('\n')||x.textContent.trim()),i=c.findIndex(x=>/^\d+º$/.test(x));if(i>0&&cur.g.length<6)cur.g.push([c[i-1],...[1,2,3,4,5].map(k=>c[i+k]||'')])})});return B.filter(b=>b.g.length)}
+
+function planTexto(c){return forcaCellText(c).trim()}
+function planNumero(c){
+ const v=c&&c.value;
+ if(typeof v==='number'&&Number.isFinite(v))return v;
+ const raw=planTexto(c).replace(/\s/g,'').replace(',','.');
+ if(!raw)return null;
+ const n=Number(raw);return Number.isFinite(n)?n:null;
+}
+function planTokens(v){
+ return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/[^a-z0-9]+/g,' ').trim().split(/\s+/).filter(Boolean);
+}
+function planTokenSimilar(a,b){
+ if(a===b)return true;
+ if(a.length===1||b.length===1)return a.startsWith(b)||b.startsWith(a);
+ if(Math.min(a.length,b.length)<5||Math.abs(a.length-b.length)>1)return false;
+ let prev=Array.from({length:b.length+1},(_,i)=>i);
+ for(let i=1;i<=a.length;i++){const cur=[i];for(let j=1;j<=b.length;j++)cur[j]=Math.min(cur[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));prev=cur;}
+ return prev[b.length]<=1;
+}
+function planNomeScore(a,b){
+ const x=planTokens(a),y=planTokens(b);if(!x.length||!y.length)return {score:0,hits:0,short:x.length};
+ let hits=0;x.forEach(t=>{if(y.some(u=>planTokenSimilar(t,u)))hits++});
+ return {score:hits/Math.min(x.length,y.length),hits,short:x.length,anchors:x.length>1&&y.length>1&&x[0]===y[0]&&x[x.length-1]===y[y.length-1]};
+}
+function planMatchCadastro(nome,aliases){
+ const n=forcaNorm(nome),exact=aliases.filter(x=>forcaNorm(x.nome)===n);
+ if(exact.length===1)return {alias:exact[0],method:'agente via Cadastro'};
+ // Uma correspondência aproximada só é válida quando cobre quase todo o nome
+ // pesquisado. Iniciais isoladas (ex.: «D.» ou «C.») não contam como âncoras.
+ const sourceTokens=planTokens(nome).filter(t=>t.length>=3);
+ if(sourceTokens.length<2)return {missing:true};
+ const scored=aliases.map(x=>{
+  const targetTokens=planTokens(x.nome).filter(t=>t.length>=3);
+  const hits=sourceTokens.filter(t=>targetTokens.some(u=>planTokenSimilar(t,u))).length;
+  const coverage=hits/sourceTokens.length;
+  const first=planTokenSimilar(sourceTokens[0],targetTokens[0]||'');
+  const last=planTokenSimilar(sourceTokens[sourceTokens.length-1],targetTokens[targetTokens.length-1]||'');
+  return {alias:x,hits,coverage,anchors:first&&last};
+ }).filter(x=>x.hits>=2&&x.coverage>=0.75&&x.anchors).sort((a,b)=>b.coverage-a.coverage||b.hits-a.hits);
+ if(!scored.length)return {missing:true};
+ if(scored.length>1&&scored[0].coverage===scored[1].coverage&&scored[0].hits===scored[1].hits)
+  return {ambiguous:true,candidates:scored.filter(x=>x.coverage===scored[0].coverage&&x.hits===scored[0].hits).map(x=>x.alias)};
+ return {alias:scored[0].alias,method:'agente via Cadastro'};
+}
+function planMatchForca(nome,used,aliases){
+ const active=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&r.grupo==='Professores frente ao aluno'&&!used.has(String(r.operacionalProfessorId||r.nome)));
+ const n=forcaNorm(nome),exact=active.filter(r=>forcaNorm(r.nome)===n);
+ if(exact.length===1)return {ft:exact[0],method:'exacta'};
+ if(exact.length>1)return {ambiguous:true,candidates:exact};
+ const scored=active.map(r=>({ft:r,...planNomeScore(nome,r.nome)})).filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors)).sort((a,b)=>b.score-a.score);
+ if(scored.length===1||(scored.length>1&&scored[0].score>scored[1].score))return {ft:scored[0].ft,method:'forte'};
+ if(scored.length>1)return {ambiguous:true,candidates:scored.filter(x=>x.score===scored[0].score).map(x=>x.ft)};
+ const cm=planMatchCadastro(nome,aliases||[]);
+ if(cm.ambiguous)return {ambiguous:true,candidates:cm.candidates};
+ if(cm.alias){
+  const agent=String(cm.alias.agente||'').replace(/\D/g,'');
+  const byAgent=active.filter(r=>String(r.agente||'').replace(/\D/g,'')===agent);
+  if(byAgent.length===1)return {ft:byAgent[0],method:'agente via Cadastro'};
+  if(byAgent.length>1)return {ambiguous:true,candidates:byAgent};
+ }
+ return {missing:true};
+}
+function planPerfil(ft){
+ if(ft.operacionalProfessorId){
+  const linked=(DB.profs||[]).find(p=>String(p.id)===String(ft.operacionalProfessorId));
+  if(linked)return {p:linked,method:'ligação existente'};
+ }
+ const all=(DB.profs||[]).filter(p=>!p.func||p.func==='Professor');
+ const n=forcaNorm(ft.nome),exact=all.filter(p=>forcaNorm(p.nome)===n);
+ if(exact.length===1)return {p:exact[0],method:'perfil exacto'};
+ if(exact.length>1)return {ambiguous:true,candidates:exact};
+ const scored=all.map(p=>({p,...planNomeScore(ft.nome,p.nome)})).filter(x=>x.hits>=2&&x.score>=0.8).sort((a,b)=>b.score-a.score);
+ if(scored.length>1&&scored[0].score===scored[1].score)return {ambiguous:true,candidates:scored.filter(x=>x.score===scored[0].score).map(x=>x.p)};
+ if(scored.length)return {p:scored[0].p,method:'perfil aproximado'};
+ return {create:true};
+}
+async function importarPlanificacaoDocente(inp){
+ const file=inp&&inp.files&&inp.files[0];if(!file)return;
+ try{
+  if(!window.ExcelJS)throw new Error('A biblioteca Excel não está disponível. Actualize o módulo e tente novamente.');
+  if(!(DB.forcaTrabalho||[]).some(r=>r.ativo!==false&&r.grupo==='Professores frente ao aluno'))
+   throw new Error('A Força de Trabalho ainda não contém professores activos frente ao aluno. Importe ou actualize primeiro o cadastro da Força de Trabalho.');
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
+  const ws=wb.getWorksheet('Planificação Docente')||wb.worksheets.find(s=>forcaNorm(s.name).includes('planificacaodocente'));
+  if(!ws)throw new Error('Não foi encontrada a folha «Planificação Docente». O ficheiro seleccionado não corresponde ao mapa esperado.');
+  const rows=[],incompletos=[];let turno='';
+  const cadWs=wb.getWorksheet('Cadastro de Professores');
+  const aliases=[];
+  if(cadWs)for(let i=7;i<=cadWs.rowCount;i++){
+   const agente=planTexto(cadWs.getRow(i).getCell(2)).replace(/\D/g,'');
+   const nome=planTexto(cadWs.getRow(i).getCell(3));
+   const especialidadeMedio=planTexto(cadWs.getRow(i).getCell(4));
+   const especialidadeSuperior=planTexto(cadWs.getRow(i).getCell(5));
+   if(agente&&nome)aliases.push({agente,nome,especialidadeMedio,especialidadeSuperior});
+  }
+  for(let i=11;i<=ws.rowCount;i++){
+   const row=ws.getRow(i),a=planTexto(row.getCell(1)).toUpperCase();
+   if(a==='MANHÃ'||a==='MANHA')turno='MANHÃ';
+   else if(a==='TARDE')turno='TARDE';
+   else if(a==='NOITE')turno='NOITE';
+   else if(/PROFESSORESQUEEXERCEM|PROFESSORESDOENTES|PESSOALADMINISTRATIVO/.test(forcaNorm(a).toUpperCase()))turno='';
+   if(!turno)continue;
+   const nome=planTexto(row.getCell(3)),disciplina=planTexto(row.getCell(4));
+   if(!nome){if(disciplina||planTexto(row.getCell(5))||planTexto(row.getCell(6)))incompletos.push('Linha '+i+': atribuição sem nome de professor');continue;}
+   if(!disciplina){incompletos.push('Linha '+i+': '+nome+' — disciplina em falta');continue;}
+   const lectiva=planNumero(row.getCell(11)),cargo=planNumero(row.getCell(12)),total=planNumero(row.getCell(13));
+   rows.push({
+    linha:i,turno,nomeExcel:nome,disciplina,classe:planTexto(row.getCell(5)),turma:planTexto(row.getCell(6)),
+    habilitacoes:planTexto(row.getCell(7)),instituicao:planTexto(row.getCell(8)),especialidade:planTexto(row.getCell(9)),
+    disciplinaAdicional:planTexto(row.getCell(10)),lectiva,cargo,total,observacao:planTexto(row.getCell(14))
+   });
+  }
+  if(rows.length<1)throw new Error('Não foram encontradas atribuições pedagógicas válidas na folha «Planificação Docente».');
+  const usedFT=new Set(),usedP=new Set(),resolved=[],excluded=[],ambiguous=[];
+  rows.forEach(r=>{
+   const fm=planMatchForca(r.nomeExcel,usedFT,aliases);
+   if(fm.ambiguous){ambiguous.push(r.nomeExcel+' → '+fm.candidates.map(x=>x.nome).join(' / '));return;}
+   if(fm.missing){excluded.push({nome:r.nomeExcel,linha:r.linha});return;}
+   const ft=fm.ft,key=String(ft.operacionalProfessorId||ft.nome);
+   usedFT.add(key);
+   const pm=planPerfil(ft);
+   if(pm.ambiguous){ambiguous.push(r.nomeExcel+' → perfil operacional ambíguo');return;}
+   if(pm.p&&usedP.has(String(pm.p.id))){ambiguous.push(r.nomeExcel+' → perfil já associado a outra linha');return;}
+   if(pm.p)usedP.add(String(pm.p.id));
+   const cm=planMatchCadastro(r.nomeExcel,aliases);
+   const dadosCadastro=cm.alias?cm.alias:null;
+   resolved.push({...r,ft,p:pm.p||null,criarPerfil:!!pm.create,metodo:fm.method,dadosCadastro});
+  });
+  if(ambiguous.length){
+   const parts=['A pré-validação encontrou correspondências ambíguas. Nenhum dado foi alterado.'];
+   if(ambiguous.length)parts.push('\\nCorrespondências ambíguas ('+ambiguous.length+'):\\n'+ambiguous.slice(0,15).join('\\n'));
+   if(excluded.length)parts.push('\\nProfessores ausentes da Força de Trabalho — excluídos ('+excluded.length+'):\\n'+excluded.slice(0,20).map(x=>x.nome+' (linha '+x.linha+')').join('\\n'));
+   if(incompletos.length)parts.push('\\nLinhas incompletas ignoradas: '+incompletos.length);
+   throw new Error(parts.join('\\n'));
+  }
+  const oldYear=DB.planificacaoDocenteAno||'',oldRows=oldYear===DB.ano&&Array.isArray(DB.planificacaoDocente)?DB.planificacaoDocente:[];
+  const oldById=new Map(oldRows.map(x=>[String(x.professorId),x]));
+  const changed=resolved.filter(r=>{
+   const old=oldById.get(String(r.p&&r.p.id||r.ft.operacionalProfessorId||''));
+   if(!old)return true;
+   return ['turno','disciplina','classe','turma','habilitacoes','instituicao','especialidade','disciplinaAdicional','lectiva','cargo','total','observacao'].some(k=>String(old[k]??'')!==String(r[k]??''));
+  }).length;
+  const unchanged=resolved.length-changed;
+  const newProfiles=resolved.filter(r=>r.criarPerfil).length;
+  const removed=oldRows.filter(o=>!resolved.some(r=>String(r.p&&r.p.id||r.ft.operacionalProfessorId||'')===String(o.professorId))).length;
+  const lines=[
+   'PRÉ-VISUALIZAÇÃO — PLANIFICAÇÃO DOCENTE '+DB.ano,
+   '',
+   'Ficheiro: '+(file.name||'ficheiro Excel'),
+   'Folha: '+ws.name,
+   'Atribuições válidas importáveis: '+resolved.length,
+   'Professores ausentes da Força de Trabalho — excluídos: '+excluded.length,
+   'Correspondências exactas: '+resolved.filter(r=>r.metodo==='exacta').length,
+   'Correspondências fortes por nome: '+resolved.filter(r=>r.metodo==='forte').length,
+   'Perfis operacionais a criar a partir da Força de Trabalho: '+newProfiles,
+   'Professores com especialidades recuperadas do Cadastro: '+resolved.filter(r=>r.dadosCadastro&&(r.dadosCadastro.especialidadeMedio||r.dadosCadastro.especialidadeSuperior)).length,
+   'Atribuições novas/alteradas: '+changed,
+   'Atribuições sem alteração: '+unchanged,
+   'Atribuições anteriores a retirar: '+removed,
+   'Linhas incompletas ignoradas: '+incompletos.length,
+   '',
+   'As atribuições pedagógicas deste ano lectivo serão substituídas pelas do novo mapa.',
+   'Os nomes canónicos e os dados pessoais da Força de Trabalho não serão alterados.',
+   'Os horários semanais existentes não serão apagados.',
+   'Campos vazios do Excel não apagam dados complementares existentes.',
+   'A operação será guardada localmente. O Supabase só será contactado pelo botão ☁️ Sync.',
+   '',
+   'Confirmar a importação?'
+  ];
+  if(excluded.length)lines.push('\\nProfessores excluídos (não constam da Força de Trabalho): '+excluded.slice(0,20).map(x=>x.nome+' [linha '+x.linha+']').join(' | '));
+  if(incompletos.length)lines.push('\\nLinhas incompletas: '+incompletos.slice(0,8).join(' | '));
+  if(!confirm(lines.join('\\n')))return;
+  const snapshot=JSON.stringify(DB);
+  try{
+   const newRecords=[];
+   resolved.forEach(r=>{
+    let p=r.p;
+    if(!p){
+     const ft=r.ft;
+     p=mkP({nome:ft.nome,ag:ft.agente||'',ss:ft.segurançaSocial||'',sexo:ft.sexo||'M',turno:r.turno,hab:ft.habilitacoes||'',inst:ft.instituicao||'',esp:ft.especialidade||'',cat:ft.categoria||'',inicio:ft.inicioFuncoes||'',obs:ft.observacoes||'',fm:['','','']});
+     if(ft.instituicaoMedia)p.fm[2]=ft.instituicaoMedia;
+    }
+    r.ft.operacionalProfessorId=p.id;
+    /* Recupera as duas especialidades do separador Cadastro de Professores.
+       Só preenche valores presentes no Excel; células vazias nunca apagam dados existentes. */
+    if(r.dadosCadastro){
+     const fta=formacaoFTGarantir(r.ft);
+     if(String(r.dadosCadastro.especialidadeMedio||'').trim())fta.medio.especialidade=r.dadosCadastro.especialidadeMedio;
+     if(String(r.dadosCadastro.especialidadeSuperior||'').trim())fta.superior.especialidade=r.dadosCadastro.especialidadeSuperior;
+     formacaoAplicarFT(r.ft,p);
+    }
+    p.nome=r.ft.nome;
+    if(!p._planificacaoDocenteBase){
+     p._planificacaoDocenteBase={turno:p.turno,ds:Array.isArray(p.ds)?p.ds.slice():[],hab:p.hab,inst:p.inst,esp:p.esp,cargo:p.cargo,man:JSON.parse(JSON.stringify(p.man||{})),obs:p.obs};
+    }
+    const disc=cd(r.disciplina)||r.disciplina;
+    p.turno=r.turno;
+    p.ds=Array.isArray(p.ds)?p.ds.slice():[];
+    p.ds[0]=disc;
+    if(r.disciplinaAdicional!==''){
+     const add=/^0(?:[,.]0+)?$/.test(r.disciplinaAdicional)?'':(cd(r.disciplinaAdicional)||r.disciplinaAdicional);
+     if(add&&add!==disc)p.ds[1]=add;else p.ds.splice(1,1);
+    }
+    p.hab=r.habilitacoes||p.hab;
+    p.inst=r.instituicao||p.inst;
+    p.esp=r.especialidade||p.esp;
+    if(r.cargo!==null)p.cargo=r.cargo;
+    p.man=p.man||{};
+    if(r.classe)p.man.classe=r.classe;
+    if(r.turma)p.man.turma=r.turma;
+    if(r.lectiva!==null)p.man.tl=r.lectiva;
+    if(r.observacao)p.obs=r.observacao;
+    const record={professorId:p.id,professorNome:r.ft.nome,nomeExcel:r.nomeExcel,linha:r.linha,turno:r.turno,disciplina:disc,classe:r.classe,turma:r.turma,habilitacoes:r.habilitacoes,instituicao:r.instituicao,especialidade:r.especialidade,disciplinaAdicional:r.disciplinaAdicional,lectiva:r.lectiva,cargo:r.cargo,total:r.total,observacao:r.observacao};
+    p.planificacaoImportada=record;
+    newRecords.push(record);
+   });
+   const newIds=new Set(newRecords.map(x=>String(x.professorId)));
+   oldRows.forEach(old=>{
+    if(newIds.has(String(old.professorId)))return;
+    const p=byId(old.professorId);
+    if(p&&p._planificacaoDocenteBase){
+     const b=p._planificacaoDocenteBase;
+     p.turno=b.turno;p.ds=(b.ds||[]).slice();p.hab=b.hab;p.inst=b.inst;p.esp=b.esp;p.cargo=b.cargo;p.man=JSON.parse(JSON.stringify(b.man||{}));p.obs=b.obs;
+     delete p.planificacaoImportada;delete p._planificacaoDocenteBase;
+    }
+   });
+   DB.planificacaoDocente=newRecords;
+   DB.planificacaoDocenteAno=DB.ano;
+   DB.planificacaoDocenteMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),total:newRecords.length,exactas:resolved.filter(r=>r.metodo==='exacta').length,fortes:resolved.filter(r=>r.metodo==='forte').length,perfisCriados:newProfiles,removidas:removed,professoresAusentesExcluidos:excluded.map(x=>({nome:x.nome,linha:x.linha}))};
+   save();show();
+   alert('Importação concluída: '+newRecords.length+' atribuições pedagógicas de '+DB.ano+'.\\nProfessores ausentes da Força de Trabalho excluídos: '+excluded.length+(excluded.length?'\\n'+excluded.map(x=>x.nome).join('\\n'):'')+'\\nLinhas incompletas ignoradas: '+incompletos.length+'\\nOs horários semanais foram preservados. A sincronização continua exclusivamente manual através de ☁️ Sync.');
+  }catch(applyError){
+   DB=JSON.parse(snapshot);
+   throw applyError;
+  }
+ }catch(e){alert('Importação da Planificação Docente não concluída:\\n'+(e&&e.message?e.message:String(e)));}
+ finally{if(inp)inp.value='';}
+}
+
+async function importarMapasComplementares(inp){
+ const file=inp&&inp.files&&inp.files[0];if(!file)return;
+ try{
+  if(!window.ExcelJS)throw new Error('A biblioteca Excel não está disponível. Actualize o módulo e tente novamente.');
+  const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
+  const getSheet=n=>wb.getWorksheet(n)||wb.worksheets.find(w=>forcaNorm(w.name)===forcaNorm(n));
+  const cad=getSheet('Cadastro de Professores'),coo=getSheet('Coordenadores de Disciplina'),fre=getSheet('Professores Frente ao Aluno');
+  if(!cad&&!coo&&!fre)throw new Error('O ficheiro não contém as folhas Cadastro de Professores, Coordenadores de Disciplina ou Professores Frente ao Aluno.');
+  const aliases=[];
+  if(cad)for(let i=13;i<=cad.rowCount;i++){
+   const row=cad.getRow(i),ag=planTexto(row.getCell(2)).replace(/\D/g,''),nome=planTexto(row.getCell(3));
+   if(ag&&nome)aliases.push({agente:ag,nome});
+  }
+  const active=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(r.grupo));
+  const resolve=(nome,agente)=>{
+   const ag=String(agente||'').replace(/\D/g,'');
+   const n=forcaNorm(nome||''),exact=n?active.filter(r=>forcaNorm(r.nome)===n):[];
+   const byAgent=ag?active.filter(r=>String(r.agente||'').replace(/\D/g,'')===ag):[];
+   if(byAgent.length>1)return{ambiguous:true,candidates:byAgent,reason:'agente duplicado'};
+   if(exact.length>1)return{ambiguous:true,candidates:exact,reason:'nome duplicado'};
+   if(byAgent.length===1&&exact.length===1&&byAgent[0]!==exact[0])
+    return{ambiguous:true,candidates:[byAgent[0],exact[0]],reason:'agente e nome identificam professores diferentes'};
+   if(byAgent.length===1)return{ft:byAgent[0],method:'agente'};
+   if(exact.length===1)return{ft:exact[0],method:'nome exacto'};
+   let sourceName=nome||'';
+   if(sourceName){const am=planMatchCadastro(sourceName,aliases);if(am.ambiguous)return{ambiguous:true,candidates:am.candidates};if(am.alias){const m=active.filter(r=>String(r.agente||'').replace(/\D/g,'')===String(am.alias.agente));if(m.length===1)return{ft:m[0],method:'agente via Cadastro'};if(m.length>1)return{ambiguous:true,candidates:m};}}
+   const scored=active.map(ft=>({ft,...planNomeScore(sourceName,ft.nome)})).filter(x=>x.hits>=2&&(x.score>=0.8||x.anchors)).sort((a,b)=>b.score-a.score);
+   if(scored.length===1||(scored.length>1&&scored[0].score>scored[1].score))return{ft:scored[0].ft,method:'nome aproximado'};
+   if(scored.length>1)return{ambiguous:true,candidates:scored.filter(x=>x.score===scored[0].score).map(x=>x.ft)};
+   return{missing:true};
+  };
+  const profile=ft=>{
+   if(ft.operacionalProfessorId){const p=(DB.profs||[]).find(x=>String(x.id)===String(ft.operacionalProfessorId));if(p)return{p};}
+   const exact=(DB.profs||[]).filter(p=>forcaNorm(p.nome)===forcaNorm(ft.nome));
+   if(exact.length===1)return{p:exact[0]};if(exact.length>1)return{ambiguous:true};
+   const scored=(DB.profs||[]).map(p=>({p,...planNomeScore(ft.nome,p.nome)})).filter(x=>x.hits>=2&&x.score>=0.8).sort((a,b)=>b.score-a.score);
+   if(scored.length===1||(scored.length>1&&scored[0].score>scored[1].score))return{p:scored[0].p};
+   if(scored.length>1&&scored[0].score===scored[1].score)return{ambiguous:true};
+   return{missing:true};
+  };
+  const patches=new Map(),missing=[],ambiguous=[],incomplete=[];let read={cad:0,coo:0,fre:0};
+  const add=(sheet,rowNo,nome,agente,values,priority)=>{
+   if(!nome){incomplete.push(sheet+' linha '+rowNo+': nome em falta');return;}
+   const m=resolve(nome,agente);if(m.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': '+nome);return;}if(m.missing){missing.push(sheet+' linha '+rowNo+': '+nome);return;}
+   const pm=profile(m.ft);if(pm.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': perfil operacional ambíguo — '+nome);return;}if(pm.missing){missing.push(sheet+' linha '+rowNo+': '+nome+' (sem perfil operacional)');return;}
+   const id=String(m.ft.operacionalProfessorId||m.ft.agente||forcaNorm(m.ft.nome));let item=patches.get(id);if(!item){item={ft:m.ft,p:pm.p,values:{},priorities:{},sources:[],methods:[]};patches.set(id,item);}
+   item.sources.push(sheet);item.methods.push(m.method);
+   Object.entries(values).forEach(([key,value])=>{if(value===null||value===undefined||String(value).trim()==='')return;const oldPriority=item.priorities[key]??-1;if(priority>=oldPriority){if(item.values[key]!==undefined&&String(item.values[key])!==String(value))item.conflicts=(item.conflicts||[]).concat(key+': '+item.values[key]+' / '+value);item.values[key]=value;item.priorities[key]=priority;}});
+  };
+  // Cadastro: the two specialty columns and curricular workload are read independently.
+  if(cad)for(let i=13;i<=cad.rowCount;i++){
+   const r=cad.getRow(i),nome=planTexto(r.getCell(3));if(!nome||/^(NOME DO PROFESSOR|MAPA DE|TOTAL|OBSERVA[CÇ][AÃ]O)/i.test(nome))continue;
+   const ag=planTexto(r.getCell(2)).replace(/\D/g,'');
+   add('Cadastro',i,nome,ag,{fmEsp:planTexto(r.getCell(4)),fsEsp:planTexto(r.getCell(5)),chc:planTexto(r.getCell(10))},1);read.cad++;
+  }
+  // Coordenadores: cabeçalhos nas linhas 8-9; dados começam na linha 10.
+  if(coo)for(let i=10;i<=coo.rowCount;i++){
+   const r=coo.getRow(i),nome=planTexto(r.getCell(5));if(!nome||/^(NOME DO|PROFESSOR|MAPA DE|COL[EÉ]GIO|TOTAL)/i.test(nome))continue;
+   const ag=planTexto(r.getCell(3)).replace(/\D/g,'');
+   add('Coordenadores',i,nome,ag,{categoria:planTexto(r.getCell(6)),habilitacoesGerais:planTexto(r.getCell(7)),fmEsp:planTexto(r.getCell(8)),fsEsp:planTexto(r.getCell(9)),fmInst:planTexto(r.getCell(10)),fsInst:planTexto(r.getCell(11)),coord:planTexto(r.getCell(12)),inicio:(forcaDate(r.getCell(13))||planTexto(r.getCell(13))),cont1:planTexto(r.getCell(14)),cont2:planTexto(r.getCell(15)),ss:planTexto(r.getCell(4)).replace(/\D/g,'')},2);read.coo++;
+  }
+  // Frente ao Aluno: cabeçalhos distribuídos pelas linhas 8-10; dados começam na linha 11. Three academic levels are independent.
+  if(fre)for(let i=11;i<=fre.rowCount;i++){
+   const r=fre.getRow(i),nome=planTexto(r.getCell(3));if(!nome||/^(NOME DO|PROFESSOR|DISCIPLINA|HABILITA[CÇ][ÕO]ES|LITER[AÁ]RIAS|MAPA DE|TOTAL)/i.test(nome))continue;
+   const am=planMatchCadastro(nome,aliases);const ag=am.alias?am.alias.agente:'';
+   if(am.ambiguous){ambiguous.push('Frente ao Aluno linha '+i+': '+nome+' (Cadastro ambíguo)');continue;}
+   add('Frente ao Aluno',i,nome,ag,{categoria:planTexto(r.getCell(4)),fmHab:planTexto(r.getCell(5)),fmEsp:planTexto(r.getCell(6)),fmInst:planTexto(r.getCell(7)),fsHab:planTexto(r.getCell(8)),fsEsp:planTexto(r.getCell(9)),fsInst:planTexto(r.getCell(10)),msHab:planTexto(r.getCell(11)),msEsp:planTexto(r.getCell(12)),msInst:planTexto(r.getCell(13)),inicio:(forcaDate(r.getCell(14))||planTexto(r.getCell(14)))},3);read.fre++;
+  }
+  if(ambiguous.length)throw new Error('Foram encontradas correspondências ambíguas. Nenhuma alteração foi aplicada.\n'+ambiguous.slice(0,20).join('\n')+(missing.length?'\n\nNão encontrados/excluídos: '+missing.slice(0,15).join(' | '):''));
+  if(!patches.size)throw new Error('Nenhum professor dos mapas complementares foi associado a um perfil operacional. Verifique primeiro a Força de Trabalho e a ligação dos professores.');
+  const totalFields=[...patches.values()].reduce((n,x)=>n+Object.keys(x.values).length,0);
+  const preview=['PRÉ-VISUALIZAÇÃO — IMPORTAÇÃO DOS MAPAS COMPLEMENTARES','',
+   'Linhas lidas — Cadastro: '+read.cad+'; Coordenadores: '+read.coo+'; Frente ao Aluno: '+read.fre,
+   'Professores associados a perfis operacionais: '+patches.size,
+   'Campos não vazios a actualizar: '+totalFields,
+   'Professores ausentes da Força de Trabalho ou sem perfil operacional: '+missing.length,
+   'Linhas incompletas ignoradas: '+incomplete.length,
+   '', 'A prioridade dos dados académicos é: Frente ao Aluno → Coordenadores → Cadastro.',
+   'Células vazias não apagam dados existentes. A Planificação Docente e os horários semanais não serão alterados.',
+   'Os professores ausentes ou sem perfil operacional serão ignorados, sem criação de perfis.',
+   'A gravação será apenas local; a sincronização continua exclusivamente manual.',
+   '', 'PROFESSORES A ACTUALIZAR (máximo 18):',
+   ...[...patches.values()].slice(0,18).map(x=>'• '+x.ft.nome+' — '+Object.keys(x.values).length+' campos ('+[...new Set(x.sources)].join(', ')+')'),
+   ...(missing.length?['','EXCLUÍDOS (máximo 15):',...missing.slice(0,15).map(x=>'• '+x)]:[]),
+   ...(incomplete.length?['','INCOMPLETOS (máximo 10):',...incomplete.slice(0,10).map(x=>'• '+x)]:[])];
+  if(!confirm(preview.join('\n')))return;
+  const snapshot=JSON.stringify(DB);
+  try{
+   let applied=0;
+   patches.forEach(item=>{
+    const {ft,p,values}=item;formacaoFTGarantir(ft);formacaoGarantir(p);
+    const set=(nivel,campo,key)=>{const v=values[key];if(v!==undefined&&String(v).trim()!==''){ft.formacao[nivel][campo]=v;formacaoDefinir(p,nivel,campo,v);}};
+    set('medio','habilitacoes','fmHab');set('medio','especialidade','fmEsp');set('medio','instituicao','fmInst');
+    set('superior','habilitacoes','fsHab');set('superior','especialidade','fsEsp');set('superior','instituicao','fsInst');
+    set('mestrado','habilitacoes','msHab');set('mestrado','especialidade','msEsp');set('mestrado','instituicao','msInst');
+    if(values.categoria){p.cat=values.categoria;}
+    if(values.habilitacoesGerais){ft.habilitacoes=values.habilitacoesGerais;p.hab=values.habilitacoesGerais;}
+    if(values.coord)p.coord=values.coord;
+    if(values.inicio){p.inicio=values.inicio;ft.inicioFuncoes=values.inicio;}
+    if(values.cont1)p.cont1=values.cont1;if(values.cont2)p.cont2=values.cont2;
+    if(values.ss) {ft.segurançaSocial=values.ss;p.ss=values.ss;}
+    if(values.chc)p.chc=values.chc;
+    ft.operacionalProfessorId=p.id;formacaoAplicarFT(ft,p);applied++;
+   });
+   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:applied,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice()};
+   save();show();
+   alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+applied+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nNenhum horário semanal ou atribuição da Planificação foi substituído. A sincronização permanece manual.');
+  }catch(e){DB=JSON.parse(snapshot);throw e;}
+ }catch(e){alert('Importação dos mapas complementares não concluída:\n'+(e&&e.message?e.message:String(e)));}
+ finally{if(inp)inp.value='';}
+}
+
 async function impH(inp){let B=[];try{for(const f of inp.files){if(/\.docx$/i.test(f.name)){if(!window.mammoth)return alert('Leitor Word indisponível (verifique a Internet).');B.push(...await parseDocx(f))}else{const wb=new ExcelJS.Workbook();await wb.xlsx.load(await f.arrayBuffer());wb.eachSheet(ws=>B.push(...parseXl(ws)))}}}catch(e){return alert('Erro ao ler o ficheiro: '+e.message)}
  let ok=0,no=0;const miss=[];B.forEach(b=>{const hor=b.g.map(g=>g.slice(1)),hrs=b.g.map(g=>g[0]),p=b.nome?matchP(b.nome):null;if(p){p.hor=hor;p.hrs=hrs;ok++}else{DB.hs.push({nome:b.nome,disc:b.disc,hor,hrs});no++;if(b.nome)miss.push(b.nome)}});
  save();inp.value='';show();alert(`${B.length} horário(s) lido(s): ${ok} associado(s) a professores e actualizados em todos os mapas; ${no} sem correspondência (ficam em «Sem nome», onde pode indicar o professor).`+(miss.length?'\nNão encontrados: '+miss.join('; '):''))}
@@ -478,7 +1072,7 @@ show();
  const URL='https://rqmkhnzuovpcgrsbbcdm.supabase.co';
  const KEY='sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo';
  const client=window.supabase.createClient(URL,KEY,{
-  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:true}
+  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}
  });
  let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
@@ -517,13 +1111,8 @@ show();
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
+  if(!Array.isArray(DB.profs)||DB.profs.length===0)throw new Error('A lista local de professores está vazia ou inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
   const manual=!!(options&&options.manual);
-  // Nunca criar/substituir o roster central com uma lista vazia por falta de
-  // dados locais nesta instalação. O HTML do módulo contém a aplicação, não
-  // uma cópia automática do localStorage de outro dispositivo.
-  if(!Array.isArray(DB.profs)||DB.profs.length===0){
-   throw new Error('Este dispositivo não tem professores guardados localmente. A lista central da MCN também não foi encontrada. A lista de professores não está incorporada no código HTML do GitHub; é necessário recuperar a lista a partir do dispositivo onde foi criada ou de uma cópia de segurança. Nenhum dado foi enviado nem apagado.');
-  }
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
    const message=!remoteRosterKnown
@@ -559,10 +1148,9 @@ show();
    if(b){b.disabled=false;b.textContent='☁️ Sync';}
   }
  }
- async function refreshRemote(options){
-  const manual=!!(options&&options.manual);
-  if(!booted||loading)return;
-  if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return;}
+ async function refreshRemote(){
+  if(!booted||loading)return false;
+  if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return false;}
   loading=true;
   try{
    status('A consultar a lista central…');
@@ -611,110 +1199,72 @@ show();
    }else{
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
+   return true;
   }catch(e){
-   if(manual)throw e;
    const message=String(e&&e.message||e||'');
    if(navigator.onLine===false||/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(message)){
     show();status('Sem ligação ao servidor — a lista local continua disponível e as alterações ficam guardadas neste dispositivo.');
    }else gate(message+' Se acabou de iniciar sessão no sistema principal, feche esta janela e abra novamente «Gerir Professores».');
+   return false;
   }finally{loading=false;}
  }
- window.__SGE_TEACHERS_QUEUE_SYNC=function(){if(timer){clearTimeout(timer);timer=null;}return false;};
- async function start(){
-  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
-  status('A validar a sessão do Administrador…');
-
-  let session=null,sessionError=null;
-  try{
-   const authResult=await client.auth.getSession();
-   session=authResult&&authResult.data&&authResult.data.session||null;
-   sessionError=authResult&&authResult.error||null;
-  }catch(error){sessionError=error;}
-  const networkError=error=>!!error&&/failed to fetch|fetch failed|network|timeout|timed out|offline|connection|load failed/i.test(String(error.message||error));
-  if(!session&&(navigator.onLine===false||networkError(sessionError))){
-   try{
-    const stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');
-    if(stored&&stored.access_token&&stored.user&&stored.user.id)session=stored;
-   }catch(_){}
-  }
-  if(!session){if(sessionError)throw sessionError;gate('Não foi encontrada uma sessão Supabase nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
-
-  let trust=null;
-  try{trust=JSON.parse(localStorage.getItem(TRUST_KEY)||'null');}catch(_){}
-  const offline= navigator.onLine===false || networkError(sessionError);
-  if(offline){
-   const offlineTrust=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
-   if(!offlineTrust)throw new Error('Este dispositivo ainda não tem uma validação administrativa anterior. Ligue-se à Internet e abra o módulo uma vez antes de o utilizar offline.');
-   remoteGeneration=Number(trust.generation);
-   status('Sessão administrativa previamente validada. A trabalhar em modo offline.');
-  }else{
-   if(sessionError)throw sessionError;
-   // Não consultar profiles nem o estado de reset durante o arranque.
-   // A autorização e a geração remotas serão validadas apenas no clique Sync.
-   const trusted=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
-   remoteGeneration=trusted?Number(trust.generation):Number(localStorage.getItem(GENERATION_KEY)||0);
-   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração local de segurança é inválida.');
-  }
-
+ window.__SGE_TEACHERS_QUEUE_SYNC=function(){};
+ async function validateRemoteAccess(){
+  if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados locais permanecem disponíveis; ligue-se à Internet para validar e sincronizar.');
+  const authResult=await client.auth.getSession(),session=authResult&&authResult.data&&authResult.data.session||null;
+  if(authResult&&authResult.error)throw authResult.error;
+  if(!session||!session.user||!session.user.id)throw new Error('A sessão Supabase expirou. Entre novamente no sistema principal.');
+  const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
+  if(profileError)throw profileError;
+  if(!profile||profile.role!=='admin'||profile.status!=='active')throw new Error('Apenas o Administrador activo pode sincronizar a lista central de professores.');
+  const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+  if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
+  const generation=Number(resetState.generation);
+  if(!Number.isSafeInteger(generation)||generation<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
   const localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
-  if(remoteGeneration!==localGeneration){
-   const oldData=localStorage.getItem(KEY),oldPending=localStorage.getItem(PENDING_KEY),oldDirty=localStorage.getItem(LOCAL_DIRTY_KEY);
-   const archiveKey=KEY+'_archive_generation_'+localGeneration+'_'+Date.now();
-   try{
-    if(oldData!==null)localStorage.setItem(archiveKey,oldData);
-    if(oldPending!==null)localStorage.setItem(archiveKey+'_pending',oldPending);
-    if(oldDirty!==null)localStorage.setItem(archiveKey+'_dirty',oldDirty);
-   }catch(e){
-    throw new Error('A geração de segurança mudou, mas não foi possível arquivar os dados locais anteriores. Para evitar perda de dados, o módulo foi bloqueado sem apagar o armazenamento.');
-   }
+  if(generation!==localGeneration){
+   const oldData=localStorage.getItem(KEY),oldPending=localStorage.getItem(PENDING_KEY),oldDirty=localStorage.getItem(LOCAL_DIRTY_KEY),archiveKey=KEY+'_archive_generation_'+localGeneration+'_'+Date.now();
+   try{if(oldData!==null)localStorage.setItem(archiveKey,oldData);if(oldPending!==null)localStorage.setItem(archiveKey+'_pending',oldPending);if(oldDirty!==null)localStorage.setItem(archiveKey+'_dirty',oldDirty);}
+   catch(e){throw new Error('A geração de segurança mudou, mas não foi possível arquivar os dados locais anteriores. Para evitar perda de dados, o módulo foi bloqueado sem apagar o armazenamento.');}
    try{localStorage.removeItem(KEY);localStorage.removeItem(PENDING_KEY);localStorage.removeItem(LOCAL_DIRTY_KEY);localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
    DB={ano:DB.ano||'2026/2027',cfg:DB.cfg||{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
    try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(_){}
-   cloudRosterReady=false;
-   status('Alteração da geração de segurança detectada. Os dados locais anteriores foram arquivados e isolados.');
+   cloudRosterReady=false;status('Alteração da geração de segurança detectada. Os dados locais anteriores foram arquivados e isolados.');
   }
-  try{localStorage.setItem(GENERATION_KEY,String(remoteGeneration));}catch(_){}
+  try{localStorage.setItem(GENERATION_KEY,String(generation));}catch(_){}
   const setGenerationHeader=target=>{
    if(!target||!target.headers)throw new Error('Não foi possível configurar o cabeçalho de segurança do módulo.');
-   const headers={...target.headers};
-   const key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
-   const base=String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim();
-   headers[key]=(base+' sge-generation='+remoteGeneration).trim();
-   headers['x-sge-generation']=String(remoteGeneration);
-   target.headers=headers;
+   const headers={...target.headers},key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
+   headers[key]=(String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim()+' sge-generation='+generation).trim();
+   headers['x-sge-generation']=String(generation);target.headers=headers;
   };
   setGenerationHeader(client.rest);setGenerationHeader(client.functions);
-  activeUserId=session.user.id;
+  remoteGeneration=generation;activeUserId=session.user.id;
+  try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
   let rosterState=null;try{rosterState=JSON.parse(localStorage.getItem(ROSTER_STATE_KEY)||'null');}catch(_){}
   cloudRosterReady=!!(rosterState&&rosterState.userId===activeUserId&&Number(rosterState.generation)===remoteGeneration);
-  booted=true;
-  show();
-  status(offline?'Offline — dados locais carregados. Use ☁️ Sync quando tiver ligação.':'Dados locais carregados. A base de dados só será consultada ao pressionar ☁️ Sync.');
+  remoteRosterKnown=false;remoteRosterExists=false;booted=true;
+ }
+ async function start(){
+  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize o módulo e tente novamente.');return;}
+  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');}catch(_){}
+  const session=stored&&stored.session?stored.session:stored;
+  if(!session||!session.user||!session.user.id){gate('Não foi encontrada uma sessão local nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
+  activeUserId=session.user.id;booted=true;show();
+  status('Dados locais carregados. Não foram feitas consultas ao Supabase. A validação e sincronização remotas só acontecem quando carregar em ☁️ Sync.');
  }
  const syncButton=btn();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
   try{
-   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados continuam guardados localmente.');
-   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',activeUserId).maybeSingle();
-   if(profileError)throw profileError;
-   if(!profile||profile.role!=='admin'||profile.status!=='active')throw new Error('Apenas o Administrador activo pode sincronizar o roster.');
-   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
-   if(resetError||!resetState)throw new Error('Não foi possível validar a geração de segurança. Os dados locais foram preservados.');
-   const verifiedGeneration=Number(resetState.generation),localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
-   if(!Number.isSafeInteger(verifiedGeneration)||verifiedGeneration<0||verifiedGeneration!==localGeneration)throw new Error('A geração de segurança mudou. A sincronização foi bloqueada para proteger os dados locais; contacte o Administrador antes de continuar.');
-   remoteGeneration=verifiedGeneration;
-   try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
-   await refreshRemote({manual:true});
-   const pending=localStorage.getItem(PENDING_KEY)==='1';
-   const localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';
-   if(pending||localDirty||!remoteRosterExists)await saveRemote({manual:true});
-   else if(cloudRosterReady)status('✓ Lista central actualizada e dados locais reconciliados.');
+   status('A validar a sessão e a segurança no Supabase…');
+   await validateRemoteAccess();
+   const refreshed=await refreshRemote();
+   if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
+   await saveRemote({manual:true});
    alert('Sincronização concluída com sucesso.');
-  }catch(e){alert('Não foi possível sincronizar os professores.\\n\\n'+(e.message||String(e)));}
+  }catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
  });
- // Não sincronizar ao regressar à janela/separador nem quando a ligação regressa.
- // A única entrada para operações remotas de roster é o clique explícito em ☁️ Sync.
  start().catch(e=>gate(e.message||String(e)));
 })();
 </script>
