@@ -61,6 +61,8 @@ test('a instalação principal aponta exclusivamente para a MCN', () => {
 test('as filas e marcadores locais são separados por projecto', () => {
   assert.match(sync, /sge_reset_generation_rqmkhnzuovpcgrsbbcdm/);
   assert.match(sync, /sge_sync_pending_rqmkhnzuovpcgrsbbcdm_/);
+  assert.match(sync, /sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm/);
+  assert.match(app, /sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm/);
 });
 
 test('o módulo de professores não reutiliza nem publica o roster antigo', () => {
