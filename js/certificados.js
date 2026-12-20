@@ -499,7 +499,8 @@ async function loadCertificados() {
   if (cls)  alunos = alunos.filter(a => a.classe === cls);
   if (trm)  alunos = alunos.filter(a => a.turma  === trm);
 
-  alunos.sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
+  if(typeof window.sgeOrdenarAlunosPorLista==='function')alunos=window.sgeOrdenarAlunosPorLista(alunos);
+  else alunos.sort((a,b) => (a.nome||'').localeCompare(b.nome||''));
 
   if (!alunos.length) {
     lista.innerHTML = '<div class="empty"><div class="empty-ico">🎓</div><h3>Nenhum aluno encontrado</h3><p style="color:var(--tx3);font-size:12px">Seleccione classe e turma, ou verifique se há alunos matriculados no ano lectivo <strong>'+(Sv.ano||'?')+'</strong>.</p></div>';
