@@ -135,8 +135,8 @@ test('o Service Worker não exclui o domínio Netlify da aplicação do cache of
   assert.equal(sandbox.shouldBypass('https://sge152515unificado.netlify.app/index.html'), false);
   assert.equal(sandbox.shouldBypass('https://rqmkhnzuovpcgrsbbcdm.supabase.co/rest/v1/profiles'), true);
   assert.equal(sandbox.shouldBypass('https://evil-supabase.co/rest/v1/profiles'), false);
-  assert.ok(sw.includes("caches.match(req)"));
-  assert.ok(sw.includes("caches.match('/index.html')"));
+  assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
+  assert.ok(sw.includes("caches.match('/index.html', { ignoreSearch: true })"));
 });
 
 test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cache', () => {
