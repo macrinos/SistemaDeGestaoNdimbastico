@@ -57,7 +57,8 @@ function openPrint(title,paper,orientation,body,extra,existingWindow){
 }
 async function getClassData(c,t){
  const z=await Promise.all([window.getAllAlunosAno(),window.getAllNotasAno()]);
- const alunos=z[0].filter(a=>String(a.classe)===String(c)&&String(a.turma)===String(t)).sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
+ const filtrados=z[0].filter(a=>String(a.classe)===String(c)&&String(a.turma)===String(t));
+ const alunos=typeof window.sgeOrdenarAlunosPorLista==='function'?window.sgeOrdenarAlunosPorLista(filtrados):filtrados;
  return {allA:z[0],notes:z[1],alunos,dd:alunos.length?disc(alunos[0]):(S().discsPorClasse&&S().discsPorClasse[c]||window.DISC_BASE||[]).slice(0,12),dt:dtInfo(c,t)};
 }
 function miniPage(c,t,d,students,notes,dt,offset){
