@@ -142,6 +142,6 @@ test('notificações toast têm fecho manual e remoção automática', () => {
   const end = app.indexOf('function openMo', start);
   const body = app.slice(start, end);
   assert.match(body, /className = 'toast-close'/);
-  assert.match(body, /addEventListener\\('click', removeToast\\)/);
-  assert.match(body, /removalTimer = setTimeout\\(removeToast, dur\\)/);
+  assert.match(body, /addEventListener\('click', removeToast\)/);
+  assert.match(body, /removalTimer = setTimeout\(removeToast, dur\)/);
 });
