@@ -53,6 +53,7 @@ test('a instalação principal aponta exclusivamente para a MCN', () => {
   assert.match(init, /https:\/\/rqmkhnzuovpcgrsbbcdm\.supabase\.co/);
   assert.match(init, /projectId: 'rqmkhnzuovpcgrsbbcdm'/);
   assert.doesNotMatch(init, /fffnlfuaivihjyychffy/);
+  assert.match(init, /storageKey: 'sb-rqmkhnzuovpcgrsbbcdm-auth-token'/);
   assert.match(app, /indexedDB\.open\('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm'/);
   assert.doesNotMatch(app, /indexedDB\.open\('SGEv4'/);
 });
