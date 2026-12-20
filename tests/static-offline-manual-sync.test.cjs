@@ -64,3 +64,11 @@ test('service worker serves navigation from cache first and waits for approval t
   assert.match(html, /worker\.postMessage\(\{ type: 'SKIP_WAITING' \}\)/);
   assert.doesNotMatch(html, /addEventListener\('controllerchange',[\s\S]{0,180}window\.location\.reload\(\)/);
 });
+
+test('security validation and quota recovery do not schedule background network retries', () => {
+  const sync = read('js/sge-sync.js');
+  const app = read('js/app.js');
+  const retry = section(sync, 'function _scheduleResetGenerationRetry()', '// Revalidar periodicamente a geração');
+  assert.doesNotMatch(retry, /setTimeout\s*\(/);
+  assert.doesNotMatch(section(app, 'function _marcarQuotaExcedida', '// ─── Forçar reconexão Supabase'), /setTimeout\s*\(/);
+});
