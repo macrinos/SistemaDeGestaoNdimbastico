@@ -464,7 +464,7 @@ show();
  const URL='https://rqmkhnzuovpcgrsbbcdm.supabase.co';
  const KEY='sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo';
  const client=window.supabase.createClient(URL,KEY,{
-  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}
+  auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:true}
  });
  let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
@@ -635,16 +635,11 @@ show();
    status('Sessão administrativa previamente validada. A trabalhar em modo offline.');
   }else{
    if(sessionError)throw sessionError;
-   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
-   if(profileError)throw profileError;
-   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
-   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
-   if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
-   remoteGeneration=Number(resetState.generation);
-   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
-   try{
-    localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));
-   }catch(_){}
+   // Não consultar profiles nem o estado de reset durante o arranque.
+   // A autorização e a geração remotas serão validadas apenas no clique Sync.
+   const trusted=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
+   remoteGeneration=trusted?Number(trust.generation):Number(localStorage.getItem(GENERATION_KEY)||0);
+   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração local de segurança é inválida.');
   }
 
   const localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
@@ -687,6 +682,15 @@ show();
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
   try{
    if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados continuam guardados localmente.');
+   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',activeUserId).maybeSingle();
+   if(profileError)throw profileError;
+   if(!profile||profile.role!=='admin'||profile.status!=='active')throw new Error('Apenas o Administrador activo pode sincronizar o roster.');
+   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+   if(resetError||!resetState)throw new Error('Não foi possível validar a geração de segurança. Os dados locais foram preservados.');
+   const verifiedGeneration=Number(resetState.generation),localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
+   if(!Number.isSafeInteger(verifiedGeneration)||verifiedGeneration<0||verifiedGeneration!==localGeneration)throw new Error('A geração de segurança mudou. A sincronização foi bloqueada para proteger os dados locais; contacte o Administrador antes de continuar.');
+   remoteGeneration=verifiedGeneration;
+   try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
    await refreshRemote({manual:true});
    const pending=localStorage.getItem(PENDING_KEY)==='1';
    const localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';
