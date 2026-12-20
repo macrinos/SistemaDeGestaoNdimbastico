@@ -102,3 +102,21 @@ test('mobile service worker update waits for explicit approval', () => {
   assert.doesNotMatch(mobile, /nw\.postMessage\(\{ type: 'SKIP_WAITING' \}\)/);
   assert.match(mobile, /confirmação de actualização é gerida pelo aviso explícito/);
 });
+
+
+test('offline dashboard tolerates missing Chart.js without throwing', () => {
+  const app = read('js/app.js');
+  const charts = section(app, 'function renderDashCharts(alunos,notas)', '// ========== ALUNOS SEM TURMA ==========');
+  assert.match(charts, /typeof Chart !== 'function'/);
+  assert.match(charts, /return;/);
+});
+
+test('offline Council reads its local snapshot once and keeps official document validation blocked', () => {
+  const app = read('js/app.js');
+  const loader = section(app, 'async function _sgeCarregarDecisoesConselho', 'async function _sgeExigirDecisoesConselhoActualizadas');
+  const validation = section(app, 'async function _sgeExigirDecisoesConselhoActualizadas', 'function _sgeHtmlCelulaNotaOficial');
+  assert.match(loader, /if \(window\.__SGE_OFFLINE_MODE\)/);
+  assert.match(loader, /if \(_sgeConselhoDecisoesPorAno\.has\(anoKey\)\) return/);
+  assert.match(loader, /dbGet\('cfg','__cn_decisoes_'/);
+  assert.match(validation, /if\(window\._sgeConselhoDecisoesErro===anoKey\)/);
+});
