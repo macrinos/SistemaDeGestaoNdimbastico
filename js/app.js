@@ -1491,11 +1491,12 @@ function _marcarQuotaExcedida(origem) {
 
   // Mostrar aviso persistente na UI
   updateSBStatus('offline');
+  // Não deixar avisos fixos de indisponibilidade na interface.
+  // A luz de estado permanece como único indicador contínuo; a mensagem é temporária.
   const ss = document.getElementById('sync-status');
-  if (ss) ss.innerHTML = '⚠️ <strong>Limite da BD excedido.</strong> Todos os dados locais estão seguros. '
-    + '<button onclick="_tentarReactivarListeners()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">🔄 Tentar novamente</button>';
+  if (ss) ss.textContent = '';
 
-  toast('⚠️ Limite da BD excedido. O sistema continua a funcionar offline. Os dados são guardados localmente.', 'warning', 8000);
+  toast('⚠️ Limite da BD excedido. Os dados locais estão preservados. Use ☁️ Sync para voltar a tentar.', 'warning', 5000);
 }
 
 // ─── Forçar reconexão Supabase (útil quando o cliente fica em estado inconsistente) ─
@@ -1812,7 +1813,8 @@ function updateSBStatus(status) {
     if (dot) dot.classList.add('pulse');
   } else {
     el.className = 'offline';
-    if (txt) txt.textContent = 'Offline · Local';
+    // Estado offline contínuo apenas pela luz vermelha, sem texto fixo.
+    if (txt) txt.textContent = '';
     if (dot) dot.classList.remove('pulse');
   }
 }
