@@ -5246,7 +5246,7 @@ async function renderDT(){
   if(!Array.isArray(S.directores)) S.directores=[];
   const users=await dbAll('users');
   let roster=null;
-  try { roster=await _sgeGetTeacherRoster(true); }
+  try { roster=await _sgeGetTeacherRoster(false); }
   catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
   const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
     .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
