@@ -2535,21 +2535,11 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 <!-- SERVICE WORKER & PWA INIT                                       -->
 <!-- ═══════════════════════════════════════════════════════════════ -->
 <script>
-  // Service Worker com actualização forçada da versão e cache.
+  // Service Worker: registar sem forçar verificações nem recarregamentos.
   if ('serviceWorker' in navigator) {
-    let _sgeReloadingForSW = false;
-    navigator.serviceWorker.addEventListener('controllerchange', function() {
-      if (_sgeReloadingForSW) return;
-      _sgeReloadingForSW = true;
-      window.location.reload();
-    });
     window.addEventListener('load', function() {
       navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
         .then(function(reg) {
-          // Forçar verificação da versão publicada, inclusive em PWA instalado.
-          reg.update().catch(function(e) {
-            console.warn('[SGE] Não foi possível verificar actualização do SW:', e.message);
-          });
           console.log('[SGE] ✅ SW registado com sucesso:', reg.scope);
           
           // Detectar nova versão
@@ -2581,7 +2571,11 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
                 document.body.appendChild(toast);
                 document.getElementById('sw-update-btn').addEventListener('click', () => {
                   toast.remove();
-                  window.location.reload();
+                  const worker = reg.waiting || newWorker;
+                  if (!worker) return;
+                  const reloadAfterActivation = () => window.location.reload();
+                  navigator.serviceWorker.addEventListener('controllerchange', reloadAfterActivation, { once: true });
+                  worker.postMessage({ type: 'SKIP_WAITING' });
                 });
                 setTimeout(() => { if (document.body.contains(toast)) toast.remove(); }, 15000);
               }
