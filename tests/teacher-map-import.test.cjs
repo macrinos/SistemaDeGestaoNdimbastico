@@ -42,13 +42,14 @@ function workbookFor(options = {}) {
 
   const q = [];
   put(q, 3, teacher.agent); put(q, 5, teacher.name);
+  put(q, 6, 'Categoria Coordenador'); put(q, 7, 'Habilitações Gerais Coord.');
   put(q, 8, 'Especialidade Coordenador'); put(q, 9, 'Superior Coordenador');
   put(q, 10, 'Instituição Média Coord.'); put(q, 11, 'Instituição Superior Coord.');
   put(q, 12, 'Matemática'); put(q, 14, '923000001'); put(q, 15, '924000002');
   coo[9] = q;
 
   const f = [];
-  put(f, 3, teacher.name); put(f, 5, 'Licenciatura em Matemática');
+  put(f, 3, teacher.name); put(f, 4, 'Categoria Frente'); put(f, 5, 'Licenciatura em Matemática');
   put(f, 6, 'Especialidade Frente'); put(f, 7, 'Instituição Média Frente');
   put(f, 8, 'Mestrado'); put(f, 9, 'Especialidade Superior Frente');
   put(f, 10, 'Instituição Superior Frente'); put(f, 11, 'Doutoramento');
@@ -145,10 +146,13 @@ test('importa os três mapas usando as linhas de dados correctas e a prioridade 
   assert.equal(h.profile.nome, 'Ana Maria Costa');
   assert.equal(h.profile.ag, '12345');
   assert.equal(h.profile.ss, 'SS-ORIGINAL');
-  assert.equal(h.profile.cat, 'Categoria RH');
+  assert.equal(h.profile.cat, 'Categoria Frente');
+  assert.equal(h.profile.hab, 'Habilitações Gerais Coord.');
   assert.equal(h.profile.inicio, '2010-01-01');
   assert.equal(h.ft.nome, 'Ana Maria Costa');
   assert.equal(h.ft.segurançaSocial, 'SS-ORIGINAL');
+  assert.equal(h.ft.categoria, 'Categoria RH');
+  assert.equal(h.ft.inicioFuncoes, '2010-01-01');
   assert.equal(JSON.stringify(h.profile.hor), originalSchedule);
   assert.equal(JSON.stringify(h.db.planificacaoDocente), originalPlan);
   assert.equal(h.db.mapasComplementaresMeta.professores, 1);
