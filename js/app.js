@@ -1244,9 +1244,10 @@ async function saveCfg() {
 function _onSupabaseReady() {
   SB = window._SB;
 
-  // Começar sempre online=true — o Supabase detecta a rede internamente.
-  isOnline = true;
-  updateSBStatus('online');
+  // Respeitar imediatamente o estado de rede do navegador; não presumir Online
+  // durante o arranque offline (incluindo PWA instalada).
+  isOnline = navigator.onLine !== false;
+  updateSBStatus(isOnline ? 'online' : 'offline');
 
   // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
   dbGet('cfg', 'desistidos_bloqueio').then(cfg => {
