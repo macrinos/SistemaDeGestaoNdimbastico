@@ -853,6 +853,7 @@ async function _sgeGetTeacherRoster(force) {
   }
   return roster;
 }
+window.sgeCacheTeacherRosterOffline = function() { return _sgeGetTeacherRoster(true); };
 function _sgeNormTeacherName(v) {
   return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 }
