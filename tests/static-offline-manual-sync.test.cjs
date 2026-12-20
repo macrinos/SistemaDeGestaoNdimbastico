@@ -96,3 +96,9 @@ test('offline state has no persistent text notice and quota warning is temporary
   assert.match(quota, /toast\([^;]*'warning', 5000\)/);
   assert.doesNotMatch(quota, /ss\.innerHTML/);
 });
+
+test('mobile service worker update waits for explicit approval', () => {
+  const mobile = read('js/mobile.js');
+  assert.doesNotMatch(mobile, /nw\.postMessage\(\{ type: 'SKIP_WAITING' \}\)/);
+  assert.match(mobile, /confirmação de actualização é gerida pelo aviso explícito/);
+});
