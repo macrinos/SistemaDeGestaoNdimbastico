@@ -104,6 +104,22 @@ test('mobile service worker update waits for explicit approval', () => {
 });
 
 
+test('abandoned-student Realtime listener is singleton and never polls while offline', () => {
+  const app = read('js/app.js');
+  const listener = section(app, '(function _initBloqueioDesistidos()', 'const btnPnImport');
+  assert.match(listener, /window\.__sgeBloqueioDesistidosBooted/);
+  assert.match(listener, /navigator\.onLine === false \|\| window\.__SGE_OFFLINE_MODE/);
+  assert.doesNotMatch(listener, /setTimeout\(_iniciarListener/);
+  assert.match(listener, /addEventListener\('supabase-ready', _iniciarListener\)/);
+  assert.match(listener, /addEventListener\('online', _iniciarListener\)/);
+  assert.match(listener, /listenerFailed = true/);
+
+  const realtime = read('js/supabase-init.js');
+  const mux = section(realtime, 'function _connect() {', '// A ligação só é iniciada depois');
+  assert.match(mux, /navigator\.onLine === false \|\| window\.__SGE_OFFLINE_MODE === true/);
+  assert.match(mux, /O estado offline não consome tentativas/);
+});
+
 test('offline dashboard tolerates missing Chart.js without throwing', () => {
   const app = read('js/app.js');
   const charts = section(app, 'function renderDashCharts(alunos,notas)', '// ========== ALUNOS SEM TURMA ==========');
