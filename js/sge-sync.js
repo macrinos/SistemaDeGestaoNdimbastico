@@ -356,9 +356,9 @@
   function _aplicarPermissoesLocalmente(data) {
     if (!data) return;
     try {
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
-      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns',         JSON.stringify(data.btns));
+      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',         JSON.stringify(data.btns));
     } catch(e) {}
   }
 
