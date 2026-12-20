@@ -42,3 +42,28 @@ test('migration activa Realtime apenas nas tabelas operacionais previstas', () =
   for (const table of ['alunos', 'notas', 'users', 'cfg', 'config']) assert.ok(source.includes(table));
   assert.match(source, /pg_publication_tables/);
 });
+
+test('arranque do sistema principal é Local-First e não sincroniza automaticamente', () => {
+  const source = read('js/sge-sync.js');
+  const start = source.slice(source.indexOf('async function _arrancar()'), source.indexOf('// ════════════════════════════════════════════════════════════════\\n  // FILA OFFLINE', source.indexOf('async function _arrancar()')));
+  assert.match(start, /Modo Local-First/);
+  assert.doesNotMatch(start, /sincronizacaoInicial\\(|sincronizarTudo\\(|_iniciarTodosListeners\\(/);
+  assert.match(source, /Ligação restaurada\\. Os dados locais permanecem intactos/);
+});
+
+test('Gestão de Professores só consulta o roster após clique explícito em Sync', () => {
+  const source = read('Sistema_Gestao_Professores (11).html');
+  const start = source.slice(source.indexOf('async function start(){'), source.indexOf(' const syncButton=btn();'));
+  assert.doesNotMatch(start, /refreshRemote\\(|get_teacher_roster|client\\.from\\(/);
+  assert.doesNotMatch(source, /addEventListener\\('focus'|addEventListener\\('visibilitychange'|addEventListener\\('online'/);
+  assert.match(source, /await refreshRemote\\(\\{manual:true\\}\\)/);
+  assert.match(source, /autoSyncEnabled\\(\\)\\{return false;\\}/);
+});
+
+test('ordem persistente da Lista dos Alunos é reutilizada em documentos', () => {
+  const app = read('js/app.js');
+  assert.match(app, /window\\.sgeOrdenarAlunosPorLista=function/);
+  assert.match(read('js/certificados.js'), /sgeOrdenarAlunosPorLista/);
+  assert.match(read('js/print-templates-78.js'), /sgeOrdenarAlunosPorLista/);
+  assert.match(read('js/sge-perf2.js'), /sgeOrdenarAlunosPorLista/);
+});
