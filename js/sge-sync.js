@@ -173,11 +173,11 @@
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
 
-  async function sincronizacaoInicial() {
+  async function sincronizacaoInicial(options = {}) {
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
-    if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
+    if (!(options && options.manual) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
       return { ok: false, skipped: true, reason: 'throttled' };
     }
