@@ -776,6 +776,26 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
   };
 }
 
+// Suspender sockets Realtime quando a ligação cai; retomar apenas no evento online.
+window.addEventListener('offline', () => {
+  Object.values(_tableMux).forEach(entry => {
+    clearTimeout(entry.retryTimer);
+    entry.retryTimer = null;
+    if (entry.channel) {
+      try { if (_supabaseClient) _supabaseClient.removeChannel(entry.channel); } catch (_) {}
+      entry.channel = null;
+    }
+  });
+});
+window.addEventListener('online', () => {
+  if (window.__SGE_OFFLINE_MODE === true) return;
+  Object.values(_tableMux).forEach(entry => {
+    if (!entry.dead && entry.listeners.size && typeof entry.connect === 'function') {
+      entry.connect();
+    }
+  });
+});
+
 async function enableNetwork()  { return true; }
 async function disableNetwork() {
   Object.values(_tableMux).forEach(e => {
