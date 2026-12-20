@@ -1237,7 +1237,7 @@ show();
    if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
    await saveRemote({manual:true});
    alert('Sincronização concluída com sucesso.');
-  }catch(e){alert('Não foi possível sincronizar os professores.\\n\\n'+(e.message||String(e)));}
+  }catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
  });
  start().catch(e=>gate(e.message||String(e)));
 })();
