@@ -71,10 +71,10 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 
 <!-- Supabase init (depois do SDK) — com paginação automática e onSnapshot optimizado -->
-<script defer src="js/supabase-init.js"></script>
+<script defer src="js/supabase-init.js?v=20261220-realtime-subscribe1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=20261219-smart-autosync1"></script>
+<script defer src="js/sge-sync.js?v=20261220-realtime-mobile-sync1"></script>
 
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
@@ -103,7 +103,7 @@
 <script defer src="js/sge-topbar.js"></script>
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
-<script defer src="js/mobile.js"></script>
+<script defer src="js/mobile.js?v=20261220-sync-button1"></script>
 
 
 
