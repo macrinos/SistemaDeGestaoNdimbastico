@@ -250,5 +250,5 @@ test('Elga Nina e Elga Nanica são associadas a registos distintos da Força de 
   assert.equal(h.profile.fm[0], ninaFormation);
   assert.equal(nanicaProfile.fm[0], 'Licenciatura em Matemática');
   assert.equal(h.db.mapasComplementaresMeta.professores, 2);
-  assert.deepEqual(h.db.mapasComplementaresMeta.aRever, []);
+  assert.equal(h.db.mapasComplementaresMeta.aRever.length, 0);
 });
