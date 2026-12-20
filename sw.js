@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.4-no-comunicados-20261219-autosync-cache-refresh1';
+const SW_VERSION = 'sge-v6.5-mcn-offline-20261220';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -16,6 +16,8 @@ const CACHE_API = SW_VERSION + '-api';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
+  '/Sistema_Gestao_Professores%20(11).html',
+  'https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js',
   '/js/supabase-init.js',
   '/js/sge-sync.js',
   '/js/academic-history.js',
@@ -154,8 +156,11 @@ self.addEventListener('fetch', function(event) {
         }
         return resp;
       }).catch(function() {
-        return caches.match('/index.html').then(function(cached) {
-          return cached || caches.match('/');
+        return caches.match(req).then(function(page) {
+          if (page) return page;
+          return caches.match('/index.html').then(function(cached) {
+            return cached || caches.match('/');
+          });
         });
       })
     );
