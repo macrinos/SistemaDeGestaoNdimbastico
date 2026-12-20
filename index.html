@@ -74,7 +74,7 @@
 <script defer src="js/supabase-init.js?v=20261220-realtime-subscribe1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=local-first-20261220"></script>
+<script defer src="js/sge-sync.js?v=offline-ux-20261220"></script>
 
 <!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
 <!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
@@ -85,7 +85,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=local-first-20261220"></script>
+<script defer src="js/app.js?v=offline-ux-20261220"></script>
 <script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=20261216-termos-paginacao-13"></script>
 
@@ -100,10 +100,10 @@
 
 <!-- Módulos -->
 <script defer src="js/melhorias.js"></script>
-<script defer src="js/sge-topbar.js"></script>
+<script defer src="js/sge-topbar.js?v=offline-ux-20261220"></script>
 
 <!-- Mobile: botão Sair corrigido + PWA + notificações -->
-<script defer src="js/mobile.js?v=local-first-20261220"></script>
+<script defer src="js/mobile.js?v=offline-ux-20261220"></script>
 
 
 
@@ -135,7 +135,7 @@
   #def-lic-card, #sge-lic-statusbar, .login-tabs, #register-form { display:none !important; }
   @media (max-width: 680px) { .teacher-assignments-grid { grid-template-columns: minmax(0,1fr) !important; } }
 </style>
-<link rel="stylesheet" href="css/styles.css?v=20261214-compact-eval-header1">
+<link rel="stylesheet" href="css/styles.css?v=offline-ux-20261220">
 
 </head>
 <body class="t-blue">
