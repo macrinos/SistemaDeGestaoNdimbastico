@@ -364,6 +364,7 @@ async function importarMapasComplementares(inp){
   const patches=new Map(),missing=[],ambiguous=[],incomplete=[];const read={cad:0,coo:0,fre:0};
   const add=(sheet,rowNo,nome,agente,values,priority)=>{
    if(!nome){incomplete.push(sheet+' linha '+rowNo+': nome em falta');return;}
+   if(!Object.values(values).some(value=>value!==null&&value!==undefined&&String(value).trim()!=='')){incomplete.push(sheet+' linha '+rowNo+': sem campos complementares preenchidos');return;}
    const m=resolve(nome,agente);
    if(m.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': '+nome+' → '+(m.candidates||[]).map(x=>x.nome).join(' / '));return;}
    if(m.missing){missing.push(sheet+' linha '+rowNo+': '+nome+' (ausente da Força de Trabalho)');return;}
