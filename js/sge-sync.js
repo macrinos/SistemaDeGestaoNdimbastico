@@ -228,13 +228,16 @@
       _syncLog('🔍', 'Buscando dados novos no servidor...', 'info');
       const ano = (window.S && window.S.ano) ? window.S.ano : null;
 
-      // Carregar IDs locais em BATCH (um _dbAll → Set → lookup O(1))
-      // MUITO mais rápido que um _dbGet por documento
-      const [setAlunos, setNotas, setUsers] = await Promise.all([
-        _dbAll('alunos').then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('notas' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
-        _dbAll('users' ).then(a => new Set((a||[]).map(x => x && x.id).filter(Boolean))),
+      // Carregar registos locais uma vez por store. Além de evitar N leituras
+      // individuais, permite reconciliar dados remotos mais recentes sem
+      // substituir alterações locais ainda pendentes.
+      const [localAlunos, localNotas, localUsers] = await Promise.all([
+        _dbAll('alunos'), _dbAll('notas'), _dbAll('users')
       ]);
+      const porId = rows => new Map((rows || []).filter(x => x && x.id).map(x => [String(x.id), x]));
+      const [mapAlunos, mapNotas, mapUsers] = [
+        porId(localAlunos), porId(localNotas), porId(localUsers)
+      ];
 
       // Buscar servidor em paralelo (todas as colecções de uma vez)
       const [alunosSnap, notasSnap, usersSnap, cfgSnap, configSnap] = await Promise.all([
@@ -259,33 +262,50 @@
       // ────────────────────────────────────────────────────────────
       // ETAPA 4 — Guardar localmente com dedup via Set (sem dbGet)
       // ────────────────────────────────────────────────────────────
-      const _salvarBatch = async (store, snap, idSet) => {
-        let novos = 0;
+      const _timestamp = value => {
+        if (typeof value === 'number') return value;
+        const parsed = Date.parse(value || '');
+        return Number.isFinite(parsed) ? parsed : 0;
+      };
+      const _salvarBatch = async (store, snap, localById) => {
+        let alterados = 0;
         const ops = [];
         for (const d of (snap.docs || [])) {
           const data = d.data ? d.data() : d;
-          const id   = (data && data.id) ? data.id : d.id;
+          const id = String((data && data.id) || d.id || '');
           if (!id) continue;
+          const local = localById.get(id);
           if (store === 'users' && typeof window._sgeUpsertRemoteUser === 'function') {
-            if (!idSet.has(id)) novos++;
+            if (!local) alterados++;
             // Os perfis remotos podem conter contas legadas com e-mail repetido.
-            // Reconciliar por e-mail antes de gravar no IndexedDB, mesmo se o ID já existir.
-            ops.push(window._sgeUpsertRemoteUser({ ...data, id }).catch(() => false));
+            ops.push(window._sgeUpsertRemoteUser({ ...data, id }).catch(error => {
+              console.warn('[SGE-SYNC] Perfil remoto não aplicado:', id, error);
+              return false;
+            }));
             continue;
           }
-          if (!idSet.has(id)) {
-            novos++;
-            ops.push(_dbPut(store, { ...data, id }).catch(() => {}));
+          if (!local) {
+            alterados++;
+            ops.push(_dbPut(store, { ...data, id }));
+            continue;
+          }
+          // Nunca substituir uma alteração offline/local ainda não enviada.
+          if (local._syncPending) continue;
+          const remoteTs = _timestamp(data._updatedAt || data.updatedAt || data.updated_at);
+          const localTs = _timestamp(local._updatedAt || local.updatedAt || local.updated_at);
+          if (remoteTs > localTs) {
+            alterados++;
+            ops.push(_dbPut(store, { ...data, id }));
           }
         }
         await Promise.all(ops);
-        return novos;
+        return alterados;
       };
 
       const [nAlunos, nNotas, nUsers] = await Promise.all([
-        _salvarBatch('alunos', alunosSnap, setAlunos),
-        _salvarBatch('notas', notasSnap, setNotas),
-        _salvarBatch('users', usersSnap, setUsers),
+        _salvarBatch('alunos', alunosSnap, mapAlunos),
+        _salvarBatch('notas', notasSnap, mapNotas),
+        _salvarBatch('users', usersSnap, mapUsers),
       ]);
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
