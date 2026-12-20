@@ -72,3 +72,22 @@ test('security validation and quota recovery do not schedule background network 
   assert.doesNotMatch(retry, /setTimeout\s*\(/);
   assert.doesNotMatch(section(app, 'function _marcarQuotaExcedida', '// ─── Forçar reconexão Supabase'), /setTimeout\s*\(/);
 });
+
+test('desktop manual Sync downloads remote data through the same explicit flow as mobile', () => {
+  const app = read('js/app.js');
+  const manualSync = section(app, 'async function syncToSupabase(silent)', 'async function dbPutSafe');
+  assert.match(manualSync, /service\.sincronizarAgora\(\{ manual: true \}\)/);
+  assert.match(manualSync, /service\.sincronizarTudo\(\{ silent: true \}\)/);
+  assert.match(manualSync, /service\.flushPendentes\(true\)/);
+  assert.doesNotMatch(manualSync, /syncFromSupabase\(true\)/);
+});
+
+test('offline state has no persistent text notice and quota warning is temporary', () => {
+  const app = read('js/app.js');
+  const status = section(app, 'function updateSBStatus(status)', '// SISTEMA DE SYNC ROBUSTO');
+  assert.match(status, /if \(txt\) txt\.textContent = ''/);
+  assert.doesNotMatch(status, /Offline · Local/);
+  const quota = section(app, 'function _marcarQuotaExcedida', '// ─── Forçar reconexão Supabase');
+  assert.match(quota, /toast\([^;]*'warning', 5000\)/);
+  assert.doesNotMatch(quota, /ss\.innerHTML/);
+});
