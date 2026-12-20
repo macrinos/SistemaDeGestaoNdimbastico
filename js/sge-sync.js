@@ -60,7 +60,10 @@
   function _currentUser()  { return window.currentUser || null; }
   function _isAdmin()      { const u = _currentUser(); return u && u.role === 'admin'; }
   function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
-  function _isOnline()     { return window.isOnline !== false; }
+  function _isOnline()     {
+    // Fail-safe: undefined window.isOnline nunca deve ser interpretado como online.
+    return navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
+  }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
