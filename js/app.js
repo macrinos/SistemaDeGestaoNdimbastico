@@ -117,8 +117,8 @@ let syncPending = false;
 let _lastNotasSyncAt = 0;
 const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
 
-function getLastSyncAt() { return parseInt(localStorage.getItem('sge_adm_lastSyncAt')||'0'); }
-function setLastSyncAt(ts) { localStorage.setItem('sge_adm_lastSyncAt', String(ts)); }
+function getLastSyncAt() { return parseInt(localStorage.getItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm')||'0'); }
+function setLastSyncAt(ts) { localStorage.setItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm', String(ts)); }
 let autoSyncTimer = null;
 let autoSyncInterval = null;
 let _quotaBackoffUntil = 0;     // timestamp até quando evitar sync por quota-exceeded
@@ -280,7 +280,7 @@ function _applyUpgrades(db, e) {
 
 function _openDB(version) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('SGEv4', version);
+    const r = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
     r.onupgradeneeded = e => _applyUpgrades(e.target.result, e);
     r.onsuccess = e => res(e.target.result);
     r.onerror = () => rej(r.error);
@@ -298,7 +298,7 @@ function _dbHasRequiredStores(db) {
 
 function _openDB(version) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('SGEv4', version);
+    const req = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
     req.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
     req.onsuccess = event => resolve(event.target.result);
     req.onerror = () => reject(req.error);
@@ -313,7 +313,7 @@ async function initDB() {
   _dbInitPromise = (async () => {
     // A sonda identifica a versão e os stores sem fechar a ligação principal.
     const info = await new Promise((resolve, reject) => {
-      const probe = indexedDB.open('SGEv4');
+      const probe = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
@@ -3241,7 +3241,7 @@ async function limparHistorico() {
       await Promise.all(snap.docs.map(d => deleteDoc(doc(collection(db,'historico'), d.id))));
     } catch(e) { console.warn('Erro ao limpar histórico BD:', e); }
   }
-  localStorage.removeItem('sge_adm_lastSyncAt');
+  localStorage.removeItem('sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm');
   toast('Histórico apagado.', 'success');
   loadHistorico();
 }
@@ -14133,7 +14133,7 @@ if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
 // Funções para obter permissões
 function getPermTabsAcesso() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_acesso');
+    const raw = localStorage.getItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm');
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_ACESSO];
@@ -14141,7 +14141,7 @@ function getPermTabsAcesso() {
 
 function getPermTabsEdicao() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_tabs_edicao');
+    const raw = localStorage.getItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm');
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   return [...DEFAULT_TEACHER_TABS_EDICAO];
@@ -14149,7 +14149,7 @@ function getPermTabsEdicao() {
 
 function getPermBtns() {
   try {
-    const raw = localStorage.getItem('sge_adm_permissoes_btns');
+    const raw = localStorage.getItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm');
     if (raw) return JSON.parse(raw);
   } catch(e) {}
   // Acções administrativas críticas ficam ocultas por padrão para professores.
@@ -14157,15 +14157,15 @@ function getPermBtns() {
 }
 
 function setPermTabsAcesso(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(arr));
+  localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
 }
 
 function setPermTabsEdicao(arr) {
-  localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(arr));
+  localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
 }
 
 function setPermBtns(arr) {
-  localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(arr));
+  localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(arr));
 }
 
 // Carregar permissões da BD
@@ -14187,9 +14187,9 @@ async function carregarPermissoesDoSupabase() {
     if (!Array.isArray(data.tabsAcesso) || !Array.isArray(data.tabsEdicao) || !Array.isArray(data.btns)) {
       throw new Error('O registo de permissões existe, mas tem uma estrutura incompleta.');
     }
-    localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
-    localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
-    localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+    localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
+    localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
+    localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
     return true;
   } catch(e) {
     console.error('[SGE] Erro ao carregar permissões do Supabase:', e);
@@ -14520,13 +14520,13 @@ function setupPermissoesListener() {
         console.log('🔄 Permissões atualizadas:', data);
         
         if (data.tabsAcesso) {
-          localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
+          localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
         }
         if (data.tabsEdicao) {
-          localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
+          localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
         }
         if (data.btns) {
-          localStorage.setItem('sge_adm_permissoes_btns', JSON.stringify(data.btns));
+          localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.btns));
         }
         
         // Aplicar em tempo real a professores activos
@@ -14700,7 +14700,7 @@ function _actualizarLabelBDActiva() {
   const el = document.getElementById('bd-activa-label');
   const project = document.getElementById('bd-activa-project');
   if (el) el.textContent = 'Supabase — base de dados exclusiva da escola';
-  if (project) project.textContent = 'fffnlfuaivihjyychffy';
+  if (project) project.textContent = (window._SB && window._SB._schoolId) || 'rqmkhnzuovpcgrsbbcdm';
 }
 function _quotaOpsToday() { return 0; }
 // Compatibilidade com chamadas antigas: a instalação actual não contabiliza quota no cliente.

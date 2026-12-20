@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'js/sge-sync.js'
+      - 'js/supabase-init.js'
+      - 'js/app.js'
+      - 'Sistema_Gestao_Professores (11).html'
       - 'sw.js'
       - 'tests/offline-sync-recovery.test.js'
       - '.github/workflows/offline-sync-validation.yml'
@@ -22,5 +25,7 @@ jobs:
         with:
           node-version: 22
       - run: node --check js/sge-sync.js
+      - run: node --check js/supabase-init.js
+      - run: node --check js/app.js
       - run: node --check sw.js
       - run: node --test tests/offline-sync-recovery.test.js

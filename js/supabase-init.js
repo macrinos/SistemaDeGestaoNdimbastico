@@ -134,11 +134,11 @@ async function _singleSchoolBoot() {
   // Instalação dedicada a uma única escola: sem parâmetros de activação,
   // cookies de escolas, Supabase ou chaves privilegiadas no navegador.
   const cfg = {
-    supabaseUrl: 'https://fffnlfuaivihjyychffy.supabase.co',
-    supabaseAnonKey: 'sb_publishable_Lj-4lWArbWn4v-1yo4jWtQ_6xS8lvVl',
+    supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co',
+    supabaseAnonKey: 'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo',
     supabaseServiceRoleKey: '',
     label: 'SGE Escolar',
-    projectId: 'fffnlfuaivihjyychffy'
+    projectId: 'rqmkhnzuovpcgrsbbcdm'
   };
   [
     'sge_active_fb_config','sge_firebase_config','sge_supabase_config','sge_lic_state',
@@ -827,7 +827,7 @@ window.cleanSupabaseData = cleanSupabaseData;
       supabaseConfig.supabaseUrl,
       supabaseConfig.supabaseAnonKey,
       {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sb-rqmkhnzuovpcgrsbbcdm-auth-token' },
         realtime: {
           params: {
             eventsPerSecond:    40,

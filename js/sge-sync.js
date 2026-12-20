@@ -356,9 +356,9 @@
   function _aplicarPermissoesLocalmente(data) {
     if (!data) return;
     try {
-      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso', JSON.stringify(data.tabsAcesso));
-      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao', JSON.stringify(data.tabsEdicao));
-      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns',         JSON.stringify(data.btns));
+      if (data.tabsAcesso) localStorage.setItem('sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsAcesso));
+      if (data.tabsEdicao) localStorage.setItem('sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm', JSON.stringify(data.tabsEdicao));
+      if (data.btns)       localStorage.setItem('sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',         JSON.stringify(data.btns));
     } catch(e) {}
   }
 
@@ -872,7 +872,7 @@
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
-  const _RESET_GENERATION_KEY = 'sge_reset_generation';
+  const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
   let _resetGenerationCheckedAt = 0;
@@ -1126,7 +1126,7 @@
     // ou através da sincronização manual.
   }
 
-  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_' + table + '_' + id;
+  const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
 
   function registarConfigPendente(table, id, data) {
     if (!_isAdmin() || !table || !id || !data) return false;
