@@ -246,7 +246,8 @@ test('Elga Nanica só é associada a Elga Nina quando o agente oficial confirma 
   assert.equal(h.profile.nome, 'Elga Nina Gomes Semedo');
   assert.equal(h.profile.fm[0], 'Licenciatura em Matemática');
   assert.equal(h.db.mapasComplementaresMeta.professores, 1);
-  assert.equal(h.db.mapasComplementaresMeta.aRever.length, 0);
+  assert.equal(h.db.mapasComplementaresMeta.excluidos.length, 0);
+  assert.equal(h.db.mapasComplementaresMeta.incompletos.length, 0);
   assert.equal(h.saves, 1);
 });
 
