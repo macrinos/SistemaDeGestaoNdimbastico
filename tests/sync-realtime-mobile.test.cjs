@@ -75,3 +75,17 @@ test('ordem persistente da Lista dos Alunos é reutilizada em documentos', () =>
   assert.ok(read('js/print-templates-78.js').includes('sgeOrdenarAlunosPorLista'));
   assert.ok(read('js/sge-perf2.js').includes('sgeOrdenarAlunosPorLista'));
 });
+
+test('falha ou execução ignorada na reconciliação inicial impede falso sucesso no Sync mobile', () => {
+  const sync = read('js/sge-sync.js');
+  const mobile = read('js/mobile.js');
+  const start = sync.indexOf('async function sincronizacaoInicial()');
+  const end = sync.indexOf('// HELPERS DE PERMISSÕES', start);
+  const initial = sync.slice(start, end);
+  assert.match(initial, /return \{ ok: false, skipped: true, reason: 'offline-or-unavailable' \}/);
+  assert.match(initial, /return \{ ok: false, skipped: true, reason: 'throttled' \}/);
+  assert.match(initial, /return \{ ok: true, recebidos: novosTotal \}/);
+  assert.match(initial, /catch\(e\)\s*\{[\s\S]*?throw e;\s*\} finally/);
+  assert.match(mobile, /const initial = await service\.sincronizarAgora\(\)/);
+  assert.match(mobile, /if \(!initial \|\| initial\.ok !== true\)/);
+});
