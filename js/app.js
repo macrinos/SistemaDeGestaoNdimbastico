@@ -7186,7 +7186,17 @@ function _sgeAssignmentsForTeacher(t){
  }
  return out;
 }
-async function _sgeLoadTeacherRoster(force){
+async function _sgeLoadTeacherRoster(force, localOnly){
+ if(localOnly){
+  if(_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<30000)return _sgeTeacherRosterCache;
+  try{
+   const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+   if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
+    _sgeTeacherRosterCache=local;_sgeTeacherRosterCacheAt=Date.now();return local;
+   }
+  }catch(_){}
+  return null;
+ }
  const client=window._SB&&window._SB._client;
  if(!client)return null;
  if(!force&&_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<15000)return _sgeTeacherRosterCache;
@@ -7293,7 +7303,8 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
 }
 window._sgeGetMiniPautaTeachers = _sgeGetMiniPautaTeachers;
 async function _sgeLoadTeacherDashboardStats(){
- const roster=await _sgeLoadTeacherRoster(true);
+ // O Menu Principal usa apenas a cópia local; nunca consulta manage-users ao abrir ou regressar ao painel.
+ const roster=await _sgeLoadTeacherRoster(false, true);
  const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
  const rows=profs.map(p=>{
   const assignments=_sgeAssignmentsForTeacher(p),groups=[];
@@ -16964,16 +16975,8 @@ if (_origLoadDash) {
   // Override via prototype trick isn't possible in IIFE scope, so we hook via tab load
 }
 
-// Hook tab change para o dashboard
-const _origShowTab = typeof showTab === 'function' ? showTab : null;
-if (_origShowTab) {
-  showTab = function(tab) {
-    _origShowTab(tab);
-    if (tab === 'dashboard') {
-      setTimeout(loadDashboardComparacaoTurmas, 300);
-    }
-  };
-}
+// A comparação é carregada uma vez após o início da sessão (600 ms acima).
+// Não a recalcular em cada regresso ao Menu Principal: a rotina percorre alunos e disciplinas.
 
 // Também inicializar forgot password na tela de login
 initForgotPassword();
