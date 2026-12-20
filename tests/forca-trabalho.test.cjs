@@ -13,7 +13,7 @@ function makeBaseDB() {
     profs.push({
       id,
       nome: 'Professor Base ' + id,
-      ag: [25, 46].includes(id) ? '' : 'AG' + String(id).padStart(3, '0'),
+      ag: [25, 46].includes(id) ? '' : String(id).padStart(3, '0'),
       sexo: id % 2 ? 'M' : 'F',
       func: '',
       turno: 'MANHÃ',
