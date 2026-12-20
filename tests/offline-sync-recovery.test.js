@@ -46,7 +46,7 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.6-mcn-offline-20261220/);
+  assert.match(sw, /sge-v6\.10-offline-cache-query-fix-20261220/);
 });
 
 test('a instalação principal aponta exclusivamente para a MCN', () => {
@@ -80,7 +80,7 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
 test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
   assert.match(sw, /Sistema_Gestao_Professores%20\(11\)\.html/);
   assert.match(sw, /mammoth@1\.6\.0/);
-  assert.match(sw, /caches\.match\(req\)/);
+  assert.match(sw, /caches\.match\(req, \\{ ignoreSearch: true \\}\\)/);
 });
 
 test('os scripts inline do módulo de professores mantêm sintaxe JavaScript válida', () => {
