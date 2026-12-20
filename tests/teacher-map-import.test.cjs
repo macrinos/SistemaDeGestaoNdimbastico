@@ -99,7 +99,15 @@ function harness(options = {}) {
   const wb = workbookFor({ teacher, missingTeacher: options.missingTeacher });
   const alerts = [];
   let saves = 0, shows = 0;
+  const documentStub = {
+    head: { appendChild() {} },
+    body: { appendChild() {} },
+    createElement() { return { style: {}, appendChild() {}, setAttribute() {} }; },
+    getElementById() { return { style: {}, value: '', innerHTML: '', textContent: '', appendChild() {}, addEventListener() {} }; },
+    addEventListener() {}
+  };
   const sandbox = {
+    document: documentStub,
     DB: db,
     ExcelJS: { Workbook: class { constructor() { this.xlsx = wb.xlsx; this.worksheets = wb.worksheets; } getWorksheet(name) { return wb.getWorksheet(name); } } },
     window: { ExcelJS: true },
@@ -194,6 +202,12 @@ test('células vazias não apagam dados existentes', async () => {
   ];
   const db = h.db;
   const sandbox = {
+    document: {
+      head: { appendChild() {} }, body: { appendChild() {} },
+      createElement() { return { style: {}, appendChild() {}, setAttribute() {} }; },
+      getElementById() { return { style: {}, value: '', innerHTML: '', textContent: '', appendChild() {}, addEventListener() {} }; },
+      addEventListener() {}
+    },
     DB: db,
     ExcelJS: { Workbook: class { constructor() { this.xlsx = { async load() {} }; this.worksheets = emptySheets; } getWorksheet(n) { return emptySheets.find(s => s.name === n) || null; } } },
     window: { ExcelJS: true }, forcaNorm: norm,
