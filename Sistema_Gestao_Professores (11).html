@@ -453,7 +453,7 @@ async function importarMapasComplementares(inp){
    });
    DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:patches.size,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),aRever:review.slice(),incompletos:incomplete.slice(),conflitos:[...patches.values()].flatMap(x=>x.conflicts||[])};
    save();show();
-   alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+patches.size+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nDados pessoais, horários semanais e Planificação Docente preservados. A sincronização continua manual através de ☁️ Sync.');
+   alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+patches.size+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nNomes não associados automaticamente e a rever: '+review.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nDados pessoais, horários semanais e Planificação Docente preservados. A sincronização continua manual através de ☁️ Sync.');
   }catch(applyError){DB=JSON.parse(snapshot);throw applyError;}
  }catch(e){alert('Importação dos mapas complementares não concluída:\n'+(e&&e.message?e.message:String(e)));console.error('[SGE-MAPAS]',e);}
  finally{if(inp)inp.value='';}
