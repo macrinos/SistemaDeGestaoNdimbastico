@@ -151,9 +151,13 @@ test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cach
 });
 
 test('Força de Trabalho respeita a opção global de desligar a sincronização automática', () => {
-  assert.ok(teachers.includes('function autoSyncEnabled(){'));
+  assert.ok(teachers.includes('function autoSyncInterval(){'));
+  assert.ok(teachers.includes('function autoSyncEnabled(){return autoSyncInterval()>0;}'));
   assert.ok(teachers.includes("localStorage.getItem('sge_autosync_interval')"));
+  assert.ok(teachers.includes('const allowed=[300000,1800000,3600000,86400000,0]'));
   assert.ok(teachers.includes('if(!booted||!cloudRosterReady||!autoSyncEnabled())return;'));
+  assert.ok(teachers.includes('const delay=autoSyncInterval();'));
+  assert.ok(teachers.includes('},delay);'));
   assert.ok(teachers.includes('if(autoSyncEnabled()){'));
   assert.ok(teachers.includes('A sincronização automática está desligada; nada foi enviado.'));
   assert.ok(teachers.includes('saveRemote({manual:true})'));
