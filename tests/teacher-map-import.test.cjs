@@ -91,7 +91,7 @@ function harness(options = {}) {
   };
   const db = {
     forcaTrabalho: options.forceRows || [ft],
-    profs: options.profiles || [profile],
+    profs: options.profiles || [profile, ...(options.extraProfiles || [])],
     planificacaoDocente: [{ professorId: 1, disciplina: 'Matemática' }],
     planificacaoDocenteAno: '2026/2027'
   };
@@ -218,4 +218,37 @@ test('correspondência ambígua interrompe a operação antes de qualquer altera
   assert.equal(JSON.stringify(h.db), before);
   assert.equal(h.saves, 0);
   assert.match(h.alerts.at(-1), /correspondências ambíguas/i);
+});
+
+test('Elga Nina e Elga Nanica são associadas a registos distintos da Força de Trabalho', async () => {
+  const nina = { name: 'Elga Nina Gomes Semedo', agent: '11742041' };
+  const nanicaFt = {
+    ativo: true, grupo: 'Professores frente ao aluno',
+    nome: 'Elga Nanica Gomes Semedo', agente: '11742099',
+    operacionalProfessorId: 2
+  };
+  const nanicaProfile = {
+    id: 2, nome: nanicaFt.nome, ag: nanicaFt.agente,
+    fm: ['Formação anterior Nanica', '', ''],
+    fs: ['', '', ''], ms: ['', '', ''], coord: '', cont1: '', cont2: '',
+    chc: '', func: ''
+  };
+  const h = harness({
+    teacher: nina,
+    frontName: nanicaFt.nome,
+    forceRows: [
+      {
+        ativo: true, grupo: 'Professores frente ao aluno',
+        nome: nina.name, agente: nina.agent, operacionalProfessorId: 1
+      },
+      nanicaFt
+    ],
+    extraProfiles: [nanicaProfile]
+  });
+  const ninaFormation = h.profile.fm[0];
+  await h.run();
+  assert.equal(h.profile.fm[0], ninaFormation);
+  assert.equal(nanicaProfile.fm[0], 'Licenciatura em Matemática');
+  assert.equal(h.db.mapasComplementaresMeta.professores, 2);
+  assert.deepEqual(h.db.mapasComplementaresMeta.aRever, []);
 });
