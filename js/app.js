@@ -6604,6 +6604,14 @@ function _sgeRosterOrderMap(alunos){
   });
   return resultado;
 }
+// API única de ordenação para todos os documentos e listas do sistema.
+window.sgeOrdenarAlunosPorLista=function(alunos){
+  const lista=Array.isArray(alunos)?alunos.slice():[];
+  const ordem=_sgeRosterOrderMap(lista);
+  const posicao=new Map(lista.map((aluno,index)=>[String(aluno&&aluno.id),index]));
+  return lista.sort((a,b)=>(ordem.get(String(a&&a.id))||0)-(ordem.get(String(b&&b.id))||0)||
+    (posicao.get(String(a&&a.id))||0)-(posicao.get(String(b&&b.id))||0));
+};
 function _sgeNextRosterOrder(alunos,classe,turma,ano){
   const grupo=(alunos||[]).filter(a=>
     String(a.classe||'')===String(classe||'')&&
