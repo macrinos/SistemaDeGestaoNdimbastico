@@ -118,6 +118,8 @@ test('abandoned-student Realtime listener is singleton and never polls while off
   const mux = section(realtime, 'function _connect() {', '// A ligação só é iniciada depois');
   assert.match(mux, /navigator\.onLine === false \|\| window\.__SGE_OFFLINE_MODE === true/);
   assert.match(mux, /O estado offline não consome tentativas/);
+  assert.match(realtime, /window\.addEventListener\('offline'/);
+  assert.match(realtime, /window\.addEventListener\('online'/);
 });
 
 test('offline dashboard tolerates missing Chart.js without throwing', () => {
