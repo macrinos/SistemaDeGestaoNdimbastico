@@ -46,7 +46,7 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.5-mcn-offline-20261220/);
+  assert.match(sw, /sge-v6\.6-mcn-offline-20261220/);
 });
 
 test('a instalação principal aponta exclusivamente para a MCN', () => {
@@ -121,4 +121,32 @@ test('a geração anterior é comparada antes de actualizar o marcador local', (
   const marker = teachers.indexOf('localStorage.setItem(GENERATION_KEY,String(remoteGeneration))');
   assert.ok(comparison >= 0 && marker > comparison, 'a comparação deve ocorrer antes da escrita da nova geração');
   assert.equal(teachers.match(/localStorage\.setItem\(GENERATION_KEY,String\(remoteGeneration\)\)/g)?.length, 1);
+});
+
+
+test('o Service Worker não exclui o domínio Netlify da aplicação do cache offline', () => {
+  const bypass = sw.match(/const BYPASS_DOMAINS = \\[([\\s\\S]*?)\\];/);
+  assert.ok(bypass, 'lista de domínios excluídos encontrada');
+  assert.doesNotMatch(bypass[1], /netlify\\.app/);
+  assert.match(sw, /hostname === d \\|\\| hostname\\.endsWith\\('\\.' \\+ d\\)/);
+  assert.match(sw, /caches\\.match\\(req\\)[\\s\\S]*?caches\\.match\\('\\/index\\.html'\\)/);
+});
+
+test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cache', () => {
+  const precache = sw.slice(sw.indexOf('const PRECACHE_ASSETS'), sw.indexOf('// Domínios que NUNCA'));
+  for (const url of [
+    'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js'
+  ]) {
+    assert.ok(teachers.includes(url), 'o módulo declara ' + url);
+    assert.ok(precache.includes(url), 'o Service Worker pré-cacheia ' + url);
+  }
+});
+
+test('Força de Trabalho respeita a opção global de desligar a sincronização automática', () => {
+  assert.match(teachers, /function autoSyncEnabled\\(\\)/);
+  assert.match(teachers, /localStorage\\.getItem\\('sge_autosync_interval'\\)/);
+  assert.match(teachers, /if\\(!booted\\|\\|!cloudRosterReady\\|\\|!autoSyncEnabled\\(\\)\\)return/);
+  assert.match(teachers, /if\\(autoSyncEnabled\\(\\)\\)\\{[\\s\\S]*?await saveRemote\\(\\);[\\s\\S]*?sincronização automática está desligada/);
+  assert.match(teachers, /saveRemote\\(\\{manual:true\\}\\)/);
 });
