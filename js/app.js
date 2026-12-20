@@ -280,7 +280,7 @@ function _applyUpgrades(db, e) {
 
 function _openDB(version) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('SGEv4', version);
+    const r = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
     r.onupgradeneeded = e => _applyUpgrades(e.target.result, e);
     r.onsuccess = e => res(e.target.result);
     r.onerror = () => rej(r.error);
@@ -298,7 +298,7 @@ function _dbHasRequiredStores(db) {
 
 function _openDB(version) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('SGEv4', version);
+    const req = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm', version);
     req.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
     req.onsuccess = event => resolve(event.target.result);
     req.onerror = () => reject(req.error);
@@ -313,7 +313,7 @@ async function initDB() {
   _dbInitPromise = (async () => {
     // A sonda identifica a versão e os stores sem fechar a ligação principal.
     const info = await new Promise((resolve, reject) => {
-      const probe = indexedDB.open('SGEv4');
+      const probe = indexedDB.open('SGEv4_MCN_rqmkhnzuovpcgrsbbcdm');
       probe.onupgradeneeded = event => _applyUpgrades(event.target.result, event);
       probe.onsuccess = event => {
         const db = event.target.result;
@@ -14700,7 +14700,7 @@ function _actualizarLabelBDActiva() {
   const el = document.getElementById('bd-activa-label');
   const project = document.getElementById('bd-activa-project');
   if (el) el.textContent = 'Supabase — base de dados exclusiva da escola';
-  if (project) project.textContent = 'fffnlfuaivihjyychffy';
+  if (project) project.textContent = (window._SB && window._SB._schoolId) || 'rqmkhnzuovpcgrsbbcdm';
 }
 function _quotaOpsToday() { return 0; }
 // Compatibilidade com chamadas antigas: a instalação actual não contabiliza quota no cliente.
