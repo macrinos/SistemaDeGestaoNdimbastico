@@ -88,6 +88,6 @@ test('falha ou execução ignorada na reconciliação inicial impede falso suces
   assert.match(initial, /if \(!\(options && options\.manual\) && agora - _ultimaSyncCompleta/);
   assert.match(initial, /return \{ ok: true, recebidos: novosTotal \}/);
   assert.match(initial, /catch\(e\)\s*\{[\s\S]*?throw e;\s*\} finally/);
-  assert.match(mobile, /const initial = await service\.sincronizarAgora\(\{ manual: true \} \)/);
+  assert.match(mobile, /const initial = await service\.sincronizarAgora\(\{ manual: true \}\s*\)/);
   assert.match(mobile, /if \(!initial \|\| initial\.ok !== true\)/);
 });
