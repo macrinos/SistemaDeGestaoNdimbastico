@@ -235,3 +235,52 @@ test('Elga Nanica é reconhecida como alias de Elga Nina e mantém o nome oficia
   assert.equal(h.db.mapasComplementaresMeta.aRever.length, 0);
   assert.equal(h.saves, 1);
 });
+
+test('agente e nome que identificam professores diferentes bloqueiam a importação complementar', async () => {
+  const teacher = { name: 'Beatriz Nunes', agent: '12345' };
+  const forceRows = [
+    { ativo: true, grupo: 'Professores frente ao aluno', nome: 'Ana Maria Costa', agente: '12345', operacionalProfessorId: 1 },
+    { ativo: true, grupo: 'Professores frente ao aluno', nome: 'Beatriz Nunes', agente: '67890', operacionalProfessorId: 2 }
+  ];
+  const profiles = [
+    { id: 1, nome: 'Ana Maria Costa', ag: '12345', fm: ['', '', ''], fs: ['', '', ''], ms: ['', '', ''], func: '' },
+    { id: 2, nome: 'Beatriz Nunes', ag: '67890', fm: ['', '', ''], fs: ['', '', ''], ms: ['', '', ''], func: '' }
+  ];
+  const h = harness({ teacher, forceRows, profiles });
+  const before = JSON.stringify(h.db);
+  await h.run();
+  assert.equal(JSON.stringify(h.db), before);
+  assert.equal(h.saves, 0);
+  assert.match(h.alerts.at(-1), /correspondências ambíguas/i);
+});
+
+test('a reconciliação operacional bloqueia agente e nome que apontam para perfis diferentes', () => {
+  const htmlSource = html;
+  const findStart = htmlSource.indexOf('function forcaFindExisting(');
+  const findEnd = htmlSource.indexOf('\nfunction forcaPrevious(', findStart);
+  const prevStart = findEnd + 1;
+  const prevEnd = htmlSource.indexOf('\nfunction formacaoGarantir(', prevStart);
+  assert.ok(findStart >= 0 && findEnd > findStart && prevEnd > prevStart);
+  const code = htmlSource.slice(findStart, prevEnd);
+  const sandbox = {
+    DB: {
+      profs: [
+        { id: 1, nome: 'Ana Maria Costa', ag: '12345', func: '' },
+        { id: 2, nome: 'Beatriz Nunes', ag: '67890', func: '' }
+      ],
+      forcaTrabalho: [
+        { ativo: true, nome: 'Ana Maria Costa', agente: '12345' },
+        { ativo: true, nome: 'Beatriz Nunes', agente: '67890' }
+      ]
+    },
+    forcaNorm: norm
+  };
+  vm.runInNewContext(code + '\nthis.findExisting=forcaFindExisting;this.findPrevious=forcaPrevious;', sandbox);
+  const match = sandbox.findExisting({ nome: 'Beatriz Nunes', agente: '12345' }, new Set());
+  assert.equal(match.ambiguous, true);
+  assert.equal(match.method, 'conflito-agente-nome');
+  assert.throws(
+    () => sandbox.findPrevious({ nome: 'Beatriz Nunes', agente: '12345' }),
+    /Conflito de identidade/
+  );
+});
