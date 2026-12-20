@@ -395,6 +395,7 @@ async function importarMapasComplementares(inp){
    const r=coo.getRow(i),nome=planTexto(r.getCell(5));
    if(!nome||/^(NOME DO|PROFESSOR|MAPA DE|COL[EÉ]GIO|TOTAL)/i.test(nome))continue;
    add('Coordenadores',i,nome,forcaDigits(r.getCell(3)),{
+    categoria:planTexto(r.getCell(6)),habilitacoesGerais:planTexto(r.getCell(7)),
     fmEsp:planTexto(r.getCell(8)),fsEsp:planTexto(r.getCell(9)),
     fmInst:planTexto(r.getCell(10)),fsInst:planTexto(r.getCell(11)),
     coord:planTexto(r.getCell(12)),cont1:planTexto(r.getCell(14)),cont2:planTexto(r.getCell(15))
@@ -406,6 +407,7 @@ async function importarMapasComplementares(inp){
    const am=planMatchCadastro(nome,aliases);
    if(am.ambiguous){ambiguous.push('Frente ao Aluno linha '+i+': '+nome+' (Cadastro ambíguo)');continue;}
    add('Frente ao Aluno',i,nome,am.alias?am.alias.agente:'',{
+    categoria:planTexto(r.getCell(4)),
     fmHab:planTexto(r.getCell(5)),fmEsp:planTexto(r.getCell(6)),fmInst:planTexto(r.getCell(7)),
     fsHab:planTexto(r.getCell(8)),fsEsp:planTexto(r.getCell(9)),fsInst:planTexto(r.getCell(10)),
     msHab:planTexto(r.getCell(11)),msEsp:planTexto(r.getCell(12)),msInst:planTexto(r.getCell(13))
@@ -443,6 +445,8 @@ async function importarMapasComplementares(inp){
     set('superior','habilitacoes','fsHab');set('superior','especialidade','fsEsp');set('superior','instituicao','fsInst');
     set('mestrado','habilitacoes','msHab');set('mestrado','especialidade','msEsp');set('mestrado','instituicao','msInst');
     formacaoAplicarFT(ft,p);
+    if(values.categoria)p.cat=values.categoria;
+    if(values.habilitacoesGerais)p.hab=values.habilitacoesGerais;
     if(values.coord)p.coord=values.coord;
     if(values.cont1)p.cont1=values.cont1;
     if(values.cont2)p.cont2=values.cont2;
