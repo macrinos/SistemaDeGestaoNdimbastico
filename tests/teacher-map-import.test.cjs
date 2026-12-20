@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
 const start = html.indexOf('function planTexto(');
-const end = html.indexOf('\nfunction forcaView(', start);
+const end = html.indexOf('\nasync function impH(', start);
 assert.ok(start >= 0 && end > start, 'Importador dos mapas complementares não encontrado.');
 const importerCode = html.slice(start, end);
 
