@@ -313,7 +313,17 @@ async function importarMapasComplementares(inp){
    if(ag&&nome)aliases.push({agente:ag,nome});
   }
   const active=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(r.grupo));
+  // Excepção de identidade confirmada: Elga Nanica é a mesma pessoa que Elga Nina.
+  // A Força de Trabalho conserva sempre o nome oficial; esta regra não autoriza fuzzy matching.
+  const identityAliases=new Map([[forcaNorm('Elga Nanica Gomes Semedo'),forcaNorm('Elga Nina Gomes Semedo')]]);
   const resolve=(nome,agente)=>{
+   const aliasName=identityAliases.get(forcaNorm(nome||''));
+   if(aliasName){
+    const official=active.filter(r=>forcaNorm(r.nome)===aliasName);
+    if(official.length===1)return {ft:official[0],method:'alias de identidade confirmado'};
+    if(official.length>1)return {ambiguous:true,candidates:official};
+    return {missing:true,needsReview:true};
+   }
    const ag=String(agente||'').replace(/\D/g,'');
    const byAgent=ag?active.filter(r=>String(r.agente||'').replace(/\D/g,'')===ag):[];
    const norm=forcaNorm(nome||''),byName=norm?active.filter(r=>forcaNorm(r.nome)===norm):[];
