@@ -138,3 +138,15 @@ test('offline Council reads its local snapshot once and keeps official document 
   assert.match(loader, /dbGet\('cfg','__cn_decisoes_'/);
   assert.match(validation, /if\(window\._sgeConselhoDecisoesErro===anoKey\)/);
 });
+
+test('dashboard uses only the locally cached teacher roster and does not recalculate comparison on every menu return', () => {
+  const app = read('js/app.js');
+  const roster = section(app, 'async function _sgeLoadTeacherRoster(force, localOnly)', 'async function _sgeGetOwnMiniPautaAssignments');
+  assert.match(roster, /if\(localOnly\)/);
+  assert.match(roster, /localStorage\.getItem\('rh_prof_v2_rqmkhnzuovpcgrsbbcdm'\)/);
+  const stats = section(app, 'async function _sgeLoadTeacherDashboardStats()', 'window.addEventListener\(' + "'focus'" + ',function()');
+  assert.match(stats, /_sgeLoadTeacherRoster\(false, true\)/);
+  assert.doesNotMatch(stats, /_sgeLoadTeacherRoster\(true\)/);
+  assert.doesNotMatch(app, /showTab = function\(tab\)[\s\S]{0,180}loadDashboardComparacaoTurmas/);
+  assert.match(app, /setTimeout\(loadDashboardComparacaoTurmas, 600\)/);
+});
