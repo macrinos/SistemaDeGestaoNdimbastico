@@ -317,7 +317,19 @@ function _initMobileNav() {
       syncBtn.textContent = '⏳ Sync…';
       try {
         // Primeiro descarregar/reconciliar novidades remotas; depois confirmar envios locais pendentes.
-        if (typeof service.sincronizarAgora === 'function') await service.sincronizarAgora();
+        if (typeof service.sincronizarAgora === 'function') {
+          const initial = await service.sincronizarAgora();
+          if (!initial || initial.ok !== true) {
+            const reason = initial && initial.reason === 'throttled'
+              ? 'A verificação remota foi limitada temporariamente. Tente novamente dentro de alguns minutos.'
+              : initial && initial.reason === 'offline-or-unavailable'
+                ? 'Sem ligação disponível ao Supabase. Os dados locais foram preservados.'
+                : initial && initial.reason === 'sync-in-progress'
+                  ? 'Já existe uma sincronização em curso.'
+                  : 'A reconciliação inicial não foi concluída.';
+            throw new Error(reason);
+          }
+        }
         const result = await service.sincronizarTudo({ silent: false });
         const pending = typeof service.flushPendentes === 'function'
           ? await service.flushPendentes(false) : null;
