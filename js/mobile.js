@@ -147,6 +147,8 @@ body{overflow:hidden!important;}
 #sge-mob-topbar{display:flex!important;position:sticky!important;top:0!important;z-index:600!important;height:var(--mob-top)!important;background:var(--bg1)!important;border-bottom:1px solid var(--br)!important;align-items:center!important;padding:0 14px!important;gap:10px!important;flex-shrink:0!important;box-shadow:0 2px 12px rgba(0,0,0,.3)!important;}
 #sge-mob-menu-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:26px!important;cursor:pointer!important;padding:4px 8px!important;line-height:1!important;flex-shrink:0!important;}
 #sge-mob-title{font-size:16px!important;font-weight:700!important;color:var(--tx)!important;flex:1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}
+#sge-mob-network-indicator{display:block!important;width:8px!important;height:8px!important;flex:0 0 8px!important;border-radius:50%!important;background:#16a34a!important;box-shadow:0 0 0 3px rgba(22,163,74,.13)!important;}
+#sge-mob-network-indicator[data-state="offline"]{background:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.13)!important;}
 #sge-mob-notif-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:22px!important;cursor:pointer!important;padding:4px!important;position:relative!important;line-height:1!important;}
 #sge-mob-notif-badge{position:absolute!important;top:-2px!important;right:-2px!important;background:#ef4444!important;color:#fff!important;border-radius:50%!important;min-width:16px!important;height:16px!important;font-size:9px!important;font-weight:700!important;display:flex!important;align-items:center!important;justify-content:center!important;}
 /* overlay */
@@ -227,11 +229,24 @@ function _initMobileNav() {
   topbar.innerHTML = `
     <button id="sge-mob-menu-btn">☰</button>
     <div id="sge-mob-title">🏫 SGE Escolar</div>
+    <span id="sge-mob-network-indicator" data-state="online" role="status" aria-label="Ligação disponível" title="Ligação disponível"></span>
     <button id="sge-mob-notif-btn">🔔<span id="sge-mob-notif-badge" style="display:none">0</span></button>
   `;
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
   else document.body.prepend(topbar);
+  const networkIndicator = topbar.querySelector("#sge-mob-network-indicator");
+  const updateNetworkIndicator = () => {
+    if (!networkIndicator) return;
+    const offline = navigator.onLine === false || !!window.__SGE_OFFLINE_MODE;
+    networkIndicator.dataset.state = offline ? "offline" : "online";
+    const label = offline ? "Sem ligação — dados guardados neste dispositivo" : "Ligação disponível — sincronização manual";
+    networkIndicator.title = label;
+    networkIndicator.setAttribute("aria-label", label);
+  };
+  updateNetworkIndicator();
+  window.addEventListener("offline", updateNetworkIndicator);
+  window.addEventListener("online", () => setTimeout(updateNetworkIndicator, 1200));
 
   // ── Overlay ──
   const overlay = document.createElement('div');
