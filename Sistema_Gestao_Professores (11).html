@@ -480,7 +480,7 @@ show();
   if(v)v.innerHTML='<div style="background:#fff;padding:24px;border-radius:10px;max-width:680px;margin:24px auto;box-shadow:0 2px 10px #0002"><h2 style="color:#14365d">🔐 Acesso reservado à Direcção</h2><p>'+String(message).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))+'</p><p>Abra este módulo através do botão <b>Gerir Professores</b> no sistema principal, depois de iniciar sessão como Administrador.</p><a class="btn" href="index.html" style="display:inline-block;text-decoration:none">Voltar ao sistema principal</a></div>';
  }
  async function invoke(action,payload){
-  const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{}),headers:{'x-client-info':'supabase-js/2.120.1; platform=browser sge-generation='+remoteGeneration}});
+  const result=await client.functions.invoke('manage-users',{body:Object.assign({action},payload||{}),headers:{'x-client-info':'supabase-js/2.120.1; platform=browser sge-generation='+remoteGeneration,'x-sge-generation':String(remoteGeneration)}});
   if(result.error)throw new Error(result.error.message||'Falha na comunicação com o servidor.');
   if(result.data&&result.data.error)throw new Error(result.data.error);
   if(result.data&&Array.isArray(result.data.failed)&&result.data.failed.length){
@@ -553,30 +553,45 @@ show();
  async function start(){
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
   status('A validar a sessão do Administrador…');
-  const {data:{session},error:se}=await client.auth.getSession();
-  if(se)throw se;
-  if(!session){gate('Não foi encontrada uma sessão Supabase nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
+
+  let session=null,sessionError=null;
+  try{
+   const authResult=await client.auth.getSession();
+   session=authResult&&authResult.data&&authResult.data.session||null;
+   sessionError=authResult&&authResult.error||null;
+  }catch(error){sessionError=error;}
+  const networkError=error=>!!error&&/failed to fetch|fetch failed|network|timeout|timed out|offline|connection|load failed/i.test(String(error.message||error));
+  if(!session&&(navigator.onLine===false||networkError(sessionError))){
+   try{
+    const stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');
+    if(stored&&stored.access_token&&stored.user&&stored.user.id)session=stored;
+   }catch(_){}
+  }
+  if(!session){if(sessionError)throw sessionError;gate('Não foi encontrada uma sessão Supabase nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
+
   let trust=null;
   try{trust=JSON.parse(localStorage.getItem(TRUST_KEY)||'null');}catch(_){}
-  let onlineVerified=false;
-  const {data:profile,error:pe}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
-  if(!pe){
-   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
-   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
-   if(!resetError&&resetState){
-    remoteGeneration=Number(resetState.generation);
-    if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
-    try{localStorage.setItem(GENERATION_KEY,String(remoteGeneration));localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
-    onlineVerified=true;
-   }else if(navigator.onLine!==false)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
-  }else if(navigator.onLine!==false&&!/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(String(pe.message||'')))throw pe;
-  if(!onlineVerified){
+  const offline= navigator.onLine===false || networkError(sessionError);
+  if(offline){
    const offlineTrust=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
-   const networkUnavailable=navigator.onLine===false||/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(String(pe&&pe.message||''));
-   if(!offlineTrust||!networkUnavailable){if(pe)throw pe;throw new Error('Não foi possível validar a sessão administrativa e a geração de segurança.');}
+   if(!offlineTrust)throw new Error('Este dispositivo ainda não tem uma validação administrativa anterior. Ligue-se à Internet e abra o módulo uma vez antes de o utilizar offline.');
    remoteGeneration=Number(trust.generation);
    status('Sessão administrativa previamente validada. A trabalhar em modo offline.');
+  }else{
+   if(sessionError)throw sessionError;
+   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
+   if(profileError)throw profileError;
+   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
+   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+   if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
+   remoteGeneration=Number(resetState.generation);
+   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
+   try{
+    localStorage.setItem(GENERATION_KEY,String(remoteGeneration));
+    localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));
+   }catch(_){}
   }
+
   const localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
   if(remoteGeneration!==localGeneration){
    try{localStorage.removeItem(KEY);localStorage.removeItem(PENDING_KEY);}catch(_){}
@@ -591,11 +606,12 @@ show();
    const key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
    const base=String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim();
    headers[key]=(base+' sge-generation='+remoteGeneration).trim();
+   headers['x-sge-generation']=String(remoteGeneration);
    target.headers=headers;
   };
   setGenerationHeader(client.rest);setGenerationHeader(client.functions);
   booted=true;
-  if(navigator.onLine===false){show();status('Offline — pode consultar e editar os dados guardados neste dispositivo. As alterações serão sincronizadas quando a ligação regressar.');}
+  if(offline){show();status('Offline — pode consultar e editar os dados guardados neste dispositivo. As alterações serão sincronizadas quando a ligação regressar.');}
   else await refreshRemote();
  }
  const syncButton=btn();
