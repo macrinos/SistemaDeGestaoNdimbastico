@@ -1,0 +1,65 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
+const section = (source, start, end) => {
+  const a = source.indexOf(start);
+  assert.notEqual(a, -1, `missing section start: ${start}`);
+  const b = source.indexOf(end, a + start.length);
+  assert.notEqual(b, -1, `missing section end: ${end}`);
+  return source.slice(a, b);
+};
+
+test('automatic sync is disabled in both application and sync queue', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  assert.match(section(app, 'function _getAutoSyncInterval()', 'function _setAutoSyncInterval'), /return 0;/);
+  assert.match(section(sync, 'function _getAutoSyncIntervalMs()', 'const _localWriteQueue'), /return 0;/);
+});
+
+test('login and app boot do not download remote school data or start realtime listeners', () => {
+  const app = read('js/app.js');
+  const listeners = section(app, 'function _iniciarListeners()', '// ── Listener em tempo real para alunos');
+  assert.doesNotMatch(listeners, /_iniciarListenerHistoricoProfessores\(|_iniciarListenerNotasTempoReal\(|_iniciarListenerAlunosTempoReal\(|_iniciarListenerUsersTempoReal\(/);
+  assert.doesNotMatch(app, /syncFromSupabase\(true,\s*\{\s*legacyHistoryOnly:\s*true\s*\}\)/);
+  assert.doesNotMatch(section(app, 'async function init()', '// Após initSupabase, adicionar:'), /await carregarPermissoesDoSupabase\(\)/);
+});
+
+test('history and notifications do not run periodic polling', () => {
+  const app = read('js/app.js');
+  const history = section(app, 'function _iniciarListenerHistoricoProfessores()', 'async function _pollHistoricoProfessores');
+  const notifications = section(app, 'function iniciarVerificacaoNotificacoes()', 'let _sgeFlashTitleTimer');
+  assert.doesNotMatch(history, /setInterval\s*\(/);
+  assert.doesNotMatch(notifications, /setInterval\s*\(/);
+  assert.match(notifications, /_notifCheckTimer\s*=\s*null/);
+});
+
+test('mobile navigation has no permanent polling loop', () => {
+  const mobile = read('js/mobile.js');
+  assert.doesNotMatch(mobile, /setInterval\s*\(\s*_sync/);
+  assert.match(mobile, /requestAnimationFrame\(/);
+  assert.match(mobile, /setTimeout\(_sync, 800\)/);
+});
+
+test('pending audit log is flushed only by the explicit sync flow', () => {
+  const app = read('js/app.js');
+  const init = section(app, 'async function init()', '// Após initSupabase, adicionar:');
+  const manualSync = section(app, 'async function syncToSupabase(silent)', 'async function dbPutSafe');
+  assert.doesNotMatch(init, /_flushLogQueue\(/);
+  assert.match(manualSync, /await _flushLogQueue\(\)/);
+});
+
+test('service worker serves navigation from cache first and waits for approval to update', () => {
+  const sw = read('sw.js');
+  const html = read('index.html');
+  assert.match(sw, /const SW_VERSION = 'sge-v6\.11-static-offline-manual-sync-20261220'/);
+  assert.match(sw, /caches\.match\(req, \{ ignoreSearch: true \}\)\.then\(function\(cachedPage\)/);
+  assert.match(sw, /event\.data\.type === 'SKIP_WAITING'/);
+  assert.match(sw, /if \(!self\.registration\.active\) return self\.skipWaiting\(\)/);
+  assert.doesNotMatch(html, /reg\.update\(\)/);
+  assert.match(html, /worker\.postMessage\(\{ type: 'SKIP_WAITING' \}\)/);
+  assert.doesNotMatch(html, /addEventListener\('controllerchange',[\s\S]{0,180}window\.location\.reload\(\)/);
+});
