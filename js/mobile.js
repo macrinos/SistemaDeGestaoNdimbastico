@@ -354,6 +354,13 @@ function _initMobileNav() {
         if (failedFull || failedQueue) {
           throw new Error((failedFull + failedQueue) + ' operação(ões) continuam pendentes. Verifique a ligação e as permissões.');
         }
+        // A cache do roster é independente das tabelas escolares e também tem
+        // de ser actualizada através do Sync explícito no telemóvel.
+        if (window.currentUser && window.currentUser.role === 'admin' && navigator.onLine !== false &&
+            !window.__SGE_OFFLINE_MODE && typeof window.sgeCacheTeacherRosterOffline === 'function') {
+          try { await window.sgeCacheTeacherRosterOffline(); }
+          catch (rosterError) { console.warn('[SGE-MOBILE-SYNC] Roster de professores não actualizado na cache:', rosterError); }
+        }
         if (typeof window.toast === 'function') {
           window.toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.','success',4500);
         }
