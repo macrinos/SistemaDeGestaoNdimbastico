@@ -124,6 +124,9 @@ function harness(options = {}) {
     Date
   };
   vm.runInNewContext(importerCode, sandbox, { timeout: 5000 });
+  // O código extraído também declara a função de interface show(); substituí-la
+  // depois da avaliação mantém o teste isolado do DOM e conta as actualizações.
+  sandbox.show = () => { shows++; };
   const file = { name: 'mapas.xlsx', async arrayBuffer() { return new ArrayBuffer(0); } };
   return {
     db, profile, ft, alerts,
