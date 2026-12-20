@@ -316,6 +316,8 @@ function _initMobileNav() {
       syncBtn.disabled = true;
       syncBtn.textContent = '⏳ Sync…';
       try {
+        // Primeiro descarregar/reconciliar novidades remotas; depois confirmar envios locais pendentes.
+        if (typeof service.sincronizarAgora === 'function') await service.sincronizarAgora();
         const result = await service.sincronizarTudo({ silent: false });
         const pending = typeof service.flushPendentes === 'function'
           ? await service.flushPendentes(false) : null;
