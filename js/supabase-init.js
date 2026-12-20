@@ -827,7 +827,7 @@ window.cleanSupabaseData = cleanSupabaseData;
       supabaseConfig.supabaseUrl,
       supabaseConfig.supabaseAnonKey,
       {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sb-rqmkhnzuovpcgrsbbcdm-auth-token' },
         realtime: {
           params: {
             eventsPerSecond:    40,
