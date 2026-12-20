@@ -219,6 +219,45 @@ test('importação de 89 registos actualiza apenas os 72 professores frente ao a
   assert.equal(h.db.profs.filter(p => p.func === 'Registo legado (não operacional)').length, 0);
 });
 
+test('importação lê os 22 campos e preserva a formação académica por nível', async () => {
+  const h = createHarness();
+  const row = h.rows.find(r => Array.isArray(r) && r[3] === 'Professor Base 1');
+  assert.ok(row, 'Professor de teste não encontrado.');
+  row[5] = 'Licenciatura';
+  row[6] = 'Especialidade geral';
+  row[7] = 'Instituição geral';
+  row[8] = 'Instituição média antiga';
+  row[9] = 'Ensino Médio';
+  row[10] = 'Especialidade Médio';
+  row[11] = 'Instituto Médio';
+  row[12] = 'Licenciatura';
+  row[13] = 'Especialidade Superior';
+  row[14] = 'Universidade Superior';
+  row[15] = 'Mestrado';
+  row[16] = 'Especialidade Mestrado';
+  row[17] = 'Universidade Mestrado';
+  row[18] = '12/11/1971';
+  row[19] = '03/09/2001';
+  row[20] = 'M';
+  row[21] = 'Observação de teste';
+  await h.importAgain();
+  const imported = h.db.forcaTrabalho.find(r => r.nome === 'Professor Base 1');
+  assert.ok(imported, 'Registo não foi importado.');
+  assert.equal(imported.nascimento, '1971-11-12');
+  assert.equal(imported.inicioFuncoes, '2001-09-03');
+  assert.equal(imported.sexo, 'M');
+  assert.equal(imported.observacoes, 'Observação de teste');
+  assert.equal(imported.formacao.medio.habilitacoes, 'Ensino Médio');
+  assert.equal(imported.formacao.medio.especialidade, 'Especialidade Médio');
+  assert.equal(imported.formacao.medio.instituicao, 'Instituto Médio');
+  assert.equal(imported.formacao.superior.habilitacoes, 'Licenciatura');
+  assert.equal(imported.formacao.superior.especialidade, 'Especialidade Superior');
+  assert.equal(imported.formacao.superior.instituicao, 'Universidade Superior');
+  assert.equal(imported.formacao.mestrado.habilitacoes, 'Mestrado');
+  assert.equal(imported.formacao.mestrado.especialidade, 'Especialidade Mestrado');
+  assert.equal(imported.formacao.mestrado.instituicao, 'Universidade Mestrado');
+});
+
 test('importação não elimina perfis existentes nem altera vínculos de Director de Turma', async () => {
   const h = createHarness();
   const beforeIds = h.db.profs.map(p => String(p.id)).sort();
