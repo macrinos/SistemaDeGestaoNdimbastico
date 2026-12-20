@@ -623,7 +623,6 @@ show();
    remoteGeneration=Number(resetState.generation);
    if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
    try{
-    localStorage.setItem(GENERATION_KEY,String(remoteGeneration));
     localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));
    }catch(_){}
   }
