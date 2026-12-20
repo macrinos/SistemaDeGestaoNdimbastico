@@ -106,7 +106,7 @@ test('alterações locais ficam guardadas e aguardam sincronização manual', ()
   assert.match(teachers, /localStorage\.setItem\(KEY,JSON\.stringify\(DB\)\)/);
   assert.match(teachers, /else if\(!c\)\{localStorage\.setItem\(LOCAL_DIRTY_KEY,'1'\)\}/);
   assert.match(teachers, /Sincronização exclusivamente manual: save\(\) nunca agenda operações remotas/);
-  assert.match(teachers, /Nada foi enviado nem apagado/);
+  assert.match(teachers, /Nenhum dado foi enviado nem apagado/);
 });
 
 test('mudança de geração arquiva dados locais antes de os isolar', () => {
