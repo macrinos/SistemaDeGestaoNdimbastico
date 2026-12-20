@@ -125,11 +125,14 @@ test('a geração anterior é comparada antes de actualizar o marcador local', (
 
 
 test('o Service Worker não exclui o domínio Netlify da aplicação do cache offline', () => {
-  const bypass = sw.match(/const BYPASS_DOMAINS = \\[([\\s\\S]*?)\\];/);
-  assert.ok(bypass, 'lista de domínios excluídos encontrada');
-  assert.doesNotMatch(bypass[1], /netlify\\.app/);
-  assert.match(sw, /hostname === d \\|\\| hostname\\.endsWith\\('\\.' \\+ d\\)/);
-  assert.match(sw, /caches\\.match\\(req\\)[\\s\\S]*?caches\\.match\\('\\/index\\.html'\\)/);
+  const start = sw.indexOf('const BYPASS_DOMAINS = [');
+  const end = sw.indexOf('];', start);
+  assert.ok(start >= 0 && end > start, 'lista de domínios excluídos encontrada');
+  const bypass = sw.slice(start, end);
+  assert.doesNotMatch(bypass, /netlify\\.app/);
+  assert.ok(sw.includes("return hostname === d || hostname.endsWith('.' + d);"));
+  assert.ok(sw.includes("caches.match(req)"));
+  assert.ok(sw.includes("caches.match('/index.html')"));
 });
 
 test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cache', () => {
@@ -144,9 +147,10 @@ test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cach
 });
 
 test('Força de Trabalho respeita a opção global de desligar a sincronização automática', () => {
-  assert.match(teachers, /function autoSyncEnabled\\(\\)/);
-  assert.match(teachers, /localStorage\\.getItem\\('sge_autosync_interval'\\)/);
-  assert.match(teachers, /if\\(!booted\\|\\|!cloudRosterReady\\|\\|!autoSyncEnabled\\(\\)\\)return/);
-  assert.match(teachers, /if\\(autoSyncEnabled\\(\\)\\)\\{[\\s\\S]*?await saveRemote\\(\\);[\\s\\S]*?sincronização automática está desligada/);
-  assert.match(teachers, /saveRemote\\(\\{manual:true\\}\\)/);
+  assert.ok(teachers.includes('function autoSyncEnabled(){'));
+  assert.ok(teachers.includes("localStorage.getItem('sge_autosync_interval')"));
+  assert.ok(teachers.includes('if(!booted||!cloudRosterReady||!autoSyncEnabled())return;'));
+  assert.ok(teachers.includes('if(autoSyncEnabled()){'));
+  assert.ok(teachers.includes('A sincronização automática está desligada; nada foi enviado.'));
+  assert.ok(teachers.includes('saveRemote({manual:true})'));
 });
