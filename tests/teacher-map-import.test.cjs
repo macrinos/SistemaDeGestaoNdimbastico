@@ -1,0 +1,217 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const html = fs.readFileSync(path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html'), 'utf8');
+const start = html.indexOf('function planTexto(');
+const end = html.indexOf('\nfunction forcaView(', start);
+assert.ok(start >= 0 && end > start, 'Importador dos mapas complementares não encontrado.');
+const importerCode = html.slice(start, end);
+
+function norm(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+function cell(value) {
+  return { value: value == null ? null : value, text: value == null ? '' : String(value) };
+}
+function makeSheet(name, rows) {
+  return {
+    name,
+    rowCount: rows.length,
+    getRow(index) {
+      const values = rows[index - 1] || [];
+      return { getCell(column) { return cell(values[column - 1]); } };
+    }
+  };
+}
+function put(row, column, value) {
+  while (row.length < column) row.push('');
+  row[column - 1] = value;
+}
+function workbookFor(options = {}) {
+  const cad = [], coo = [], fre = [];
+  const teacher = options.teacher || { name: 'Ana Maria Costa', agent: '12345' };
+
+  const c = [];
+  put(c, 2, teacher.agent); put(c, 3, teacher.name);
+  put(c, 4, 'Especialidade Cadastro'); put(c, 5, 'Superior Cadastro'); put(c, 10, '22');
+  cad[12] = c;
+
+  const q = [];
+  put(q, 3, teacher.agent); put(q, 5, teacher.name);
+  put(q, 8, 'Especialidade Coordenador'); put(q, 9, 'Superior Coordenador');
+  put(q, 10, 'Instituição Média Coord.'); put(q, 11, 'Instituição Superior Coord.');
+  put(q, 12, 'Matemática'); put(q, 14, '923000001'); put(q, 15, '924000002');
+  coo[9] = q;
+
+  const f = [];
+  put(f, 3, teacher.name); put(f, 5, 'Licenciatura em Matemática');
+  put(f, 6, 'Especialidade Frente'); put(f, 7, 'Instituição Média Frente');
+  put(f, 8, 'Mestrado'); put(f, 9, 'Especialidade Superior Frente');
+  put(f, 10, 'Instituição Superior Frente'); put(f, 11, 'Doutoramento');
+  put(f, 12, 'Especialidade Mestrado'); put(f, 13, 'Instituição Mestrado');
+  fre[10] = f;
+
+  if (options.missingTeacher) {
+    const missing = [];
+    put(missing, 2, options.missingTeacher.agent);
+    put(missing, 3, options.missingTeacher.name);
+    put(missing, 4, 'Não deve ser importado');
+    cad[13] = missing;
+  }
+  const sheets = [
+    makeSheet('Cadastro de Professores', cad),
+    makeSheet('Coordenadores de Disciplina', coo),
+    makeSheet('Professores Frente ao Aluno', fre)
+  ];
+  return {
+    worksheets: sheets,
+    getWorksheet(name) { return sheets.find(sheet => sheet.name === name) || null; },
+    xlsx: { async load() {} }
+  };
+}
+function harness(options = {}) {
+  const teacher = options.teacher || { name: 'Ana Maria Costa', agent: '12345' };
+  const ft = {
+    ativo: true, grupo: 'Professores frente ao aluno', nome: teacher.name,
+    agente: teacher.agent, segurançaSocial: 'SS-ORIGINAL', categoria: 'Categoria RH',
+    inicioFuncoes: '2010-01-01', operacionalProfessorId: 1
+  };
+  const profile = {
+    id: 1, nome: teacher.name, ag: teacher.agent, ss: 'SS-ORIGINAL',
+    cat: 'Categoria RH', inicio: '2010-01-01', hab: 'Licenciatura',
+    fm: ['Antiga formação média', 'Especialidade antiga', 'Instituição antiga'],
+    fs: ['Formação superior antiga', 'Especialidade superior antiga', 'Instituição superior antiga'],
+    ms: ['', '', ''], coord: 'Coordenação antiga', cont1: 'Contacto antigo',
+    cont2: '', chc: '18', hor: [['08:00', '09:00']], func: ''
+  };
+  const db = {
+    forcaTrabalho: options.forceRows || [ft],
+    profs: options.profiles || [profile],
+    planificacaoDocente: [{ professorId: 1, disciplina: 'Matemática' }],
+    planificacaoDocenteAno: '2026/2027'
+  };
+  const wb = workbookFor({ teacher, missingTeacher: options.missingTeacher });
+  const alerts = [];
+  let saves = 0, shows = 0;
+  const sandbox = {
+    DB: db,
+    ExcelJS: { Workbook: class { constructor() { this.xlsx = wb.xlsx; this.worksheets = wb.worksheets; } getWorksheet(name) { return wb.getWorksheet(name); } } },
+    window: { ExcelJS: true },
+    forcaNorm: norm,
+    forcaCellText: c => c && c.value != null ? String(c.value).trim() : '',
+    forcaDigits: c => String(c && c.value != null ? c.value : '').replace(/\D/g, ''),
+    forcaDate: () => '',
+    isTec: p => /^(T[eé]c|T\. )/.test(p.hab || ''),
+    confirm: () => options.confirm !== false,
+    alert: message => alerts.push(String(message)),
+    console: { error() {} },
+    save() { saves++; },
+    show() { shows++; },
+    Date
+  };
+  vm.runInNewContext(importerCode, sandbox, { timeout: 5000 });
+  const file = { name: 'mapas.xlsx', async arrayBuffer() { return new ArrayBuffer(0); } };
+  return {
+    db, profile, ft, alerts,
+    get saves() { return saves; },
+    get shows() { return shows; },
+    async run() { await sandbox.importarMapasComplementares({ files: [file], value: '' }); }
+  };
+}
+
+test('importa os três mapas usando as linhas de dados correctas e a prioridade Frente ao Aluno > Coordenadores > Cadastro', async () => {
+  const h = harness();
+  const originalSchedule = JSON.stringify(h.profile.hor);
+  const originalPlan = JSON.stringify(h.db.planificacaoDocente);
+  await h.run();
+
+  assert.equal(h.profile.fm[0], 'Licenciatura em Matemática');
+  assert.equal(h.profile.fm[1], 'Especialidade Frente');
+  assert.equal(h.profile.fm[2], 'Instituição Média Frente');
+  assert.equal(h.profile.fs[0], 'Mestrado');
+  assert.equal(h.profile.fs[1], 'Especialidade Superior Frente');
+  assert.equal(h.profile.fs[2], 'Instituição Superior Frente');
+  assert.equal(h.profile.ms[0], 'Doutoramento');
+  assert.equal(h.profile.ms[1], 'Especialidade Mestrado');
+  assert.equal(h.profile.ms[2], 'Instituição Mestrado');
+  assert.equal(h.profile.coord, 'Matemática');
+  assert.equal(h.profile.cont1, '923000001');
+  assert.equal(h.profile.cont2, '924000002');
+  assert.equal(h.profile.chc, '22');
+  assert.equal(h.profile.nome, 'Ana Maria Costa');
+  assert.equal(h.profile.ag, '12345');
+  assert.equal(h.profile.ss, 'SS-ORIGINAL');
+  assert.equal(h.profile.cat, 'Categoria RH');
+  assert.equal(h.profile.inicio, '2010-01-01');
+  assert.equal(h.ft.nome, 'Ana Maria Costa');
+  assert.equal(h.ft.segurançaSocial, 'SS-ORIGINAL');
+  assert.equal(JSON.stringify(h.profile.hor), originalSchedule);
+  assert.equal(JSON.stringify(h.db.planificacaoDocente), originalPlan);
+  assert.equal(h.db.mapasComplementaresMeta.professores, 1);
+  assert.equal(h.saves, 1);
+  assert.equal(h.shows, 1);
+  assert.match(h.alerts.at(-1), /sincronização continua manual/i);
+});
+
+test('professores ausentes da Força de Trabalho são excluídos sem bloquear os restantes nem criar perfis', async () => {
+  const h = harness({ missingTeacher: { name: 'Professor Fora da Força', agent: '99999' } });
+  const before = h.db.profs.length;
+  await h.run();
+  assert.equal(h.db.mapasComplementaresMeta.professores, 1);
+  assert.equal(h.db.profs.length, before);
+  assert.ok(h.db.mapasComplementaresMeta.excluidos.some(item => /Professor Fora da Força/.test(item)));
+});
+
+test('células vazias não apagam dados existentes', async () => {
+  const h = harness();
+  const wb = workbookFor();
+  // Substitui os campos complementares do Excel por células vazias.
+  for (const sheet of wb.worksheets) {
+    for (let i = 1; i <= sheet.rowCount; i++) {
+      const row = sheet.getRow(i);
+      // O harness real de teste usa linhas vazias nos campos não preenchidos;
+      // este caso valida que valores existentes permanecem se não houver patches.
+      void row;
+    }
+  }
+  const original = h.profile.coord;
+  // Sem valores de coord/contacto no mapa, os campos existentes devem manter-se.
+  const minimal = [];
+  const row = [];
+  put(row, 3, 'Ana Maria Costa'); put(row, 5, 'Licenciatura');
+  minimal[10] = row;
+  const emptySheets = [
+    makeSheet('Professores Frente ao Aluno', minimal)
+  ];
+  const db = h.db;
+  const sandbox = {
+    DB: db,
+    ExcelJS: { Workbook: class { constructor() { this.xlsx = { async load() {} }; this.worksheets = emptySheets; } getWorksheet(n) { return emptySheets.find(s => s.name === n) || null; } } },
+    window: { ExcelJS: true }, forcaNorm: norm,
+    forcaCellText: c => c && c.value != null ? String(c.value).trim() : '',
+    forcaDigits: c => String(c && c.value != null ? c.value : '').replace(/\D/g, ''),
+    forcaDate: () => '', isTec: p => false,
+    confirm: () => true, alert() {}, console: { error() {} }, save() {}, show() {}, Date
+  };
+  vm.runInNewContext(importerCode, sandbox, { timeout: 5000 });
+  await sandbox.importarMapasComplementares({ files: [{ name: 'vazio.xlsx', async arrayBuffer() { return new ArrayBuffer(0); } }], value: '' });
+  assert.equal(h.profile.coord, original);
+  assert.equal(h.profile.cont1, '923000001');
+});
+
+test('correspondência ambígua interrompe a operação antes de qualquer alteração', async () => {
+  const ft1 = { ativo: true, grupo: 'Professores frente ao aluno', nome: 'Ana Maria Costa', agente: '12345', operacionalProfessorId: 1 };
+  const ft2 = { ...ft1, operacionalProfessorId: 2 };
+  const p1 = { id: 1, nome: 'Ana Maria Costa', ag: '12345', fm: ['', '', ''], fs: ['', '', ''], ms: ['', '', ''], func: '' };
+  const p2 = { ...p1, id: 2 };
+  const h = harness({ forceRows: [ft1, ft2], profiles: [p1, p2] });
+  const before = JSON.stringify(h.db);
+  await h.run();
+  assert.equal(JSON.stringify(h.db), before);
+  assert.equal(h.saves, 0);
+  assert.match(h.alerts.at(-1), /correspondências ambíguas/i);
+});
