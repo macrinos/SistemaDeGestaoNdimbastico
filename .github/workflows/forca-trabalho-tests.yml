@@ -20,6 +20,7 @@ on:
       - 'supabase/functions/manage-users/index.ts'
       - 'tests/forca-trabalho.test.cjs'
       - 'tests/teacher-map-import.test.cjs'
+      - 'tests/teacher-sync-safety.test.cjs'
       - '.github/workflows/forca-trabalho-tests.yml'
 
 jobs:
