@@ -829,7 +829,16 @@ window.addEventListener('focus',()=>{
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active'))loadUsers();
 });
 async function _sgeGetTeacherRoster(force) {
-  if (!force && _sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
+  if (_sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
+  // Leitura local primeiro: o módulo Gestão de Professores e o sistema principal
+  // partilham a origem e a chave de armazenamento. Não consultar a rede ao abrir UI.
+  let localRoster=null;
+  try {
+    const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+    if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
+  } catch(_) {}
+  if(localRoster){_sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;}
+  if(!force)return null;
   const client = window._SB && window._SB._client;
   if (!client || !client.functions) return null;
   const {data,error} = await client.functions.invoke('manage-users',{body:{action:'get_teacher_roster'}});
@@ -989,7 +998,7 @@ function _sgeOpenTeacherDetail(p) {
 async function loadDefProfDiscs() {
   const el=document.getElementById('def-profs-list');if(!el)return;
   const users=await dbAll('users');
-  let roster=null;try{roster=await _sgeGetTeacherRoster(true);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
+  let roster=null;try{roster=await _sgeGetTeacherRoster(false);}catch(e){console.warn('[SGE] Lista central de professores:',e.message);}
   const accountUsers=users.filter(u=>u.role==='teacher'&&u.status==='approved');
   let profs=(roster&&roster.profs||[]).filter(p=>!p.func||/professor/i.test(p.func)).map(p=>{
     const assignments=_sgeTeacherAssignments(p),disciplines=[...new Set(assignments.map(x=>x.disciplina).filter(Boolean))];
