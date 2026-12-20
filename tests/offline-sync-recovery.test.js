@@ -71,6 +71,8 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
   assert.match(teachers, /addEventListener\('online'/);
   assert.match(teachers, /Sessão administrativa previamente validada/);
+  assert.match(teachers, /'x-sge-generation':String\(remoteGeneration\)/);
+  assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
 });
 
 test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
