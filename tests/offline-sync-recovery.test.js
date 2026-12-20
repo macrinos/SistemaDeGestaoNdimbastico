@@ -80,7 +80,7 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
 test('o Service Worker disponibiliza o módulo de professores e a navegação exacta offline', () => {
   assert.match(sw, /Sistema_Gestao_Professores%20\(11\)\.html/);
   assert.match(sw, /mammoth@1\.6\.0/);
-  assert.match(sw, /caches\.match\(req, \\{ ignoreSearch: true \\}\\)/);
+  assert.ok(sw.includes("caches.match(req, { ignoreSearch: true })"));
 });
 
 test('os scripts inline do módulo de professores mantêm sintaxe JavaScript válida', () => {
