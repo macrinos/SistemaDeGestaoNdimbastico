@@ -112,7 +112,10 @@ let SB = null;
 let _terAidAtivo = null; // Guarda o aid do aluno activo no Termo de Frequência
 // No mobile/PWA standalone navigator.onLine pode ser falso mesmo com internet.
 // Começar sempre com true e corrigir após verificação real em _onBDReady.
-let isOnline = true;
+let isOnline = navigator.onLine !== false;
+// Estado de conectividade partilhado entre app.js e sge-sync.js.
+window.isOnline = isOnline;
+window.__SGE_OFFLINE_MODE = !isOnline;
 let syncPending = false;
 let _lastNotasSyncAt = 0;
 const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
@@ -480,7 +483,7 @@ async function _sgeGetRegistosAnoLectivo(store, anoLectivo) {
     window._SB._clientWrite || window._SB._client ||
     (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
   );
-  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
     const rows = [];
     const ids = new Set();
     const pageSize = 1000;
@@ -573,7 +576,7 @@ async function getAllNotasAno() {
   );
 
   // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
-  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
     try {
       let consulta = cliente.from('notas').select('id,data');
       if (_anoActivo) {
@@ -1247,6 +1250,8 @@ function _onSupabaseReady() {
   // Respeitar imediatamente o estado de rede do navegador; não presumir Online
   // durante o arranque offline (incluindo PWA instalada).
   isOnline = navigator.onLine !== false;
+  window.isOnline = isOnline;
+  window.__SGE_OFFLINE_MODE = !isOnline;
   updateSBStatus(isOnline ? 'online' : 'offline');
 
   // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
@@ -1438,6 +1443,8 @@ function initSupabase() {
   }
   window.addEventListener('online', () => {
     isOnline = true;
+    window.isOnline = true;
+    window.__SGE_OFFLINE_MODE = false;
     updateSBStatus('online');
     if (SB && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
@@ -1451,8 +1458,11 @@ function initSupabase() {
     }
   });
   window.addEventListener('offline', () => {
-    // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
-    setTimeout(() => { if (!navigator.onLine) { isOnline = false; updateSBStatus('offline'); } }, 2000);
+    // Bloquear imediatamente pedidos remotos; não aguardar debounce quando a rede cai.
+    isOnline = false;
+    window.isOnline = false;
+    window.__SGE_OFFLINE_MODE = true;
+    updateSBStatus('offline');
   });
 }
 
@@ -7787,7 +7797,7 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
   let listaRemota;
   try {
     const raw=_sgeConselhoRawClient();
-    if(!raw||typeof raw.rpc!=='function'||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
+    if(!raw||typeof raw.rpc!=='function'||navigator.onLine===false||!isOnline||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
     const resposta=await raw.rpc('sge_conselho_decisoes_ano',{p_ano:anoKey});
     if(resposta.error)throw resposta.error;
     listaRemota=Array.isArray(resposta.data)?resposta.data:[];
