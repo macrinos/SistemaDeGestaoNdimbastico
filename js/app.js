@@ -13807,6 +13807,14 @@ ${riscoHTML}
   // BLOQUEIO DE DESISTIDOS — botão manual, tempo real, admin + professores
   // ══════════════════════════════════════════════════════════════════════
   (function _initBloqueioDesistidos() {
+    // Este bloco pode ser alcançado novamente durante re-inicializações da UI.
+    // Garantir um único listener por sessão e nunca iniciar Realtime offline.
+    if (window.__sgeBloqueioDesistidosBooted) return;
+    window.__sgeBloqueioDesistidosBooted = true;
+    let listenerStarted = false;
+    let listenerFailed = false;
+    let unsubscribeBloqueioDesistidos = null;
+
     const btn = document.getElementById('btn-editar-desistidos');
 
     // ── Actualiza o texto/cor do botão conforme o estado global ──
@@ -13857,7 +13865,7 @@ ${riscoHTML}
       // IDB local
       try { await dbPut('cfg', cfgObj); } catch(e) {}
       // Supabase Realtime
-      if (SB && isOnline) {
+      if (SB && isOnline && navigator.onLine !== false && !window.__SGE_OFFLINE_MODE) {
         try {
           const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = SB;
           await _setDoc(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), cfgObj);
@@ -13883,14 +13891,15 @@ ${riscoHTML}
     // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
     // Aguarda até SB estar disponível (pode ser assíncrono)
     function _iniciarListener() {
-      if (!SB || typeof SB.onSnapshot !== 'function') {
-        // Tentar novamente em 2 segundos
-        setTimeout(_iniciarListener, 2000);
-        return;
-      }
+      if (listenerStarted || listenerFailed) return;
+      // Sem rede: o estado local já foi carregado do IndexedDB; não criar
+      // subscrições nem ciclos de espera/repetição em segundo plano.
+      if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+      if (!SB || typeof SB.onSnapshot !== 'function') return;
+      listenerStarted = true;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
-        _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
+        unsubscribeBloqueioDesistidos = _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
           try {
             let cfgData = null;
             // Compatível com Supabase onSnapshot
@@ -13910,13 +13919,25 @@ ${riscoHTML}
             console.warn('[SGE] Listener bloqueio desistidos erro interno:', e.message || e);
           }
         }, (err) => {
-          console.warn('[SGE] Listener bloqueio desistidos:', err.message || err);
+          // A falha de Realtime encerra esta tentativa; não voltar a registar
+          // listeners a cada re-render/abertura de separador.
+          listenerFailed = true;
+          if (typeof unsubscribeBloqueioDesistidos === 'function') {
+            try { unsubscribeBloqueioDesistidos(); } catch (_) {}
+          }
+          if (navigator.onLine !== false && !window.__SGE_OFFLINE_MODE) {
+            console.warn('[SGE] Listener bloqueio desistidos desactivado:', err.message || err);
+          }
         });
       } catch(e) {
+        listenerFailed = true;
         console.warn('[SGE] _iniciarListener bloqueio desistidos:', e.message || e);
       }
     }
 
+    // Aguardar inicialização real do Supabase ou regresso da ligação, sem polling.
+    window.addEventListener('supabase-ready', _iniciarListener);
+    window.addEventListener('online', _iniciarListener);
     _iniciarListener();
   })();
   
