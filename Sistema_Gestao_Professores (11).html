@@ -470,14 +470,16 @@ show();
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
  const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';
  const btn=()=>document.getElementById('btn-cloud-sync');
- function autoSyncEnabled(){
+ function autoSyncInterval(){
+  const allowed=[300000,1800000,3600000,86400000,0];
   try{
    const stored=localStorage.getItem('sge_autosync_interval');
-   if(stored===null||stored==='')return true;
+   if(stored===null||stored==='')return 300000;
    const interval=Number(stored);
-   return !Number.isFinite(interval)||interval!==0;
-  }catch(_){return false;}
+   return allowed.includes(interval)?interval:300000;
+  }catch(_){return 0;}
  }
+ function autoSyncEnabled(){return autoSyncInterval()>0;}
  function status(message,error){
   const el=document.getElementById('cloud-status');
   if(el){el.textContent=message;el.style.color=error?'#ffd1d1':'#d9fbe5';}
@@ -598,10 +600,12 @@ show();
  window.__SGE_TEACHERS_QUEUE_SYNC=function(){
   if(!booted||!cloudRosterReady||!autoSyncEnabled())return;
   clearTimeout(timer);
+  const delay=autoSyncInterval();
+  if(!delay)return;
   timer=setTimeout(async function(){
    if(!autoSyncEnabled())return;
    try{await saveRemote();}catch(e){console.error('[SGE-TEACHERS] Sincronização automática falhou:',e.message||e);}
-  },900);
+  },delay);
  };
  async function start(){
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
