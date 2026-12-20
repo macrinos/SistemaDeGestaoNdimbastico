@@ -680,6 +680,8 @@ function _muxGetOrCreate(col) {
   }
 
   function _connect() {
+    // Nunca abrir/reabrir canais Realtime sem conectividade confirmada.
+    if (navigator.onLine === false || window.__SGE_OFFLINE_MODE === true) return;
     if (!_supabaseClient || entry.dead || entry.listeners.size === 0) return;
     if (entry.channel) {
       try { _supabaseClient.removeChannel(entry.channel); } catch(_) {}
@@ -704,6 +706,8 @@ function _muxGetOrCreate(col) {
           try { _supabaseClient.removeChannel(ch); } catch(_) {}
           entry.channel = null;
 
+          // O estado offline não consome tentativas nem agenda reconexões.
+          if (navigator.onLine === false || window.__SGE_OFFLINE_MODE === true) return;
           if (entry.listeners.size === 0) return;
           entry.retryCount++;
 
@@ -771,6 +775,26 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     }
   };
 }
+
+// Suspender sockets Realtime quando a ligação cai; retomar apenas no evento online.
+window.addEventListener('offline', () => {
+  Object.values(_tableMux).forEach(entry => {
+    clearTimeout(entry.retryTimer);
+    entry.retryTimer = null;
+    if (entry.channel) {
+      try { if (_supabaseClient) _supabaseClient.removeChannel(entry.channel); } catch (_) {}
+      entry.channel = null;
+    }
+  });
+});
+window.addEventListener('online', () => {
+  if (window.__SGE_OFFLINE_MODE === true) return;
+  Object.values(_tableMux).forEach(entry => {
+    if (!entry.dead && entry.listeners.size && typeof entry.connect === 'function') {
+      entry.connect();
+    }
+  });
+});
 
 async function enableNetwork()  { return true; }
 async function disableNetwork() {

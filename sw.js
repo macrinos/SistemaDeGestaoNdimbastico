@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.10-offline-cache-query-fix-20261220';
+const SW_VERSION = 'sge-v6.12-manual-sync-offline-notices-20261220';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -110,9 +110,17 @@ self.addEventListener('install', function(event) {
       );
     }).then(function() {
       console.log('[SGE-SW] Pre-cache concluído.');
-      return self.skipWaiting();
+      // Na primeira instalação assumir o controlo; actualizações ficam em espera
+      // até o utilizador confirmar explicitamente no aviso da aplicação.
+      if (!self.registration.active) return self.skipWaiting();
+      return undefined;
     })
   );
+});
+
+// Activar uma actualização apenas após confirmação explícita do utilizador.
+self.addEventListener('message', function(event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 // ── ACTIVATE ─────────────────────────────────────────────────────────────
@@ -153,23 +161,25 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML) → Network-first com fallback para cache
+  // Navegação (HTML) → Cache-first: após a primeira instalação, abrir a
+  // cópia local sem aguardar uma tentativa de rede. Se ainda não existir cache,
+  // obter da rede e guardar para os acessos seguintes.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).then(function(resp) {
-        if (resp.ok) {
-          const clone = resp.clone();
-          caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
-        }
-        return resp;
-      }).catch(function() {
-        // Os scripts e estilos são solicitados com parâmetros ?v=...
-        // enquanto o pré-cache guarda os caminhos sem query string.
-        // Ignorar a pesquisa permite reutilizar o asset pré-cacheado offline.
-        return caches.match(req, { ignoreSearch: true }).then(function(page) {
-          if (page) return page;
+      caches.match(req, { ignoreSearch: true }).then(function(cachedPage) {
+        if (cachedPage) return cachedPage;
+        return fetch(req).then(function(resp) {
+          if (resp.ok) {
+            const clone = resp.clone();
+            caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
+          }
+          return resp;
+        }).catch(function() {
           return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true });
+            return cached || caches.match('/', { ignoreSearch: true }) ||
+              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+              });
           });
         });
       })

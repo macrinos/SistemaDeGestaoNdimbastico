@@ -79,17 +79,8 @@ function _registerSW() {
   navigator.serviceWorker.register('/sw.js', { scope: '/' })
     .then(reg => {
       console.log('[SGE PWA] ✅ Service Worker registado:', reg.scope);
-      // Notificar SW de nova versão disponível
-      reg.addEventListener('updatefound', () => {
-        const nw = reg.installing;
-        if (!nw) return;
-        nw.addEventListener('statechange', () => {
-          if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-            console.log('[SGE PWA] Nova versão disponível — a actualizar...');
-            nw.postMessage({ type: 'SKIP_WAITING' });
-          }
-        });
-      });
+      // A confirmação de actualização é gerida pelo aviso explícito do index.html.
+      // Não activar nem substituir o Service Worker automaticamente no mobile.
     })
     .catch(e => console.warn('[SGE PWA] SW não registado:', e.message));
 }
@@ -367,7 +358,7 @@ function _initMobileNav() {
       } catch (error) {
         console.error('[SGE-MOBILE-SYNC]', error);
         if (typeof window.toast === 'function') {
-          window.toast('⚠️ Sincronização incompleta: ' + (error && error.message || error),'warning',7000);
+          window.toast('⚠️ Sincronização incompleta: ' + (error && error.message || error),'warning',5000);
         }
       } finally {
         syncBtn.disabled = false;
@@ -535,7 +526,8 @@ function _initMobileNav() {
     }
   };
 
-  setInterval(_sync, 1500); // fallback para alterações que o MutationObserver não capture
+  // Sincronização inicial da interface mobile; alterações seguintes são
+  // propagadas pelo MutationObserver, sem ciclo permanente de CPU.
   setTimeout(_sync, 800);
 
   // ── MutationObserver: reagir imediatamente a mudanças de texto/atributos nos badges ──
@@ -555,7 +547,15 @@ function _initMobileNav() {
         document.querySelector('#sidebar')
     ].filter(Boolean);
 
-    const _mo = new MutationObserver(() => _sync());
+    let _syncScheduled = false;
+    const _mo = new MutationObserver(() => {
+      if (_syncScheduled) return;
+      _syncScheduled = true;
+      requestAnimationFrame(() => {
+        _syncScheduled = false;
+        _sync();
+      });
+    });
     _moTargets.forEach(el => {
       _mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class','src','style'] });
     });

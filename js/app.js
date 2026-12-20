@@ -112,7 +112,10 @@ let SB = null;
 let _terAidAtivo = null; // Guarda o aid do aluno activo no Termo de Frequência
 // No mobile/PWA standalone navigator.onLine pode ser falso mesmo com internet.
 // Começar sempre com true e corrigir após verificação real em _onBDReady.
-let isOnline = true;
+let isOnline = navigator.onLine !== false;
+// Estado de conectividade partilhado entre app.js e sge-sync.js.
+window.isOnline = isOnline;
+window.__SGE_OFFLINE_MODE = !isOnline;
 let syncPending = false;
 let _lastNotasSyncAt = 0;
 const NOTAS_SYNC_INTERVAL = 10000; // 10 s entre sincronizacoes manuais de notas (onSnapshot faz o tempo real)
@@ -480,7 +483,7 @@ async function _sgeGetRegistosAnoLectivo(store, anoLectivo) {
     window._SB._clientWrite || window._SB._client ||
     (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
   );
-  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
     const rows = [];
     const ids = new Set();
     const pageSize = 1000;
@@ -573,7 +576,7 @@ async function getAllNotasAno() {
   );
 
   // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
-  if (cliente && typeof cliente.from === 'function' && !window.__SGE_OFFLINE_MODE) {
+  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
     try {
       let consulta = cliente.from('notas').select('id,data');
       if (_anoActivo) {
@@ -1247,6 +1250,8 @@ function _onSupabaseReady() {
   // Respeitar imediatamente o estado de rede do navegador; não presumir Online
   // durante o arranque offline (incluindo PWA instalada).
   isOnline = navigator.onLine !== false;
+  window.isOnline = isOnline;
+  window.__SGE_OFFLINE_MODE = !isOnline;
   updateSBStatus(isOnline ? 'online' : 'offline');
 
   // FIX3: Carregar estado persistido de bloqueio de desistidos do IDB ao arrancar
@@ -1261,28 +1266,10 @@ function _onSupabaseReady() {
 }
 
 function _iniciarListeners() {
-  // O listener de licença arranca sempre (necessário para revogação imediata).
-  // Sem licenças externas ou painel central.
-  if (_sbManualPaused) {
-    console.log('[SGE] BD pausada manualmente — listeners de dados não iniciados.');
-    _atualizarBotaoPausa();
-    return;
-  }
-  // Listeners de dados (alunos, notas, users, cfg, permissões) geridos pelo sge-sync.js
-  // que garante sincronização sem duplicação. Apenas o histórico de professores
-  // e a sincronização inicial do Supabase são geridos aqui.
-  _iniciarListenerHistoricoProfessores();
-  // sge-sync.js gere: _iniciarListenerAlunosTempoReal, _iniciarListenerNotasTempoReal,
-  // _iniciarListenerUsersTempoReal, _iniciarListenerUsersPendentes, _iniciarListenerCfgTempoReal
-  // Se sge-sync.js não estiver disponível, activar listeners de fallback
-  if (!window.SGESync || !window.SGESync.estaActivo()) {
-    _iniciarListenerNotasTempoReal();
-    _iniciarListenerAlunosTempoReal();
-    _iniciarListenerUsersTempoReal();
-    _iniciarListenerCfgTempoReal();
-    _iniciarListenerUsersPendentes();
-  }
-  // Local-First: não descarregar dados remotos durante o arranque. A sincronização é manual.
+  // Compatibilidade com chamadas antigas: não criar listeners/polling remotos.
+  // A recepção de dados é feita exclusivamente pelo botão ☁️ Sync.
+  if (_sbManualPaused) _atualizarBotaoPausa();
+  console.log('[SGE] Listeners remotos suspensos — sincronização manual activa.');
 }
 
 // ── Listener em tempo real para alunos ──────────────────────────────────────
@@ -1456,6 +1443,8 @@ function initSupabase() {
   }
   window.addEventListener('online', () => {
     isOnline = true;
+    window.isOnline = true;
+    window.__SGE_OFFLINE_MODE = false;
     updateSBStatus('online');
     if (SB && _getAutoSyncInterval() > 0) {
       setTimeout(async () => {
@@ -1469,8 +1458,11 @@ function initSupabase() {
     }
   });
   window.addEventListener('offline', () => {
-    // Aguardar 2s antes de marcar offline — no mobile PWA o evento é pouco fiável
-    setTimeout(() => { if (!navigator.onLine) { isOnline = false; updateSBStatus('offline'); } }, 2000);
+    // Bloquear imediatamente pedidos remotos; não aguardar debounce quando a rede cai.
+    isOnline = false;
+    window.isOnline = false;
+    window.__SGE_OFFLINE_MODE = true;
+    updateSBStatus('offline');
   });
 }
 
@@ -1504,50 +1496,17 @@ function _marcarQuotaExcedida(origem) {
     SB.disableNetwork(SB.db).catch(() => {});
   }
 
-  // ── Reset automático à meia-noite (quota renova a 00:00 UTC) ────
-  // Calcula ms até à próxima meia-noite UTC + 5 min de margem
-  (function _agendarResetQuotaMeiaNoite() {
-    const _agora = new Date();
-    const _amanha = new Date(Date.UTC(_agora.getUTCFullYear(), _agora.getUTCMonth(), _agora.getUTCDate() + 1, 0, 5, 0)); // 00:05 UTC
-    const _msAteMeiaNoite = _amanha.getTime() - Date.now();
-    console.log('[quota] Reset automático agendado para', _amanha.toISOString(), '(em', Math.round(_msAteMeiaNoite/60000), 'min)');
-    setTimeout(async () => {
-      if (!_quotaExcedida) return; // já foi resolvido manualmente
-      console.log('[quota] A tentar reset automático de quota (meia-noite UTC)...');
-      _quotaExcedida = false;
-      _quotaBackoffUntil = 0;
-      if (SB && SB.enableNetwork) {
-        try { await SB.enableNetwork(SB.db); } catch(_) {}
-      }
-      // Testar ligação antes de reactivar listeners
-      try {
-        await _probeFbConnectivity();
-        if (_fbReallyOnline) {
-          _iniciarListeners && _iniciarListeners();
-          typeof iniciarAutoSyncPeriodico === 'function' && iniciarAutoSyncPeriodico();
-          updateSBStatus('online');
-          const ss = document.getElementById('sync-status');
-          if (ss) ss.textContent = '✅ BD reactivada automaticamente (nova quota diária).';
-          toast('✅ Sincronização reactivada (nova quota disponível).', 'success', 5000);
-        } else {
-          // Sem acesso ao servidor — reagendar para a próxima hora
-          _quotaExcedida = true;
-          _agendarResetQuotaMeiaNoite();
-        }
-      } catch(e) {
-        _quotaExcedida = true;
-        _agendarResetQuotaMeiaNoite();
-      }
-    }, _msAteMeiaNoite);
-  })();
+  // A quota não é revalidada automaticamente. O utilizador pode tentar
+  // novamente através do controlo explícito de ligação/Sync.
 
   // Mostrar aviso persistente na UI
   updateSBStatus('offline');
+  // Não deixar avisos fixos de indisponibilidade na interface.
+  // A luz de estado permanece como único indicador contínuo; a mensagem é temporária.
   const ss = document.getElementById('sync-status');
-  if (ss) ss.innerHTML = '⚠️ <strong>Limite da BD excedido.</strong> Todos os dados locais estão seguros. '
-    + '<button onclick="_tentarReactivarListeners()" style="margin-left:8px;padding:2px 10px;border-radius:6px;border:1px solid var(--ac);background:transparent;color:var(--ac);cursor:pointer;font-size:11px">🔄 Tentar novamente</button>';
+  if (ss) ss.textContent = '';
 
-  toast('⚠️ Limite da BD excedido. O sistema continua a funcionar offline. Os dados são guardados localmente.', 'warning', 8000);
+  toast('⚠️ Limite da BD excedido. Os dados locais estão preservados. Use ☁️ Sync para voltar a tentar.', 'warning', 5000);
 }
 
 // ─── Forçar reconexão Supabase (útil quando o cliente fica em estado inconsistente) ─
@@ -1735,8 +1694,9 @@ function _actualizarContadoresPausa() {
 
 let _contadoresTimer = null;
 function _iniciarTimerContadores() {
-  if (_contadoresTimer) return;
-  _contadoresTimer = setInterval(_actualizarContadoresPausa, 2000);
+  if (_contadoresTimer) clearInterval(_contadoresTimer);
+  _contadoresTimer = null;
+  _actualizarContadoresPausa();
 }
 _iniciarTimerContadores();
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1746,13 +1706,10 @@ let _histPollingTimer = null;
 let _histPollingInterval = 5 * 60 * 1000; // verificar histórico de professores a cada 5 minutos
 
 function _iniciarListenerHistoricoProfessores() {
-  // Substituir onSnapshot (consome quota por cada doc recebido) por polling espaçado
-  if (!SB || _isQuotaExcedida()) return;
-  // Cancelar polling anterior se existir
+  // O histórico é carregado do IndexedDB. Actualizações remotas só entram
+  // através de ☁️ Sync, evitando consultas periódicas em segundo plano.
   if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
-  // Primeira verificação após 1 minuto (não imediatamente ao iniciar)
-  _histPollingTimer = setInterval(_pollHistoricoProfessores, _histPollingInterval);
-  console.log('[historico] Polling activado — a verificar a cada 5 minutos (modo poupança de quota).');
+  return;
 }
 
 async function _pollHistoricoProfessores() {
@@ -1866,8 +1823,11 @@ function updateSBStatus(status) {
     if (dot) dot.classList.add('pulse');
   } else {
     el.className = 'offline';
-    if (txt) txt.textContent = 'Offline · Local';
+    // Estado offline contínuo apenas pela luz vermelha, sem texto fixo.
+    if (txt) txt.textContent = '';
     if (dot) dot.classList.remove('pulse');
+    const syncNotice = document.getElementById('sync-status');
+    if (syncNotice) syncNotice.textContent = '';
   }
 }
 
@@ -2253,21 +2213,14 @@ function iniciarAutoSyncPeriodico() {
 }
 
 function _getAutoSyncInterval() {
-  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
-  try {
-    const guardado = localStorage.getItem('sge_autosync_interval');
-    if (guardado !== null && guardado !== '') {
-      const valorGuardado = Number(guardado);
-      if (permitidos.includes(valorGuardado)) return valorGuardado;
-    }
-  } catch(_) {}
-  return 300000;
+  // Política Local-First: nenhuma sincronização automática em segundo plano.
+  // O utilizador pode sincronizar exclusivamente através do botão ☁️ Sync.
+  return 0;
 }
 
 function _setAutoSyncInterval(ms) {
-  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
-  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 300000;
-  try { localStorage.setItem('sge_autosync_interval', String(intervalo)); } catch(_) {}
+  // Manter compatibilidade com a interface antiga, mas não permitir polling.
+  try { localStorage.setItem('sge_autosync_interval', '0'); } catch(_) {}
 }
 
 function _atualizarStatusAutoSync() {
@@ -2277,7 +2230,7 @@ function _atualizarStatusAutoSync() {
   const qHoje = (typeof _quotaOpsToday === 'function') ? _quotaOpsToday() : 0;
   if (v === 0) {
     el.innerHTML = '🚫 <strong>Desligada</strong> — sem verificações periódicas nem envios automáticos. '
-      + 'A sincronização manual e a recepção em tempo real continuam disponíveis.';
+      + 'Os dados remotos são actualizados apenas através de ☁️ Sync.';
   } else {
     const labels = {300000:'5 minutos',1800000:'30 minutos',3600000:'1 hora',86400000:'24 horas'};
     const label = labels[v] || Math.round(v/60000)+' min';
@@ -2305,48 +2258,92 @@ async function _marcarDocsPendentes() {
 
 // syncToSupabase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
 async function syncToSupabase(silent) {
-  // A sincronização manual deve tentar o Supabase mesmo quando navigator.onLine
-  // deixou isOnline=false por engano (comum em PWA/redes móveis).
-  // A conectividade real será determinada pelo resultado das operações Supabase.
+  // Sync manual único para desktop e mobile: primeiro receber dados remotos,
+  // depois enviar/reconciliar alterações locais pendentes.
   if (!SB) {
-    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning');
+    if (!silent) toast('Supabase ainda não está inicializado. Recarregue o sistema e tente novamente.', 'warning', 5000);
     return;
   }
   if (_isQuotaExcedida()) {
-    if (!silent) toast('⚠️ Quota excedida. Clique em "Tentar novamente" no painel de sync.', 'warning');
+    if (!silent) toast('⚠️ Quota excedida. Verifique o painel de sincronização.', 'warning', 5000);
     return;
   }
   if (window._isSupabaseManualPaused && window._isSupabaseManualPaused()) {
-    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning');
+    if (!silent) toast('⏸️ A sincronização está pausada nas definições do Supabase.', 'warning', 5000);
     return;
   }
+
   const ss = document.getElementById('sync-status');
   updateSBStatus('syncing');
-  if (ss) ss.textContent = '🔄 A sincronizar (envio + recepção)...';
+  if (ss) ss.textContent = '🔄 A receber e sincronizar dados...';
+
   try {
-    // 1. A sincronização manual ignora o intervalo e inclui todas as filas.
+    // 1. Persistir localmente a auditoria pendente. O envio ocorre apenas
+    // nesta acção explícita.
+    await _flushLogQueue();
+
+    // 2. Descarregar primeiro alunos, notas, utilizadores e configurações
+    // através da mesma rotina usada no botão mobile. Isto garante que um
+    // dispositivo novo recebe os dados antes da reconciliação de saída.
+    const service = window.SGESync;
+    if (!service || typeof service.sincronizarAgora !== 'function' ||
+        typeof service.sincronizarTudo !== 'function') {
+      throw new Error('O serviço de sincronização manual não está disponível.');
+    }
+
+    const recebido = await service.sincronizarAgora({ manual: true });
+    if (!recebido || recebido.ok !== true) {
+      const reason = recebido && recebido.reason === 'offline-or-unavailable'
+        ? 'Não foi possível estabelecer ligação ao Supabase. Os dados locais foram preservados.'
+        : recebido && recebido.reason === 'sync-in-progress'
+          ? 'Já existe uma sincronização em curso.'
+          : recebido && recebido.blocked
+            ? 'A validação de segurança não foi concluída. Tente novamente.'
+            : 'A recepção dos dados remotos não foi concluída.';
+      throw new Error(reason);
+    }
+
+    // 3. Preservar o envio da fila legada (comunicados/conversas, etc.).
     if (_syncQueue.size) {
       await flushSyncQueue(true, true);
-      if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+      if (_syncQueue.size) {
+        throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+      }
     }
-    // 2. Reconciliar os registos locais com o servidor.
-    if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-      const resultadoEnvio = await window.SGESync.sincronizarTudo({ silent: true });
-      if (resultadoEnvio && (resultadoEnvio.falhas || resultadoEnvio.offline)) throw new Error('Alguns registos não foram enviados; permanecem pendentes para nova tentativa.');
-    } else {
-      await _syncAllUnsyncedDocs(true, true);
+
+    // 4. Enviar/reconciliar as alterações locais e as eliminações pendentes.
+    const resultado = await service.sincronizarTudo({ silent: true });
+    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
+      throw new Error('Algumas alterações não foram confirmadas; permanecem pendentes neste dispositivo.');
     }
-    // 2. Receber dados novos sem os voltar a colocar na fila de saída.
-    const anteriorSupressao = window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    try { await syncFromSupabase(true); }
-    finally { window.__SGE_SUPPRESS_AUTO_SYNC = anteriorSupressao || false; }
-    if (ss) ss.textContent = '✅ Sincronização completa – ' + new Date().toLocaleTimeString('pt-AO');
-    if (!silent) toast('✅ Sincronização bidirecional concluída!', 'success');
+    const pendentes = typeof service.flushPendentes === 'function'
+      ? await service.flushPendentes(true) : null;
+    const falhasPendentes = Number(pendentes && pendentes.alteracoes &&
+      pendentes.alteracoes.falhas ? pendentes.alteracoes.falhas.length : 0);
+    if (falhasPendentes) {
+      throw new Error(falhasPendentes + ' operação(ões) continuam pendentes de envio.');
+    }
+
+    _invalidarCache();
+    if (ss) ss.textContent = '✅ Sincronização completa — ' +
+      new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.', 'success', 5000);
+
+    // Actualizar imediatamente a vista activa com os dados acabados de receber.
+    const active = document.querySelector('.tab-pane.active');
+    const tabId = active ? active.id.replace('tab-', '') : '';
+    const reload = {
+      dashboard: 'loadDash', alunos: 'loadAlunos', minipautas: 'loadMP',
+      pautastrim: 'loadPT', pautageral: 'loadPG', estatistica: 'loadEst',
+      boletim: 'loadBol', users: 'loadUsers'
+    };
+    if (reload[tabId] && typeof window[reload[tabId]] === 'function') {
+      await window[reload[tabId]]();
+    }
   } catch(e) {
     console.error('[syncToSupabase] Erro:', e);
-    if (ss) ss.textContent = '❌ Erro: ' + (e.message || e);
-    if (!silent) toast('Erro na sincronização: ' + (e.message || e), 'error');
+    if (ss) ss.textContent = '';
+    if (!silent) toast('⚠️ Sincronização incompleta: ' + (e.message || e), 'warning', 5000);
   } finally {
     updateSBStatus(isOnline ? 'online' : 'offline');
   }
@@ -2954,7 +2951,6 @@ async function iniciarSessaoUI(user) {
 
   // For teachers: load permissions from BD first
   if (user.role === 'teacher') {
-    await carregarPermissoesDoSupabase();
     await _sgeRestrictTeacherLocalCache();
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
@@ -2962,10 +2958,8 @@ async function iniciarSessaoUI(user) {
     await _sgePopulateMiniPautaTeacherFilters();
   }
 
-  // Buscar os dados permitidos pela sessão e pelas políticas RLS
-  if (SB && isOnline) {
-    await syncFromSupabase(true, { legacyHistoryOnly: true });
-  }
+  // Não descarregar dados automaticamente ao iniciar sessão.
+  // O cache local mantém a aplicação operacional; ☁️ Sync recebe alterações remotas.
   // Tab já foi definida para dashboard antes de mostrar o sistema (sem piscadela)
   // Apenas actualizar o título e carregar os dados do dashboard
   const _pt = document.getElementById('page-title');
@@ -3027,11 +3021,11 @@ async function _flushLogQueue() {
     const entry = _logQueue[0];
     try {
       if (DB && DB.objectStoreNames.contains('historico')) {
-        fbWrite('historico', entry.id, entry); // BD primeiro
-        await dbPut('historico', entry);  // IndexedDB cache
+        // Persistir primeiro no IndexedDB; o envio remoto fica reservado ao Sync.
+        await dbPut('historico', entry);
         _logQueue.shift();
       } else {
-        break; // DB still not ready, try again later
+        break; // DB ainda não está pronta; preservar a entrada em memória.
       }
     } catch(e) {
       console.warn('[historico] Erro ao guardar entrada:', e);
@@ -3041,9 +3035,8 @@ async function _flushLogQueue() {
     }
   }
   _logFlushing = false;
-  // Sincronizar histórico na BD
-  if (_logQueue.length > 0) setTimeout(_flushLogQueue, 2000);
-  else scheduleAutoSync();
+  // Não repetir automaticamente: as entradas ficam pendentes para o próximo Sync.
+  if (_logQueue.length > 0) console.warn('[historico] Entradas aguardam persistência local/Sync explícito.');
 }
 
 function logAction(tipo, area, descricao, opcoes) {
@@ -5437,6 +5430,12 @@ function calcMediaGeralBulk(alunos, notas, ano) {
 window.calcMediaGeralBulk = calcMediaGeralBulk;
 
 function renderDashCharts(alunos,notas){
+  // Os gráficos são complementares: a ausência da biblioteca externa (por exemplo,
+  // em arranque offline sem Chart.js em cache) nunca pode interromper o Painel.
+  if (typeof Chart !== 'function') {
+    ['ch-cls','ch-sex','ch-tri','ch-dis'].forEach(id => destroyChart(id));
+    return;
+  }
   destroyChart('ch-cls'); destroyChart('ch-sex'); destroyChart('ch-tri'); destroyChart('ch-dis');
   const cc={}; alunos.forEach(a=>{ cc[cls(a.classe)] = (cc[cls(a.classe)]||0)+1; });
   const ctx1=$('ch-cls');
@@ -7187,7 +7186,17 @@ function _sgeAssignmentsForTeacher(t){
  }
  return out;
 }
-async function _sgeLoadTeacherRoster(force){
+async function _sgeLoadTeacherRoster(force, localOnly){
+ if(localOnly){
+  if(_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<30000)return _sgeTeacherRosterCache;
+  try{
+   const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
+   if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm)){
+    _sgeTeacherRosterCache=local;_sgeTeacherRosterCacheAt=Date.now();return local;
+   }
+  }catch(_){}
+  return null;
+ }
  const client=window._SB&&window._SB._client;
  if(!client)return null;
  if(!force&&_sgeTeacherRosterCache&&Date.now()-_sgeTeacherRosterCacheAt<15000)return _sgeTeacherRosterCache;
@@ -7294,7 +7303,8 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
 }
 window._sgeGetMiniPautaTeachers = _sgeGetMiniPautaTeachers;
 async function _sgeLoadTeacherDashboardStats(){
- const roster=await _sgeLoadTeacherRoster(true);
+ // O Menu Principal usa apenas a cópia local; nunca consulta manage-users ao abrir ou regressar ao painel.
+ const roster=await _sgeLoadTeacherRoster(false, true);
  const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
  const rows=profs.map(p=>{
   const assignments=_sgeAssignmentsForTeacher(p),groups=[];
@@ -7772,6 +7782,24 @@ function _sgeChaveDecisaoConselho(ano, alunoId, disciplina) {
 async function _sgeCarregarDecisoesConselho(ano, forcar) {
   const anoKey=String(ano||'');
   if(!anoKey)return new Map();
+
+  // Offline: nunca tentar RPC nem repetir leituras locais em cada mudança de aba.
+  // A cache em memória pode alimentar consultas; a emissão oficial continua
+  // bloqueada por _sgeExigirDecisoesConselhoActualizadas enquanto não houver
+  // confirmação remota recente.
+  if (window.__SGE_OFFLINE_MODE) {
+    window._sgeConselhoDecisoesErro=anoKey;
+    if (_sgeConselhoDecisoesPorAno.has(anoKey)) return _sgeConselhoDecisoesPorAno.get(anoKey);
+    let local=null;
+    try { local=await dbGet('cfg','__cn_decisoes_'+anoKey); } catch (_) {}
+    const mapaLocal=new Map();
+    const listaLocal=local&&Array.isArray(local.decisoes)?local.decisoes:[];
+    listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapaLocal.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+    _sgeConselhoDecisoesPorAno.set(anoKey,mapaLocal);
+    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+    return mapaLocal;
+  }
+
   const anterior=_sgeConselhoDecisoesTs.get(anoKey)||0;
   if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<15000)return _sgeConselhoDecisoesPorAno.get(anoKey);
 
@@ -7780,7 +7808,7 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
   let listaRemota;
   try {
     const raw=_sgeConselhoRawClient();
-    if(!raw||typeof raw.rpc!=='function'||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
+    if(!raw||typeof raw.rpc!=='function'||navigator.onLine===false||!isOnline||window.__SGE_OFFLINE_MODE)throw new Error('Supabase indisponível para decisões oficiais.');
     const resposta=await raw.rpc('sge_conselho_decisoes_ano',{p_ano:anoKey});
     if(resposta.error)throw resposta.error;
     listaRemota=Array.isArray(resposta.data)?resposta.data:[];
@@ -13790,6 +13818,14 @@ ${riscoHTML}
   // BLOQUEIO DE DESISTIDOS — botão manual, tempo real, admin + professores
   // ══════════════════════════════════════════════════════════════════════
   (function _initBloqueioDesistidos() {
+    // Este bloco pode ser alcançado novamente durante re-inicializações da UI.
+    // Garantir um único listener por sessão e nunca iniciar Realtime offline.
+    if (window.__sgeBloqueioDesistidosBooted) return;
+    window.__sgeBloqueioDesistidosBooted = true;
+    let listenerStarted = false;
+    let listenerFailed = false;
+    let unsubscribeBloqueioDesistidos = null;
+
     const btn = document.getElementById('btn-editar-desistidos');
 
     // ── Actualiza o texto/cor do botão conforme o estado global ──
@@ -13840,7 +13876,7 @@ ${riscoHTML}
       // IDB local
       try { await dbPut('cfg', cfgObj); } catch(e) {}
       // Supabase Realtime
-      if (SB && isOnline) {
+      if (SB && isOnline && navigator.onLine !== false && !window.__SGE_OFFLINE_MODE) {
         try {
           const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = SB;
           await _setDoc(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), cfgObj);
@@ -13866,14 +13902,15 @@ ${riscoHTML}
     // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
     // Aguarda até SB estar disponível (pode ser assíncrono)
     function _iniciarListener() {
-      if (!SB || typeof SB.onSnapshot !== 'function') {
-        // Tentar novamente em 2 segundos
-        setTimeout(_iniciarListener, 2000);
-        return;
-      }
+      if (listenerStarted || listenerFailed) return;
+      // Sem rede: o estado local já foi carregado do IndexedDB; não criar
+      // subscrições nem ciclos de espera/repetição em segundo plano.
+      if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+      if (!SB || typeof SB.onSnapshot !== 'function') return;
+      listenerStarted = true;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
-        _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
+        unsubscribeBloqueioDesistidos = _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
           try {
             let cfgData = null;
             // Compatível com Supabase onSnapshot
@@ -13893,13 +13930,25 @@ ${riscoHTML}
             console.warn('[SGE] Listener bloqueio desistidos erro interno:', e.message || e);
           }
         }, (err) => {
-          console.warn('[SGE] Listener bloqueio desistidos:', err.message || err);
+          // A falha de Realtime encerra esta tentativa; não voltar a registar
+          // listeners a cada re-render/abertura de separador.
+          listenerFailed = true;
+          if (typeof unsubscribeBloqueioDesistidos === 'function') {
+            try { unsubscribeBloqueioDesistidos(); } catch (_) {}
+          }
+          if (navigator.onLine !== false && !window.__SGE_OFFLINE_MODE) {
+            console.warn('[SGE] Listener bloqueio desistidos desactivado:', err.message || err);
+          }
         });
       } catch(e) {
+        listenerFailed = true;
         console.warn('[SGE] _iniciarListener bloqueio desistidos:', e.message || e);
       }
     }
 
+    // Aguardar inicialização real do Supabase ou regresso da ligação, sem polling.
+    window.addEventListener('supabase-ready', _iniciarListener);
+    window.addEventListener('online', _iniciarListener);
     _iniciarListener();
   })();
   
@@ -14229,10 +14278,7 @@ async function loadControlTab() {
     return;
   }
 
-  // Recarregar sempre a fonte de verdade antes de desenhar as caixas.
-  // Assim, mudar de aba não repõe os valores predefinidos do armazenamento local.
-  await carregarPermissoesDoSupabase();
-
+  // Desenhar a partir das permissões locais. A consulta remota é manual.
   const permTabsAcesso = getPermTabsAcesso();
   const permTabsEdicao = getPermTabsEdicao();
   const permBtns = getPermBtns();
@@ -14526,9 +14572,9 @@ function setupPermissoesListener() {
   // Esta função mantém o listener local como fallback caso o sge-sync.js não esteja carregado.
   if (!SB || !SB.db) return;
   if (_sbManualPaused || _isQuotaExcedida()) return;
-  // Se sge-sync.js já está activo, não criar listener duplicado
-  if (window.SGESync && window.SGESync.estaActivo()) {
-    console.log('[SGE] setupPermissoesListener: delegado ao sge-sync.js');
+  // O modo Local-First não mantém listeners remotos em segundo plano.
+  if (window.SGESync) {
+    console.log('[SGE] setupPermissoesListener: actualização reservada a ☁️ Sync.');
     return;
   }
   // Cancelar listener anterior se existir
@@ -16047,10 +16093,10 @@ async function verificarNotificacoes() {
 }
 
 function iniciarVerificacaoNotificacoes() {
-  verificarNotificacoes();
   if (_notifCheckTimer) clearInterval(_notifCheckTimer);
-  // Intervalo reduzido para 30s — garante actualização quasi-instantânea
-  _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
+  _notifCheckTimer = null;
+  // Uma leitura local por sessão. A actualização não consulta a nuvem em ciclo.
+  verificarNotificacoes();
 }
 
 let _sgeFlashTitleTimer = null;
@@ -16159,18 +16205,19 @@ async function init(){
     // ────────────────────────────────────────────────────────────────────────
 
     await initDB();
-    await _flushLogQueue(); // Processar histórico pendente
+    // Persistir localmente qualquer evento de arranque; sem envio remoto.
+    await _flushLogQueue();
     await loadCfg();
     initSupabase();
-    setupPermissoesListener(); // única chamada — duplicata removida (causava 2 listeners na BD)
+    // Não iniciar listeners remotos durante o arranque.
     bindEvents();
     bindClearButtons();
     bindAnosAnteriores();
     bindControlTab();
     startClock();
-    await carregarPermissoesDoSupabase();
+    // As permissões locais são usadas até ao próximo Sync manual.
 
-    // INICIAR SINCRONIZAÇÃO AUTOMÁTICA A CADA 2 MINUTOS
+    // Sincronização automática desactivada por política Local-First.
     if (typeof iniciarAutoSyncPeriodico === 'function') {
       iniciarAutoSyncPeriodico();
     }
@@ -16206,10 +16253,8 @@ async function init(){
           currentUser = user;
           isVip = await calcIsVip(user); user.isVip = isVip;
           await iniciarSessaoUI(user);
-          await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor
           if (currentUser.role === 'teacher') {
-            await carregarPermissoesDoSupabase();
             aplicarPermissoesParaProfessor();
           }
           return; // Sessao restaurada, nao mostrar ecra de login
@@ -16930,16 +16975,8 @@ if (_origLoadDash) {
   // Override via prototype trick isn't possible in IIFE scope, so we hook via tab load
 }
 
-// Hook tab change para o dashboard
-const _origShowTab = typeof showTab === 'function' ? showTab : null;
-if (_origShowTab) {
-  showTab = function(tab) {
-    _origShowTab(tab);
-    if (tab === 'dashboard') {
-      setTimeout(loadDashboardComparacaoTurmas, 300);
-    }
-  };
-}
+// A comparação é carregada uma vez após o início da sessão (600 ms acima).
+// Não a recalcular em cada regresso ao Menu Principal: a rotina percorre alunos e disciplinas.
 
 // Também inicializar forgot password na tela de login
 initForgotPassword();

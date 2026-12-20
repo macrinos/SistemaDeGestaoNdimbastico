@@ -60,7 +60,10 @@
   function _currentUser()  { return window.currentUser || null; }
   function _isAdmin()      { const u = _currentUser(); return u && u.role === 'admin'; }
   function _isTeacher()    { const u = _currentUser(); return u && u.role === 'teacher'; }
-  function _isOnline()     { return window.isOnline !== false; }
+  function _isOnline()     {
+    // Fail-safe: undefined window.isOnline nunca deve ser interpretado como online.
+    return navigator.onLine !== false && window.__SGE_OFFLINE_MODE !== true && window.isOnline !== false;
+  }
   function _isSyncPaused() { return !!(window._isSupabaseManualPaused && window._isSupabaseManualPaused()); }
   function _isQuotaBlocked() { return !!(window._isQuotaExcedida && window._isQuotaExcedida()); }
   function _invalidarCache(c) { if (typeof window._invalidarCache === 'function') window._invalidarCache(c); }
@@ -884,14 +887,8 @@
   };
   const _AUTO_SYNC_INTERVALS = [300000, 1800000, 3600000, 86400000, 0];
   function _getAutoSyncIntervalMs() {
-    try {
-      const stored = localStorage.getItem('sge_autosync_interval');
-      if (stored !== null && stored !== '') {
-        const value = Number(stored);
-        if (_AUTO_SYNC_INTERVALS.includes(value)) return value;
-      }
-    } catch (_) {}
-    return 300000;
+    // A fila persiste localmente; envio apenas por ☁️ Sync explícito.
+    return 0;
   }
   const _localWriteQueue = new Map();
   let _localWriteTimer = null;
@@ -922,23 +919,10 @@
   }
 
   function _scheduleResetGenerationRetry() {
-    if (_resetGenerationRetryTimer || _resetGenerationBlocked ||
-        navigator.onLine === false || window.__SGE_OFFLINE_MODE ||
-        !_currentUser()) return;
-    _resetGenerationRetryTimer = setTimeout(async () => {
-      _resetGenerationRetryTimer = null;
-      if (navigator.onLine === false || window.__SGE_OFFLINE_MODE || !_currentUser()) return;
-      const valid = await _ensureResetGeneration();
-      if (!valid) return; // Uma nova falha transitória agenda a próxima tentativa.
-      if (!_inicializado) {
-        await _arrancar();
-        return;
-      }
-      if (_getAutoSyncIntervalMs() > 0) {
-        await _flushPendingDeletes();
-        await sincronizarTudo({ silent: true });
-      }
-    }, _RESET_GENERATION_RETRY_MS);
+    // Não repetir chamadas de rede em segundo plano. A validação será tentada
+    // novamente apenas quando o utilizador iniciar ☁️ Sync.
+    if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
+    _resetGenerationRetryTimer = null;
   }
 
   // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
