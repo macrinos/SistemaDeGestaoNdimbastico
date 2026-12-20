@@ -87,6 +87,11 @@ test('offline state has no persistent text notice and quota warning is temporary
   const status = section(app, 'function updateSBStatus(status)', '// SISTEMA DE SYNC ROBUSTO');
   assert.match(status, /if \(txt\) txt\.textContent = ''/);
   assert.doesNotMatch(status, /Offline · Local/);
+  assert.match(status, /const syncNotice = document\.getElementById\('sync-status'\)/);
+  assert.match(status, /if \(syncNotice\) syncNotice\.textContent = ''/);
+  const mobile = read('js/mobile.js');
+  assert.match(mobile, /sge-mob-network-indicator\[data-state="offline"\].*#ef4444/);
+  assert.match(mobile, /'warning',5000\)/);
   const quota = section(app, 'function _marcarQuotaExcedida', '// ─── Forçar reconexão Supabase');
   assert.match(quota, /toast\([^;]*'warning', 5000\)/);
   assert.doesNotMatch(quota, /ss\.innerHTML/);
