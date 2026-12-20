@@ -1735,8 +1735,9 @@ function _actualizarContadoresPausa() {
 
 let _contadoresTimer = null;
 function _iniciarTimerContadores() {
-  if (_contadoresTimer) return;
-  _contadoresTimer = setInterval(_actualizarContadoresPausa, 2000);
+  if (_contadoresTimer) clearInterval(_contadoresTimer);
+  _contadoresTimer = null;
+  _actualizarContadoresPausa();
 }
 _iniciarTimerContadores();
 // ──────────────────────────────────────────────────────────────────────────────
@@ -1746,13 +1747,10 @@ let _histPollingTimer = null;
 let _histPollingInterval = 5 * 60 * 1000; // verificar histórico de professores a cada 5 minutos
 
 function _iniciarListenerHistoricoProfessores() {
-  // Substituir onSnapshot (consome quota por cada doc recebido) por polling espaçado
-  if (!SB || _isQuotaExcedida()) return;
-  // Cancelar polling anterior se existir
+  // O histórico é carregado do IndexedDB. Actualizações remotas só entram
+  // através de ☁️ Sync, evitando consultas periódicas em segundo plano.
   if (_histPollingTimer) { clearInterval(_histPollingTimer); _histPollingTimer = null; }
-  // Primeira verificação após 1 minuto (não imediatamente ao iniciar)
-  _histPollingTimer = setInterval(_pollHistoricoProfessores, _histPollingInterval);
-  console.log('[historico] Polling activado — a verificar a cada 5 minutos (modo poupança de quota).');
+  return;
 }
 
 async function _pollHistoricoProfessores() {
@@ -2253,21 +2251,14 @@ function iniciarAutoSyncPeriodico() {
 }
 
 function _getAutoSyncInterval() {
-  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
-  try {
-    const guardado = localStorage.getItem('sge_autosync_interval');
-    if (guardado !== null && guardado !== '') {
-      const valorGuardado = Number(guardado);
-      if (permitidos.includes(valorGuardado)) return valorGuardado;
-    }
-  } catch(_) {}
-  return 300000;
+  // Política Local-First: nenhuma sincronização automática em segundo plano.
+  // O utilizador pode sincronizar exclusivamente através do botão ☁️ Sync.
+  return 0;
 }
 
 function _setAutoSyncInterval(ms) {
-  const permitidos = [300000, 1800000, 3600000, 86400000, 0];
-  const intervalo = permitidos.includes(Number(ms)) ? Number(ms) : 300000;
-  try { localStorage.setItem('sge_autosync_interval', String(intervalo)); } catch(_) {}
+  // Manter compatibilidade com a interface antiga, mas não permitir polling.
+  try { localStorage.setItem('sge_autosync_interval', '0'); } catch(_) {}
 }
 
 function _atualizarStatusAutoSync() {
@@ -2954,7 +2945,6 @@ async function iniciarSessaoUI(user) {
 
   // For teachers: load permissions from BD first
   if (user.role === 'teacher') {
-    await carregarPermissoesDoSupabase();
     await _sgeRestrictTeacherLocalCache();
     aplicarPermissoesParaProfessor();
     // Re-popular selector de disciplinas com filtro do professor
@@ -2962,10 +2952,8 @@ async function iniciarSessaoUI(user) {
     await _sgePopulateMiniPautaTeacherFilters();
   }
 
-  // Buscar os dados permitidos pela sessão e pelas políticas RLS
-  if (SB && isOnline) {
-    await syncFromSupabase(true, { legacyHistoryOnly: true });
-  }
+  // Não descarregar dados automaticamente ao iniciar sessão.
+  // O cache local mantém a aplicação operacional; ☁️ Sync recebe alterações remotas.
   // Tab já foi definida para dashboard antes de mostrar o sistema (sem piscadela)
   // Apenas actualizar o título e carregar os dados do dashboard
   const _pt = document.getElementById('page-title');
@@ -16047,10 +16035,10 @@ async function verificarNotificacoes() {
 }
 
 function iniciarVerificacaoNotificacoes() {
-  verificarNotificacoes();
   if (_notifCheckTimer) clearInterval(_notifCheckTimer);
-  // Intervalo reduzido para 30s — garante actualização quasi-instantânea
-  _notifCheckTimer = setInterval(verificarNotificacoes, 5000);
+  _notifCheckTimer = null;
+  // Uma leitura local por sessão. A actualização não consulta a nuvem em ciclo.
+  verificarNotificacoes();
 }
 
 let _sgeFlashTitleTimer = null;
@@ -16209,7 +16197,6 @@ async function init(){
           await _flushLogQueue();
           // Aplicar permissoes dinamicas se professor
           if (currentUser.role === 'teacher') {
-            await carregarPermissoesDoSupabase();
             aplicarPermissoesParaProfessor();
           }
           return; // Sessao restaurada, nao mostrar ecra de login
