@@ -916,23 +916,10 @@
   }
 
   function _scheduleResetGenerationRetry() {
-    if (_resetGenerationRetryTimer || _resetGenerationBlocked ||
-        navigator.onLine === false || window.__SGE_OFFLINE_MODE ||
-        !_currentUser()) return;
-    _resetGenerationRetryTimer = setTimeout(async () => {
-      _resetGenerationRetryTimer = null;
-      if (navigator.onLine === false || window.__SGE_OFFLINE_MODE || !_currentUser()) return;
-      const valid = await _ensureResetGeneration();
-      if (!valid) return; // Uma nova falha transitória agenda a próxima tentativa.
-      if (!_inicializado) {
-        await _arrancar();
-        return;
-      }
-      if (_getAutoSyncIntervalMs() > 0) {
-        await _flushPendingDeletes();
-        await sincronizarTudo({ silent: true });
-      }
-    }, _RESET_GENERATION_RETRY_MS);
+    // Não repetir chamadas de rede em segundo plano. A validação será tentada
+    // novamente apenas quando o utilizador iniciar ☁️ Sync.
+    if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
+    _resetGenerationRetryTimer = null;
   }
 
   // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
