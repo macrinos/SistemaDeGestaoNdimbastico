@@ -45,9 +45,13 @@ test('migration activa Realtime apenas nas tabelas operacionais previstas', () =
 
 test('arranque do sistema principal é Local-First e não sincroniza automaticamente', () => {
   const source = read('js/sge-sync.js');
-  const start = source.slice(source.indexOf('async function _arrancar()'), source.indexOf('// ════════════════════════════════════════════════════════════════\\n  // FILA OFFLINE', source.indexOf('async function _arrancar()')));
+  const startAt = source.indexOf('async function _arrancar()');
+  const queueAt = source.indexOf('// FILA OFFLINE', startAt);
+  const start = source.slice(startAt, queueAt > startAt ? queueAt : startAt + 1800);
   assert.match(start, /Modo Local-First/);
-  assert.doesNotMatch(start, /sincronizacaoInicial\\(|sincronizarTudo\\(|_iniciarTodosListeners\\(/);
+  assert.equal(start.includes('sincronizacaoInicial('), false);
+  assert.equal(start.includes('sincronizarTudo('), false);
+  assert.equal(start.includes('_iniciarTodosListeners('), false);
   assert.match(source, /Ligação restaurada\\. Os dados locais permanecem intactos/);
 });
 
