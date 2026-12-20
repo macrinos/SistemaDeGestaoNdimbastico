@@ -884,14 +884,8 @@
   };
   const _AUTO_SYNC_INTERVALS = [300000, 1800000, 3600000, 86400000, 0];
   function _getAutoSyncIntervalMs() {
-    try {
-      const stored = localStorage.getItem('sge_autosync_interval');
-      if (stored !== null && stored !== '') {
-        const value = Number(stored);
-        if (_AUTO_SYNC_INTERVALS.includes(value)) return value;
-      }
-    } catch (_) {}
-    return 300000;
+    // A fila persiste localmente; envio apenas por ☁️ Sync explícito.
+    return 0;
   }
   const _localWriteQueue = new Map();
   let _localWriteTimer = null;
