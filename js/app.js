@@ -5420,6 +5420,12 @@ function calcMediaGeralBulk(alunos, notas, ano) {
 window.calcMediaGeralBulk = calcMediaGeralBulk;
 
 function renderDashCharts(alunos,notas){
+  // Os gráficos são complementares: a ausência da biblioteca externa (por exemplo,
+  // em arranque offline sem Chart.js em cache) nunca pode interromper o Painel.
+  if (typeof Chart !== 'function') {
+    ['ch-cls','ch-sex','ch-tri','ch-dis'].forEach(id => destroyChart(id));
+    return;
+  }
   destroyChart('ch-cls'); destroyChart('ch-sex'); destroyChart('ch-tri'); destroyChart('ch-dis');
   const cc={}; alunos.forEach(a=>{ cc[cls(a.classe)] = (cc[cls(a.classe)]||0)+1; });
   const ctx1=$('ch-cls');
@@ -7755,6 +7761,24 @@ function _sgeChaveDecisaoConselho(ano, alunoId, disciplina) {
 async function _sgeCarregarDecisoesConselho(ano, forcar) {
   const anoKey=String(ano||'');
   if(!anoKey)return new Map();
+
+  // Offline: nunca tentar RPC nem repetir leituras locais em cada mudança de aba.
+  // A cache em memória pode alimentar consultas; a emissão oficial continua
+  // bloqueada por _sgeExigirDecisoesConselhoActualizadas enquanto não houver
+  // confirmação remota recente.
+  if (window.__SGE_OFFLINE_MODE) {
+    window._sgeConselhoDecisoesErro=anoKey;
+    if (_sgeConselhoDecisoesPorAno.has(anoKey)) return _sgeConselhoDecisoesPorAno.get(anoKey);
+    let local=null;
+    try { local=await dbGet('cfg','__cn_decisoes_'+anoKey); } catch (_) {}
+    const mapaLocal=new Map();
+    const listaLocal=local&&Array.isArray(local.decisoes)?local.decisoes:[];
+    listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapaLocal.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
+    _sgeConselhoDecisoesPorAno.set(anoKey,mapaLocal);
+    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+    return mapaLocal;
+  }
+
   const anterior=_sgeConselhoDecisoesTs.get(anoKey)||0;
   if(!forcar&&_sgeConselhoDecisoesPorAno.has(anoKey)&&Date.now()-anterior<15000)return _sgeConselhoDecisoesPorAno.get(anoKey);
 
