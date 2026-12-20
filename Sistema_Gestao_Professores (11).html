@@ -1085,6 +1085,7 @@ show();
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
+  if(!Array.isArray(DB.profs)||DB.profs.length===0)throw new Error('A lista local de professores está vazia ou inválida. O envio foi bloqueado para proteger a lista central do Supabase.');
   const manual=!!(options&&options.manual);
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
@@ -1122,8 +1123,8 @@ show();
   }
  }
  async function refreshRemote(){
-  if(!booted||loading)return;
-  if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return;}
+  if(!booted||loading)return false;
+  if(navigator.onLine===false){show();status('Offline — os dados e alterações permanecem guardados neste dispositivo.');return false;}
   loading=true;
   try{
    status('A consultar a lista central…');
@@ -1172,99 +1173,72 @@ show();
    }else{
     throw new Error('O servidor devolveu um roster num formato inválido. Nenhum dado local foi enviado ou substituído.');
    }
+   return true;
   }catch(e){
    const message=String(e&&e.message||e||'');
    if(navigator.onLine===false||/failed to fetch|network|timeout|timed out|offline|connection|load failed/i.test(message)){
     show();status('Sem ligação ao servidor — a lista local continua disponível e as alterações ficam guardadas neste dispositivo.');
    }else gate(message+' Se acabou de iniciar sessão no sistema principal, feche esta janela e abra novamente «Gerir Professores».');
+   return false;
   }finally{loading=false;}
  }
  window.__SGE_TEACHERS_QUEUE_SYNC=function(){};
- async function start(){
-  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize a página.');return;}
-  status('A validar a sessão do Administrador…');
-
-  let session=null,sessionError=null;
-  try{
-   const authResult=await client.auth.getSession();
-   session=authResult&&authResult.data&&authResult.data.session||null;
-   sessionError=authResult&&authResult.error||null;
-  }catch(error){sessionError=error;}
-  const networkError=error=>!!error&&/failed to fetch|fetch failed|network|timeout|timed out|offline|connection|load failed/i.test(String(error.message||error));
-  if(!session&&(navigator.onLine===false||networkError(sessionError))){
-   try{
-    const stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');
-    if(stored&&stored.access_token&&stored.user&&stored.user.id)session=stored;
-   }catch(_){}
-  }
-  if(!session){if(sessionError)throw sessionError;gate('Não foi encontrada uma sessão Supabase nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
-
-  let trust=null;
-  try{trust=JSON.parse(localStorage.getItem(TRUST_KEY)||'null');}catch(_){}
-  const offline= navigator.onLine===false || networkError(sessionError);
-  if(offline){
-   const offlineTrust=trust&&trust.userId===session.user.id&&Number.isSafeInteger(Number(trust.generation))&&Number(trust.generation)>=0;
-   if(!offlineTrust)throw new Error('Este dispositivo ainda não tem uma validação administrativa anterior. Ligue-se à Internet e abra o módulo uma vez antes de o utilizar offline.');
-   remoteGeneration=Number(trust.generation);
-   status('Sessão administrativa previamente validada. A trabalhar em modo offline.');
-  }else{
-   if(sessionError)throw sessionError;
-   const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
-   if(profileError)throw profileError;
-   if(!profile||profile.role!=='admin'||profile.status!=='active'){gate('Apenas o Administrador activo pode gerir a lista central de professores.');return;}
-   const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
-   if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
-   remoteGeneration=Number(resetState.generation);
-   if(!Number.isSafeInteger(remoteGeneration)||remoteGeneration<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
-   try{
-    localStorage.setItem(TRUST_KEY,JSON.stringify({userId:session.user.id,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));
-   }catch(_){}
-  }
-
+ async function validateRemoteAccess(){
+  if(navigator.onLine===false)throw new Error('Sem ligação à Internet. Os dados locais permanecem disponíveis; ligue-se à Internet para validar e sincronizar.');
+  const authResult=await client.auth.getSession(),session=authResult&&authResult.data&&authResult.data.session||null;
+  if(authResult&&authResult.error)throw authResult.error;
+  if(!session||!session.user||!session.user.id)throw new Error('A sessão Supabase expirou. Entre novamente no sistema principal.');
+  const {data:profile,error:profileError}=await client.from('profiles').select('role,status').eq('id',session.user.id).maybeSingle();
+  if(profileError)throw profileError;
+  if(!profile||profile.role!=='admin'||profile.status!=='active')throw new Error('Apenas o Administrador activo pode sincronizar a lista central de professores.');
+  const {data:resetState,error:resetError}=await client.from('sge_system_reset_state').select('generation').eq('id',true).maybeSingle();
+  if(resetError||!resetState)throw new Error('Não foi possível validar a versão de segurança do sistema. A lista local não será sincronizada.');
+  const generation=Number(resetState.generation);
+  if(!Number.isSafeInteger(generation)||generation<0)throw new Error('A geração de segurança devolvida pelo servidor é inválida.');
   const localGeneration=Number(localStorage.getItem(GENERATION_KEY)||0);
-  if(remoteGeneration!==localGeneration){
-   const oldData=localStorage.getItem(KEY),oldPending=localStorage.getItem(PENDING_KEY),oldDirty=localStorage.getItem(LOCAL_DIRTY_KEY);
-   const archiveKey=KEY+'_archive_generation_'+localGeneration+'_'+Date.now();
-   try{
-    if(oldData!==null)localStorage.setItem(archiveKey,oldData);
-    if(oldPending!==null)localStorage.setItem(archiveKey+'_pending',oldPending);
-    if(oldDirty!==null)localStorage.setItem(archiveKey+'_dirty',oldDirty);
-   }catch(e){
-    throw new Error('A geração de segurança mudou, mas não foi possível arquivar os dados locais anteriores. Para evitar perda de dados, o módulo foi bloqueado sem apagar o armazenamento.');
-   }
+  if(generation!==localGeneration){
+   const oldData=localStorage.getItem(KEY),oldPending=localStorage.getItem(PENDING_KEY),oldDirty=localStorage.getItem(LOCAL_DIRTY_KEY),archiveKey=KEY+'_archive_generation_'+localGeneration+'_'+Date.now();
+   try{if(oldData!==null)localStorage.setItem(archiveKey,oldData);if(oldPending!==null)localStorage.setItem(archiveKey+'_pending',oldPending);if(oldDirty!==null)localStorage.setItem(archiveKey+'_dirty',oldDirty);}
+   catch(e){throw new Error('A geração de segurança mudou, mas não foi possível arquivar os dados locais anteriores. Para evitar perda de dados, o módulo foi bloqueado sem apagar o armazenamento.');}
    try{localStorage.removeItem(KEY);localStorage.removeItem(PENDING_KEY);localStorage.removeItem(LOCAL_DIRTY_KEY);localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
    DB={ano:DB.ano||'2026/2027',cfg:DB.cfg||{},profs:[],hs:[],extra:[],dtm:{},hr:HORARIOS_PADRAO.slice()};
    try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(_){}
-   cloudRosterReady=false;
-   status('Alteração da geração de segurança detectada. Os dados locais anteriores foram arquivados e isolados.');
+   cloudRosterReady=false;status('Alteração da geração de segurança detectada. Os dados locais anteriores foram arquivados e isolados.');
   }
-  try{localStorage.setItem(GENERATION_KEY,String(remoteGeneration));}catch(_){}
+  try{localStorage.setItem(GENERATION_KEY,String(generation));}catch(_){}
   const setGenerationHeader=target=>{
    if(!target||!target.headers)throw new Error('Não foi possível configurar o cabeçalho de segurança do módulo.');
-   const headers={...target.headers};
-   const key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
-   const base=String(headers[key]||'').replace(/\s+sge-generation=\d+/g,'').trim();
-   headers[key]=(base+' sge-generation='+remoteGeneration).trim();
-   headers['x-sge-generation']=String(remoteGeneration);
-   target.headers=headers;
+   const headers={...target.headers},key=Object.keys(headers).find(name=>name.toLowerCase()==='x-client-info')||'X-Client-Info';
+   headers[key]=(String(headers[key]||'').replace(/\\s+sge-generation=\\d+/g,'').trim()+' sge-generation='+generation).trim();
+   headers['x-sge-generation']=String(generation);target.headers=headers;
   };
   setGenerationHeader(client.rest);setGenerationHeader(client.functions);
-  activeUserId=session.user.id;
+  remoteGeneration=generation;activeUserId=session.user.id;
+  try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
   let rosterState=null;try{rosterState=JSON.parse(localStorage.getItem(ROSTER_STATE_KEY)||'null');}catch(_){}
   cloudRosterReady=!!(rosterState&&rosterState.userId===activeUserId&&Number(rosterState.generation)===remoteGeneration);
-  booted=true;
-  if(offline){show();status('Offline — pode consultar e editar os dados guardados neste dispositivo. As alterações serão sincronizadas quando a ligação regressar.');}
-  else{show();status('Dados locais carregados. A sincronização com o Supabase é exclusivamente manual através do botão ☁️ Sync.');}
+  remoteRosterKnown=false;remoteRosterExists=false;booted=true;
+ }
+ async function start(){
+  if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize o módulo e tente novamente.');return;}
+  let stored=null;try{stored=JSON.parse(localStorage.getItem('sb-rqmkhnzuovpcgrsbbcdm-auth-token')||'null');}catch(_){}
+  const session=stored&&stored.session?stored.session:stored;
+  if(!session||!session.user||!session.user.id){gate('Não foi encontrada uma sessão local nesta origem. Entre primeiro no sistema principal e abra novamente este módulo.');return;}
+  activeUserId=session.user.id;booted=true;show();
+  status('Dados locais carregados. Não foram feitas consultas ao Supabase. A validação e sincronização remotas só acontecem quando carregar em ☁️ Sync.');
  }
  const syncButton=btn();
  if(syncButton)syncButton.addEventListener('click',async function(){
   if(!booted){status('A ligação ainda não está autorizada.',true);return;}
-  try{await saveRemote({manual:true});alert('Sincronização concluída com sucesso.');}
-  catch(e){alert('Não foi possível sincronizar os professores.\n\n'+(e.message||String(e)));}
+  try{
+   status('A validar a sessão e a segurança no Supabase…');
+   await validateRemoteAccess();
+   const refreshed=await refreshRemote();
+   if(!refreshed)throw new Error('Não foi possível consultar e validar a lista central. Nenhum dado foi enviado.');
+   await saveRemote({manual:true});
+   alert('Sincronização concluída com sucesso.');
+  }catch(e){alert('Não foi possível sincronizar os professores.\\n\\n'+(e.message||String(e)));}
  });
-
-
-
  start().catch(e=>gate(e.message||String(e)));
 })();
 </script>
