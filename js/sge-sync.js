@@ -174,16 +174,16 @@
   let _ultimaVerificacaoComparativa = 0;
 
   async function sincronizacaoInicial() {
-    if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
     if (agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
-      return;
+      return { ok: false, skipped: true, reason: 'throttled' };
     }
     const fb = _SB();
-    if (!fb || !_isOnline()) return;
-    if (_syncEmCurso) return;
+    if (!fb || !_isOnline()) return { ok: false, skipped: true, reason: 'offline-or-unavailable' };
+    if (_syncEmCurso) return { ok: false, skipped: true, reason: 'sync-in-progress' };
     _syncEmCurso = true;
 
     try {
@@ -368,10 +368,12 @@
         `[SGE-SYNC] ✅ Verificação inicial concluída | alunos:${nAlunos} ` +
         `notas:${nNotas} users:${nUsers} com:${nCom} conv:${nConv} msgs:${nMsgs}`
       );
+      return { ok: true, recebidos: novosTotal };
 
     } catch(e) {
       console.error('[SGE-SYNC] Erro na sincronização:', e);
       _syncLog('⚠️', 'Erro: ' + (e.message || String(e)), 'error');
+      throw e;
     } finally {
       _syncEmCurso = false;
     }
