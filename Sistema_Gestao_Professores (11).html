@@ -504,6 +504,12 @@ show();
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
   const manual=!!(options&&options.manual);
+  // Nunca criar/substituir o roster central com uma lista vazia por falta de
+  // dados locais nesta instalação. O HTML do módulo contém a aplicação, não
+  // uma cópia automática do localStorage de outro dispositivo.
+  if(!Array.isArray(DB.profs)||DB.profs.length===0){
+   throw new Error('Este dispositivo não tem professores guardados localmente. A lista central da MCN também não foi encontrada. A lista de professores não está incorporada no código HTML do GitHub; é necessário recuperar a lista a partir do dispositivo onde foi criada ou de uma cópia de segurança. Nenhum dado foi enviado nem apagado.');
+  }
   if(!cloudRosterReady){
    if(!manual)throw new Error('O roster ainda não foi validado. A sincronização automática está bloqueada.');
    const message=!remoteRosterKnown
