@@ -56,7 +56,7 @@ test('audit history is persisted locally and never retried to the server in back
 test('service worker serves navigation from cache first and waits for approval to update', () => {
   const sw = read('sw.js');
   const html = read('index.html');
-  assert.match(sw, /const SW_VERSION = 'sge-v6\.11-static-offline-manual-sync-20261220'/);
+  assert.match(sw, /const SW_VERSION = 'sge-v6\.12-manual-sync-offline-notices-20261220'/);
   assert.match(sw, /caches\.match\(req, \{ ignoreSearch: true \}\)\.then\(function\(cachedPage\)/);
   assert.match(sw, /event\.data\.type === 'SKIP_WAITING'/);
   assert.match(sw, /if \(!self\.registration\.active\) return self\.skipWaiting\(\)/);
