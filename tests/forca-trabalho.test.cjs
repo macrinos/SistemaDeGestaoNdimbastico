@@ -6,9 +6,30 @@ const path = require('node:path');
 
 const htmlPath = path.join(__dirname, '..', 'Sistema_Gestao_Professores (11).html');
 const html = fs.readFileSync(htmlPath, 'utf8');
-const d0Match = html.match(/const D0=(\{[\s\S]*?\});\r?\nconst KEY=/);
-assert.ok(d0Match, 'Não foi possível localizar o snapshot D0 do módulo.');
-const D0 = JSON.parse(d0Match[1]);
+// Fixture sintética: os testes não dependem de dados reais embutidos no HTML.
+function makeBaseDB() {
+  const profs = [];
+  for (let id = 1; id <= 67; id++) {
+    profs.push({
+      id,
+      nome: 'Professor Base ' + id,
+      ag: [25, 46].includes(id) ? '' : 'AG' + String(id).padStart(3, '0'),
+      sexo: id % 2 ? 'M' : 'F',
+      func: '',
+      turno: 'MANHÃ',
+      ds: ['Matemática'],
+      hor: []
+    });
+  }
+  profs.push({
+    id: 70, nome: 'Funcionário Direcção Um', ag: '', sexo: 'M',
+    func: 'Serviço Administrativo', turno: '', ds: [], hor: []
+  });
+  return {
+    ano: '2026/2027', cfg: { col: 'Colégio de Teste' }, profs,
+    hs: [], extra: [], dtm: { '9-A': 1 }, hr: []
+  };
+}
 
 const helperStart = html.indexOf('function forcaNorm(');
 const helperEnd = html.indexOf('\nfunction forcaView(', helperStart);
@@ -74,7 +95,7 @@ function buildRows(db, options = {}) {
       uniqueByAgent.push(p);
     }
   }
-  assert.ok(uniqueByAgent.length >= 65, 'O D0 deixou de conter 65 agentes únicos.');
+  assert.ok(uniqueByAgent.length >= 65, 'A fixture sintética deve conter 65 agentes únicos.');
   const teacherRows = uniqueByAgent.slice(0, 65).map(p => ({
     nome: p.nome,
     agente: p.ag,
@@ -127,7 +148,7 @@ function buildRows(db, options = {}) {
 }
 
 function createHarness(options = {}) {
-  const db = clone(D0);
+  const db = clone(makeBaseDB());
   db.forcaTrabalho = [];
   const initialDtm = clone(db.dtm || {});
   const rows = buildRows(db, options);
