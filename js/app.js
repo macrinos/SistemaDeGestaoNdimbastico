@@ -581,13 +581,6 @@ async function getAllNotasAno() {
   // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
   if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
     try {
-      let consulta = cliente.from('notas').select('id,data');
-      if (_anoActivo) {
-        consulta = consulta.filter('data->>anoLectivo', 'eq', _anoActivo);
-      }
-      const { data, error } = await consulta;
-      if (error) throw error;
-
       const linhasRemotas = [];
       let inicio = 0;
       while (true) {
