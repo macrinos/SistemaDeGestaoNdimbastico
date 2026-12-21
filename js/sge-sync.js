@@ -176,7 +176,6 @@
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
   let _restauroEmCurso = false;
-  let _restauroRecarregarStores = false;
 
   async function sincronizacaoInicial(options = {}) {
     if (_restauroEmCurso) return { ok: false, skipped: true, paused: true };
