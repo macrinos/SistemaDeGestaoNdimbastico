@@ -2201,25 +2201,27 @@ async function _executarVerificacaoAutoSync(forcar) {
 
   _autoSyncRunPromise = (async () => {
     try {
-      const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
-      if (temFilaAutomatica) await flushSyncQueue(true);
-      if ([..._syncQueue.values()].some(item => item.col !== 'historico')) {
-        _lastAutoSyncRunAt = Date.now();
+      const service = window.SGESync;
+      if (!service || typeof service.sincronizarTudo !== 'function') return;
+      const envio = await service.sincronizarTudo({ silent: true, pendingOnly: true });
+      if (envio && (envio.falhas || envio.offline || envio.blocked)) {
+        console.warn('[SGE-AUTO-SYNC] Alterações locais não confirmadas; serão preservadas para nova tentativa.');
         return;
       }
-      if (window.SGESync && typeof window.SGESync.sincronizarTudo === 'function') {
-        // Em cada intervalo, comparar TODAS as colecções locais com o servidor.
-        // Não usar pendingOnly: esse modo não detecta alterações remotas em registos
-        // que não tenham uma escrita local pendente.
-        const resultado = await window.SGESync.sincronizarTudo({ silent: true });
-        if (resultado && resultado.falhas) {
-          console.warn('[SGE-AUTO-SYNC] Algumas diferenças continuam pendentes; a comparação será repetida no próximo intervalo.');
-        }
-        // Os registos novos e as alterações remotas são recebidos pelos listeners
-        // em tempo real. A rotina de carga inicial fica reservada ao login e à
-        // reconexão, evitando leituras e regravações redundantes em cada intervalo.
-      } else {
-        await _syncAllUnsyncedDocs(true, false);
+      const temFilaAutomatica = [..._syncQueue.values()].some(item => item.col !== 'historico');
+      if (temFilaAutomatica) await flushSyncQueue(true);
+      if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
+
+      const keySecundaria = 'sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm';
+      const ultimaSecundaria = Number(localStorage.getItem(keySecundaria) || 0) || 0;
+      const verificarRestantes = !ultimaSecundaria || Date.now() - ultimaSecundaria >= 24 * 60 * 60 * 1000;
+      if (verificarRestantes && typeof service.sincronizarAgora === 'function') {
+        const recebido = await service.sincronizarAgora({ auto: true });
+        if (recebido && recebido.ok) localStorage.setItem(keySecundaria, String(Date.now()));
+        else if (!(recebido && recebido.skipped)) return;
+      } else if (typeof service.sincronizarNotasIncremental === 'function') {
+        const notas = await service.sincronizarNotasIncremental({ silent: true });
+        if (!notas || notas.ok !== true) return;
       }
       _lastAutoSyncRunAt = Date.now();
       window.__SGE_AUTO_SYNC_DIRTY = false;
@@ -2250,14 +2252,16 @@ function iniciarAutoSyncPeriodico() {
 }
 
 function _getAutoSyncInterval() {
-  // Política Local-First: nenhuma sincronização automática em segundo plano.
-  // O utilizador pode sincronizar exclusivamente através do botão ☁️ Sync.
-  return 0;
+  const allowed = [300000, 1800000, 3600000, 86400000, 0];
+  let value = 0;
+  try { value = Number(localStorage.getItem('sge_autosync_interval') || 0); } catch(_) {}
+  return allowed.includes(value) ? value : 0;
 }
 
 function _setAutoSyncInterval(ms) {
-  // Manter compatibilidade com a interface antiga, mas não permitir polling.
-  try { localStorage.setItem('sge_autosync_interval', '0'); } catch(_) {}
+  const allowed = [300000, 1800000, 3600000, 86400000, 0];
+  const value = Number(ms);
+  try { localStorage.setItem('sge_autosync_interval', String(allowed.includes(value) ? value : 0)); } catch(_) {}
 }
 
 function _atualizarStatusAutoSync() {
@@ -2319,19 +2323,28 @@ async function syncToSupabase(silent) {
     // nesta acção explícita.
     await _flushLogQueue();
 
-    // 2. Descarregar primeiro alunos, notas, utilizadores e configurações
-    // através da mesma rotina usada no botão mobile. Isto garante que um
-    // dispositivo novo recebe os dados antes da reconciliação de saída.
+    // 2. Enviar primeiro as alterações locais pendentes; notas têm prioridade.
     const service = window.SGESync;
     if (!service || typeof service.sincronizarAgora !== 'function' ||
         typeof service.sincronizarTudo !== 'function') {
       throw new Error('O serviço de sincronização manual não está disponível.');
     }
+    const resultado = await service.sincronizarTudo({ silent: true, pendingOnly: true });
+    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
+      throw new Error('Algumas alterações locais não foram confirmadas; continuam guardadas neste dispositivo.');
+    }
 
+    // 3. Preservar o envio da fila legada (comunicados/conversas, etc.).
+    if (_syncQueue.size) {
+      await flushSyncQueue(true, true);
+      if (_syncQueue.size) throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
+    }
+
+    // 4. Só depois de enviar, receber as alterações dos outros dispositivos.
     const recebido = await service.sincronizarAgora({ manual: true });
     if (!recebido || recebido.ok !== true) {
       const reason = recebido && recebido.reason === 'offline-or-unavailable'
-        ? 'Não foi possível estabelecer ligação ao Supabase. Os dados locais foram preservados.'
+        ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
         : recebido && recebido.reason === 'sync-in-progress'
           ? 'Já existe uma sincronização em curso.'
           : recebido && recebido.blocked
@@ -2339,20 +2352,7 @@ async function syncToSupabase(silent) {
             : 'A recepção dos dados remotos não foi concluída.';
       throw new Error(reason);
     }
-
-    // 3. Preservar o envio da fila legada (comunicados/conversas, etc.).
-    if (_syncQueue.size) {
-      await flushSyncQueue(true, true);
-      if (_syncQueue.size) {
-        throw new Error('Há registos na fila que não puderam ser confirmados no Supabase.');
-      }
-    }
-
-    // 4. Enviar/reconciliar as alterações locais e as eliminações pendentes.
-    const resultado = await service.sincronizarTudo({ silent: true });
-    if (resultado && (resultado.falhas || resultado.offline || resultado.blocked)) {
-      throw new Error('Algumas alterações não foram confirmadas; permanecem pendentes neste dispositivo.');
-    }
+    try { localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now())); } catch(_) {}
     const pendentes = typeof service.flushPendentes === 'function'
       ? await service.flushPendentes(true) : null;
     const falhasPendentes = Number(pendentes && pendentes.alteracoes &&
@@ -2379,7 +2379,7 @@ async function syncToSupabase(silent) {
     }
   } catch(e) {
     console.error('[syncToSupabase] Erro:', e);
-    if (ss) ss.textContent = '';
+    if (ss) ss.textContent = '⚠️ Sincronização incompleta: ' + (e.message || e);
     if (!silent) toast('⚠️ Sincronização incompleta: ' + (e.message || e), 'warning', 5000);
   } finally {
     updateSBStatus(isOnline ? 'online' : 'offline');
@@ -2934,27 +2934,42 @@ async function _sgeRestrictTeacherLocalCache(){
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
  const allowedPairs=new Set(assignments.map(x=>String(x.classe)+'_'+String(x.turma||'').toUpperCase()));
+ const removerLote=async(store,ids)=>{
+  if(!ids.length)return;
+  await new Promise((resolve,reject)=>{
+   let transaction;
+   try{
+    transaction=DB.transaction(store,'readwrite');
+    const objectStore=transaction.objectStore(store);
+    ids.forEach(id=>objectStore.delete(id));
+    transaction.oncomplete=resolve;
+    transaction.onerror=()=>reject(transaction.error||new Error('Falha ao limpar cache local de '+store+'.'));
+    transaction.onabort=()=>reject(transaction.error||new Error('Limpeza do cache local cancelada em '+store+'.'));
+   }catch(error){reject(error);}
+  });
+ };
  const students=await dbAll('alunos');
  const studentById=new Map();
+ const alunosRemover=[];
  for(const a of students){
   const pair=String(_sgeNormalizeClass(a.classe))+'_'+String(a.turma||'').toUpperCase();
   if(allowedPairs.has(pair))studentById.set(String(a.id),a);
-  else await dbDelLocalOnly('alunos',a.id);
+  else if(a&&a.id!==undefined)alunosRemover.push(a.id);
  }
+ await removerLote('alunos',alunosRemover);
  const notes=await dbAll('notas');
+ const notasRemover=[];
  for(const n of notes){
   const student=studentById.get(String(n.alunoId||''));
-  if(!student){
-   await dbDelLocalOnly('notas',n.id);
-   continue;
-  }
+  if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);continue;}
   const allowed=assignments.some(x=>
    String(x.classe)===String(_sgeNormalizeClass(student.classe)) &&
    String(x.turma||'').toUpperCase()===String(student.turma||'').toUpperCase() &&
    _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(n.disciplina)
   );
-  if(!allowed)await dbDelLocalOnly('notas',n.id);
+  if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
  }
+ await removerLote('notas',notasRemover);
  _invalidarCache();
 }
 
@@ -5393,7 +5408,14 @@ async function sincronizarDirectorAoSupabase(dt) {
 async function loadDash(){
   // OPT-1/2: índice + cache em memória
   const alunos = await getAllAlunosAno();
-  const notas = await getAllNotasAno();
+  const anoLocal = (S && S.ano) ? String(S.ano) : '';
+  let notas = [];
+  try {
+    notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
+  } catch (_) {
+    notas = await dbAll('notas');
+  }
+  if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
   const masc = alunos.filter(a=>a.sexo==='M').length;
   const fem = alunos.filter(a=>a.sexo==='F').length;
   const clSet = new Set(alunos.map(a=>a.classe));
