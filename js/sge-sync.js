@@ -180,7 +180,7 @@
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
-    if (!(options && options.manual) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
+    if (!(options && (options.manual || options.force)) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
       return { ok: false, skipped: true, reason: 'throttled' };
     }
@@ -190,6 +190,27 @@
     _syncEmCurso = true;
 
     try {
+      const client = fb.db && fb.db._supabaseClient;
+      if (!client || typeof client.from !== 'function') {
+        throw new Error('Cliente Supabase indisponível para sincronização incremental.');
+      }
+      const cursorKey = _syncChangeCursorKey();
+      const cursorRaw = localStorage.getItem(cursorKey);
+      const anoActivo = window.S && window.S.ano ? String(window.S.ano) : '';
+      if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
+        const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
+        _ultimaSyncCompleta = Date.now();
+        _ultimaVerificacaoComparativa = Date.now();
+        _setLastSyncAt(Date.now());
+        if (delta.aplicados) {
+          _syncLog('✅', 'Sincronização incremental concluída — ' + delta.aplicados + ' alteração(ões) recebida(s).', 'success');
+        } else {
+          _syncLog('✅', 'Tudo actualizado. Não existem alterações remotas novas.', 'success');
+        }
+        return { ...delta, ok: true, incremental: true };
+      }
+      const bootstrapWatermark = await _readSyncChangeWatermark(client);
+
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
       // ────────────────────────────────────────────────────────────
@@ -382,6 +403,8 @@
         await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
       }
 
+      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
+      try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
       _invalidarCache();
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
@@ -1072,7 +1095,9 @@
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const key = localStorage.key(i);
-            if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+            if (key && (key.startsWith('sge_sync_pending_') ||
+                        key.startsWith(_SYNC_CURSOR_PREFIX) ||
+                        key === _SYNC_QUEUE_BACKFILL_KEY)) localStorage.removeItem(key);
           }
         } catch (error) {
           throw new Error('Não foi possível limpar as filas locais pendentes: ' + (error.message || error));
@@ -1194,7 +1219,7 @@
 
     while (true) {
       const { data, error } = await client.from('sge_sync_changes')
-        .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo')
+        .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo,created_at')
         .gt('seq', String(cursor))
         .order('seq', { ascending: true })
         .range(offset, offset + 499);
@@ -1255,6 +1280,11 @@
         if (table === 'cfg') store = 'cfg';
 
         if (event.operation === 'DELETE' || !remote) {
+          const pendingLocal = await _dbGet(store, localId).catch(() => null);
+          const localTsRaw = pendingLocal && (pendingLocal._updatedAt || pendingLocal.updatedAt || pendingLocal.updated_at);
+          const localTs = typeof localTsRaw === 'number' ? localTsRaw : (Date.parse(localTsRaw || '') || 0);
+          const eventTs = Date.parse(event.created_at || '') || 0;
+          if (pendingLocal && pendingLocal._syncPending && localTs > eventTs) continue;
           if (table === 'users' && _currentUser() && String(_currentUser().id) === id) {
             _bloquearUtilizadorAtual('A sua conta foi eliminada pelo administrador.\nContacte o administrador da escola.');
             continue;
@@ -1264,6 +1294,8 @@
             _localWriteQueue.delete('config/' + id);
           }
           if (['alunos','notas','users','historico','cfg','config'].includes(table)) {
+            _localWriteQueue.delete(table + '/' + id);
+            await _dbDel('sync_queue', table + '/' + id).catch(() => {});
             await _dbDel(store, localId).catch(() => {});
             alteradas.add(store);
             aplicados++;
@@ -1319,15 +1351,15 @@
   async function _persistQueueItem(item) {
     if (!item || !item.table || !item.id) return;
     const key = item.table + '/' + item.id;
-    await _dbPut('sync_queue', { ...item, id: key });
+    await _dbPut('sync_queue', { ...item, recordId: String(item.id), id: key });
   }
 
   async function _loadPersistedWriteQueue() {
     const persisted = await _dbAll('sync_queue').catch(() => []);
     for (const item of persisted || []) {
-      if (!item || !item.table || !item.id || !item.store || !item.data) continue;
-      _localWriteQueue.set(item.table + '/' + item.id, {
-        store: item.store, table: item.table, id: String(item.id), data: item.data
+      if (!item || !item.table || !item.recordId || !item.store || !item.data) continue;
+      _localWriteQueue.set(item.table + '/' + item.recordId, {
+        store: item.store, table: item.table, id: String(item.recordId), data: item.data
       });
     }
 
@@ -1415,50 +1447,14 @@
       return { ok: false, recebidos: 0, skipped: true, reason: 'offline-or-unavailable' };
     }
     const cursorKey = _syncChangeCursorKey();
-    const cursorInicial = Math.max(0, Number(localStorage.getItem(cursorKey) || 0) || 0);
-    const ano = window.S && window.S.ano ? String(window.S.ano) : '';
-    const locais = await _dbAll('notas');
-    const localPorId = new Map((locais || []).filter(n => n && n.id).map(n => [String(n.id), n]));
-    let cursorMax = cursorInicial, recebidos = 0, aplicados = 0, offset = 0, total = 0;
-
-    while (true) {
-      let request = client.from('notas').select('id,data').order('id', { ascending: true });
-      if (ano) request = request.filter('data->>anoLectivo', 'eq', ano);
-      if (cursorInicial > 0) request = request.filter('data->>_updatedAt', 'gt', String(cursorInicial));
-      const { data, error } = await request.range(offset, offset + 499);
-      if (error) throw new Error('Não foi possível verificar notas novas: ' + error.message);
-      const page = data || [];
-      recebidos += page.length;
-      total += page.length;
-      const writes = [];
-
-      for (const row of page) {
-        if (!row || !row.id) continue;
-        const id = String(row.id);
-        const remote = { ...(row.data && typeof row.data === 'object' ? row.data : {}), id };
-        const remoteValue = remote._updatedAt || remote.updatedAt || remote.updated_at;
-        const remoteTs = typeof remoteValue === 'number' ? remoteValue : (Date.parse(remoteValue || '') || Number(remoteValue) || 0);
-        if (remoteTs > cursorMax) cursorMax = remoteTs;
-        const local = localPorId.get(id);
-        if (local && local._syncPending) continue;
-        const localValue = local && (local._updatedAt || local.updatedAt || local.updated_at);
-        const localTs = typeof localValue === 'number' ? localValue : (Date.parse(localValue || '') || Number(localValue) || 0);
-        if (!local || (remoteTs >= localTs && !_syncRecordsEqual(local, remote))) {
-          writes.push(_dbPut('notas', { ...remote, _syncPending: false }));
-          localPorId.set(id, remote);
-        }
-      }
-      if (writes.length) { await Promise.all(writes); aplicados += writes.length; }
-      if (page.length < 500 || total >= 50000) break;
-      offset += page.length;
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
-    if (!cursorMax && !cursorInicial) cursorMax = Date.now();
-    if (cursorMax > cursorInicial) {
-      try { localStorage.setItem(cursorKey, String(cursorMax)); } catch(_) {}
-    }
-    if (aplicados) _invalidarCache('notas');
-    return { ok: true, recebidos, aplicados, cursor: cursorMax };
+    const cursorRaw = localStorage.getItem(cursorKey);
+    if (cursorRaw === null) return sincronizacaoInicial({ ...options, manual: true });
+    const result = await _applySyncChangeLog(
+      client,
+      Math.max(0, Number(cursorRaw) || 0),
+      window.S && window.S.ano ? String(window.S.ano) : ''
+    );
+    return { ...result, ok: true, incremental: true };
   }
 
   async function _sendLocalRecords(items) {
@@ -1527,6 +1523,7 @@
                 if (item.store === 'cfg') restored.k = String(item.id);
                 await _dbPut(item.store, restored);
                 _localWriteQueue.delete(table + '/' + item.id);
+                await _dbDel('sync_queue', table + '/' + item.id).catch(() => {});
                 _invalidarCache(item.store);
                 console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + table + '/' + item.id);
                 continue;
