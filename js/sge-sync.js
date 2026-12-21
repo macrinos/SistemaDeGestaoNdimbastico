@@ -199,6 +199,10 @@
       const anoActivo = window.S && window.S.ano ? String(window.S.ano) : '';
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
         const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
+        if (delta.requiresBootstrap) {
+          _ultimaSyncCompleta = 0;
+          return { ...delta, ok: true, incremental: true };
+        }
         _ultimaSyncCompleta = Date.now();
         _ultimaVerificacaoComparativa = Date.now();
         _setLastSyncAt(Date.now());
@@ -404,6 +408,10 @@
       }
 
       const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
+      if (deltaInicial.requiresBootstrap) {
+        try { localStorage.removeItem(cursorKey); } catch(_) {}
+        return { ...deltaInicial, ok: true, requiresBootstrap: true };
+      }
       try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
       _invalidarCache();
       _setLastSyncAt(Date.now());
@@ -1219,7 +1227,7 @@
 
     while (true) {
       const { data, error } = await client.from('sge_sync_changes')
-        .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo,created_at')
+        .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo,scope_user_id,created_at')
         .gt('seq', String(cursor))
         .order('seq', { ascending: true })
         .range(offset, offset + 499);
@@ -1242,8 +1250,32 @@
       await new Promise(resolve => setTimeout(resolve, 0));
     }
 
+    const currentUser = _currentUser();
+    const scopeChanged = !_isAdmin() && currentUser && [...latest.values()].some(event =>
+      event.table_name === 'scope' && String(event.scope_user_id || '') === String(currentUser.id)
+    );
+    if (scopeChanged) {
+      for (const store of ['alunos','notas']) {
+        const rows = await _dbAll(store).catch(() => []);
+        for (const row of rows || []) {
+          if (row && row.id) await _dbDel(store, row.id).catch(() => {});
+        }
+        _invalidarCache(store);
+      }
+      const uid = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const prefix = _SYNC_CURSOR_PREFIX + uid + '_';
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefix)) localStorage.removeItem(key);
+        }
+      } catch(_) {}
+      return { ok: true, recebidos: total, aplicados: 0, cursor: cursorMax, requiresBootstrap: true };
+    }
+
     const grouped = new Map();
     for (const event of latest.values()) {
+      if (!['alunos','notas','users','historico','cfg','config'].includes(event.table_name)) continue;
       if (!grouped.has(event.table_name)) grouped.set(event.table_name, []);
       grouped.get(event.table_name).push(event);
     }
