@@ -1785,7 +1785,9 @@
       if (opts.pendingOnly) {
         await _loadPersistedWriteQueue();
         for (const item of _localWriteQueue.values()) {
-          if (item && _canSyncStore(item.store, item.data)) aEnviar.push(item);
+          if (item && (item.store === '__custom_config__' ? _isAdmin() : _canSyncStore(item.store, item.data))) {
+            aEnviar.push(item);
+          }
         }
         totalLocal = aEnviar.length;
       }
