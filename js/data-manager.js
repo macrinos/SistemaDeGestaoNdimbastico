@@ -196,9 +196,13 @@
    *   semTurma?: boolean  — se true, só alunos sem turma
    * }
    */
+  function ordenarLista(lista) {
+    return typeof global.sgeOrdenarAlunosPorLista === 'function' ? global.sgeOrdenarAlunosPorLista(lista) : lista;
+  }
+
   function getAlunos(filtro) {
     let lista = [..._store.alunos.values()];
-    if (!filtro) return lista.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
+    if (!filtro) return ordenarLista(lista);
 
     if (filtro.classe)  lista = lista.filter(a => a.classe  === filtro.classe);
     if (filtro.turma)   lista = lista.filter(a => a.turma   === filtro.turma);
@@ -213,7 +217,7 @@
       );
     }
 
-    return lista.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''));
+    return ordenarLista(lista);
   }
 
   /** Devolve um aluno por ID, ou null */

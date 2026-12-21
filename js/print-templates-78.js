@@ -26,8 +26,8 @@ function termOrderNumber(student,allStudents){
  if(stored!==undefined)return String(stored);
  if(student._historicoCentral)return '';
  const turma=String(student.turma||'').trim(),classe=String(student.classe||'').toUpperCase();
- const roster=allStudents.filter(x=>String(x.classe||'').toUpperCase()===classe&&String(x.turma||'').trim()===turma)
-  .sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt'));
+ const filtrados=allStudents.filter(x=>String(x.classe||'').toUpperCase()===classe&&String(x.turma||'').trim()===turma);
+ const roster=typeof window!=='undefined'&&typeof window.sgeOrdenarAlunosPorLista==='function'?window.sgeOrdenarAlunosPorLista(filtrados):filtrados;
  const index=roster.findIndex(x=>String(x.id)===String(student.id));
  return index>=0?String(index+1):'';
 }
