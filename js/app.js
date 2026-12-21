@@ -1,4 +1,4 @@
-﻿(function() {
+(function() {
 'use strict';
 
 // Estado inicializado antes de qualquer arranque de sessão ou evento.
@@ -103,7 +103,7 @@ const TAB_TITLES = {
   dados:'Dados dos Alunos',minipautas:'Mini-Pautas',pautastrim:'Pautas Trimestrais',
   pautageral:'Pauta Geral',boletim:'Boletim do Aluno',termos:'Termos de Frequência',
   certificados:'Certificados', historicoescolar:'📚 Histórico Escolar',
-  cartao:'Cartão do Aluno',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
+  cartao:'Cartão do Aluno',professores:'Professores',estatistica:'Estatística',users:'Gestão de Utilizadores',definicoes:'Definições',controlo:'Controlo de Acessos',historico:'📋 Histórico de Alterações',
 };
 
 let DB = null;
@@ -828,7 +828,7 @@ async function gerarProcOpt() {
 // ── Carregar lista de professores na aba Definições ──
 window.addEventListener('focus',()=>{
   _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
-  if(isVip&&document.querySelector('#tab-definicoes.active'))loadDefProfDiscs();
+  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active'))loadDefProfDiscs();
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active'))loadUsers();
 });
 async function _sgeGetTeacherRoster(force) {
@@ -1039,6 +1039,7 @@ async function loadDefProfDiscs() {
   }).join('')||'<div style="color:var(--tx3);font-size:13px">Nenhum professor corresponde aos filtros.</div>';
   el.querySelectorAll('.btn-def-edit-discs').forEach(btn=>btn.addEventListener('click',()=>abrirModalDisciplinas(btn.dataset.uid,btn.dataset.nome,JSON.parse(decodeURIComponent(btn.dataset.discs)),JSON.parse(decodeURIComponent(btn.dataset.classes)),JSON.parse(decodeURIComponent(btn.dataset.turmas)))));
   el.querySelectorAll('.btn-open-teacher').forEach(btn=>btn.addEventListener('click',()=>{const p=profs.find(x=>String(x.id||x.nome)===btn.dataset.teacher);if(p)_sgeOpenTeacherDetail(p);}));
+  if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
 }
 
 // ── Disciplinas por Classe (VIP) ──
@@ -3335,6 +3336,12 @@ function applyPermissions() {
       return;
     }
 
+    if (tab === 'professores' && !isAdmin) {
+      btn.style.display = 'none';
+      btn.classList.add('disabled');
+      return;
+    }
+
     // Os perfis de Secretaria podem abrir o Histórico Escolar mesmo mantendo
     // o perfil-base "teacher" usado pelo restante do sistema.
     // Certificados: acesso exclusivo ao administrador, mesmo para perfis de Secretaria.
@@ -4496,6 +4503,7 @@ async function _guardarNotaNoServidor(nota) {
 }
 
 async function saveNota(aid, disc, ano, campo, val, options) {
+  if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
   const _localFirst=!!(options&&options.localFirst);
   if(_localFirst&&typeof _getPrazoInfo==='function'&&currentUser&&currentUser.role!=='admin'){
     const _prazoLocal=_getPrazoInfo();
@@ -4654,6 +4662,7 @@ function _sgeSincronizarNotasEmSegundoPlano(){
 
 // Função auxiliar de lançamento: Supabase imediato, IndexedDB como cache/fila offline.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
+  if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
   if (typeof _getPrazoInfo === 'function' && currentUser && currentUser.role !== 'admin') {
@@ -4935,6 +4944,11 @@ function showTab(name){
     return;
   }
 
+  if (name === 'professores' && !isAdmin) {
+    toast('A aba Professores está disponível apenas para o administrador.','warning');
+    return;
+  }
+
   // Certificados e respectivos documentos são reservados ao administrador.
   if (name === 'certificados' && !isAdmin) {
     toast('A aba Certificados está disponível apenas para o administrador.','warning');
@@ -4970,6 +4984,7 @@ function onLoad(n) {
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
   if (isAdmin && !isVip && ['definicoes','users','controlo','historico'].includes(n)) return;
   if (n === 'certificados' && !isAdmin) return;
+  if (n === 'professores' && !isAdmin) return;
 
   // Sync automático para tabs que precisam de notas actualizadas dos professores
   const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
@@ -5047,6 +5062,7 @@ function _carregarTab(n) {
     loadDash(); atualizarBannerPrazo();
   }
   else if(n==='controlo') loadControlTab();
+  else if(n==='professores') { if(isAdmin) { loadDefProfDiscs(); renderDT(); } }
   else if(n==='alunos') loadAlunos();
   else if(n==='dados') loadDados();
   else if(n==='minipautas') loadMP();
@@ -5101,19 +5117,18 @@ function _carregarTab(n) {
   else if(n==='estatistica') loadEst();
   else if(n==='matricula') loadConf();
   else if(n==='definicoes') {
-    if(isVip) { setTimeout(loadDefProfDiscs, 100); setTimeout(()=>{(window.renderDiscsPorClasse||renderDiscsPorClasse)();}, 150); }
+    if(isVip) { setTimeout(()=>{(window.renderDiscsPorClasse||renderDiscsPorClasse)();}, 150); }
     setTimeout(_actualizarBarraQuota, 100);
     setTimeout(_actualizarLabelBDActiva, 100);
     setTimeout(bindPrazoButtons, 200);
     setTimeout(atualizarPreviewPrazo, 250);
     // Renderizar conteúdo das definições ao entrar no tab
     renderDocSigs();
-    renderDT();
     // Preencher card de licença nas definições
 
-    // Esconder sub-aba "Sistema" para admins não-VIP
-    const btnSistema = document.querySelector('[data-defsub="sistema"]');
-    if (btnSistema) btnSistema.style.display = (currentUser && currentUser.role === 'admin' && isVip) ? '' : 'none';
+    // Sem sub-abas: os cartões do sistema continuam reservados ao Admin VIP
+    const sisDiv = document.getElementById('def-sub-sistema');
+    if (sisDiv) sisDiv.classList.toggle('visible', !!(currentUser && currentUser.role === 'admin' && isVip));
   }
   else if(n==='users' && currentUser.role === 'admin') loadUsers();
   else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
@@ -5171,8 +5186,8 @@ function applySettings(){
   const _defPane = document.getElementById('tab-definicoes');
   if (_defPane && _defPane.classList.contains('active')) {
     renderDocSigs();
-    renderDT();
   }
+  if (document.getElementById('tab-professores')?.classList.contains('active')) renderDT();
   // Prazo de lançamento
   const inpPrazo = document.getElementById('d-prazo-data');
   if (inpPrazo) inpPrazo.value = S.prazoLancamento || '';
@@ -7358,6 +7373,7 @@ async function loadMP(){
     }
     const tabsEdicao=getPermTabsEdicao();
     podeEditar=tabsEdicao.includes('minipautas');
+    if(window.sgeProfessores && await window.sgeProfessores.bloqueadoParaMim()) podeEditar=false;
   }else{
     try{professoresDaMiniPauta=await _sgeGetMiniPautaTeachers(c,t,d);}catch(e){console.warn('[SGE] Não foi possível obter o professor da mini-pauta:',e.message);}
   }
@@ -13305,7 +13321,7 @@ function bindEvents(){
 
   const btnGerirProfessores = document.getElementById('btn-gerir-professores');
   if (btnGerirProfessores) btnGerirProfessores.addEventListener('click', () => {
-    if (!currentUser || currentUser.role !== 'admin') { toast('Apenas o Administrador pode gerir professores.', 'error'); return; }
+    if (!currentUser || ![currentUser.role,currentUser.profileRole].some(role => String(role || '').toLowerCase() === 'admin')) { toast('Apenas o Administrador pode gerir professores.', 'error'); return; }
     window.open(encodeURI('Sistema_Gestao_Professores (11).html'), '_blank', 'noopener');
   });
   
@@ -16359,12 +16375,6 @@ async function saveSettings() {
     S.sped = document.getElementById('d-sped')?.value || '';
     S.sadm = document.getElementById('d-sadm')?.value || '';
     S.csec = document.getElementById('d-csec')?.value || '';
-    // Data e local da pauta geral
-    S.pautaLocal = document.getElementById('d-pauta-local')?.value || '';
-    S.pautaDia   = document.getElementById('d-pauta-dia')?.value   || '';
-    S.pautaMes   = document.getElementById('d-pauta-mes')?.value   || '';
-    S.pautaAno   = document.getElementById('d-pauta-ano')?.value   || '';
-    S.pautaNumero= document.getElementById('d-pauta-numero')?.value|| '';
     // Data do Conselho de Notas
     S.conselhoLocal = document.getElementById('d-conselho-local')?.value || '';
     S.conselhoDia   = document.getElementById('d-conselho-dia')?.value   || '';
@@ -17226,6 +17236,178 @@ async function _injectResetSenhaSection() {
   window._sgeLimparCachePautas=function(){
     Object.keys(caches).forEach(type=>{caches[type].clear();current[type]=null;});
   };
+})();
+
+/* Aba Professores: estado de lançamento de notas e bloqueio da edição das Mini-Pautas.
+ * O estado é guardado em public.cfg (id "bloqueio_notas") e, no servidor, é aplicado
+ * pela migração 20261221120000_bloqueio_notas_professores.sql. */
+(function () {
+  'use strict';
+  const ID = 'bloqueio_notas';
+  const CACHE = 'sge_bloqueio_notas';
+  const VALIDADE = 10000;
+  let estado = normalizar(null);
+  let lidoEm = 0;
+  let versaoDesenho = 0;
+
+  function normalizar(d) {
+    const lista = v => Array.isArray(v) ? v.map(String) : [];
+    return { todos: !!(d && d.todos), bloqueados: lista(d && d.bloqueados), desbloqueados: lista(d && d.desbloqueados) };
+  }
+  function bloqueado(uid, e = estado) {
+    if (!uid) return e.todos;
+    return e.todos ? !e.desbloqueados.includes(String(uid)) : e.bloqueados.includes(String(uid));
+  }
+  function alterar(e, uid, bloquear) {
+    const sem = lista => lista.filter(x => x !== String(uid));
+    const novo = { todos: e.todos, bloqueados: sem(e.bloqueados), desbloqueados: sem(e.desbloqueados) };
+    if (bloquear && !e.todos) novo.bloqueados.push(String(uid));
+    if (!bloquear && e.todos) novo.desbloqueados.push(String(uid));
+    return novo;
+  }
+  function cliente() {
+    const c = window._SB;
+    const raw = c && (c._clientWrite || c._client);
+    return raw && typeof raw.from === 'function' && !window.__SGE_OFFLINE_MODE && navigator.onLine !== false ? raw : null;
+  }
+  function lerCache() {
+    try { return normalizar(JSON.parse(localStorage.getItem(CACHE) || 'null')); } catch (_) { return normalizar(null); }
+  }
+  function guardarCache() {
+    try { localStorage.setItem(CACHE, JSON.stringify(estado)); } catch (_) { /* sem armazenamento */ }
+  }
+  async function ler(forcar) {
+    if (!forcar && lidoEm && Date.now() - lidoEm < VALIDADE) return estado;
+    const raw = cliente();
+    if (!raw) { estado = lerCache(); return estado; }
+    try {
+      const { data, error } = await raw.from('cfg').select('data').eq('id', ID).maybeSingle();
+      if (error) throw error;
+      estado = normalizar(data && data.data);
+      lidoEm = Date.now();
+      guardarCache();
+    } catch (e) {
+      console.warn('[SGE] Não foi possível ler o bloqueio de notas:', e.message || e);
+      estado = lerCache();
+    }
+    return estado;
+  }
+  async function gravar(novo) {
+    const raw = cliente();
+    if (!raw) throw new Error('É necessária ligação à Internet para bloquear ou desbloquear notas.');
+    const dados = { k: ID, ...novo, _updatedAt: Date.now() };
+    const { data, error } = await raw.from('cfg').upsert({ id: ID, data: dados }, { onConflict: 'id' }).select('data').single();
+    if (error) throw new Error(error.message);
+    estado = normalizar(data && data.data);
+    lidoEm = Date.now();
+    guardarCache();
+  }
+
+  const souAdmin = () => !!currentUser && [currentUser.role,currentUser.profileRole].some(role => String(role || '').toLowerCase() === 'admin');
+  const souProfessor = () => !!currentUser && !souAdmin() &&
+    String(currentUser.profileRole || currentUser.role || '').toLowerCase() === 'teacher';
+  async function bloqueadoParaMim() {
+    if (!souProfessor()) return false;
+    await ler(false);
+    return bloqueado(currentUser.id);
+  }
+  async function recusarSeBloqueado() {
+    if (!(await bloqueadoParaMim())) return false;
+    toast('🔒 A edição das suas notas está bloqueada pelo administrador.', 'error', 5000);
+    return true;
+  }
+
+  // ── Estado de lançamento ────────────────────────────────────────────
+  function resumo(estados, tri) {
+    if (!estados.length) return { cor: 'var(--tx3)', texto: '— Sem turmas atribuídas no horário' };
+    const contagem = x => tri ? x.contagemTrimestres[tri] : x.comNotas;
+    const nome = x => x.classeLabel + ' ' + x.turma + ' · ' + (x.disciplina || 'sem disciplina');
+    const completas = estados.filter(x => x.total > 0 && contagem(x) >= x.total);
+    if (completas.length === estados.length) {
+      return { cor: '#22c55e', texto: '✅ Notas lançadas em todas as turmas (' + completas.length + '/' + estados.length + ')' };
+    }
+    const emFalta = estados.filter(x => !completas.includes(x))
+      .map(x => nome(x) + ' (' + (x.total ? contagem(x) + '/' + x.total + ' alunos' : 'sem alunos') + ')');
+    const nada = estados.every(x => !contagem(x));
+    return {
+      cor: nada ? '#ef4444' : '#f59e0b',
+      texto: (nada ? '❌ Ainda não lançou. ' : '🟡 Lançamento completo em ' + completas.length + ' de ' + estados.length + '. ') + 'Em falta: ' + emFalta.join('; ')
+    };
+  }
+
+  function actualizarBotaoTodos() {
+    const b = document.getElementById('btn-bloquear-todos-profs');
+    if (!b) return;
+    const tudo = estado.todos && !estado.desbloqueados.length;
+    b.textContent = tudo ? '🔓 Desbloquear notas de todos' : '🔒 Bloquear notas de todos';
+    b.dataset.accao = tudo ? 'desbloquear' : 'bloquear';
+  }
+
+  async function decorar(el, profs) {
+    const versao = ++versaoDesenho;
+    await ler(true);
+    if (versao !== versaoDesenho) return;
+    actualizarBotaoTodos();
+    const tri = Number(document.getElementById('prof-status-tri')?.value || 0);
+    for (const link of Array.from(el.querySelectorAll('.btn-open-teacher'))) {
+      const p = profs.find(x => String(x.id || x.nome) === link.dataset.teacher);
+      const linha = Array.from(el.children).find(c => c.contains(link));
+      if (!p || !linha) continue;
+
+      const obs = document.createElement('div');
+      obs.className = 'prof-obs';
+      obs.style.cssText = 'font-size:11px;margin-top:4px;color:var(--tx3)';
+      obs.textContent = '⏳ A verificar notas...';
+      (linha.firstElementChild || linha).appendChild(obs);
+
+      const botao = document.createElement('button');
+      botao.type = 'button';
+      botao.className = 'btn btn-xs prof-lock';
+      if (p._uid) {
+        const esta = bloqueado(p._uid);
+        botao.classList.add(esta ? 'btn-g' : 'btn-d');
+        botao.textContent = esta ? '🔓 Desbloquear notas' : '🔒 Bloquear notas';
+        botao.addEventListener('click', () => aplicar(botao, alterar(estado, p._uid, !esta),
+          (esta ? 'Edição desbloqueada: ' : 'Edição bloqueada: ') + p.nome));
+      } else {
+        botao.classList.add('btn-s');
+        botao.disabled = true;
+        botao.textContent = 'Sem conta';
+        botao.title = 'Este professor não tem conta aprovada no sistema.';
+      }
+      linha.appendChild(botao);
+
+      _sgeTeacherLaunchStatus(p).then(estados => {
+        const r = resumo(estados, tri);
+        obs.textContent = r.texto;
+        obs.style.color = r.cor;
+      }).catch(e => { obs.textContent = 'Não foi possível verificar as notas: ' + e.message; });
+    }
+  }
+
+  async function aplicar(botao, novo, mensagem) {
+    botao.disabled = true;
+    try {
+      await gravar(novo);
+      toast(mensagem, 'success');
+    } catch (e) {
+      toast('Não foi possível alterar o bloqueio: ' + e.message, 'error', 6000);
+    }
+    botao.disabled = false;
+    actualizarBotaoTodos();
+    await loadDefProfDiscs();
+  }
+
+  document.getElementById('btn-bloquear-todos-profs')?.addEventListener('click', ev => {
+    if (!souAdmin()) return;
+    const bloquear = ev.currentTarget.dataset.accao !== 'desbloquear';
+    if (!confirm((bloquear ? 'Bloquear' : 'Desbloquear') + ' a edição de notas de TODOS os professores?')) return;
+    aplicar(ev.currentTarget, { todos: bloquear, bloqueados: [], desbloqueados: [] },
+      bloquear ? 'Edição bloqueada para todos os professores.' : 'Edição desbloqueada para todos os professores.');
+  });
+  document.getElementById('prof-status-tri')?.addEventListener('change', () => loadDefProfDiscs());
+
+  window.sgeProfessores = { decorar, bloqueadoParaMim, recusarSeBloqueado, ler, _teste: { bloqueado, alterar, normalizar, resumo } };
 })();
 
 })();
