@@ -175,8 +175,10 @@
   const _SYNC_MIN_INTERVAL = 5 * 60 * 1000;
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
+  let _restauroEmCurso = false;
 
   async function sincronizacaoInicial(options = {}) {
+    if (_restauroEmCurso) return { ok: false, skipped: true, paused: true };
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
@@ -857,7 +859,7 @@
   // ════════════════════════════════════════════════════════════════
 
   async function _arrancar() {
-    if (_inicializado) return;
+    if (_restauroEmCurso || _inicializado) return;
     if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
     // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
@@ -1247,6 +1249,7 @@
   }
 
   async function _flushLocalWriteQueue(silent) {
+    if (_restauroEmCurso) return { enviados: 0, falhas: [], paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise) {
@@ -1293,6 +1296,7 @@
   let _deleteFlushTimer = null;
   let _legacyDeleteWarningShown = false;
   async function _flushPendingDeletes() {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     const fb = _SB();
     if (!fb || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked()) {
@@ -1412,6 +1416,7 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_restauroEmCurso) return { enviados: 0, falhas: 0, paused: true };
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
@@ -1577,6 +1582,70 @@
   });
 
   // ── API Pública ───────────────────────────────────────────────────
+  async function prepararRestauro() {
+    if (_restauroEmCurso) throw new Error('Já existe um restauro em preparação neste dispositivo.');
+    if (!_isOnline() || !_currentUser()) throw new Error('O restauro exige ligação à Internet e sessão autenticada.');
+    if (!_isAdmin()) throw new Error('Apenas o administrador pode preparar um restauro.');
+    const syncResult = await sincronizarTudo({ silent: true });
+    if (syncResult?.offline || syncResult?.blocked || syncResult?.paused || Number(syncResult?.falhas || 0) > 0) {
+      throw new Error('Não foi possível concluir a sincronização prévia. Resolva as pendências locais antes de restaurar.');
+    }
+    const deletions = await _flushPendingDeletes();
+    const writes = await _flushLocalWriteQueue(true);
+    if (Number(deletions?.falhas || 0) > 0 || (writes?.falhas || []).length) {
+      throw new Error('Existem alterações locais que não puderam ser enviadas ao Supabase.');
+    }
+    if (await temAlteracoesPendentes()) throw new Error('Ainda existem alterações locais pendentes.');
+    _restauroEmCurso = true;
+    clearTimeout(_localWriteTimer);
+    clearTimeout(_deleteFlushTimer);
+    _pararTodosListeners();
+    return true;
+  }
+
+  async function cancelarRestauro() {
+    if (!_restauroEmCurso) return false;
+    _restauroEmCurso = false;
+    _inicializado = false;
+    _prevCountPendentes = -1;
+    _pararTodosListeners();
+    await _arrancar();
+    return true;
+  }
+
+  async function finalizarRestauro(anoLectivo) {
+    clearTimeout(_localWriteTimer);
+    clearTimeout(_deleteFlushTimer);
+    _pararTodosListeners();
+    const db = typeof window.ensureDB === 'function' ? await window.ensureDB() : null;
+    if (!db) throw new Error('Não foi possível abrir a base local após o restauro.');
+    const stores = Array.from(db.objectStoreNames || []);
+    if (stores.length) await new Promise((resolve,reject) => {
+      const tx = db.transaction(stores,'readwrite');
+      stores.forEach(name => tx.objectStore(name).clear());
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error('Falha ao limpar a cache local.'));
+      tx.onabort = () => reject(tx.error || new Error('Limpeza local interrompida.'));
+    });
+    _localWriteQueue.clear();
+    try {
+      for (let i=localStorage.length-1;i>=0;i--) {
+        const key=localStorage.key(i);
+        if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+      }
+    } catch (error) { console.warn('[SGE-SYNC] Falha ao limpar pendências locais:',error); }
+    if (window.S && anoLectivo) window.S.ano=String(anoLectivo);
+    _ultimaSyncCompleta=0;
+    _ultimaVerificacaoComparativa=0;
+    _resetGenerationCheckedAt=0;
+    _prevCountPendentes=-1;
+    _inicializado=false;
+    _restauroRecarregarStores=true;
+    _restauroEmCurso=false;
+    await _arrancar();
+    return true;
+  }
+
   window.SGESync = {
     iniciar: async function () {
       _inicializado = false; _prevCountPendentes = -1;
@@ -1590,6 +1659,9 @@
     },
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
+    prepararRestauro,
+    cancelarRestauro,
+    finalizarRestauro,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
