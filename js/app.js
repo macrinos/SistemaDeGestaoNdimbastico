@@ -1059,8 +1059,8 @@ async function loadDefProfDiscs() {
   const turmas=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.turma)))].sort(cmp);
   let controls=document.getElementById('discprof-controls');
   if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
-  controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}]);
-  ['filter','sort','class','classroom','gender'].forEach(k=>{const c=document.getElementById('discprof-'+k);if(c){const old=window._sgeDiscProfFilters&&window._sgeDiscProfFilters[k];if(old!==undefined)c.value=old;c.onchange=c.oninput=()=>{window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};window._sgeDiscProfFilters[k]=c.value;loadDefProfDiscs();};}});
+  controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
+  ['filter','sort','class','classroom','gender','launch'].forEach(k=>{const c=document.getElementById('discprof-'+k);if(c){const old=window._sgeDiscProfFilters&&window._sgeDiscProfFilters[k];if(old!==undefined)c.value=old;c.onchange=c.oninput=()=>{window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};window._sgeDiscProfFilters[k]=c.value;loadDefProfDiscs();};}});
   const visible=filters.filter(p=>{
     const f=window._sgeDiscProfFilters||{};
     return (!f.filter||[p.nome,...p.disciplinas].join(' ').toLowerCase().includes(f.filter.toLowerCase()))
@@ -17420,6 +17420,10 @@ async function _injectResetSenhaSection() {
       const p = profs.find(x => String(x.id || x.nome) === link.dataset.teacher);
       const linha = Array.from(el.children).find(c => c.contains(link));
       if (!p || !linha) continue;
+      const estados = estadosPorProfessor.get(String(p.id || p.nome)) || [];
+      const lancou = estados.some(x => (tri ? x.contagemTrimestres[tri] : x.comNotas) > 0);
+      const filtroLancamento = (window._sgeDiscProfFilters || {}).launch || '';
+      linha.style.display = (filtroLancamento === 'lancou' && !lancou || filtroLancamento === 'nao-lancou' && lancou) ? 'none' : '';
 
       const obs = document.createElement('div');
       obs.className = 'prof-obs';
@@ -17446,7 +17450,6 @@ async function _injectResetSenhaSection() {
 
       linha.appendChild(botao);
 
-      const estados = estadosPorProfessor.get(String(p.id || p.nome)) || [];
       const r = resumo(estados, tri);
       obs.textContent = r.texto;
       obs.style.color = r.cor;
