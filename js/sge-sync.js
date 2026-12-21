@@ -1272,12 +1272,12 @@
 
     for (const table of tabelas) {
       const batchItems = [...grouped.get(table).values()];
-      for (let offset = 0; offset < batchItems.length; offset += 80) {
+      for (let offset = 0; offset < batchItems.length; offset += 200) {
         if (_isSyncPaused() || _isQuotaBlocked()) {
           falhas.push({ table, count: batchItems.length - offset, error: new Error(_isSyncPaused() ? 'Sincronização pausada pelo utilizador.' : 'Limite de quota atingido.') });
           break;
         }
-        const lote = batchItems.slice(offset, offset + 80);
+        const lote = batchItems.slice(offset, offset + 200);
         try {
           const remotoPorId = new Map();
           if (table !== 'historico') {
