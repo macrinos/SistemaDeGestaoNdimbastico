@@ -2228,7 +2228,10 @@ async function _executarVerificacaoAutoSync(forcar) {
       if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
 
       if (typeof service.sincronizarAgora !== 'function') return;
-      const recebido = await service.sincronizarAgora({ auto: true, force: true });
+      let recebido = await service.sincronizarAgora({ auto: true, force: true });
+      if (recebido && recebido.requiresBootstrap) {
+        recebido = await service.sincronizarAgora({ auto: true, force: true });
+      }
       if (!recebido || recebido.ok !== true) return;
       _lastAutoSyncRunAt = Date.now();
       window.__SGE_AUTO_SYNC_DIRTY = false;
@@ -2346,7 +2349,10 @@ async function _syncToSupabaseManual(silent) {
     }
 
     // 4. Só depois de enviar, receber as alterações dos outros dispositivos.
-    const recebido = await service.sincronizarAgora({ manual: true });
+    let recebido = await service.sincronizarAgora({ manual: true });
+    if (recebido && recebido.requiresBootstrap) {
+      recebido = await service.sincronizarAgora({ manual: true, force: true });
+    }
     if (!recebido || recebido.ok !== true) {
       const reason = recebido && recebido.reason === 'offline-or-unavailable'
         ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
