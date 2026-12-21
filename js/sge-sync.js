@@ -1567,7 +1567,7 @@
   async function _flushLocalWriteQueue(silent) {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_localWriteFlush) return _localWriteFlush;
-    if (_fullSyncPromise) {
+    if (_fullSyncPromise || _syncEmCurso) {
       clearTimeout(_localWriteTimer);
       _localWriteTimer = setTimeout(() => {
         if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
@@ -1812,7 +1812,7 @@
         await new Promise(resolve => setTimeout(resolve, 0));
       }
 
-      if (_isAdmin()) {
+      if (_isAdmin() && !opts.pendingOnly) {
         const customKey = _customConfigStorageKey('config', 'permissoes_professores');
         try {
           const raw = localStorage.getItem(customKey);
@@ -1844,7 +1844,7 @@
       if (!opts.silent) {
         _toast(falhas
           ? '⚠️ ' + enviados + ' registos enviados. ' + falhas + ' lote(s) ficaram pendentes.'
-          : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + ' locais verificados.',
+          : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + (opts.pendingOnly ? ' alteração(ões) pendente(s) verificadas.' : ' registo(s) locais verificados.'),
           falhas ? 'warning' : 'success', 6000);
       }
       _ultimaVerificacaoComparativa = Date.now();
