@@ -271,7 +271,7 @@ begin
     v_override := ' OVERRIDING SYSTEM VALUE';
   end if;
 
-  if p_table_name in ('academic_history_audit_log','academic_year_audit_log') or v_updates is null then
+  if p_table_name in ('academic_history_audit_log','academic_year_audit_log','academic_history_students','academic_history_curricula','academic_history_curriculum_disciplines') or v_updates is null then
     execute format(
       'insert into public.%I (%s)%s select %s from jsonb_populate_recordset(null::public.%I, $1) as source_row on conflict (%s) do nothing',
       p_table_name, v_cols, v_override, v_select, p_table_name, v_pk
@@ -597,9 +597,7 @@ begin
     elsif v_table = 'cfg' then
       select coalesce(jsonb_agg(item.value), '[]'::jsonb) into v_rows
       from jsonb_array_elements(v_rows) item(value)
-      where item.value ->> 'id' in (
-        'main','config_permissoes_professores','desistidos_bloqueio','__cn_decisoes_' || v_year
-      );
+      where item.value ->> 'id' = '__cn_decisoes_' || v_year;
     elsif v_table = 'alunos' then
       -- O arquivo também transporta alunos já criados para o ano seguinte.
       -- Um restauro anual só pode repor os alunos do ano seleccionado.
@@ -646,7 +644,17 @@ begin
       v_rows := private.sge_restore_filter_rows(v_rows, 'ano_lectivo', v_year);
     end if;
 
-    v_count := private.sge_restore_upsert_table(v_table, v_rows);
+    -- Perfis, contas, permissões e configurações globais são preservados no estado actual.
+    -- O arquivo guarda estas tabelas para consulta, mas não pode reverter contas ou
+    -- atribuições de outros anos nem substituir definições globais da escola.
+    if v_table in (
+      'users','profiles','teacher_permissions','teachers','school_settings','config',
+      'comunicados_store','chat_comunicados','conversas_privadas','msgs_conversas'
+    ) then
+      v_count := 0;
+    else
+      v_count := private.sge_restore_upsert_table(v_table, v_rows);
+    end if;
     v_counts := v_counts || jsonb_build_object(v_table, v_count);
   end loop;
 
