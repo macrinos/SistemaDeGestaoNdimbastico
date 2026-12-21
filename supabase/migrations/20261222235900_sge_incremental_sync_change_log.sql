@@ -57,6 +57,7 @@ create policy sge_sync_changes_select_visible
       when table_name = 'scope' then
         coalesce(private.is_admin(), false)
         or scope_user_id = (select auth.uid())
+        or (scope_user_id is null and coalesce(private.is_active_staff(), false))
 
       else
         coalesce(private.is_active_staff(), false)
@@ -104,6 +105,30 @@ begin
     v_old ->> 'classe', v_new ->> 'classe',
     v_old ->> 'turma', v_new ->> 'turma'
   );
+
+  -- Mudanças de turma/classe alteram a visibilidade das notas do aluno.
+  if tg_table_name = 'alunos'
+     and tg_op = 'UPDATE'
+     and (
+       v_old ->> 'classe' is distinct from v_new ->> 'classe'
+       or v_old ->> 'turma' is distinct from v_new ->> 'turma'
+     ) then
+    insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
+    values ('scope', '*', 'UPDATE', null);
+  end if;
+
+  -- Mudanças de papel/conselho no registo users também alteram o âmbito de acesso.
+  if tg_table_name = 'users'
+     and tg_op in ('INSERT','UPDATE')
+     and (
+       v_old ->> 'role' is distinct from v_new ->> 'role'
+       or v_old ->> 'conselhoClasse' is distinct from v_new ->> 'conselhoClasse'
+       or v_old -> 'conselhoTurmas' is distinct from v_new -> 'conselhoTurmas'
+     )
+     and v_record_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
+    values ('scope', v_record_id, tg_op, v_record_id::uuid);
+  end if;
 
   if tg_op = 'DELETE' then
     return old;
@@ -175,15 +200,19 @@ begin
   else
     if tg_op in ('UPDATE','DELETE') then
       v_user_id := old.user_id;
-      insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
-      values ('scope', v_user_id::text, tg_op, v_user_id);
+      if v_user_id is not null then
+        insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
+        values ('scope', v_user_id::text, tg_op, v_user_id);
+      end if;
     end if;
 
     if tg_op in ('INSERT','UPDATE')
        and (tg_op = 'INSERT' or old.user_id is distinct from new.user_id) then
       v_user_id := new.user_id;
-      insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
-      values ('scope', v_user_id::text, tg_op, v_user_id);
+      if v_user_id is not null then
+        insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
+        values ('scope', v_user_id::text, tg_op, v_user_id);
+      end if;
     end if;
   end if;
 
