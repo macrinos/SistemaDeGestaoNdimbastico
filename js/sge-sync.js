@@ -208,12 +208,35 @@
       // à rede quando necessário — redução significativa de operações de leitura.
       const _fetch = async (col, q = null) => {
         try {
+          const client = fb.db && fb.db._supabaseClient;
+          if (client && typeof client.from === 'function') {
+            const filters = (q && q.filters) || [];
+            const rows = [];
+            let from = 0;
+            while (true) {
+              let request = client.from(col).select('id,data').order('id', { ascending: true });
+              for (const [field, op, value] of filters) {
+                const operator = ({'==':'eq','!=':'neq','>':'gt','>=':'gte','<':'lt','<=':'lte'})[op];
+                if (!operator) continue;
+                if (field === 'id' || field === 'created_at' || field === 'updated_at') request = request[operator](field, value);
+                else request = request.filter('data->>' + field, operator, String(value));
+              }
+              const { data, error } = await request.range(from, from + 499);
+              if (error) throw new Error(error.message || ('Falha ao consultar ' + col + '.'));
+              const page = data || [];
+              rows.push(...page);
+              if (page.length < 500 || rows.length >= 50000) break;
+              from += page.length;
+            }
+            return { docs: rows.map(row => ({
+              id: String(row.id),
+              data: () => ({ ...(row.data && typeof row.data === 'object' ? row.data : {}), id: String(row.id) })
+            })) };
+          }
           const snap = await _getDocs(q || collection(db, col));
           if (!snap || !Array.isArray(snap.docs)) throw new Error('Resposta inválida ao consultar ' + col + '.');
           return snap;
         } catch(e) {
-          // Uma falha de rede/permissão nunca pode ser confundida com uma
-          // colecção vazia: isso anunciava sincronização concluída sem dados.
           console.error('[SGE-SYNC] Falha ao buscar ' + col + ':', e);
           throw new Error('Não foi possível carregar "' + col + '" do Supabase: ' + (e && e.message || e));
         }
@@ -310,6 +333,15 @@
         _salvarBatch('notas', notasSnap, mapNotas),
         _salvarBatch('users', usersSnap, mapUsers),
       ]);
+      const cursorNotas = (notasSnap.docs || []).reduce((max, docSnap) => {
+        const data = docSnap.data ? docSnap.data() : docSnap;
+        const value = data && (data._updatedAt || data.updatedAt || data.updated_at);
+        const parsed = typeof value === 'number' ? value : (Date.parse(value || '') || Number(value) || 0);
+        return Math.max(max, parsed);
+      }, 0);
+      if (cursorNotas) {
+        try { localStorage.setItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm', String(cursorNotas)); } catch(_) {}
+      }
 
       // ── Aplicar configurações (cfg) ──────────────────────────────
       for (const d of (cfgSnap.docs || [])) {
@@ -887,8 +919,7 @@
   };
   const _AUTO_SYNC_INTERVALS = [300000, 1800000, 3600000, 86400000, 0];
   function _getAutoSyncIntervalMs() {
-    // A fila persiste localmente; envio apenas por ☁️ Sync explícito.
-    return 0;
+    return typeof window._getAutoSyncInterval === 'function' ? window._getAutoSyncInterval() : 0;
   }
   const _localWriteQueue = new Map();
   let _localWriteTimer = null;
@@ -1163,6 +1194,60 @@
     await _dbPut(item.store, clean).catch(() => {});
   }
 
+  async function sincronizarNotasIncremental(options = {}) {
+    if (!(await _ensureResetGeneration())) return { ok: false, recebidos: 0, falhas: 1, blocked: true };
+    const fb = _SB();
+    const client = fb && fb.db && fb.db._supabaseClient;
+    if (!client || typeof client.from !== 'function' || !_isOnline()) {
+      return { ok: false, recebidos: 0, skipped: true, reason: 'offline-or-unavailable' };
+    }
+    const cursorKey = 'sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm';
+    const cursorInicial = Math.max(0, Number(localStorage.getItem(cursorKey) || 0) || 0);
+    const ano = window.S && window.S.ano ? String(window.S.ano) : '';
+    const locais = await _dbAll('notas');
+    const localPorId = new Map((locais || []).filter(n => n && n.id).map(n => [String(n.id), n]));
+    let cursorMax = cursorInicial, recebidos = 0, aplicados = 0, offset = 0, total = 0;
+
+    while (true) {
+      let request = client.from('notas').select('id,data').order('id', { ascending: true });
+      if (ano) request = request.filter('data->>anoLectivo', 'eq', ano);
+      if (cursorInicial > 0) request = request.filter('data->>_updatedAt', 'gt', String(cursorInicial));
+      const { data, error } = await request.range(offset, offset + 499);
+      if (error) throw new Error('Não foi possível verificar notas novas: ' + error.message);
+      const page = data || [];
+      recebidos += page.length;
+      total += page.length;
+      const writes = [];
+
+      for (const row of page) {
+        if (!row || !row.id) continue;
+        const id = String(row.id);
+        const remote = { ...(row.data && typeof row.data === 'object' ? row.data : {}), id };
+        const remoteValue = remote._updatedAt || remote.updatedAt || remote.updated_at;
+        const remoteTs = typeof remoteValue === 'number' ? remoteValue : (Date.parse(remoteValue || '') || Number(remoteValue) || 0);
+        if (remoteTs > cursorMax) cursorMax = remoteTs;
+        const local = localPorId.get(id);
+        if (local && local._syncPending) continue;
+        const localValue = local && (local._updatedAt || local.updatedAt || local.updated_at);
+        const localTs = typeof localValue === 'number' ? localValue : (Date.parse(localValue || '') || Number(localValue) || 0);
+        if (!local || (remoteTs >= localTs && !_syncRecordsEqual(local, remote))) {
+          writes.push(_dbPut('notas', { ...remote, _syncPending: false }));
+          localPorId.set(id, remote);
+        }
+      }
+      if (writes.length) { await Promise.all(writes); aplicados += writes.length; }
+      if (page.length < 500 || total >= 50000) break;
+      offset += page.length;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (!cursorMax && !cursorInicial) cursorMax = Date.now();
+    if (cursorMax > cursorInicial) {
+      try { localStorage.setItem(cursorKey, String(cursorMax)); } catch(_) {}
+    }
+    if (aplicados) _invalidarCache('notas');
+    return { ok: true, recebidos, aplicados, cursor: cursorMax };
+  }
+
   async function _sendLocalRecords(items) {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     const fb = _SB();
@@ -1170,43 +1255,23 @@
     const grouped = new Map();
     let enviados = 0;
     const falhas = [];
+    const client = fb.db && fb.db._supabaseClient;
+    const timestamp = value => typeof value === 'number' ? value : (Date.parse(value || '') || Number(value) || 0);
 
-    // Antes de enviar uma edição offline, comparar a versão do servidor.
-    // Se outro utilizador já gravou uma versão mais recente, preservar essa
-    // versão e actualizar o cache local em vez de a sobrescrever.
     for (const item of items) {
       if (item.store === '__custom_config__' ? !_isAdmin() : !_canSyncStore(item.store, item.data)) continue;
-      if (item.store !== '__custom_config__' && item.data && item.data._syncPending) {
-        try {
-          const remoteSnap = await fb.getDoc(fb.doc(fb.collection(fb.db, item.table), item.id));
-          const remote = remoteSnap && remoteSnap.exists && remoteSnap.exists()
-            ? remoteSnap.data() : null;
-          const ts = value => typeof value === 'number' ? value : (Date.parse(value || '') || 0);
-          const localTs = ts(item.data._updatedAt || item.data.updatedAt || item.data.updated_at);
-          const remoteTs = remote ? ts(remote._updatedAt || remote.updatedAt || remote.updated_at) : 0;
-          if (remote && remoteTs > localTs) {
-            const localRecord = { ...remote, id: item.id };
-            if (item.store === 'cfg') localRecord.k = item.id;
-            await _dbPut(item.store, localRecord).catch(() => {});
-            const queued = _localWriteQueue.get(item.table + '/' + item.id);
-            if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) {
-              _localWriteQueue.delete(item.table + '/' + item.id);
-            }
-            _invalidarCache(item.store);
-            console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + item.table + '/' + item.id);
-            continue;
-          }
-        } catch (error) {
-          falhas.push({ table: item.table, count: 1, error });
-          continue; // sem confirmação remota, não arriscar sobrescrever dados
-        }
-      }
       const key = item.table + '/' + item.id;
       if (!grouped.has(item.table)) grouped.set(item.table, new Map());
       grouped.get(item.table).set(key, item);
     }
-    for (const [table, map] of grouped) {
-      const batchItems = [...map.values()];
+
+    const tabelas = [...grouped.keys()].sort((a,b) => {
+      const ordem = ['notas','alunos','users','cfg','historico','config'];
+      return (ordem.indexOf(a) < 0 ? 99 : ordem.indexOf(a)) - (ordem.indexOf(b) < 0 ? 99 : ordem.indexOf(b));
+    });
+
+    for (const table of tabelas) {
+      const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 80) {
         if (_isSyncPaused() || _isQuotaBlocked()) {
           falhas.push({ table, count: batchItems.length - offset, error: new Error(_isSyncPaused() ? 'Sincronização pausada pelo utilizador.' : 'Limite de quota atingido.') });
@@ -1214,24 +1279,64 @@
         }
         const lote = batchItems.slice(offset, offset + 80);
         try {
+          const remotoPorId = new Map();
+          if (table !== 'historico') {
+            const ids = [...new Set(lote.map(item => String(item.id)))];
+            if (client && typeof client.from === 'function') {
+              const { data, error } = await client.from(table).select('id,data').in('id', ids);
+              if (error) throw new Error('[sync batch read] ' + table + ': ' + error.message);
+              for (const row of data || []) remotoPorId.set(String(row.id), {
+                ...(row.data && typeof row.data === 'object' ? row.data : {}), id: String(row.id)
+              });
+            } else if (typeof fb.getDoc === 'function') {
+              const remotos = await Promise.all(ids.map(async id => {
+                const snap = await fb.getDoc(fb.doc(fb.collection(fb.db, table), id));
+                return [id, snap && snap.exists && snap.exists() ? snap.data() : null];
+              }));
+              remotos.forEach(([id, remote]) => { if (remote) remotoPorId.set(id, remote); });
+            }
+          }
+
+          const paraEnviar = [];
+          for (const item of lote) {
+            const remote = remotoPorId.get(String(item.id));
+            if (remote && item.store !== '__custom_config__') {
+              if (_syncRecordsEqual(item.data, remote)) {
+                _localWriteQueue.delete(table + '/' + item.id);
+                await _clearLocalPending(item);
+                continue;
+              }
+              const localTs = timestamp(item.data && (item.data._updatedAt || item.data.updatedAt || item.data.updated_at));
+              const remoteTs = timestamp(remote._updatedAt || remote.updatedAt || remote.updated_at);
+              if (remoteTs > localTs) {
+                const restored = { ...remote, id: String(item.id) };
+                if (item.store === 'cfg') restored.k = String(item.id);
+                await _dbPut(item.store, restored);
+                _localWriteQueue.delete(table + '/' + item.id);
+                _invalidarCache(item.store);
+                console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + table + '/' + item.id);
+                continue;
+              }
+            }
+            paraEnviar.push(item);
+          }
+          if (!paraEnviar.length) continue;
+
           if (typeof fb.writeBatch === 'function') {
             const batch = fb.writeBatch();
-            lote.forEach(item => batch.set(
-              { col: table, id: item.id, _isDocRef: true },
-              _syncCleanRecord(item.data)
-            ));
+            paraEnviar.forEach(item => batch.set({ col: table, id: item.id, _isDocRef: true }, _syncCleanRecord(item.data)));
             await batch.commit();
           } else {
-            for (const item of lote) {
+            for (const item of paraEnviar) {
               await fb.setDoc(fb.doc(fb.collection(fb.db, table), item.id), _syncCleanRecord(item.data));
             }
           }
-          enviados += lote.length;
-          if (typeof window._quotaAddOps === 'function') window._quotaAddOps(lote.length);
-          for (const item of lote) {
+
+          enviados += paraEnviar.length;
+          if (typeof window._quotaAddOps === 'function') window._quotaAddOps(paraEnviar.length);
+          for (const item of paraEnviar) {
             const key = table + '/' + item.id;
             const queued = _localWriteQueue.get(key);
-            // Não remover uma alteração mais recente que tenha entrado na fila durante o envio.
             if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
             await _clearLocalPending(item);
           }
@@ -1239,7 +1344,6 @@
           falhas.push({ table, count: lote.length, error });
           console.error('[SGE-SYNC] Falha no lote ' + table + ':', error.message || error);
         }
-        // Libertar o ciclo de eventos entre lotes para não bloquear a interface.
         await new Promise(resolve => setTimeout(resolve, 0));
       }
     }
@@ -1422,10 +1526,9 @@
     }
     if (_isAdmin() === false && !_currentUser()) return { enviados: 0, falhas: 0 };
     _fullSyncPromise = (async () => {
-      await _flushPendingDeletes();
       if (_localWriteFlush) await _localWriteFlush.catch(() => {});
       const ss = document.getElementById('sync-status');
-      const stores = Object.keys(_STORE_TO_TABLE).filter(store => _canSyncStore(store));
+      const stores = ['notas','alunos','users','cfg','historico'].filter(store => _canSyncStore(store));
       const aEnviar = [];
       let totalLocal = 0;
 
@@ -1445,23 +1548,19 @@
           : local;
         if (!localParaComparar.length) continue;
 
-        let remotoPorId;
         if (opts.pendingOnly) {
-          const entradas = await Promise.all(localParaComparar.map(async obj => {
+          for (const obj of localParaComparar) {
             const id = _storeRecordId(store, obj);
-            const snap = await fb.getDoc(fb.doc(fb.collection(fb.db, table), String(id)));
-            const remoto = snap && snap.exists && snap.exists() ? snap.data() : null;
-            return [String(id), remoto];
-          }));
-          remotoPorId = new Map(entradas.filter(entry => entry[0] && entry[1]));
-        } else {
-          // A reconciliação após reconexão compara a colecção completa.
-          const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
-          remotoPorId = new Map((snap.docs || []).map(d => {
-            const data = d.data ? d.data() : d;
-            return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
-          }).filter(entry => entry[0]));
+            if (id) aEnviar.push({ store, table, id: String(id), data: obj });
+          }
+          continue;
         }
+
+        const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
+        const remotoPorId = new Map((snap.docs || []).map(d => {
+          const data = d.data ? d.data() : d;
+          return [String(d.id || (data && data.id) || (data && data.k) || ''), data];
+        }).filter(entry => entry[0]));
 
         for (const obj of localParaComparar) {
           const id = _storeRecordId(store, obj);
@@ -1485,9 +1584,7 @@
             _invalidarCache(store);
             continue;
           }
-          if (pendente || !remoto || localMaisRecente) {
-            aEnviar.push({ store, table, id: String(id), data: obj });
-          }
+          if (pendente || !remoto || localMaisRecente) aEnviar.push({ store, table, id: String(id), data: obj });
         }
         await new Promise(resolve => setTimeout(resolve, 0));
       }
@@ -1515,6 +1612,8 @@
       const result = await _sendLocalRecords(aEnviar);
       const enviados = result.enviados;
       const falhas = result.falhas.length;
+      const eliminacoes = await _flushPendingDeletes();
+      if (eliminacoes && eliminacoes.falhas) console.warn('[SGE-SYNC] Algumas eliminações continuam pendentes:', eliminacoes.falhas);
 
       if (ss) ss.textContent = falhas
         ? '⚠️ ' + enviados + ' enviados; ' + falhas + ' lote(s) pendentes de nova tentativa.'
@@ -1590,6 +1689,7 @@
     },
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
+    sincronizarNotasIncremental,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
