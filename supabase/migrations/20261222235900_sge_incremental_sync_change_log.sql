@@ -198,6 +198,12 @@ begin
     insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
     values ('scope', v_user_id::text, tg_op, v_user_id);
   else
+    if tg_op = 'UPDATE'
+       and old.user_id is not distinct from new.user_id
+       and old.data is not distinct from new.data then
+      return new;
+    end if;
+
     if tg_op in ('UPDATE','DELETE') then
       v_user_id := old.user_id;
       if v_user_id is not null then
