@@ -13358,7 +13358,7 @@ function bindEvents(){
   const btnGerirProfessores = document.getElementById('btn-gerir-professores');
   if (btnGerirProfessores) btnGerirProfessores.addEventListener('click', () => {
     if (!currentUser || ![currentUser.role,currentUser.profileRole].some(role => String(role || '').toLowerCase() === 'admin')) { toast('Apenas o Administrador pode gerir professores.', 'error'); return; }
-    window.open(encodeURIComponent('Sistema_Gestao_Professores (11).html'), '_blank', 'noopener');
+    window.open(encodeURIComponent('Sistema_Gestao_Professores (11).html').replace(/\(/g, '%28').replace(/\)/g, '%29'), '_blank', 'noopener');
   });
   
   const btnConcluirAnoDef = document.getElementById('btn-concluir-ano-def');
