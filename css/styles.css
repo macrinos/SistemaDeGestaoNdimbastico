@@ -2971,3 +2971,5 @@ hr{border:none;border-top:1px solid var(--br);margin:12px 0}
     align-self:stretch!important;
   }
 }
+
+#tab-definicoes #def-sub-sistema.visible { margin-top:22px; }

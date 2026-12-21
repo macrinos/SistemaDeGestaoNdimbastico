@@ -85,7 +85,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=ordem-lista-20261221"></script>
+<script defer src="js/app.js?v=aba-professores-20261221"></script>
 <script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=ordem-lista-20261221"></script>
 
@@ -228,6 +228,7 @@
   
   <div class="s-nav" id="s-nav">
     <button class="nav-btn active" data-tab="dashboard"><span class="nav-icon">🏠</span>Menu Principal</button>
+    <button class="nav-btn admin-only" data-tab="professores" style="display:none"><span class="nav-icon">👨‍🏫</span>Professores</button>
     <div class="nav-section" data-section="secretaria">
       <div class="nav-section-hd" onclick="toggleNavSection('secretaria')"><span>🗂️ SECRETARIA</span><span class="nav-section-arrow" id="nav-arr-secretaria">▾</span></div>
       <div class="nav-section-body" id="nav-body-secretaria">
@@ -378,7 +379,6 @@
         <div class="dash-hero-actions">
           <div id="prazo-countdown-banner" style="display:none;align-items:center;gap:8px;padding:6px 14px;border-radius:20px;font-size:12px;font-weight:700;cursor:default;transition:.3s"></div>
           <button class="btn btn-yl" id="btn-concluir-ano">🏁 Concluir Ano Lectivo</button>
-          <button class="btn btn-p" id="btn-gerir-professores" type="button">👨‍🏫 Gerir Professores</button>
           <button class="btn btn-p" id="btn-anos-ant">🕓 Anos Anteriores</button>
         </div>
       </section>
@@ -965,16 +965,44 @@
   </div>
 </div>
 
+    <!-- PROFESSORES (apenas administradores) -->
+    <div class="tab-pane" id="tab-professores">
+      <div class="sh">
+        <div class="sh-title">👨‍🏫 Professores</div>
+        <div class="sh-actions">
+          <button class="btn btn-p" id="btn-gerir-professores" type="button">👨‍🏫 Gerir Professores</button>
+          <button class="btn btn-d" id="btn-bloquear-todos-profs" type="button">🔒 Bloquear notas de todos</button>
+        </div>
+      </div>
+      <div class="card mt" id="section-teacher-disciplines">
+        <div class="card-title mb" style="margin-bottom:12px">📚 Disciplinas dos Professores</div>
+        <div class="alert a-in mb">Atribua disciplinas, classes e turmas aos professores. Estas atribuições alimentam as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
+        <div class="flex gap aic wrap" style="gap:8px;margin-bottom:8px">
+          <label class="fl" for="prof-status-tri" style="margin:0">Notas lançadas em</label>
+          <select class="fc" id="prof-status-tri" style="max-width:190px">
+            <option value="0">Qualquer trimestre</option>
+            <option value="1">1º Trimestre</option>
+            <option value="2">2º Trimestre</option>
+            <option value="3">3º Trimestre</option>
+          </select>
+        </div>
+        <div id="def-profs-list" style="margin-bottom:10px"></div>
+        <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
+      </div>
+
+      <div class="card mt" id="section-teacher-directors">
+        <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Directores de Turma</div>
+        <div class="alert a-in mb" style="font-size:11px">A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
+        <div id="d-dt-list"></div>
+        <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
+      </div>
+    </div>
+
     <!-- DEFINIÇÕES -->
     <div class="tab-pane" id="tab-definicoes">
       <div class="sh">
         <div class="sh-title">⚙️ Definições</div>
         <div class="sh-actions"><button class="btn btn-p" id="btn-salvar-def">💾 Guardar</button></div>
-      </div>
-      <!-- Sub-abas das Definições -->
-      <div class="itabs" id="def-subtabs">
-        <button class="itab active" data-defsub="escola">🏫 Definições da Escola</button>
-        <button class="itab admin-only" data-defsub="sistema">⚙️ Definições do Sistema</button>
       </div>
       <!-- SUB-ABA: ESCOLA -->
       <div id="def-sub-escola">
@@ -1024,18 +1052,6 @@
           <div id="d-doc-sigs"></div>
         </div>
         <div class="card">
-          <div class="card-title mb" style="margin-bottom:12px">📅 Data, Local e Número da Pauta Geral</div>
-          <div class="alert a-in" style="margin-bottom:12px;font-size:11px">ℹ️ Estes dados aparecem no cabeçalho e no rodapé da Pauta Geral.</div>
-          <div class="fg"><label class="fl">Número da Pauta (ex: 001)</label><input type="text" class="fc" id="d-pauta-numero" placeholder="ex: 001"></div>
-          <div class="fg"><label class="fl">Local (cidade/localidade)</label><input type="text" class="fc" id="d-pauta-local" placeholder="ex: Catumbela"></div>
-          <div class="g2" style="gap:10px">
-            <div class="fg"><label class="fl">Dia</label><input type="number" class="fc" id="d-pauta-dia" min="1" max="31" placeholder="ex: 06"></div>
-            <div class="fg"><label class="fl">Mês (por extenso)</label><input type="text" class="fc" id="d-pauta-mes" placeholder="ex: Março"></div>
-            <div class="fg"><label class="fl">Ano</label><input type="number" class="fc" id="d-pauta-ano" min="2020" max="2099" placeholder="ex: 2026"></div>
-          </div>
-          <div id="d-pauta-data-preview" style="margin-top:10px;padding:8px 12px;background:var(--bg2);border-radius:8px;font-size:12px;color:var(--tx2);font-style:italic"></div>
-        </div>
-        <div class="card">
           <div class="card-title mb" style="margin-bottom:12px">📅 Data do Conselho de Notas</div>
           <div class="alert a-in" style="margin-bottom:12px;font-size:11px">ℹ️ Esta data é usada automaticamente em todas as actas do Conselho de Notas exportadas.</div>
           <div class="fg"><label class="fl">Local (cidade/localidade)</label><input type="text" class="fc" id="d-conselho-local" placeholder="ex: Catumbela"></div>
@@ -1064,19 +1080,7 @@
         </div>
       </div>
 
-      <div class="card mt" id="section-teacher-disciplines">
-        <div class="card-title mb" style="margin-bottom:12px">📚 Disciplinas dos Professores</div>
-        <div class="alert a-in mb">Atribua disciplinas, classes e turmas aos professores. Estas atribuições alimentam as Mini-Pautas, Pautas, Boletins e Termos de Frequência.</div>
-        <div id="def-profs-list" style="margin-bottom:10px"></div>
-        <button class="btn btn-s btn-sm" id="btn-refresh-profs-discs">🔄 Actualizar Lista</button>
-      </div>
 
-      <div class="card mt" id="section-teacher-directors">
-        <div class="card-title mb" style="margin-bottom:12px">👩‍🏫 Directores de Turma</div>
-        <div class="alert a-in mb" style="font-size:11px">A <strong>Língua Estrangeira</strong> definida por turma aparece automaticamente nas Pautas, Boletins e Termos de Frequência dessa turma.</div>
-        <div id="d-dt-list"></div>
-        <button class="btn btn-p btn-sm mt" id="btn-add-dt">➕ Adicionar</button>
-      </div>
 
       <div class="card mt" style="display:none" aria-hidden="true">
         <div class="card-title mb" style="margin-bottom:12px">📐 Margens dos Documentos Impressos</div>
@@ -1089,733 +1093,6 @@
         </div>
       </div>
 
-      <!-- TIPOGRAFIA DOS DOCUMENTOS -->
-      <div class="card mt">
-        <div class="card-title mb" style="margin-bottom:12px">🔤 Tipografia dos Documentos</div>
-        <div class="alert a-in" style="margin-bottom:12px;font-size:11px">ℹ️ Clique num documento para ajustar o tipo e tamanho de letra individualmente. Cada documento guarda as suas próprias configurações.</div>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:4px">
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="certificado" style="font-size:11px;margin:2px">🎓 Certificado</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="pautageral" style="font-size:11px;margin:2px">📋 Pauta Geral</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="pautatrim" style="font-size:11px;margin:2px">📋 Pauta Trimestral</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="minipauta" style="font-size:11px;margin:2px">📋 Mini-Pauta</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="boletim" style="font-size:11px;margin:2px">📄 Boletim</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="termo" style="font-size:11px;margin:2px">📜 Termo de Frequência</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="cartao" style="font-size:11px;margin:2px">🪪 Cartão de Estudante</button>
-          <button class="btn btn-s btn-xs typo-doc-btn" data-doc="lista" style="font-size:11px;margin:2px">📝 Listas</button>
-        </div>
-          <div class="typo-doc-panel" id="typo-panel-certificado" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">🎓 Certificado</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="certificado">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="certificado">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="certificado">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="certificado">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="certificado">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="certificado">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Certificado
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-pautageral" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📋 Pauta Geral</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="pautageral">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="pautageral">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="pautageral">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="pautageral">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="pautageral">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="pautageral">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Pauta Geral
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-pautatrim" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📋 Pauta Trimestral</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="pautatrim">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="pautatrim">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="pautatrim">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="pautatrim">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="pautatrim">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="pautatrim">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Pauta Trimestral
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-minipauta" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📋 Mini-Pauta</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="minipauta">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="minipauta">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="minipauta">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="minipauta">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="minipauta">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="minipauta">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Mini-Pauta
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-boletim" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📄 Boletim</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="boletim">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="boletim">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="boletim">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="boletim">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="boletim">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="boletim">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Boletim
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-termo" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📜 Termo de Frequência</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="termo">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="termo">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="termo">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="termo">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="termo">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="termo">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Termo de Frequência
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-cartao" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">🪪 Cartão de Estudante</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="cartao">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="cartao">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="cartao">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="cartao">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="cartao">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="cartao">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Cartão de Estudante
-            </div>
-          </div>
-          <div class="typo-doc-panel" id="typo-panel-lista" style="display:none;background:var(--bg3);border-radius:10px;padding:14px;border:1px solid var(--br);margin-top:10px">
-            <div style="font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:10px">📝 Listas</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-              <div class="fg">
-                <label class="fl">Tipo de Letra</label>
-                <select class="fc typo-ff" data-doc="lista">
-                  <option value="Arial, sans-serif">Arial</option>
-                <option value="'Times New Roman', Times, serif">Times New Roman</option>
-                <option value="'Calibri', sans-serif">Calibri</option>
-                <option value="'Georgia', serif">Georgia</option>
-                <option value="'Verdana', sans-serif">Verdana</option>
-                <option value="'Courier New', monospace">Courier New</option>
-                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                <option value="'Garamond', serif">Garamond</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Texto Corrido</label>
-                <select class="fc typo-fs" data-doc="lista">
-                  <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Tabelas / Linhas</label>
-                <select class="fc typo-ft" data-doc="lista">
-                  <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                <option value="21px">21px</option>
-                <option value="22px">22px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Títulos / Cabeçalhos</label>
-                <select class="fc typo-fh" data-doc="lista">
-                  <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="18px">18px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-              <div class="fg">
-                <label class="fl">Números das Notas</label>
-                <select class="fc typo-fn" data-doc="lista">
-                <option value="7px">7px</option>
-                <option value="8px">8px</option>
-                <option value="9px">9px</option>
-                <option value="10px">10px</option>
-                <option value="11px">11px</option>
-                <option value="12px">12px</option>
-                <option value="13px">13px</option>
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
-                <option value="19px">19px</option>
-                <option value="20px">20px</option>
-                </select>
-              </div>
-            </div>
-            <div style="padding:8px 12px;background:var(--bg2);border-radius:6px;border:1px solid var(--br);font-size:11px;color:var(--tx2)" class="typo-preview" data-doc="lista">
-              Texto de amostra: ABC abc 0123 — Escola Municipal · Listas
-            </div>
-          </div>
-      </div>
 
       <!-- DIZERES DO CERTIFICADO -->
       <div class="card mt" id="def-card-cert-dizeres" style="display:none">
