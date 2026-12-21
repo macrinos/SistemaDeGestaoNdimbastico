@@ -938,40 +938,76 @@ function _sgeTeacherNoteStudentIds(note) {
     .filter(v=>v!==null&&v!==undefined&&String(v).trim()!=='')
     .map(v=>String(v).trim());
 }
-function _sgeTeacherLaunchStatus(p) {
-  const assignments=_sgeTeacherAssignments(p);
-  if(!assignments.length)return Promise.resolve([]);
-  return Promise.all([getAllAlunosAno(),getAllNotasAno()]).then(([students,notes])=>{
-    const year=String(S.ano||'');
-    const normDisc=value=>{
-      const raw=String(value||'');
-      const canonical=typeof _sgeCanonicalDisc==='function'?_sgeCanonicalDisc(raw):raw;
-      const normalized=typeof _normDisc==='function'?_normDisc(canonical):canonical;
-      return String(normalized||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+async function _sgeTeacherLocalData() {
+  const year = String(S.ano || '');
+  const students = await getAllAlunosAno();
+  let notes = [];
+  try {
+    notes = year ? await dbByIdx('notas', 'ano', year) : await dbAll('notas');
+  } catch (_) {
+    notes = await dbAll('notas');
+  }
+  notes = (Array.isArray(notes) ? notes : [])
+    .filter(n => !year || !n.anoLectivo || String(n.anoLectivo) === year);
+  return { students, notes };
+}
+
+function _sgeTeacherLaunchStatus(p, dadosLocais) {
+  const assignments = _sgeTeacherAssignments(p);
+  if (!assignments.length) return Promise.resolve([]);
+
+  return Promise.resolve(dadosLocais || _sgeTeacherLocalData()).then(({students, notes}) => {
+    const year = String(S.ano || '');
+    const normDisc = value => {
+      const raw = String(value || '');
+      const canonical = typeof _sgeCanonicalDisc === 'function' ? _sgeCanonicalDisc(raw) : raw;
+      const normalized = typeof _normDisc === 'function' ? _normDisc(canonical) : canonical;
+      return String(normalized || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     };
-    return assignments.map(as=>{
-      const turmaStudents=(students||[]).filter(a=>{
-        const c=String(a.classe||a.classeId||'');
-        const ck=c.toLowerCase().includes('eja')?(c.toLowerCase().includes('2')?'EJA2':'EJA1'):(c.match(/7|8|9/)||[])[0]||c;
-        return ck===as.classe && String(a.turma||'').trim().toUpperCase()===String(as.turma||'').trim().toUpperCase() && (!a.anoLectivo||String(a.anoLectivo)===year);
+
+    return assignments.map(as => {
+      const turmaStudents = (students || []).filter(a => {
+        const c = String(a.classe || a.classeId || '');
+        const ck = c.toLowerCase().includes('eja')
+          ? (c.toLowerCase().includes('2') ? 'EJA2' : 'EJA1')
+          : (c.match(/7|8|9/) || [])[0] || c;
+        return ck === as.classe &&
+          String(a.turma || '').trim().toUpperCase() === String(as.turma || '').trim().toUpperCase() &&
+          (!a.anoLectivo || String(a.anoLectivo) === year);
       });
-      const studentIds=new Set(turmaStudents.flatMap(_sgeTeacherRecordIds));
-      const matching=(notes||[]).filter(n=>{
-        const noteIds=_sgeTeacherNoteStudentIds(n);
-        return noteIds.some(id=>studentIds.has(id)) &&
-          normDisc(n.disciplina||n.disc||n.disciplinaNome)===normDisc(as.disciplina) &&
-          (!n.anoLectivo||String(n.anoLectivo)===year);
+
+      const studentIds = new Set(turmaStudents.flatMap(_sgeTeacherRecordIds));
+      const matching = (notes || []).filter(n => {
+        const noteIds = _sgeTeacherNoteStudentIds(n);
+        return noteIds.some(id => studentIds.has(id)) &&
+          normDisc(n.disciplina || n.disc || n.disciplinaNome) === normDisc(as.disciplina) &&
+          (!n.anoLectivo || String(n.anoLectivo) === year);
       });
-      const quarterCounts={1:new Set(),2:new Set(),3:new Set()};
-      matching.forEach(n=>{
-        const ids=_sgeTeacherRecordIds(n).filter(id=>studentIds.has(id));
-        [1,2,3].forEach(q=>{if(_sgeTeacherQuarter(n,q))ids.forEach(id=>quarterCounts[q].add(id));});
+
+      const quarterCounts = {1: new Set(), 2: new Set(), 3: new Set()};
+      matching.forEach(n => {
+        const ids = _sgeTeacherRecordIds(n).filter(id => studentIds.has(id));
+        [1, 2, 3].forEach(q => {
+          if (_sgeTeacherQuarter(n, q)) ids.forEach(id => quarterCounts[q].add(id));
+        });
       });
-      const quarters=[1,2,3].filter(q=>quarterCounts[q].size>0);
-      const marked=new Set(quarters.flatMap(q=>Array.from(quarterCounts[q])));
-      return {...as,total:turmaStudents.length,comNotas:marked.size,concluida:turmaStudents.length>0&&marked.size===turmaStudents.length,
-        trimestres:quarters,contagemTrimestres:{1:quarterCounts[1].size,2:quarterCounts[2].size,3:quarterCounts[3].size},
-        lancamentoIdentificado:quarters.length>0};
+
+      const quarters = [1, 2, 3].filter(q => quarterCounts[q].size > 0);
+      const marked = new Set(quarters.flatMap(q => Array.from(quarterCounts[q])));
+
+      return {
+        ...as,
+        total: turmaStudents.length,
+        comNotas: marked.size,
+        concluida: turmaStudents.length > 0 && marked.size === turmaStudents.length,
+        trimestres: quarters,
+        contagemTrimestres: {
+          1: quarterCounts[1].size,
+          2: quarterCounts[2].size,
+          3: quarterCounts[3].size
+        },
+        lancamentoIdentificado: quarters.length > 0
+      };
     });
   });
 }
@@ -17322,16 +17358,15 @@ async function _injectResetSenhaSection() {
     if (!estados.length) return { cor: 'var(--tx3)', texto: '— Sem turmas atribuídas no horário' };
     const contagem = x => tri ? x.contagemTrimestres[tri] : x.comNotas;
     const nome = x => x.classeLabel + ' ' + x.turma + ' · ' + (x.disciplina || 'sem disciplina');
-    const completas = estados.filter(x => x.total > 0 && contagem(x) >= x.total);
-    if (completas.length === estados.length) {
-      return { cor: '#22c55e', texto: '✅ Notas lançadas em todas as turmas (' + completas.length + '/' + estados.length + ')' };
+    const lancadas = estados.filter(x => contagem(x) > 0);
+    if (lancadas.length === estados.length) {
+      return { cor: '#22c55e', texto: 'Notas lançadas em todas as turmas (' + lancadas.length + '/' + estados.length + ')' };
     }
-    const emFalta = estados.filter(x => !completas.includes(x))
-      .map(x => nome(x) + ' (' + (x.total ? contagem(x) + '/' + x.total + ' alunos' : 'sem alunos') + ')');
-    const nada = estados.every(x => !contagem(x));
+    const emFalta = estados.filter(x => contagem(x) === 0).map(x => nome(x));
+    const nada = lancadas.length === 0;
     return {
       cor: nada ? '#ef4444' : '#f59e0b',
-      texto: (nada ? '❌ Ainda não lançou. ' : '🟡 Lançamento completo em ' + completas.length + ' de ' + estados.length + '. ') + 'Em falta: ' + emFalta.join('; ')
+      texto: (nada ? 'Ainda não lançou. ' : 'Notas lançadas em ' + lancadas.length + ' de ' + estados.length + ' turmas. ') + 'Em falta: ' + emFalta.join('; ')
     };
   }
 
@@ -17348,8 +17383,40 @@ async function _injectResetSenhaSection() {
     await ler(true);
     if (versao !== versaoDesenho) return;
     actualizarBotaoTodos();
+
     const tri = Number(document.getElementById('prof-status-tri')?.value || 0);
-    for (const link of Array.from(el.querySelectorAll('.btn-open-teacher'))) {
+    const links = Array.from(el.querySelectorAll('.btn-open-teacher'));
+    const professores = new Map();
+
+    links.forEach(link => {
+      const p = profs.find(x => String(x.id || x.nome) === link.dataset.teacher);
+      if (p) professores.set(String(p.id || p.nome), p);
+    });
+
+    const dadosLocais = await _sgeTeacherLocalData();
+    if (versao !== versaoDesenho) return;
+
+    const estadosPorProfessor = new Map(await Promise.all(
+      Array.from(professores.entries()).map(async ([key, p]) => [
+        key,
+        await _sgeTeacherLaunchStatus(p, dadosLocais)
+      ])
+    ));
+
+    const lancaram = Array.from(estadosPorProfessor.values()).filter(estados =>
+      estados.some(x => (tri ? x.contagemTrimestres[tri] : x.comNotas) > 0)
+    ).length;
+
+    let totalBox = el.querySelector('.prof-launch-total');
+    if (!totalBox) {
+      totalBox = document.createElement('div');
+      totalBox.className = 'prof-launch-total';
+      totalBox.style.cssText = 'font-size:13px;font-weight:600;margin:8px 0 12px;padding:9px;border-radius:6px;background:var(--bg2)';
+      el.prepend(totalBox);
+    }
+    totalBox.textContent = 'Professores que lançaram notas: ' + lancaram + ' / ' + professores.size;
+
+    for (const link of links) {
       const p = profs.find(x => String(x.id || x.nome) === link.dataset.teacher);
       const linha = Array.from(el.children).find(c => c.contains(link));
       if (!p || !linha) continue;
@@ -17357,16 +17424,17 @@ async function _injectResetSenhaSection() {
       const obs = document.createElement('div');
       obs.className = 'prof-obs';
       obs.style.cssText = 'font-size:11px;margin-top:4px;color:var(--tx3)';
-      obs.textContent = '⏳ A verificar notas...';
+      obs.textContent = 'A verificar notas...';
       (linha.firstElementChild || linha).appendChild(obs);
 
       const botao = document.createElement('button');
       botao.type = 'button';
       botao.className = 'btn btn-xs prof-lock';
+
       if (p._uid) {
         const esta = bloqueado(p._uid);
         botao.classList.add(esta ? 'btn-g' : 'btn-d');
-        botao.textContent = esta ? '🔓 Desbloquear notas' : '🔒 Bloquear notas';
+        botao.textContent = esta ? 'Desbloquear notas' : 'Bloquear notas';
         botao.addEventListener('click', () => aplicar(botao, alterar(estado, p._uid, !esta),
           (esta ? 'Edição desbloqueada: ' : 'Edição bloqueada: ') + p.nome));
       } else {
@@ -17375,13 +17443,13 @@ async function _injectResetSenhaSection() {
         botao.textContent = 'Sem conta';
         botao.title = 'Este professor não tem conta aprovada no sistema.';
       }
+
       linha.appendChild(botao);
 
-      _sgeTeacherLaunchStatus(p).then(estados => {
-        const r = resumo(estados, tri);
-        obs.textContent = r.texto;
-        obs.style.color = r.cor;
-      }).catch(e => { obs.textContent = 'Não foi possível verificar as notas: ' + e.message; });
+      const estados = estadosPorProfessor.get(String(p.id || p.nome)) || [];
+      const r = resumo(estados, tri);
+      obs.textContent = r.texto;
+      obs.style.color = r.cor;
     }
   }
 
