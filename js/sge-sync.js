@@ -1404,6 +1404,7 @@
     }
     const pendentes = await _dbAll('sync_deletions').catch(() => []);
     const porTabela = new Map();
+    let enviados = 0, falhas = 0, conflitos = 0, bloqueadas = 0;
     for (const item of pendentes || []) {
       if (!item || !item.id || !item.table || !item.recordId) continue;
       if (!_canSyncStore(item.store, { id: item.recordId })) continue;
@@ -1419,7 +1420,6 @@
       porTabela.get(item.table).push(item);
     }
 
-    let enviados = 0, falhas = 0, conflitos = 0, bloqueadas = 0;
     // Uma leitura por lote e uma eliminação em batch por tabela, em vez de
     // getDoc + DELETE individuais para cada tombstone offline.
     for (const [table, items] of porTabela) {
