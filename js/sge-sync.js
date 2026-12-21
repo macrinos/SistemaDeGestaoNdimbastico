@@ -1252,7 +1252,8 @@
 
     const currentUser = _currentUser();
     const scopeChanged = !_isAdmin() && currentUser && [...latest.values()].some(event =>
-      event.table_name === 'scope' && String(event.scope_user_id || '') === String(currentUser.id)
+      event.table_name === 'scope' &&
+      (!event.scope_user_id || String(event.scope_user_id) === String(currentUser.id))
     );
     if (scopeChanged) {
       for (const store of ['alunos','notas']) {
