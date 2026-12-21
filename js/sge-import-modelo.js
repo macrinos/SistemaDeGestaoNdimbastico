@@ -206,6 +206,7 @@
             linha: R(r)
           });
         }
+        alunos = ordenarComoNoExcel(alunos);
         blocos.push({
           folha: nomeFolha,
           linhaCab: cab.row,
@@ -225,6 +226,33 @@
       avisos.push('O ficheiro não tem a indicação "Turma:" em caixas de texto; as turmas foram atribuídas pela ordem (A, B, C…). Confirme-as na pré-visualização.');
     }
     return { anoLectivo: anoLectivo, blocos: blocos, avisos: avisos };
+  }
+
+  /**
+   * A coluna "Nº/Ord." é a referência da lista. Se estiver incompleta ou com números
+   * repetidos (ex.: numeração reiniciada a meio), mantém-se a ordem física das linhas.
+   */
+  function ordenarComoNoExcel(alunos) {
+    var vistos = {};
+    var unicos = alunos.every(function (a) { if (vistos[a.ord]) return false; vistos[a.ord] = 1; return true; });
+    return unicos ? alunos.slice().sort(function (a, b) { return a.ord - b.ord; }) : alunos;
+  }
+
+  /**
+   * Numera uma turma: primeiro os alunos do ficheiro (1..n, pela ordem do Excel), depois os
+   * restantes pela ordem que já tinham. Altera os registos e devolve só os que mudaram.
+   */
+  function numerarTurma(turmaOrdenada, idsFicheiro) {
+    var porId = {}, noFicheiro = {};
+    turmaOrdenada.forEach(function (a) { porId[a.id] = a; });
+    var lista = [];
+    idsFicheiro.forEach(function (id) { if (porId[id] && !noFicheiro[id]) { noFicheiro[id] = 1; lista.push(porId[id]); } });
+    turmaOrdenada.forEach(function (a) { if (!noFicheiro[a.id]) lista.push(a); });
+    return lista.filter(function (a, i) {
+      if (Number(a._ordemLista) === i + 1) return false;
+      a._ordemLista = i + 1;
+      return true;
+    });
   }
 
   /** Estatísticas e avisos por bloco. */
@@ -256,7 +284,7 @@
 
   var API = {
     norm: norm, mapClasse: mapClasse, mapTurno: mapTurno, mapLingua: mapLingua, mapVez: mapVez,
-    extrairCaixas: extrairCaixas, lerModelo: lerModelo, resumirBloco: resumirBloco, processosRepetidos: processosRepetidos
+    extrairCaixas: extrairCaixas, ordenarComoNoExcel: ordenarComoNoExcel, numerarTurma: numerarTurma, lerModelo: lerModelo, resumirBloco: resumirBloco, processosRepetidos: processosRepetidos
   };
 
   if (typeof module === 'object' && module.exports) { module.exports = API; }
@@ -504,11 +532,91 @@
 
     var S = W.S, modo = $('im-exist').value, gerar = !!($('im-gerar') && $('im-gerar').checked);
     var total = ativos.reduce(function (n, b) { return n + b.alunos.length; }, 0), feito = 0;
-    var rel = { criados: 0, actualizados: 0, ignorados: 0, sincronizados: 0, procGerados: 0, semProc: 0, porTurma: [] };
+    var rel = { criados: 0, actualizados: 0, ignorados: 0, sincronizados: 0, reordenados: 0, noutraTurma: 0, procGerados: 0, semProc: 0, porTurma: [] };
     var registosParaSupabase = [];
     try {
       if (typeof W.ensureDB !== 'function') throw new Error('A inicialização da base de dados não está disponível. Actualize a página.');
       await W.ensureDB();
+      if (W._invalidarCache) W._invalidarCache('alunos');
+      var existentes = await W.getAllAlunosAno();
+      var porNome = {};
+      existentes.forEach(function (a) { (porNome[norm(a.nome)] = porNome[norm(a.nome)] || []).push(a); });
+      var usados = {}, ordemTurmas = [];
+      var masterPorNome = {};
+      existentes.forEach(function (a) { if (a.masterId) masterPorNome[norm(a.nome)] = a.masterId; });
+      var agora = Date.now(), ano = new Date().getFullYear();
+
+      for (var bi = 0; bi < ativos.length; bi++) {
+        var b = ativos[bi], t = { classe: b.classe, turma: b.turma, criados: 0, actualizados: 0, ignorados: 0 };
+        var ot0 = { classe: b.classe, turma: b.turma, ids: [] };
+        ordemTurmas.push(ot0);
+        for (var ai = 0; ai < b.alunos.length; ai++) {
+          var f = b.alunos[ai], nk = norm(f.nome);
+          // Homónimos: cada registo existente só corresponde a uma linha do ficheiro.
+          var mesmos = porNome[nk] || [];
+          var livres = mesmos.filter(function (a) { return !usados[a.id]; });
+          var daqui = livres.filter(function (a) { return a.classe === b.classe && a.turma === b.turma; });
+          var ex = (f.processo && livres.filter(function (a) { return a.processo === f.processo; })[0]) || daqui[0] || livres[0];
+          // Mesma linha repetida no ficheiro (sem nº de processo diferente) → não duplicar.
+          if (!ex && mesmos.length && (!f.processo || mesmos.some(function (a) { return a.processo === f.processo; }))) ex = mesmos[0];
+          var homonimo = !ex && mesmos.length > 0;
+          var vez = f.vez || '1ª', repetente = vez !== '1ª';
+          var processo = f.processo;
+          if (ex) {
+            if (modo === 'actualizar') {
+              ex.classe = b.classe; ex.turma = b.turma; ex.periodo = b.turno;
+              if (f.lingua) ex.lingua = f.lingua;
+              ex.vez = vez; ex.repetente = repetente;
+              if (processo) ex.processo = processo;
+              if (f.obs) ex.obs = f.obs;
+              ex._updatedAt = Date.now();
+              await W.dbPut('alunos', ex); registosParaSupabase.push(ex);
+              t.actualizados++; rel.actualizados++;
+            } else { registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++; }
+            usados[ex.id] = 1;
+            if (ex.classe === b.classe && ex.turma === b.turma) ot0.ids.push(ex.id);
+            else rel.noutraTurma++;
+          } else {
+            if (!processo) {
+              if (gerar) { processo = await W.gerarProc(); rel.procGerados++; } else rel.semProc++;
+            }
+            var obj = {
+              id: W.uid(), processo: processo || '', nome: f.nome, sexo: f.genero || (W._detectarSexo ? (W._detectarSexo(f.nome) || 'M') : 'M'),
+              dnasc: f.idade ? String(ano - f.idade) + '-01-01' : '', idadeFicheiro: f.idade || 0,
+              pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', bi: '', biLoc: '', biDat: '',
+              classe: b.classe, turma: b.turma, periodo: b.turno, lingua: f.lingua || '', vez: vez, repetente: repetente, obs: f.obs || '',
+              foto: '', anoLectivo: S.ano, masterId: (!homonimo && masterPorNome[nk]) || W.uid(),
+              ordemOriginal: f.ord, _ordemLista: ot0.ids.length + 1,
+              criadoEm: new Date().toISOString(), _updatedAt: agora
+            };
+            await W.dbPut('alunos', obj); registosParaSupabase.push(obj);
+            (porNome[nk] = porNome[nk] || []).push(obj);
+            usados[obj.id] = 1; ot0.ids.push(obj.id);
+            t.criados++; rel.criados++;
+          }
+          feito++;
+          if (feito % 25 === 0 || feito === total) {
+            $('im-bar').value = Math.round(feito * 100 / total);
+            $('im-prog-t').textContent = feito + ' / ' + total + ' alunos…';
+            await aguardar();
+          }
+        }
+        rel.porTurma.push(t);
+      }
+      // Gravar a ordem do Excel: é esta numeração que todas as listas e mapas seguem.
+      if (W._invalidarCache) W._invalidarCache('alunos');
+      var actuais = await W.getAllAlunosAno();
+      for (var oi = 0; oi < ordemTurmas.length; oi++) {
+        var ot = ordemTurmas[oi];
+        var daTurma = actuais.filter(function (a) { return a.classe === ot.classe && a.turma === ot.turma && a.anoLectivo === S.ano; });
+        var mudados = numerarTurma(W.sgeOrdenarAlunosPorLista(daTurma), ot.ids);
+        for (var mi = 0; mi < mudados.length; mi++) {
+          mudados[mi]._updatedAt = Date.now();
+          await W.dbPut('alunos', mudados[mi]); registosParaSupabase.push(mudados[mi]);
+          rel.reordenados++;
+        }
+      }
+
       // A IndexedDB é apenas a cópia local. Confirmar também o upsert na tabela
       // central public.alunos antes de declarar a importação concluída.
       if (registosParaSupabase.length) {
@@ -540,56 +648,6 @@
         }
       }
       if (W._invalidarCache) W._invalidarCache('alunos');
-      var existentes = await W.getAllAlunosAno();
-      var porNome = {};
-      existentes.forEach(function (a) { porNome[norm(a.nome)] = a; });
-      var masterPorNome = {};
-      existentes.forEach(function (a) { if (a.masterId) masterPorNome[norm(a.nome)] = a.masterId; });
-      var agora = Date.now(), ano = new Date().getFullYear();
-
-      for (var bi = 0; bi < ativos.length; bi++) {
-        var b = ativos[bi], t = { classe: b.classe, turma: b.turma, criados: 0, actualizados: 0, ignorados: 0 };
-        for (var ai = 0; ai < b.alunos.length; ai++) {
-          var f = b.alunos[ai], nk = norm(f.nome), ex = porNome[nk];
-          var vez = f.vez || '1ª', repetente = vez !== '1ª';
-          var processo = f.processo;
-          if (ex) {
-            if (modo === 'actualizar') {
-              ex.classe = b.classe; ex.turma = b.turma; ex.periodo = b.turno;
-              if (f.lingua) ex.lingua = f.lingua;
-              ex.vez = vez; ex.repetente = repetente;
-              if (processo) ex.processo = processo;
-              if (f.obs) ex.obs = f.obs;
-              ex._updatedAt = Date.now();
-              await W.dbPut('alunos', ex); registosParaSupabase.push(ex);
-              t.actualizados++; rel.actualizados++;
-            } else { registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++; }
-          } else {
-            if (!processo) {
-              if (gerar) { processo = await W.gerarProc(); rel.procGerados++; } else rel.semProc++;
-            }
-            var obj = {
-              id: W.uid(), processo: processo || '', nome: f.nome, sexo: f.genero || (W._detectarSexo ? (W._detectarSexo(f.nome) || 'M') : 'M'),
-              dnasc: f.idade ? String(ano - f.idade) + '-01-01' : '', idadeFicheiro: f.idade || 0,
-              pai: '', mae: '', enc: '', tel: '', email: '', nat: '', mun: '', prov: '', bi: '', biLoc: '', biDat: '',
-              classe: b.classe, turma: b.turma, periodo: b.turno, lingua: f.lingua || '', vez: vez, repetente: repetente, obs: f.obs || '',
-              foto: '', anoLectivo: S.ano, masterId: masterPorNome[nk] || W.uid(),
-              criadoEm: new Date().toISOString(), _updatedAt: agora
-            };
-            await W.dbPut('alunos', obj); registosParaSupabase.push(obj);
-            porNome[nk] = obj;
-            t.criados++; rel.criados++;
-          }
-          feito++;
-          if (feito % 25 === 0 || feito === total) {
-            $('im-bar').value = Math.round(feito * 100 / total);
-            $('im-prog-t').textContent = feito + ' / ' + total + ' alunos…';
-            await aguardar();
-          }
-        }
-        rel.porTurma.push(t);
-      }
-      if (W._invalidarCache) W._invalidarCache('alunos');
       if (W.scheduleAutoSync) W.scheduleAutoSync();
       if (W.logAction) W.logAction('matricula', 'alunos', 'Importação de lista (modelo): ' + rel.criados + ' alunos criados, ' + rel.actualizados + ' actualizados, ' + rel.ignorados + ' ignorados em ' + ativos.length + ' turma(s) — ' + estado.ficheiro);
       if (W.loadAlunos) await W.loadAlunos();
@@ -609,6 +667,8 @@
 
   function mostrarRelatorio(rel) {
     var h = '<div class="alert a-in" style="margin-bottom:8px">✅ Importação concluída: <strong>' + rel.criados + '</strong> criados · ' + rel.actualizados + ' actualizados · ' + rel.ignorados + ' já existentes' + ' · ' + (rel.sincronizados || 0) + ' enviados/confirmados no Supabase' +
+      (rel.reordenados ? ' · ordem do Excel aplicada' : '') +
+      (rel.noutraTurma ? ' · <strong>' + rel.noutraTurma + '</strong> já existem noutra turma (para os mover, importe com "Actualizar")' : '') +
       (rel.procGerados ? ' · ' + rel.procGerados + ' processos gerados' : '') + (rel.semProc ? ' · ' + rel.semProc + ' sem nº de processo' : '') + '.</div>' +
       '<table style="width:100%;font-size:12px;border-collapse:collapse"><thead><tr style="text-align:left"><th>Classe</th><th>Turma</th><th>Criados</th><th>Actualizados</th><th>Ignorados</th></tr></thead><tbody>' +
       rel.porTurma.map(function (t) { return '<tr style="border-top:1px solid rgba(128,128,128,.25)"><td>' + esc(nomeClasse(t.classe)) + '</td><td>Turma ' + esc(t.turma) + '</td><td>' + t.criados + '</td><td>' + t.actualizados + '</td><td>' + t.ignorados + '</td></tr>'; }).join('') +

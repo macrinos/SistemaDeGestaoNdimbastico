@@ -3641,7 +3641,14 @@ async function loadCart(){
   if(t) alunos = alunos.filter(a => a.turma === t);
   
   // Ordenar por nome para definir número de ordem
-  alunos.sort((a,b) => a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
+  // O nº do cartão é a posição na lista completa da turma (não muda com a pesquisa)
+  const _cartNumero = new Map(), _cartContagem = new Map();
+  window.sgeOrdenarAlunosPorLista((await dbByIdx('alunos','ano',S.ano))).forEach(a => {
+    const k = String(a.classe||'') + '|' + String(a.turma||'');
+    _cartContagem.set(k, (_cartContagem.get(k)||0) + 1);
+    _cartNumero.set(String(a.id), _cartContagem.get(k));
+  });
   
   const cont = $('cart-container');
   if(!alunos.length){ cont.innerHTML = '<div class="empty"><div class="empty-ico">🪪</div><h3>Nenhum aluno</h3></div>'; return; }
@@ -3665,7 +3672,7 @@ async function loadCart(){
     for(let i=0;i<grupo.length;i++){
       const a = grupo[i];
       // Número de ordem (i + 1 dentro do grupo + offset da página)
-      const numeroOrdem = (pgIdx * porPagina) + i + 1;
+      const numeroOrdem = _cartNumero.get(String(a.id)) || ((pgIdx * porPagina) + i + 1);
 
       // Data de nascimento: formatar DD/MM/AAAA se existir, senão mostrar linha para preencher à mão
       let dnascHtml;
@@ -7022,7 +7029,7 @@ async function loadDados(){
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
   if(t) alunos = alunos.filter(a=>a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   const notas = await getAllNotasAno(); // OPT-2
   const cont=$('da-list');
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📋</div><h3>Nenhum aluno</h3></div>'; return; }
@@ -8045,7 +8052,7 @@ async function loadConselho(){
   cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
   const [alunosTodoCN, notasCN] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
   let alunos = alunosTodoCN.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">⚖️</div><h3>Nenhum aluno nesta turma</h3></div>'; return; }
   const notas = notasCN;
   const notasMap = _buildNotasMap(notas);
@@ -8712,7 +8719,7 @@ function _abrirModalExportarActas() {
         // Carregar alunos e notas para esta turma
         const todosA = await getAllAlunosAno(); // OPT-1
         const todasN = await getAllNotasAno(); // OPT-5
-        const alunosTurma = todosA.filter(a=>a.anoLectivo===S.ano&&a.classe===cSel&&a.turma===tSel);
+        const alunosTurma = window.sgeOrdenarAlunosPorLista(todosA.filter(a=>a.anoLectivo===S.ano&&a.classe===cSel&&a.turma===tSel));
         if (!alunosTurma.length) continue;
         const nMapT = _buildNotasMap(todasN);
         const isExameT=cSel==='9'||cSel==='EJA2';
@@ -8790,7 +8797,7 @@ async function loadPT(){
   
   const [alunosTodoPT, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
   let alunos = alunosTodoPT.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   
   if(!alunos.length){ 
     cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Nenhum aluno</h3></div>';
@@ -8885,7 +8892,7 @@ async function loadPG(){
   // Carregar dados em paralelo
   const [alunosTodos, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
   let alunos = alunosTodos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">🗂️</div><h3>Nenhum aluno</h3></div>'; return; }
   const _tPG = (typeof getDocTypo==='function') ? getDocTypo('pautageral') : {fontFamily:'Arial,sans-serif',fontSize:'10px',fontSizeTable:'9px',fontSizeTitle:'12px'};
   const notasMap = _buildNotasMap(notas);
@@ -9031,7 +9038,7 @@ async function loadBol(){
   
   let alunos = await dbByIdx('alunos','ano',S.ano);
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
   const notas = await getAllNotasAno(); // OPT-5
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
@@ -9115,7 +9122,7 @@ async function loadTermos(){
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
   if(t) alunos = alunos.filter(a=>a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   const lista=$('ter-lista');
   if(!alunos.length){ lista.innerHTML='<div class="empty"><div class="empty-ico">📜</div><h3>Nenhum aluno</h3></div>'; $('ter-preview').innerHTML=''; return; }
   let h='<div class="card"><div class="flex wrap gap" style="gap:6px">';
@@ -9149,7 +9156,7 @@ async function previewTermo(aid, modoEdicao){
   const historicoCentral = window.AcademicHistory ? await window.AcademicHistory.getTermData(a) : {students:[],notes:[]};
   const todosAlunos = [...(await getAllAlunosAno()), ...(historicoCentral.students||[])]; // roster actual + histórico central ligado por identidade
   const todasNotas = [...(await getAllNotasAno()), ...(historicoCentral.notes||[])]; // notas operacionais + classificações históricas
-  const turmaAlunos = todosAlunos.filter(x=>x.anoLectivo===S.ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+  const turmaAlunos = window.sgeOrdenarAlunosPorLista(todosAlunos.filter(x=>x.anoLectivo===S.ano && x.classe===a.classe && x.turma===a.turma));
   const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
   let cols='';
   for(let ci=0; ci<clsOrdem.length; ci++){
@@ -9198,7 +9205,7 @@ async function previewTermo(aid, modoEdicao){
       anoH = aHist.anoLectivo; trm = aHist.turma;
       if (!aHist._manualHistoryMissing && (!anoH || anoH === '---')) throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
       if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
-      const tAlunos = todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+      const tAlunos = window.sgeOrdenarAlunosPorLista(todosAlunos.filter(x=>x.anoLectivo===aHist.anoLectivo && x.classe===cl && x.turma===aHist.turma));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
     }
@@ -10003,7 +10010,7 @@ async function loadHonra(alunos,notas){
     if (!turmasMap.has(key)) turmasMap.set(key, []);
     turmasMap.get(key).push(a);
   });
-  turmasMap.forEach(lista => lista.sort((x,y)=>x.nome.localeCompare(y.nome)));
+  turmasMap.forEach((lista,key) => turmasMap.set(key, window.sgeOrdenarAlunosPorLista(lista)));
   // Atribuir nOrdem
   alunos.forEach(a => {
     const key = a.classe + '_' + a.turma;
@@ -10214,6 +10221,7 @@ async function execConf(){
   const novo = {...aOld, id:uid(), classe:pc, turma:t, periodo:p, anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now()};
   // Registar a situação do ano anterior no novo registo para referência
   novo._sitAnoAnterior = sit;
+  novo._ordemLista = _sgeNextRosterOrder(await getAllAlunosAno(), pc, t, S.ano);
   novo._clsAnterior = aOld.classe;
   novo._anoAnterior = aOld.anoLectivo;
   novo._updatedAt = Date.now();
@@ -10265,7 +10273,7 @@ async function confTodos(){
   }
 
   let n=0;
-  for(const a of aAnt){
+  for(const a of window.sgeOrdenarAlunosPorLista(aAnt)){
     const jaMat = todos.find(x=>x.processo===a.processo && x.anoLectivo===S.ano);
     if(jaMat) continue;
     const sit = _calcSitCT(a);
@@ -10277,9 +10285,10 @@ async function confTodos(){
     const pc = proxCls(a.classe, sit);
     const masterId = a.masterId || uid();
     if(!a.masterId){ a.masterId=masterId; a._updatedAt=Date.now(); fbWrite('alunos',a.id,a); await dbPut('alunos',a); }
-    const _aNY = {...a, id:uid(), classe:pc, turma:t.toUpperCase(), anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now()};
+    const _aNY = {...a, _ordemLista:_sgeNextRosterOrder(await getAllAlunosAno(), pc, t.toUpperCase(), S.ano), id:uid(), classe:pc, turma:t.toUpperCase(), anoLectivo:S.ano, masterId, criadoEm:new Date().toISOString(), _updatedAt:Date.now()};
     fbWrite('alunos', _aNY.id, _aNY); // BD primeiro
     await dbPut('alunos', _aNY);
+    _invalidarCache('alunos');
     n++;
   }
   _invalidarCache('alunos'); // OPT-2
@@ -10836,7 +10845,7 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
     const g = grupos[key];
     const cls_l = (window.cls||function(c){return c})(g.classe);
     const turma_l = g.turma;
-    g.alunos.sort((a,b)=>(a.nome||'').localeCompare(b.nome||''));
+    g.alunos = window.sgeOrdenarAlunosPorLista(g.alunos);
     // Computar cab com infoObj para este grupo (classe+turma correctas)
     const _dtGrp = (Sv.directores||[]).find(d=>d.classe===g.classe&&d.turma===g.turma);
     const _cabInfo = { classe:g.classe, turma:g.turma, periodo:g.alunos[0]&&g.alunos[0].periodo||'', sala:_dtGrp&&_dtGrp.sala||'', dirTurma:_dtGrp&&_dtGrp.nome||'' };
@@ -12100,6 +12109,7 @@ async function processarMigracaoXlsm(file) {
             anoLectivo: anoAtual, masterId,
             criadoEm: new Date().toISOString(), _updatedAt: Date.now()
           };
+          novoAluno._ordemLista = _sgeNextRosterOrder(await window.dbByIdx('alunos','ano',anoAtual), cls_dest, trm_dest, anoAtual);
           (window.fbWrite||function(){})('alunos', novoAluno.id, novoAluno);
           await (window.dbPut||function(){return Promise.resolve()})('alunos', novoAluno);
           alunosImportados.push({ id: novoAluno.id, nome: novoAluno.nome });
@@ -12199,6 +12209,7 @@ async function processarMigracaoXlsm(file) {
                 anoLectivo: anoAtual, masterId: masterIdNovo,
                 criadoEm: new Date().toISOString(), _updatedAt: Date.now()
               };
+              novoAlunoMig._ordemLista = _sgeNextRosterOrder(await window.dbByIdx('alunos','ano',anoAtual), cls_dest, 'A', anoAtual);
               (window.fbWrite||function(){})('alunos', novoAlunoMig.id, novoAlunoMig);
               await (window.dbPut||function(){return Promise.resolve()})('alunos', novoAlunoMig);
               listaAlunos.push(novoAlunoMig);
@@ -12262,8 +12273,9 @@ async function exportarExcel(){
   let alunos = await dbByIdx('alunos','ano',S.ano);
   if(c) alunos = alunos.filter(a=>a.classe===c);
   if(t) alunos = alunos.filter(a=>a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
-  const data = alunos.map((a,i)=>[i+1, a.processo, a.nome, a.sexo, idade(a.dnasc), cls(a.classe), 'Turma '+a.turma, a.periodo||'']);
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
+  const _porTurma = new Map();
+  const data = alunos.map((a)=>{const k=a.classe+'|'+a.turma;const n=(_porTurma.get(k)||0)+1;_porTurma.set(k,n);return [n, a.processo, a.nome, a.sexo, idade(a.dnasc), cls(a.classe), 'Turma '+a.turma, a.periodo||''];});
   const ws = XLSX.utils.aoa_to_sheet([['Nº','Processo','Nome','Sexo','Idade','Classe','Turma','Período'], ...data]);
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Alunos');
   XLSX.writeFile(wb, 'lista_alunos_'+S.ano.replace('/','_')+'.xlsx');
@@ -12276,7 +12288,7 @@ async function exportarExcelPT(){
   if(!c||!t){ (window.toast||function(){})('Seleccione Classe e Turma primeiro.','warning'); return; }
   let alunos = await dbByIdx('alunos','ano',S.ano);
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
   const notas = await getAllNotasAno(); // OPT-5
   const dd = discs(alunos[0]);
@@ -12341,7 +12353,7 @@ async function exportarExcelPG(){
   await _sgeExigirDecisoesConselhoActualizadas(S.ano);
   let alunos = await dbByIdx('alunos','ano',S.ano);
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
-  alunos.sort((a,b)=>a.nome.localeCompare(b.nome));
+  alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ (window.toast||function(){})('Nenhum aluno encontrado.','warning'); return; }
   const notas = await getAllNotasAno(); // OPT-5
   const dd = discs(alunos[0]);
@@ -14955,7 +14967,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
   const gerarCab_fn = window.gerarCab || function(){ return ''; };
 
   // Número de ordem na turma
-  const turmaAlunos = todosAlunos.filter(x => x.anoLectivo===ano && x.classe===a.classe && x.turma===a.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+  const turmaAlunos = window.sgeOrdenarAlunosPorLista(todosAlunos.filter(x => x.anoLectivo===ano && x.classe===a.classe && x.turma===a.turma));
   const nOrdemAtual = turmaAlunos.findIndex(x=>x.id===a.id)+1;
 
   // Build columns (same logic as loadTer)
@@ -14987,7 +14999,7 @@ async function imprimirTermoUnicoAnoAnt(alunoId, ano) {
       trm  = aHist.turma;
       if (!anoH || anoH === '---') throw new Error('Termo de Frequência cancelado: o registo histórico não identifica o ano lectivo.');
       if (!aHist._historicoCentral) await _sgeExigirDecisoesConselhoActualizadas(anoH);
-      const tAlunos = todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma).sort((x,y)=>x.nome.localeCompare(y.nome));
+      const tAlunos = window.sgeOrdenarAlunosPorLista(todosAlunos.filter(x=>x.anoLectivo===anoH && x.classe===cl && x.turma===aHist.turma));
       const pos = tAlunos.findIndex(x=>x.id===aHist.id);
       nOrdem = aHist._historicoCentral ? String(aHist.ordem||'--') : (pos>=0 ? String(pos+1) : '--');
     }

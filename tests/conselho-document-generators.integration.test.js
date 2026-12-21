@@ -66,6 +66,7 @@ function makeCertificateContext(student,records){
   return {ciclo:cycle,idxAtual:idx,npClasse,disciplinasPorClasse,dd:[],mFinais:{},mGeral:null};
  };
  window.calcNotasCiclo=originalCalc;
+ window.sgeOrdenarAlunosPorLista=lista=>lista.slice(); // ordem da lista (testada em roster-order)
  const context={window,document,console,Map,Set,Math,Number,String,Array,Object,Date,
   navigator:{onLine:true},setTimeout:()=>0,clearTimeout:()=>{},
   dbGet:async(store,id)=>store==='alunos'?student:null,
@@ -131,7 +132,7 @@ test('Pauta Geral executa o gerador Excel completo e preserva disciplinas não v
   {alunoId:'S9',disciplina:'Língua Portuguesa',anoLectivo:'2026/2027',mt1:12,mt2:13,mt3:14,ne:13}];
  const aoa=[],book={SheetNames:[],Sheets:{}},written={};
  const calc=formulaContext();
- const context={window:{toast:()=>{}},S:{ano:'2026/2027',directores:[],signatarios:[]},
+ const context={window:{toast:()=>{},sgeOrdenarAlunosPorLista:l=>l.slice()},S:{ano:'2026/2027',directores:[],signatarios:[]},
   gv:k=>k==='pg-cls'?'9':'A',_sgeExigirDecisoesConselhoActualizadas:async()=>{},
   dbByIdx:async()=>[student],getAllNotasAno:async()=>notes,discs:()=>['Matemática','Língua Portuguesa'],
   _buildNotasMap:x=>x,getN_map:(all,id,d,year)=>all.find(n=>n.alunoId===id&&n.disciplina===d)||{},
@@ -158,7 +159,7 @@ test('Termo individual executa o gerador HTML completo para 9.ª Classe, histór
  const centralNotes=centralStudents.map((a,i)=>({id:'ah:'+a.id,alunoId:a.id,disciplina:'Matemática',anoLectivo:a.anoLectivo,
   mt1:5,mt2:6,mt3:7,ne:null,rec:null,_historicMFD:i?16:14,_academicHistory:true}));
  const calls=[],host={innerHTML:''};
- const context={window:{AcademicHistory:{getTermData:async()=>({students:centralStudents,notes:centralNotes})},toast:()=>{}},
+ const context={window:{sgeOrdenarAlunosPorLista:l=>l.slice(),AcademicHistory:{getTermData:async()=>({students:centralStudents,notes:centralNotes})},toast:()=>{}},
   S:{ano:'2026/2027',directores:[]},$:id=>id==='ter-preview'?host:null,
   dbGet:async()=>current,getAllAlunosAno:async()=>[current],getAllNotasAno:async()=>[
    {alunoId:'S9',disciplina:'Matemática',anoLectivo:'2026/2027',mt1:null,mt2:null,mt3:null,ne:12,rec:null}],

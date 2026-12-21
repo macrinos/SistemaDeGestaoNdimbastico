@@ -718,6 +718,7 @@ async function exportarCertExcel() {
   const trmF = document.getElementById('cert-trm')?.value || '';
   if (clsF) alunos = alunos.filter(a => a.classe===clsF);
   if (trmF) alunos = alunos.filter(a => a.turma===trmF);
+  if (typeof window.sgeOrdenarAlunosPorLista==='function') alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if (!alunos.length) { (window.toast||function(){})('Nenhum aluno para exportar.','error'); return; }
 
   (window.toast||function(){})('A preparar os certificados para exportação...','info');

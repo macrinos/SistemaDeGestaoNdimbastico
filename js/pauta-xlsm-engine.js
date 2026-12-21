@@ -2160,8 +2160,9 @@
       if (!window.S || !window.S.ano) throw new Error('O ano lectivo activo não está definido.');
       if (typeof window.ensureDB === 'function') await window.ensureDB();
       const [allStudents, allNotes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
-      const students = allStudents.filter(a => a.classe === classCode && a.turma === group)
-        .sort((a,b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-AO'));
+      const turmaStudents = allStudents.filter(a => a.classe === classCode && a.turma === group);
+      const students = typeof window.sgeOrdenarAlunosPorLista === 'function'
+        ? window.sgeOrdenarAlunosPorLista(turmaStudents) : turmaStudents;
       if (!students.length) throw new Error('Não existem alunos activos nesta classe/turma no ano lectivo ' + window.S.ano + '.');
       const languageChoice = chooseClassLanguage(students);
       let classLanguageKind = languageChoice.kind;

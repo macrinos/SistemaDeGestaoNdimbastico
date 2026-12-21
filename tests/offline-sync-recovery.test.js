@@ -46,7 +46,7 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.12-manual-sync-offline-notices-20261220/);
+  assert.match(sw, /sge-v6\.13-ordem-lista-excel-20261221/);
 });
 
 test('a instalação principal aponta exclusivamente para a MCN', () => {
