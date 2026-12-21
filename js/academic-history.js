@@ -259,7 +259,11 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   const conflictNote=conflicts.length
    ? ' Conflito de classificação registado para auditoria; mantida automaticamente a primeira ocorrência da Pauta Final.'
    : '';
-  if(!name)return;
+  if(!name){
+   decisions.push({row_id:ctx.row_id,action:'rejected',
+    note:'Ignorado automaticamente: aluno não encontrado na lista actual do sistema. Nome do aluno ausente no ficheiro de origem.'});
+   return;
+  }
   const currentMatch=matchCurrentFast(row.source_full_name,currentIndex);
   if(currentMatch.decision==='no_candidate'){
    decisions.push({row_id:ctx.row_id,action:'rejected',
