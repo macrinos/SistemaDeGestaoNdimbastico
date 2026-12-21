@@ -1298,12 +1298,13 @@
           }
 
           const paraEnviar = [];
+          const paraLimpar = [];
           for (const item of lote) {
             const remote = remotoPorId.get(String(item.id));
             if (remote && item.store !== '__custom_config__') {
               if (_syncRecordsEqual(item.data, remote)) {
                 _localWriteQueue.delete(table + '/' + item.id);
-                await _clearLocalPending(item);
+                paraLimpar.push(item);
                 continue;
               }
               const localTs = timestamp(item.data && (item.data._updatedAt || item.data.updatedAt || item.data.updated_at));
@@ -1320,6 +1321,7 @@
             }
             paraEnviar.push(item);
           }
+          if (paraLimpar.length) await Promise.all(paraLimpar.map(_clearLocalPending));
           if (!paraEnviar.length) continue;
 
           if (typeof fb.writeBatch === 'function') {
@@ -1334,12 +1336,14 @@
 
           enviados += paraEnviar.length;
           if (typeof window._quotaAddOps === 'function') window._quotaAddOps(paraEnviar.length);
+          const limparEnviados = [];
           for (const item of paraEnviar) {
             const key = table + '/' + item.id;
             const queued = _localWriteQueue.get(key);
             if (queued && JSON.stringify(queued.data) === JSON.stringify(item.data)) _localWriteQueue.delete(key);
-            await _clearLocalPending(item);
+            limparEnviados.push(_clearLocalPending(item));
           }
+          await Promise.all(limparEnviados);
         } catch (error) {
           falhas.push({ table, count: lote.length, error });
           console.error('[SGE-SYNC] Falha no lote ' + table + ':', error.message || error);
