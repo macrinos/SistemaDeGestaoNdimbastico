@@ -25,7 +25,7 @@ assert.ok(js.includes('async function fetchAllRows'), 'A exportação deve pagin
 assert.ok(js.includes('allHistoryLinks'), 'O arquivo deve preservar ligações históricas de todos os anos para as identidades incluídas.');
 assert.ok(js.includes('nextYearStudents') && js.includes('transicao/alunos-novo-ano.json'), 'O arquivo final deve incluir os registos operacionais criados para o novo ano.');
 assert.match(restoreMigration, /elsif v_table = 'alunos' then[\s\S]*?item\.value -> 'data' ->> 'anoLectivo' = v_year/, 'O restauro não pode repor alunos criados para anos lectivos seguintes.');
-assert.match(restoreMigration, /if v_table in \\([\s\S]*?'users','profiles','teacher_permissions','teachers'[\s\S]*?then\s+v_count := 0;/,
+assert.match(restoreMigration, /if v_table in \([\s\S]*?'users','profiles','teacher_permissions','teachers'[\s\S]*?then\s+v_count := 0;/,
   'O restauro deve preservar contas, perfis, permissões e professores globais.');
 assert.match(restoreMigration, /where item\.value ->> 'id' = '__cn_decisoes_' \|\| v_year/,
   'A reposição de cfg deve limitar-se às decisões do ano seleccionado.');
