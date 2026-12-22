@@ -1,0 +1,56 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () => {
+  const html = read('index.html');
+  assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|min\.js|Chart\.js|jszip)[^>]*>/i);
+  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v2/);
+  assert.match(html, /app\.js\?v=lazy-tab-modules-v2/);
+});
+
+test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operações que as utilizam', () => {
+  const loader = read('js/sge-lazy-loader.js');
+  assert.match(loader, /const XLSX_LIB = \['https:\/\/cdn\.sheetjs\.com\/xlsx-0\.20\.3/);
+  assert.match(loader, /const JSZIP_LIB = \['https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1/);
+  for (const tab of ['matricula', 'alunos', 'dados', 'minipautas', 'pautastrim', 'pautageral', 'boletim', 'termos', 'historico', 'historicoescolar', 'certificados', 'estatistica']) {
+    assert.match(loader, new RegExp('\\b' + tab + ':'));
+  }
+  assert.match(loader, /loadFeature\('import-modelo', \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
+  assert.match(loader, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, \.\.\.JSZIP_LIB/);
+  assert.match(loader, /const CERTIFICATES = \[[\s\S]*?\.\.\.XLSX_LIB,[\s\S]*?\.\.\.JSZIP_LIB/);
+});
+
+test('Gestão do Ano Lectivo tem um único ponto de carregamento e repete o clique original', () => {
+  const loader = read('js/sge-lazy-loader.js');
+  assert.equal((loader.match(/loadFeature\('year-lifecycle'/g) || []).length, 1);
+  assert.match(loader, /const YEAR_LIFECYCLE = \['js\/academic-year-lifecycle\.js\?/);
+  assert.match(loader, /button\.isConnected\) button\.click\(\)/);
+  assert.doesNotMatch(loader, /loadFeature\('academic-year'/);
+  assert.doesNotMatch(read('index.html'), /academic-year-lifecycle\.js/);
+});
+
+test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, sem bloquear os cálculos se falhar', () => {
+  const app = read('js/app.js');
+  const dashboard = app.slice(app.indexOf('async function loadDash()'), app.indexOf('function destroyChart'));
+  const statistics = app.slice(app.indexOf('async function loadEst()'), app.indexOf('function toggleEstChart'));
+  assert.match(dashboard, /await loadCharts\(\)/);
+  assert.match(dashboard, /renderDashCharts\(alunos, notas\)/);
+  assert.match(statistics, /await loadCharts\(\)/);
+  assert.match(statistics, /typeof Chart === 'function' && ct1/);
+  assert.match(statistics, /typeof Chart === 'function' && ctEv/);
+  assert.match(statistics, /typeof Chart === 'function' && ct2/);
+  assert.match(statistics, /typeof Chart === 'function' && ctH/);
+  assert.match(read('js/sge-lazy-loader.js'), /loadCharts: \(\) => loadFeature\('charts', CHARTS\)/);
+});
+
+test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
+  const sw = read('sw.js');
+  assert.match(sw, /sge-v6\.32-lazy-libraries-20261222/);
+});
