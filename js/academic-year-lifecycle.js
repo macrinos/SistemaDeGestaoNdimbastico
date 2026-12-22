@@ -695,9 +695,27 @@ async function inspectArchiveByMeta(meta,localBlob=null){
   if(entry.path.endsWith('.json'))JSON.parse(new TextDecoder().decode(bytes));
   verified.push({path:entry.path,records:Number(entry.records)||0});
  }
- const required=['operacional/alunos.json','operacional/notas.json','escola/definicoes-escola.json','escola/configuracoes-ano.json','docentes/quadro-docente.json','docentes/permissoes-docentes.json','historico/identidades.json','historico/matriculas-todas-as-classes-e-anos.json','encerramento/processo.json','encerramento/resultados.json','encerramento/transicoes.json'];
- const missing=required.filter(path=>!verified.some(item=>item.path===path));
- if(missing.length)throw new Error('Arquivo incompleto. Faltam: '+missing.join(', '));
+ const required=[
+  'operacional/alunos.json','operacional/notas.json','operacional/medias-certificados.json',
+  'operacional/estatisticas-escolares.json','operacional/ano-operacional.json','transicao/alunos-novo-ano.json',
+  'escola/definicoes-escola.json','escola/configuracoes-ano.json','escola/configuracao-global.json',
+  'docentes/quadro-docente.json','docentes/permissoes-docentes.json','comunicacao/comunicados.json',
+  'comunicacao/chat-comunicados.json','historico/identidades.json','historico/ligacoes-ano-corrente.json',
+  'historico/ligacoes-todos-os-anos.json','historico/matriculas-todas-as-classes-e-anos.json',
+  'historico/classificacoes.json','historico/curriculos.json','historico/disciplinas-curriculares.json',
+  'historico/importacoes.json','historico/linhas-importadas.json','historico/auditoria-importacoes.json',
+  'historico/linhas-importadas-arquivadas.json','operacional/lotes-importacao-ano.json',
+  'operacional/revisoes-importacao-ano.json','operacional/lotes-reconciliacao-turmas.json',
+  'operacional/itens-reconciliacao-turmas.json','operacional/revisoes-reconciliacao-turmas.json',
+  'encerramento/fotografia-teste.json','auditoria/historico-legado-relacionado.json',
+  'encerramento/processo.json','encerramento/resultados.json','encerramento/decisoes-conselho.json',
+  'encerramento/revisoes-identidade.json','encerramento/transicoes.json','encerramento/auditoria.json',
+  'LEIA-ME.txt'
+ ];
+ const actualPaths=verified.map(item=>item.path),missing=required.filter(path=>!actualPaths.includes(path));
+ const unexpected=actualPaths.filter(path=>!required.includes(path));
+ if(missing.length||unexpected.length||actualPaths.length!==required.length||new Set(actualPaths).size!==actualPaths.length)
+  throw new Error('Arquivo incompleto ou com ficheiros inesperados. Em falta: '+missing.join(', ')+'; inesperados/duplicados: '+unexpected.join(', '));
  return {manifest,verified,zip,blob,sha256:digest};
 }
 
