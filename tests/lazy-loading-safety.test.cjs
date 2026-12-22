@@ -11,7 +11,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () => {
   const html = read('index.html');
   assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|Chart\.js|jszip)[^>]*>/i);
-  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v3/);
+  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v4/);
   assert.match(html, /app\.js\?v=lazy-tab-modules-v2/);
 });
 
@@ -25,6 +25,13 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   assert.match(loader, /loadFeature\('import-modelo', \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
   assert.match(loader, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, \.\.\.JSZIP_LIB/);
   assert.match(loader, /const CERTIFICATES = \[[\s\S]*?\.\.\.XLSX_LIB,[\s\S]*?\.\.\.JSZIP_LIB/);
+});
+
+test('falha ou lentidão do CDN não bloqueia a abertura da secção Local-First', () => {
+  const loader = read('js/sge-lazy-loader.js');
+  assert.match(loader, /const modules = sources\.filter\(src => !\/\^https\?:\\\\\/\\\\\/i\.test\(src\)\)/);
+  assert.match(loader, /Biblioteca opcional indisponível/);
+  assert.match(loader, /Promise\.race\(\[[\s\S]*?setTimeout\(resolve, 1200\)/);
 });
 
 test('Gestão do Ano Lectivo tem um único ponto de carregamento e repete o clique original', () => {
@@ -52,5 +59,5 @@ test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, 
 
 test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.33-lazy-loader-repair-20261222/);
+  assert.match(sw, /sge-v6\.34-offline-safe-lazy-tabs-20261222/);
 });
