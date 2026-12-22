@@ -46,9 +46,8 @@
   function _dbPut(s, obj) {
     const putRemote = window.dbPutRemote;
     if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj));
-    // Compatibilidade temporária com versões antigas de app.js.
     if (typeof window.dbPut !== 'function') return Promise.resolve();
-    return Promise.resolve(window.dbPut(s, obj));
+    throw new Error('A escrita remota segura na IndexedDB não está disponível nesta versão do app.js.');
   }
   function _dbDel(s, id) {
     if (typeof window.dbDel !== 'function') return Promise.resolve();
