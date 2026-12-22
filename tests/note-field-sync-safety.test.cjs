@@ -70,9 +70,11 @@ test('Realtime nunca substitui uma nota local com alterações pendentes', () =>
   const end = sync.indexOf('// ARRANQUE', start);
   assert.ok(start >= 0 && end > start);
   const listener = sync.slice(start, end);
-  assert.match(listener, /if \(local && local\._syncPending\) return/);
+  assert.match(listener, /if \(local && local\._syncPending && !Array\.isArray\(local\._syncChangedFields\)\) return/);
+  assert.match(listener, /pendingFields\.forEach\(field => \{/);
+  assert.match(listener, /_syncRemoteConflicts/);
   assert.doesNotMatch(listener, /if \(local && localTs > remoteTs\) return/);
-  assert.match(listener, /_dbPut\('notas', \{ \.\.\.data, _syncPending: false \}\)/);
+  assert.match(listener, /_dbPut\('notas', \{ \.\.\.data, _syncPending: !!\(local && local\._syncPending\) \}\)/);
 });
 
 test('o lançamento individual sincroniza apenas a nota editada', () => {
@@ -180,8 +182,9 @@ test('Mini-Pauta não limpa uma edição concorrente feita no mesmo milissegundo
   const start = sync.indexOf('async function flushNotasMiniPauta(options = {})');
   const end = sync.indexOf('async function _flushLocalWriteQueue', start);
   const flush = sync.slice(start, end);
-  assert.match(flush, /const mesmosValoresEnviados = .*enviadosFields\.every/);
-  assert.match(flush, /&& mesmosValoresEnviados\)/);
+  assert.match(flush, /const camposConfirmados = atual \? enviadosFields\.filter/);
+  assert.match(flush, /const conflitosRemotos = atual && atual\._syncRemoteConflicts/);
+  assert.match(flush, /if \(atual && camposConfirmados\.length\)/);
   assert.match(flush, /else if \(atual && atual\._syncPending\)/);
 });
 
