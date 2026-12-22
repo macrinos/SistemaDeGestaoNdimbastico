@@ -465,7 +465,7 @@
             throw new Error('Motor de sincronização indisponível.');
           }
           const syncResult = await withTimeout(
-            window.SGESync.sincronizarAgora({ force: true, manual: true }),
+            window.SGESync.sincronizarAgora({ force: true, manual: true, deferReload: true }),
             45000,
             'Tempo limite ao carregar os dados actualizados desta conta.'
           );
@@ -476,6 +476,10 @@
           }
           try { localStorage.setItem(CACHE_OWNER_KEY, String(data.id)); }
           catch (error) { throw new Error('Não foi possível identificar a cache desta conta: ' + error.message); }
+          if (user.role === 'teacher' && typeof window._sgeRestrictTeacherLocalCache === 'function') {
+            await window._sgeRestrictTeacherLocalCache();
+          }
+          if (typeof window.loadDash === 'function') await window.loadDash();
           if (user.role === 'admin' && typeof window.loadUsers === 'function') await window.loadUsers();
         } catch (error) {
           if (window.SGESync && typeof window.SGESync.parar === 'function') window.SGESync.parar();
