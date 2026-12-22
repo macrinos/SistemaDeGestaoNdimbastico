@@ -849,7 +849,8 @@ async function listArchives(){
    button.disabled=true;button.textContent='A validar…';
    if(result)result.textContent='A verificar manifesto, CRC, SHA-256 e ficheiros obrigatórios…';
    try{
-    const localFile=host.querySelector('[data-ayl-archive-file=\"'+index+'\"]')?.files?.[0]||null;\n    const inspected=await inspectArchiveByMeta(archive,localFile);
+    const localFile=host.querySelector('[data-ayl-archive-file=\"'+index+'\"]')?.files?.[0]||null;
+    const inspected=await inspectArchiveByMeta(archive,localFile);
     const total=inspected.verified.reduce((sum,item)=>sum+item.records,0);
     if(result)result.textContent='Integridade confirmada · '+inspected.verified.length+' ficheiros · '+total+' registos declarados · Ano '+inspected.manifest.school_year+'.';
     window.toast?.('Arquivo anual validado integralmente.','success',5000);
@@ -870,7 +871,8 @@ async function listArchives(){
  host.querySelectorAll('[data-ayl-archive-restore]').forEach(button=>{
   button.addEventListener('click',()=>{
    const archive=archives[Number(button.dataset.aylArchiveRestore)];
-   const localFile=host.querySelector('[data-ayl-archive-file=\"'+Number(button.dataset.aylArchiveRestore)+'\"]')?.files?.[0]||null;\n   restoreArchiveByMeta(archive,button,localFile).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
+   const localFile=host.querySelector('[data-ayl-archive-file=\"'+Number(button.dataset.aylArchiveRestore)+'\"]')?.files?.[0]||null;
+   restoreArchiveByMeta(archive,button,localFile).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
   });
  });
  if(window.currentUser?.isVip===true){
@@ -884,7 +886,8 @@ async function listArchives(){
   section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><input type="file" accept=".zip,application/zip" data-ayl-preventive-file="'+index+'" style="display:block;margin-top:7px;font-size:11px"><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Validar e recuperar ZIP</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
   host.appendChild(section);
   section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
-   const file=section.querySelector('[data-ayl-preventive-file=\"'+Number(button.dataset.aylPreventiveRecover)+'\"]')?.files?.[0]||null;\n   button.addEventListener('click',()=>recoverPreventiveBackup(run,button,file).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
+   const file=section.querySelector('[data-ayl-preventive-file=\"'+Number(button.dataset.aylPreventiveRecover)+'\"]')?.files?.[0]||null;
+   button.addEventListener('click',()=>recoverPreventiveBackup(run,button,file).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
   });
  }
  }
