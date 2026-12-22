@@ -138,7 +138,9 @@ begin
   from public.academic_year_archives
   where id=p_archive_id and archive_status='verified'
   for share;
-  if not found then raise exception 'Arquivo anual não encontrado ou não verificado.'; end if;
+  if not found or coalesce(v_archive.is_test_archive,false) then
+    raise exception 'Arquivo anual final não encontrado, não verificado ou marcado como teste.';
+  end if;
 
   select * into v_closure from public.academic_year_closures
   where id=v_archive.closure_id for share;
@@ -239,6 +241,16 @@ begin
   select * into v_archive from public.academic_year_archives
   where id=v_run.archive_id and archive_status='verified' for share;
   if not found then raise exception 'O arquivo anual deixou de estar verificado.'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_run.closure_id::text));
+  perform 1 from public.academic_year_closures where id=v_run.closure_id for update;
+  if not found then raise exception 'O processo anual deixou de existir.'; end if;
+  if not exists(
+    select 1 from storage.objects o
+    where o.bucket_id='academic-year-archives'
+      and o.name=v_run.backup_storage_path
+      and nullif(o.metadata->>'size','')::bigint=v_run.backup_file_size_bytes
+  ) then raise exception 'A salvaguarda preventiva deixou de estar disponível.'; end if;
+
   v_manifest:=v_archive.manifest;
   if v_manifest->>'schema_version' is distinct from '1.1.0'
      or v_manifest->>'school_year' is distinct from v_run.school_year
@@ -403,6 +415,8 @@ begin
   end loop;
 
   v_closure_id:=v_run.closure_id;
+  delete from public.academic_year_restore_staging where restore_id=p_restore_id;
+
   update public.academic_year_restore_runs
     set restore_status='completed',completed_at=now(),
         result_data=jsonb_build_object('rows_applied',v_applied,'archive_id',v_run.archive_id)
