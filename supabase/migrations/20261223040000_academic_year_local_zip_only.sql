@@ -290,9 +290,10 @@ begin
     raise exception 'Apenas o administrador pode concluir a restauração.';
   end if;
   select * into v_run from public.academic_year_restore_runs
-  where id=p_restore_id and requested_by=auth.uid() for update;
+  where id=p_restore_id and requested_by=auth.uid()
+    and source_kind='annual_archive' for update;
   if not found or v_run.restore_status <> 'staging' then
-    raise exception 'Processo de restauração inexistente ou já encerrado.';
+    raise exception 'Processo de restauração anual inexistente, de outro tipo ou já encerrado.';
   end if;
   select * into v_archive from public.academic_year_archives
   where id=v_run.archive_id and archive_status='verified' for share;
