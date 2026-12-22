@@ -2275,12 +2275,6 @@
           enviados++;
           const atual = await _dbGet('notas', item.id).catch(() => null);
           const enviadosFields = Object.keys(item.fields || {});
-          const mesmosValoresEnviados = !!atual && enviadosFields.every(campo =>
-            Object.is(
-              atual[campo] === undefined ? null : atual[campo],
-              item.fields[campo] === undefined ? null : item.fields[campo]
-            )
-          );
           const camposConfirmados = atual ? enviadosFields.filter(campo =>
             Object.is(
               atual[campo] === undefined ? null : atual[campo],
