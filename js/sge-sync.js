@@ -1885,11 +1885,16 @@
               enviados++;
               const current = await _dbGet('notas', entry.item.id).catch(() => null);
               const sentFields = Object.keys(entry.payload.fields);
-              const sameMutation = !!(current && entry.item.data._syncMutationId &&
-                current._syncMutationId === entry.item.data._syncMutationId);
               const sameFields = !!(current && sentFields.every(field =>
                 Object.is(current[field] === undefined ? null : current[field],
                   entry.payload.fields[field] === undefined ? null : entry.payload.fields[field])
+              ));
+              const sameMutation = !!(current && sameFields && (
+                (entry.item.data._syncMutationId &&
+                 current._syncMutationId === entry.item.data._syncMutationId) ||
+                (!entry.item.data._syncMutationId &&
+                 Number(current._updatedAt || 0) === Number(entry.item.data._updatedAt || 0) &&
+                 JSON.stringify(current._syncChangedFields || []) === JSON.stringify(entry.item.data._syncChangedFields || []))
               ));
               if (sameMutation && sameFields) {
                 const clean = { ...result.data, id: String(entry.item.id) };
