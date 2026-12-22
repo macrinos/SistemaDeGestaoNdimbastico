@@ -87,7 +87,23 @@
   function loadTab(name) {
     const sources = TAB_MODULES[name];
     if (!sources || !sources.length) return null;
-    return loadMany(sources);
+
+    // Os módulos locais são essenciais para abrir a secção. As bibliotecas CDN são
+    // opcionais: tentar carregá-las em paralelo, mas nunca bloquear o modo Local-First
+    // se o dispositivo estiver offline ou o CDN estiver lento.
+    const external = sources.filter(src => /^https?:\\/\\//i.test(src));
+    const modules = sources.filter(src => !/^https?:\\/\\//i.test(src));
+    const modulePromise = loadMany(modules);
+    if (!external.length) return modulePromise;
+
+    const libraryPromise = Promise.all(external.map(src => loadScript(src).catch(error => {
+      console.warn('[SGE-LAZY] Biblioteca opcional indisponível:', src, error && error.message || error);
+      return null;
+    })));
+    return modulePromise.then(() => Promise.race([
+      libraryPromise,
+      new Promise(resolve => setTimeout(resolve, 1200))
+    ]));
   }
 
   function showLoadError(error) {
