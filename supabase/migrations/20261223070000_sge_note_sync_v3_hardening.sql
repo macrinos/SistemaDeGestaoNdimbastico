@@ -155,6 +155,13 @@ $block$;
 
 REVOKE ALL ON TABLE private.notas_audit FROM PUBLIC, anon, authenticated;
 ALTER TABLE private.notas_audit ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, DELETE ON TABLE private.notas_audit TO authenticated;
+DROP POLICY IF EXISTS admin_read_note_audit ON private.notas_audit;
+CREATE POLICY admin_read_note_audit ON private.notas_audit
+  FOR SELECT TO authenticated USING (private.is_admin());
+DROP POLICY IF EXISTS admin_delete_note_audit ON private.notas_audit;
+CREATE POLICY admin_delete_note_audit ON private.notas_audit
+  FOR DELETE TO authenticated USING (private.is_admin());
 
 CREATE INDEX IF NOT EXISTS notas_audit_nota_idx
   ON private.notas_audit (nota_id, changed_at DESC);
@@ -375,7 +382,7 @@ RETURNS TABLE (
   id bigint, nota_id text, operation text, changed_fields text[],
   old_values jsonb, new_values jsonb, changed_by uuid, changed_at timestamptz
 )
-LANGUAGE plpgsql STABLE SECURITY DEFINER
+LANGUAGE plpgsql STABLE SECURITY INVOKER
 SET search_path = ''
 AS $function$
 BEGIN
@@ -395,7 +402,7 @@ $function$;
 
 CREATE OR REPLACE FUNCTION public.sge_purge_note_audit(p_keep_days integer DEFAULT 730)
 RETURNS bigint
-LANGUAGE plpgsql SECURITY DEFINER
+LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = ''
 AS $function$
 DECLARE
