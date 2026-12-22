@@ -54,7 +54,7 @@ test('a operação específica só recolhe notas pendentes dos alunos, disciplin
   assert.doesNotMatch(fn, /_dbAll\(['"]notas['"]\)|client\.from|auth\.getSession/);
   assert.doesNotMatch(fn, /_sendLocalRecords|_flushPendingDeletes|flushPendentes/);
   assert.match(sync, /async function _arrancar\(\)[\s\S]*?_ensurePendingQueueLoaded\(\)/);
-  assert.match(sync, /_loadPersistedWriteQueue\(\{ skipBackfill: true \}\)/);
+  assert.match(sync, /_loadPersistedWriteQueue\(\{ skipBackfill: backfillDone \}\)/);
   assert.match(sync, /!backfillDone && !options\.skipBackfill/);
 });
 
