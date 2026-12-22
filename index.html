@@ -86,7 +86,7 @@
 
 <!-- Lógica principal -->
 <script defer src="js/app.js?v=aba-professores-20261221"></script>
-<script defer src="js/academic-year-lifecycle.js?v=20261215-entryfix2"></script>
+<script defer src="js/academic-year-lifecycle.js?v=20261222-archive-restore-0.7.0"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=ordem-lista-20261221"></script>
 
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
@@ -1211,7 +1211,11 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div class="flex gap wrap">
                 <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup (JSON)</button>
                 <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
+                 <button class="btn btn-s" id="btn-consultar-arquivos-anuais">🗂️ Consultar Arquivos Anuais</button>
                 <input type="file" id="restore-input" accept=".json">
+               </div>
+               <div id="ayl-archive-list" style="margin-top:12px"></div>
+               <div style="display:none">
               </div>
             </div>
 
