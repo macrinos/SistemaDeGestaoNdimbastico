@@ -37,6 +37,21 @@ test('todas as notas pendentes usam RPC por campos e nunca upsert JSONB integral
   assert.match(sender, /_syncChangedFields/);
 });
 
+test('o lançamento normal de notas não faz upsert integral e confirma pela fila RPC', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  const start = app.indexOf('async function _guardarNotaNoServidor(nota)');
+  const end = app.indexOf('\nfunction _sgeSincronizarNotasEmSegundoPlano', start);
+  assert.ok(start >= 0 && end > start);
+  const save = app.slice(start, end);
+  assert.match(save, /await dbPut\('notas', pendente\)/);
+  assert.match(save, /syncApi\.flushNotasPendentes\(\)/);
+  assert.doesNotMatch(save, /\.upsert\(/);
+  assert.match(sync, /async function flushNotasPendentes\(/);
+  assert.match(sync, /flushNotasPendentes,/);
+  assert.doesNotMatch(app, /fbWrite\('notas', n\.id, n\)/);
+});
+
 test('alterações pendentes antigas sem campos identificados não são enviadas integralmente', () => {
   const sync = read('js/sge-sync.js');
   assert.match(sync, /alterações pendentes antigas sem lista de campos alterados/);
