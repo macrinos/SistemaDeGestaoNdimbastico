@@ -99,6 +99,18 @@
       .catch(showLoadError);
   }, true);
 
+  // Gestão do Ano Lectivo: instalar o fluxo administrativo apenas quando solicitado.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-concluir-ano, #btn-concluir-ano-def, #btn-consultar-arquivos-anuais');
+    if (!button || loadedFeatures.has('academic-year')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('academic-year', ['js/academic-year-lifecycle.js?v=20261222-archive-restore-0.7.0'])
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
   // O motor XLSM e o Histórico Escolar só são necessários ao gerar este ficheiro.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
