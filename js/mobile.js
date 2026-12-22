@@ -363,15 +363,23 @@ function _initMobileNav() {
       try {
         // Primeiro descarregar/reconciliar novidades remotas; depois confirmar envios locais pendentes.
         if (typeof service.sincronizarAgora === 'function') {
-          const initial = await service.sincronizarAgora({ manual: true });
-          if (!initial || initial.ok !== true) {
+          let initial = await service.sincronizarAgora({ manual: true });
+          // Uma alteração de permissões pode invalidar a cache durante a primeira
+          // passagem. Nesse caso, sincronizacaoInicial sinaliza requiresBootstrap
+          // sem concluir a carga; repetir agora sem cursor força a reconstrução.
+          if (initial && initial.ok === true && initial.requiresBootstrap) {
+            initial = await service.sincronizarAgora({ manual: true, force: true });
+          }
+          if (!initial || initial.ok !== true || initial.requiresBootstrap) {
             const reason = initial && initial.reason === 'throttled'
               ? 'A verificação remota foi limitada temporariamente. Tente novamente dentro de alguns minutos.'
               : initial && initial.reason === 'offline-or-unavailable'
                 ? 'Sem ligação disponível ao Supabase. Os dados locais foram preservados.'
                 : initial && initial.reason === 'sync-in-progress'
                   ? 'Já existe uma sincronização em curso.'
-                  : 'A reconciliação inicial não foi concluída.';
+                  : initial && initial.requiresBootstrap
+                    ? 'A reconstrução da cache não terminou. Os envios locais foram preservados; tente novamente.'
+                    : 'A reconciliação inicial não foi concluída.';
             throw new Error(reason);
           }
         }
