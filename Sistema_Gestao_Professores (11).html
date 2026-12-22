@@ -141,21 +141,18 @@ const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
 function matchP(name){
  const nameTokens=s=>(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim().split(' ').filter(t=>t&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
- const tokens=[...new Set(nameTokens(name))];if(tokens.length<2)return null;
- const similar=(x,y)=>!!x&&!!y&&(x===y||(Math.min(x.length,y.length)>=5&&Math.abs(x.length-y.length)<=1&&planTokenSimilar(x,y)));
- const candidates=[];
- (DB.forcaTrabalho||[]).filter(ft=>ft.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(ft.grupo)).forEach(ft=>{
-  const full=[...new Set(nameTokens(ft.nome))],hits=tokens.filter(t=>full.some(x=>similar(t,x))).length;
-  const p=(DB.profs||[]).find(x=>String(x.id)===String(ft.operacionalProfessorId||''));
-  if(p&&hits>=2)candidates.push({p,hits,coverage:hits/tokens.length});
+ const tokens=[...new Set(nameTokens(name))],profiles=DB.profs.filter(p=>!p.func&&p.nome);
+ if(tokens.length<2)return null;
+ const similar=(x,y)=>!!x&&!!y&&(x===y||(Math.min(x.length,y.length)>=5&&Math.abs(x.length-y.length)<=1&&planTokenSimilar(x,y))),ranked=[];
+ profiles.forEach(p=>{
+  const full=[...new Set(nameTokens(p.nome))];if(full.length<2)return;
+  const hits=tokens.filter(token=>full.some(candidate=>similar(token,candidate))).length;
+  if(hits>=2)ranked.push({p,hits,coverage:hits/tokens.length});
  });
- if(!candidates.length)(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&p.nome).forEach(p=>{
-  const full=[...new Set(nameTokens(p.nome))],hits=tokens.filter(t=>full.some(x=>similar(t,x))).length;
-  if(hits>=2)candidates.push({p,hits,coverage:hits/tokens.length});
- });
- if(!candidates.length)return null;candidates.sort((a,b)=>b.hits-a.hits||b.coverage-a.coverage);
- if(candidates.length>1&&candidates[0].hits===candidates[1].hits&&candidates[0].coverage===candidates[1].coverage)return null;
- return candidates[0].p;
+ if(!ranked.length)return null;
+ ranked.sort((x,y)=>y.hits-x.hits||y.coverage-x.coverage);
+ if(ranked.length>1&&ranked[0].hits===ranked[1].hits&&ranked[0].coverage===ranked[1].coverage)return null;
+ return ranked[0].p;
 }
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
 const dtLabel=p=>{const e=Object.entries(DB.dtm).find(([,v])=>v==p.id);return e?e[0]:''};
@@ -724,28 +721,9 @@ const xAll1=()=>CUR.fxl?fichaXl():xl([CUR],CUR.name);
 function xAll(){const keep=hsel,a=[...DB.profs.filter(p=>p.hor),...DB.hs.filter(x=>x.hor)].map(hp);xl([{key:'hor',list:a}],'Horarios_dos_Professores')}
 function xAllMaps(){const keep=filtro;filtro='TODOS';const a=TABS.slice(3,10).map(t=>t[1]());filtro=keep;xl(a,'Mapas_Professores_'+AL())}
 // ---- importação de horários (Excel / Word)
-function parseXl(ws){
- const rows=[];ws.eachRow({includeEmpty:true},(row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(cell,i)=>cells[i]=txt(cell.value).trim());rows.push({r,cells});});
- const B=[];
- rows.forEach(({r,cells})=>cells.forEach((value,col)=>{
-  const marker=String(value||'').match(/NOME DO PROFESSOR:\\s*(.*)/i);if(!marker)return;
-  const nome=(marker[1]||cells[col+1]||'').trim();if(!nome)return;
-  const block={nome,disc:'',g:[]},end=Math.min(col+10,Math.max(...rows.map(x=>x.cells.length),col+1));
-  let headerAt=-1;
-  rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
-   for(let j=col;j<end;j++){
-    const text=String(item.cells[j]||'');
-    if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\\s*/i,'').trim();
-    if(/HORAS/i.test(text)&&/TEMPOS/i.test(text))headerAt=item.r;
-   }
-  });
-  if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=headerAt+14).forEach(item=>{
-   for(let j=col;j<end&&block.g.length<6;j++)if(/^\\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
-  });
-  if(block.g.length)B.push(block);
- }));
- return B;
-}
+function parseXl(ws){const B=[];let cur=null,hdr=0;ws.eachRow((row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(c,i)=>cells[i]=txt(c.value).trim());const j=cells.filter(Boolean).join(' ');let m;
+ if((m=j.match(/NOME DO PROFESSOR:\s*(.*)/i))){cur={nome:m[1].trim(),disc:'',g:[]};B.push(cur);hdr=0}else if(cur&&(m=j.match(/DISCIPLINA QUE LECCIONA:\s*(.*)/i)))cur.disc=m[1].trim();
+ else if(cur&&/HORAS/.test(j)&&/TEMPOS/i.test(j))hdr=r;else if(cur&&hdr&&cur.g.length<6){const i=cells.findIndex(x=>/^\d+º$/.test(x||''));if(i>0)cur.g.push([cells[i-1]||'',...[1,2,3,4,5].map(k=>cells[i+k]||'')])}});return B.filter(b=>b.g.length)}
 async function parseDocx(f){const html=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value,d=new DOMParser().parseFromString(html,'text/html'),B=[];let cur=null;
  [...d.body.children].forEach(n=>{const t=n.textContent;let m;if((m=t.match(/NOME DO PROFESSOR:\s*(.*)/i))&&n.tagName!=='TABLE'){cur={nome:m[1].trim(),disc:'',g:[]};B.push(cur)}else if(cur&&n.tagName!=='TABLE'&&(m=t.match(/DISCIPLINA QUE LECCIONA:\s*(.*)/i)))cur.disc=m[1].trim();
   else if(cur&&n.tagName==='TABLE')[...n.rows].forEach(r=>{const c=[...r.cells].map(x=>[...x.querySelectorAll('p')].map(p=>p.textContent.trim()).join('\n')||x.textContent.trim()),i=c.findIndex(x=>/^\d+º$/.test(x));if(i>0&&cur.g.length<6)cur.g.push([c[i-1],...[1,2,3,4,5].map(k=>c[i+k]||'')])})});return B.filter(b=>b.g.length)}
@@ -1033,18 +1011,16 @@ async function importarMapasComplementares(inp){
   const dtAssignments=[],dtMissing=[],dtAmbiguous=[],dtIncomplete=[];
   if(dt)for(let i=12;i<=dt.rowCount;i++){
    const row=dt.getRow(i);
-   for(const [nameCol,classCol] of [[3,4],[5,6],[7,8]]){
+   for(const [nameCol,classCol] of [[1,2],[3,4],[5,6]]){
     const nome=planTexto(row.getCell(nameCol)),rawTurma=planTexto(row.getCell(classCol));
     if(!nome&&!rawTurma)continue;
     if(!nome||!rawTurma){dtIncomplete.push('Directores de Turma linha '+i+': nome/turma incompleto');continue;}
-    const resolved=resolve(nome,''),pm=resolved.ft?profile(resolved.ft):{missing:true};
-    if(resolved.ambiguous||pm.ambiguous){dtAmbiguous.push(nome+' ('+rawTurma+')');continue;}
-    if(!resolved.ft||pm.missing){dtMissing.push(nome+' ('+rawTurma+')');continue;}
+    const p=matchP(nome);
+    if(!p){const candidates=(DB.profs||[]).filter(x=>!x.func&&planNomeScore(nome,x.nome).hits>=2);if(candidates.length>1)dtAmbiguous.push(nome+' ('+rawTurma+')');else dtMissing.push(nome+' ('+rawTurma+')');continue;}
     const turma=rawTurma.replace(/\\s*[-–]\\s*/g,' ').replace(/\\s+/g,' ').trim();
-    dtAssignments.push({turma,professorId:pm.p.id,nome:pm.p.nome,origem:nome});
+    dtAssignments.push({turma,professorId:p.id,nome:p.nome,origem:nome});
    }
   }
-  if(dt&&(dtMissing.length||dtIncomplete.length))throw new Error('A folha Directores de Turma não foi importada para evitar gravação parcial ou perda de atribuições anteriores.\\nSem correspondência: '+dtMissing.slice(0,25).join('; ')+'\\nLinhas incompletas: '+dtIncomplete.slice(0,15).join('; '));
   const dtKeys=new Set();
   dtAssignments.forEach(x=>{if(dtKeys.has(x.turma))dtAmbiguous.push('Turma duplicada: '+x.turma);dtKeys.add(x.turma);});
   if(dtAmbiguous.length)throw new Error('A folha Directores de Turma contém associações ambíguas/duplicadas. Nenhuma alteração foi aplicada: '+dtAmbiguous.slice(0,15).join('; '));
