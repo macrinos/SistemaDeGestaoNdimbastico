@@ -1035,6 +1035,154 @@ async function loadDefProfDiscs() {
   if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
 }
 
+
+/**
+ * Exporta o estado dos lançamentos por professor e atribuição,
+ * usando o trimestre actualmente seleccionado na aba Professores.
+ * A leitura é exclusivamente local (IndexedDB/cache do SGE).
+ */
+async function exportarEstadoLancamentosProfessores() {
+  const btn = document.getElementById('btn-exportar-lancamentos-profs');
+  const tri = Number(document.getElementById('prof-status-tri')?.value || 0);
+  const triLabel = tri ? tri + 'º Trimestre' : 'Qualquer trimestre';
+  const cmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'pt', { numeric: true, sensitivity: 'base' });
+
+  if (!currentUser || ![currentUser.role, currentUser.profileRole].some(role => String(role || '').toLowerCase() === 'admin')) {
+    toast('Apenas o Administrador pode exportar esta lista.', 'error');
+    return;
+  }
+  if (typeof XLSX === 'undefined' || !XLSX.utils || typeof XLSX.writeFile !== 'function') {
+    toast('A biblioteca Excel ainda não está disponível. Aguarde e tente novamente.', 'error');
+    return;
+  }
+
+  const textoOriginal = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A preparar Excel...'; }
+
+  try {
+    const users = await dbAll('users');
+    let roster = null;
+    try { roster = await _sgeGetTeacherRoster(false); }
+    catch (error) { console.warn('[SGE] Não foi possível ler o cadastro central de professores:', error); }
+
+    const accountUsers = (Array.isArray(users) ? users : [])
+      .filter(user => user && user.role === 'teacher' && user.status === 'approved');
+
+    let professores = (roster && Array.isArray(roster.profs) ? roster.profs : [])
+      .filter(prof => !prof.func || /professor/i.test(prof.func))
+      .map(prof => {
+        const assignments = _sgeTeacherAssignments(prof);
+        const match = accountUsers.find(user =>
+          _sgeNormTeacherName(user.nome) === _sgeNormTeacherName(prof.nome)
+        ) || accountUsers.find(user =>
+          String(user.ag || user.agente || user.numeroAgente || user.nAgente || '').trim() &&
+          String(user.ag || user.agente || user.numeroAgente || user.nAgente).trim() === String(prof.ag || '').trim()
+        );
+        return { ...prof, _assignments: assignments, _uid: match && match.id };
+      });
+
+    if (!professores.length) {
+      professores = accountUsers.map(user => ({
+        ...user,
+        _assignments: _sgeTeacherAssignments(user),
+        _uid: user.id
+      }));
+    }
+
+    professores.sort((a, b) => cmp(a.nome, b.nome));
+    if (!professores.length) {
+      toast('Não foram encontrados professores para exportar.', 'warning');
+      return;
+    }
+
+    const dadosLocais = await _sgeTeacherLocalData();
+    const jaLancaram = [];
+    const aindaNaoLancaram = [];
+    let numero = 0;
+
+    for (const professor of professores) {
+      numero++;
+      const assignments = Array.isArray(professor._assignments) ? professor._assignments : [];
+      const estados = await _sgeTeacherLaunchStatus(professor, dadosLocais);
+
+      if (!assignments.length) {
+        aindaNaoLancaram.push([
+          numero, professor.nome || 'Professor sem nome', '—', '—', '—',
+          0, 0, '—', 'Sem atribuições identificadas'
+        ]);
+        continue;
+      }
+
+      assignments.forEach((assignment, index) => {
+        const estado = estados[index] || {};
+        const total = Number(estado.total || 0);
+        const comNotas = tri
+          ? Number((estado.contagemTrimestres || {})[tri] || 0)
+          : Number(estado.comNotas || 0);
+        const percentagem = total > 0 ? Math.round((comNotas / total) * 100) : 0;
+        const classe = assignment.classeLabel || CLASSES_MAP[assignment.classe] || assignment.classe || '—';
+        const base = [
+          numero,
+          professor.nome || 'Professor sem nome',
+          classe,
+          assignment.turma || '—',
+          assignment.disciplina || '—',
+          comNotas,
+          total,
+          total > 0 ? percentagem + '%' : '—',
+          total > 0 ? (comNotas > 0 ? 'Lançamento identificado' : 'Sem lançamento') : 'Sem alunos na turma'
+        ];
+        (comNotas > 0 ? jaLancaram : aindaNaoLancaram).push(base);
+      });
+    }
+
+    const wb = XLSX.utils.book_new();
+    const cabecalho = ['N.º', 'Professor', 'Classe', 'Turma', 'Disciplina', 'Alunos com notas', 'Total de alunos', 'Cobertura', 'Estado'];
+    const nomeEscola = (S && (S.nomeEscola || S.escola || S.nome)) || 'SGE Escolar';
+    const dataHora = new Date().toLocaleString('pt-AO');
+
+    function criarFolha(titulo, linhas, totalProfessores) {
+      const aoa = [
+        [nomeEscola],
+        [titulo],
+        ['Ano lectivo: ' + (S.ano || '—') + '    |    Período analisado: ' + triLabel],
+        ['Gerado em: ' + dataHora],
+        ['Professores abrangidos: ' + totalProfessores + '    |    Atribuições listadas: ' + linhas.length],
+        [],
+        cabecalho,
+        ...linhas
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [
+        { wch: 7 }, { wch: 34 }, { wch: 18 }, { wch: 10 }, { wch: 28 },
+        { wch: 17 }, { wch: 15 }, { wch: 12 }, { wch: 29 }
+      ];
+      ws['!merges'] = [0, 1, 2, 3, 4].map(row => ({
+        s: { r: row, c: 0 }, e: { r: row, c: cabecalho.length - 1 }
+      }));
+      ws['!autofilter'] = {
+        ref: 'A7:I' + Math.max(7, linhas.length + 7)
+      };
+      return ws;
+    }
+
+    const nomesJa = new Set(jaLancaram.map(row => row[1]));
+    const nomesNao = new Set(aindaNaoLancaram.map(row => row[1]));
+    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE JÁ LANÇARAM NOTAS', jaLancaram, nomesJa.size), 'Já Lançaram');
+    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE AINDA NÃO LANÇARAM', aindaNaoLancaram, nomesNao.size), 'Ainda Não Lançaram');
+
+    const triSufixo = tri ? 'T' + tri : 'Todos_Trimestres';
+    const anoSufixo = String(S.ano || 'ano').replace(/[^0-9A-Za-z_-]+/g, '_');
+    XLSX.writeFile(wb, 'estado_lancamentos_professores_' + triSufixo + '_' + anoSufixo + '.xlsx');
+    toast('Lista de lançamentos dos professores exportada com sucesso.', 'success');
+  } catch (error) {
+    console.error('[SGE] Erro ao exportar lançamentos dos professores:', error);
+    toast('Não foi possível exportar a lista: ' + (error.message || error), 'error', 6000);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = textoOriginal || '📊 Exportar Lançamentos (Excel)'; }
+  }
+}
+
 // ── Disciplinas por Classe (VIP) ──
 function renderDiscsPorClasse() {
   const el = document.getElementById('def-discs-classe-list');
@@ -13412,6 +13560,8 @@ function bindEvents(){
   // Botão actualizar professores nas definições (VIP)
   const btnRefreshProfs = document.getElementById('btn-refresh-profs-discs');
   if (btnRefreshProfs) btnRefreshProfs.addEventListener('click', loadDefProfDiscs);
+  const btnExportLancamentosProfs = document.getElementById('btn-exportar-lancamentos-profs');
+  if (btnExportLancamentosProfs) btnExportLancamentosProfs.addEventListener('click', exportarEstadoLancamentosProfessores);
   const btnSalvarDiscsClasse = document.getElementById('btn-salvar-discs-classe');
   if (btnSalvarDiscsClasse) btnSalvarDiscsClasse.addEventListener('click', () => {
     // Use window version to pick up the VIP override if loaded
