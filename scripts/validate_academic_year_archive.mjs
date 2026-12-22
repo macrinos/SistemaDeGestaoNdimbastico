@@ -46,7 +46,7 @@ assert.ok(js.includes("rpc('begin_academic_year_preventive_recovery_local'"), 'A
 assert.ok(js.includes("rpc('commit_academic_year_preventive_recovery_local'"), 'A recuperação preventiva deve concluir pela RPC local.');
 assert.ok(js.includes('accept=".zip,application/zip"'), 'A interface deve permitir seleccionar ZIPs locais.');
 assert.ok(localMigration.includes('register_academic_year_archive_local'), 'A migração deve registar arquivos locais.');
-assert.ok(localMigration.includes("p_manifest->>'schema_version' is distinct from '1.1.0'") && localMigration.includes("jsonb_array_length(p_manifest->'files')<>38"), 'O registo local deve exigir o manifesto e os 38 ficheiros do arquivo anual.');
+assert.ok(localMigration.includes("p_manifest->>'schema_version' is distinct from '1.1.0'") && localMigration.includes("jsonb_array_length(case when jsonb_typeof(p_manifest->'files')='array' then p_manifest->'files' else '[]'::jsonb end)<>38"), 'O registo local deve exigir o manifesto e os 38 ficheiros do arquivo anual.');
 assert.ok(localMigration.includes('begin_academic_year_restore_local') && localMigration.includes('commit_academic_year_restore_local'), 'A migração deve suportar restauro local.');
 assert.ok(localMigration.includes('begin_academic_year_preventive_recovery_local') && localMigration.includes('commit_academic_year_preventive_recovery_local'), 'A migração deve suportar recuperação preventiva local.');
 assert.ok(!localMigration.includes('storage.objects'), 'As novas RPCs locais não podem depender de objectos no Storage.');
