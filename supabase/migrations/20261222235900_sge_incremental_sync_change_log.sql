@@ -39,11 +39,7 @@ create policy sge_sync_changes_select_visible
       when table_name = 'alunos' then
         coalesce(private.is_active_staff(), false)
         and (
-          coalesce((
-            select p.role
-            from public.profiles p
-            where p.id = (select auth.uid())
-          ), '') <> 'teacher'
+          not coalesce(private.sge_is_active_teacher(), false)
           or coalesce(private.teacher_has_assignment(old_classe, old_turma, null), false)
           or coalesce(private.teacher_has_assignment(new_classe, new_turma, null), false)
           or coalesce(private.teacher_has_council(old_classe, old_turma), false)
@@ -63,6 +59,27 @@ create policy sge_sync_changes_select_visible
         coalesce(private.is_active_staff(), false)
     end
   );
+
+-- A função evita consultar profiles directamente dentro da política,
+-- onde as políticas próprias de profiles poderiam ocultar a role do utilizador.
+create or replace function private.sge_is_active_teacher()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.role = 'teacher'
+      and p.status = 'active'
+  );
+$function$;
+
+revoke all on function private.sge_is_active_teacher() from public, anon;
+grant execute on function private.sge_is_active_teacher() to authenticated;
 
 -- Regista INSERT/UPDATE/DELETE sem expor o conteúdo JSONB das tabelas.
 create or replace function private.sge_capture_sync_change()
