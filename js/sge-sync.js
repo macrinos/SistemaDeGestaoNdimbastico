@@ -1754,10 +1754,13 @@
         _priorityNotesRetryTimer = null;
         return { enviados: 0, falhas: [], pendentes: 0 };
       }
-      if (!_SB() || !_isOnline() || !_currentUser()) {
+      if (!_currentUser()) {
+        return { enviados: 0, falhas: [], pendentes: items.length, skipped: true, reason: 'no-session' };
+      }
+      if (!_SB() || !_isOnline()) {
         _agendarNovaTentativaNotasImportadas(_priorityNotesRetryDelay);
         _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
-        return { enviados: 0, falhas: [{ table: 'notas', count: items.length, error: new Error('Sem ligação ou sessão Supabase disponível.') }], pendentes: items.length, offline: true };
+        return { enviados: 0, falhas: [{ table: 'notas', count: items.length, error: new Error('Sem ligação ou cliente Supabase disponível.') }], pendentes: items.length, offline: true };
       }
       const result = await _sendLocalRecords(items, { priorityNotes: true });
       if (result.falhas.length) {
@@ -1769,14 +1772,19 @@
         } else {
           console.error('[SGE-SYNC] Notas importadas permanecem pendentes; erro não transitório requer verificação:', messages);
         }
-      } else {
-        _priorityNotesRetryDelay = 5000;
-        if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
-        _priorityNotesRetryTimer = null;
       }
       const restantes = [..._localWriteQueue.values()].filter(item =>
         item && item.store === 'notas' && item.data && item.data._sgeImportedNote === true
       ).length;
+      if (!result.falhas.length && restantes === 0) {
+        _priorityNotesRetryDelay = 5000;
+        if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+        _priorityNotesRetryTimer = null;
+      } else if (!result.falhas.length && restantes > 0) {
+        // Uma edição concorrente pode ter substituído a versão enviada enquanto
+        // o lote estava em trânsito; voltar a ler a fila e enviar a versão actual.
+        _agendarNovaTentativaNotasImportadas(1000);
+      }
       return { ...result, pendentes: restantes };
     })().finally(() => { _priorityNotesFlush = null; });
     return _priorityNotesFlush;
