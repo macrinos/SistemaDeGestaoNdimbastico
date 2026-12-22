@@ -83,7 +83,7 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
 
 
 test('as importações mantêm as notas pendentes para o botão de sincronização da Mini-Pauta', () => {
-  assert.match(app, /imported:true/);
-  assert.doesNotMatch(app, /_sgeSincronizarNotasEmSegundoPlano\\(\\);/);
-  assert.match(app, /botão da Mini-Pauta[\\s\\S]*envia pela RPC limitada/s);
+  assert.ok(app.includes('imported:true'));
+  assert.equal(app.includes('_sgeSincronizarNotasEmSegundoPlano();'), false);
+  assert.ok(app.includes('que as envia pela RPC limitada'));
 });
