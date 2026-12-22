@@ -1033,8 +1033,12 @@
         const local = await _dbGet('notas', id).catch(() => null);
         // Fundir por campo: aplicar alterações remotas não pendentes e preservar
         // exclusivamente os campos que este dispositivo ainda tem por enviar.
+        if (local && local._syncPending && !Array.isArray(local._syncChangedFields)) {
+          // Uma fila antiga sem mapa de campos é preservada integralmente.
+          return;
+        }
         if (local && local._syncPending) {
-          const pendingFields = new Set(Array.isArray(local._syncChangedFields) ? local._syncChangedFields : []);
+          const pendingFields = new Set(local._syncChangedFields);
           const merged = { ...local, ...data, id };
           pendingFields.forEach(field => {
             merged[field] = local[field] === undefined ? null : local[field];
@@ -2394,6 +2398,14 @@
     if (!id) return obj;
     const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
     if (store === 'notas') {
+      if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
+        // Pendências antigas sem mapa de campos não podem ser inferidas com segurança.
+        delete prepared._syncChangedFields;
+        delete prepared._syncExpectedFields;
+        delete prepared._syncMutationId;
+        prepared._syncLegacyUnresolved = true;
+        return prepared;
+      }
       const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
       const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
         ? { ...previous._syncExpectedFields } : {};
@@ -2433,6 +2445,21 @@
       throw new Error('Não foi possível registar a nota importada na fila de sincronização.');
     }
     const previous = await _dbGet('notas', note.id).catch(() => null);
+    if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
+      const unresolved = {
+        ...note,
+        _syncPending: true,
+        _sgeImportedNote: true,
+        _syncLegacyUnresolved: true,
+        _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
+      };
+      delete unresolved._syncChangedFields;
+      delete unresolved._syncExpectedFields;
+      delete unresolved._syncMutationId;
+      await _dbPut('notas', unresolved);
+      await _queueLocalRecord('notas', unresolved);
+      return unresolved;
+    }
     const changed = new Set([
       ...(Array.isArray(note._syncChangedFields) ? note._syncChangedFields : []),
       ...(previous && Array.isArray(previous._syncChangedFields) ? previous._syncChangedFields : [])
