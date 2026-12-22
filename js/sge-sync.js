@@ -2119,6 +2119,24 @@
     return _queueLocalRecord(store, obj);
   }
 
+  // Registo explícito de notas importadas: não depende do hook geral de dbPut,
+  // que pode estar temporariamente suspenso durante operações locais controladas.
+  async function _registerImportedNote(note) {
+    if (!note || typeof note !== 'object' || !note.id || !note.alunoId ||
+        !note.disciplina || !note.anoLectivo || !_canSyncStore('notas', note)) {
+      throw new Error('Não foi possível registar a nota importada na fila de sincronização.');
+    }
+    const pending = {
+      ...note,
+      _syncPending: true,
+      _sgeImportedNote: true,
+      _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
+    };
+    await _dbPut('notas', pending);
+    await _queueLocalRecord('notas', pending);
+    return pending;
+  }
+
   // Eliminações offline: tombstones persistentes para não perder deletes
   // quando a página fecha antes de recuperar a ligação.
   let _deleteFlushTimer = null;
@@ -2432,6 +2450,7 @@
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
+    registarNotaImportada: _registerImportedNote,
     carregarPendentes: _loadPersistedWriteQueue,
     registarConfigPendente,
     registarEliminacao,
