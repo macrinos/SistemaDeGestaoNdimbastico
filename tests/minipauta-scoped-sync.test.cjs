@@ -87,3 +87,11 @@ test('as importações mantêm as notas pendentes para o botão de sincronizaç�
   assert.equal(app.includes('_sgeSincronizarNotasEmSegundoPlano();'), false);
   assert.ok(app.includes('que as envia pela RPC limitada'));
 });
+
+
+test('notas importadas são registadas explicitamente na fila mesmo quando o hook geral está suspenso', () => {
+  assert.ok(sync.includes('async function _registerImportedNote(note)'));
+  assert.ok(sync.includes('registarNotaImportada: _registerImportedNote'));
+  assert.ok(sync.includes("await _queueLocalRecord('notas', pending)"));
+  assert.ok(app.includes('window.SGESync.registarNotaImportada(n)'));
+});

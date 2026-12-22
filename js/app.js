@@ -4639,11 +4639,13 @@ async function saveNota(aid, disc, ano, campo, val, options) {
   n._updatedAt = Date.now();
   let _resultadoGravacao;
   if(_localFirst){
-    if(options&&options.imported)n._sgeImportedNote=true;
-    else delete n._sgeImportedNote;
     await dbPut('notas',n);
-    const _notaLocal=await dbGet('notas',id).catch(()=>null);
-    n=_notaLocal||{...n,_syncPending:true};
+    if(options&&options.imported&&window.SGESync&&typeof window.SGESync.registarNotaImportada==='function'){
+      n=await window.SGESync.registarNotaImportada(n);
+    }else{
+      const _notaLocal=await dbGet('notas',id).catch(()=>null);
+      n=_notaLocal||{...n,_syncPending:true};
+    }
     _sgeNotificarNotaActualizada(n,'local-pendente');
     _resultadoGravacao={nota:n,synced:false,offline:!navigator.onLine};
   }else{
