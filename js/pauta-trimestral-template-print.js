@@ -380,8 +380,8 @@
     let definedNames=workbookDoc.getElementsByTagName('definedNames')[0];
     if(!definedNames){
       definedNames=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'definedNames');
-      const calcPr=Array.from(workbookDoc.documentElement.children).find(node=>node.localName==='calcPr');
-      workbookDoc.documentElement.insertBefore(definedNames,calcPr||null);
+      const insertBefore=Array.from(workbookDoc.documentElement.children).find(node=>node.localName==='calcPr'||node.localName==='extLst');
+      workbookDoc.documentElement.insertBefore(definedNames,insertBefore||null);
     }
     let area=Array.from(definedNames.children).find(node=>node.getAttribute('name')==='_xlnm.Print_Area'&&Number(node.getAttribute('localSheetId'))===sheetIndex);
     if(!area){
