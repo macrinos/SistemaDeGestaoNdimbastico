@@ -395,6 +395,15 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
+const dbPutRemote = async (store, obj) => {
+  const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC = true;
+  try {
+    return await dbPut(store, obj);
+  } finally {
+    window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
+  }
+};
 const dbPut = async (store, obj) => {
   const syncApi = window.SGESync;
   const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
@@ -1381,7 +1390,7 @@ async function _sincronizarDoSupabase() {
       const serverTs = serverData._updatedAt || 0;
       const localTs  = local ? (local._updatedAt || 0) : -1;
       if (!local || serverTs >= localTs) {
-        await dbPut('notas', { ...serverData, id: docId }).catch(() => {});
+        await dbPutRemote('notas', { ...serverData, id: docId }).catch(() => {});
         novasNotas++;
       }
     }
@@ -1775,7 +1784,7 @@ async function _pollNotasTempoReal() {
       if (!docId) continue;
       const local = await dbGet('notas', docId).catch(() => null);
       if (!local || (data._updatedAt || 0) > (local._updatedAt || 0)) {
-        await dbPut('notas', {...data, id: docId});
+        await dbPutRemote('notas', {...data, id: docId});
         atualizadas++;
       }
     }
@@ -5018,7 +5027,7 @@ async function sincronizarNotasDoSupabase() {
       if (!x || Array.isArray(x) || typeof x !== 'object' || !x.id) return null;
       // Normalizar campos undefined para null
       ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (x[c] === undefined) x[c] = null; });
-      return dbPut('notas', x);
+      return dbPutRemote('notas', x);
     }).filter(Boolean));
   } catch(e) {
     console.warn('Erro ao sincronizar notas:', e);
