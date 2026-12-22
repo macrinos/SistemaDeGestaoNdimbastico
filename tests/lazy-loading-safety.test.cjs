@@ -11,7 +11,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () => {
   const html = read('index.html');
   assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|Chart\.js|jszip)[^>]*>/i);
-  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v4/);
+  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v5/);
   assert.match(html, /app\.js\?v=lazy-tab-modules-v3/);
 });
 
@@ -29,6 +29,9 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   assert.match(loader, /users: \[\.\.\.JSZIP_LIB, 'js\/utils\.js', 'js\/sge-user-admin\.js'\]/);
   assert.match(loader, /pautastrim: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
   assert.match(loader, /const YEAR_LIFECYCLE = \[\.\.\.JSZIP_LIB, 'js\/academic-year-lifecycle\.js/);
+  assert.match(loader, /const MIGRATION_PATCH = \['js\/sge-migration-patch\.js/);
+  assert.match(loader, /#btn-migrar-xlsm[\s\S]*#btn-paste-notas[\s\S]*#btn-pn-import/);
+  assert.match(loader, /loadFeature\(feature, sources\)/);
   assert.match(loader, /#btn-imp-excel[\s\S]*#btn-exp-conf-docx/);
   assert.match(loader, /#btn-imp-notas-escolher/);
   assert.match(read('js/app.js'), /btn-imp-notas-escolher[\s\S]*iniciarSeleccaoFicheiroNotas/);
@@ -78,5 +81,5 @@ test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, 
 
 test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.37-mini-import-args-v3-20261222/);
+  assert.match(sw, /sge-v6\.38-lazy-migration-patch-20261222/);
 });
