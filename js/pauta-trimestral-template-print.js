@@ -223,14 +223,14 @@
           const raw=note['mt'+tri];
           if(raw!==null && raw!==undefined && raw!==''){
             const n=Number(raw);
-            if(Number.isFinite(n)){value=n;sum+=n;hasMark=true;if(n<10)negative=true;}
+            if(Number.isFinite(n)){value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);sum+=n;hasMark=true;if(n<10)negative=true;}
           } else negative=true;
         } else if(disc) negative=true;
         out[col+row]=value;
       }
       out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));
       out['P'+row]=student.genero || student.sexo || student.sex || '';
-      out['Q'+row]=hasMark?(sum/12).toFixed(2):'';
+      out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
     });
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
