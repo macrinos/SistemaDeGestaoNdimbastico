@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.15-historico-primeiro-nome-20261222';
+const SW_VERSION = 'sge-v6.16-mobile-refresh-account-isolation-20261222';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -161,26 +161,23 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML) → Cache-first: após a primeira instalação, abrir a
-  // cópia local sem aguardar uma tentativa de rede. Se ainda não existir cache,
-  // obter da rede e guardar para os acessos seguintes.
+  // Navegação (HTML) → Network-first: uma recarga forçada obtém sempre a
+  // versão publicada; a cópia local é apenas fallback quando não há rede.
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then(function(cachedPage) {
-        if (cachedPage) return cachedPage;
-        return fetch(req).then(function(resp) {
-          if (resp.ok) {
-            const clone = resp.clone();
-            caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
-          }
-          return resp;
-        }).catch(function() {
-          return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
+      fetch(req, { cache: 'reload' }).then(function(resp) {
+        if (resp.ok) {
+          const clone = resp.clone();
+          caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
+        }
+        return resp;
+      }).catch(function() {
+        return caches.match(req, { ignoreSearch: true }).then(function(cachedPage) {
+          return cachedPage || caches.match('/index.html', { ignoreSearch: true }) ||
+            caches.match('/', { ignoreSearch: true }) ||
+            new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+              status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+            });
         });
       })
     );
