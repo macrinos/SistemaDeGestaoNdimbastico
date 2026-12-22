@@ -8,6 +8,7 @@
   const OFFLINE_CREDENTIAL_KEY = 'sge_offline_credential_v1';
   const OFFLINE_CREDENTIALS_KEY = 'sge_offline_credentials_v1';
   const OFFLINE_PROFILES_KEY = 'sge_offline_profiles_v1';
+  const CACHE_OWNER_KEY = 'sge_operational_cache_owner_v1_rqmkhnzuovpcgrsbbcdm';
   const OFFLINE_PROFILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
   const PBKDF2_ITERATIONS = 600000;
 
@@ -250,6 +251,12 @@
 
   async function enterOfflineSession(session, cached) {
     if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
+    let cacheOwner = null;
+    try { cacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
+    if (!cacheOwner || cacheOwner !== String(session.user.id)) {
+      showError('Este dispositivo contém dados de outra sessão ou não tem a identidade da cache validada. Ligue-se à Internet e inicie sessão para actualizar os dados.');
+      return false;
+    }
     // O estatuto VIP em cache nunca autoriza acesso administrativo offline.
     const offlineProfile = { ...cached.profile, isVip: false };
     const user = buildSessionUser(offlineProfile, cached.teacherExtra || {}, session);
@@ -393,6 +400,33 @@
       if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
     }
 
+    let accountChanged = false;
+    let previousCacheOwner = null;
+    try { previousCacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
+    accountChanged = previousCacheOwner !== String(data.id);
+    if (accountChanged) {
+      const syncApi = window.SGESync;
+      if (!syncApi || typeof syncApi.prepararNovaConta !== 'function') {
+        showError('Não foi possível isolar os dados da sessão anterior. Actualize a aplicação e tente novamente.');
+        await client.auth.signOut().catch(() => {});
+        return false;
+      }
+      let isolation = null;
+      try {
+        isolation = await withTimeout(
+          syncApi.prepararNovaConta(), 12000,
+          'Tempo limite ao verificar e limpar a cache da conta anterior.'
+        );
+      } catch (error) { isolation = { ok: false, error }; }
+      if (!isolation || !isolation.ok) {
+        await client.auth.signOut().catch(() => {});
+        showError(isolation && isolation.reason === 'pending'
+          ? 'A conta anterior ainda tem alterações por sincronizar. Para proteger esses dados, entre primeiro com a conta anterior e termine sessão depois de a sincronização concluir.'
+          : 'Não foi possível preparar uma cache limpa para esta conta. Nenhum dado anterior foi apagado. ' + (isolation && isolation.error ? isolation.error.message : 'Tente novamente.'));
+        return false;
+      }
+    }
+
     let teacherExtra = {};
     if (data.role === 'teacher') {
       try {
@@ -423,6 +457,37 @@
     if (typeof window._sgeStartSession === 'function') {
       await window._sgeStartSession(user);
       window.dispatchEvent(new CustomEvent('sge-login-ok', { detail: { user } }));
+      if (accountChanged) {
+        try {
+          if (!window.SGESync || typeof window.SGESync.sincronizarAgora !== 'function') {
+            throw new Error('Motor de sincronização indisponível.');
+          }
+          const syncResult = await withTimeout(
+            window.SGESync.sincronizarAgora({ force: true, manual: true }),
+            45000,
+            'Tempo limite ao carregar os dados actualizados desta conta.'
+          );
+          if (!syncResult || syncResult.ok !== true) {
+            throw new Error(syncResult && syncResult.blocked
+              ? 'A validação de segurança do servidor não foi concluída.'
+              : 'O servidor não confirmou a actualização dos dados.');
+          }
+          try { localStorage.setItem(CACHE_OWNER_KEY, String(data.id)); }
+          catch (error) { throw new Error('Não foi possível identificar a cache desta conta: ' + error.message); }
+          if (user.role === 'admin' && typeof window.loadUsers === 'function') await window.loadUsers();
+        } catch (error) {
+          if (window.SGESync && typeof window.SGESync.parar === 'function') window.SGESync.parar();
+          if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
+          window.currentUser = null;
+          if (login) login.style.display = 'flex';
+          if (main) main.style.display = 'none';
+          await client.auth.signOut().catch(() => {});
+          showError('A conta foi autenticada, mas os dados não puderam ser actualizados. A sessão não será aberta com cache incompleta. ' + (error.message || error));
+          return false;
+        }
+      } else {
+        try { localStorage.setItem(CACHE_OWNER_KEY, String(data.id)); } catch (_) {}
+      }
     } else {
       showError('A interface principal não foi inicializada. Actualize a página.');
       if (login) login.style.display = '';
@@ -481,6 +546,43 @@
     }
   }
 
+  async function logout() {
+    const btn = document.getElementById('logout-btn');
+    const originalText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'A verificar alterações…'; }
+    try {
+      const syncApi = window.SGESync;
+      if (!syncApi || typeof syncApi.prepararSaidaSessao !== 'function') {
+        throw new Error('Não foi possível verificar a fila de sincronização. Actualize a aplicação e tente novamente.');
+      }
+      const result = await withTimeout(
+        syncApi.prepararSaidaSessao(), 45000,
+        'A sincronização das alterações pendentes demorou demasiado tempo. A sessão foi mantida.'
+      );
+      if (!result || !result.ok) {
+        throw new Error(result && result.reason === 'offline'
+          ? 'Existem alterações por sincronizar. Ligue-se à Internet antes de terminar sessão.'
+          : result && result.reason === 'pending'
+            ? 'Ainda existem alterações por sincronizar. A sessão foi mantida para proteger os seus dados. Verifique a ligação, as permissões ou a quota e tente novamente.'
+            : 'Não foi possível confirmar que os dados estão seguros. A sessão foi mantida.');
+      }
+      if (syncApi && typeof syncApi.parar === 'function') syncApi.parar();
+      if (client) {
+        const { error } = await client.auth.signOut();
+        if (error) throw error;
+      }
+      window.currentUser = null;
+      window.__SGE_OFFLINE_MODE = false;
+      window.location.reload();
+    } catch (error) {
+      const message = 'Não foi possível terminar sessão: ' + (error.message || error);
+      if (typeof window.toast === 'function') window.toast(message, 'error', 7000);
+      else showError(message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = originalText || 'Terminar sessão'; }
+    }
+  }
+
   async function forgotPassword() {
     if (!client) { showError('A ligação ao Supabase ainda não está pronta.'); return; }
     const email = (document.getElementById('login-email')?.value || '').trim();
@@ -512,13 +614,7 @@
       } else if (event.target.closest('#btn-forgot-pw')) {
         event.preventDefault(); event.stopImmediatePropagation(); forgotPassword();
       } else if (event.target.closest('#logout-btn')) {
-        event.preventDefault(); event.stopImmediatePropagation();
-        if (client) client.auth.signOut().then(() => window.location.reload());
-        else {
-          window.currentUser = null;
-          window.__SGE_OFFLINE_MODE = false;
-          window.location.reload();
-        }
+        event.preventDefault(); event.stopImmediatePropagation(); logout();
       }
     }, true);
 
