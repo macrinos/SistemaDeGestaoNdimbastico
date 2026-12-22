@@ -86,6 +86,15 @@ test('a RPC de notas funde apenas campos autorizados e mantém RLS como invoker'
   assert.doesNotMatch(migration, /SECURITY DEFINER/i);
 });
 
+test('migração da Mini-Pauta permite campos parciais apenas no trimestre seleccionado', () => {
+  const migration = read('supabase/migrations/20261222190000_sge_minipauta_partial_field_sync.sql');
+  assert.match(migration, /NOT \(v_fields \?\| v_keys\)/);
+  assert.match(migration, /\(v_fields - v_keys\) <> '\{\}'::jsonb/);
+  assert.doesNotMatch(migration, /NOT \(v_fields \?& v_keys\)/);
+  assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
+  assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
+});
+
 test('validação JSON da RPC evita iterar estruturas que não sejam arrays ou objectos', () => {
   const migration = read('supabase/migrations/20261222181755_sge_note_sync_input_validation.sql');
   assert.match(migration, /IF p_notes IS NULL OR jsonb_typeof\(p_notes\) IS DISTINCT FROM 'array' THEN/);
