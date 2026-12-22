@@ -44,10 +44,11 @@
   function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
   function _dbPut(s, obj) {
+    const putRemote = window.dbPutRemote;
+    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj));
+    // Compatibilidade temporária com versões antigas de app.js.
     if (typeof window.dbPut !== 'function') return Promise.resolve();
-    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    return Promise.resolve(window.dbPut(s, obj)).finally(() => { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; });
+    return Promise.resolve(window.dbPut(s, obj));
   }
   function _dbDel(s, id) {
     if (typeof window.dbDel !== 'function') return Promise.resolve();
