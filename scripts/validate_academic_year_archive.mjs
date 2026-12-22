@@ -65,7 +65,8 @@ assert.ok(app.includes("if(!/\\.zip$/i.test(file.name||''))"), 'A restauração 
 assert.ok(app.includes("if(sha256!==manifest.sha256)"), 'A restauração deve validar SHA-256 antes de importar dados.');
 assert.ok(index.includes('Criar Backup ZIP') && index.includes('Importar Backup ZIP'), 'A interface deve apresentar exclusivamente operações ZIP.');
 assert.ok(index.includes('accept=".zip,application/zip"'), 'O selector de ficheiros deve aceitar apenas ZIP.');
-assert.ok(index.includes('20261215-entryfix2'), 'A referência do script deve invalidar a cache.');
+assert.ok(index.includes('js/sge-sync.js?v=notes-queue-cursor-20261222') && index.includes('js/mobile.js?v=20261222-partial-sync-notices'), 'As referências recentes dos módulos de sincronização e mobile devem ser preservadas.');
+assert.ok(index.includes('js/app.js?v=backup-zip-only-20261222'), 'O módulo principal deve invalidar a cache após a alteração ZIP.');
 assert.ok(index.includes('20261222-local-zip-0.7.1'), 'O módulo de ciclo anual deve invalidar a cache após a alteração ZIP local.');
 
 console.log('PASS — arquivo ZIP integral local, paginação, SHA-256, restauro, bloqueios e auditoria.');
