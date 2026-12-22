@@ -95,6 +95,17 @@ test('a edição normal da Mini-Pauta guarda localmente e não faz um upsert por
   assert.doesNotMatch(saveLocal, /_guardarNotaNoServidor|auth\.getSession|\.upsert\(/);
 });
 
+test('falhas de gravação local são mostradas e impedem confirmação falsa no Sync', () => {
+  const handler = section(
+    app,
+    "const btnSalvar = document.getElementById('btn-salvar-notas-mp');",
+    "// ── Botão \"Lançar Nota do Exame\""
+  );
+  assert.match(handler, /const _mpSaveFailures = new Set\(\)/);
+  assert.match(handler, /catch\(error\)[\s\S]*_mpSaveFailures\.add/);
+  assert.match(handler, /if \(_mpSaveFailures\.size\)[\s\S]*Corrija-os antes de sincronizar/);
+});
+
 test('as importações mantêm as notas pendentes para o botão de sincronização da Mini-Pauta', () => {
   assert.ok(app.includes('imported:true'));
   assert.equal(app.includes('_sgeSincronizarNotasEmSegundoPlano();'), false);
