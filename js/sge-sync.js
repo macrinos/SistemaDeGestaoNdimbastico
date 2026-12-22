@@ -176,6 +176,22 @@
   let _ultimaSyncCompleta = 0;
   let _ultimaVerificacaoComparativa = 0;
 
+  // Confirma se a cache operacional ainda contém os registos que o servidor
+  // disponibiliza para o ano activo. O cursor, por si só, não prova que a
+  // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
+  async function _syncCacheNeedsBootstrap(client, ano) {
+    for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
+      let request = client.from(item.table).select('id', { count: 'exact', head: true });
+      if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+      const { count, error } = await request;
+      if (error) throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
+      const local = await _dbAll(item.store);
+      const localCount = (local || []).filter(row => row && (!ano || String(row.anoLectivo || '') === String(ano))).length;
+      if (localCount < Number(count || 0)) return true;
+    }
+    return false;
+  }
+
   async function sincronizacaoInicial(options = {}) {
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
@@ -197,21 +213,29 @@
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = window.S && window.S.ano ? String(window.S.ano) : '';
+      let cacheNeedsBootstrap = false;
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
-        const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
-        if (delta.requiresBootstrap) {
+        cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
+        if (!cacheNeedsBootstrap) {
+          const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
+          if (!delta.requiresBootstrap) {
+            _ultimaSyncCompleta = Date.now();
+            _ultimaVerificacaoComparativa = Date.now();
+            _setLastSyncAt(Date.now());
+            if (delta.aplicados) {
+              _syncLog('✅', 'Sincronização incremental concluída — ' + delta.aplicados + ' alteração(ões) recebida(s).', 'success');
+            } else {
+              _syncLog('✅', 'Tudo actualizado. Não existem alterações remotas novas.', 'success');
+            }
+            return { ...delta, ok: true, incremental: true };
+          }
+          cacheNeedsBootstrap = true;
+        }
+        if (cacheNeedsBootstrap) {
+          try { localStorage.removeItem(cursorKey); } catch (_) {}
           _ultimaSyncCompleta = 0;
-          return { ...delta, ok: true, incremental: true };
+          _syncLog('🔄', 'Cache incompleta. A reconstruir os dados a partir da base de dados...', 'info');
         }
-        _ultimaSyncCompleta = Date.now();
-        _ultimaVerificacaoComparativa = Date.now();
-        _setLastSyncAt(Date.now());
-        if (delta.aplicados) {
-          _syncLog('✅', 'Sincronização incremental concluída — ' + delta.aplicados + ' alteração(ões) recebida(s).', 'success');
-        } else {
-          _syncLog('✅', 'Tudo actualizado. Não existem alterações remotas novas.', 'success');
-        }
-        return { ...delta, ok: true, incremental: true };
       }
       const bootstrapWatermark = await _readSyncChangeWatermark(client);
 
