@@ -695,12 +695,17 @@ async function archiveCurrentClosure(){
   if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
   const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));
   const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);
-  const [students,notes,certificateMeans,schoolSettings,yearConfig,historyLinks,historyImportsByYear]=await Promise.all([
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,teacherRoster,teacherPermissions,systemConfig,schoolStatistics,operationalYear,historyLinks,historyImportsByYear]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
    fetchAllRows(client,'school_settings'),
    fetchAllRows(client,'cfg',q=>q.eq('id','main')),
+   fetchAllRows(client,'teachers'),
+   fetchAllRows(client,'teacher_permissions'),
+   fetchAllRows(client,'config'),
+   fetchAllRows(client,'estatisticas_escolares',q=>q.eq('ano_lectivo',year),'id'),
+   fetchAllRows(client,'operational_academic_years',q=>q.eq('school_year',year),'school_year'),
    fetchAllRows(client,'academic_history_student_links',q=>q.eq('current_school_year',year)),
    fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year))
   ]);
@@ -744,9 +749,14 @@ async function archiveCurrentClosure(){
    'operacional/alunos.json':students,
    'operacional/notas.json':notes,
    'operacional/medias-certificados.json':certificateMeans,
+   'operacional/estatisticas-escolares.json':schoolStatistics,
+   'operacional/ano-operacional.json':operationalYear,
    'transicao/alunos-novo-ano.json':nextYearStudents,
    'escola/definicoes-escola.json':schoolSettings,
    'escola/configuracoes-ano.json':yearConfig,
+   'escola/configuracao-global.json':systemConfig,
+   'docentes/quadro-docente.json':teacherRoster,
+   'docentes/permissoes-docentes.json':teacherPermissions,
    'historico/identidades.json':historyStudents,
    'historico/ligacoes-ano-corrente.json':historyLinks,
    'historico/ligacoes-todos-os-anos.json':allHistoryLinks,
@@ -766,7 +776,7 @@ async function archiveCurrentClosure(){
    'encerramento/auditoria.json':yearAudit
   };
   const zip=new JSZip(),fileManifest=[],counts={};
-  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
+  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, médias e estatísticas, definições e configurações escolares, quadro docente e permissões docentes, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
   payloads['LEIA-ME.txt']=readme;
   for(const [path,value] of Object.entries(payloads)){
    const content=typeof value==='string'?value:JSON.stringify(value,null,2);
