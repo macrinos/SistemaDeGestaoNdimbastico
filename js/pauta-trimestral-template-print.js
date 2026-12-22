@@ -416,6 +416,33 @@
     }
     return cache.styles;
   }
+  function applyNegativeCellStyles(sheetDoc, stylesDoc, negativeRefs, template, cache) {
+    const getCell = ref => {
+      const parts = cellParts(ref);
+      const row = Array.from(sheetDoc.getElementsByTagName('row')).find(node => Number(node.getAttribute('r')) === parts?.row);
+      return Array.from(row?.children || []).find(node => node.localName === 'c' && node.getAttribute('r') === ref);
+    };
+    const baseStyleIds = negativeRefs.map(ref => {
+      const cell = getCell(ref);
+      if (!cell) throw new Error('Não foi possível localizar a célula da nota negativa ' + ref + '.');
+      return Number(cell.getAttribute('s') || 0);
+    });
+    const redStyles = addNegativeFontStyles(stylesDoc, baseStyleIds, cache);
+    for (const ref of new Set(negativeRefs)) {
+      const cell = getCell(ref);
+      const baseStyleId = Number(cell.getAttribute('s') || 0);
+      const redStyleId = redStyles.get(baseStyleId);
+      if (redStyleId === undefined) throw new Error('Não foi possível aplicar o estilo vermelho à nota ' + ref + '.');
+      cell.setAttribute('s', String(redStyleId));
+      const xf = stylesDoc.getElementsByTagName('cellXfs')[0]?.children[redStyleId];
+      const fontId = Number(xf?.getAttribute('fontId') || 0);
+      const font = stylesDoc.getElementsByTagName('fonts')[0]?.children[fontId];
+      const fontColor = Array.from(font?.children || []).find(node => node.localName === 'color');
+      if ((fontColor?.getAttribute('rgb') || '').toUpperCase() !== 'FFFF0000') {
+        throw new Error('A validação da cor vermelha falhou na nota ' + ref + '.');
+      }
+    }
+  }
   function setXlsxCell(sheetDoc, ref, value, template, styleId) {
     const parts = cellParts(ref);
     if (!parts) throw new Error('Referência de célula inválida: ' + ref);
@@ -468,9 +495,8 @@
     const negativeRefs=[];
     const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
     const styleCache={fonts:new Map(),styles:new Map()};
-    const getCell=ref=>Array.from(Array.from(template.sheetDoc.getElementsByTagName('row')).find(row=>Number(row.getAttribute('r'))===cellParts(ref)?.row)?.children||[]).find(cell=>cell.localName==='c'&&cell.getAttribute('r')===ref);
-    const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
-    Object.entries(overrides).forEach(([ref,value])=>{const base=Number(getCell(ref)?.getAttribute('s')||0);setXlsxCell(template.sheetDoc,ref,value,template,negativeRefs.includes(ref)?redStyles.get(base):undefined);});
+    Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(template.sheetDoc,ref,value,template));
+    applyNegativeCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache);
     template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -551,9 +577,8 @@
       const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
       updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
       const negativeRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
-      const getCell=ref=>Array.from(Array.from(sheetDoc.getElementsByTagName('row')).find(row=>Number(row.getAttribute('r'))===cellParts(ref)?.row)?.children||[]).find(cell=>cell.localName==='c'&&cell.getAttribute('r')===ref);
-      const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
-      Object.entries(overrides).forEach(([ref,value])=>{const base=Number(getCell(ref)?.getAttribute('s')||0);setXlsxCell(sheetDoc,ref,value,sheetTemplate,negativeRefs.includes(ref)?redStyles.get(base):undefined);});
+      Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(sheetDoc,ref,value,sheetTemplate));
+      applyNegativeCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache);
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
 
       const relationshipId='rId'+(++nextRelationshipNumber);
