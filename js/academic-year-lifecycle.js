@@ -729,7 +729,7 @@ async function createPreventiveRestoreBackup(meta,report){
  const downloaded=await client.storage.from('academic-year-archives').download(path);
  if(downloaded.error)throw downloaded.error;
  if(downloaded.data.size!==blob.size||await sha256Hex(downloaded.data)!==digest)throw new Error('A salvaguarda preventiva não passou na verificação após o download.');
- return {path,sha256:digest,size:blob.size};
+ return {path,sha256:digest,size:blob.size,file_name:'salvaguarda-pre-restauro-'+String(meta.manifest?.school_year||'ano').replace(/[^A-Za-z0-9_-]+/g,'-')+'.zip'};
 }
 async function restoreArchiveByMeta(meta,button){
  assertAdmin();
@@ -759,7 +759,19 @@ async function restoreArchiveByMeta(meta,button){
   const committed=await rawClient().rpc('commit_academic_year_restore',{p_restore_id:restoreId});
   if(committed.error)throw committed.error;
   window._invalidarCache?.();
-  report('Restauração concluída. Salvaguarda preventiva: '+backup.path+'. Recarregue a aplicação e execute a sincronização manual para actualizar este dispositivo.');
+  report('Restauração concluída. A cópia preventiva foi guardada no Storage privado.');
+  if(host){
+   const backupButton=document.createElement('button');
+   backupButton.type='button';backupButton.className='btn btn-s btn-sm';backupButton.style.marginTop='6px';
+   backupButton.textContent='Descarregar salvaguarda preventiva';
+   backupButton.addEventListener('click',()=>{
+    backupButton.disabled=true;backupButton.textContent='A verificar…';
+    downloadArchiveByMeta({storage_path:backup.path,file_name:backup.file_name,sha256:backup.sha256,file_size_bytes:backup.size},false)
+     .catch(error=>window.toast?.(error.message||String(error),'error',7000))
+     .finally(()=>{backupButton.disabled=false;backupButton.textContent='Descarregar salvaguarda preventiva';});
+   });
+   host.appendChild(backupButton);
+  }
   window.toast?.('Ano Lectivo restaurado integralmente. Recarregue a aplicação e faça uma sincronização manual.','success',10000);
   return committed.data;
  }finally{if(button){button.disabled=false;button.textContent=oldLabel||'Restaurar Ano Lectivo';}}
