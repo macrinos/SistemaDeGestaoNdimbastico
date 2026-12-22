@@ -739,7 +739,7 @@ async function restoreArchiveByMeta(meta,button){
  const oldLabel=button?.textContent;if(button){button.disabled=true;button.textContent='A validar…';}
  const host=$('ayl-archive-list'),report=message=>{if(host){let status=host.querySelector('[data-ayl-restore-status="'+meta.id+'"]');if(!status){status=document.createElement('div');status.dataset.aylRestoreStatus=meta.id;status.className='muted';status.style.cssText='font-size:11px;margin-top:8px';host.appendChild(status);}status.textContent=message;}};
  try{
-  const inspected=await inspectArchiveByMeta(meta),backup=await createPreventiveRestoreBackup(meta,report);
+  const inspected=await inspectArchiveByMeta(meta);meta.manifest=inspected.manifest;const backup=await createPreventiveRestoreBackup(meta,report);
   report('Salvaguarda preventiva verificada. A preparar restauração por blocos…');
   const begun=await rawClient().rpc('begin_academic_year_restore',{p_archive_id:meta.id,p_backup_storage_path:backup.path,p_backup_sha256:backup.sha256,p_backup_file_size_bytes:backup.size});
   if(begun.error)throw begun.error;
