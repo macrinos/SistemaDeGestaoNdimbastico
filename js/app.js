@@ -11528,8 +11528,8 @@ async function importarPasteNotas(){
     if((macRaw!==''&&mac===null)||(nptRaw!==''&&npt===null)){invalidos++;continue;}
     if(mac===null&&npt===null)continue;
     let saved=0;
-    if(mac!==null&&await saveNota(aluno.id,d,S.ano,'mac'+tri,mac,{localFirst:true}))saved++;
-    if(npt!==null&&await saveNota(aluno.id,d,S.ano,'npt'+tri,npt,{localFirst:true}))saved++;
+    if(mac!==null&&await saveNota(aluno.id,d,S.ano,'mac'+tri,mac,{localFirst:true,imported:true}))saved++;
+    if(npt!==null&&await saveNota(aluno.id,d,S.ano,'npt'+tri,npt,{localFirst:true,imported:true}))saved++;
     if(saved){actualizados++;campoGuardados+=saved;processados.add(String(aluno.id));}
   }
   closeMo('mo-paste-notas');
