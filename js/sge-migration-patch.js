@@ -388,7 +388,8 @@
 
     const _origImport = window.importarNotasExcel;
 
-    window.importarNotasExcel = async function (file) {
+    window.importarNotasExcel = async function (...args) {
+      const file = args[0];
       const fb = _SB();
       if (!fb || !_isOnline()) {
         return _origImport.call(this, file);
@@ -407,7 +408,7 @@
       };
 
       try {
-        await _origImport.call(this, file);
+        await _origImport.apply(this, args);
 
         if (_notasImport.length > 0) {
           _toast(`☁️ A enviar ${_notasImport.length} notas ao Supabase...`, 'info', 2000);
