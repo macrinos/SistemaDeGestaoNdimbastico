@@ -10,6 +10,7 @@
   "background_color": "#0f172a",
   "theme_color": "#4a8cff",
   "lang": "pt",
+  "dir": "ltr",
   "categories": [
     "education",
     "productivity"
