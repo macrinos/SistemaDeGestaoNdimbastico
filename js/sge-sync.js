@@ -1296,10 +1296,12 @@
       const alunoId = String(event.record_id);
       await _dbDel('alunos', alunoId).catch(() => {});
       const notasLocais = await _dbAll('notas').catch(() => []);
+      const notasAfetadas = new Set();
       for (const nota of notasLocais || []) {
         if (!nota || String(nota.alunoId || '') !== alunoId) continue;
         const notaId = String(nota.id || '');
         if (notaId) {
+          notasAfetadas.add(notaId);
           _localWriteQueue.delete('notas/' + notaId);
           await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
           await _dbDel('notas', notaId).catch(() => {});
@@ -1307,7 +1309,7 @@
       }
       const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
       for (const item of eliminacoes || []) {
-        if (item && item.store === 'notas' && String(item.recordId) === alunoId && item.id) {
+        if (item && item.store === 'notas' && notasAfetadas.has(String(item.recordId)) && item.id) {
           await _dbDel('sync_deletions', item.id).catch(() => {});
         }
       }
