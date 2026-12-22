@@ -420,7 +420,9 @@ function _initMobileNav() {
                 ? 'Sem ligação disponível ao Supabase. Os dados locais foram preservados.'
                 : initial && initial.reason === 'sync-in-progress'
                   ? 'Já existe uma sincronização em curso.'
-                  : initial && initial.requiresBootstrap
+                  : initial && initial.reason === 'change-log-backlog'
+                    ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione Sync novamente para continuar.'
+                    : initial && initial.requiresBootstrap
                     ? 'A reconstrução da cache não terminou. Os envios locais foram preservados; tente novamente.'
                     : 'A reconciliação inicial não foi concluída.';
             throw new Error(reason);
