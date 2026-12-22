@@ -161,25 +161,37 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML) → Network-first: uma recarga forçada obtém sempre a
-  // versão publicada; a cópia local é apenas fallback quando não há rede.
+  // Navegação (HTML): manter cache-first no uso normal para preservar a
+  // rapidez/offline; apenas a acção explícita de actualizar força a rede.
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req, { cache: 'reload' }).then(function(resp) {
+    const forceNetwork = new URL(url).searchParams.has('_sge_refresh') || req.cache === 'reload';
+    const fetchAndCache = function() {
+      return fetch(req, forceNetwork ? { cache: 'reload' } : undefined).then(function(resp) {
         if (resp.ok) {
           const clone = resp.clone();
           caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
         }
         return resp;
-      }).catch(function() {
-        return caches.match(req, { ignoreSearch: true }).then(function(cachedPage) {
-          return cachedPage || caches.match('/index.html', { ignoreSearch: true }) ||
-            caches.match('/', { ignoreSearch: true }) ||
-            new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-              status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-            });
-        });
-      })
+      });
+    };
+    event.respondWith(
+      (forceNetwork ? fetchAndCache().catch(function() { return caches.match(req, { ignoreSearch: true }); })
+        : caches.match(req, { ignoreSearch: true }).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
+        .then(function(response) {
+          return response || caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
+            return cached || caches.match('/', { ignoreSearch: true }) ||
+              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+              });
+          });
+        }).catch(function() {
+          return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
+            return cached || caches.match('/', { ignoreSearch: true }) ||
+              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
+                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+              });
+          });
+        })
     );
     return;
   }
