@@ -1189,12 +1189,11 @@
   }
 
   async function _readSyncChangeWatermark(client) {
-    const { data, error } = await client.from('sge_sync_changes')
-      .select('seq').order('seq', { ascending: false }).limit(1).maybeSingle();
+    const { data, error } = await client.rpc('sge_sync_change_watermark');
     if (error) {
       throw new Error('A sincronização incremental ainda não está preparada no servidor. Aplique primeiro a migração sge_incremental_sync_change_log. Detalhe: ' + error.message);
     }
-    return Math.max(0, Number(data && data.seq) || 0);
+    return Math.max(0, Number(data) || 0);
   }
 
   function _applyRemoteCfgRecord(id, data) {
@@ -1220,15 +1219,18 @@
   }
 
   async function _applySyncChangeLog(client, cursor, ano) {
-    let cursorMax = Math.max(0, Number(cursor) || 0);
+    const cursorInicial = Math.max(0, Number(cursor) || 0);
+    const watermark = await _readSyncChangeWatermark(client);
+    let cursorMax = cursorInicial;
     let offset = 0;
     let total = 0;
     const latest = new Map();
 
-    while (true) {
+    while (watermark > cursorInicial) {
       const { data, error } = await client.from('sge_sync_changes')
         .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo,scope_user_id,created_at')
-        .gt('seq', String(cursor))
+        .gt('seq', String(cursorInicial))
+        .lte('seq', String(watermark))
         .order('seq', { ascending: true })
         .range(offset, offset + 499);
       if (error) throw new Error('Não foi possível consultar as alterações incrementais: ' + error.message);
@@ -1249,6 +1251,7 @@
       offset += page.length;
       await new Promise(resolve => setTimeout(resolve, 0));
     }
+    cursorMax = Math.max(cursorMax, watermark);
 
     const currentUser = _currentUser();
     const scopeEvents = [...latest.values()].filter(event => event.table_name === 'scope');
