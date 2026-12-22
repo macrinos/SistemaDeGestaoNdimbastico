@@ -40,7 +40,11 @@ test('todas as notas pendentes usam RPC por campos e nunca upsert JSONB integral
 test('as reconciliações remotas não criam novas alterações pendentes locais', () => {
   const app = read('js/app.js');
   assert.match(app, /const dbPutRemote = async \(store, obj\) =>/);
-  assert.match(app, /window\.__SGE_SUPPRESS_AUTO_SYNC = true;[\s\S]*await dbPut\(store, obj\)/);
+  assert.match(app, /const dbPutInternal = async \(store, obj, remoto = false\) =>/);
+  assert.match(app, /const dbPutRemote = \(store, obj\) => dbPutInternal\(store, obj, true\)/);
+  assert.match(app, /window\.dbPutRemote\s*=\s*dbPutRemote/);
+  assert.match(sync, /const putRemote = window\.dbPutRemote/);
+  assert.doesNotMatch(sync, /window\.__SGE_SUPPRESS_AUTO_SYNC = true/);
   assert.match(app, /dbPutRemote\('notas', \{ \.\.\.serverData, id: docId \}\)/);
   assert.match(app, /dbPutRemote\('notas', \{\.\.\.data, id: docId \}\)/);
   assert.match(app, /return dbPutRemote\('notas', x\)/);
@@ -83,7 +87,7 @@ test('o lançamento normal de notas não faz upsert integral e confirma pela fil
   assert.ok(start >= 0 && end > start);
   const save = app.slice(start, end);
   assert.match(save, /await dbPut\('notas', pendente\)/);
-  assert.match(save, /syncApi\.flushNotasPendentes\(\)/);
+  assert.match(save, /syncApi\.flushNotasPendentes\(\{ noteIds: \[String\(nota\.id\)\] \}\)/);
   assert.doesNotMatch(save, /\.upsert\(/);
   assert.match(sync, /async function flushNotasPendentes\(/);
   assert.match(sync, /flushNotasPendentes,/);
