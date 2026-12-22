@@ -1048,6 +1048,10 @@
     if (_inicializado) return;
     if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
+    // Carregar a fila persistida uma vez no arranque. A Mini-Pauta usa depois
+    // directamente esta fila, sem varrer a store notas a cada sincronização.
+    try { await _ensurePendingQueueLoaded(); }
+    catch (error) { console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error); }
     // Arranque Local-First: manter os dados operacionais em IndexedDB.
     // Só activar a recepção Realtime das notas; não descarregar colecções
     // nem iniciar a sincronização geral durante o arranque.
@@ -1083,6 +1087,7 @@
     return typeof window._getAutoSyncInterval === 'function' ? window._getAutoSyncInterval() : 0;
   }
   const _localWriteQueue = new Map();
+  let _pendingQueueReady = null;
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
@@ -1636,6 +1641,16 @@
     return _localWriteQueue.size;
   }
 
+  function _ensurePendingQueueLoaded() {
+    if (!_pendingQueueReady) {
+      _pendingQueueReady = _loadPersistedWriteQueue().catch(error => {
+        _pendingQueueReady = null;
+        throw error;
+      });
+    }
+    return _pendingQueueReady;
+  }
+
   function _canSyncStore(store, obj) {
     if (!_STORE_TO_TABLE[store]) return false;
     // A tabela users só permite escrita a administradores; admitir apenas
@@ -1936,17 +1951,10 @@
 
       const fb = _SB();
       const client = fb && fb.db && fb.db._supabaseClient;
-      if (!client || typeof client.from !== 'function' || typeof client.rpc !== 'function' || !_isOnline()) {
+      if (!client || typeof client.rpc !== 'function' || !_isOnline()) {
         throw new Error('Supabase indisponível ou sem ligação à Internet.');
       }
       if (!_currentUser()) throw new Error('Não existe uma sessão autenticada.');
-
-      if (!client.auth || typeof client.auth.getSession !== 'function') {
-        throw new Error('O cliente Supabase não disponibiliza a sessão autenticada.');
-      }
-      const { data: authData, error: authError } = await client.auth.getSession();
-      if (authError) throw authError;
-      if (!authData || !authData.session) throw new Error('A sessão Supabase expirou. Entre novamente no sistema.');
 
       const alunoIds = [...new Set((Array.isArray(options.alunoIds) ? options.alunoIds : [])
         .map(value => String(value || '').trim()).filter(Boolean))];
@@ -1957,76 +1965,49 @@
         throw new Error('O contexto da Mini-Pauta é inválido ou está incompleto.');
       }
 
+      // A fila já é alimentada quando a nota é gravada localmente e é hidratada
+      // uma vez no arranque. Não consultar toda a IndexedDB nem reler notas remotas.
+      await _ensurePendingQueueLoaded();
       const alunoSet = new Set(alunoIds);
       const campos = ['mac' + trimestre, 'npt' + trimestre, 'mt' + trimestre];
-      const notasLocais = await _dbAll('notas');
-      const pendentes = (notasLocais || []).filter(nota =>
-        nota && nota._syncPending === true && nota.id &&
-        alunoSet.has(String(nota.alunoId || '')) &&
-        String(nota.disciplina || '').trim() === disciplina &&
-        String(nota.anoLectivo || '').trim() === anoLectivo
-      );
+      const pendentes = [..._localWriteQueue.values()]
+        .filter(item => {
+          const nota = item && item.store === 'notas' ? item.data : null;
+          return nota && nota._syncPending === true && nota.id &&
+            alunoSet.has(String(nota.alunoId || '')) &&
+            String(nota.disciplina || '').trim() === disciplina &&
+            String(nota.anoLectivo || '').trim() === anoLectivo;
+        })
+        .map(item => item.data);
 
       if (!pendentes.length) {
         return { enviados: 0, ignorados: 0, falhas: [], pendentes: 0 };
       }
 
-      const remotas = new Map();
-      for (let offset = 0; offset < pendentes.length; offset += 200) {
-        const lote = pendentes.slice(offset, offset + 200);
-        const ids = [...new Set(lote.map(nota => String(nota.id)))];
-        const { data, error } = await client.from('notas').select('id,data').in('id', ids);
-        if (error) throw new Error('Não foi possível verificar as notas no servidor: ' + error.message);
-        for (const row of data || []) {
-          if (row && row.id && row.data && typeof row.data === 'object') {
-            remotas.set(String(row.id), { ...row.data, id: String(row.id) });
-          }
-        }
-      }
-
-      const itens = [];
-      let ignorados = 0;
-      let limpos = 0;
-      for (const nota of pendentes) {
-        const id = String(nota.id);
-        const remota = remotas.get(id) || null;
+      const itens = pendentes.map(nota => {
         const fields = {};
-        const expected = {};
         campos.forEach(campo => {
           fields[campo] = nota[campo] === undefined ? null : nota[campo];
-          expected[campo] = remota && remota[campo] !== undefined ? remota[campo] : null;
         });
-
-        const iguaisNoTrimestre = !!remota && campos.every(campo => {
-          const localValue = fields[campo];
-          const remoteValue = expected[campo];
-          return localValue === remoteValue;
-        });
-        const semValoresParaCriar = !remota && campos.every(campo => fields[campo] === null);
-        if (iguaisNoTrimestre || semValoresParaCriar) {
-          ignorados++;
-          if (remota && _miniPautaNoteEquivalent(nota, remota)) {
-            if (await _miniPautaClearIfUnchanged(nota)) limpos++;
-          }
-          continue;
-        }
-
-        itens.push({
-          id,
+        return {
+          id: String(nota.id),
           alunoId: String(nota.alunoId),
           disciplina,
           anoLectivo,
           trimestre,
-          expected: remota ? expected : null,
+          // null instrui a RPC a actualizar directamente, sem leitura prévia.
+          expected: null,
           fields,
           updatedAt: Number(nota._updatedAt) > 0 ? Number(nota._updatedAt) : Date.now(),
           updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
           updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
           updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
-        });
-      }
+        };
+      });
 
       let enviados = 0;
+      let limpos = 0;
+      const ignorados = 0;
       const falhas = [];
       for (let offset = 0; offset < itens.length; offset += 100) {
         const lote = itens.slice(offset, offset + 100);
@@ -2048,9 +2029,7 @@
               !resultado.data || typeof resultado.data !== 'object') {
             falhas.push({
               id: item.id,
-              error: new Error(resultado && resultado.status === 'conflict'
-                ? 'A nota foi alterada no servidor durante a sincronização. Reabra a Mini-Pauta e tente novamente.'
-                : (resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
+              error: new Error((resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
             });
             continue;
           }
@@ -2089,7 +2068,7 @@
     return _miniPautaFlush;
   }
 
-  async function _flushLocalWriteQueue(silent) {
+    async function _flushLocalWriteQueue(silent) {
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
