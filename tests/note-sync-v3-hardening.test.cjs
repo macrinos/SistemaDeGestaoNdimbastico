@@ -125,6 +125,8 @@ test('confirmação de INSERT vazio preserva alterações locais feitas durante 
   assert.match(source, /_syncExpectedFields: Object\.fromEntries\(changedAfterInsert/);
   assert.match(source, /_persistQueueItem\(latestItem\)/);
   assert.match(source, /A identidade da nota mudou durante a criação no servidor/);
+  assert.match(source, /const unresolvedRemote = \{ \.\.\.remoteConflicts \}/);
+  assert.match(source, /remaining\.length \|\| hasUnresolvedConflicts/);
 });
 
 test('notas novas sem classificações enviam a identidade e só limpam a fila após INSERT confirmado', () => {
