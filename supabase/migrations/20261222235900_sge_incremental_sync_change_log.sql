@@ -25,6 +25,27 @@ alter table public.sge_sync_changes enable row level security;
 revoke all on table public.sge_sync_changes from public, anon, authenticated;
 grant select on table public.sge_sync_changes to authenticated;
 
+-- A função evita consultar profiles directamente dentro da política,
+-- onde as políticas próprias de profiles poderiam ocultar a role do utilizador.
+create or replace function private.sge_is_active_teacher()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = (select auth.uid())
+      and p.role = 'teacher'
+      and p.status = 'active'
+  );
+$function$;
+
+revoke all on function private.sge_is_active_teacher() from public, anon;
+grant execute on function private.sge_is_active_teacher() to authenticated;
+
 drop policy if exists sge_sync_changes_select_visible on public.sge_sync_changes;
 create policy sge_sync_changes_select_visible
   on public.sge_sync_changes
@@ -70,27 +91,6 @@ create policy sge_sync_changes_select_visible
         coalesce(private.is_active_staff(), false)
     end
   );
-
--- A função evita consultar profiles directamente dentro da política,
--- onde as políticas próprias de profiles poderiam ocultar a role do utilizador.
-create or replace function private.sge_is_active_teacher()
-returns boolean
-language sql
-stable
-security definer
-set search_path = ''
-as $function$
-  select exists (
-    select 1
-    from public.profiles p
-    where p.id = (select auth.uid())
-      and p.role = 'teacher'
-      and p.status = 'active'
-  );
-$function$;
-
-revoke all on function private.sge_is_active_teacher() from public, anon;
-grant execute on function private.sge_is_active_teacher() to authenticated;
 
 -- Devolve apenas a marca global da sequência, sem expor eventos ocultos por RLS.
 -- Permite aos clientes avançar o cursor mesmo quando não têm alterações visíveis.
