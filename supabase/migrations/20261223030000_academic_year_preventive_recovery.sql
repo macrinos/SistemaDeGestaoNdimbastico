@@ -38,7 +38,10 @@ begin
      or p_backup_file_size_bytes is null or p_backup_file_size_bytes <= 0
      or p_backup_file_size_bytes > 104857600
      or jsonb_typeof(p_backup_manifest->'files') is distinct from 'array'
-     or p_backup_manifest->>'kind' is distinct from 'pre_restore_snapshot' then
+     or jsonb_array_length(p_backup_manifest->'files')<>34
+     or p_backup_manifest->>'kind' is distinct from 'pre_restore_snapshot'
+     or p_backup_manifest->>'schema_version' is distinct from '1.1.0'
+     or p_backup_manifest->>'closure_id' is distinct from p_archive_id::text then
     raise exception 'Metadados ou manifesto da salvaguarda preventiva inválidos.';
   end if;
   select * into v_archive from public.academic_year_archives
@@ -103,7 +106,11 @@ begin
      or p_safety_sha256 is null or p_safety_sha256 !~ '^[0-9a-f]{64} or p_safety_file_size_bytes<=0
      or p_safety_file_size_bytes>104857600
      or p_safety_manifest->>'kind' is distinct from 'pre_restore_snapshot'
-     or jsonb_typeof(p_safety_manifest->'files') is distinct from 'array' then
+     or p_safety_manifest->>'schema_version' is distinct from '1.1.0'
+     or p_safety_manifest->>'closure_id' is distinct from v_source.closure_id::text
+     or p_safety_manifest->>'school_year' is distinct from v_source.school_year
+     or jsonb_typeof(p_safety_manifest->'files') is distinct from 'array'
+     or jsonb_array_length(p_safety_manifest->'files')<>34 then
     raise exception 'A salvaguarda de segurança actual é inválida.';
   end if;
   select nullif(metadata->>'size','')::bigint into v_size from storage.objects
@@ -188,7 +195,11 @@ begin
     raise exception 'A cópia de origem ou a salvaguarda de segurança deixou de existir.';
   end if;
   if v_run.source_manifest->>'kind'<>'pre_restore_snapshot'
-     or jsonb_typeof(v_run.source_manifest->'files')<>'array' then
+     or v_run.source_manifest->>'schema_version'<>'1.1.0'
+     or v_run.source_manifest->>'closure_id' is distinct from v_run.closure_id::text
+     or v_run.source_manifest->>'school_year' is distinct from v_run.school_year
+     or jsonb_typeof(v_run.source_manifest->'files')<>'array'
+     or jsonb_array_length(v_run.source_manifest->'files')<>34 then
     raise exception 'Manifesto da salvaguarda preventiva inválido.';
   end if;
   for v_entry in select value from jsonb_array_elements(v_run.source_manifest->'files')
