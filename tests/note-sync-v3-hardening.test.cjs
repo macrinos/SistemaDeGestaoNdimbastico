@@ -8,6 +8,13 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
+test('o browser recebe a versão nova do sincronizador e invalida a cache anterior', () => {
+  const html = read('index.html');
+  const sw = read('sw.js');
+  assert.match(html, /sge-sync\.js\?v=note-field-sync-v9-hardening-20261222/);
+  assert.match(sw, /sge-v6\.39-note-sync-v3-hardening-20261222/);
+});
+
 test('notas normais enviam baseline por campo e não fazem confirmação por JSON.stringify integral', () => {
   const source = read('js/sge-sync.js');
   assert.match(source, /_syncExpectedFields/);
