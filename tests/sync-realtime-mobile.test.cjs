@@ -202,7 +202,8 @@ test('o cursor incremental não salta eventos quando atinge o limite de 50.000',
   assert.ok(body.indexOf('if (seq > cursorMax) cursorMax = seq;') < body.indexOf('if (!event.record_id || !event.table_name) continue;'),
     'o cursor também avança sobre metadados inválidos já lidos');
   assert.match(body, /if \(fullyDrained\) cursorMax = Math\.max\(cursorMax, watermark\)/);
-  assert.match(body, /hasMore: !fullyDrained/);
+  assert.match(body, /const hasMore = !fullyDrained/);
+  assert.match(body, /return \{ ok: true, recebidos: total, aplicados, cursor: cursorMax, hasMore \}/);
   assert.match(sync, /delta\.hasMore[\s\S]*reason: 'change-log-backlog'/);
   assert.match(read('js/app.js'), /change-log-backlog[\s\S]*pressione ☁️ Sync novamente/);
   assert.match(read('js/mobile.js'), /change-log-backlog[\s\S]*pressione Sync novamente/);
