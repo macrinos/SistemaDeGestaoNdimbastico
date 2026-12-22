@@ -6657,7 +6657,7 @@ async function exportarRelatorioAnomaliasAlunos() {
     };
     criarFolha(analise.semProcesso, 'Sem Nº Processo');
     criarFolha(analise.multiLista, 'Em Várias Listas');
-    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\/]/g,'_') + '.xlsx');
+    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\\/]/g,'_') + '.xlsx');
     const total = linhasProcesso.length + analise.semProcesso.length + analise.multiLista.length;
     (window.toast||function(){})('Relatório Excel exportado: ' + total + ' ocorrência(s) nas três categorias.','success');
   } catch (e) {
