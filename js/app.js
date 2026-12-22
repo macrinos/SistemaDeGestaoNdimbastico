@@ -7703,9 +7703,13 @@ async function loadMP(){
             anoLectivo: String(S.ano),
             trimestre: parseInt(tri, 10)
           });
-          const falhas = Array.isArray(resultado && resultado.falhas) ? resultado.falhas.length : 0;
+          const falhasLista = Array.isArray(resultado && resultado.falhas) ? resultado.falhas : [];
+          const falhas = falhasLista.length;
           if (falhas) {
-            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.');
+            const primeiraFalha = falhasLista[0];
+            const detalhe = primeiraFalha && primeiraFalha.error && primeiraFalha.error.message;
+            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.' +
+              (detalhe ? ' Detalhe do servidor: ' + detalhe : ''));
           }
           const enviados = Number(resultado && resultado.enviados) || 0;
           const pendentes = Number(resultado && resultado.pendentes) || 0;
