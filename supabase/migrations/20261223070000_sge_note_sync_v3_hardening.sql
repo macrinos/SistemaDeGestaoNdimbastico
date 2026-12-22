@@ -110,49 +110,6 @@ ALTER TABLE private.notas_audit
   ADD COLUMN IF NOT EXISTS old_values jsonb,
   ADD COLUMN IF NOT EXISTS new_values jsonb;
 
--- Se a auditoria integral de uma versão anterior já existir, converter os
--- snapshots para valores apenas dos campos de classificação e apagar os JSONB
--- completos, sem perder os valores históricos relevantes.
-DO $block$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'private' AND table_name = 'notas_audit' AND column_name = 'old_data'
-  ) AND EXISTS (
-    SELECT 1 FROM information_schema.columns
-     WHERE table_schema = 'private' AND table_name = 'notas_audit' AND column_name = 'new_data'
-  ) THEN
-    EXECUTE $sql$
-      UPDATE private.notas_audit a
-         SET changed_fields = COALESCE((
-               SELECT array_agg(k.key ORDER BY k.key)
-                 FROM jsonb_object_keys(COALESCE(a.old_data, '{}'::jsonb) || COALESCE(a.new_data, '{}'::jsonb)) AS k(key)
-                WHERE k.key = ANY(ARRAY['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'])
-                  AND COALESCE(a.old_data->k.key, 'null'::jsonb)
-                      IS DISTINCT FROM COALESCE(a.new_data->k.key, 'null'::jsonb)
-             ), ARRAY[]::text[]),
-             old_values = COALESCE((
-               SELECT jsonb_object_agg(k.key, a.old_data->k.key)
-                 FROM jsonb_object_keys(COALESCE(a.old_data, '{}'::jsonb) || COALESCE(a.new_data, '{}'::jsonb)) AS k(key)
-                WHERE k.key = ANY(ARRAY['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'])
-                  AND a.old_data ? k.key
-                  AND COALESCE(a.old_data->k.key, 'null'::jsonb)
-                      IS DISTINCT FROM COALESCE(a.new_data->k.key, 'null'::jsonb)
-             ), '{}'::jsonb),
-             new_values = COALESCE((
-               SELECT jsonb_object_agg(k.key, a.new_data->k.key)
-                 FROM jsonb_object_keys(COALESCE(a.old_data, '{}'::jsonb) || COALESCE(a.new_data, '{}'::jsonb)) AS k(key)
-                WHERE k.key = ANY(ARRAY['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'])
-                  AND a.new_data ? k.key
-                  AND COALESCE(a.old_data->k.key, 'null'::jsonb)
-                      IS DISTINCT FROM COALESCE(a.new_data->k.key, 'null'::jsonb)
-             ), '{}'::jsonb)
-    $sql$;
-    EXECUTE 'UPDATE private.notas_audit SET old_data = NULL, new_data = NULL';
-  END IF;
-END;
-$block$;
-
 REVOKE ALL ON TABLE private.notas_audit FROM PUBLIC, anon, authenticated;
 ALTER TABLE private.notas_audit ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, DELETE ON TABLE private.notas_audit TO authenticated;
