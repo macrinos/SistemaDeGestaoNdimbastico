@@ -456,7 +456,7 @@ function renderArchiveButton(){
  if((lastClosureStatus==='archived'||lastClosureStatus==='opened')&&lastArchiveMeta){
   const summary=lastTransitionSummary||{};
   const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
-  host.innerHTML='<div class="alert a-in">Arquivo integral final verificado no Supabase · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
+  host.innerHTML='<div class="alert a-in">Arquivo integral final verificado e ZIP descarregado localmente · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
    '<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>'+
    (lastClosureStatus==='archived'
     ? '<div class="alert a-ok" style="margin-top:12px">Transição e arquivo concluídos · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
@@ -724,7 +724,7 @@ async function restoreArchiveByMeta(meta,button,file=null){
  assertAdmin();
  if(window.currentUser?.isVip!==true)throw new Error('A restauração integral é exclusiva do Administrador VIP.');
  if(!meta||!meta.id||meta.is_test_archive)throw new Error('Só é permitida a restauração de arquivos anuais finais verificados; arquivos de teste estão excluídos.');
- if(!file)throw new Error('Seleccione primeiro o ficheiro ZIP local do Ano Lectivo.');
+ if(!file&&meta.storage_path){const downloaded=await rawClient().storage.from('academic-year-archives').download(meta.storage_path);if(downloaded.error)throw downloaded.error;file=downloaded.data;}\n if(!file)throw new Error('Seleccione primeiro o ficheiro ZIP local do Ano Lectivo.');
  if(!window.confirm('Vai restaurar integralmente o Ano Lectivo '+(meta.manifest?.school_year||'seleccionado')+'. Antes da reposição será descarregada uma cópia preventiva ZIP local de todos os dados actuais. Continuar?'))return null;
  if(!window.confirm('CONFIRMAÇÃO FINAL: a restauração substituirá os dados operacionais do ano arquivado e os conjuntos globais incluídos no arquivo. As contas e perfis de autenticação não serão alterados. Continuar?'))return null;
  const oldLabel=button?.textContent;if(button){button.disabled=true;button.textContent='A validar…';}
@@ -840,7 +840,7 @@ async function listArchives(){
   const closure=byId.get(archive.closure_id)||{};
   const year=esc(closure.school_year||'Ano não identificado');
   const date=esc(archive.verified_at?new Date(archive.verified_at).toLocaleString('pt-PT'):'—');
-  return '<div class="card" style="padding:12px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>📁 '+year+'</strong> · versão '+Number(closure.closure_version||0)+(archive.is_test_archive?' · TESTE':'')+'<div class="muted" style="font-size:11px;margin-top:4px">'+date+' · '+fmtSize(archive.file_size_bytes)+'</div><div class="muted" style="font-size:10px;overflow-wrap:anywhere">SHA-256: '+esc(archive.sha256)+'</div><div class="muted" data-ayl-archive-validation="'+index+'" style="font-size:11px;margin-top:5px">Validação interna ainda não executada.</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start"><button class="btn btn-s btn-sm" data-ayl-archive-validate="'+index+'">Validar conteúdo</button><button class="btn btn-s btn-sm" data-ayl-archive-download="'+index+'">Descarregar ZIP</button>'+(window.currentUser?.isVip===true?'<button class="btn btn-p btn-sm" data-ayl-archive-restore="'+index+'" '+(archive.is_test_archive?'disabled':'')+'>Restaurar Ano Lectivo</button>':'')+'</div></div></div>';
+  return '<div class="card" style="padding:12px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>📁 '+year+'</strong> · versão '+Number(closure.closure_version||0)+(archive.is_test_archive?' · TESTE':'')+'<div class="muted" style="font-size:11px;margin-top:4px">'+date+' · '+fmtSize(archive.file_size_bytes)+'</div><div class="muted" style="font-size:10px;overflow-wrap:anywhere">SHA-256: '+esc(archive.sha256)+'</div><div class="muted" data-ayl-archive-validation="'+index+'" style="font-size:11px;margin-top:5px">Validação interna ainda não executada.</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start"><input type="file" accept=".zip,application/zip" data-ayl-archive-file="'+index+'" style="max-width:190px;font-size:11px"><button class="btn btn-s btn-sm" data-ayl-archive-validate="'+index+'">Validar ZIP</button><button class="btn btn-s btn-sm" data-ayl-archive-download="'+index+'" '+(archive.storage_path?'':'disabled title="Este arquivo foi guardado localmente no momento da criação"')+'>Descarregar ZIP antigo</button>'+(window.currentUser?.isVip===true?'<button class="btn btn-p btn-sm" data-ayl-archive-restore="'+index+'" '+(archive.is_test_archive?'disabled':'')+'>Restaurar Ano Lectivo</button>':'')+'</div></div></div>';
  }).join('');
  host.querySelectorAll('[data-ayl-archive-validate]').forEach(button=>{
   button.addEventListener('click',async()=>{
@@ -849,7 +849,7 @@ async function listArchives(){
    button.disabled=true;button.textContent='A validar…';
    if(result)result.textContent='A verificar manifesto, CRC, SHA-256 e ficheiros obrigatórios…';
    try{
-    const inspected=await inspectArchiveByMeta(archive);
+    const localFile=host.querySelector('[data-ayl-archive-file=\"'+index+'\"]')?.files?.[0]||null;\n    const inspected=await inspectArchiveByMeta(archive,localFile);
     const total=inspected.verified.reduce((sum,item)=>sum+item.records,0);
     if(result)result.textContent='Integridade confirmada · '+inspected.verified.length+' ficheiros · '+total+' registos declarados · Ano '+inspected.manifest.school_year+'.';
     window.toast?.('Arquivo anual validado integralmente.','success',5000);
@@ -870,7 +870,7 @@ async function listArchives(){
  host.querySelectorAll('[data-ayl-archive-restore]').forEach(button=>{
   button.addEventListener('click',()=>{
    const archive=archives[Number(button.dataset.aylArchiveRestore)];
-   restoreArchiveByMeta(archive,button).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
+   const localFile=host.querySelector('[data-ayl-archive-file=\"'+Number(button.dataset.aylArchiveRestore)+'\"]')?.files?.[0]||null;\n   restoreArchiveByMeta(archive,button,localFile).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
   });
  });
  if(window.currentUser?.isVip===true){
@@ -881,10 +881,10 @@ async function listArchives(){
  const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot');
  if(recoverable.length){
   const section=document.createElement('section');section.style.marginTop='18px';
-  section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
+  section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><input type="file" accept=".zip,application/zip" data-ayl-preventive-file="'+index+'" style="display:block;margin-top:7px;font-size:11px"><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Validar e recuperar ZIP</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
   host.appendChild(section);
   section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
-   button.addEventListener('click',()=>recoverPreventiveBackup(run,button).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
+   const file=section.querySelector('[data-ayl-preventive-file=\"'+Number(button.dataset.aylPreventiveRecover)+'\"]')?.files?.[0]||null;\n   button.addEventListener('click',()=>recoverPreventiveBackup(run,button,file).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
   });
  }
  }
