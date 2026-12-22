@@ -11591,7 +11591,8 @@ async function importarPasteNotas(){
   if(campoGuardados){
     _lastNotasSyncAt=0;
     loadMP().catch(error=>console.warn('[Mini-Pauta] Não foi possível actualizar a vista após a importação:',error));
-    _sgeSincronizarNotasEmSegundoPlano();
+    // As notas importadas permanecem pendentes para o botão da Mini-Pauta,
+    // que as envia pela RPC limitada ao trimestre e à pauta seleccionados.
   }
   const msg='Importação local concluída: '+actualizados+' aluno(s), '+campoGuardados+' campo(s) de nota disponíveis imediatamente.'+
     (naoEncontrados?' '+naoEncontrados+' nome(s) não encontrado(s).':'')+
@@ -11875,7 +11876,8 @@ async function importarNotasExcel(file,config){
       _lastNotasSyncAt=0;
       loadMP().catch(error=>console.warn('[Mini-Pauta] Não foi possível actualizar a vista após a importação Excel:',error));
     }
-    if(fieldsSaved)_sgeSincronizarNotasEmSegundoPlano();
+    // A importação não envia notas em segundo plano: o botão da Mini-Pauta
+    // é responsável pelo envio explícito e limitado ao contexto seleccionado.
     logAction('importacao','notas','Importação Excel de notas: '+updatedStudents.size+' aluno(s), '+fieldsSaved+' campo(s), classe '+config.classe+', trimestre '+config.tri+'.');
   }catch(error){
     console.error('[Importar Notas Excel]',error);
