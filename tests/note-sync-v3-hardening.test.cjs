@@ -105,13 +105,26 @@ test('auditoria guarda apenas campos de classificação alterados, não o JSONB 
   assert.match(sql, /FUNCTION public\.sge_purge_note_audit[\s\S]*?SECURITY INVOKER/);
 });
 
-test('filas antigas são reconciliadas com leitura remota antes de reconstruir a baseline', () => {
+test('filas antigas comparam cada campo e não enviam diferenças sem origem identificável', () => {
   const source = read('js/sge-sync.js');
   assert.match(source, /_syncLegacyNeedsReconcile/);
   assert.match(source, /from\('notas'\)[\s\S]*?select\('id,data'\)/);
-  assert.match(source, /_syncExpectedFields: expected/);
+  assert.match(source, /legacyEdited\.has\(field\) && Object\.is\(previousValue, remoteValue\)/);
+  assert.match(source, /if \(!Object\.is\(localValue, remoteValue\)\) return;/);
+  assert.match(source, /remoteConflicts\[field\] = remoteValue/);
+  assert.match(source, /_syncLegacyEditedFields/);
   assert.match(source, /_persistQueueItem\(reconciledItem\)/);
-  assert.doesNotMatch(source, /Volte a guardar as classificações pendentes antes de sincronizar/);
+  assert.match(source, /diferenças locais e remotas sem origem identificável/);
+  assert.doesNotMatch(source, /_syncChangedFields: _NOTE_SYNC_FIELDS\.slice\(\)/);
+});
+
+test('confirmação de INSERT vazio preserva alterações locais feitas durante o pedido', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /const unchangedSinceInsert = sameIdentity &&\s*_syncRecordsEqual\(current, sentSnapshot\)/);
+  assert.match(source, /const changedAfterInsert = _NOTE_SYNC_FIELDS\.filter/);
+  assert.match(source, /_syncExpectedFields: Object\.fromEntries\(changedAfterInsert/);
+  assert.match(source, /_persistQueueItem\(latestItem\)/);
+  assert.match(source, /A identidade da nota mudou durante a criação no servidor/);
 });
 
 test('notas novas sem classificações enviam a identidade e só limpam a fila após INSERT confirmado', () => {
