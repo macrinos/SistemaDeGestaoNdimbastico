@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION private.can_write_note(p_aluno_id text, p_disciplina text)
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
+LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = ''
 AS $function$
   SELECT private.is_active_staff()
@@ -23,7 +23,7 @@ $function$;
 
 CREATE OR REPLACE FUNCTION private.can_read_note(p_aluno_id text, p_disciplina text)
 RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER
+LANGUAGE sql STABLE SECURITY INVOKER
 SET search_path = ''
 AS $function$
   SELECT private.can_write_note(p_aluno_id, p_disciplina)
