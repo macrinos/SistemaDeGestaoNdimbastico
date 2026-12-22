@@ -34,7 +34,7 @@ const ALL_BTNS = [
   {id:'btn-paste-notas',    label:'Colar Notas'},
   {id:'btn-imp-notas',      label:'Importar Notas (Excel)'},
   {id:'btn-print-mp',       label:'Imprimir Mini-Pauta'},
-  {id:'btn-print-pt',       label:'Imprimir Pauta Trimestral'},
+  {id:'btn-print-pt',       label:'Exportar Modelo Excel (Pauta Trimestral)'},
   {id:'btn-print-all-pt',   label:'Imprimir Todas as Pautas Trimestrais'},
   {id:'btn-print-pg',       label:'Imprimir Pauta Geral'},
   {id:'btn-print-conselho', label:'Imprimir Conselho de Notas'},
