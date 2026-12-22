@@ -363,7 +363,8 @@
     if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length });
     if (typeof window.toast === 'function') window.toast('Modelo Excel oficial exportado com as notas da turma.', 'success');
   }
-\n  async function run(all) {
+
+  async function run(all) {
     if(busy) return;
     if(window.currentUser && window.currentUser.role!=='admin'){
       if(typeof window.toast==='function') window.toast('Apenas administradores podem exportar pautas.','error');
@@ -373,7 +374,14 @@
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
     const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
     if(user&&user.role!=='admin'){if(typeof window.toast==='function')window.toast('Apenas administradores podem imprimir pautas.','error');return;}
-    if (!all) {\n      busy = true;\n      try { await exportSelected(tri); }\n      catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }\n      finally { busy = false; }\n      return;\n    }\n    const win=window.open('','_blank','width=1100,height=900');
+    if (!all) {
+      busy = true;
+      try { await exportSelected(tri); }
+      catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }
+      finally { busy = false; }
+      return;
+    }
+    const win=window.open('','_blank','width=1100,height=900');
     if(!win){if(typeof window.toast==='function')window.toast('Permita janelas pop-up para imprimir.','warning');return;}
     busy=true;
     try{
