@@ -59,12 +59,11 @@
   const YEAR_LIFECYCLE = ['js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
-  const CERTIFICATES = [
-    ...XLSX_LIB,
-    ...JSZIP_LIB,
+  const CERTIFICATE_MODULES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
     'js/certificados.js?v=lazy-init-v2-20261222'
   ];
+  const CERTIFICATES = [...XLSX_LIB, ...JSZIP_LIB, ...CERTIFICATE_MODULES];
 
   const TAB_MODULES = {
     matricula: [...XLSX_LIB, ...JSZIP_LIB],
@@ -80,8 +79,8 @@
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
     estatistica: [...XLSX_LIB, 'js/statistics-school-report.js', 'js/statistics-model-78.js'],
-    definicoes: [...DOCS, ...CERTIFICATES],
-    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js']
+    definicoes: [...DOCS, ...CERTIFICATE_MODULES],
+    users: ['js/utils.js', 'js/sge-user-admin.js']
   };
 
   function loadTab(name) {
@@ -121,6 +120,21 @@
     event.preventDefault();
     event.stopImmediatePropagation();
     loadFeature('year-lifecycle', YEAR_LIFECYCLE)
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
+  // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx');
+    if (!button) return;
+    const withZip = button.id === 'btn-exp-conf-docx';
+    const feature = withZip ? 'spreadsheet-docx-action' : 'spreadsheet-action';
+    if (loadedFeatures.has(feature)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature(feature, withZip ? [...XLSX_LIB, ...JSZIP_LIB] : XLSX_LIB)
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
