@@ -513,12 +513,11 @@
   }
 
   function _arrancarPatches() {
-    // Aguardar que app.js termine de configurar as funções
-    setTimeout(() => {
-      _patchMigracaoXlsm();
-      _patchImportarNotasExcel();
-      _patchImportarPasteLista();
-    }, 600);
+    // O carregador só solicita este módulo depois de app.js estar disponível.
+    // Cada patch mantém retry próprio caso uma função ainda não exista.
+    _patchMigracaoXlsm();
+    _patchImportarNotasExcel();
+    _patchImportarPasteLista();
   }
 
   _init();
