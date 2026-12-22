@@ -50,6 +50,9 @@ assert.ok(localMigration.includes("p_manifest->>'schema_version' is distinct fro
 assert.ok(localMigration.includes('begin_academic_year_restore_local') && localMigration.includes('commit_academic_year_restore_local'), 'A migração deve suportar restauro local.');
 assert.ok(localMigration.includes('begin_academic_year_preventive_recovery_local') && localMigration.includes('commit_academic_year_preventive_recovery_local'), 'A migração deve suportar recuperação preventiva local.');
 assert.ok(!localMigration.includes('storage.objects'), 'As novas RPCs locais não podem depender de objectos no Storage.');
+assert.ok(localMigration.includes('revoke all on function public.register_academic_year_archive(uuid,text,text,text,bigint,jsonb) from public,anon,authenticated;'), 'O registo antigo de arquivos remotos deve ficar desactivado.');
+assert.ok(localMigration.includes('drop policy if exists academic_year_archives_storage_admin_insert on storage.objects;') && localMigration.includes('drop policy if exists academic_year_archives_storage_admin_update on storage.objects;'), 'O Storage não deve aceitar novos uploads ou substituições de backups.');
+assert.ok(!localMigration.includes('drop policy if exists academic_year_archives_storage_admin_select'), 'A leitura dos arquivos históricos deve continuar disponível.');
 assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_run.school_year"), 'O restauro deve impedir alunos e notas de outro ano lectivo.');
 assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_next_year"), 'O restauro deve validar os alunos do ano seguinte.');
 assert.ok(localMigration.includes("('historico/auditoria-importacoes.json','academic_history_audit_log')"), 'O restauro deve reaplicar a auditoria do Histórico Escolar.');
