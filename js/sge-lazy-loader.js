@@ -80,7 +80,7 @@
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
     estatistica: [...XLSX_LIB, 'js/statistics-school-report.js', 'js/statistics-model-78.js'],
     definicoes: [...DOCS, ...CERTIFICATE_MODULES],
-    users: ['js/utils.js', 'js/sge-user-admin.js']
+    users: [...JSZIP_LIB, 'js/utils.js', 'js/sge-user-admin.js']
   };
 
   function loadTab(name) {
@@ -90,8 +90,9 @@
     // Os módulos locais são essenciais para abrir a secção. As bibliotecas CDN são
     // opcionais: tentar carregá-las em paralelo, mas nunca bloquear o modo Local-First
     // se o dispositivo estiver offline ou o CDN estiver lento.
-    const external = sources.filter(src => /^https?:\\/\\//i.test(src));
-    const modules = sources.filter(src => !/^https?:\\/\\//i.test(src));
+    const isExternal = src => src.startsWith('https://') || src.startsWith('http://');
+    const external = sources.filter(isExternal);
+    const modules = sources.filter(src => !isExternal(src));
     const modulePromise = loadMany(modules);
     if (!external.length) return modulePromise;
 
