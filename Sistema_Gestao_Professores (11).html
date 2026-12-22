@@ -140,21 +140,19 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
 function matchP(name){
- const nameTokens=s=>(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim().split(' ').filter(t=>t&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
- const tokens=[...new Set(nameTokens(name))];if(tokens.length<2)return null;
- const similar=(x,y)=>!!x&&!!y&&(x===y||(Math.min(x.length,y.length)>=5&&Math.abs(x.length-y.length)<=1&&planTokenSimilar(x,y)));
+ const source=planTokens(name).filter(t=>t.length>=3);
+ if(source.length<2)return null;
  const candidates=[];
  (DB.forcaTrabalho||[]).filter(ft=>ft.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(ft.grupo)).forEach(ft=>{
-  const full=[...new Set(nameTokens(ft.nome))],hits=tokens.filter(t=>full.some(x=>similar(t,x))).length;
-  const p=(DB.profs||[]).find(x=>String(x.id)===String(ft.operacionalProfessorId||''));
-  if(p&&hits>=2)candidates.push({p,hits,coverage:hits/tokens.length});
+  const score=planNomeScore(name,ft.nome),p=(DB.profs||[]).find(x=>String(x.id)===String(ft.operacionalProfessorId||''));
+  if(p&&(!p.func||p.func==='Professor')&&score.hits>=2)candidates.push({p,score:score.score,hits:score.hits});
  });
  if(!candidates.length)(DB.profs||[]).filter(p=>(!p.func||p.func==='Professor')&&p.nome).forEach(p=>{
-  const full=[...new Set(nameTokens(p.nome))],hits=tokens.filter(t=>full.some(x=>similar(t,x))).length;
-  if(hits>=2)candidates.push({p,hits,coverage:hits/tokens.length});
+  const score=planNomeScore(name,p.nome);if(score.hits>=2)candidates.push({p,score:score.score,hits:score.hits});
  });
- if(!candidates.length)return null;candidates.sort((a,b)=>b.hits-a.hits||b.coverage-a.coverage);
- if(candidates.length>1&&candidates[0].hits===candidates[1].hits&&candidates[0].coverage===candidates[1].coverage)return null;
+ if(!candidates.length)return null;
+ candidates.sort((a,b)=>b.score-a.score||b.hits-a.hits);
+ if(candidates.length>1&&candidates[0].score===candidates[1].score&&candidates[0].hits===candidates[1].hits)return null;
  return candidates[0].p;
 }
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
@@ -728,23 +726,28 @@ function parseXl(ws){
  const rows=[];ws.eachRow({includeEmpty:true},(row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(cell,i)=>cells[i]=txt(cell.value).trim());rows.push({r,cells});});
  const B=[];
  rows.forEach(({r,cells})=>cells.forEach((value,col)=>{
-  const marker=String(value||'').match(/NOME DO PROFESSOR:\s*(.*)/i);if(!marker)return;
-  const nome=(marker[1]||cells[col+1]||'').trim();if(!nome)return;
-  const nextMarker=cells.findIndex((v,j)=>j>col&&/NOME DO PROFESSOR:/i.test(String(v||''))); 
-  const block={nome,disc:'',g:[]},end=nextMarker>col?nextMarker:col+9;
-  let headerAt=-1;
-  rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
-   const blockText=item.cells.slice(col,end).filter(Boolean).join(' ');
-   if(/HORAS/i.test(blockText)&&/TEMPOS/i.test(blockText))headerAt=item.r;
-   for(let j=col;j<end;j++){
-    const text=String(item.cells[j]||'');
-    if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').trim();
-   }
+  const raw=String(value||''),markers=[...raw.matchAll(/NOME DO PROFESSOR:\s*([^]*?)(?=NOME DO PROFESSOR:|$)/gi)];
+  if(!markers.length)return;
+  markers.forEach(marker=>{
+   let nome=String(marker[1]||'').split(/(?:DISCIPLINA QUE LECCIONA:|HORAS|TEMPOS)/i)[0].trim();
+   if(!nome)nome=String(cells[col+1]||'').trim();
+   if(!nome)return;
+   const nextMarker=cells.findIndex((v,j)=>j>col&&/NOME DO PROFESSOR:/i.test(String(v||'')));
+   const block={nome,disc:'',g:[]},end=nextMarker>col?nextMarker:col+9;
+   let headerAt=-1;
+   rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
+    const blockText=item.cells.slice(col,end).filter(Boolean).join(' ');
+    if(/HORAS/i.test(blockText)&&/TEMPOS/i.test(blockText))headerAt=item.r;
+    for(let j=col;j<end;j++){
+     const text=String(item.cells[j]||'');
+     if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').split(/NOME DO PROFESSOR:/i)[0].trim();
+    }
+   });
+   if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=headerAt+14).forEach(item=>{
+    for(let j=col;j<end&&block.g.length<6;j++)if(/^\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
+   });
+   if(block.g.length)B.push(block);
   });
-  if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=headerAt+14).forEach(item=>{
-   for(let j=col;j<end&&block.g.length<6;j++)if(/^\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
-  });
-  if(block.g.length)B.push(block);
  }));
  return B;
 }
@@ -1042,14 +1045,23 @@ async function importarMapasComplementares(inp){
     const resolved=resolve(nome,''),pm=resolved.ft?profile(resolved.ft):{missing:true};
     if(resolved.ambiguous||pm.ambiguous){dtAmbiguous.push(nome+' ('+rawTurma+')');continue;}
     if(!resolved.ft||pm.missing){dtMissing.push(nome+' ('+rawTurma+')');continue;}
-    const turma=rawTurma.replace(/\\s*[-–]\\s*/g,' ').replace(/\\s+/g,' ').trim();
+    const turmaNormal=planTokens(rawTurma).join(' ');
+    const turmaKeys=[...Array(18)].map((_,k)=>'7ª '+String.fromCharCode(65+k))
+     .concat([...Array(10)].map((_,k)=>'8ª '+String.fromCharCode(65+k)),[...Array(8)].map((_,k)=>'9ª '+String.fromCharCode(65+k)),['1º','2º'].flatMap(a=>[...Array(6)].map((_,k)=>a+' Ano EJA '+String.fromCharCode(65+k))));
+    const turma=turmaKeys.find(t=>planTokens(t).join(' ')===turmaNormal);
+    if(!turma){dtIncomplete.push('Directores de Turma linha '+i+': turma não reconhecida — '+rawTurma);continue;}
+    if(pm.p.func&&pm.p.func!=='Professor'){dtMissing.push(nome+' ('+rawTurma+') — perfil não é professor');continue;}
     dtAssignments.push({turma,professorId:pm.p.id,nome:pm.p.nome,origem:nome});
    }
   }
   if(dt&&(dtMissing.length||dtIncomplete.length))throw new Error('A folha Directores de Turma não foi importada para evitar gravação parcial ou perda de atribuições anteriores.\\nSem correspondência: '+dtMissing.slice(0,25).join('; ')+'\\nLinhas incompletas: '+dtIncomplete.slice(0,15).join('; '));
-  const dtKeys=new Set();
-  dtAssignments.forEach(x=>{if(dtKeys.has(x.turma))dtAmbiguous.push('Turma duplicada: '+x.turma);dtKeys.add(x.turma);});
-  if(dtAmbiguous.length)throw new Error('A folha Directores de Turma contém associações ambíguas/duplicadas. Nenhuma alteração foi aplicada: '+dtAmbiguous.slice(0,15).join('; '));
+  const dtKeys=new Set(),dtTeachers=new Set();
+  dtAssignments.forEach(x=>{
+   if(dtKeys.has(x.turma))dtAmbiguous.push('Turma duplicada: '+x.turma);
+   if(dtTeachers.has(String(x.professorId)))dtAmbiguous.push('Professor atribuído a mais de uma turma: '+x.nome);
+   dtKeys.add(x.turma);dtTeachers.add(String(x.professorId));
+  });
+  if(dtAmbiguous.length)throw new Error('A folha Directores de Turma contém associações ambíguas/duplicadas. Nenhuma alteração foi aplicada: '+dtAmbiguous.slice(0,20).join('; '));
   const patches=new Map(),missing=[],ambiguous=[],incomplete=dtIncomplete.slice();let read={cad:0,coo:0,fre:0};
   const add=(sheet,rowNo,nome,agente,values,priority)=>{
    if(!nome){incomplete.push(sheet+' linha '+rowNo+': nome em falta');return;}
@@ -1117,7 +1129,7 @@ async function importarMapasComplementares(inp){
     ft.operacionalProfessorId=p.id;formacaoAplicarFT(ft,p);applied++;
    });
    if(dt){
-    const nextDtm={};
+    const nextDtm={...(DB.dtm||{})};
     dtAssignments.forEach(x=>{nextDtm[x.turma]=x.professorId;});
     DB.dtm=nextDtm;
    }
