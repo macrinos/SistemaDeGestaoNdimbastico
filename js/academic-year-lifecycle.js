@@ -701,6 +701,25 @@ async function inspectArchiveByMeta(meta,localBlob=null){
  return {manifest,verified,zip,blob,sha256:digest};
 }
 
+const RESTORE_SNAPSHOT_TABLES=[
+ ['operacional/alunos.json','alunos','id'],['operacional/notas.json','notas','id'],['operacional/medias-certificados.json','certificado_medias_ciclo','aluno_id'],
+ ['operacional/estatisticas-escolares.json','estatisticas_escolares','id'],['operacional/ano-operacional.json','operational_academic_years','school_year'],
+ ['escola/definicoes-escola.json','school_settings','id'],['escola/configuracoes-ano.json','cfg','id'],['escola/configuracao-global.json','config','id'],
+ ['docentes/quadro-docente.json','teachers','id'],['docentes/permissoes-docentes.json','teacher_permissions','id'],
+ ['comunicacao/comunicados.json','comunicados_store','id'],['comunicacao/chat-comunicados.json','chat_comunicados','id'],
+ ['historico/identidades.json','academic_history_students','id'],['historico/ligacoes-todos-os-anos.json','academic_history_student_links','id'],
+ ['historico/matriculas-todas-as-classes-e-anos.json','academic_history_enrollments','id'],['historico/classificacoes.json','academic_history_grades','id'],
+ ['historico/curriculos.json','academic_history_curricula','id'],['historico/disciplinas-curriculares.json','academic_history_curriculum_disciplines','id'],
+ ['historico/importacoes.json','academic_history_imports','id'],['historico/linhas-importadas.json','academic_history_import_rows','id'],
+ ['historico/auditoria-importacoes.json','academic_history_audit_log','id'],['historico/linhas-importadas-arquivadas.json','academic_history_import_row_archive','id'],
+ ['operacional/lotes-importacao-ano.json','operational_year_import_batches','batch_id'],['operacional/revisoes-importacao-ano.json','operational_year_import_pending_reviews','review_id'],
+ ['operacional/lotes-reconciliacao-turmas.json','operational_year_roster_reconcile_batches','batch_id'],['operacional/itens-reconciliacao-turmas.json','operational_year_roster_reconcile_items','id'],
+ ['operacional/revisoes-reconciliacao-turmas.json','operational_year_roster_reconcile_pending_reviews','review_id'],
+ ['encerramento/fotografia-teste.json','academic_year_test_snapshots','closure_id'],['auditoria/historico-legado-relacionado.json','historico','id'],
+ ['encerramento/processo.json','academic_year_closures','id'],['encerramento/resultados.json','academic_year_results','id'],
+ ['encerramento/revisoes-identidade.json','academic_year_identity_reviews','id'],['encerramento/transicoes.json','academic_year_transitions','id'],
+ ['encerramento/auditoria.json','academic_year_audit_log','id']
+];
 async function createPreventiveRestoreBackup(meta,report){
  const client=rawClient(),zip=new JSZip(),files=[];
  report('A criar uma cópia preventiva integral do estado actual…');
