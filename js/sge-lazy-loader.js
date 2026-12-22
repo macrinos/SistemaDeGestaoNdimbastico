@@ -58,6 +58,7 @@
   const DOCS = ['js/documents-models.js'];
   const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
+  const MIGRATION_PATCH = ['js/sge-migration-patch.js?v=lazy-migration-patch-v1-20261222'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATE_MODULES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
@@ -125,10 +126,26 @@
       .catch(showLoadError);
   }, true);
 
+  // Os patches de migração só são necessários nos fluxos de importação por ficheiro ou colagem.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-migrar-xlsm, #btn-mig-sel-file, #btn-imp-notas-escolher, #btn-paste-lista, #btn-paste-lista-st, #btn-paste-notas, #btn-pl-import, #btn-pn-import');
+    if (!button) return;
+    const needsXlsx = button.id === 'btn-mig-sel-file' || button.id === 'btn-imp-notas-escolher';
+    const feature = needsXlsx ? 'migration-file-import' : 'migration-patch';
+    if (loadedFeatures.has(feature)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const sources = needsXlsx ? [...XLSX_LIB, ...MIGRATION_PATCH] : MIGRATION_PATCH;
+    loadFeature(feature, sources)
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
   // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
-    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-imp-notas-escolher, #btn-mig-sel-file, #btn-migrar-xlsm, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #ah-import-btn, #ah-generate-report');
+    const button = target && target.closest('#btn-imp-excel, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #ah-import-btn, #ah-generate-report');
     if (!button) return;
     const withZip = button.id === 'btn-exp-conf-docx';
     const feature = withZip ? 'spreadsheet-docx-action' : 'spreadsheet-action';
