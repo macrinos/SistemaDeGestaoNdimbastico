@@ -494,7 +494,7 @@
           showError('A conta foi autenticada, mas os dados não puderam ser actualizados. A sessão não será aberta com cache incompleta. ' + (error.message || error));
           return false;
         }
-      } else {
+      } else if (mobileAccountIsolation) {
         try { localStorage.setItem(CACHE_OWNER_KEY, currentCacheOwner); } catch (_) {}
       }
     } else {
