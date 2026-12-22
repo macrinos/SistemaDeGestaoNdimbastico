@@ -733,6 +733,7 @@ async function createPreventiveRestoreBackup(meta,report){
 }
 async function restoreArchiveByMeta(meta,button){
  assertAdmin();
+ if(window.currentUser?.isVip!==true)throw new Error('A restauração integral é exclusiva do Administrador VIP.');
  if(!meta||!meta.id||meta.is_test_archive)throw new Error('Só é permitida a restauração de arquivos anuais finais verificados; arquivos de teste estão excluídos.');
  if(!window.confirm('Vai restaurar integralmente o Ano Lectivo '+(meta.manifest?.school_year||'seleccionado')+'. Antes da reposição será criada e verificada uma cópia preventiva de todos os dados actuais. As configurações globais, docentes e comunicados também serão repostos. Pretende continuar?'))return null;
  if(!window.confirm('CONFIRMAÇÃO FINAL: a restauração substituirá os dados operacionais do ano arquivado e os conjuntos globais incluídos no arquivo. As contas, perfis e credenciais de autenticação não serão alterados. Continuar?'))return null;
