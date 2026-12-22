@@ -2908,7 +2908,14 @@ async function _sgeRestrictTeacherLocalCache(){
  if(!currentUser||currentUser.role!=='teacher')return;
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
- const allowedPairs=new Set(assignments.map(x=>String(x.classe)+'_'+String(x.turma||'').toUpperCase()));
+ const allowedPairs=new Set();
+ const allowedDisciplinesByPair=new Map();
+ assignments.forEach(x=>{
+  const pair=String(x.classe)+'_'+String(x.turma||'').toUpperCase();
+  allowedPairs.add(pair);
+  if(!allowedDisciplinesByPair.has(pair))allowedDisciplinesByPair.set(pair,new Set());
+  allowedDisciplinesByPair.get(pair).add(_sgeCanonicalDisc(x.disciplina));
+ });
  const removerLote=async(store,ids)=>{
   if(!ids.length)return;
   await new Promise((resolve,reject)=>{
@@ -2937,11 +2944,9 @@ async function _sgeRestrictTeacherLocalCache(){
  for(const n of notes){
   const student=studentById.get(String(n.alunoId||''));
   if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);continue;}
-  const allowed=assignments.some(x=>
-   String(x.classe)===String(_sgeNormalizeClass(student.classe)) &&
-   String(x.turma||'').toUpperCase()===String(student.turma||'').toUpperCase() &&
-   _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(n.disciplina)
-  );
+  const pair=String(_sgeNormalizeClass(student.classe))+'_'+String(student.turma||'').toUpperCase();
+  const allowedDisciplines=allowedDisciplinesByPair.get(pair);
+  const allowed=!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
   if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
  }
  await removerLote('notas',notasRemover);
