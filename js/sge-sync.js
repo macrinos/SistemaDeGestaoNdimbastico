@@ -1644,7 +1644,11 @@
 
   function _ensurePendingQueueLoaded() {
     if (!_pendingQueueReady) {
-      _pendingQueueReady = _loadPersistedWriteQueue({ skipBackfill: true }).catch(error => {
+      // Só fazer o backfill legado se ainda não tiver sido concluído neste
+      // dispositivo; nas sessões seguintes lê apenas a fila persistida.
+      let backfillDone = false;
+      try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch (_) {}
+      _pendingQueueReady = _loadPersistedWriteQueue({ skipBackfill: backfillDone }).catch(error => {
         _pendingQueueReady = null;
         throw error;
       });
