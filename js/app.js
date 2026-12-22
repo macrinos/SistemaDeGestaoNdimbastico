@@ -445,20 +445,26 @@ const dbDelLocalOnly = async (store, key) => {
 };
 window.dbDelLocalOnly = dbDelLocalOnly;
 // Limpa uma store exclusivamente no IndexedDB, sem criar eliminações remotas.
-const dbClearLocalOnly = async store => {
+const dbClearLocalOnly = async stores => {
   await ensureDB();
-  if (!DB || !DB.objectStoreNames.contains(store)) return false;
+  const names = [...new Set((Array.isArray(stores) ? stores : [stores]).filter(Boolean))];
+  if (!names.length) return false;
+  if (!DB || names.some(store => !DB.objectStoreNames.contains(store))) {
+    throw new Error('Uma ou mais stores locais não existem; a cache não foi alterada.');
+  }
   await new Promise((resolve, reject) => {
     let transaction;
     try {
-      transaction = DB.transaction(store, 'readwrite');
-      transaction.objectStore(store).clear();
+      // Uma única transacção torna a limpeza atómica: ou todas as stores
+      // operacionais são limpas, ou nenhuma alteração é confirmada.
+      transaction = DB.transaction(names, 'readwrite');
+      names.forEach(store => transaction.objectStore(store).clear());
       transaction.oncomplete = () => resolve(true);
-      transaction.onerror = () => reject(transaction.error || new Error('Falha ao limpar a cache local: ' + store));
-      transaction.onabort = () => reject(transaction.error || new Error('Limpeza local cancelada: ' + store));
+      transaction.onerror = () => reject(transaction.error || new Error('Falha ao limpar a cache local.'));
+      transaction.onabort = () => reject(transaction.error || new Error('Limpeza local cancelada; os dados foram preservados.'));
     } catch (error) { reject(error); }
   });
-  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  if (typeof window._invalidarCache === 'function') names.forEach(store => window._invalidarCache(store));
   return true;
 };
 window.dbClearLocalOnly = dbClearLocalOnly;
