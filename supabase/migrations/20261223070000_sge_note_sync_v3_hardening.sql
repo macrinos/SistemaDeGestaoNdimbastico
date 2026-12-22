@@ -128,8 +128,14 @@ BEGIN
   FOREACH v_key IN ARRAY ARRAY[
     'mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'
   ] LOOP
-    v_before := CASE WHEN TG_OP <> 'INSERT' THEN OLD.data->v_key ELSE NULL END;
-    v_after := CASE WHEN TG_OP <> 'DELETE' THEN NEW.data->v_key ELSE NULL END;
+    v_before := CASE
+      WHEN TG_OP <> 'INSERT' THEN COALESCE(OLD.data->v_key, 'null'::jsonb)
+      ELSE 'null'::jsonb
+    END;
+    v_after := CASE
+      WHEN TG_OP <> 'DELETE' THEN COALESCE(NEW.data->v_key, 'null'::jsonb)
+      ELSE 'null'::jsonb
+    END;
     IF v_before IS DISTINCT FROM v_after THEN
       v_fields := array_append(v_fields, v_key);
       IF TG_OP <> 'INSERT' THEN v_old := v_old || jsonb_build_object(v_key, v_before); END IF;
@@ -137,7 +143,7 @@ BEGIN
     END IF;
   END LOOP;
 
-  IF cardinality(v_fields) = 0 THEN
+  IF cardinality(v_fields) = 0 AND TG_OP <> 'DELETE' THEN
     RETURN NULL;
   END IF;
 
