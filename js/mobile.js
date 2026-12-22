@@ -140,8 +140,7 @@ body{overflow:hidden!important;}
 #sge-mob-title{font-size:16px!important;font-weight:700!important;color:var(--tx)!important;flex:1!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;}
 #sge-mob-network-indicator{display:block!important;width:8px!important;height:8px!important;flex:0 0 8px!important;border-radius:50%!important;background:#16a34a!important;box-shadow:0 0 0 3px rgba(22,163,74,.13)!important;}
 #sge-mob-network-indicator[data-state="offline"]{background:#ef4444!important;box-shadow:0 0 0 3px rgba(239,68,68,.13)!important;}
-#sge-mob-notif-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:22px!important;cursor:pointer!important;padding:4px!important;position:relative!important;line-height:1!important;}
-#sge-mob-notif-badge{position:absolute!important;top:-2px!important;right:-2px!important;background:#ef4444!important;color:#fff!important;border-radius:50%!important;min-width:16px!important;height:16px!important;font-size:9px!important;font-weight:700!important;display:flex!important;align-items:center!important;justify-content:center!important;}
+#sge-mob-refresh-btn{background:transparent!important;border:none!important;color:var(--tx)!important;font-size:26px!important;cursor:pointer!important;padding:4px 6px!important;line-height:1!important;flex-shrink:0!important;}
 /* overlay */
 #sge-mob-overlay{position:fixed!important;inset:0!important;background:rgba(0,0,0,.6)!important;z-index:998!important;display:none!important;backdrop-filter:blur(2px)!important;}
 #sge-mob-overlay.open{display:block!important;}
@@ -211,6 +210,54 @@ button,a{touch-action:manipulation;}
 }
 
 // ── Mobile Nav Init ───────────────────────────────────────────────
+let _sgeMobileRefreshInProgress = false;
+async function _sgeMobileForceRefresh(button) {
+  if (_sgeMobileRefreshInProgress) return;
+  _sgeMobileRefreshInProgress = true;
+  if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
+
+  const reloadFresh = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('_sge_refresh', String(Date.now()));
+    window.location.replace(url.toString());
+  };
+
+  try {
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      if (registration) {
+        let controllerChanged = false;
+        const onControllerChange = () => {
+          controllerChanged = true;
+          reloadFresh();
+        };
+        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange, { once: true });
+        await registration.update();
+
+        let worker = registration.waiting || registration.installing;
+        if (worker && worker.state === 'installing') {
+          await Promise.race([
+            new Promise(resolve => worker.addEventListener('statechange', () => {
+              if (worker.state !== 'installing') resolve();
+            })),
+            new Promise(resolve => setTimeout(resolve, 10000))
+          ]);
+          worker = registration.waiting || registration.installing;
+        }
+        if (registration.waiting) {
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+          setTimeout(() => { if (!controllerChanged) reloadFresh(); }, 2500);
+          return;
+        }
+        navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      }
+    }
+  } catch (error) {
+    console.warn('[SGE-MOBILE] Não foi possível verificar a actualização do Service Worker; será feita uma recarga de rede:', error);
+  }
+  reloadFresh();
+}
+
 function _initMobileNav() {
   if (document.getElementById('sge-mob-topbar')) return;
 
@@ -221,7 +268,7 @@ function _initMobileNav() {
     <button id="sge-mob-menu-btn">☰</button>
     <div id="sge-mob-title">🏫 SGE Escolar</div>
     <span id="sge-mob-network-indicator" data-state="online" role="status" aria-label="Ligação disponível" title="Ligação disponível"></span>
-    <button id="sge-mob-notif-btn">🔔<span id="sge-mob-notif-badge" style="display:none">0</span></button>
+    <button id="sge-mob-refresh-btn" type="button" aria-label="Actualizar aplicação" title="Actualizar aplicação">⟳</button>
   `;
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
@@ -453,10 +500,8 @@ function _initMobileNav() {
   document.getElementById('sge-mob-close').addEventListener('click', closeNav);
   overlay.addEventListener('click', closeNav);
 
-  document.getElementById('sge-mob-notif-btn').addEventListener('click', () => {
-    const bell = document.getElementById('btn-notif-bell');
-    if (bell) bell.click();
-  });
+  const refreshButton = document.getElementById('sge-mob-refresh-btn');
+  if (refreshButton) refreshButton.addEventListener('click', () => _sgeMobileForceRefresh(refreshButton));
 
   sidebar.querySelectorAll('.msid-item[data-tab]').forEach(item => {
     item.addEventListener('click', () => _goTab(item.dataset.tab));
@@ -497,9 +542,6 @@ function _initMobileNav() {
     // Badges bottom nav
     const ub = document.getElementById('users-pending-badge'); const mbm = document.getElementById('mbot-more');
     if (ub && mbm) { const v=ub.textContent; const show=ub.style.display!=='none'&&v&&v!=='0'; mbm.textContent=v; mbm.classList.toggle('show',!!show); }
-    // Badge notif
-    const nb = document.getElementById('notif-badge');         const mnb = document.getElementById('sge-mob-notif-badge');
-    if (nb && mnb) { mnb.textContent=nb.textContent; mnb.style.display=nb.style.display!=='none'&&nb.textContent!=='0'?'flex':'none'; }
     // Badges sidebar (sincronizar dos nav-btns originais)
     document.querySelectorAll('#sidebar .nav-btn[data-tab]').forEach(btn => {
       const tab = btn.dataset.tab;
