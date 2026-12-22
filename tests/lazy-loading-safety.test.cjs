@@ -12,7 +12,7 @@ test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () =>
   const html = read('index.html');
   assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|Chart\.js|jszip)[^>]*>/i);
   assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v5/);
-  assert.match(html, /app\.js\?v=lazy-tab-modules-v3/);
+  assert.match(html, /app\.js\?v=lazy-tab-modules-v4-note-cache-scope-20261222/);
 });
 
 test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operações que as utilizam', () => {
