@@ -833,7 +833,7 @@ async function archiveCurrentClosure(){
    'encerramento/auditoria.json':yearAudit
   };
   const zip=new JSZip(),fileManifest=[],counts={};
-  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, médias e estatísticas, definições e configurações escolares, quadro docente e permissões docentes, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
+  const readme='ARQUIVO INTEGRAL DO ANO LECTIVO '+year+'\n\nEste arquivo contém os dados operacionais do ano, notas, médias e estatísticas, definições e configurações escolares, quadro docente e permissões docentes, decisões oficiais do Conselho, identidades permanentes, histórico de matrículas e classificações materializadas, decisões de transição, novos registos operacionais do ano seguinte e auditoria.\n\nOs ficheiros Excel originais não são guardados actualmente no Storage do sistema (storage_path ausente nas importações consultadas); por isso são preservados os metadados, hashes e linhas interpretadas das importações, não os binários originais.\n\nPor segurança, o arquivo não inclui contas de autenticação, perfis de acesso, palavras-passe, tokens ou sessões. O quadro docente e as permissões docentes operacionais são preservados separadamente.\n\nA integridade de cada ficheiro é indicada no manifest.json. O SHA-256 do ZIP completo é registado no Supabase após upload e download de verificação.\n';
   payloads['LEIA-ME.txt']=readme;
   for(const [path,value] of Object.entries(payloads)){
    const content=typeof value==='string'?value:JSON.stringify(value,null,2);
@@ -856,7 +856,8 @@ async function archiveCurrentClosure(){
    files:fileManifest,
    next_year_students_count:nextYearStudents.length,
    original_excel_files_included:false,
-   original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.'
+   original_excel_limitation:'Os registos academic_history_imports consultados não possuem storage_path; foram incluídos hashes, metadados e linhas interpretadas.',
+   security_exclusions:['auth.users','profiles','users','palavras-passe','tokens e sessões de autenticação']
   };
   zip.file('manifest.json',JSON.stringify(manifest,null,2));
   report('A comprimir e calcular SHA-256…');
