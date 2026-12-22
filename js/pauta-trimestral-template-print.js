@@ -1,0 +1,357 @@
+(function () {
+  'use strict';
+
+  const TEMPLATE_URL = 'modelos/Modelo a Imprimir de Pauta Trimestral.xlsx';
+  const TEMPLATE_NAME = 'Modelo a Imprimir de Pauta Trimestral.xlsx';
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  let templatePromise = null;
+  let busy = false;
+
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[ch]));
+  const colNumber = letters => {
+    let n = 0;
+    for (const ch of letters) n = n * 26 + ch.charCodeAt(0) - 64;
+    return n;
+  };
+  const colLetters = n => {
+    let out = '';
+    while (n) { const r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); }
+    return out;
+  };
+  const cellParts = ref => {
+    const m = /^([A-Z]+)(\d+)$/.exec(ref || '');
+    return m ? { col: colNumber(m[1]), row: Number(m[2]) } : null;
+  };
+  const color = node => {
+    if (!node) return '';
+    const rgb = node.getAttribute('rgb');
+    if (rgb) return '#' + rgb.slice(-6);
+    const indexed = node.getAttribute('indexed');
+    if (indexed === '64') return '#000000';
+    if (indexed === '65') return '#ffffff';
+    return '';
+  };
+  const borderStyle = value => ({
+    hair:'0.3px solid', thin:'0.6px solid', medium:'1.2px solid',
+    thick:'1.8px solid', double:'2px double', dashed:'0.7px dashed',
+    dotted:'0.7px dotted', dashDot:'0.7px dashed', dashDotDot:'0.7px dashed',
+    mediumDashed:'1.2px dashed', slantDashDot:'0.7px dashed'
+  }[value] || '');
+  function styleCss(stylesDoc) {
+    const fonts = Array.from(stylesDoc.getElementsByTagName('fonts')[0]?.children || []);
+    const fills = Array.from(stylesDoc.getElementsByTagName('fills')[0]?.children || []);
+    const borders = Array.from(stylesDoc.getElementsByTagName('borders')[0]?.children || []);
+    const xfs = Array.from(stylesDoc.getElementsByTagName('cellXfs')[0]?.children || []);
+    const fontCss = font => {
+      if (!font) return '';
+      const get = name => font.getElementsByTagName(name)[0];
+      const name = get('name')?.getAttribute('val');
+      const size = get('sz')?.getAttribute('val');
+      const col = color(get('color'));
+      return [
+        name ? 'font-family:' + JSON.stringify(name) : '',
+        size ? 'font-size:' + size + 'pt' : '',
+        get('b') ? 'font-weight:700' : 'font-weight:400',
+        get('i') ? 'font-style:italic' : '',
+        get('u') ? 'text-decoration:underline' : '',
+        col ? 'color:' + col : ''
+      ].filter(Boolean).join(';');
+    };
+    const fillCss = fill => {
+      if (!fill) return '';
+      const pf = fill.getElementsByTagName('patternFill')[0];
+      const fg = pf?.getElementsByTagName('fgColor')[0];
+      const bg = color(fg);
+      return pf?.getAttribute('patternType') === 'solid' && bg ? 'background-color:' + bg : '';
+    };
+    const borderCss = border => {
+      if (!border) return '';
+      const out = [];
+      for (const side of ['left','right','top','bottom']) {
+        const node = border.getElementsByTagName(side)[0];
+        if (!node) continue;
+        const kind = borderStyle(node.getAttribute('style'));
+        const c = color(node.getElementsByTagName('color')[0]) || '#333';
+        if (kind) out.push('border-' + side + ':' + kind + ' ' + c);
+      }
+      return out.join(';');
+    };
+    return xfs.map(xf => {
+      const f = fonts[Number(xf.getAttribute('fontId') || 0)];
+      const fill = fills[Number(xf.getAttribute('fillId') || 0)];
+      const border = borders[Number(xf.getAttribute('borderId') || 0)];
+      const align = xf.getElementsByTagName('alignment')[0];
+      const out = [fontCss(f), fillCss(fill), borderCss(border)];
+      if (align) {
+        const h = align.getAttribute('horizontal'), v = align.getAttribute('vertical');
+        if (h) out.push('text-align:' + ({center:'center',right:'right',left:'left',distributed:'justify',justify:'justify'}[h] || h));
+        if (v) out.push('vertical-align:' + ({center:'middle',top:'top',bottom:'bottom'}[v] || v));
+        if (align.getAttribute('wrapText') === '1') out.push('white-space:normal;overflow-wrap:anywhere');
+        if (align.getAttribute('textRotation')) out.push('writing-mode:vertical-rl');
+      }
+      return out.filter(Boolean).join(';');
+    });
+  }
+  async function loadTemplate() {
+    if (templatePromise) return templatePromise;
+    templatePromise = (async () => {
+      if (!window.JSZip) throw new Error('A biblioteca de leitura do modelo Excel não está disponível.');
+      const response = await fetch(TEMPLATE_URL, { cache:'no-store' });
+      if (!response.ok) throw new Error('Não foi possível carregar o modelo oficial (' + response.status + ').');
+      const zip = await window.JSZip.loadAsync(await response.arrayBuffer());
+      const sheetFile = zip.file('xl/worksheets/sheet1.xml');
+      const stylesFile = zip.file('xl/styles.xml');
+      if (!sheetFile || !stylesFile) throw new Error('O ficheiro do modelo não contém a folha ou os estilos esperados.');
+      const parser = new DOMParser();
+      const sheetDoc = parser.parseFromString(await sheetFile.async('text'), 'application/xml');
+      const stylesDoc = parser.parseFromString(await stylesFile.async('text'), 'application/xml');
+      if (sheetDoc.querySelector('parsererror') || stylesDoc.querySelector('parsererror')) throw new Error('O modelo Excel contém XML inválido.');
+      const sharedFile = zip.file('xl/sharedStrings.xml');
+      const shared = [];
+      if (sharedFile) {
+        const sharedDoc = parser.parseFromString(await sharedFile.async('text'), 'application/xml');
+        Array.from(sharedDoc.getElementsByTagName('si')).forEach(si => {
+          shared.push(Array.from(si.getElementsByTagName('t')).map(t => t.textContent).join(''));
+        });
+      }
+      const images = {};
+      for (const name of ['image1.png','image2.png']) {
+        const file = zip.file('xl/media/' + name);
+        if (file) images[name] = 'data:image/png;base64,' + await file.async('base64');
+      }
+      const rows = Array.from(sheetDoc.getElementsByTagName('sheetData')[0]?.getElementsByTagName('row') || []);
+      const rowMap = new Map(rows.map(row => [Number(row.getAttribute('r')), row]));
+      const cols = Array.from(sheetDoc.getElementsByTagName('cols')[0]?.children || []).map(c => ({
+        min:Number(c.getAttribute('min')), max:Number(c.getAttribute('max')),
+        width:Number(c.getAttribute('width') || 8.43), hidden:c.getAttribute('hidden') === '1'
+      }));
+      const merges = Array.from(sheetDoc.getElementsByTagName('mergeCell')).map(m => m.getAttribute('ref'));
+      return { rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
+    })();
+    try { return await templatePromise; } catch (e) { templatePromise = null; throw e; }
+  }
+  function colWidth(template, index) {
+    const found = template.cols.find(c => index >= c.min && index <= c.max);
+    return found ? found.width : 8.43;
+  }
+  function mergedAt(template, row, col) {
+    for (const ref of template.merges) {
+      const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(ref);
+      if (!m) continue;
+      const c1=colNumber(m[1]),r1=Number(m[2]),c2=colNumber(m[3]),r2=Number(m[4]);
+      if (row===r1 && col===c1) return { rows:r2-r1+1, cols:c2-c1+1 };
+      if (row>=r1 && row<=r2 && col>=c1 && col<=c2) return false;
+    }
+    return { rows:1, cols:1 };
+  }
+  function originalCellValue(cell, template) {
+    if (!cell) return '';
+    const type = cell.getAttribute('t');
+    if (type === 's') {
+      const v = cell.getElementsByTagName('v')[0];
+      return v ? (template.shared[Number(v.textContent)] || '') : '';
+    }
+    if (type === 'inlineStr') return Array.from(cell.getElementsByTagName('t')).map(t=>t.textContent).join('');
+    const v = cell.getElementsByTagName('v')[0];
+    return v ? v.textContent : '';
+  }
+  function buildRows(template, start, end, overrides) {
+    const rows = [];
+    for (let r=start; r<=end; r++) {
+      const row = template.rowMap.get(r);
+      const height = Number(row?.getAttribute('ht') || 23.25) * 25.4 / 72;
+      const cells = new Map(Array.from(row?.getElementsByTagName('c') || []).map(c=>[c.getAttribute('r'),c]));
+      const html = [];
+      for (let c=1;c<=17;c++) {
+        const ref=colLetters(c)+r, merge=mergedAt(template,r,c);
+        if (merge === false) continue;
+        const cell=cells.get(ref), override=Object.prototype.hasOwnProperty.call(overrides,ref);
+        const value=override ? overrides[ref] : originalCellValue(cell,template);
+        const styleId=Number(cell?.getAttribute('s') || 0);
+        const style=template.css[styleId] || '';
+        const span=merge || {rows:1,cols:1};
+        const hidden=template.cols.some(x=>x.hidden&&c>=x.min&&c<=x.max);
+        html.push('<td' + (span.cols>1?' colspan="'+span.cols+'"':'') + (span.rows>1?' rowspan="'+span.rows+'"':'') +
+          ' style="' + style + (hidden?';display:none':'') + '">' + esc(value) + '</td>');
+      }
+      rows.push('<tr style="height:'+height.toFixed(2)+'mm">' + html.join('') + '</tr>');
+    }
+    return rows.join('');
+  }
+  function headerOverrides(group, tri, year, school) {
+    const classLabel = typeof window.cls === 'function' ? window.cls(group.classe) : group.classe + 'ª Classe';
+    const dt = (window.S?.directores || []).find(x=>x.classe===group.classe && x.turma===group.turma) || {};
+    const period = dt.periodo || '';
+    const course = group.alunos[0]?.curso || 'Regular';
+    const roman = ({1:'Iº',2:'IIº',3:'IIIº'})[tri] || tri + 'º';
+    const names = group.disciplinas.slice(0,12);
+    const out = {
+      B12:classLabel + (period ? '            Período ' + period : ''),
+      C12:'Turma - ' + group.turma,
+      E12:'      Curso: ' + course + '              Trimestre: ' + roman,
+      M12:'Ano Lectivo: ' + year,
+      A4:school.country || 'REPÚBLICA DE ANGOLA',
+      A5:school.province || 'GOVERNO PROVINCIAL DE BENGUELA',
+      A6:school.education || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      A10:school.name || 'ESTABELECIMENTO DE ENSINO',
+      A78:'O(A) Professor(a)',
+      A80:dt.nome || '',
+      K78:'O Subdirector Pedagógico',
+      K80:window.S?.sped || ''
+    };
+    for (let i=0;i<12;i++) out[colLetters(3+i)+'14']=names[i] || '';
+    return out;
+  }
+  function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
+    const out = headerOverrides(group,tri,window.S?.ano||'',school);
+    const disciplines=group.disciplinas.slice(0,12);
+    group.alunos.slice(offset,offset+18).forEach((student,i)=>{
+      const row=18+i, isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function' &&
+        window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
+      const showDrop=window._sgeMostrarNotasDesistidos===true;
+      out['A'+row]=offset+i+1;
+      out['B'+row]=student.nome || '';
+      let sum=0,hasMark=false,negative=false;
+      for(let d=0;d<12;d++){
+        const col=colLetters(3+d),disc=disciplines[d];
+        let value='';
+        if(disc && (!isDrop || showDrop)){
+          const note=window.getN(notes,student.id,disc,window.S.ano) || {};
+          const raw=note['mt'+tri];
+          if(raw!==null && raw!==undefined && raw!==''){
+            const n=Number(raw);
+            if(Number.isFinite(n)){value=n;sum+=n;hasMark=true;if(n<10)negative=true;}
+          } else negative=true;
+        } else if(disc) negative=true;
+        out[col+row]=value;
+      }
+      out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));
+      out['P'+row]=student.genero || student.sexo || student.sex || '';
+      out['Q'+row]=hasMark?(sum/12).toFixed(2):'';
+    });
+    if(!includeSignatures){out.A80='';out.K80='';}
+    return out;
+  }
+  function imageLayer(images) {
+    let html='';
+    if(images['image1.png']) html+='<img class="model-img img-one" src="'+images['image1.png']+'" alt="">';
+    if(images['image2.png']) html+='<img class="model-img img-two" src="'+images['image2.png']+'" alt="">';
+    return html;
+  }
+  function renderPage(template, group, tri, notes, offset, pageIndex, pageCount, school) {
+    const last=pageIndex===pageCount-1;
+    const overrides=groupOverrides(group,tri,notes,offset,last,school);
+    const rows=buildRows(template,1,17,overrides)+
+      buildRows(template,18,17+Math.min(18,group.alunos.length-offset),overrides)+
+      (last?buildRows(template,78,80,overrides):'');
+    const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
+    const cols=Array.from({length:17},(_,i)=>{
+      const width=colWidth(template,i+1);
+      const hidden=template.cols.some(x=>x.hidden&&i+1>=x.min&&i+1<=x.max);
+      return '<col style="width:'+(hidden?0:(width/totalWidth*100)).toFixed(4)+'%">';
+    }).join('');
+    return '<section class="print-page">'+imageLayer(template.images)+'<table class="model-table"><colgroup>'+cols+'</colgroup><tbody>'+rows+'</tbody></table></section>';
+  }
+  function schoolInfo() {
+    const s=window.S||{};
+    return {
+      country:s.pais || 'REPÚBLICA DE ANGOLA',
+      province:s.provincia ? 'GOVERNO PROVINCIAL DE '+String(s.provincia).toUpperCase() : '',
+      education:s.gabinete || s.direccaoProvincial || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      name:s.escola || s.nomeEscola || s.colegio || s.nomeColegio || ''
+    };
+  }
+  function css() {
+    return '@page{size:A4 portrait;margin:8mm 8mm 8mm 8mm}' +
+      '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111}' +
+      'body{font-family:"Times New Roman",serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+      '.print-page{position:relative;width:194mm;min-height:281mm;page-break-after:always;break-after:page;overflow:hidden;background:#fff}' +
+      '.print-page:last-child{page-break-after:auto;break-after:auto}' +
+      '.model-table{position:relative;z-index:1;width:100%;height:auto;border-collapse:collapse;table-layout:fixed;font-family:"Times New Roman",serif;font-size:8pt}' +
+      '.model-table td{padding:0.4mm 0.35mm;overflow:hidden;line-height:1.05;vertical-align:middle}' +
+      '.model-img{position:absolute;z-index:2;object-fit:contain;pointer-events:none}' +
+      '.img-one{left:48%;top:2mm;width:22mm;height:12mm}' +
+      '.img-two{left:17%;top:20mm;width:34mm;height:12mm}' +
+      '@media screen{body{background:#e5e7eb;padding:12px}.print-page{margin:0 auto 14px;box-shadow:0 2px 12px #0002;padding:0;background:white}}' +
+      '@media print{body{padding:0}.print-page{margin:0;box-shadow:none}}';
+  }
+  function makeGroupMap(students) {
+    const map=new Map();
+    students.forEach(a=>{
+      const key=String(a.classe||'')+'\\u0000'+String(a.turma||'');
+      if(!map.has(key)) map.set(key,{classe:String(a.classe||''),turma:String(a.turma||''),alunos:[]});
+      map.get(key).alunos.push(a);
+    });
+    const collator=new Intl.Collator('pt',{numeric:true,sensitivity:'base'});
+    return Array.from(map.values()).map(g=>{
+      g.alunos=window.sgeOrdenarAlunosPorLista(g.alunos);
+      g.disciplinas=window.discs(g.alunos[0]) || [];
+      return g;
+    }).sort((a,b)=>collator.compare(a.classe,b.classe)||collator.compare(a.turma,b.turma));
+  }
+  async function printGroups(win, groups, tri, notes) {
+    if(!groups.length) throw new Error('Não existem turmas com alunos para imprimir.');
+    const template=await loadTemplate(), school=schoolInfo();
+    const pages=[];
+    for(const group of groups){
+      if(!group.disciplinas.length) throw new Error('A turma '+group.classe+' / '+group.turma+' não tem disciplinas configuradas.');
+      const pageCount=Math.ceil(group.alunos.length/18);
+      for(let page=0;page<pageCount;page++){
+        pages.push(renderPage(template,group,tri,notes,page*18,page,pageCount,school));
+      }
+    }
+    const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Pautas Trimestrais</title><style>'+css()+'</style></head><body>'+pages.join('')+
+      '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
+    win.document.open();win.document.write(html);win.document.close();
+  }
+  async function run(all) {
+    if(busy) return;
+    if(window.currentUser && window.currentUser.role!=='admin'){
+      if(typeof window.toast==='function') window.toast('Apenas administradores podem imprimir pautas.','error');
+      return;
+    }
+    const tri=Number($('pt-tri')?.value||1);
+    if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
+    const win=window.open('','_blank','width=1100,height=900');
+    if(!win){if(typeof window.toast==='function')window.toast('Permita janelas pop-up para imprimir.','warning');return;}
+    busy=true;
+    try{
+      win.document.write('<!doctype html><html lang="pt"><body style="font:14px Arial;padding:24px">A preparar o modelo oficial da pauta trimestral…</body></html>');
+      const [students,notes]=await Promise.all([window.getAllAlunosAno(),window.getAllNotasAno()]);
+      const groups=makeGroupMap(students);
+      if(!all){
+        const c=$('pt-cls')?.value||'',t=$('pt-trm')?.value||'';
+        if(!c||!t) throw new Error('Seleccione a classe e a turma antes de imprimir.');
+        const group=groups.find(g=>g.classe===c&&g.turma===t);
+        if(!group) throw new Error('Não existem alunos nesta classe e turma.');
+        await printGroups(win,[group],tri,notes);
+      }else{
+        await printGroups(win,groups,tri,notes);
+      }
+      if(typeof window.logAction==='function') window.logAction('impressao','pautastrim',(all?'Imprimiu todas as pautas':'Imprimiu pauta trimestral')+' · '+tri+'º trimestre',{trimestre:tri,turmas:all?groups.length:1,alunos:all?groups.reduce((n,g)=>n+g.alunos.length,0):groups.find(g=>g.classe===$('pt-cls')?.value&&g.turma===$('pt-trm')?.value)?.alunos.length||0});
+    }catch(err){
+      try{win.close();}catch(_){}
+      console.error('[Pauta Trimestral Modelo] Falha:',err);
+      if(typeof window.toast==='function')window.toast(err.message||'Falha ao preparar as pautas.','error');
+    }finally{busy=false;}
+  }
+  function bind() {
+    const printButton=$('btn-print-pt'),allButton=$('btn-print-all-pt');
+    if(!printButton||!allButton)return;
+    document.addEventListener('click',function(event){
+      const target=event.target?.closest?.('#btn-print-pt,#btn-print-all-pt');
+      if(!target)return;
+      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+      run(target.id==='btn-print-all-pt').catch(err=>{
+        console.error('[Pauta Trimestral Modelo]',err);
+        if(typeof window.toast==='function')window.toast(err.message||'Falha ao imprimir.','error');
+      });
+    },true);
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});
+  else bind();
+  window.SGEPautaTrimestralPrint={imprimir:()=>run(false),imprimirTodas:()=>run(true)};
+})();
