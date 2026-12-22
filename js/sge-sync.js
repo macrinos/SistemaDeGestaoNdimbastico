@@ -2124,7 +2124,17 @@
         _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
         return { enviados: 0, falhas: [{ table: 'notas', count: items.length, error: new Error('Sem ligação ou cliente Supabase disponível.') }], pendentes: items.length, offline: true };
       }
-      const result = await _sendLocalRecords(items, { priorityNotes: true });
+      let result;
+      try {
+        result = await _sendLocalRecords(items, { priorityNotes: true });
+      } catch (error) {
+        if (_isTransientGenerationError(error) ||
+            /network|fetch|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test(String(error && error.message || error))) {
+          _agendarNovaTentativaNotasImportadas(_priorityNotesRetryDelay);
+          _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
+        }
+        throw error;
+      }
       if (result.falhas.length) {
         const messages = result.falhas.map(item => String(item.error && item.error.message || '')).join(' ');
         const transient = /network|fetch|timeout|offline|unavailable|temporar|502|503|504|429|resource|geração de segurança|cliente supabase/i.test(messages);
@@ -2418,9 +2428,15 @@
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
-      const result = await _sendLocalRecords(items);
+      const result = await _sendLocalRecords(items).catch(error => ({
+        enviados: 0,
+        falhas: [{ error }]
+      }));
       if (result.falhas.length) {
-        const transitiva = result.falhas.some(item => /fetch|network|timeout|offline|unavailable|temporar|502|503|429|resource/i.test((item.error && item.error.message) || ''));
+        const transitiva = result.falhas.some(item =>
+          _isTransientGenerationError(item.error) ||
+          /fetch|network|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test((item.error && item.error.message) || '')
+        );
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
         if (transitiva && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
