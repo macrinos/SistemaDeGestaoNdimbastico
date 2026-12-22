@@ -1398,9 +1398,10 @@
       total += page.length;
 
       for (const event of page) {
-        if (!event || !event.record_id || !event.table_name) continue;
+        if (!event) continue;
         const seq = Number(event.seq) || 0;
         if (seq > cursorMax) cursorMax = seq;
+        if (!event.record_id || !event.table_name) continue;
         if ((event.table_name === 'alunos' || event.table_name === 'notas') && ano &&
             String(event.old_ano_lectivo || '') !== String(ano) &&
             String(event.new_ano_lectivo || '') !== String(ano)) continue;
