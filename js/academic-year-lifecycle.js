@@ -642,21 +642,63 @@ async function executeYearTransition(){
   if(button){button.disabled=false;button.textContent='Criar Histórico Escolar e matrículas de '+target;}
  }
 }
-async function downloadArchiveCopy(){
- if(!lastArchiveMeta)throw new Error('Metadados do arquivo não estão disponíveis.');
- let blob=lastArchiveBlob;
+async function downloadArchiveByMeta(meta,cache=false){
+ if(!meta||!meta.storage_path||!meta.sha256)throw new Error('Metadados do arquivo não estão disponíveis.');
+ let blob=cache?lastArchiveBlob:null;
  if(!blob){
-  const result=await rawClient().storage.from('academic-year-archives').download(lastArchiveMeta.storage_path);
+  const result=await rawClient().storage.from('academic-year-archives').download(meta.storage_path);
   if(result.error)throw result.error;
   blob=result.data;
   const digest=await sha256Hex(blob);
-  if(digest!==lastArchiveMeta.sha256||blob.size!==Number(lastArchiveMeta.file_size_bytes))throw new Error('A cópia descarregada não passou na verificação de integridade.');
-  lastArchiveBlob=blob;
+  if(digest!==meta.sha256||blob.size!==Number(meta.file_size_bytes))throw new Error('A cópia descarregada não passou na verificação de integridade.');
+  if(cache)lastArchiveBlob=blob;
  }
  const url=URL.createObjectURL(blob),anchor=document.createElement('a');
- anchor.href=url;anchor.download=lastArchiveMeta.file_name;anchor.style.display='none';
+ anchor.href=url;anchor.download=meta.file_name;anchor.style.display='none';
  document.body.appendChild(anchor);anchor.click();anchor.remove();
  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+async function downloadArchiveCopy(){
+ if(!lastArchiveMeta)throw new Error('Metadados do arquivo não estão disponíveis.');
+ return downloadArchiveByMeta(lastArchiveMeta,true);
+}
+async function listArchives(){
+ assertAdmin();
+ const host=$('ayl-archive-list');
+ if(!host)throw new Error('Área de consulta dos arquivos anuais não encontrada.');
+ host.textContent='A consultar arquivos anuais…';
+ const result=await rawClient().from('academic_year_archives')
+  .select('id,closure_id,file_name,sha256,file_size_bytes,archive_status,uploaded_at,verified_at,is_test_archive')
+  .eq('archive_status','verified').order('uploaded_at',{ascending:false});
+ if(result.error)throw result.error;
+ const archives=Array.isArray(result.data)?result.data:[];
+ if(!archives.length){host.innerHTML='<div class="muted">Ainda não existem arquivos anuais verificados.</div>';return [];}
+ const closureIds=Array.from(new Set(archives.map(row=>row.closure_id).filter(Boolean)));
+ const closures=[];
+ for(let i=0;i<closureIds.length;i+=100){
+  const part=await rawClient().from('academic_year_closures')
+   .select('id,school_year,next_school_year,closure_version,status')
+   .in('id',closureIds.slice(i,i+100));
+  if(part.error)throw part.error;
+  closures.push(...(part.data||[]));
+ }
+ const byId=new Map(closures.map(row=>[row.id,row]));
+ const fmtSize=value=>{const bytes=Number(value)||0;return bytes>=1048576?(bytes/1048576).toFixed(2)+' MB':(bytes/1024).toFixed(1)+' KB';};
+ host.innerHTML=archives.map((archive,index)=>{
+  const closure=byId.get(archive.closure_id)||{};
+  const year=esc(closure.school_year||'Ano não identificado');
+  const date=esc(archive.verified_at?new Date(archive.verified_at).toLocaleString('pt-PT'):'—');
+  return '<div class="card" style="padding:12px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>📁 '+year+'</strong> · versão '+Number(closure.closure_version||0)+(archive.is_test_archive?' · TESTE':'')+'<div class="muted" style="font-size:11px;margin-top:4px">'+date+' · '+fmtSize(archive.file_size_bytes)+'</div><div class="muted" style="font-size:10px;overflow-wrap:anywhere">SHA-256: '+esc(archive.sha256)+'</div></div><button class="btn btn-s btn-sm" data-ayl-archive-download="'+index+'">Verificar e descarregar ZIP</button></div></div>';
+ }).join('');
+ host.querySelectorAll('[data-ayl-archive-download]').forEach(button=>{
+  button.addEventListener('click',()=>{
+   const archive=archives[Number(button.dataset.aylArchiveDownload)];
+   button.disabled=true;button.textContent='A verificar…';
+   downloadArchiveByMeta(archive,false).catch(error=>window.toast?.(error.message||String(error),'error',7000))
+    .finally(()=>{button.disabled=false;button.textContent='Verificar e descarregar ZIP';});
+  });
+ });
+ return archives;
 }
 async function archiveCurrentClosure(){
  assertAdmin();
@@ -1014,7 +1056,7 @@ window.mostrarConcluirAno=open;
 window.executarNovoAno=function(){
  if(window.toast)window.toast('O encerramento antigo foi desactivado. Utilize o assistente de Gestão do Ano Lectivo.','warning',6000);
 };
-window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,rollbackYearTest,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
+window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepareIdentityReviews,resumeCurrentClosure,archiveCurrentClosure,listArchives,executeYearTransition,openNextAcademicYear,reopenCurrentClosure,rollbackYearTest,getLastAnalysis:()=>lastAnalysis,getLastClosureId:()=>lastClosureId};
 // Listener delegado e em captura: continua funcional mesmo que outro módulo
 // reconstrua os botões ou registe listeners antigos nos elementos originais.
 document.addEventListener('click',handleEntryClick,true);
