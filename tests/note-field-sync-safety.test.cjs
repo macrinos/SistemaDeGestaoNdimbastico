@@ -46,6 +46,17 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(app, /return dbPutRemote\('notas', x\)/);
 });
 
+test('Realtime nunca substitui uma nota local com alterações pendentes', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('function _iniciarListenerNotasImportadas()');
+  const end = sync.indexOf('function _iniciarListenerUsers', start);
+  assert.ok(start >= 0 && end > start);
+  const listener = sync.slice(start, end);
+  assert.match(listener, /if \(local && local\._syncPending\) return/);
+  assert.doesNotMatch(listener, /if \(local && localTs > remoteTs\) return/);
+  assert.match(listener, /_dbPut\('notas', \{ \.\.\.data, _syncPending: false \}\)/);
+});
+
 test('o lançamento individual sincroniza apenas a nota editada', () => {
   const app = read('js/app.js');
   const sync = read('js/sge-sync.js');
