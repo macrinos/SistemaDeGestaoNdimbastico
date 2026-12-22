@@ -52,6 +52,7 @@ assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_r
 assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_next_year"), 'O restauro deve validar os alunos do ano seguinte.');
 assert.ok(localMigration.includes("('historico/auditoria-importacoes.json','academic_history_audit_log')"), 'O restauro deve reaplicar a auditoria do Histórico Escolar.');
 assert.ok(localMigration.includes("and source_kind='annual_archive'"), 'O commit anual não pode aceitar processos de recuperação preventiva.');
+assert.ok(localMigration.includes("set status='archived',archived_at=coalesce(archived_at,now())"), 'O restauro deve repor o encerramento no estado arquivado compatível com o arquivo verificado.');
 assert.ok(js.includes('new Set(actualPaths).size!==actualPaths.length'), 'A validação deve rejeitar caminhos duplicados no manifesto anual.');
 assert.ok(js.includes('parsed.length!==Number(entry.records)'), 'A validação deve confirmar a contagem de registos em cada JSON.');
 assert.ok(js.includes("button.addEventListener('click',()=>{\n    const file=section.querySelector('[data-ayl-preventive-file"), 'A recuperação deve ler o ZIP depois de o utilizador o seleccionar.');
