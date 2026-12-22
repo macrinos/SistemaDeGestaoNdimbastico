@@ -40,14 +40,17 @@ begin
      or jsonb_typeof(p_backup_manifest->'files') is distinct from 'array'
      or jsonb_array_length(p_backup_manifest->'files')<>34
      or p_backup_manifest->>'kind' is distinct from 'pre_restore_snapshot'
-     or p_backup_manifest->>'schema_version' is distinct from '1.1.0'
-     or p_backup_manifest->>'closure_id' is distinct from p_archive_id::text then
+     or p_backup_manifest->>'schema_version' is distinct from '1.1.0' then
     raise exception 'Metadados ou manifesto da salvaguarda preventiva inválidos.';
   end if;
   select * into v_archive from public.academic_year_archives
   where id=p_archive_id and archive_status='verified' for share;
   if not found or coalesce(v_archive.is_test_archive,false) then
     raise exception 'Arquivo anual final não encontrado, não verificado ou marcado como teste.';
+  end if;
+  if p_backup_manifest->>'closure_id' is distinct from v_archive.closure_id::text
+     or p_backup_manifest->>'school_year' is distinct from v_archive.manifest->>'school_year' then
+    raise exception 'A salvaguarda preventiva não corresponde ao arquivo anual seleccionado.';
   end if;
   select * into v_closure from public.academic_year_closures
   where id=v_archive.closure_id for share;
