@@ -184,7 +184,7 @@ async function importFiles(files){
 }
 async function getImport(id){return rpc('get_academic_history_import',{p_import_id:id});}
 function buildCurrentIndex(roster,complete=true){
- const m=matching(),byName=new Map(),byToken=new Map(),all=[];
+ const m=matching(),byName=new Map(),byToken=new Map(),byFirst=new Map(),byKey=new Map(),all=[];
  (roster||[]).forEach(source=>{
   const name=m.normalizeStudentName(source.nome||source.full_name||'');
   if(!name)return;
@@ -196,39 +196,39 @@ function buildCurrentIndex(roster,complete=true){
    if(!byToken.has(token))byToken.set(token,[]);
    byToken.get(token).push(item);
   }
+  // Índice por primeiro nome: a revisão só considera candidatos cujo
+  // primeiro nome coincide (ou é muito parecido) com o do Excel.
+  const tokens=m.significantTokens(name),first=tokens[0];
+  item.tokens=tokens;
+  if(first){
+   if(!byFirst.has(first))byFirst.set(first,[]);
+   byFirst.get(first).push(item);
+   // Mesmos componentes em ordem diferente (correspondência integral).
+   const key=[...tokens].sort().join(' ');
+   if(!byKey.has(key))byKey.set(key,[]);
+   byKey.get(key).push(item);
+  }
  });
- return {byName,byToken,all,complete:complete===true};
+ return {byName,byToken,byFirst,byKey,all,complete:complete===true};
 }
 function matchCurrentFast(sourceName,index){
  const m=matching(),name=m.normalizeStudentName(sourceName||'');
  if(!name)return {decision:'manual_review',reason:'missing_source_name',candidates:[]};
- const exact=index.byName.get(name)||[];
- if(exact.length===1)return index.complete
-  ? {decision:'auto_link',reason:'exact_unique_name',student:exact[0],candidates:[{student:exact[0],score:1,reason:'exact_unique_name'}]}
-  : {decision:'manual_review',reason:'incomplete_current_roster',candidates:[{student:exact[0],score:1,reason:'exact_name_in_local_cache'}]};
- if(exact.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exact.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
- // Índice invertido por tokens: só compara nomes que partilham pelo menos
- // dois componentes, em vez de percorrer todos os alunos da escola.
+ // Só se comparam nomes com o mesmo primeiro nome e os que têm
+ // exactamente os mesmos componentes em ordem diferente. Sem este filtro,
+ // apelidos comuns obrigariam a comparar toda a escola em cada linha.
  const pool=new Map();
- for(const token of new Set(name.split(' ').filter(Boolean))){
-  for(const student of index.byToken.get(token)||[])pool.set(student.id,student);
- }
- // Preserva a correspondência integral mesmo quando os nomes aparecem
- // em ordem diferente no Excel e na ficha actual.
- const exactByTokens=[...pool.values()].filter(student=>m.compareNameTokens(name,student.normalized).sameName);
- if(exactByTokens.length===1)return index.complete
-  ? {decision:'auto_link',reason:'exact_unique_name',student:exactByTokens[0],candidates:[{student:exactByTokens[0],score:1,reason:'exact_unique_name'}]}
-  : {decision:'manual_review',reason:'incomplete_current_roster',candidates:[{student:exactByTokens[0],score:1,reason:'exact_name_in_local_cache'}]};
- if(exactByTokens.length>1)return {decision:'manual_review',reason:'duplicate_exact_names',candidates:exactByTokens.map(student=>({student,score:1,reason:'duplicate_exact_names'}))};
- const candidates=[...pool.values()].map(student=>({student,comparison:m.compareNameTokens(name,student.normalized)}))
-  .filter(x=>x.comparison.matchedTokens>=2)
-  .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}))
-  .sort((a,b)=>b.score-a.score);
- return candidates.length
-  ? {decision:'manual_review',reason:'at_least_two_name_tokens_match',candidates}
-  : index.complete
-   ? {decision:'no_candidate',reason:'fewer_than_two_name_tokens_match',candidates:[]}
-   : {decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
+ const sourceTokens=m.significantTokens(name),sourceFirst=sourceTokens[0];
+ (index.byName.get(name)||[]).forEach(student=>pool.set(student.id,student));
+ (index.byKey.get([...sourceTokens].sort().join(' '))||[]).forEach(student=>pool.set(student.id,student));
+ if(sourceFirst)(index.byFirst.get(sourceFirst)||[]).forEach(student=>pool.set(student.id,student));
+ const result=m.evaluateAgainstPool(name,[...pool.values()].map(student=>({student,name:student.normalized,tokens:student.tokens})));
+ if(index.complete)return result;
+ // Lista local/incompleta: nunca confirmar nem rejeitar automaticamente.
+ if(result.decision==='auto_link')return {decision:'manual_review',reason:'incomplete_current_roster',
+  candidates:[{student:result.student,score:1,reason:'name_found_in_local_cache'}]};
+ if(result.decision==='no_candidate')return {decision:'unavailable',reason:'current_roster_not_fully_loaded',candidates:[]};
+ return result;
 }
 async function autoReviewImport(importId,parsedRows,currentIndex){
  const m=matching();
@@ -272,9 +272,9 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
    return;
   }
   const historyCandidates=(ctx.candidates||[]).map(x=>({id:x.id,name:x.full_name,process_number:x.process_number||''}));
-  const exactHistory=historyCandidates.filter(x=>m.compareNameTokens(name,x.name).sameName);
-  const historySimilar=historyCandidates.map(student=>({student,comparison:m.compareNameTokens(name,student.name)}))
-   .filter(x=>x.comparison.matchedTokens>=2)
+  const historyCompared=historyCandidates.map(student=>({student,comparison:m.compareNames(name,student.name)}));
+  const exactHistory=historyCompared.filter(x=>['exact','equivalent'].includes(x.comparison.kind)).map(x=>x.student);
+  const historySimilar=historyCompared.filter(x=>x.comparison.kind==='review')
    .map(x=>({student:x.student,score:x.comparison.coverage,reason:'at_least_two_name_tokens_match',comparison:x.comparison}));
   const historyMatch=exactHistory.length===1
    ? {decision:'auto_link',reason:'exact_unique_name',student:exactHistory[0],candidates:exactHistory}
@@ -292,12 +292,9 @@ async function autoReviewImport(importId,parsedRows,currentIndex){
   }
   if(identityDecision.action==='auto_link_current'){
    decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(identityDecision.student.source),new_student:null,
-    note:'Correspondência automática por igualdade integral e única do nome na lista actual. Dados históricos associados sem revisão.'+conflictNote});
-   return;
-  }
-  if(identityDecision.action==='auto_link_history'){
-   decisions.push({row_id:ctx.row_id,action:'confirmed_existing',student_id:identityDecision.student.id,current_student:null,new_student:null,
-    note:'Correspondência automática por igualdade integral e única do nome no histórico central.'+conflictNote});
+    note:(currentMatch.reason==='equivalent_unique_name'
+     ? 'Correspondência automática: mesmo primeiro nome e restantes nomes compatíveis (uma única abreviatura ou erro de escrita), único na lista actual. Dados históricos associados sem revisão.'
+     : 'Correspondência automática por igualdade integral e única do nome na lista actual. Dados históricos associados sem revisão.')+conflictNote});
    return;
   }
  });
@@ -350,17 +347,11 @@ async function renderImport(id){
   currentIndex=buildCurrentIndex(loadedRoster.roster,loadedRoster.complete);
  }
  const contextById=new Map((context?.rows||[]).map(x=>[x.row_id,x]));
- // Não mostrar nem deixar pendentes registos sem qualquer correspondência
- // no próprio histórico e na lista actual completa. São resíduos/linhas
- // estranhas à identidade escolar e devem ser ignorados automaticamente.
+ // Não mostrar nem deixar pendentes registos sem correspondência na lista
+ // actual completa. A associação só é possível a um aluno actual existente.
  if(rows.length&&currentIndex.complete){
   const orphanRows=rows.filter(row=>{
-   const ctx=contextById.get(row.id)||{};
-   const sourceName=row.source_full_name||'';
-   const hasHistoryCandidate=(ctx.candidates||[]).some(candidate=>
-    matching().compareNameTokens(sourceName,candidate.full_name).matchedTokens>=2);
-   if(hasHistoryCandidate)return false;
-   return matchCurrentFast(sourceName,currentIndex).decision==='no_candidate';
+   return matchCurrentFast(row.source_full_name||'',currentIndex).decision==='no_candidate';
   });
   if(orphanRows.length){
    await rpc('review_academic_history_rows_bulk',{
@@ -377,20 +368,18 @@ async function renderImport(id){
  }
  const candidateSets=rows.map(row=>{
   const ctx=contextById.get(row.id)||{},sourceName=row.source_full_name||'';
-  const history=(ctx.candidates||[]).filter(x=>matching().compareNameTokens(sourceName,x.full_name).matchedTokens>=2)
-   .map(x=>({value:'history:'+x.id,label:'Histórico: '+x.full_name,kind:'history',item:x,
-   exact:matching().compareNameTokens(sourceName,x.full_name).sameName}));
   const currentMatch=matchCurrentFast(sourceName,currentIndex);
   const current=(currentMatch.candidates||[]).filter(x=>x.student).map(x=>{
    const item=x.student;
    return {value:'current:'+item.id,label:'Aluno actual: '+item.name,kind:'current',item:item.source||item,exact:currentMatch.decision==='auto_link'};
   });
-  const options=Array.from(new Map([...history,...current].map(x=>[x.value,x])).values());
+  const options=Array.from(new Map(current.map(x=>[x.value,x])).values());
   return {options,duplicates:ctx.duplicates||[]};
  });
  host.innerHTML=
   '<div class="card mb"><div class="flex wrap aic gap"><div style="flex:1"><strong>'+esc(result.import.file_name)+'</strong><div class="muted">'+esc(result.import.source_school_year)+' · '+esc(classNames[result.import.source_class_code]||result.import.source_class_code)+' · '+esc(result.import.source_shift||'Turno não indicado')+'</div></div><span class="badge">'+allRows.length+' linhas</span></div><p class="muted mt">'+committedCount+' linha(s) já gravadas; '+confirmedWaiting+' identidade(s) confirmadas por gravar; '+rejectedCount+' rejeitada(s)/duplicada(s); '+rows.length+' linha(s) ainda exigem revisão.</p></div>'+
   '<div class="card"><div class="flex wrap gap aic"><strong style="flex:1">Linhas que exigem revisão</strong><span class="muted">'+committedCount+' / '+allRows.length+' gravadas</span>'+(rows.length?'<button type="button" class="btn btn-s btn-sm" id="ah-reject-all">Rejeitar todos ('+rows.length+')</button>':'')+'</div>'+
+  (rows.length?'<div class="flex wrap gap aic mt" id="ah-batch-bar"><label class="flex gap aic"><input type="checkbox" id="ah-select-all"> Seleccionar todos</label><span class="muted" id="ah-selected-count">0 seleccionada(s)</span><button type="button" class="btn btn-p btn-sm" id="ah-confirm-selected" disabled>Confirmar seleccionadas</button><button type="button" class="btn btn-s btn-sm" id="ah-reject-selected" disabled>Rejeitar seleccionadas</button></div><p class="muted">A confirmação em lote usa a identidade escolhida em cada linha (já pré-seleccionada quando só existe um candidato compatível). Linhas sem identidade escolhida ou com conflitos por aceitar ficam por rever.</p>':'')+
   rows.map((r,i)=>{
    const choices=candidateSets[i].options;
    const savedChoice=reviewDraft[r.id]?.choice||'';
@@ -399,10 +388,10 @@ async function renderImport(id){
    const gradeSummary=grades.slice(0,8).map(g=>esc(g.discipline_name)+' '+esc(g.grade_type)+': '+esc(g.raw_value)).join(' · ');
    const status=rowStatusLabel(r);
    return '<article class="ah-review-row" data-row="'+esc(r.id)+'" style="border-top:1px solid var(--br);padding:12px 0">'+
-    '<div class="flex wrap gap aic"><div style="flex:1;min-width:220px"><strong>'+esc(r.source_full_name||'Nome em falta')+'</strong><div class="muted">N.º de ordem: '+esc(r.source_order_number||'não identificado')+' · '+esc(r.source_sheet)+' · Linha '+esc(r.source_row)+'</div><div class="muted">'+grades.length+' classificações extraídas</div></div><span class="badge">'+esc(status)+'</span></div>'+
+    '<div class="flex wrap gap aic"><label style="display:flex;align-items:center"><input type="checkbox" class="ah-select" aria-label="Seleccionar linha"></label><div style="flex:1;min-width:220px"><strong>'+esc(r.source_full_name||'Nome em falta')+'</strong><div class="muted">N.º de ordem: '+esc(r.source_order_number||'não identificado')+' · '+esc(r.source_sheet)+' · Linha '+esc(r.source_row)+'</div><div class="muted">'+grades.length+' classificações extraídas</div></div><span class="badge">'+esc(status)+'</span></div>'+
     '<div class="muted" style="margin:6px 0">'+(gradeSummary||'Sem classificações reconhecidas nesta linha')+(grades.length>8?' · …':'')+'</div>'+
     '<div class="flex wrap gap aic"><select class="fc ah-choice" style="flex:2;min-width:260px"><option value="">— Seleccionar identidade existente —</option>'+choices.map(c=>'<option value="'+esc(c.value)+'" '+(c.value===pre?'selected':'')+'>'+esc(c.label)+'</option>').join('')+'</select>'+
-    '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-g btn-sm ah-new">Criar identidade</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
+    '<button type="button" class="btn btn-p btn-sm ah-confirm">Confirmar associação</button><button type="button" class="btn btn-s btn-sm ah-reject">Rejeitar</button><button type="button" class="btn btn-s btn-sm ah-duplicate">Duplicado</button></div>'+
     '<div class="flex wrap gap mt"><input class="fc ah-current-search" style="flex:1;min-width:220px" placeholder="Pesquisar aluno actual por nome"><button type="button" class="btn btn-s btn-sm ah-search-current">Procurar aluno actual</button></div>'+
     (r.raw_student_data?.grade_conflicts?.length?'<div class="alert a-w mt"><strong>Conflitos de classificações detectados:</strong> '+r.raw_student_data.grade_conflicts.map(g=>esc(g.discipline_name)+' / '+esc(g.grade_type)+': '+esc(g.first_value)+' ('+esc(g.first_source_sheet||g.source_sheet)+'!'+esc(g.first_source_cell||'—')+') versus '+esc(g.other_value)+' ('+esc(g.source_sheet)+'!'+esc(g.source_cell)+')').join('; ')+'</div><label class="flex gap aic mt"><input type="checkbox" class="ah-accept-conflicts"> Aceito manter a primeira ocorrência de cada classificação em conflito.</label>':r.raw_student_data?.parser_duplicate?'<div class="alert a-w mt">Possível repetição do mesmo aluno ou número de ordem nesta folha. Verifique antes de confirmar.</div>':'')+
     (candidateSets[i].duplicates.length?'<div class="alert a-w mt">Já existe uma matrícula histórica com este nome nesta classe e ano lectivo ('+candidateSets[i].duplicates.map(d=>esc(d.source_file_name||'ficheiro anterior')+' · '+esc(d.source_sheet||'')+' · linha '+esc(d.source_row||'—')).join('; ')+'). Verifique se é a mesma ocorrência.</div>':'')+
@@ -442,6 +431,74 @@ async function renderImport(id){
    if(btn){btn.disabled=false;btn.textContent='Rejeitar todos ('+count+')';}
    toast(error.message||'Não foi possível rejeitar as linhas em lote.','error',9000);
   }
+ });
+ const selectedRows=()=>rows.filter(r=>host.querySelector('.ah-review-row[data-row="'+String(r.id).replace(/"/g,'')+'"] .ah-select')?.checked);
+ const refreshSelection=()=>{
+  const n=selectedRows().length;
+  const label=host.querySelector('#ah-selected-count');if(label)label.textContent=n+' seleccionada(s)';
+  ['#ah-confirm-selected','#ah-reject-selected'].forEach(sel=>{const b=host.querySelector(sel);if(b)b.disabled=n===0;});
+  const all=host.querySelector('#ah-select-all');if(all)all.checked=n>0&&n===rows.length;
+ };
+ host.querySelector('#ah-select-all')?.addEventListener('change',event=>{
+  host.querySelectorAll('.ah-select').forEach(box=>{box.checked=event.target.checked;});
+  refreshSelection();
+ });
+ host.querySelectorAll('.ah-select').forEach(box=>box.addEventListener('change',refreshSelection));
+ // Aplica várias decisões numa única chamada e conclui a importação se já
+ // não restarem linhas por rever (mesmo fluxo da rejeição em lote).
+ const runSelectedBulk=async(decisions,button,idleLabel,successLabel,skippedNote)=>{
+  if(button){button.disabled=true;button.textContent='A processar…';}
+  try{
+   const result=await rpc('review_academic_history_rows_bulk',{p_import_id:id,p_decisions:decisions});
+   try{localStorage.removeItem(draftKey);}catch(_){}
+   const latest=await getImport(id);
+   const remaining=(latest?.rows||[]).filter(row=>['candidate','pending'].includes(row.match_status)).length;
+   let commit=null;
+   if(!remaining){
+    commit=await rpc('commit_academic_history_import_ready_rows',{p_import_id:id});
+    await restorePendingImports({open:false});
+   }
+   toast(Number(result?.reviewed_rows||decisions.length)+' linha(s) '+successLabel+'.'+(skippedNote||'')+(commit?' Os restantes dados consistentes foram concluídos.':''),'success',9000);
+   if(!remaining&&pendingImportQueue.length)await openImport(pendingImportQueue.shift());
+   else await renderImport(id);
+  }catch(error){
+   if(button){button.disabled=false;button.textContent=idleLabel;}
+   toast(error.message||'Não foi possível processar as linhas seleccionadas.','error',9000);
+  }
+ };
+ host.querySelector('#ah-reject-selected')?.addEventListener('click',async()=>{
+  const chosen=selectedRows();
+  if(!chosen.length)return;
+  if(!confirm('Rejeitar definitivamente as '+chosen.length+' linha(s) seleccionadas? Esta acção não associa nem cria alunos.'))return;
+  await runSelectedBulk(chosen.map(row=>({row_id:row.id,action:'rejected',note:'Rejeitado em lote pelo responsável durante a revisão.'})),
+   host.querySelector('#ah-reject-selected'),'Rejeitar seleccionadas','rejeitada(s)');
+ });
+ host.querySelector('#ah-confirm-selected')?.addEventListener('click',async()=>{
+  const chosen=selectedRows();
+  if(!chosen.length)return;
+  const button=host.querySelector('#ah-confirm-selected');
+  const decisions=[],skipped=[];
+  try{
+   const loaded=await loadCurrentRosterForMatching();
+   for(const row of chosen){
+    const card=host.querySelector('.ah-review-row[data-row="'+String(row.id).replace(/"/g,'')+'"]');
+    const selected=card?.querySelector('.ah-choice')?.value||'';
+    const conflicts=row.raw_student_data?.grade_conflicts||[];
+    if(!selected){skipped.push(row);continue;}
+    if(conflicts.length&&!card.querySelector('.ah-accept-conflicts')?.checked){skipped.push(row);continue;}
+    const separator=selected.indexOf(':');
+    const kind=selected.slice(0,separator),studentId=selected.slice(separator+1);
+    if(kind==='current'){
+     const student=loaded.roster.find(x=>String(x.id)===studentId);
+     if(!student){skipped.push(row);continue;}
+     decisions.push({row_id:row.id,action:'confirmed_existing',student_id:null,current_student:normalizeStudent(student),new_student:null,
+      note:'Associação confirmada em lote pelo responsável.'+(conflicts.length?' Aceite explícito da primeira ocorrência nas classificações em conflito.':'')});
+    }else skipped.push(row);
+   }
+  }catch(error){toast(error.message||'Não foi possível preparar a confirmação em lote.','error',9000);return;}
+  if(!decisions.length){toast('Nenhuma das linhas seleccionadas tem identidade escolhida. Escolha a identidade em cada linha ou use a pesquisa.','warning',9000);return;}
+  if(!confirm('Confirmar a associação de '+decisions.length+' linha(s) à identidade escolhida em cada uma?'+(skipped.length?' '+skipped.length+' linha(s) sem identidade escolhida (ou com conflitos por aceitar) ficam por rever.':'')))return;
+  await runSelectedBulk(decisions,button,'Confirmar seleccionadas','confirmada(s)',skipped.length?' '+skipped.length+' ficaram por rever.':'');
  });
  host.querySelector('#ah-retry-commit')?.addEventListener('click',async()=>{
   const btn=host.querySelector('#ah-retry-commit');btn.disabled=true;btn.textContent='A copiar…';
@@ -487,25 +544,24 @@ async function renderImport(id){
    try{
     const selected=card.querySelector('.ah-choice').value;
     const conflicts=row.raw_student_data?.grade_conflicts||[];
-    if(conflicts.length&&['confirmed_existing','create_new'].includes(action)&&!card.querySelector('.ah-accept-conflicts')?.checked)
+    if(conflicts.length&&action==='confirmed_existing'&&!card.querySelector('.ah-accept-conflicts')?.checked)
      throw new Error('Esta linha tem classificações em conflito. Compare os valores e assinale a aceitação da primeira ocorrência, ou marque a linha como duplicada.');
-    let studentId=null,currentStudent=null,newStudent=null;
+    let currentStudent=null;
     if(action==='confirmed_existing'){
-     if(!selected) throw new Error('Seleccione a identidade que pretende associar.');
-     const [kind,id]=selected.split(':');
-     if(kind==='history') studentId=id;
-     else{
-      const loaded=await loadCurrentRosterForMatching();
-      const roster=loaded.roster.find(x=>String(x.id)===id);
-      if(!roster) throw new Error('O aluno seleccionado já não está acessível na lista actual do Supabase/cache.');
-      currentStudent=normalizeStudent(roster);
-     }
+     if(!selected) throw new Error('Seleccione o aluno actual que pretende associar.');
+     const separator=selected.indexOf(':');
+     const kind=selected.slice(0,separator),id=selected.slice(separator+1);
+     if(kind!=='current') throw new Error('Só é possível associar a um aluno actual existente.');
+     const loaded=await loadCurrentRosterForMatching();
+     if(!loaded.complete) throw new Error('A lista operacional não está completa; a confirmação foi bloqueada.');
+     const roster=loaded.roster.find(x=>String(x.id)===id);
+     if(!roster) throw new Error('O aluno seleccionado já não está acessível na lista actual do Supabase/cache.');
+     currentStudent=normalizeStudent(roster);
     }
-    if(action==='create_new') newStudent=normalizeStudent({nome:row.source_full_name});
     await rpc('review_academic_history_row',{
-     p_row_id:row.id,p_action:action,p_student_id:studentId,
-     p_current_student:currentStudent,p_new_student:newStudent,
-     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length&&['confirmed_existing','create_new'].includes(action)?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
+     p_row_id:row.id,p_action:action,p_student_id:null,
+     p_current_student:currentStudent,p_new_student:null,
+     p_note:action==='duplicate'?'Duplicado identificado durante a revisão manual.':(conflicts.length&&action==='confirmed_existing'?'Aceite explícito da primeira ocorrência nas classificações em conflito.':null)
     });
     delete reviewDraft[row.id];
     try{localStorage.setItem(draftKey,JSON.stringify(reviewDraft));}catch(_){}
@@ -532,7 +588,6 @@ async function renderImport(id){
    }catch(e){toast(e.message,'error');}
   };
   card.querySelector('.ah-confirm')?.addEventListener('click',()=>save('confirmed_existing'));
-  card.querySelector('.ah-new')?.addEventListener('click',()=>save('create_new'));
   card.querySelector('.ah-reject')?.addEventListener('click',()=>save('rejected'));
   card.querySelector('.ah-duplicate')?.addEventListener('click',()=>save('duplicate'));
  });
@@ -1440,7 +1495,9 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
  buildIncompleteHistoryRows,
  buildIncompleteHistoryWorksheet,
  chooseLatestIncompleteEnrollment,
- expectedHistoricalSchoolYear
+ expectedHistoricalSchoolYear,
+ buildCurrentIndex,
+ matchCurrentFast
 };
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);

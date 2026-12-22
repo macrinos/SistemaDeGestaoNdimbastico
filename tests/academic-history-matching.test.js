@@ -28,10 +28,50 @@ test('correspondência integral prevalece sobre candidato parcial com três de q
  assert.equal(r.student.id,'exacto');
  assert.equal(r.reason,'exact_unique_name');
 });
-test('abreviatura por inicial exige pelo menos dois componentes coincidentes',()=>{
- const r=matching.evaluateMatch({name:'Joao M Costa'},[{id:'1',name:'Joao Manuel Costa'}]);
+test('abreviatura por inicial compatível é a mesma pessoa e não vai para revisão',()=>{
+ const r=matching.evaluateMatch({name:'Macrino Gregório N. Salvador'},[{id:'1',name:'Macrino Gregório Ndimba Salvador'}]);
+ assert.equal(r.decision,'auto_link');
+ assert.equal(r.reason,'equivalent_unique_name');
+ assert.equal(r.student.id,'1');
+});
+test('um único erro de escrita é a mesma pessoa; partículas são ignoradas',()=>{
+ const r=matching.evaluateMatch({name:'Ana maria di Carvalo'},[{id:'1',name:'Ana Maria de Carvalho'}]);
+ assert.equal(r.decision,'auto_link');
+ const p=matching.evaluateMatch({name:'João Manuel da Silva'},[{id:'2',name:'João Manuel Silva'}]);
+ assert.equal(p.decision,'auto_link');
+});
+test('erros de escrita em dois ou mais nomes exigem revisão',()=>{
+ const r=matching.evaluateMatch({name:'Ana Mria Carvalo'},[{id:'1',name:'Ana Maria Carvalho'}]);
  assert.equal(r.decision,'manual_review');
- assert.equal(r.candidates[0].comparison.abbreviatedTokens.length,1);
+ assert.equal(r.candidates.length,1);
+});
+test('abreviatura mais erro de escrita no mesmo nome exige revisão',()=>{
+ const r=matching.evaluateMatch({name:'Ana M. Carvalo'},[{id:'1',name:'Ana Maria Carvalho'}]);
+ assert.equal(r.decision,'manual_review');
+});
+test('irmãos com apelidos iguais e primeiros nomes diferentes nunca são candidatos',()=>{
+ const roster=[{id:'1',name:'Fabião Ernesto Ndimba Salvador'}];
+ assert.equal(matching.evaluateMatch({name:'Macrino Gregório Ndimba Salvador'},roster).decision,'no_candidate');
+ assert.equal(matching.evaluateMatch({name:'Estevão Manuel Silva'},[{id:'2',name:'Lara Manuel Silva'}]).decision,'no_candidate');
+});
+test('casos complexos com o mesmo primeiro nome vão para revisão',()=>{
+ const r=matching.evaluateMatch({name:'Jairo Jessé'},[{id:'1',name:'Jairo Bernardo Jessé'}]);
+ assert.equal(r.decision,'manual_review');
+ assert.equal(r.candidates[0].student.id,'1');
+});
+test('primeiros nomes parecidos mas diferentes nunca são a mesma pessoa nem candidatos (Marta/Maria)',()=>{
+ const r=matching.evaluateMatch({name:'Marta Silva Costa'},[{id:'1',name:'Maria Silva Costa'}]);
+ assert.equal(r.decision,'no_candidate');
+ assert.equal(r.candidates.length,0);
+ assert.equal(matching.compareNames('Marta Silva Costa','Maria Silva Costa').kind,'different');
+});
+test('várias pessoas equivalentes exigem revisão e a exacta tem prioridade',()=>{
+ const two=matching.evaluateMatch({name:'Ana Maria Carvalho'},[{id:'1',name:'Ana Maria Carvalo'},{id:'2',name:'Ana Maria Carvalhu'}]);
+ assert.equal(two.decision,'manual_review');
+ assert.equal(two.reason,'ambiguous_equivalent_names');
+ const exact=matching.evaluateMatch({name:'Ana Maria Carvalho'},[{id:'1',name:'Ana Maria Carvalo'},{id:'3',name:'Ana Maria Carvalho'}]);
+ assert.equal(exact.decision,'auto_link');
+ assert.equal(exact.student.id,'3');
 });
 test('menos de dois nomes coincidentes não apresenta candidato',()=>{
  for(const candidate of ['Ana Teresa Nunes','Maria Costa','Paulo Silva']){
@@ -86,6 +126,11 @@ test('nome exacto e único na lista actual prevalece sobre candidato histórico 
  const r=matching.resolveIdentityDecision(history,current);
  assert.equal(r.action,'auto_link_current');
  assert.equal(r.student.id,'c1');
+});
+test('identidade só histórica nunca gera associação automática',()=>{
+ const history={decision:'auto_link',student:{id:'h1'}};
+ assert.notEqual(matching.resolveIdentityDecision(history,undefined).action,'auto_link_history');
+ assert.equal(matching.resolveIdentityDecision(history,undefined).action,'review');
 });
 test('identidade histórica sem aluno correspondente no sistema actual nunca é importada',()=>{
  const history={decision:'auto_link',student:{id:'h1'}};
