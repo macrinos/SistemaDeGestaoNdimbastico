@@ -1207,12 +1207,12 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
             <div class="card">
               <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
-              <div class="alert a-wa mb">Crie cópias locais em JSON e restaure uma cópia anterior quando necessário. O backup é uma protecção adicional à sincronização no Supabase.</div>
+              <div class="alert a-wa mb">Crie e restaure cópias locais comprimidas em ZIP. Cada ficheiro inclui manifesto e verificação SHA-256. Os arquivos anuais também podem ser descarregados e restaurados na área de consulta.</div>
               <div class="flex gap wrap">
-                <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup (JSON)</button>
-                <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
+                <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup ZIP</button>
+                <button class="btn btn-s" id="btn-restore">📂 Importar Backup ZIP</button>
                  <button class="btn btn-s" id="btn-consultar-arquivos-anuais">🗂️ Consultar Arquivos Anuais</button>
-                <input type="file" id="restore-input" accept=".json">
+                <input type="file" id="restore-input" accept=".zip,application/zip">
                </div>
                <div id="ayl-archive-list" style="margin-top:12px"></div>
             </div>
