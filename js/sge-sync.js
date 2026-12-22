@@ -1361,6 +1361,8 @@
     delete clean._syncCreatePending;
     delete clean._syncLegacyUnresolved;
     delete clean._syncLegacyNeedsReconcile;
+    delete clean._syncLegacyEditedFields;
+    delete clean._syncLegacyPreviousFields;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1372,7 +1374,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_syncCreatePending', '_syncLegacyUnresolved', '_syncLegacyNeedsReconcile', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_syncCreatePending', '_syncLegacyUnresolved', '_syncLegacyNeedsReconcile', '_syncLegacyEditedFields', '_syncLegacyPreviousFields', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1863,15 +1865,23 @@
                 const expected = {};
                 const remoteConflicts = {};
                 const changedFields = [];
+                const legacyEdited = new Set(Array.isArray(noteData._syncLegacyEditedFields) ? noteData._syncLegacyEditedFields : []);
+                const legacyPrevious = noteData._syncLegacyPreviousFields && typeof noteData._syncLegacyPreviousFields === 'object'
+                  ? noteData._syncLegacyPreviousFields : {};
                 if (remoteRow) {
-                  // Uma fila antiga não guarda a versão local anterior. Por isso,
-                  // diferenças local/remoto não podem ser atribuídas com segurança
-                  // a uma edição deste dispositivo: preservar ambos os valores.
+                  // Só é seguro atribuir uma diferença à edição local quando a
+                  // versão remota ainda coincide com o valor local anterior guardado.
                   _NOTE_SYNC_FIELDS.forEach(field => {
                     const localValue = noteData[field] === undefined ? null : noteData[field];
                     const remoteValue = remoteRow.data[field] === undefined ? null : remoteRow.data[field];
+                    const previousValue = legacyPrevious[field] === undefined ? null : legacyPrevious[field];
                     expected[field] = remoteValue;
-                    if (!Object.is(localValue, remoteValue)) remoteConflicts[field] = remoteValue;
+                    if (Object.is(localValue, remoteValue)) return;
+                    if (legacyEdited.has(field) && Object.is(previousValue, remoteValue)) {
+                      changedFields.push(field);
+                    } else {
+                      remoteConflicts[field] = remoteValue;
+                    }
                   });
                 } else {
                   // Sem linha remota, a criação é segura: não substitui dados existentes.
@@ -1886,6 +1896,8 @@
                   _syncRemoteConflicts: remoteConflicts,
                   _syncLegacyUnresolved: Object.keys(remoteConflicts).length > 0,
                   _syncLegacyNeedsReconcile: false,
+                  _syncLegacyEditedFields: [],
+                  _syncLegacyPreviousFields: {},
                   _syncCreatePending: !remoteRow,
                   _syncMutationId: noteData._syncMutationId || _newNoteMutationId(),
                   _updatedAt: Date.now()
@@ -2616,10 +2628,22 @@
     if (store === 'notas') {
       if (!previous) prepared._syncCreatePending = true;
       if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
-        // Um novo guardar é uma confirmação explícita dos valores locais desta nota.
-        // A baseline remota será lida antes do envio; nunca se inventa uma baseline local.
-        prepared._syncChangedFields = _NOTE_SYNC_FIELDS.slice();
+        // Registar apenas os campos alterados nesta gravação explícita. A versão
+        // anterior local permite provar a intenção apenas se o servidor ainda
+        // tiver exactamente esse valor; os restantes campos serão reconciliados
+        // como iguais ou conflitos, sem sobrescrita automática.
+        const editedFields = [];
+        const previousFields = {};
+        _NOTE_SYNC_FIELDS.forEach(field => {
+          const before = previous[field] === undefined ? null : previous[field];
+          const after = obj[field] === undefined ? null : obj[field];
+          previousFields[field] = before;
+          if (!Object.is(before, after)) editedFields.push(field);
+        });
+        prepared._syncChangedFields = [];
         prepared._syncExpectedFields = {};
+        prepared._syncLegacyEditedFields = editedFields;
+        prepared._syncLegacyPreviousFields = previousFields;
         prepared._syncLegacyUnresolved = true;
         prepared._syncLegacyNeedsReconcile = true;
         prepared._syncCreatePending = false;
@@ -2653,6 +2677,7 @@
       prepared._syncExpectedFields = expected;
       if (Object.keys(remoteConflicts).length) prepared._syncRemoteConflicts = remoteConflicts;
       else delete prepared._syncRemoteConflicts;
+      prepared._syncLegacyUnresolved = Object.keys(remoteConflicts).length > 0;
       prepared._syncMutationId = _newNoteMutationId();
     }
     return prepared;
@@ -2678,10 +2703,16 @@
         _sgeImportedNote: true,
         _syncLegacyUnresolved: true,
         _syncLegacyNeedsReconcile: true,
-        // A importação não fornece a baseline anterior da fila antiga.
-        // A reconciliação remota decidirá igualdade ou conflito por campo.
+        // Comparar a importação com a última versão local permite identificar
+        // apenas alterações explícitas; a reconciliação valida-as contra o servidor.
         _syncChangedFields: [],
         _syncExpectedFields: {},
+        _syncLegacyEditedFields: _NOTE_SYNC_FIELDS.filter(field =>
+          !Object.is(previous[field] === undefined ? null : previous[field], note[field] === undefined ? null : note[field])
+        ),
+        _syncLegacyPreviousFields: Object.fromEntries(_NOTE_SYNC_FIELDS.map(field => [
+          field, previous[field] === undefined ? null : previous[field]
+        ])),
         _syncCreatePending: false,
         _syncMutationId: _newNoteMutationId(),
         _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
@@ -2723,6 +2754,7 @@
       _syncExpectedFields: expected,
       _syncCreatePending: !previous,
       ...(Object.keys(remoteConflicts).length ? { _syncRemoteConflicts: remoteConflicts } : {}),
+      _syncLegacyUnresolved: Object.keys(remoteConflicts).length > 0,
       _syncMutationId: _newNoteMutationId(),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
     };
