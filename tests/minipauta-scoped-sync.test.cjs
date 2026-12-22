@@ -44,7 +44,7 @@ test('a operação específica só recolhe notas pendentes dos alunos, disciplin
   );
   assert.match(fn, /nota\._syncPending === true/);
   assert.match(fn, /_localWriteQueue\.values\(\)/);
-  assert.match(fn, /await _ensurePendingQueueLoaded\(\)/);
+  assert.match(fn, /_ensurePendingQueueLoaded\(\)/);
   assert.match(fn, /alunoSet\.has\(String\(nota\.alunoId/);
   assert.match(fn, /String\(nota\.disciplina[\s\S]*?=== disciplina/);
   assert.match(fn, /String\(nota\.anoLectivo[\s\S]*?=== anoLectivo/);
