@@ -10,7 +10,10 @@
   "background_color": "#0f172a",
   "theme_color": "#4a8cff",
   "lang": "pt",
-  "categories": ["education", "productivity"],
+  "categories": [
+    "education",
+    "productivity"
+  ],
   "prefer_related_applications": false,
   "icons": [
     {
@@ -77,37 +80,79 @@
       "short_name": "Matrícula",
       "description": "Registar novo aluno",
       "url": "/?tab=matricula",
-      "icons": [{ "src": "/icons/icon-96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
     },
     {
       "name": "📊 Mini-Pautas",
       "short_name": "Pautas",
       "description": "Lançar notas",
       "url": "/?tab=minipautas",
-      "icons": [{ "src": "/icons/icon-96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
     },
     {
       "name": "👥 Lista de Alunos",
       "short_name": "Alunos",
       "description": "Consultar alunos",
       "url": "/?tab=alunos",
-      "icons": [{ "src": "/icons/icon-96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
     },
     {
       "name": "📢 Comunicados",
       "short_name": "Avisos",
       "description": "Ver comunicados",
       "url": "/?tab=comunicados",
-      "icons": [{ "src": "/icons/icon-96.png", "sizes": "96x96" }]
+      "icons": [
+        {
+          "src": "/icons/icon-96.png",
+          "sizes": "96x96"
+        }
+      ]
     }
   ],
   "related_applications": [],
   "launch_handler": {
-    "client_mode": ["focus-existing", "auto"]
+    "client_mode": [
+      "focus-existing",
+      "auto"
+    ]
   },
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "handle_links": "preferred",
   "edge_side_panel": {
     "preferred_width": 320
-  }
+  },
+  "screenshots": [
+    {
+      "src": "/screenshots/sge-dashboard-desktop.webp",
+      "sizes": "1280x720",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Painel principal do SGE no computador"
+    },
+    {
+      "src": "/screenshots/sge-dashboard-mobile.webp",
+      "sizes": "720x1606",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "Painel principal do SGE no telemóvel"
+    }
+  ]
 }
