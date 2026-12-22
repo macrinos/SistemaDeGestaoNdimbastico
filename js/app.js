@@ -7527,9 +7527,9 @@ async function loadMP(){
     +'</div></div>';
   
   if (podeEditar) {
-    // Guardar referência das notas alteradas localmente
-    const notasAlteradas = new Map(); // key: aid_disc_campo -> valor
-    
+    // Aguardar gravações locais iniciadas pelo evento change antes de sincronizar.
+    const _mpPendingSavePromises = new Set();
+
     cont.querySelectorAll('.ni:not(.calc)').forEach(inp=>{
       // Actualizar MT em tempo real enquanto digita (input event)
       inp.addEventListener('input', () => {
@@ -7563,13 +7563,14 @@ async function loadMP(){
           if (mtEl) mtEl.value = '--'; // não calcula MT enquanto houver erro
         }
         
-        // Marcar como alterado
-        const key = inp.dataset.aid + '_' + d + '_' + inp.dataset.campo;
-        notasAlteradas.set(key, inp.value === '' ? null : parseFloat(inp.value));
       });
       
       // Guardar no IndexedDB local apenas (sem sync) ao sair do campo
       inp.addEventListener('change', async () => {
+        let concluirGravacao;
+        const gravacaoPendente = new Promise(resolve => { concluirGravacao = resolve; });
+        _mpPendingSavePromises.add(gravacaoPendente);
+        try {
         const v = inp.value === '' ? null : parseFloat(inp.value);
         const isMac = inp.dataset.campo.startsWith('mac');
         const isNpt = inp.dataset.campo.startsWith('npt');
@@ -7651,35 +7652,53 @@ async function loadMP(){
         } else {
           toast('Erro: função salvarNotaLocal não disponível', 'error');
         }
+        } finally {
+          concluirGravacao();
+          _mpPendingSavePromises.delete(gravacaoPendente);
+        }
       });
     });
     
-    // Botão "Salvar Notas" - força sync imediato
+    // Sincronizar exclusivamente as notas pendentes desta Mini-Pauta e trimestre.
     const btnSalvar = document.getElementById('btn-salvar-notas-mp');
     if (btnSalvar) {
       btnSalvar.addEventListener('click', async () => {
-        if (notasAlteradas.size === 0) {
-          toast('Nenhuma alteração para sincronizar.', 'info');
-          return;
-        }
-        
         btnSalvar.disabled = true;
         btnSalvar.textContent = '⏳ A sincronizar...';
-        
+        const camposEditaveis = Array.from(cont.querySelectorAll('.ni:not(.calc)'));
+        const estadoDisabled = camposEditaveis.map(inp => inp.disabled);
+        camposEditaveis.forEach(inp => { inp.disabled = true; });
+
         try {
-          if (!window.SGESync || typeof window.SGESync.flushPendentes !== 'function') {
-            throw new Error('O serviço de sincronização ainda não está disponível.');
+          if (!window.SGESync || typeof window.SGESync.flushNotasMiniPauta !== 'function') {
+            throw new Error('O serviço de sincronização específica da Mini-Pauta ainda não está disponível.');
           }
-          const resultado = await window.SGESync.flushPendentes(false);
-          const falhas = resultado && resultado.alteracoes && resultado.alteracoes.falhas
-            ? resultado.alteracoes.falhas.length : 0;
-          if (falhas) throw new Error(falhas + ' lote(s) continuam pendentes. Verifique a ligação e as permissões.');
-          notasAlteradas.clear();
-          toast('✅ Notas pendentes sincronizadas com o Supabase.', 'success');
+          const savesEmCurso = Array.from(_mpPendingSavePromises);
+          if (savesEmCurso.length) await Promise.all(savesEmCurso);
+          const resultado = await window.SGESync.flushNotasMiniPauta({
+            alunoIds: alunos.map(a => String(a.id)),
+            disciplina: String(d),
+            anoLectivo: String(S.ano),
+            trimestre: parseInt(tri, 10)
+          });
+          const falhas = Array.isArray(resultado && resultado.falhas) ? resultado.falhas.length : 0;
+          if (falhas) {
+            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.');
+          }
+          const enviados = Number(resultado && resultado.enviados) || 0;
+          const pendentes = Number(resultado && resultado.pendentes) || 0;
+          if (enviados) {
+            toast('✅ ' + enviados + ' nota(s) do ' + tri + 'º trimestre desta Mini-Pauta sincronizadas.' +
+              (pendentes ? ' ' + pendentes + ' registo(s) continuam pendentes por conterem outras alterações.' : ''),
+              'success', 6000);
+          } else {
+            toast('Não existem valores pendentes do trimestre seleccionado nesta Mini-Pauta.' + (pendentes ? ' Há ' + pendentes + ' registo(s) com outras alterações ainda pendentes.' : ''), 'info');
+          }
         } catch(e) {
-          console.error('[btnSalvar]', e);
-          toast('Não foi possível sincronizar todas as notas: ' + (e.message || e), 'error', 7000);
+          console.error('[btnSalvar Mini-Pauta]', e);
+          toast('Não foi possível sincronizar as notas desta Mini-Pauta: ' + (e.message || e), 'error', 7000);
         } finally {
+          camposEditaveis.forEach((inp, i) => { inp.disabled = estadoDisabled[i]; });
           btnSalvar.disabled = false;
           btnSalvar.textContent = '☁️ Sincronizar notas pendentes';
         }

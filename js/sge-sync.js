@@ -1089,6 +1089,7 @@
   let _priorityNotesFlush = null;
   let _priorityNotesRetryTimer = null;
   let _priorityNotesRetryDelay = 5000;
+  let _miniPautaFlush = null;
   const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
@@ -1691,7 +1692,9 @@
   }
 
   async function sincronizarNotasIncremental(options = {}) {
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { ok: false, recebidos: 0, falhas: 1, blocked: true };
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     const fb = _SB();
     const client = fb && fb.db && fb.db._supabaseClient;
     if (!client || typeof client.from !== 'function' || !_isOnline()) {
@@ -1827,6 +1830,10 @@
   }
 
   async function sincronizarNotasImportadas(options = {}) {
+    if (_miniPautaFlush) {
+      _agendarNovaTentativaNotasImportadas(1500);
+      return { enviados: 0, falhas: [], pendentes: 0, skipped: true, reason: 'mini-pauta-sync-in-progress' };
+    }
     if (_priorityNotesFlush) return _priorityNotesFlush;
     _priorityNotesFlush = (async () => {
       await _loadPersistedWriteQueue();
@@ -1875,8 +1882,217 @@
     return _priorityNotesFlush;
   }
 
+
+  function _miniPautaNoteEquivalent(local, remote) {
+    if (!local || !remote) return false;
+    const left = _syncComparableValue(local);
+    const right = _syncComparableValue(remote);
+    ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'].forEach(key => {
+      if (left[key] === undefined || left[key] === null) left[key] = null;
+      if (right[key] === undefined || right[key] === null) right[key] = null;
+    });
+    try { return JSON.stringify(left) === JSON.stringify(right); }
+    catch (_) { return false; }
+  }
+
+  async function _miniPautaClearIfUnchanged(snapshot) {
+    if (!snapshot || !snapshot.id) return false;
+    const id = String(snapshot.id);
+    const key = 'notas/' + id;
+    const current = await _dbGet('notas', id).catch(() => null);
+    if (!current || !current._syncPending || current._updatedAt !== snapshot._updatedAt) return false;
+
+    await _clearLocalPending({ store: 'notas', table: 'notas', id, data: current });
+    const after = await _dbGet('notas', id).catch(() => null);
+    if (!after) return false;
+    if (after._syncPending) {
+      const latest = { store: 'notas', table: 'notas', id, data: after };
+      _localWriteQueue.set(key, latest);
+      await _persistQueueItem(latest);
+      return false;
+    }
+
+    _localWriteQueue.delete(key);
+    await _dbDel('sync_queue', key).catch(() => {});
+    return true;
+  }
+
+  async function flushNotasMiniPauta(options = {}) {
+    if (_miniPautaFlush) {
+      return { enviados: 0, ignorados: 0, falhas: [{ error: new Error('Já existe uma sincronização de Mini-Pauta em curso.') }], pendentes: 0, busy: true };
+    }
+    if (_localWriteFlush || _fullSyncPromise || _syncEmCurso || _priorityNotesFlush) {
+      return {
+        enviados: 0, ignorados: 0,
+        falhas: [{ error: new Error('Já existe outra sincronização em curso. Aguarde e tente novamente.') }],
+        pendentes: 0, busy: true
+      };
+    }
+
+    _miniPautaFlush = (async () => {
+      if (!(await _ensureResetGeneration())) {
+        throw new Error('A geração de segurança não foi validada. As notas permanecem guardadas localmente.');
+      }
+
+      const fb = _SB();
+      const client = fb && fb.db && fb.db._supabaseClient;
+      if (!client || typeof client.from !== 'function' || typeof client.rpc !== 'function' || !_isOnline()) {
+        throw new Error('Supabase indisponível ou sem ligação à Internet.');
+      }
+      if (!_currentUser()) throw new Error('Não existe uma sessão autenticada.');
+
+      if (!client.auth || typeof client.auth.getSession !== 'function') {
+        throw new Error('O cliente Supabase não disponibiliza a sessão autenticada.');
+      }
+      const { data: authData, error: authError } = await client.auth.getSession();
+      if (authError) throw authError;
+      if (!authData || !authData.session) throw new Error('A sessão Supabase expirou. Entre novamente no sistema.');
+
+      const alunoIds = [...new Set((Array.isArray(options.alunoIds) ? options.alunoIds : [])
+        .map(value => String(value || '').trim()).filter(Boolean))];
+      const disciplina = String(options.disciplina || '').trim();
+      const anoLectivo = String(options.anoLectivo || '').trim();
+      const trimestre = Number(options.trimestre);
+      if (!alunoIds.length || alunoIds.length > 1000 || !disciplina || !anoLectivo || ![1,2,3].includes(trimestre)) {
+        throw new Error('O contexto da Mini-Pauta é inválido ou está incompleto.');
+      }
+
+      const alunoSet = new Set(alunoIds);
+      const campos = ['mac' + trimestre, 'npt' + trimestre, 'mt' + trimestre];
+      const notasLocais = await _dbAll('notas');
+      const pendentes = (notasLocais || []).filter(nota =>
+        nota && nota._syncPending === true && nota.id &&
+        alunoSet.has(String(nota.alunoId || '')) &&
+        String(nota.disciplina || '').trim() === disciplina &&
+        String(nota.anoLectivo || '').trim() === anoLectivo
+      );
+
+      if (!pendentes.length) {
+        return { enviados: 0, ignorados: 0, falhas: [], pendentes: 0 };
+      }
+
+      const remotas = new Map();
+      for (let offset = 0; offset < pendentes.length; offset += 200) {
+        const lote = pendentes.slice(offset, offset + 200);
+        const ids = [...new Set(lote.map(nota => String(nota.id)))];
+        const { data, error } = await client.from('notas').select('id,data').in('id', ids);
+        if (error) throw new Error('Não foi possível verificar as notas no servidor: ' + error.message);
+        for (const row of data || []) {
+          if (row && row.id && row.data && typeof row.data === 'object') {
+            remotas.set(String(row.id), { ...row.data, id: String(row.id) });
+          }
+        }
+      }
+
+      const itens = [];
+      let ignorados = 0;
+      let limpos = 0;
+      for (const nota of pendentes) {
+        const id = String(nota.id);
+        const remota = remotas.get(id) || null;
+        const fields = {};
+        const expected = {};
+        campos.forEach(campo => {
+          fields[campo] = nota[campo] === undefined ? null : nota[campo];
+          expected[campo] = remota && remota[campo] !== undefined ? remota[campo] : null;
+        });
+
+        const iguaisNoTrimestre = !!remota && campos.every(campo => {
+          const localValue = fields[campo];
+          const remoteValue = expected[campo];
+          return localValue === remoteValue;
+        });
+        const semValoresParaCriar = !remota && campos.every(campo => fields[campo] === null);
+        if (iguaisNoTrimestre || semValoresParaCriar) {
+          ignorados++;
+          if (remota && _miniPautaNoteEquivalent(nota, remota)) {
+            if (await _miniPautaClearIfUnchanged(nota)) limpos++;
+          }
+          continue;
+        }
+
+        itens.push({
+          id,
+          alunoId: String(nota.alunoId),
+          disciplina,
+          anoLectivo,
+          trimestre,
+          expected: remota ? expected : null,
+          fields,
+          updatedAt: Number(nota._updatedAt) > 0 ? Number(nota._updatedAt) : Date.now(),
+          updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
+          updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
+          updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
+        });
+      }
+
+      let enviados = 0;
+      const falhas = [];
+      for (let offset = 0; offset < itens.length; offset += 100) {
+        const lote = itens.slice(offset, offset + 100);
+        let resultados;
+        try {
+          const { data, error } = await client.rpc('sge_sync_minipauta_notes', { p_notes: lote });
+          if (error) throw error;
+          if (!Array.isArray(data)) throw new Error('O servidor devolveu uma confirmação inválida para a Mini-Pauta.');
+          resultados = data;
+        } catch (error) {
+          lote.forEach(item => falhas.push({ id: item.id, error }));
+          continue;
+        }
+
+        const porId = new Map(resultados.map(item => [String(item && item.id || ''), item]));
+        for (const item of lote) {
+          const resultado = porId.get(item.id);
+          if (!resultado || !['updated','inserted'].includes(resultado.status) ||
+              !resultado.data || typeof resultado.data !== 'object') {
+            falhas.push({
+              id: item.id,
+              error: new Error(resultado && resultado.status === 'conflict'
+                ? 'A nota foi alterada no servidor durante a sincronização. Reabra a Mini-Pauta e tente novamente.'
+                : (resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
+            });
+            continue;
+          }
+
+          enviados++;
+          const atual = await _dbGet('notas', item.id).catch(() => null);
+          if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt)) {
+            const notaServidor = { ...resultado.data, id: item.id };
+            if (_miniPautaNoteEquivalent(atual, notaServidor)) {
+              if (await _miniPautaClearIfUnchanged(atual)) limpos++;
+            } else {
+              const fila = { store: 'notas', table: 'notas', id: item.id, data: atual };
+              _localWriteQueue.set('notas/' + item.id, fila);
+              await _persistQueueItem(fila);
+            }
+          }
+        }
+      }
+
+      if (enviados || limpos) {
+        _invalidarCache('notas');
+        if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+          window.DataManager.invalidar('notas');
+        }
+        if (enviados && typeof window._quotaAddOps === 'function') window._quotaAddOps(enviados);
+      }
+
+      return {
+        enviados,
+        ignorados,
+        falhas,
+        pendentes: Math.max(0, pendentes.length - limpos)
+      };
+    })().finally(() => { _miniPautaFlush = null; });
+
+    return _miniPautaFlush;
+  }
+
   async function _flushLocalWriteQueue(silent) {
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (_localWriteFlush) return _localWriteFlush;
     if (_fullSyncPromise || _syncEmCurso) {
       clearTimeout(_localWriteTimer);
@@ -1886,6 +2102,7 @@
       return { enviados: 0, falhas: [] };
     }
     await _loadPersistedWriteQueue();
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
@@ -2044,7 +2261,9 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (_fullSyncPromise) return _fullSyncPromise;
     const opts = options || {};
     const fb = _SB();
@@ -2225,6 +2444,7 @@
     sincronizarTudo,
     sincronizarNotasIncremental,
     sincronizarNotasImportadas,
+    flushNotasMiniPauta,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
@@ -2232,7 +2452,9 @@
     registarConfigPendente,
     registarEliminacao,
     flushPendentes: async function (silent) {
+      if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
       await _loadPersistedWriteQueue();
+      if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
       const eliminacoes = await _flushPendingDeletes();
       const alteracoes = await _flushLocalWriteQueue(silent);
       return { eliminacoes, alteracoes };

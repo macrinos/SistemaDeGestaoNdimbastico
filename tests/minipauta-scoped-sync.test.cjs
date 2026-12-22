@@ -1,0 +1,74 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
+const sync = fs.readFileSync(path.join(root, 'js', 'sge-sync.js'), 'utf8');
+const migration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261223040000_sge_minipauta_scoped_note_sync.sql'),
+  'utf8'
+);
+
+function section(source, startMarker, endMarker) {
+  const start = source.indexOf(startMarker);
+  const end = source.indexOf(endMarker, start);
+  assert.ok(start >= 0 && end > start, 'Secção não encontrada: ' + startMarker);
+  return source.slice(start, end);
+}
+
+test('o botão da Mini-Pauta envia o contexto exacto da pauta aberta', () => {
+  const handler = section(
+    app,
+    "const btnSalvar = document.getElementById('btn-salvar-notas-mp');",
+    "// ── Botão \"Lançar Nota do Exame\""
+  );
+  assert.match(handler, /flushNotasMiniPauta/);
+  assert.match(handler, /alunoIds:\s*alunos\.map\(a\s*=>\s*String\(a\.id\)\)/);
+  assert.match(handler, /disciplina:\s*String\(d\)/);
+  assert.match(handler, /anoLectivo:\s*String\(S\.ano\)/);
+  assert.match(handler, /trimestre:\s*parseInt\(tri, 10\)/);
+  assert.match(handler, /Promise\.all\(savesEmCurso\)/);
+  assert.match(app, /_mpPendingSavePromises = new Set\(\)/);
+  assert.doesNotMatch(handler, /flushPendentes|flushEliminacoes/);
+});
+
+test('a operação específica só recolhe notas pendentes dos alunos, disciplina e ano seleccionados', () => {
+  const fn = section(
+    sync,
+    'async function flushNotasMiniPauta(options = {})',
+    'async function _flushLocalWriteQueue(silent)'
+  );
+  assert.match(fn, /nota\._syncPending === true/);
+  assert.match(fn, /alunoSet\.has\(String\(nota\.alunoId/);
+  assert.match(fn, /String\(nota\.disciplina[\s\S]*?=== disciplina/);
+  assert.match(fn, /String\(nota\.anoLectivo[\s\S]*?=== anoLectivo/);
+  assert.match(fn, /_ensureResetGeneration/);
+  assert.match(fn, /auth\.getSession/);
+  assert.match(fn, /client\.rpc\('sge_sync_minipauta_notes'/);
+  assert.doesNotMatch(fn, /_sendLocalRecords|_flushPendingDeletes|flushPendentes/);
+});
+
+test('a API específica é exportada sem substituir a sincronização global', () => {
+  assert.match(sync, /flushNotasMiniPauta,/);
+  assert.match(sync, /flushPendentes:\s*async function/);
+  assert.match(sync, /_flushPendingDeletes\(\)/);
+  assert.match(sync, /_flushLocalWriteQueue\(silent\)/);
+});
+
+test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos do trimestre', () => {
+  assert.match(migration, /SECURITY INVOKER/i);
+  assert.match(migration, /SET search_path = ''/i);
+  assert.match(migration, /v_keys := ARRAY\[/);
+  assert.match(migration, /NOT \(v_fields \?& v_keys\)/);
+  assert.match(migration, /n\.data\s*\|\|\s*v_fields/);
+  assert.match(migration, /IS NOT DISTINCT FROM COALESCE\(v_expected/);
+  assert.match(migration, /ON CONFLICT \(id\) DO NOTHING/);
+  assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
+  assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
+  assert.doesNotMatch(migration, /SECURITY DEFINER/i);
+  assert.match(migration, /EXCEPTION WHEN OTHERS THEN[\s\S]*v_status := 'error'/);
+});
