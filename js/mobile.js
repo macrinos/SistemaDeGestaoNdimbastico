@@ -375,7 +375,7 @@ function _initMobileNav() {
             throw new Error(reason);
           }
         }
-        const result = await service.sincronizarTudo({ silent: false });
+        const result = await service.sincronizarTudo({ silent: false, pendingOnly: true });
         const pending = typeof service.flushPendentes === 'function'
           ? await service.flushPendentes(false) : null;
         const failedFull = Number(result && result.falhas || 0);
