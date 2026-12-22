@@ -207,7 +207,7 @@
   function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
     const out = headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
-    group.alunos.forEach((student,i)=>{
+    group.alunos.slice(offset,offset+60).forEach((student,i)=>{
       const row=18+i, isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function' &&
         window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
@@ -240,9 +240,9 @@
     if(images['image2.png']) html+='<img class="model-img img-two" src="'+images['image2.png']+'" alt="">';
     return html;
   }
-  function renderPage(template, group, tri, notes, school) {
-    const overrides=groupOverrides(group,tri,notes,0,true,school);
-    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+buildRows(template,78,80,overrides);
+  function renderPage(template, group, tri, notes, school, offset, last) {
+    const overrides=groupOverrides(group,tri,notes,offset,last,school);
+    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+(last?buildRows(template,78,80,overrides):'');
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
       const width=colWidth(template,i+1);
@@ -295,7 +295,9 @@
     const pages=[];
     for(const group of groups){
       if(!group.disciplinas.length) throw new Error('A turma '+group.classe+' / '+group.turma+' não tem disciplinas configuradas.');
-      pages.push(renderPage(template,group,tri,notes,school));
+      if(group.disciplinas.length>12) throw new Error('A turma '+group.classe+' / '+group.turma+' tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
+      const pageCount=Math.ceil(group.alunos.length/60);
+      for(let page=0;page<pageCount;page++) pages.push(renderPage(template,group,tri,notes,school,page*60,page===pageCount-1));
     }
     const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Pautas Trimestrais</title><style>'+css()+'</style></head><body>'+pages.join('')+
       '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
