@@ -70,4 +70,5 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
   assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
   assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
   assert.doesNotMatch(migration, /SECURITY DEFINER/i);
+  assert.match(migration, /EXCEPTION WHEN OTHERS THEN[\s\S]*v_status := 'error'/);
 });
