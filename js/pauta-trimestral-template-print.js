@@ -378,6 +378,7 @@
     const relsDoc = parser.parseFromString(await zip.file(relsPath).async('text'),'application/xml');
     const typesDoc = parser.parseFromString(await zip.file('[Content_Types].xml').async('text'),'application/xml');
     const sheets = workbookDoc.getElementsByTagName('sheets')[0];
+    while (sheets.firstChild) sheets.removeChild(sheets.firstChild);
     const relationships = relsDoc.getElementsByTagName('Relationships')[0];
     const overridesNode = typesDoc.getElementsByTagName('Types')[0];
     const sheetRelType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
@@ -396,12 +397,12 @@
         const sheetPath = 'xl/worksheets/sheet' + sheetIndex + '.xml';
         zip.file(sheetPath,new XMLSerializer().serializeToString(sheetDoc));
         if (sheetIndex > 1) {
-          const rel = parser.parseFromString('<Relationship xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Id="rId' + (sheetIndex+1) + '" Type="' + sheetRelType + '" Target="worksheets/sheet' + sheetIndex + '.xml"/>','application/xml').documentElement;
+          const rel = parser.parseFromString('<Relationship xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Id="rId' + sheetIndex + '" Type="' + sheetRelType + '" Target="worksheets/sheet' + sheetIndex + '.xml"/>','application/xml').documentElement;
           relationships.appendChild(rel);
           const override = parser.parseFromString('<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/xl/worksheets/sheet' + sheetIndex + '.xml" ContentType="' + sheetContentType + '"/>','application/xml').documentElement;
           overridesNode.appendChild(override);
         }
-        const sheet = parser.parseFromString('<sheet xmlns="' + NS + '" name="' + esc(sheetName) + '" sheetId="' + sheetIndex + '" r:id="rId' + (sheetIndex+1) + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>','application/xml').documentElement;
+        const sheet = parser.parseFromString('<sheet xmlns="' + NS + '" name="' + esc(sheetName) + '" sheetId="' + sheetIndex + '" r:id="rId' + sheetIndex + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>','application/xml').documentElement;
         sheets.appendChild(sheet);
         const templateRels = template.zip.file('xl/worksheets/_rels/sheet1.xml.rels');
         if (templateRels) zip.file('xl/worksheets/_rels/sheet' + sheetIndex + '.xml.rels',await templateRels.async('uint8array'));
@@ -419,7 +420,8 @@
     setTimeout(()=>URL.revokeObjectURL(url),1500);
     if(typeof window.toast==='function') window.toast(sheetIndex + ' pauta(s) exportada(s) para um único ficheiro Excel.','success');
   }
-\n  async function run(all) {
+
+  async function run(all) {
     if(busy) return;
     if(window.currentUser && window.currentUser.role!=='admin'){
       if(typeof window.toast==='function') window.toast('Apenas administradores podem exportar pautas.','error');
@@ -436,7 +438,14 @@
       finally { busy = false; }
       return;
     }
-    if (all) {\n      busy = true;\n      try { await exportAllGroups(tri); }\n      catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação de todas as pautas:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar todas as pautas.', 'error'); }\n      finally { busy = false; }\n      return;\n    }\n    const win=window.open('','_blank','width=1100,height=900');
+    if (all) {
+      busy = true;
+      try { await exportAllGroups(tri); }
+      catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação de todas as pautas:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar todas as pautas.', 'error'); }
+      finally { busy = false; }
+      return;
+    }
+    const win=window.open('','_blank','width=1100,height=900');
     if(!win){if(typeof window.toast==='function')window.toast('Permita janelas pop-up para imprimir.','warning');return;}
     busy=true;
     try{
