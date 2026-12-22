@@ -49,7 +49,9 @@ test('a operação específica só recolhe notas pendentes dos alunos, disciplin
   assert.match(fn, /String\(nota\.disciplina[\s\S]*?=== disciplina/);
   assert.match(fn, /String\(nota\.anoLectivo[\s\S]*?=== anoLectivo/);
   assert.match(fn, /_ensureResetGeneration/);
-  assert.match(fn, /expected:\s*null/);
+  assert.match(fn, /expected: Object\.fromEntries\(/);
+  assert.match(fn, /nota\._syncExpectedFields/);
+  assert.match(fn, /mutationId: String\(nota\._syncMutationId/);
   assert.match(fn, /client\.rpc\('sge_sync_minipauta_notes'/);
   assert.doesNotMatch(fn, /_dbAll\(['"]notas['"]\)|client\.from|auth\.getSession/);
   assert.doesNotMatch(fn, /_sendLocalRecords|_flushPendingDeletes|flushPendentes/);
