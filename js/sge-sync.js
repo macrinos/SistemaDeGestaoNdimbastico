@@ -1251,10 +1251,11 @@
     }
 
     const currentUser = _currentUser();
-    const scopeChanged = !_isAdmin() && currentUser && [...latest.values()].some(event =>
-      event.table_name === 'scope' &&
-      (!event.scope_user_id || String(event.scope_user_id) === String(currentUser.id))
+    const scopeEvents = [...latest.values()].filter(event => event.table_name === 'scope');
+    const scopeChanged = !_isAdmin() && currentUser && scopeEvents.some(event =>
+      event.scope_user_id && String(event.scope_user_id) === String(currentUser.id)
     );
+
     if (scopeChanged) {
       for (const store of ['alunos','notas']) {
         const rows = await _dbAll(store).catch(() => []);
@@ -1262,6 +1263,20 @@
           if (row && row.id) await _dbDel(store, row.id).catch(() => {});
         }
         _invalidarCache(store);
+      }
+      for (const store of ['alunos','notas']) {
+        for (const item of await _dbAll('sync_queue').catch(() => [])) {
+          if (item && item.store === store && item.id) {
+            _localWriteQueue.delete(item.table + '/' + item.recordId);
+            await _dbDel('sync_queue', item.id).catch(() => {});
+          }
+        }
+        for (const item of await _dbAll('sync_deletions').catch(() => [])) {
+          if (item && item.store === store && item.id) await _dbDel('sync_deletions', item.id).catch(() => {});
+        }
+      }
+      for (const [key, item] of _localWriteQueue) {
+        if (item && (item.store === 'alunos' || item.store === 'notas')) _localWriteQueue.delete(key);
       }
       const uid = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '_');
       const prefix = _SYNC_CURSOR_PREFIX + uid + '_';
@@ -1272,6 +1287,32 @@
         }
       } catch(_) {}
       return { ok: true, recebidos: total, aplicados: 0, cursor: cursorMax, requiresBootstrap: true };
+    }
+
+    // Alterações de turma/classe de um aluno invalidam apenas esse aluno e
+    // as respectivas notas; os restantes registos locais e pendentes mantêm-se.
+    for (const event of scopeEvents) {
+      if (event.scope_user_id || !event.record_id || event.record_id === '*') continue;
+      const alunoId = String(event.record_id);
+      await _dbDel('alunos', alunoId).catch(() => {});
+      const notasLocais = await _dbAll('notas').catch(() => []);
+      for (const nota of notasLocais || []) {
+        if (!nota || String(nota.alunoId || '') !== alunoId) continue;
+        const notaId = String(nota.id || '');
+        if (notaId) {
+          _localWriteQueue.delete('notas/' + notaId);
+          await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
+          await _dbDel('notas', notaId).catch(() => {});
+        }
+      }
+      const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
+      for (const item of eliminacoes || []) {
+        if (item && item.store === 'notas' && String(item.recordId) === alunoId && item.id) {
+          await _dbDel('sync_deletions', item.id).catch(() => {});
+        }
+      }
+      _invalidarCache('alunos');
+      _invalidarCache('notas');
     }
 
     const grouped = new Map();
