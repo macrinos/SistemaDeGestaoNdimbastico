@@ -733,10 +733,11 @@ function parseXl(ws){
   const block={nome,disc:'',g:[]},end=Math.min(col+10,Math.max(...rows.map(x=>x.cells.length),col+1));
   let headerAt=-1;
   rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
+   const blockText=item.cells.slice(col,end).filter(Boolean).join(' ');
+   if(/HORAS/i.test(blockText)&&/TEMPOS/i.test(blockText))headerAt=item.r;
    for(let j=col;j<end;j++){
     const text=String(item.cells[j]||'');
     if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').trim();
-    if(/HORAS/i.test(text)&&/TEMPOS/i.test(text))headerAt=item.r;
    }
   });
   if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=headerAt+14).forEach(item=>{
