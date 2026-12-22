@@ -2037,7 +2037,7 @@
     _ultimaSyncCompleta = 0;
     _ultimaVerificacaoComparativa = 0;
     await window.dbClearLocalOnly(['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue']);
-    _invalidarCache();
+    try { _invalidarCache(); } catch (_) {}
     return { ok: true };
   }
 
