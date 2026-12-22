@@ -398,8 +398,9 @@ const dbGet = async (store, key) => {
 const dbPut = async (store, obj) => {
   const syncApi = window.SGESync;
   const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
+  const anterior = (!remoto && store === 'notas' && obj && obj.id) ? await dbGet('notas', obj.id) : null;
   const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
-    ? syncApi.prepararGravacaoLocal(store, obj) : obj;
+    ? syncApi.prepararGravacaoLocal(store, obj, anterior) : obj;
   const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     await Promise.resolve(syncApi.registarAlteracao(store, preparado)).catch(error => {
