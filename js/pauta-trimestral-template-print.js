@@ -255,10 +255,10 @@
   function schoolInfo() {
     const s=window.S||{};
     return {
-      country:s.pais || 'REPÚBLICA DE ANGOLA',
-      province:s.provincia ? 'GOVERNO PROVINCIAL DE '+String(s.provincia).toUpperCase() : '',
-      education:s.gabinete || s.direccaoProvincial || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
-      name:s.escola || s.nomeEscola || s.colegio || s.nomeColegio || ''
+      country:s.cab1 || 'REPÚBLICA DE ANGOLA',
+      province:s.cab2 || 'GOVERNO PROVINCIAL DE BENGUELA',
+      education:[s.cab3,s.cab4].filter(Boolean).join(' · ') || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
+      name:s.cab5 || s.escola || 'ESTABELECIMENTO DE ENSINO'
     };
   }
   function css() {
