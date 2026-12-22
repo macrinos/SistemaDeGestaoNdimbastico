@@ -127,7 +127,26 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
-function matchP(name){const a=tk(name);if(!a.length)return null;let best=null,bs=0,tie=false;DB.profs.forEach(p=>{const b=tk(p.nome),s=a.filter(t=>b.includes(t)).length,f=a[0]===b[0];if(!f&&s<2)return;const sc=s+(f?1:0);if(sc>bs){best=p;bs=sc;tie=false}else if(sc===bs)tie=true});return tie||bs<2?null:best}
+function matchP(name){
+ const nameTokens=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim().split(' ').filter(t=>t&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
+ const tokens=nameTokens(name),profiles=DB.profs.filter(p=>!p.func&&p.nome);
+ if(tokens.length<2)return null;
+ const similar=(a,b)=>!!a&&!!b&&(a===b||a.startsWith(b)||b.startsWith(a)),first=tokens[0],last=tokens[tokens.length-1],ranked=[];
+ profiles.forEach(p=>{
+  const full=nameTokens(p.nome);if(full.length<2)return;
+  if(!similar(first,full[0])||!similar(last,full[full.length-1]))return;
+  const used=new Set([0,full.length-1]);let hits=2;
+  tokens.slice(1,-1).forEach(token=>{
+   const index=full.findIndex((candidate,i)=>!used.has(i)&&similar(token,candidate));
+   if(index>=0){used.add(index);hits++}
+  });
+  ranked.push({p,hits});
+ });
+ if(!ranked.length)return null;
+ ranked.sort((a,b)=>b.hits-a.hits);
+ if(ranked.length>1&&ranked[0].hits===ranked[1].hits)return null;
+ return ranked[0].p;
+}
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
 const dtLabel=p=>{const e=Object.entries(DB.dtm).find(([,v])=>v==p.id);return e?e[0]:''};
 const ts=d=>{if(!d)return'';const a=new Date(d),n=new Date();if(isNaN(a))return'';let y=n.getFullYear()-a.getFullYear();if(n<new Date(n.getFullYear(),a.getMonth(),a.getDate()))y--;if(y<0)return'';if(y<1){const m=(n.getFullYear()-a.getFullYear())*12+n.getMonth()-a.getMonth()-(n.getDate()<a.getDate()?1:0);return Math.max(m,0)+' Meses'}return y+(y===1?' Ano':' Anos')};
