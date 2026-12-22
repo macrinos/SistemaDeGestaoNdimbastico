@@ -86,7 +86,7 @@ test('falha ou execução ignorada na reconciliação inicial impede falso suces
   const initial = sync.slice(start, end);
   assert.match(initial, /return \{ ok: false, skipped: true, reason: 'offline-or-unavailable' \}/);
   assert.match(initial, /return \{ ok: false, skipped: true, reason: 'sync-in-progress' \}/);
-  assert.match(initial, /if \(!\(options && options\.manual\) && agora - _ultimaSyncCompleta/);
+  assert.match(initial, /if \(!\(options && \(options\.manual \|\| options\.force\)\) && agora - _ultimaSyncCompleta/);
   assert.match(initial, /return \{ ok: true, recebidos: novosTotal \}/);
   assert.match(initial, /catch\(e\)\s*\{[\s\S]*?throw e;\s*\} finally/);
   assert.match(mobile, /let initial = await service\.sincronizarAgora\(\{ manual: true \}\s*\)/);
@@ -149,19 +149,19 @@ test('notificações toast têm fecho manual e remoção automática', () => {
   assert.match(body, /removalTimer = setTimeout\(removeToast, dur\)/);
 });
 
-test('cursor incremental valida IDs remotos e reconstrói cache com registos em falta', () => {
+test('cursor incremental valida a cache apenas uma vez por utilizador e ano', () => {
   const source = read('js/sge-sync.js');
-  assert.match(source, /async function _syncCacheNeedsBootstrap\(client, ano\)/);
-  assert.match(source, /\.select\('id'\)/);
-  assert.match(source, /\.order\('id', \{ ascending: true \}\)/);
-  assert.match(source, /request\.range\(from, from \+ 499\)/);
-  assert.match(source, /!localIds\.has\(String\(row\.id\)\)/);
-  assert.doesNotMatch(source, /localCount < Number\(count \|\| 0\)/);
-  assert.match(source, /if \(delta\.requiresBootstrap\)/);
-  assert.match(source, /localStorage\.removeItem\(cursorKey\)/);
-  assert.match(source, /A reconstruir os dados a partir da base de dados/);
+  assert.ok(source.includes('async function _syncCacheNeedsBootstrap(client, ano)'));
+  assert.ok(source.includes(".select('id')"));
+  assert.ok(source.includes(".order('id', { ascending: true })"));
+  assert.ok(source.includes('request.range(from, from + 499)'));
+  assert.ok(source.includes('!localIds.has(String(row.id))'));
+  assert.ok(source.includes('_syncCacheVerificationKey(cursorKey, anoActivo)'));
+  assert.ok(source.includes("localStorage.getItem(cacheVerificationKey) !== '1'"));
+  assert.ok(source.includes("localStorage.setItem(cacheVerificationKey, '1')"));
+  assert.ok(source.includes('localStorage.removeItem(cacheVerificationKey)'));
+  assert.ok(source.includes('A reconstruir os dados a partir da base de dados'));
 });
-
 test('bootstrap mobile usa o ano lectivo remoto antes de filtrar alunos e notas', () => {
   const source = read('js/sge-sync.js');
   const start = source.indexOf('async function sincronizacaoInicial(options = {})');

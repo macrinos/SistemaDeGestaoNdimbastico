@@ -388,10 +388,11 @@
 
     const _origImport = window.importarNotasExcel;
 
-    window.importarNotasExcel = async function (file) {
+    window.importarNotasExcel = async function (...args) {
+      const file = args[0];
       const fb = _SB();
       if (!fb || !_isOnline()) {
-        return _origImport.call(this, file);
+        return _origImport.apply(this, args);
       }
 
       // Interceptar fbWrite durante a importação
@@ -407,7 +408,7 @@
       };
 
       try {
-        await _origImport.call(this, file);
+        await _origImport.apply(this, args);
 
         if (_notasImport.length > 0) {
           _toast(`☁️ A enviar ${_notasImport.length} notas ao Supabase...`, 'info', 2000);
@@ -512,12 +513,11 @@
   }
 
   function _arrancarPatches() {
-    // Aguardar que app.js termine de configurar as funções
-    setTimeout(() => {
-      _patchMigracaoXlsm();
-      _patchImportarNotasExcel();
-      _patchImportarPasteLista();
-    }, 600);
+    // O carregador só solicita este módulo depois de app.js estar disponível.
+    // Cada patch mantém retry próprio caso uma função ainda não exista.
+    _patchMigracaoXlsm();
+    _patchImportarNotasExcel();
+    _patchImportarPasteLista();
   }
 
   _init();

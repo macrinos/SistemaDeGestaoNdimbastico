@@ -58,14 +58,10 @@
 
 <!-- Bibliotecas externas -->
 <!--
-  XLSX e JSZip: carregados de forma diferida (defer) — não bloqueiam o parse do HTML.
-  html2pdf: REMOVIDO daqui — é carregado dinamicamente em melhorias.js apenas quando o
-  utilizador pede exportação PDF (lazy loading). Poupa ~200 KB no boot inicial.
+  XLSX, JSZip e Chart.js são carregados sob-demanda pelo SGELazy, apenas quando
+  a secção ou operação que os utiliza é aberta.
+  html2pdf é carregado dinamicamente em melhorias.js apenas na exportação PDF.
 -->
-<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 
 <!-- Supabase SDK (PRIMEIRO - antes do init) -->
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -74,30 +70,19 @@
 <script defer src="js/supabase-init.js?v=20261220-realtime-subscribe1"></script>
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
-<script defer src="js/sge-sync.js?v=notes-queue-cursor-20261222"></script>
+<script defer src="js/sge-sync.js?v=note-field-sync-v9-hardening-20261222"></script>
+<script defer src="js/sge-lazy-loader.js?v=tab-modules-v5-20261222"></script>
 
-<!-- Certificados: carrega ANTES de app.js para que window.loadCertificados exista quando app.js precisar -->
-<!-- html2pdf removido daqui — carregado sob-demanda em melhorias.js (lazy loading) -->
-<script defer src="/js/certificados-docx.js?v=20261214-language-reviewfix2"></script>
-<script defer src="js/certificados.js?v=ordem-lista-20261221"></script>
-
+<!-- Módulos documentais, estatísticos, de importação e gestão: carregados sob-demanda pelo SGELazy. -->
+<!-- html2pdf é carregado sob-demanda em melhorias.js. -->
 <!-- Dados territoriais oficiais de Angola (21 províncias / 326 municípios) -->
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=minipauta-local-queue-20261222"></script>
-<script defer src="js/academic-year-lifecycle.js?v=20261222-archive-restore-0.7.0"></script>
-<script defer src="js/pauta-xlsm-engine.js?v=ordem-lista-20261221"></script>
-
-<!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
-<script defer src="js/documents-models.js"></script>
-<script defer src="js/print-templates-78.js?v=ordem-lista-20261221"></script>
-<script defer src="js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222"></script>
-<script defer src="js/statistics-school-report.js"></script>
-<script defer src="js/statistics-model-78.js"></script>
-
+<script defer src="js/app.js?v=lazy-tab-modules-v4-note-cache-scope-20261222"></script>
+<!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
+<!-- Módulos de documentos e modelos carregados sob-demanda. -->
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
-<script defer src="js/sge-migration-patch.js"></script>
 
 <!-- Módulos -->
 <script defer src="js/melhorias.js"></script>
@@ -110,26 +95,16 @@
 
 
 <!-- Utilitários globais -->
-<script defer src="js/utils.js"></script>
-
 <!-- Patch de integração: window.logout global + sge-login-ok + aprovação em tempo real (DEPOIS do app.js) -->
 <script defer src="js/sge-app-patch.js"></script>
 
-<!-- Histórico Escolar Central: normalização, leitura XLSM, revisão e consulta -->
-<script defer src="js/academic-history-matching.js?v=20261222-primeiro-nome-exacto"></script>
-<script defer src="js/academic-history-xlsm.js"></script>
-<script defer src="js/academic-history.js?v=20261222-primeiro-nome-lote"></script>
-
-<!-- Importação de listas nominais com várias turmas (Lista dos Alunos) -->
-<script defer src="js/sge-import-modelo.js?v=ordem-lista-20261221"></script>
-
+<!-- Histórico Escolar Central carregado sob-demanda. -->
+<!-- Importação de listas nominais carregada sob-demanda. -->
 <!-- Performance Patch v2: DocumentFragment, dirty-check, índices, separação dados/UI (ÚLTIMO) -->
 <script defer src="js/sge-perf2.js?v=local-first-20261220"></script>
 
 <!-- Supabase Auth: último módulo para substituir o login legado -->
 <script defer src="js/sge-auth.js"></script>
-<script defer src="js/sge-user-admin.js"></script>
-
 <!-- Estilos -->
 <style>
   #sb-status,

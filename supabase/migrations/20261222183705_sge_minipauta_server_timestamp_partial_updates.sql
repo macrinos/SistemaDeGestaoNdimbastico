@@ -1,12 +1,9 @@
--- Sincronização restrita das classificações do trimestre aberto na Mini-Pauta.
--- A função actualiza apenas macN/nptN/mtN, preservando atomicamente os restantes
--- campos JSONB e mantendo as políticas RLS e os triggers existentes de notas.
-
+-- Use server timestamps and avoid whole-record conflicts for partial trimester updates.
+-- A change in another trimester must not block this field-scoped update.
 CREATE OR REPLACE FUNCTION public.sge_sync_minipauta_notes(p_notes jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-SECURITY INVOKER
-SET search_path = ''
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO ''
 AS $function$
 DECLARE
   v_item jsonb;
@@ -76,7 +73,7 @@ BEGIN
     ];
 
     IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object'
-       OR NOT (v_fields ?& v_keys)
+       OR NOT (v_fields ?| v_keys)
        OR (v_fields - v_keys) <> '{}'::jsonb THEN
       RAISE EXCEPTION 'A nota contém campos fora do trimestre seleccionado.';
     END IF;
@@ -95,11 +92,7 @@ BEGIN
       END IF;
     END LOOP;
 
-    v_updated_at := CASE
-      WHEN COALESCE(v_item ->> 'updatedAt', '') ~ '^[0-9]{1,16}$'
-        THEN (v_item ->> 'updatedAt')::bigint
-      ELSE floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
-    END;
+    v_updated_at := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
     v_updated_by := NULLIF(v_item ->> 'updatedBy', '');
     v_updated_by_name := NULLIF(v_item ->> 'updatedByName', '');
     v_updated_by_role := NULLIF(v_item ->> 'updatedByRole', '');
@@ -110,8 +103,6 @@ BEGIN
 
     BEGIN
       IF v_expected IS NULL THEN
-        -- Caminho rápido: a nota já foi identificada na fila local.
-        -- Actualizar directamente por chave e identidade, sem SELECT remoto.
         UPDATE public.notas AS n
         SET data = n.data
           || v_fields
@@ -125,10 +116,7 @@ BEGIN
           AND n.data ->> 'alunoId' = v_aluno_id
           AND n.data ->> 'disciplina' = v_disciplina
           AND n.data ->> 'anoLectivo' = v_ano_lectivo
-          AND (
-            jsonb_typeof(n.data -> '_updatedAt') IS DISTINCT FROM 'number'
-            OR (n.data ->> '_updatedAt')::numeric <= v_updated_at
-          )
+
         RETURNING n.data INTO v_data;
 
         IF FOUND THEN
@@ -156,7 +144,6 @@ BEGIN
           IF FOUND THEN
             v_status := 'inserted';
           ELSE
-            -- A chave já existe com outra identidade; não sobrescrever.
             SELECT n.data INTO v_data
             FROM public.notas AS n
             WHERE n.id = v_id;
@@ -164,7 +151,6 @@ BEGIN
           END IF;
         END IF;
       ELSE
-        -- Compatibilidade com chamadas antigas que ainda enviem expected.
         UPDATE public.notas AS n
         SET data = n.data
           || v_fields
@@ -212,10 +198,7 @@ BEGIN
 
   RETURN v_result;
 END;
-$function$;
-
+$function$
+;
 REVOKE EXECUTE ON FUNCTION public.sge_sync_minipauta_notes(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sge_sync_minipauta_notes(jsonb) TO authenticated;
-
-COMMENT ON FUNCTION public.sge_sync_minipauta_notes(jsonb) IS
-  'Actualiza exclusivamente MAC/NPT/MT do trimestre indicado na Mini-Pauta, com comparação optimista dos valores remotos e fusão JSONB atómica sob RLS.';

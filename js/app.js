@@ -395,11 +395,25 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPut = async (store, obj) => {
+const dbPutInternal = async (store, obj, remote = false) => {
   const syncApi = window.SGESync;
-  const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
+  // A supressão legada continua válida para outras stores, mas nunca pode
+  // classificar uma gravação local de nota como remota.
+  const remoto = !!remote || (!!window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas');
+  let anterior = null;
+  if (!remoto && store === 'notas' && obj && obj.id) {
+    await ensureDB();
+    if (!DB.objectStoreNames.contains('notas')) throw new Error('Store notas não existe na IndexedDB.');
+    anterior = await new Promise((resolve, reject) => {
+      try {
+        const request = DB.transaction('notas', 'readonly').objectStore('notas').get(obj.id);
+        request.onsuccess = () => resolve(request.result !== undefined ? request.result : null);
+        request.onerror = () => reject(request.error || new Error('Não foi possível ler a nota anterior da IndexedDB.'));
+      } catch (error) { reject(error); }
+    });
+  }
   const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
-    ? syncApi.prepararGravacaoLocal(store, obj) : obj;
+    ? syncApi.prepararGravacaoLocal(store, obj, anterior) : obj;
   const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
     await Promise.resolve(syncApi.registarAlteracao(store, preparado)).catch(error => {
@@ -415,6 +429,39 @@ const dbPut = async (store, obj) => {
   }
   return result;
 };
+const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+// Compare-and-set atómica para confirmações de sincronização: só substitui
+// a nota se nenhuma gravação local tiver mudado o identificador de mutação.
+const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUpdatedAt, obj) => {
+  await ensureDB();
+  if (!DB.objectStoreNames.contains(store)) throw new Error('Store ' + store + ' não existe na IndexedDB.');
+  return new Promise((resolve, reject) => {
+    let matched = false;
+    let transaction;
+    try {
+      transaction = DB.transaction(store, 'readwrite');
+      const objectStore = transaction.objectStore(store);
+      const request = objectStore.get(key);
+      request.onsuccess = () => {
+        const current = request.result;
+        if (!current || !expectedMutationId ||
+            String(current._syncMutationId || '') !== String(expectedMutationId) ||
+            current._updatedAt !== expectedUpdatedAt) return;
+        matched = true;
+        objectStore.put(obj);
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch (_) {}
+        reject(request.error || new Error('Não foi possível validar a versão local da nota.'));
+      };
+      transaction.oncomplete = () => resolve(matched);
+      transaction.onerror = () => reject(transaction.error || new Error('Falha ao confirmar a versão local da nota.'));
+      transaction.onabort = () => reject(transaction.error || new Error('A confirmação local da nota foi cancelada.'));
+    } catch (error) { reject(error); }
+  });
+};
+window.dbPutIfMutationMatches = dbPutIfMutationMatches;
+const dbPut = (store, obj) => dbPutInternal(store, obj, false);
 const dbDel = async (store, key) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
@@ -1035,7 +1082,6 @@ async function loadDefProfDiscs() {
   if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
 }
 
-
 /**
  * Exporta o estado dos lançamentos por professor e atribuição,
  * usando o trimestre actualmente seleccionado na aba Professores.
@@ -1538,7 +1584,7 @@ async function _sincronizarDoSupabase() {
       const serverTs = serverData._updatedAt || 0;
       const localTs  = local ? (local._updatedAt || 0) : -1;
       if (!local || serverTs >= localTs) {
-        await dbPut('notas', { ...serverData, id: docId }).catch(() => {});
+        await dbPutRemote('notas', { ...serverData, id: docId }).catch(() => {});
         novasNotas++;
       }
     }
@@ -1932,7 +1978,7 @@ async function _pollNotasTempoReal() {
       if (!docId) continue;
       const local = await dbGet('notas', docId).catch(() => null);
       if (!local || (data._updatedAt || 0) > (local._updatedAt || 0)) {
-        await dbPut('notas', {...data, id: docId});
+        await dbPutRemote('notas', {...data, id: docId});
         atualizadas++;
       }
     }
@@ -2634,7 +2680,8 @@ async function syncFromSupabase(silent, options) {
       try {
         const existe = await dbGet(store, id);
         if (existe) return false;
-        await dbPut(store, data);
+        if (store === 'notas') await dbPutRemote(store, data);
+        else await dbPut(store, data);
         return true;
       } catch(e) { return false; }
     };
@@ -3083,6 +3130,27 @@ async function _sgeRestrictTeacherLocalCache(){
  if(!currentUser||currentUser.role!=='teacher')return;
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
+ // Se o âmbito de docência mudou, a marca de cache completa deixa de ser válida:
+ // a próxima sincronização verifica os novos alunos/notas visíveis por RLS.
+ try{
+  const uid=String(currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+  const scopeKey='sge_teacher_cache_scope_v1_'+uid;
+  const scopeSignature=assignments.map(x=>[
+   String(x.classe||''),
+   String(x.turma||'').toUpperCase(),
+   _sgeCanonicalDisc(x.disciplina)
+  ].join('_')).sort().join('|');
+  if(localStorage.getItem(scopeKey)!==scopeSignature){
+   const cursorPrefix='sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_'+uid+'_';
+   for(let i=localStorage.length-1;i>=0;i--){
+    const key=localStorage.key(i);
+    if(key&&key.startsWith(cursorPrefix)&&key.includes('_cache_verified_'))localStorage.removeItem(key);
+   }
+   localStorage.setItem(scopeKey,scopeSignature);
+  }
+ }catch(error){
+  console.warn('[SGE] Não foi possível validar a assinatura da cache do professor:',error);
+ }
  const allowedPairs=new Set();
  const allowedDisciplinesByPair=new Map();
  assignments.forEach(x=>{
@@ -4498,6 +4566,7 @@ function _exposeGlobals() {
   window.idade          = idade;
   window.dbByIdx        = dbByIdx;
   window.dbPut          = dbPut;
+  window.dbPutRemote    = dbPutRemote;
   window.dbDel          = dbDel;
   window.backup         = backup;
   window.saveCfg        = saveCfg;
@@ -4616,95 +4685,46 @@ async function _checkAlunoDesistido(aid, ano) {
   } catch(e) { return null; }
 }
 
-// Grava notas no Supabase antes de confirmar a operação ao utilizador.
-// O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
-// Grava notas directamente no Supabase autenticado e só confirma depois de
-// receber a linha persistida. A pausa/quota da sincronização em lote não bloqueia
-// o lançamento de notas: são dados académicos prioritários e têm escrita própria.
+// Grava primeiro na IndexedDB e confirma a escrita através da fila de notas.
+// Todos os caminhos online/offline usam a RPC por campos; nunca fazem upsert
+// integral do JSONB da nota a partir do navegador.
 async function _guardarNotaNoServidor(nota) {
-  const cliente = SB || window._SB;
-  const raw = cliente && (
-    cliente._clientWrite ||
-    cliente._client ||
-    (cliente.db && (cliente.db._supabaseClientWrite || cliente.db._supabaseClient))
-  );
-  const podeTentarServidor = !!(
-    raw && typeof raw.from === 'function' &&
-    !window.__SGE_OFFLINE_MODE
-  );
-
-  if (podeTentarServidor) {
-    const payload = { ...nota };
-    delete payload._syncPending;
-    delete payload.id;
-    try {
-      // Confirmar que existe uma sessão Supabase válida; currentUser local não
-      // substitui a sessão Auth exigida pelas políticas RLS.
-      if (!raw.auth || typeof raw.auth.getSession !== 'function') {
-        throw new Error('O cliente Supabase não disponibiliza a sessão autenticada.');
-      }
-      const { data: authData, error: authError } = await raw.auth.getSession();
-      if (authError) throw authError;
-      if (!authData || !authData.session) {
-        throw new Error('Não existe uma sessão Supabase activa. Termine sessão e entre novamente.');
-      }
-
-      // Estrutura real da tabela: id (text) + data (jsonb).
-      // .select().single() obriga a confirmar que o servidor devolveu a linha.
-      const { data: gravada, error } = await raw
-        .from('notas')
-        .upsert(
-          { id: String(nota.id), data: payload },
-          { onConflict: 'id' }
-        )
-        .select('id,data,updated_at')
-        .single();
-
-      if (error) throw error;
-      if (!gravada || String(gravada.id) !== String(nota.id) || !gravada.data) {
-        throw new Error('O Supabase não devolveu a confirmação da nota gravada.');
-      }
-
-      const confirmada = { ...nota, _syncPending: false };
-      const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-      window.__SGE_SUPPRESS_AUTO_SYNC = true;
-      try {
-        await dbPut('notas', confirmada);
-      } finally {
-        window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
-      }
-      _invalidarCache('notas');
-      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
-        window.DataManager.invalidar('notas');
-      }
-      _sgeNotificarNotaActualizada(confirmada, 'local-confirmada');
-      if (typeof _quotaAddOps === 'function') _quotaAddOps(1);
-      return { nota: confirmada, synced: true, offline: false, serverRow: gravada };
-    } catch (error) {
-      console.error('[SGE] Falha ao gravar/confirmar nota no Supabase:', error);
-      const pendente = { ...nota, _syncPending: true };
-      await dbPut('notas', pendente);
-      _invalidarCache('notas');
-      if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
-        window.DataManager.invalidar('notas');
-      }
-      _sgeNotificarNotaActualizada(pendente, 'local-pendente');
-      scheduleAutoSync();
-      return { nota: pendente, synced: false, offline: false, error };
-    }
-  }
-
-  // Sem cliente/sessão (modo offline): preservar localmente para sincronizar
-  // quando a sessão e a ligação forem restabelecidas.
   const pendente = { ...nota, _syncPending: true };
-  await dbPut('notas', pendente);
-  _invalidarCache('notas');
-  if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
-    window.DataManager.invalidar('notas');
+  try {
+    await dbPut('notas', pendente);
+    _invalidarCache('notas');
+    if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
+      window.DataManager.invalidar('notas');
+    }
+    _sgeNotificarNotaActualizada(pendente, 'local-pendente');
+
+    const syncApi = window.SGESync;
+    if (!syncApi || typeof syncApi.flushNotasPendentes !== 'function') {
+      scheduleAutoSync();
+      return { nota: pendente, synced: false, offline: !navigator.onLine };
+    }
+
+    const resultado = await syncApi.flushNotasPendentes({ noteIds: [String(nota.id)] });
+    const actual = await dbGet('notas', String(nota.id)).catch(() => null);
+    if (actual && actual._syncPending !== true) {
+      _sgeNotificarNotaActualizada(actual, 'local-confirmada');
+      return { nota: actual, synced: true, offline: false };
+    }
+
+    const falha = resultado && Array.isArray(resultado.falhas) && resultado.falhas[0];
+    const error = falha && falha.error
+      ? falha.error
+      : (resultado && resultado.busy ? new Error('A sincronização de notas já está em curso; a nota permanece na fila local.') : null);
+    scheduleAutoSync();
+    return { nota: actual || pendente, synced: false, offline: !navigator.onLine, error };
+  } catch (error) {
+    console.error('[SGE] Falha ao guardar/sincronizar nota:', error);
+    const actual = await dbGet('notas', String(nota.id)).catch(() => null);
+    const preserved = actual || pendente;
+    _sgeNotificarNotaActualizada(preserved, 'local-pendente');
+    scheduleAutoSync();
+    return { nota: preserved, synced: false, offline: !navigator.onLine, error };
   }
-  _sgeNotificarNotaActualizada(pendente, 'local-offline');
-  scheduleAutoSync();
-  return { nota: pendente, synced: false, offline: true };
 }
 
 async function saveNota(aid, disc, ano, campo, val, options) {
@@ -5192,6 +5212,7 @@ function showTab(name){
   onLoad(name);
 }
 
+let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
@@ -5199,8 +5220,26 @@ function onLoad(n) {
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
-  // Local-First: abrir imediatamente com os dados já disponíveis na IndexedDB.
-  // A recepção de alterações remotas pertence exclusivamente ao Sync manual.
+  // Local-First: carregar primeiro apenas o módulo necessário para a secção pedida.
+  // O conteúdo da secção só é inicializado depois de os seus módulos estarem prontos.
+  const request = ++_sgeLazyTabRequest;
+  const lazy = window.SGELazy;
+  const pending = lazy && typeof lazy.loadTab === 'function' ? lazy.loadTab(n) : null;
+  if (pending && typeof pending.then === 'function') {
+    pending.then(() => {
+      if (request !== _sgeLazyTabRequest || !currentUser) return;
+      const pane = document.getElementById('tab-' + n);
+      if (pane && !pane.classList.contains('active')) return;
+      _carregarTab(n);
+    }).catch(error => {
+      if (request !== _sgeLazyTabRequest || !currentUser) return;
+      console.error('[SGE] Falha ao carregar módulo da secção ' + n + ':', error);
+      toast('Não foi possível carregar esta secção. Verifique a ligação e tente novamente.', 'error', 7000);
+    });
+    return;
+  }
+
+  // Secções sem dependências diferidas continuam a abrir sem espera adicional.
   _carregarTab(n);
 }
 
@@ -5224,7 +5263,7 @@ async function sincronizarNotasDoSupabase() {
       if (!x || Array.isArray(x) || typeof x !== 'object' || !x.id) return null;
       // Normalizar campos undefined para null
       ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3'].forEach(c => { if (x[c] === undefined) x[c] = null; });
-      return dbPut('notas', x);
+      return dbPutRemote('notas', x);
     }).filter(Boolean));
   } catch(e) {
     console.warn('Erro ao sincronizar notas:', e);
@@ -5602,6 +5641,11 @@ async function loadDash(){
       notas = await dbAll('notas');
     }
     if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+    const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
+    if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
+      try { await loadCharts(); }
+      catch (error) { console.warn('[SGE] Gráficos do Painel indisponíveis:', error && error.message || error); }
+    }
     if (token !== _sgeDashboardRenderToken ||
         !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
     renderDashCharts(alunos, notas);
@@ -9859,8 +9903,7 @@ async function salvarEdicaoTermo(aid) {
 
     n._updatedAt = Date.now();
     n._editadoNoTermo = true; // marca para identificar edições do termo
-    fbWrite('notas', n.id, n); // BD primeiro
-    await dbPut('notas', n);   // IndexedDB cache
+await dbPut('notas', n);   // IndexedDB cache
     guardadas++;
   }
 
@@ -9911,8 +9954,7 @@ async function salvarEdicaoTermo(aid) {
                 if (typeof r3 === 'object') { n.mac3 = r3.mac; n.npt3 = r3.npt; } else n.mac3 = r3;
               }
               n._updatedAt = Date.now();
-              fbWrite('notas', n.id, n); // BD primeiro
-              await dbPut('notas', n);   // IndexedDB cache
+await dbPut('notas', n);   // IndexedDB cache
             }
           }
         }
@@ -9945,6 +9987,11 @@ function anoAnt_str(ano) {
 
 // ========== ESTATÍSTICA ==========
 async function loadEst(){
+  const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
+  if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
+    try { await loadCharts(); }
+    catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
+  }
   let alunos = await dbByIdx('alunos','ano',S.ano);
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   // Os indicadores gerais desta aba representam toda a escola.
@@ -10081,7 +10128,7 @@ async function loadEst(){
   const rawAp=[[apM,repM,desM],[apF,repF,desF]];
   window._estChApRaw=rawAp;
   const ct1=$('est-ch-ap');
-  if(ct1){
+  if(typeof Chart === 'function' && ct1){
     const ch=new Chart(ct1,{
       type:'bar',
       data:{
@@ -10119,7 +10166,7 @@ async function loadEst(){
     evolData.push(alunos.length>0?Math.round(ap_i/alunos.length*100):0);
   }
   const ctEv=$('est-ch-evolucao');
-  if(ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
+  if(typeof Chart === 'function' && ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
     type:'line',
     data:{
       labels:['1º Trimestre','2º Trimestre','3º Trimestre'],
@@ -10177,7 +10224,7 @@ async function loadEst(){
   destroyChart('est-ch-dis');
   const meds=discStats.map(x=>parseFloat(x.medFin)||0);
   const ct2=$('est-ch-dis');
-  if(ct2&&!ct2.parentElement?.hasAttribute('hidden')) charts['est-ch-dis']=new Chart(ct2,{
+  if(typeof Chart === 'function' && ct2&&!ct2.parentElement?.hasAttribute('hidden')) charts['est-ch-dis']=new Chart(ct2,{
     type:'bar',
     data:{
       labels:dd.map(d=>d.length>10?d.slice(0,10)+'…':d),
@@ -10247,7 +10294,7 @@ async function loadEst(){
 
   // Histograma mantido apenas como elemento de compatibilidade; a secção já não é apresentada.
   const ctH=$('est-ch-hist');
-  if(ctH&&!ctH.parentElement?.hasAttribute('hidden')){
+  if(typeof Chart === 'function' && ctH&&!ctH.parentElement?.hasAttribute('hidden')){
     destroyChart('est-ch-hist');
     const FAIXAS=[
       {label:'0–4',min:0,max:4.99,cor:'rgba(220,38,38,.75)'},
@@ -12088,7 +12135,7 @@ async function importarNotasExcel(file,config){
       (nameMismatch?' '+nameMismatch+' número(s) de processo com nome incompatível ignorado(s).':'')+
       (noTurma?' '+noTurma+' aluno(s) sem disciplina configurada para a turma.':'')+
       (invalid?' '+invalid+' registo(s) não gravado(s) por validação/permissão.':'')+
-      (fieldsSaved?' A sincronização com a base de dados prossegue em segundo plano.':'');
+      (fieldsSaved?' As notas ficaram guardadas localmente. Use ☁️ Sync para as enviar; o botão da Mini-Pauta envia apenas a turma, disciplina e trimestre seleccionados.':'');
     toast(msg,fieldsSaved?'success':'warning',8000);
     if(gv('mp-cls')===config.classe){
       _lastNotasSyncAt=0;
@@ -15760,8 +15807,7 @@ async function editarAlunoAnoAnt(alunoId) {
       n.mac2=mac2; n.npt2=npt2; n.mt2=calcMT(mac2,npt2);
       n.mac3=mac3; n.npt3=npt3; n.mt3=calcMT(mac3,npt3);
       n._updatedAt = Date.now();
-      fbWrite('notas', n.id, n); // BD primeiro
-      await dbPut('notas', n);
+await dbPut('notas', n);
     }
 
     scheduleAutoSync();

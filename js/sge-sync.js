@@ -44,10 +44,10 @@
   function _SB()           { return window._SB; }
   function _dbGet(s, id)   { return typeof window.dbGet === 'function'  ? window.dbGet(s, id)  : Promise.resolve(null); }
   function _dbPut(s, obj) {
+    const putRemote = window.dbPutRemote;
+    if (typeof putRemote === 'function') return Promise.resolve(putRemote(s, obj));
     if (typeof window.dbPut !== 'function') return Promise.resolve();
-    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    return Promise.resolve(window.dbPut(s, obj)).finally(() => { window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false; });
+    throw new Error('A escrita remota segura na IndexedDB não está disponível nesta versão do app.js.');
   }
   function _dbDel(s, id) {
     if (typeof window.dbDel !== 'function') return Promise.resolve();
@@ -179,6 +179,11 @@
   // Confirma se a cache operacional ainda contém os registos que o servidor
   // disponibiliza para o ano activo. O cursor, por si só, não prova que a
   // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
+  function _syncCacheVerificationKey(cursorKey, ano) {
+    const year = String(ano || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return cursorKey + '_cache_verified_' + year;
+  }
+
   async function _syncCacheNeedsBootstrap(client, ano) {
     for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
       const local = await _dbAll(item.store);
@@ -236,9 +241,15 @@
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
+      const cacheVerificationKey = _syncCacheVerificationKey(cursorKey, anoActivo);
       let cacheNeedsBootstrap = false;
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
-        cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
+        if (localStorage.getItem(cacheVerificationKey) !== '1') {
+          cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
+          if (!cacheNeedsBootstrap) {
+            try { localStorage.setItem(cacheVerificationKey, '1'); } catch (_) {}
+          }
+        }
         if (!cacheNeedsBootstrap) {
           const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
           if (!delta.requiresBootstrap) {
@@ -259,7 +270,10 @@
           cacheNeedsBootstrap = true;
         }
         if (cacheNeedsBootstrap) {
-          try { localStorage.removeItem(cursorKey); } catch (_) {}
+          try {
+            localStorage.removeItem(cursorKey);
+            localStorage.removeItem(cacheVerificationKey);
+          } catch (_) {}
           _ultimaSyncCompleta = 0;
           _syncLog('🔄', 'Cache incompleta. A reconstruir os dados a partir da base de dados...', 'info');
         }
@@ -472,7 +486,10 @@
         _syncLog('⚠️', 'Reconstrução parcial: foram processadas 50.000 alterações. Execute ☁️ Sync novamente para continuar sem perder eventos.', 'warning');
         return { ...deltaInicial, ok: false, partial: true, reason: 'change-log-backlog' };
       }
-      try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
+      try {
+        localStorage.setItem(cursorKey, String(deltaInicial.cursor));
+        localStorage.setItem(cacheVerificationKey, '1');
+      } catch(_) {}
       _invalidarCache();
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
@@ -1008,19 +1025,44 @@
           return;
         }
 
-        const data = row.data && typeof row.data === 'object' ? { ...row.data, id } : null;
+        let data = row.data && typeof row.data === 'object' ? { ...row.data, id } : null;
         if (!data) return;
         const ano = window.S && window.S.ano ? String(window.S.ano) : '';
         if (ano && String(data.anoLectivo || '') !== ano) return;
 
         const local = await _dbGet('notas', id).catch(() => null);
-        const remoteTs = Number(data._updatedAt) || 0;
-        const localTs = local ? Number(local._updatedAt) || 0 : -1;
-        if (local && local._syncPending && localTs > remoteTs) return;
-        if (local && localTs >= remoteTs && _syncRecordsEqual(local, data)) return;
-        if (local && localTs > remoteTs) return;
+        // Fundir por campo: aplicar alterações remotas não pendentes e preservar
+        // exclusivamente os campos que este dispositivo ainda tem por enviar.
+        if (local && local._syncPending && !Array.isArray(local._syncChangedFields)) {
+          // Uma fila antiga sem mapa de campos é preservada integralmente.
+          return;
+        }
+        if (local && local._syncPending) {
+          const pendingFields = new Set(local._syncChangedFields);
+          const remoteConflicts = local._syncRemoteConflicts && typeof local._syncRemoteConflicts === 'object'
+            ? { ...local._syncRemoteConflicts } : {};
+          const merged = { ...local, ...data, id };
+          pendingFields.forEach(field => {
+            const localValue = local[field] === undefined ? null : local[field];
+            const remoteValue = data[field] === undefined ? null : data[field];
+            if (!Object.is(localValue, remoteValue)) remoteConflicts[field] = remoteValue;
+            merged[field] = localValue;
+          });
+          ['_syncPending','_syncChangedFields','_syncExpectedFields','_syncMutationId','_sgeImportedNote']
+            .forEach(key => {
+              if (Object.prototype.hasOwnProperty.call(local, key)) merged[key] = local[key];
+              else delete merged[key];
+            });
+          if (Object.keys(remoteConflicts).length) merged._syncRemoteConflicts = remoteConflicts;
+          else delete merged._syncRemoteConflicts;
+          data = merged;
+          const pendingItem = { store: 'notas', table: 'notas', id, data: merged };
+          _localWriteQueue.set('notas/' + id, pendingItem);
+          await _persistQueueItem(pendingItem);
+        }
+        if (local && !local._syncPending && _syncRecordsEqual(local, data)) return;
 
-        await _dbPut('notas', { ...data, _syncPending: false }).catch(error => {
+        await _dbPut('notas', { ...data, _syncPending: !!(local && local._syncPending) }).catch(error => {
           console.warn('[SGE-SYNC] Não foi possível aplicar nota recebida em tempo real:', id, error);
         });
         _invalidarCache('notas');
@@ -1312,6 +1354,15 @@
     const clean = { ...obj };
     delete clean._syncPending;
     delete clean._sgeImportedNote;
+    delete clean._syncChangedFields;
+    delete clean._syncExpectedFields;
+    delete clean._syncMutationId;
+    delete clean._syncRemoteConflicts;
+    delete clean._syncCreatePending;
+    delete clean._syncLegacyUnresolved;
+    delete clean._syncLegacyNeedsReconcile;
+    delete clean._syncLegacyEditedFields;
+    delete clean._syncLegacyPreviousFields;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1323,7 +1374,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_syncCreatePending', '_syncLegacyUnresolved', '_syncLegacyNeedsReconcile', '_syncLegacyEditedFields', '_syncLegacyPreviousFields', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1429,6 +1480,13 @@
     );
 
     if (scopeChanged) {
+      try {
+        const prefix = _syncChangeCursorKey() + '_cache_verified_';
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefix)) localStorage.removeItem(key);
+        }
+      } catch (_) {}
       for (const store of ['alunos','notas']) {
         const rows = await _dbAll(store).catch(() => []);
         for (const row of rows || []) {
@@ -1783,6 +1841,316 @@
           break;
         }
         const lote = batchItems.slice(offset, offset + 200);
+        if (table === 'notas') {
+          const validItems = [];
+          for (const item of lote) {
+            let noteData = item.data;
+            if (noteData && noteData._syncLegacyNeedsReconcile) {
+              try {
+                const { data: remoteRows, error: remoteError } = await client.from('notas')
+                  .select('id,data').eq('id', String(item.id)).limit(1);
+                if (remoteError) throw remoteError;
+                const remoteRow = Array.isArray(remoteRows) ? remoteRows[0] : null;
+                if (remoteRow && (!remoteRow.data || typeof remoteRow.data !== 'object' || Array.isArray(remoteRow.data))) {
+                  throw new Error('O registo remoto da nota antiga tem dados inválidos; os dados locais foram preservados.');
+                }
+                if (remoteRow && remoteRow.data &&
+                    (String(remoteRow.data.alunoId || '') !== String(noteData.alunoId || '') ||
+                     String(remoteRow.data.disciplina || '') !== String(noteData.disciplina || '') ||
+                     String(remoteRow.data.anoLectivo || '') !== String(noteData.anoLectivo || ''))) {
+                  throw new Error('A identidade da nota antiga não corresponde à nota do servidor; os dados locais foram preservados.');
+                }
+                const latestLocal = await _dbGet('notas', item.id).catch(() => null);
+                if (latestLocal && latestLocal._syncPending) noteData = latestLocal;
+                const expected = {};
+                const remoteConflicts = {};
+                const changedFields = [];
+                const legacyEdited = new Set(Array.isArray(noteData._syncLegacyEditedFields) ? noteData._syncLegacyEditedFields : []);
+                const legacyPrevious = noteData._syncLegacyPreviousFields && typeof noteData._syncLegacyPreviousFields === 'object'
+                  ? noteData._syncLegacyPreviousFields : {};
+                if (remoteRow) {
+                  // Só é seguro atribuir uma diferença à edição local quando a
+                  // versão remota ainda coincide com o valor local anterior guardado.
+                  _NOTE_SYNC_FIELDS.forEach(field => {
+                    const localValue = noteData[field] === undefined ? null : noteData[field];
+                    const remoteValue = remoteRow.data[field] === undefined ? null : remoteRow.data[field];
+                    const previousValue = legacyPrevious[field] === undefined ? null : legacyPrevious[field];
+                    expected[field] = remoteValue;
+                    if (Object.is(localValue, remoteValue)) return;
+                    if (legacyEdited.has(field) && Object.is(previousValue, remoteValue)) {
+                      changedFields.push(field);
+                    } else {
+                      remoteConflicts[field] = remoteValue;
+                    }
+                  });
+                } else {
+                  // Sem linha remota, a criação é segura: não substitui dados existentes.
+                  _NOTE_SYNC_FIELDS.forEach(field => {
+                    if (noteData[field] !== undefined && noteData[field] !== null) changedFields.push(field);
+                  });
+                }
+                noteData = {
+                  ...noteData,
+                  _syncChangedFields: changedFields,
+                  _syncExpectedFields: expected,
+                  _syncRemoteConflicts: remoteConflicts,
+                  _syncLegacyUnresolved: Object.keys(remoteConflicts).length > 0,
+                  _syncLegacyNeedsReconcile: false,
+                  _syncLegacyEditedFields: [],
+                  _syncLegacyPreviousFields: {},
+                  _syncCreatePending: !remoteRow,
+                  _syncMutationId: noteData._syncMutationId || _newNoteMutationId(),
+                  _updatedAt: Date.now()
+                };
+                await _dbPut('notas', noteData);
+                const reconciledItem = { ...item, data: noteData };
+                _localWriteQueue.set('notas/' + item.id, reconciledItem);
+                await _persistQueueItem(reconciledItem);
+              } catch (reconcileError) {
+                falhas.push({ table, count: 1, error: reconcileError });
+                continue;
+              }
+            }
+            if (!Array.isArray(noteData && noteData._syncChangedFields)) {
+              falhas.push({
+                table,
+                count: 1,
+                error: new Error('A nota pendente não tem mapa de campos válido; foi preservada para reconciliação.')
+              });
+              continue;
+            }
+            const fields = {};
+            noteData._syncChangedFields.forEach(field => {
+              if (_NOTE_SYNC_FIELDS.includes(field)) fields[field] = noteData[field] === undefined ? null : noteData[field];
+            });
+            if (!Object.keys(fields).length && !noteData._syncCreatePending) {
+              if (noteData._syncLegacyUnresolved ||
+                  (noteData._syncRemoteConflicts && Object.keys(noteData._syncRemoteConflicts).length)) {
+                falhas.push({
+                  table,
+                  count: 1,
+                  error: new Error('A nota antiga tem diferenças locais e remotas sem origem identificável. Os dois valores foram preservados; é necessária uma edição local explícita para resolver cada campo.')
+                });
+                continue;
+              }
+              await _clearLocalPending({ ...item, data: noteData });
+              _localWriteQueue.delete(table + '/' + item.id);
+              continue;
+            }
+            validItems.push({
+              item: { ...item, data: noteData },
+              payload: {
+                id: String(item.id),
+                alunoId: String(noteData.alunoId || ''),
+                disciplina: String(noteData.disciplina || ''),
+                anoLectivo: String(noteData.anoLectivo || ''),
+                createOnly: !!noteData._syncCreatePending,
+                fields,
+                expected: Object.fromEntries(
+                  Object.keys(fields).filter(field =>
+                    noteData._syncExpectedFields &&
+                    Object.prototype.hasOwnProperty.call(noteData._syncExpectedFields, field)
+                  ).map(field => [field, noteData._syncExpectedFields[field] === undefined ? null : noteData._syncExpectedFields[field]])
+                ),
+                mutationId: String(noteData._syncMutationId || ''),
+                updatedByName: String(noteData._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
+              }
+            });
+          }
+          if (!validItems.length) continue;
+          try {
+            if (!client || typeof client.rpc !== 'function') throw new Error('RPC segura de sincronização de notas indisponível.');
+            const { data, error } = await client.rpc('sge_sync_note_fields', {
+              p_notes: validItems.map(entry => entry.payload)
+            });
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('O servidor devolveu uma confirmação inválida para as notas.');
+            const byId = new Map(data.map(result => [String(result && result.id || ''), result]));
+            for (const entry of validItems) {
+              const result = byId.get(String(entry.item.id));
+              if (!result || !['updated','inserted'].includes(result.status) || !result.data || typeof result.data !== 'object') {
+                if (result && result.status === 'conflict' && result.data && typeof result.data === 'object') {
+                  const currentConflict = await _dbGet('notas', entry.item.id).catch(() => null);
+                  if (currentConflict && currentConflict._syncPending && Array.isArray(currentConflict._syncChangedFields)) {
+                    const mergedConflict = _mergeRemoteNotePreservingPending(currentConflict, result.data, entry.item.id);
+                    await _dbPut('notas', mergedConflict);
+                    const conflictItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: mergedConflict };
+                    _localWriteQueue.set('notas/' + entry.item.id, conflictItem);
+                    await _persistQueueItem(conflictItem);
+                  }
+                }
+                falhas.push({
+                  table,
+                  count: 1,
+                  error: new Error((result && result.error) || 'O servidor não confirmou a gravação da nota ' + entry.item.id + '.')
+                });
+                continue;
+              }
+              enviados++;
+              const current = await _dbGet('notas', entry.item.id).catch(() => null);
+              const sentFields = Object.keys(entry.payload.fields);
+              if (!sentFields.length && result.status === 'inserted' && current && current._syncPending) {
+                const sentSnapshot = entry.item.data;
+                const sameIdentity = String(current.alunoId || '') === String(sentSnapshot.alunoId || '') &&
+                  String(current.disciplina || '') === String(sentSnapshot.disciplina || '') &&
+                  String(current.anoLectivo || '') === String(sentSnapshot.anoLectivo || '');
+                const unchangedSinceInsert = sameIdentity &&
+                  _syncRecordsEqual(current, sentSnapshot);
+                if (unchangedSinceInsert) {
+                  const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
+                    ? await window.dbPutIfMutationMatches(
+                      'notas', entry.item.id, sentSnapshot._syncMutationId, sentSnapshot._updatedAt,
+                      { ...result.data, id: String(entry.item.id) }
+                    ) : false;
+                  if (acknowledged) {
+                    _localWriteQueue.delete('notas/' + entry.item.id);
+                    await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                  } else {
+                    const latest = await _dbGet('notas', entry.item.id).catch(() => null);
+                    if (latest && latest._syncPending) {
+                      const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latest };
+                      _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                      await _persistQueueItem(latestItem);
+                    }
+                    falhas.push({
+                      table,
+                      count: 1,
+                      error: new Error('A nota mudou durante a confirmação da criação; a versão local foi preservada para nova sincronização.')
+                    });
+                  }
+                } else if (sameIdentity) {
+                  // A nota foi editada enquanto o INSERT estava em curso.
+                  // Usar a resposta do servidor como baseline, mas manter localmente
+                  // todos os valores mais recentes que ainda não foram inseridos.
+                  const changedAfterInsert = _NOTE_SYNC_FIELDS.filter(field =>
+                    !Object.is(
+                      current[field] === undefined ? null : current[field],
+                      result.data[field] === undefined ? null : result.data[field]
+                    )
+                  );
+                  const latestData = {
+                    ...result.data,
+                    ...current,
+                    id: String(entry.item.id),
+                    _syncPending: true,
+                    _syncCreatePending: false,
+                    _syncChangedFields: changedAfterInsert,
+                    _syncExpectedFields: Object.fromEntries(changedAfterInsert.map(field => [
+                      field, result.data[field] === undefined ? null : result.data[field]
+                    ])),
+                    _syncMutationId: _newNoteMutationId(),
+                    _updatedAt: Date.now()
+                  };
+                  // Mesmo quando não há novas classificações, preservar todos os
+                  // campos locais alterados durante o INSERT. Só os campos de
+                  // classificação entram novamente na fila de sincronização.
+                  const acknowledgedData = changedAfterInsert.length
+                    ? latestData
+                    : {
+                      ..._syncCleanRecord(result.data),
+                      ..._syncCleanRecord(current),
+                      id: String(entry.item.id)
+                    };
+                  const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
+                    ? await window.dbPutIfMutationMatches(
+                      'notas', entry.item.id, current._syncMutationId, current._updatedAt,
+                      acknowledgedData
+                    ) : false;
+                  if (acknowledged && changedAfterInsert.length) {
+                    const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latestData };
+                    _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                    await _persistQueueItem(latestItem);
+                  } else if (acknowledged) {
+                    _localWriteQueue.delete('notas/' + entry.item.id);
+                    await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                  } else {
+                    const newest = await _dbGet('notas', entry.item.id).catch(() => null);
+                    if (newest && newest._syncPending) {
+                      const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: newest };
+                      _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                      await _persistQueueItem(latestItem);
+                    }
+                    falhas.push({
+                      table,
+                      count: 1,
+                      error: new Error('A nota recebeu outra alteração durante a confirmação; a versão local foi preservada para nova sincronização.')
+                    });
+                  }
+                } else {
+                  // A identidade local mudou durante o INSERT: não substituir nem limpar.
+                  const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: current };
+                  _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                  await _persistQueueItem(latestItem);
+                  falhas.push({
+                    table,
+                    count: 1,
+                    error: new Error('A identidade da nota mudou durante a criação no servidor; os dados locais foram preservados.')
+                  });
+                }
+                continue;
+              }
+              const remoteConflicts = current && current._syncRemoteConflicts && typeof current._syncRemoteConflicts === 'object'
+                ? current._syncRemoteConflicts : {};
+              const confirmedFields = current ? sentFields.filter(field =>
+                Object.is(current[field] === undefined ? null : current[field],
+                  entry.payload.fields[field] === undefined ? null : entry.payload.fields[field]) &&
+                (!Object.prototype.hasOwnProperty.call(remoteConflicts, field) ||
+                 Object.is(remoteConflicts[field] === undefined ? null : remoteConflicts[field],
+                   entry.payload.fields[field] === undefined ? null : entry.payload.fields[field]))
+              ) : [];
+              if (current && confirmedFields.length) {
+                const remaining = (Array.isArray(current._syncChangedFields) ? current._syncChangedFields : [])
+                  .filter(field => !confirmedFields.includes(field));
+                const unresolvedRemote = { ...remoteConflicts };
+                const clean = { ...result.data, id: String(entry.item.id) };
+                [...new Set([...remaining, ...Object.keys(unresolvedRemote)])].forEach(field => {
+                  clean[field] = current[field] === undefined ? null : current[field];
+                });
+                const hasUnresolvedConflicts = Object.keys(unresolvedRemote).length > 0;
+                if (remaining.length || hasUnresolvedConflicts) {
+                  clean._syncPending = true;
+                  clean._syncChangedFields = remaining;
+                  clean._syncExpectedFields = Object.fromEntries(remaining
+                    .filter(field => current._syncExpectedFields &&
+                      Object.prototype.hasOwnProperty.call(current._syncExpectedFields, field))
+                    .map(field => [field, current._syncExpectedFields[field] === undefined ? null : current._syncExpectedFields[field]]));
+                  clean._syncMutationId = current._syncMutationId || entry.item.data._syncMutationId;
+                  if (hasUnresolvedConflicts) clean._syncRemoteConflicts = unresolvedRemote;
+                  else delete clean._syncRemoteConflicts;
+                  clean._syncLegacyUnresolved = hasUnresolvedConflicts;
+                  clean._updatedAt = current._updatedAt;
+                  if (current._sgeImportedNote) clean._sgeImportedNote = true;
+                } else {
+                  delete clean._syncPending;
+                  delete clean._syncChangedFields;
+                  delete clean._syncExpectedFields;
+                  delete clean._syncMutationId;
+                  delete clean._syncRemoteConflicts;
+                  delete clean._syncLegacyUnresolved;
+                  delete clean._sgeImportedNote;
+                }
+                await _dbPut('notas', clean);
+                if (remaining.length || hasUnresolvedConflicts) {
+                  const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: clean };
+                  _localWriteQueue.set('notas/' + entry.item.id, latest);
+                  await _persistQueueItem(latest);
+                } else {
+                  _localWriteQueue.delete('notas/' + entry.item.id);
+                  await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                }
+              } else if (current && current._syncPending) {
+                const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: current };
+                _localWriteQueue.set('notas/' + entry.item.id, latest);
+                await _persistQueueItem(latest);
+              }
+            }
+            if (validItems.length && typeof window._quotaAddOps === 'function') window._quotaAddOps(validItems.length);
+          } catch (error) {
+            falhas.push({ table, count: validItems.length, error });
+            console.error('[SGE-SYNC] Falha na sincronização por campos das notas:', error.message || error);
+          }
+          continue;
+        }
         try {
           const remotoPorId = new Map();
           if (table !== 'historico') {
@@ -1870,7 +2238,51 @@
     }, Math.max(1000, Number(delay) || 5000));
   }
 
+  let _notesWriteFlush = null;
+
+  async function flushNotasPendentes(options = {}) {
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
+    if (_priorityNotesFlush) await _priorityNotesFlush.catch(() => {});
+    if (_notesWriteFlush) {
+      const running = _notesWriteFlush;
+      await running.catch(() => {});
+      return Array.isArray(options.noteIds) ? flushNotasPendentes(options) : running;
+    }
+    if (_localWriteFlush) {
+      await _localWriteFlush.catch(() => {});
+      return flushNotasPendentes(options);
+    }
+    if (_fullSyncPromise) {
+      await _fullSyncPromise.catch(() => {});
+      return flushNotasPendentes(options);
+    }
+    if (_syncEmCurso || _miniPautaFlush || _priorityNotesFlush) {
+      return { enviados: 0, falhas: [], pendentes: 0, busy: true };
+    }
+    _notesWriteFlush = (async () => {
+      await _loadPersistedWriteQueue();
+      const noteIds = Array.isArray(options.noteIds)
+        ? new Set(options.noteIds.map(value => String(value || '').trim()).filter(Boolean))
+        : null;
+      const items = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._syncPending === true &&
+        (!noteIds || noteIds.has(String(item.id)))
+      );
+      if (!items.length) return { enviados: 0, falhas: [], pendentes: 0 };
+      if (!_currentUser() || !_SB() || !_isOnline()) {
+        return { enviados: 0, falhas: [], pendentes: items.length, offline: !_isOnline() };
+      }
+      const result = await _sendLocalRecords(items, { priorityNotes: true });
+      const pendentes = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._syncPending === true
+      ).length;
+      return { ...result, pendentes };
+    })().finally(() => { _notesWriteFlush = null; });
+    return _notesWriteFlush;
+  }
+
   async function sincronizarNotasImportadas(options = {}) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       _agendarNovaTentativaNotasImportadas(1500);
       return { enviados: 0, falhas: [], pendentes: 0, skipped: true, reason: 'mini-pauta-sync-in-progress' };
@@ -1895,7 +2307,17 @@
         _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
         return { enviados: 0, falhas: [{ table: 'notas', count: items.length, error: new Error('Sem ligação ou cliente Supabase disponível.') }], pendentes: items.length, offline: true };
       }
-      const result = await _sendLocalRecords(items, { priorityNotes: true });
+      let result;
+      try {
+        result = await _sendLocalRecords(items, { priorityNotes: true });
+      } catch (error) {
+        if (_isTransientGenerationError(error) ||
+            /network|fetch|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test(String(error && error.message || error))) {
+          _agendarNovaTentativaNotasImportadas(_priorityNotesRetryDelay);
+          _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
+        }
+        throw error;
+      }
       if (result.falhas.length) {
         const messages = result.falhas.map(item => String(item.error && item.error.message || '')).join(' ');
         const transient = /network|fetch|timeout|offline|unavailable|temporar|502|503|504|429|resource|geração de segurança|cliente supabase/i.test(messages);
@@ -1959,6 +2381,7 @@
   }
 
   async function flushNotasMiniPauta(options = {}) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       return { enviados: 0, ignorados: 0, falhas: [{ error: new Error('Já existe uma sincronização de Mini-Pauta em curso.') }], pendentes: 0, busy: true };
     }
@@ -2010,31 +2433,46 @@
         return { enviados: 0, ignorados: 0, falhas: [], pendentes: 0 };
       }
 
-      const itens = pendentes.map(nota => {
+      const itens = [];
+      const falhas = [];
+      let ignorados = 0;
+      for (const nota of pendentes) {
+        if (!Array.isArray(nota._syncChangedFields)) {
+          falhas.push({
+            id: String(nota.id),
+            error: new Error('Esta nota tem alterações pendentes antigas sem identificação dos campos. Volte a guardar as classificações antes de sincronizar.')
+          });
+          continue;
+        }
         const fields = {};
         campos.forEach(campo => {
-          fields[campo] = nota[campo] === undefined ? null : nota[campo];
+          if (nota._syncChangedFields.includes(campo)) {
+            fields[campo] = nota[campo] === undefined ? null : nota[campo];
+          }
         });
-        return {
+        if (!Object.keys(fields).length) {
+          ignorados++;
+          continue;
+        }
+        itens.push({
           id: String(nota.id),
           alunoId: String(nota.alunoId),
           disciplina,
           anoLectivo,
           trimestre,
-          // null instrui a RPC a actualizar directamente, sem leitura prévia.
-          expected: null,
+          expected: Object.fromEntries(
+            Object.keys(fields).filter(campo =>
+              nota._syncExpectedFields &&
+              Object.prototype.hasOwnProperty.call(nota._syncExpectedFields, campo)
+            ).map(campo => [campo, nota._syncExpectedFields[campo] === undefined ? null : nota._syncExpectedFields[campo]])
+          ),
           fields,
-          updatedAt: Number(nota._updatedAt) > 0 ? Number(nota._updatedAt) : Date.now(),
-          updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
-          updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
-          updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
-        };
-      });
+          mutationId: String(nota._syncMutationId || '')
+        });
+      }
 
       let enviados = 0;
       let limpos = 0;
-      const ignorados = 0;
-      const falhas = [];
       for (let offset = 0; offset < itens.length; offset += 100) {
         const lote = itens.slice(offset, offset + 100);
         let resultados;
@@ -2053,6 +2491,16 @@
           const resultado = porId.get(item.id);
           if (!resultado || !['updated','inserted'].includes(resultado.status) ||
               !resultado.data || typeof resultado.data !== 'object') {
+            if (resultado && resultado.status === 'conflict' && resultado.data && typeof resultado.data === 'object') {
+              const currentConflict = await _dbGet('notas', item.id).catch(() => null);
+              if (currentConflict && currentConflict._syncPending && Array.isArray(currentConflict._syncChangedFields)) {
+                const mergedConflict = _mergeRemoteNotePreservingPending(currentConflict, resultado.data, item.id);
+                await _dbPut('notas', mergedConflict);
+                const conflictItem = { store: 'notas', table: 'notas', id: String(item.id), data: mergedConflict };
+                _localWriteQueue.set('notas/' + item.id, conflictItem);
+                await _persistQueueItem(conflictItem);
+              }
+            }
             falhas.push({
               id: item.id,
               error: new Error((resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
@@ -2062,15 +2510,66 @@
 
           enviados++;
           const atual = await _dbGet('notas', item.id).catch(() => null);
-          if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt)) {
+          const enviadosFields = Object.keys(item.fields || {});
+          const conflitosRemotos = atual && atual._syncRemoteConflicts && typeof atual._syncRemoteConflicts === 'object'
+            ? atual._syncRemoteConflicts : {};
+          const camposConfirmados = atual ? enviadosFields.filter(campo =>
+            Object.is(
+              atual[campo] === undefined ? null : atual[campo],
+              item.fields[campo] === undefined ? null : item.fields[campo]
+            ) &&
+            (!Object.prototype.hasOwnProperty.call(conflitosRemotos, campo) ||
+             Object.is(conflitosRemotos[campo] === undefined ? null : conflitosRemotos[campo],
+               item.fields[campo] === undefined ? null : item.fields[campo]))
+          ) : [];
+          if (atual && camposConfirmados.length) {
+            const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
+              .filter(campo => !camposConfirmados.includes(campo));
             const notaServidor = { ...resultado.data, id: item.id };
-            if (_miniPautaNoteEquivalent(atual, notaServidor)) {
-              if (await _miniPautaClearIfUnchanged(atual)) limpos++;
+            restantes.forEach(campo => {
+              notaServidor[campo] = atual[campo] === undefined ? null : atual[campo];
+            });
+            if (restantes.length) {
+              notaServidor._syncPending = true;
+              notaServidor._syncChangedFields = restantes;
+              notaServidor._syncExpectedFields = Object.fromEntries(restantes
+                .filter(campo => atual._syncExpectedFields &&
+                  Object.prototype.hasOwnProperty.call(atual._syncExpectedFields, campo))
+                .map(campo => [campo, atual._syncExpectedFields[campo] === undefined ? null : atual._syncExpectedFields[campo]]));
+              notaServidor._syncMutationId = atual._syncMutationId || item.mutationId;
+              const conflitosRestantes = Object.fromEntries(restantes
+                .filter(campo => Object.prototype.hasOwnProperty.call(conflitosRemotos, campo))
+                .map(campo => [campo, conflitosRemotos[campo]]));
+              if (Object.keys(conflitosRestantes).length) notaServidor._syncRemoteConflicts = conflitosRestantes;
+              else delete notaServidor._syncRemoteConflicts;
+              notaServidor._updatedAt = atual._updatedAt;
+              notaServidor._updatedBy = atual._updatedBy;
+              notaServidor._updatedByName = atual._updatedByName;
+              notaServidor._updatedByRole = atual._updatedByRole;
+              if (atual._sgeImportedNote) notaServidor._sgeImportedNote = true;
             } else {
-              const fila = { store: 'notas', table: 'notas', id: item.id, data: atual };
-              _localWriteQueue.set('notas/' + item.id, fila);
-              await _persistQueueItem(fila);
+              delete notaServidor._syncPending;
+              delete notaServidor._syncChangedFields;
+              delete notaServidor._syncExpectedFields;
+              delete notaServidor._syncMutationId;
+              delete notaServidor._syncRemoteConflicts;
+              delete notaServidor._sgeImportedNote;
+              limpos++;
             }
+            await _dbPut('notas', notaServidor);
+            const key = 'notas/' + item.id;
+            if (restantes.length) {
+              const fila = { store: 'notas', table: 'notas', id: item.id, data: notaServidor };
+              _localWriteQueue.set(key, fila);
+              await _persistQueueItem(fila);
+            } else {
+              _localWriteQueue.delete(key);
+              await _dbDel('sync_queue', key).catch(() => {});
+            }
+          } else if (atual && atual._syncPending) {
+            const fila = { store: 'notas', table: 'notas', id: item.id, data: atual };
+            _localWriteQueue.set('notas/' + item.id, fila);
+            await _persistQueueItem(fila);
           }
         }
       }
@@ -2095,6 +2594,7 @@
   }
 
   async function _flushLocalWriteQueue(silent) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
@@ -2111,9 +2611,15 @@
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
-      const result = await _sendLocalRecords(items);
+      const result = await _sendLocalRecords(items).catch(error => ({
+        enviados: 0,
+        falhas: [{ error }]
+      }));
       if (result.falhas.length) {
-        const transitiva = result.falhas.some(item => /fetch|network|timeout|offline|unavailable|temporar|502|503|429|resource/i.test((item.error && item.error.message) || ''));
+        const transitiva = result.falhas.some(item =>
+          _isTransientGenerationError(item.error) ||
+          /fetch|network|timeout|offline|unavailable|temporar|502|503|504|429|resource/i.test((item.error && item.error.message) || '')
+        );
         console.warn('[SGE-SYNC] Algumas alterações continuam pendentes.' + (transitiva ? ' Nova tentativa em 20 segundos.' : ' Verificar permissões/dados antes de tentar novamente.'));
         if (transitiva && _getAutoSyncIntervalMs() > 0) {
           clearTimeout(_localWriteTimer);
@@ -2128,15 +2634,101 @@
     return _localWriteFlush;
   }
 
-  function _prepareLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
+  const _NOTE_SYNC_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  function _mergeRemoteNotePreservingPending(local, remote, id) {
+    if (!local || !local._syncPending) return { ...remote, id: String(id) };
+    if (!Array.isArray(local._syncChangedFields)) return local;
+    const pendingFields = new Set(local._syncChangedFields);
+    const remoteConflicts = local._syncRemoteConflicts && typeof local._syncRemoteConflicts === 'object'
+      ? { ...local._syncRemoteConflicts } : {};
+    const merged = { ...local, ...remote, id: String(id) };
+    pendingFields.forEach(field => {
+      const localValue = local[field] === undefined ? null : local[field];
+      const remoteValue = remote[field] === undefined ? null : remote[field];
+      if (!Object.is(localValue, remoteValue)) remoteConflicts[field] = remoteValue;
+      merged[field] = localValue;
+    });
+    ['_syncPending','_syncChangedFields','_syncExpectedFields','_syncMutationId','_sgeImportedNote']
+      .forEach(key => {
+        if (Object.prototype.hasOwnProperty.call(local, key)) merged[key] = local[key];
+        else delete merged[key];
+      });
+    if (Object.keys(remoteConflicts).length) merged._syncRemoteConflicts = remoteConflicts;
+    else delete merged._syncRemoteConflicts;
+    return merged;
+  }
+
+  let _noteMutationCounter = 0;
+  function _newNoteMutationId() {
+    _noteMutationCounter = (_noteMutationCounter + 1) % 1000000000;
+    return String(Date.now()) + '-' + String(_noteMutationCounter) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function _prepareLocalWrite(store, obj, previous) {
+    if ((window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas') || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
     const id = _storeRecordId(store, obj);
     if (!id) return obj;
-    return { ...obj, _syncPending: true, _updatedAt: Date.now() };
+    const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
+    if (store === 'notas') {
+      if (!previous) prepared._syncCreatePending = true;
+      if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
+        // Registar apenas os campos alterados nesta gravação explícita. A versão
+        // anterior local permite provar a intenção apenas se o servidor ainda
+        // tiver exactamente esse valor; os restantes campos serão reconciliados
+        // como iguais ou conflitos, sem sobrescrita automática.
+        const editedFields = [];
+        const previousFields = {};
+        _NOTE_SYNC_FIELDS.forEach(field => {
+          const before = previous[field] === undefined ? null : previous[field];
+          const after = obj[field] === undefined ? null : obj[field];
+          previousFields[field] = before;
+          if (!Object.is(before, after)) editedFields.push(field);
+        });
+        prepared._syncChangedFields = [];
+        prepared._syncExpectedFields = {};
+        prepared._syncLegacyEditedFields = editedFields;
+        prepared._syncLegacyPreviousFields = previousFields;
+        prepared._syncLegacyUnresolved = true;
+        prepared._syncLegacyNeedsReconcile = true;
+        prepared._syncCreatePending = false;
+        prepared._syncMutationId = _newNoteMutationId();
+        return prepared;
+      }
+      const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
+      const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
+        ? { ...previous._syncExpectedFields } : {};
+      const remoteConflicts = previous && previous._syncRemoteConflicts && typeof previous._syncRemoteConflicts === 'object'
+        ? { ...previous._syncRemoteConflicts } : {};
+      const changed = new Set([
+        ...(Array.isArray(obj._syncChangedFields) ? obj._syncChangedFields : []),
+        ...previousChanged
+      ]);
+      _NOTE_SYNC_FIELDS.forEach(field => {
+        const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+        const after = obj[field] === undefined ? null : obj[field];
+        const didChange = previous ? !Object.is(before, after) : after !== null;
+        if (didChange) changed.add(field);
+        // An explicit local edit resolves the shadowed remote value as the new baseline.
+        if (didChange && Object.prototype.hasOwnProperty.call(remoteConflicts, field)) {
+          expected[field] = remoteConflicts[field] === undefined ? null : remoteConflicts[field];
+          delete remoteConflicts[field];
+        } else if (didChange && previous && !previousChanged.includes(field) &&
+            !Object.prototype.hasOwnProperty.call(expected, field)) {
+          expected[field] = before;
+        }
+      });
+      prepared._syncChangedFields = _NOTE_SYNC_FIELDS.filter(field => changed.has(field));
+      prepared._syncExpectedFields = expected;
+      if (Object.keys(remoteConflicts).length) prepared._syncRemoteConflicts = remoteConflicts;
+      else delete prepared._syncRemoteConflicts;
+      prepared._syncLegacyUnresolved = Object.keys(remoteConflicts).length > 0;
+      prepared._syncMutationId = _newNoteMutationId();
+    }
+    return prepared;
   }
 
   function _registerLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return Promise.resolve();
+    if ((window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas') || !_canSyncStore(store, obj)) return Promise.resolve();
     return _queueLocalRecord(store, obj);
   }
 
@@ -2147,10 +2739,67 @@
         !note.disciplina || !note.anoLectivo || !_canSyncStore('notas', note)) {
       throw new Error('Não foi possível registar a nota importada na fila de sincronização.');
     }
+    const previous = await _dbGet('notas', note.id).catch(() => null);
+    if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
+      const unresolved = {
+        ...note,
+        _syncPending: true,
+        _sgeImportedNote: true,
+        _syncLegacyUnresolved: true,
+        _syncLegacyNeedsReconcile: true,
+        // Comparar a importação com a última versão local permite identificar
+        // apenas alterações explícitas; a reconciliação valida-as contra o servidor.
+        _syncChangedFields: [],
+        _syncExpectedFields: {},
+        _syncLegacyEditedFields: _NOTE_SYNC_FIELDS.filter(field =>
+          !Object.is(previous[field] === undefined ? null : previous[field], note[field] === undefined ? null : note[field])
+        ),
+        _syncLegacyPreviousFields: Object.fromEntries(_NOTE_SYNC_FIELDS.map(field => [
+          field, previous[field] === undefined ? null : previous[field]
+        ])),
+        _syncCreatePending: false,
+        _syncMutationId: _newNoteMutationId(),
+        _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
+      };
+      await _dbPut('notas', unresolved);
+      await _queueLocalRecord('notas', unresolved);
+      return unresolved;
+    }
+    const changed = new Set([
+      ...(Array.isArray(note._syncChangedFields) ? note._syncChangedFields : []),
+      ...(previous && Array.isArray(previous._syncChangedFields) ? previous._syncChangedFields : [])
+    ]);
+    _NOTE_SYNC_FIELDS.forEach(field => {
+      const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+      const after = note[field] === undefined ? null : note[field];
+      if (previous ? !Object.is(before, after) : after !== null) changed.add(field);
+    });
+    const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
+    const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
+      ? { ...previous._syncExpectedFields } : {};
+    const remoteConflicts = previous && previous._syncRemoteConflicts && typeof previous._syncRemoteConflicts === 'object'
+      ? { ...previous._syncRemoteConflicts } : {};
+    _NOTE_SYNC_FIELDS.forEach(field => {
+      const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+      const after = note[field] === undefined ? null : note[field];
+      if (previous && !Object.is(before, after) && Object.prototype.hasOwnProperty.call(remoteConflicts, field)) {
+        expected[field] = remoteConflicts[field] === undefined ? null : remoteConflicts[field];
+        delete remoteConflicts[field];
+      } else if (previous && !Object.is(before, after) && !previousChanged.includes(field) &&
+          !Object.prototype.hasOwnProperty.call(expected, field)) {
+        expected[field] = before;
+      }
+    });
     const pending = {
       ...note,
       _syncPending: true,
       _sgeImportedNote: true,
+      _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
+      _syncExpectedFields: expected,
+      _syncCreatePending: !previous,
+      ...(Object.keys(remoteConflicts).length ? { _syncRemoteConflicts: remoteConflicts } : {}),
+      _syncLegacyUnresolved: Object.keys(remoteConflicts).length > 0,
+      _syncMutationId: _newNoteMutationId(),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
     };
     await _dbPut('notas', pending);
@@ -2284,6 +2933,7 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
@@ -2468,6 +3118,7 @@
     sincronizarNotasIncremental,
     sincronizarNotasImportadas,
     flushNotasMiniPauta,
+    flushNotasPendentes,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,

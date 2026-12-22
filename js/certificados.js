@@ -1302,8 +1302,7 @@ window.calcMediaGeral      = calcMediaGeralVIP;
 window.openDpcModal        = openDpcModal;
 
 // Rebind btn-salvar-discs-classe e adicionar btn "Editar Disciplinas"
-document.addEventListener('DOMContentLoaded', function() {
-  setTimeout(function() {
+function _sgeInitCertificadosSettings() {setTimeout(function() {
     // Rebind save button
     const btnSave = document.getElementById('btn-salvar-discs-classe');
     if (btnSave) {
@@ -1328,7 +1327,12 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initial render
     renderDiscsPorClasse();
   }, 400);
-});
+}
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', _sgeInitCertificadosSettings, { once: true });
+} else {
+  _sgeInitCertificadosSettings();
+}
 
 // Notificar que o módulo está pronto — app.js pode escutar este evento
 window.dispatchEvent(new CustomEvent('sge-certificados-ready'));
