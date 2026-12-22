@@ -140,23 +140,18 @@ async function injectShapes(buf,wb){const z=await JSZip.loadAsync(buf);for(let i
 const nz=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim();
 const tk=s=>nz(s).split(' ').filter(t=>t.length>1&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
 function matchP(name){
- const nameTokens=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\s+/g,' ').trim().split(' ').filter(t=>t&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
- const tokens=nameTokens(name),profiles=DB.profs.filter(p=>!p.func&&p.nome);
+ const nameTokens=s=>(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/[^a-z ]/g,' ').replace(/\\s+/g,' ').trim().split(' ').filter(t=>t&&!['de','da','do','dos','das'].includes(t)).map(t=>t.replace('yoleth','yolete').replace('katepa','catepa'));
+ const tokens=[...new Set(nameTokens(name))],profiles=DB.profs.filter(p=>!p.func&&p.nome);
  if(tokens.length<2)return null;
- const similar=(a,b)=>!!a&&!!b&&(a===b||a.startsWith(b)||b.startsWith(a)),first=tokens[0],last=tokens[tokens.length-1],ranked=[];
+ const similar=(x,y)=>!!x&&!!y&&(x===y||(Math.min(x.length,y.length)>=5&&Math.abs(x.length-y.length)<=1&&planTokenSimilar(x,y))),ranked=[];
  profiles.forEach(p=>{
-  const full=nameTokens(p.nome);if(full.length<2)return;
-  if(!similar(first,full[0])||!similar(last,full[full.length-1]))return;
-  const used=new Set([0,full.length-1]);let hits=2;
-  tokens.slice(1,-1).forEach(token=>{
-   const index=full.findIndex((candidate,i)=>!used.has(i)&&similar(token,candidate));
-   if(index>=0){used.add(index);hits++}
-  });
-  ranked.push({p,hits});
+  const full=[...new Set(nameTokens(p.nome))];if(full.length<2)return;
+  const hits=tokens.filter(token=>full.some(candidate=>similar(token,candidate))).length;
+  if(hits>=2)ranked.push({p,hits,coverage:hits/tokens.length});
  });
  if(!ranked.length)return null;
- ranked.sort((a,b)=>b.hits-a.hits);
- if(ranked.length>1&&ranked[0].hits===ranked[1].hits)return null;
+ ranked.sort((x,y)=>y.hits-x.hits||y.coverage-x.coverage);
+ if(ranked.length>1&&ranked[0].hits===ranked[1].hits&&ranked[0].coverage===ranked[1].coverage)return null;
  return ranked[0].p;
 }
 const FUNC=['Professor','Serviço Administrativo','Professor Doente','Director do Colégio','Subdirector Administrativo','Subdirector Pedagógico','Chefe de Secretaria'],DIRF=FUNC.slice(3),DOC=()=>DB.profs.filter(p=>!p.func),short=n=>{const w=(n||'').trim().split(/\s+/);return w.length>2?w[0]+' '+w[w.length-1]:n};
@@ -820,7 +815,7 @@ async function importarPlanificacaoDocente(inp){
   const ws=wb.getWorksheet('Planificação Docente')||wb.worksheets.find(s=>forcaNorm(s.name).includes('planificacaodocente'));
   if(!ws)throw new Error('Não foi encontrada a folha «Planificação Docente». O ficheiro seleccionado não corresponde ao mapa esperado.');
   const rows=[],incompletos=[];let turno='';
-  const cadWs=wb.getWorksheet('Cadastro de Professores');
+  const cadWs=wb.getWorksheet('Cadastro de Professores')||wb.worksheets.find(x=>forcaNorm(x.name)==='cadastrodosprofessores');
   const aliases=[];
   if(cadWs)for(let i=7;i<=cadWs.rowCount;i++){
    const agente=planTexto(cadWs.getRow(i).getCell(2)).replace(/\D/g,'');
@@ -979,8 +974,8 @@ async function importarMapasComplementares(inp){
   if(!window.ExcelJS)throw new Error('A biblioteca Excel não está disponível. Actualize o módulo e tente novamente.');
   const wb=new ExcelJS.Workbook();await wb.xlsx.load(await file.arrayBuffer());
   const getSheet=n=>wb.getWorksheet(n)||wb.worksheets.find(w=>forcaNorm(w.name)===forcaNorm(n));
-  const cad=getSheet('Cadastro de Professores'),coo=getSheet('Coordenadores de Disciplina'),fre=getSheet('Professores Frente ao Aluno');
-  if(!cad&&!coo&&!fre)throw new Error('O ficheiro não contém as folhas Cadastro de Professores, Coordenadores de Disciplina ou Professores Frente ao Aluno.');
+  const cad=getSheet('Cadastro de Professores')||getSheet('Cadastro dos Professores'),coo=getSheet('Coordenadores de Disciplina'),fre=getSheet('Professores Frente ao Aluno'),dt=getSheet('Directores de Turma');
+  if(!cad&&!coo&&!fre&&!dt)throw new Error('O ficheiro não contém folhas de cadastro, coordenadores, professores frente ao aluno ou Directores de Turma.');
   const aliases=[];
   if(cad)for(let i=13;i<=cad.rowCount;i++){
    const row=cad.getRow(i),ag=planTexto(row.getCell(2)).replace(/\D/g,''),nome=planTexto(row.getCell(3));
@@ -1013,7 +1008,23 @@ async function importarMapasComplementares(inp){
    if(scored.length>1&&scored[0].score===scored[1].score)return{ambiguous:true};
    return{missing:true};
   };
-  const patches=new Map(),missing=[],ambiguous=[],incomplete=[];let read={cad:0,coo:0,fre:0};
+  const dtAssignments=[],dtMissing=[],dtAmbiguous=[],dtIncomplete=[];
+  if(dt)for(let i=12;i<=dt.rowCount;i++){
+   const row=dt.getRow(i);
+   for(const [nameCol,classCol] of [[1,2],[3,4],[5,6]]){
+    const nome=planTexto(row.getCell(nameCol)),rawTurma=planTexto(row.getCell(classCol));
+    if(!nome&&!rawTurma)continue;
+    if(!nome||!rawTurma){dtIncomplete.push('Directores de Turma linha '+i+': nome/turma incompleto');continue;}
+    const p=matchP(nome);
+    if(!p){const candidates=(DB.profs||[]).filter(x=>!x.func&&planNomeScore(nome,x.nome).hits>=2);if(candidates.length>1)dtAmbiguous.push(nome+' ('+rawTurma+')');else dtMissing.push(nome+' ('+rawTurma+')');continue;}
+    const turma=rawTurma.replace(/\\s*[-–]\\s*/g,' ').replace(/\\s+/g,' ').trim();
+    dtAssignments.push({turma,professorId:p.id,nome:p.nome,origem:nome});
+   }
+  }
+  const dtKeys=new Set();
+  dtAssignments.forEach(x=>{if(dtKeys.has(x.turma))dtAmbiguous.push('Turma duplicada: '+x.turma);dtKeys.add(x.turma);});
+  if(dtAmbiguous.length)throw new Error('A folha Directores de Turma contém associações ambíguas/duplicadas. Nenhuma alteração foi aplicada: '+dtAmbiguous.slice(0,15).join('; '));
+  const patches=new Map(),missing=[],ambiguous=[],incomplete=dtIncomplete.slice();let read={cad:0,coo:0,fre:0};
   const add=(sheet,rowNo,nome,agente,values,priority)=>{
    if(!nome){incomplete.push(sheet+' linha '+rowNo+': nome em falta');return;}
    const m=resolve(nome,agente);if(m.ambiguous){ambiguous.push(sheet+' linha '+rowNo+': '+nome);return;}if(m.missing){missing.push(sheet+' linha '+rowNo+': '+nome);return;}
@@ -1050,8 +1061,10 @@ async function importarMapasComplementares(inp){
    'Campos não vazios a actualizar: '+totalFields,
    'Professores ausentes da Força de Trabalho ou sem perfil operacional: '+missing.length,
    'Linhas incompletas ignoradas: '+incomplete.length,
+   'Directores de Turma identificados: '+dtAssignments.length,
+   'Directores de Turma sem correspondência: '+dtMissing.length,
    '', 'A prioridade dos dados académicos é: Frente ao Aluno → Coordenadores → Cadastro.',
-   'Células vazias não apagam dados existentes. A Planificação Docente e os horários semanais não serão alterados.',
+   'Células vazias não apagam dados existentes. Os horários semanais e Directores de Turma serão importados das respectivas folhas.',
    'Os professores ausentes ou sem perfil operacional serão ignorados, sem criação de perfis.',
    'A gravação será apenas local; a sincronização continua exclusivamente manual.',
    '', 'PROFESSORES A ACTUALIZAR (máximo 18):',
@@ -1077,7 +1090,20 @@ async function importarMapasComplementares(inp){
     if(values.chc)p.chc=values.chc;
     ft.operacionalProfessorId=p.id;formacaoAplicarFT(ft,p);applied++;
    });
-   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:applied,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice()};
+   if(dt){
+    const nextDtm={};
+    dtAssignments.forEach(x=>{nextDtm[x.turma]=x.professorId;});
+    DB.dtm=nextDtm;
+   }
+   const horarios=[];
+   wb.eachSheet(ws=>{if(forcaNorm(ws.name).includes('horariodosprofessores'))horarios.push(...parseXl(ws));});
+   let horariosAssociados=0,horariosSemCorrespondencia=[];
+   horarios.forEach(h=>{
+    const p=matchP(h.nome),hor= h.g.map(g=>g.slice(1)),hrs=h.g.map(g=>g[0]);
+    if(p){p.hor=hor;p.hrs=hrs;horariosAssociados++;}
+    else{DB.hs.push({nome:h.nome,disc:h.disc,hor,hrs});horariosSemCorrespondencia.push(h.nome);}
+   });
+   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:applied,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice(),directoresTurma:dtAssignments.length,horariosLidos:horarios.length,horariosAssociados,horariosSemCorrespondencia};
    save();show();
    alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+applied+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nNenhum horário semanal ou atribuição da Planificação foi substituído. A sincronização permanece manual.');
   }catch(e){DB=JSON.parse(snapshot);throw e;}
