@@ -1998,9 +1998,14 @@
     if (!_currentUser()) return { ok: false, reason: 'session-unavailable' };
     if (!_isOnline()) return { ok: false, reason: 'offline' };
 
-    const resultado = await window.SGESync.flushPendentes(true);
+    // Enviar exclusivamente a fila de alterações, incluindo configurações
+    // pendentes guardadas em localStorage; nunca iniciar uma sincronização completa.
+    if (_fullSyncPromise) await _fullSyncPromise.catch(() => {});
+    const resultado = await sincronizarTudo({ pendingOnly: true, silent: true });
     const continuamPendentes = await temAlteracoesPendentes();
-    if (continuamPendentes) return { ok: false, reason: 'pending', resultado };
+    if (continuamPendentes || !resultado || Number(resultado.falhas || 0) > 0) {
+      return { ok: false, reason: 'pending', resultado };
+    }
     return {
       ok: true,
       enviados: (resultado && resultado.alteracoes && resultado.alteracoes.enviados || 0) +
