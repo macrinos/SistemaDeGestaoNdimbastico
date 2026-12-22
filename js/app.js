@@ -4634,6 +4634,8 @@ async function saveNota(aid, disc, ano, campo, val, options) {
   n._updatedAt = Date.now();
   let _resultadoGravacao;
   if(_localFirst){
+    if(options&&options.imported)n._sgeImportedNote=true;
+    else delete n._sgeImportedNote;
     await dbPut('notas',n);
     const _notaLocal=await dbGet('notas',id).catch(()=>null);
     n=_notaLocal||{...n,_syncPending:true};
@@ -4670,13 +4672,13 @@ async function saveNota(aid, disc, ano, campo, val, options) {
 
 function _sgeSincronizarNotasEmSegundoPlano(){
   const sync=window.SGESync;
-  if(!sync||typeof sync.flushPendentes!=='function')return;
+  if(!sync||typeof sync.sincronizarNotasImportadas!=='function')return;
   setTimeout(async()=>{
     try{
-      const resultado=await sync.flushPendentes(true);
-      const falhas=resultado&&resultado.alteracoes&&Array.isArray(resultado.alteracoes.falhas)?resultado.alteracoes.falhas.length:0;
-      if(falhas)toast('As notas já estão disponíveis neste dispositivo, mas '+falhas+' lote(s) continuam pendentes de sincronização.','warning',7000);
-    }catch(error){console.warn('[Mini-Pauta] Sincronização em segundo plano pendente:',error);}
+      const resultado=await sync.sincronizarNotasImportadas();
+      const falhas=resultado&&Array.isArray(resultado.falhas)?resultado.falhas.length:0;
+      if(falhas)toast('As notas já estão disponíveis neste dispositivo, mas '+falhas+' lote(s) continuam pendentes de envio prioritário.','warning',7000);
+    }catch(error){console.warn('[Importar Notas] Envio prioritário em segundo plano pendente:',error);}
   },0);
 }
 
@@ -11795,11 +11797,11 @@ async function importarNotasExcel(file,config){
       processed.add(key);
       let savedForStudent=0;
       if(row.mac!==null){
-        const result=await saveNota(aluno.id,disc,config.ano,'mac'+config.tri,row.mac,{localFirst:true});
+        const result=await saveNota(aluno.id,disc,config.ano,'mac'+config.tri,row.mac,{localFirst:true,imported:true});
         if(result){fieldsSaved++;savedForStudent++;}
       }
       if(row.npt!==null){
-        const result=await saveNota(aluno.id,disc,config.ano,'npt'+config.tri,row.npt,{localFirst:true});
+        const result=await saveNota(aluno.id,disc,config.ano,'npt'+config.tri,row.npt,{localFirst:true,imported:true});
         if(result){fieldsSaved++;savedForStudent++;}
       }
       if(savedForStudent){matched++;updatedStudents.add(aluno.id);}
