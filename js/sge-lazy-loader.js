@@ -56,7 +56,7 @@
     'js/academic-history.js?v=20261222-lazy-cert-patch-v2'
   ];
   const DOCS = ['js/documents-models.js'];
-  const YEAR_LIFECYCLE = ['js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
+  const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATE_MODULES = [
@@ -70,7 +70,7 @@
     alunos: [...XLSX_LIB],
     dados: [...XLSX_LIB],
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
-    pautastrim: [...XLSX_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
+    pautastrim: [...XLSX_LIB, ...JSZIP_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
     pautageral: [...XLSX_LIB, ...DOCS, ...PRINT],
     boletim: [...DOCS, ...PRINT],
     termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
@@ -128,7 +128,7 @@
   // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
-    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #btn-mapa-credenciais-professores, #btn-exportar-certificado-docx, #ah-import-btn, #ah-generate-report');
+    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-migrar-xlsm, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #btn-mapa-credenciais-professores, #btn-exportar-certificado-docx, #ah-import-btn, #ah-generate-report');
     if (!button) return;
     const withZip = button.id === 'btn-exp-conf-docx';
     const zipOnly = button.id === 'btn-mapa-credenciais-professores' || button.id === 'btn-exportar-certificado-docx';
@@ -138,6 +138,18 @@
     event.stopImmediatePropagation();
     const libraries = withZip ? [...XLSX_LIB, ...JSZIP_LIB] : zipOnly ? JSZIP_LIB : XLSX_LIB;
     loadFeature(feature, libraries)
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
+  // Exportações DOCX/ZIP também aguardam a biblioteca, mesmo quando o CDN ainda está em curso.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-print-pt, #btn-print-all-pt, #btn-certificados-zip, #btn-exportar-certificado-docx, #btn-mapa-credenciais-professores');
+    if (!button || loadedFeatures.has('zip-action')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('zip-action', JSZIP_LIB)
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
