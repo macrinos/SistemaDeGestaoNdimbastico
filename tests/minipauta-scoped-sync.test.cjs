@@ -98,7 +98,7 @@ test('a edição normal da Mini-Pauta guarda localmente e não faz um upsert por
 test('falhas de gravação local são mostradas e impedem confirmação falsa no Sync', () => {
   const handler = section(
     app,
-    "const btnSalvar = document.getElementById('btn-salvar-notas-mp');",
+    "const _mpPendingSavePromises = new Set();",
     "// ── Botão \"Lançar Nota do Exame\""
   );
   assert.match(handler, /const _mpSaveFailures = new Set\(\)/);
