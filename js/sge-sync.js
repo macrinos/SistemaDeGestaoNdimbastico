@@ -1025,18 +1025,33 @@
           return;
         }
 
-        const data = row.data && typeof row.data === 'object' ? { ...row.data, id } : null;
+        let data = row.data && typeof row.data === 'object' ? { ...row.data, id } : null;
         if (!data) return;
         const ano = window.S && window.S.ano ? String(window.S.ano) : '';
         if (ano && String(data.anoLectivo || '') !== ano) return;
 
         const local = await _dbGet('notas', id).catch(() => null);
-        // Nunca substituir uma nota local pendente por um snapshot remoto inteiro.
-        // A fila envia apenas os campos alterados e reconcilia depois a nota completa.
-        if (local && local._syncPending) return;
-        if (local && _syncRecordsEqual(local, data)) return;
+        // Fundir por campo: aplicar alterações remotas não pendentes e preservar
+        // exclusivamente os campos que este dispositivo ainda tem por enviar.
+        if (local && local._syncPending) {
+          const pendingFields = new Set(Array.isArray(local._syncChangedFields) ? local._syncChangedFields : []);
+          const merged = { ...local, ...data, id };
+          pendingFields.forEach(field => {
+            merged[field] = local[field] === undefined ? null : local[field];
+          });
+          ['_syncPending','_syncChangedFields','_syncExpectedFields','_syncMutationId','_sgeImportedNote']
+            .forEach(key => {
+              if (Object.prototype.hasOwnProperty.call(local, key)) merged[key] = local[key];
+              else delete merged[key];
+            });
+          data = merged;
+          const pendingItem = { store: 'notas', table: 'notas', id, data: merged };
+          _localWriteQueue.set('notas/' + id, pendingItem);
+          await _persistQueueItem(pendingItem);
+        }
+        if (local && !local._syncPending && _syncRecordsEqual(local, data)) return;
 
-        await _dbPut('notas', { ...data, _syncPending: false }).catch(error => {
+        await _dbPut('notas', { ...data, _syncPending: !!(local && local._syncPending) }).catch(error => {
           console.warn('[SGE-SYNC] Não foi possível aplicar nota recebida em tempo real:', id, error);
         });
         _invalidarCache('notas');
@@ -1329,6 +1344,8 @@
     delete clean._syncPending;
     delete clean._sgeImportedNote;
     delete clean._syncChangedFields;
+    delete clean._syncExpectedFields;
+    delete clean._syncMutationId;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1340,7 +1357,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1835,6 +1852,13 @@
                 disciplina: String(item.data.disciplina || ''),
                 anoLectivo: String(item.data.anoLectivo || ''),
                 fields,
+                expected: Object.fromEntries(
+                  Object.keys(fields).filter(field =>
+                    item.data._syncExpectedFields &&
+                    Object.prototype.hasOwnProperty.call(item.data._syncExpectedFields, field)
+                  ).map(field => [field, item.data._syncExpectedFields[field] === undefined ? null : item.data._syncExpectedFields[field]])
+                ),
+                mutationId: String(item.data._syncMutationId || ''),
                 updatedByName: String(item.data._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
               }
             });
@@ -1860,10 +1884,19 @@
               }
               enviados++;
               const current = await _dbGet('notas', entry.item.id).catch(() => null);
-              if (current && JSON.stringify(current) === JSON.stringify(entry.item.data)) {
+              const sentFields = Object.keys(entry.payload.fields);
+              const sameMutation = !!(current && entry.item.data._syncMutationId &&
+                current._syncMutationId === entry.item.data._syncMutationId);
+              const sameFields = !!(current && sentFields.every(field =>
+                Object.is(current[field] === undefined ? null : current[field],
+                  entry.payload.fields[field] === undefined ? null : entry.payload.fields[field])
+              ));
+              if (sameMutation && sameFields) {
                 const clean = { ...result.data, id: String(entry.item.id) };
                 delete clean._syncPending;
                 delete clean._syncChangedFields;
+                delete clean._syncExpectedFields;
+                delete clean._syncMutationId;
                 delete clean._sgeImportedNote;
                 await _dbPut('notas', clean);
                 _localWriteQueue.delete('notas/' + entry.item.id);
@@ -2320,6 +2353,11 @@
   }
 
   const _NOTE_SYNC_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  let _noteMutationCounter = 0;
+  function _newNoteMutationId() {
+    _noteMutationCounter = (_noteMutationCounter + 1) % 1000000000;
+    return String(Date.now()) + '-' + String(_noteMutationCounter) + '-' + Math.random().toString(36).slice(2, 10);
+  }
 
   function _prepareLocalWrite(store, obj, previous) {
     if ((window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas') || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
@@ -2327,16 +2365,28 @@
     if (!id) return obj;
     const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
     if (store === 'notas') {
+      const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
+      const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
+        ? { ...previous._syncExpectedFields } : {};
       const changed = new Set([
         ...(Array.isArray(obj._syncChangedFields) ? obj._syncChangedFields : []),
-        ...(previous && Array.isArray(previous._syncChangedFields) ? previous._syncChangedFields : [])
+        ...previousChanged
       ]);
       _NOTE_SYNC_FIELDS.forEach(field => {
         const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
         const after = obj[field] === undefined ? null : obj[field];
-        if (previous ? !Object.is(before, after) : after !== null) changed.add(field);
+        const didChange = previous ? !Object.is(before, after) : after !== null;
+        if (didChange) changed.add(field);
+        // Preserve the first known server baseline for already-pending fields.
+        // Legacy pending fields without a baseline remain unresolved, never guessed.
+        if (didChange && previous && !previousChanged.includes(field) &&
+            !Object.prototype.hasOwnProperty.call(expected, field)) {
+          expected[field] = before;
+        }
       });
       prepared._syncChangedFields = _NOTE_SYNC_FIELDS.filter(field => changed.has(field));
+      prepared._syncExpectedFields = expected;
+      prepared._syncMutationId = _newNoteMutationId();
     }
     return prepared;
   }
@@ -2363,11 +2413,22 @@
       const after = note[field] === undefined ? null : note[field];
       if (previous ? !Object.is(before, after) : after !== null) changed.add(field);
     });
+    const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
+    const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
+      ? { ...previous._syncExpectedFields } : {};
+    _NOTE_SYNC_FIELDS.forEach(field => {
+      const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+      const after = note[field] === undefined ? null : note[field];
+      if (previous && !Object.is(before, after) && !previousChanged.includes(field) &&
+          !Object.prototype.hasOwnProperty.call(expected, field)) expected[field] = before;
+    });
     const pending = {
       ...note,
       _syncPending: true,
       _sgeImportedNote: true,
       _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
+      _syncExpectedFields: expected,
+      _syncMutationId: _newNoteMutationId(),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
     };
     await _dbPut('notas', pending);
