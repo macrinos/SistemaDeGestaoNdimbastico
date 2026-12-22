@@ -480,7 +480,7 @@
             await window._sgeRestrictTeacherLocalCache();
           }
           if (typeof window.loadDash === 'function') await window.loadDash();
-          if (user.role === 'admin' && typeof window.loadUsers === 'function') await window.loadUsers();
+          if (user.role === 'admin' && user.isVip === true && typeof window.loadUsers === 'function') await window.loadUsers();
         } catch (error) {
           if (window.SGESync && typeof window.SGESync.parar === 'function') window.SGESync.parar();
           if (typeof window._sgeSetAuthUser === 'function') window._sgeSetAuthUser(null);
