@@ -55,7 +55,7 @@ assert.ok(localMigration.includes("and source_kind='annual_archive'"), 'O commit
 assert.ok(js.includes('new Set(actualPaths).size!==actualPaths.length'), 'A validação deve rejeitar caminhos duplicados no manifesto anual.');
 assert.ok(js.includes('parsed.length!==Number(entry.records)'), 'A validação deve confirmar a contagem de registos em cada JSON.');
 assert.ok(js.includes("button.addEventListener('click',()=>{\n    const file=section.querySelector('[data-ayl-preventive-file"), 'A recuperação deve ler o ZIP depois de o utilizador o seleccionar.');
-assert.ok(!/const file=section\\.querySelector\\('\\[data-ayl-preventive-file[^;]+;\\s*button\\.addEventListener/.test(js), 'O selector preventivo não pode capturar o ficheiro antes do clique.');
+assert.ok(js.indexOf("const file=section.querySelector('[data-ayl-preventive-file") > js.indexOf("section.querySelectorAll('[data-ayl-preventive-recover]')"), 'O ficheiro preventivo deve ser lido dentro do handler de clique, depois da selecção.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 assert.ok(app.includes("zip.file('backup.json',payload)"), 'O backup local deve guardar os dados dentro de um ZIP.');
