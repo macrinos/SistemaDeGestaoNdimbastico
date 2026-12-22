@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261214233000_register_academic_year_archive.sql', import.meta.url), 'utf8');
+const localMigration = readFileSync(new URL('../supabase/migrations/20261222170000_academic_year_local_zip_only.sql', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -35,10 +36,18 @@ assert.doesNotMatch(js, /fetchAllRows\(client,'cfg',q=>q\.filter\('data->>ano'/,
   'A exportação não pode procurar o ano no nível errado do JSON cfg.');
 
 assert.ok(js.includes('original_excel_files_included:false'), 'A limitação dos binários Excel originais deve ser declarada.');
-assert.ok(js.includes("storage.from('academic-year-archives').upload"), 'O ZIP deve ser enviado para o bucket privado.');
-assert.ok(js.includes("storage.from('academic-year-archives').download"), 'O upload deve ser descarregado para verificação.');
-assert.ok(js.includes('verifiedSha!==archiveSha'), 'O SHA-256 do ZIP descarregado deve ser comparado.');
-assert.ok(js.includes("rpc('register_academic_year_archive'"), 'O registo final deve ser transaccional no Supabase.');
+assert.ok(!js.includes("storage.from('academic-year-archives').upload"), 'Nenhum backup novo pode ser enviado para o Storage.');
+assert.ok(js.includes('downloadLocalZip(blob,fileName)'), 'O arquivo anual deve ser descarregado localmente.');
+assert.ok(js.includes("rpc('register_academic_year_archive_local'"), 'O registo local deve guardar apenas metadados.');
+assert.ok(js.includes("rpc('begin_academic_year_restore_local'"), 'A restauração anual deve usar a RPC local.');
+assert.ok(js.includes("rpc('commit_academic_year_restore_local'"), 'A restauração anual deve concluir pela RPC local.');
+assert.ok(js.includes("rpc('begin_academic_year_preventive_recovery_local'"), 'A recuperação preventiva deve usar a RPC local.');
+assert.ok(js.includes("rpc('commit_academic_year_preventive_recovery_local'"), 'A recuperação preventiva deve concluir pela RPC local.');
+assert.ok(js.includes('accept=".zip,application/zip"'), 'A interface deve permitir seleccionar ZIPs locais.');
+assert.ok(localMigration.includes('register_academic_year_archive_local'), 'A migração deve registar arquivos locais.');
+assert.ok(localMigration.includes('begin_academic_year_restore_local') && localMigration.includes('commit_academic_year_restore_local'), 'A migração deve suportar restauro local.');
+assert.ok(localMigration.includes('begin_academic_year_preventive_recovery_local') && localMigration.includes('commit_academic_year_preventive_recovery_local'), 'A migração deve suportar recuperação preventiva local.');
+assert.ok(!localMigration.includes('storage.objects'), 'As novas RPCs locais não podem depender de objectos no Storage.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 assert.ok(app.includes("zip.file('backup.json',payload)"), 'O backup local deve guardar os dados dentro de um ZIP.');
@@ -49,5 +58,6 @@ assert.ok(app.includes("if(sha256!==manifest.sha256)"), 'A restauração deve va
 assert.ok(index.includes('Criar Backup ZIP') && index.includes('Importar Backup ZIP'), 'A interface deve apresentar exclusivamente operações ZIP.');
 assert.ok(index.includes('accept=".zip,application/zip"'), 'O selector de ficheiros deve aceitar apenas ZIP.');
 assert.ok(index.includes('20261215-entryfix2'), 'A referência do script deve invalidar a cache.');
+assert.ok(index.includes('20261222-local-zip-0.7.1'), 'O módulo de ciclo anual deve invalidar a cache após a alteração ZIP local.');
 
-console.log('PASS — arquivo ZIP integral, paginação, SHA-256, Storage privado, bloqueios e auditoria.');
+console.log('PASS — arquivo ZIP integral local, paginação, SHA-256, restauro, bloqueios e auditoria.');
