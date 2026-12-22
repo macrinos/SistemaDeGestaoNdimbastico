@@ -297,8 +297,7 @@ async function rejectRepeat(transitionId,noteId){
   p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
  });
  if(result.error)throw result.error;
- await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton();
- if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);
+ await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);
 }
 
 async function resumeCurrentClosure(){
@@ -597,8 +596,7 @@ async function openNextAcademicYear(){
      finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
     }
    }   window._invalidarCache?.('alunos');
-   window._invalidarCache?.('notas');
-   window.applySettings?.();
+   window._invalidarCache?.('notas');   window.applySettings?.();
    window._iniciarListenerNotasTempoReal?.();
    if(window.loadDash)await window.loadDash();
    const activeTab=document.querySelector('.tab-pane.active')?.id||'';
@@ -847,7 +845,7 @@ async function listArchives(){
   .eq('archive_status','verified').order('uploaded_at',{ascending:false});
  if(result.error)throw result.error;
  const archives=Array.isArray(result.data)?result.data:[];
- if(!archives.length){host.innerHTML='<div class="muted">Ainda não existem arquivos anuais verificados.</div>';return [];}
+ if(!archives.length){host.innerHTML='<div class="muted">Ainda não existem arquivos anuais verificados.</div>';}
  const closureIds=Array.from(new Set(archives.map(row=>row.closure_id).filter(Boolean)));
  const closures=[];
  for(let i=0;i<closureIds.length;i+=100){
@@ -897,8 +895,7 @@ async function listArchives(){
   });
  });
  const runsResult=await rawClient().from('academic_year_restore_runs')
-  .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')
-  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
+  .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
  if(runsResult.error)throw runsResult.error;
  const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot');
  if(recoverable.length){
@@ -1197,8 +1194,7 @@ function renderAnalysis(data){
   '<div class="tbl-wrap"><table><thead><tr><th>Classe</th><th>Alunos</th><th>Aprovados</th><th>Finalistas</th><th>Revisão</th><th>Pendências</th></tr></thead><tbody>'+
   classes.map(([name,v])=>'<tr><td>'+esc(name)+'</td><td>'+v.total+'</td><td>'+v.approved+'</td><td>'+v.finalist+'</td><td>'+v.review+'</td><td>'+v.pending+'</td></tr>').join('')+
   '</tbody></table></div>'+
-  renderRows('Alunos para revisão administrativa',review)+
-  renderRows('Alunos com pendências impeditivas',pending)+
+  renderRows('Alunos para revisão administrativa',review)+  renderRows('Alunos com pendências impeditivas',pending)+
   '<div class="alert '+(data.blockers.length?'a-w':'a-in')+'" style="margin-top:14px">'+
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
   '</div>'+
