@@ -1972,13 +1972,70 @@
   async function temAlteracoesPendentes() {
     await _loadPersistedWriteQueue();
     if (_localWriteQueue.size) return true;
-    const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
-    if ((eliminacoes || []).length) return true;
-    if (_isAdmin()) {
-      const key = _customConfigStorageKey('config', 'permissoes_professores');
-      try { if (localStorage.getItem(key)) return true; } catch (_) {}
+    try {
+      const lerEstrito = typeof window.dbAllStrict === 'function' ? window.dbAllStrict : _dbAll;
+      const [fila, eliminacoes] = await Promise.all([
+        lerEstrito('sync_queue'), lerEstrito('sync_deletions')
+      ]);
+      if ((fila || []).length || (eliminacoes || []).length) return true;
+    } catch (error) {
+      console.warn('[SGE-SYNC] Não foi possível confirmar se existem alterações pendentes:', error);
+      return true; // Falha de leitura: nunca apagar dados sem confirmação.
     }
+    try {
+      const prefixo = 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_';
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(prefixo)) return true;
+      }
+    } catch (_) { return true; }
     return false;
+  }
+
+  async function prepararSaidaSessao() {
+    const pendentes = await temAlteracoesPendentes();
+    if (!pendentes) return { ok: true, enviados: 0 };
+    if (!_currentUser()) return { ok: false, reason: 'session-unavailable' };
+    if (!_isOnline()) return { ok: false, reason: 'offline' };
+
+    const resultado = await window.SGESync.flushPendentes(true);
+    const continuamPendentes = await temAlteracoesPendentes();
+    if (continuamPendentes) return { ok: false, reason: 'pending', resultado };
+    return {
+      ok: true,
+      enviados: (resultado && resultado.alteracoes && resultado.alteracoes.enviados || 0) +
+        (resultado && resultado.eliminacoes && resultado.eliminacoes.enviados || 0),
+      resultado
+    };
+  }
+
+  async function prepararNovaConta() {
+    if (await temAlteracoesPendentes()) return { ok: false, reason: 'pending' };
+    if (typeof window.dbClearLocalOnly !== 'function') return { ok: false, reason: 'local-cache-clear-unavailable' };
+
+    // Dados operacionais da sessão anterior; cfg e histórico escolar partilhado
+    // permanecem intactos. A nova conta recebe os dados operacionais do servidor.
+    const stores = ['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue'];
+    for (const store of stores) await window.dbClearLocalOnly(store);
+
+    _pararTodosListeners();
+    _inicializado = false;
+    _prevCountPendentes = -1;
+    _localWriteQueue.clear();
+    _ultimaSyncCompleta = 0;
+    _ultimaVerificacaoComparativa = 0;
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith(_SYNC_CURSOR_PREFIX)) localStorage.removeItem(key);
+      }
+      localStorage.removeItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm');
+      localStorage.setItem(_SYNC_QUEUE_BACKFILL_KEY, '1');
+    } catch (error) {
+      throw new Error('Não foi possível reiniciar os marcadores locais de sincronização: ' + (error.message || error));
+    }
+    _invalidarCache();
+    return { ok: true };
   }
 
   function _hookDbPutOffline() {
@@ -2021,6 +2078,8 @@
     sincronizarTudo,
     sincronizarNotasIncremental,
     temAlteracoesPendentes,
+    prepararSaidaSessao,
+    prepararNovaConta,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
     carregarPendentes: _loadPersistedWriteQueue,
