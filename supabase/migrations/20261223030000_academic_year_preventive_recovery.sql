@@ -244,6 +244,7 @@ begin
     ('escola/configuracoes-ano.json','cfg'),
     ('escola/configuracao-global.json','config'),
     ('docentes/quadro-docente.json','teachers'),
+    ('docentes/permissoes-docentes.json','teacher_permissions'),
     ('comunicacao/comunicados.json','comunicados_store'),
     ('comunicacao/chat-comunicados.json','chat_comunicados'),
     ('historico/disciplinas-curriculares.json','academic_history_curriculum_disciplines'),
