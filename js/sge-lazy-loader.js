@@ -50,7 +50,7 @@
   const HISTORY = [
     'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
     'js/academic-history-xlsm.js',
-    'js/academic-history.js?v=20261222-primeiro-nome-lote'
+    'js/academic-history.js?v=20261222-lazy-cert-patch-v2'
   ];
   const DOCS = ['js/documents-models.js'];
   const YEAR_LIFECYCLE = ['js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
@@ -58,7 +58,7 @@
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
-    'js/certificados.js?v=ordem-lista-20261221'
+    'js/certificados.js?v=lazy-init-v2-20261222'
   ];
 
   const TAB_MODULES = {
@@ -69,7 +69,7 @@
     termos: [...DOCS, ...PRINT, ...HISTORY],
     cartao: [...DOCS, ...PRINT],
     historicoescolar: [...HISTORY],
-    certificados: [...DOCS, ...HISTORY, ...CERTIFICATES],
+    certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
     estatistica: ['js/statistics-school-report.js', 'js/statistics-model-78.js'],
     definicoes: [...DOCS, ...CERTIFICATES],
     users: ['js/utils.js', 'js/sge-user-admin.js']
