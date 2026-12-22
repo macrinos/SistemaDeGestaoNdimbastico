@@ -376,6 +376,7 @@ begin
       ('historico/classificacoes.json','academic_history_grades'),
       ('historico/ligacoes-todos-os-anos.json','academic_history_student_links'),
       ('historico/linhas-importadas-arquivadas.json','academic_history_import_row_archive'),
+      ('historico/auditoria-importacoes.json','academic_history_audit_log'),
       ('operacional/alunos.json','alunos'),
       ('transicao/alunos-novo-ano.json','alunos'),
       ('operacional/notas.json','notas'),
