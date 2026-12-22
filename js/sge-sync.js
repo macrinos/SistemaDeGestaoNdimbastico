@@ -1448,10 +1448,24 @@
   async function _loadPersistedWriteQueue() {
     const persisted = await _dbAll('sync_queue').catch(() => []);
     for (const item of persisted || []) {
-      if (!item || !item.table || !item.recordId || !item.store || !item.data) continue;
-      _localWriteQueue.set(item.table + '/' + item.recordId, {
-        store: item.store, table: item.table, id: String(item.recordId), data: item.data
-      });
+      if (!item || !item.table || !item.store || !item.data || !item.id) continue;
+      const prefix = item.table + '/';
+      const recordId = item.recordId
+        ? String(item.recordId)
+        : String(item.id).startsWith(prefix)
+          ? String(item.id).slice(prefix.length)
+          : String(item.id);
+      if (!recordId) continue;
+      const restored = {
+        store: item.store, table: item.table,
+        id: recordId, recordId, data: item.data
+      };
+      _localWriteQueue.set(item.table + '/' + recordId, restored);
+      if (!item.recordId || String(item.id) !== prefix + recordId) {
+        await _persistQueueItem(restored).catch(error =>
+          console.warn('[SGE-SYNC] Não foi possível actualizar o formato da fila pendente:', error)
+        );
+      }
     }
 
     let backfillDone = false;
