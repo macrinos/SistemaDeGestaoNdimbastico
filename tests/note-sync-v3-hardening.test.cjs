@@ -104,3 +104,22 @@ test('auditoria guarda apenas campos de classificação alterados, não o JSONB 
   assert.match(sql, /FUNCTION public\.sge_get_note_audit[\s\S]*?SECURITY INVOKER/);
   assert.match(sql, /FUNCTION public\.sge_purge_note_audit[\s\S]*?SECURITY INVOKER/);
 });
+
+test('filas antigas são reconciliadas com leitura remota antes de reconstruir a baseline', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /_syncLegacyNeedsReconcile/);
+  assert.match(source, /from\('notas'\)[\s\S]*?select\('id,data'\)/);
+  assert.match(source, /_syncExpectedFields: expected/);
+  assert.match(source, /_persistQueueItem\(item\)/);
+  assert.doesNotMatch(source, /Volte a guardar as classificações pendentes antes de sincronizar/);
+});
+
+test('notas novas sem classificações enviam a identidade e só limpam a fila após INSERT confirmado', () => {
+  const source = read('js/sge-sync.js');
+  const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  assert.match(source, /_syncCreatePending = true/);
+  assert.match(source, /createOnly: !!noteData\._syncCreatePending/);
+  assert.match(source, /!sentFields\.length && result\.status === 'inserted'/);
+  assert.match(sql, /v_fields = '\{\}'::jsonb AND NOT COALESCE\(\(v_item->>'createOnly'\)::boolean, false\)/);
+  assert.match(sql, /ELSIF COALESCE\(\(v_item->>'createOnly'\)::boolean, false\)/);
+});
