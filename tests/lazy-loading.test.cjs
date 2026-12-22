@@ -12,6 +12,8 @@ test('o carregador leve é executado antes do app e os módulos opcionais saem d
   const html = read('index.html');
   assert.ok(html.indexOf('js/sge-lazy-loader.js') > -1);
   assert.ok(html.indexOf('js/sge-lazy-loader.js') < html.indexOf('js/app.js'));
+  assert.ok(html.includes('xlsx.full.min.js'), 'XLSX mantém disponibilidade global para operações legadas e offline');
+  assert.ok(html.includes('jszip.min.js'), 'JSZip mantém disponibilidade global para operações legadas e offline');
   for (const file of [
     'certificados-docx.js', 'certificados.js', 'pauta-xlsm-engine.js',
     'documents-models.js', 'print-templates-78.js',
