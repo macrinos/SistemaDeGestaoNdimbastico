@@ -12566,7 +12566,7 @@ async function restaurar(file){
   if(!file) return;
   try{
     if(!window.JSZip)throw new Error('A biblioteca ZIP não está disponível.');
-    if(!/\\.zip$/i.test(file.name||''))throw new Error('Seleccione um ficheiro ZIP de backup do SGE.');
+    if(!/\.zip$/i.test(file.name||''))throw new Error('Seleccione um ficheiro ZIP de backup do SGE.');
     const zip=await window.JSZip.loadAsync(file,{checkCRC32:true});
     const manifestFile=zip.file('manifest.json'),payloadFile=zip.file('backup.json');
     if(!manifestFile||!payloadFile)throw new Error('O ZIP não contém o manifesto e os dados do backup.');
