@@ -406,7 +406,7 @@
         let colorNode=Array.from(nextFont.children).find(node=>node.localName==='color');
         if(!colorNode){colorNode=stylesDoc.createElementNS(NS,'color');nextFont.appendChild(colorNode);}
         for(const attr of Array.from(colorNode.attributes))colorNode.removeAttribute(attr.name);
-        colorNode.setAttribute('rgb',rgb);if(bold&&!Array.from(nextFont.children).some(node=>node.localName==='b'))nextFont.appendChild(stylesDoc.createElementNS(NS,'b'));fontId=fonts.children.length;fonts.appendChild(nextFont);
+        colorNode.setAttribute('rgb',rgb);if(bold&&!Array.from(nextFont.children).some(node=>node.localName==='b')){const boldNode=stylesDoc.createElementNS(NS,'b'),before=Array.from(nextFont.children).find(node=>['i','strike','outline','shadow','condense','extend','color','sz','u','vertAlign','scheme'].includes(node.localName));nextFont.insertBefore(boldNode,before||null);}fontId=fonts.children.length;fonts.appendChild(nextFont);
         fonts.setAttribute('count',String(fonts.children.length));cache.fonts.set(fontKey,fontId);
       }
       const nextXf=baseXf.cloneNode(true);nextXf.setAttribute('fontId',String(fontId));nextXf.setAttribute('applyFont','1');
