@@ -737,7 +737,7 @@ async function archiveCurrentClosure(){
   if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
   const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));
   const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);
-  const [students,notes,certificateMeans,schoolSettings,yearConfig,teacherRoster,teacherPermissions,systemConfig,schoolStatistics,operationalYear,historyLinks,historyImportsByYear]=await Promise.all([
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,teacherRoster,teacherPermissions,systemConfig,schoolStatistics,operationalYear,historyLinks,historyImportsByYear,historyImportArchiveRows,yearTestSnapshot,operationalImportBatches,operationalImportReviews,rosterBatches,rosterBatchItems,rosterPendingReviews]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
@@ -749,7 +749,14 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'estatisticas_escolares',q=>q.eq('ano_lectivo',year),'id'),
    fetchAllRows(client,'operational_academic_years',q=>q.eq('school_year',year),'school_year'),
    fetchAllRows(client,'academic_history_student_links',q=>q.eq('current_school_year',year)),
-   fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year))
+   fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year)),
+   fetchAllRows(client,'academic_history_import_row_archive',q=>q.eq('source_school_year',year)),
+   fetchAllRows(client,'academic_year_test_snapshots',q=>q.eq('closure_id',lastClosureId)),
+   fetchAllRows(client,'operational_year_import_batches',q=>q.eq('school_year',year),'batch_id'),
+   fetchAllRows(client,'operational_year_import_pending_reviews',q=>q.eq('school_year',year),'review_id'),
+   fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year),'batch_id'),
+   fetchAllRows(client,'operational_year_roster_reconcile_items',q=>q.in('batch_id',[]),'id'),
+   fetchAllRows(client,'operational_year_roster_reconcile_pending_reviews',q=>q.eq('school_year',year),'review_id')
   ]);
   const historyStudentIds=Array.from(new Set([
    ...historyLinks.map(row=>row.academic_student_id),
@@ -773,6 +780,8 @@ async function archiveCurrentClosure(){
    ...allHistoryStudentIds,...allHistoryLinks.map(row=>row.current_student_id),...historyEnrollments.map(row=>row.id),
    ...importIds,...importRows.map(row=>row.id),...allHistoryLinks.map(row=>row.id)
   ].filter(Boolean).map(String)));
+  const rosterBatchIds=rosterBatches.map(row=>row.batch_id).filter(Boolean);
+  const rosterItems=await fetchRowsByIds(client,'operational_year_roster_reconcile_items','batch_id',rosterBatchIds);
   const historyAudit=await fetchRowsByIds(client,'academic_history_audit_log','entity_id',historyAuditIds);
   const legacyAuditAll=await fetchAllRows(client,'historico');
   const relatedDocIds=new Set([
@@ -809,6 +818,13 @@ async function archiveCurrentClosure(){
    'historico/importacoes.json':historyImports,
    'historico/linhas-importadas.json':importRows,
    'historico/auditoria-importacoes.json':historyAudit,
+   'historico/linhas-importadas-arquivadas.json':historyImportArchiveRows,
+   'operacional/lotes-importacao-ano.json':operationalImportBatches,
+   'operacional/revisoes-importacao-ano.json':operationalImportReviews,
+   'operacional/lotes-reconciliacao-turmas.json':rosterBatches,
+   'operacional/itens-reconciliacao-turmas.json':rosterItems,
+   'operacional/revisoes-reconciliacao-turmas.json':rosterPendingReviews,
+   'encerramento/fotografia-teste.json':yearTestSnapshot,
    'auditoria/historico-legado-relacionado.json':legacyAudit,
    'encerramento/processo.json':[closure],
    'encerramento/resultados.json':results,
