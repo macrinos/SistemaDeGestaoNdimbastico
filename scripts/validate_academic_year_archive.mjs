@@ -62,6 +62,7 @@ assert.ok(js.includes("button.addEventListener('click',()=>{\n    const file=sec
 assert.ok(js.indexOf("const file=section.querySelector('[data-ayl-preventive-file") > js.indexOf("section.querySelectorAll('[data-ayl-preventive-recover]')"), 'O ficheiro preventivo deve ser lido dentro do handler de clique, depois da selecção.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
 const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+assert.ok(app.includes("id:'btn-backup',         label:'Fazer Backup ZIP'"), 'O botão principal deve identificar o backup ZIP.');
 assert.ok(app.includes("zip.file('backup.json',payload)"), 'O backup local deve guardar os dados dentro de um ZIP.');
 assert.ok(app.includes("format:'SGE_BACKUP_ZIP'"), 'O backup ZIP deve identificar o seu formato.');
 assert.ok(app.includes("a.download = 'sge_backup'+suffix+'_'+new Date().toISOString().slice(0,10)+'.zip'"), 'O ficheiro exportado deve ter extensão ZIP.');
