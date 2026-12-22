@@ -803,7 +803,7 @@ async function recoverPreventiveBackup(run,button,file=null){
  assertAdmin();
  if(window.currentUser?.isVip!==true)throw new Error('A recuperação preventiva é exclusiva do Administrador VIP.');
  if(!run?.id||run.restore_status!=='completed'||run.backup_manifest?.kind!=='pre_restore_snapshot')throw new Error('Salvaguarda preventiva não recuperável.');
- if(!file)throw new Error('Seleccione o ZIP preventivo guardado no dispositivo.');
+ if(!file&&!run.backup_storage_path)throw new Error('Seleccione o ZIP preventivo guardado no dispositivo.');
  if(!window.confirm('Vai recuperar a fotografia integral guardada antes de uma restauração anterior. Antes disso será descarregada outra salvaguarda ZIP do estado actual. Continuar?'))return null;
  if(!window.confirm('CONFIRMAÇÃO FINAL: a recuperação substituirá os conjuntos de dados cobertos pela salvaguarda. A operação é transaccional. Continuar?'))return null;
  const oldLabel=button?.textContent;if(button){button.disabled=true;button.textContent='A validar salvaguarda…';}
@@ -1098,7 +1098,7 @@ async function archiveCurrentClosure(){
   lastArchiveBlob=blob;
   lastArchiveMeta={id:registered.data?.archive_id,archive_id:registered.data?.archive_id,closure_id:lastClosureId,storage_path:null,file_name:fileName,sha256:archiveSha,file_size_bytes:blob.size,manifest};
   renderArchiveButton();
-  if(window.toast)window.toast('Arquivo anual criado, verificado e registado no Supabase.','success',6000);
+  if(window.toast)window.toast('ZIP anual descarregado localmente; apenas os metadados foram registados no Supabase.','success',6000);
   return registered.data;
  }finally{
   if(button){button.disabled=false;button.textContent='📦 Criar e verificar arquivo integral';}
