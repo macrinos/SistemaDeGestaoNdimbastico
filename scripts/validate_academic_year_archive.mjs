@@ -51,6 +51,9 @@ assert.ok(!localMigration.includes('storage.objects'), 'As novas RPCs locais nã
 assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_run.school_year"), 'O restauro deve impedir alunos e notas de outro ano lectivo.');
 assert.ok(localMigration.includes("r->'data'->>'anoLectivo' is distinct from v_next_year"), 'O restauro deve validar os alunos do ano seguinte.');
 assert.ok(localMigration.includes("('historico/auditoria-importacoes.json','academic_history_audit_log')"), 'O restauro deve reaplicar a auditoria do Histórico Escolar.');
+assert.ok(localMigration.includes("and source_kind='annual_archive'"), 'O commit anual não pode aceitar processos de recuperação preventiva.');
+assert.ok(js.includes('new Set(actualPaths).size!==actualPaths.length'), 'A validação deve rejeitar caminhos duplicados no manifesto anual.');
+assert.ok(js.includes('parsed.length!==Number(entry.records)'), 'A validação deve confirmar a contagem de registos em cada JSON.');
 assert.ok(js.includes("button.addEventListener('click',()=>{\n    const file=section.querySelector('[data-ayl-preventive-file"), 'A recuperação deve ler o ZIP depois de o utilizador o seleccionar.');
 assert.ok(!/const file=section\\.querySelector\\('\\[data-ayl-preventive-file[^;]+;\\s*button\\.addEventListener/.test(js), 'O selector preventivo não pode capturar o ficheiro antes do clique.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
