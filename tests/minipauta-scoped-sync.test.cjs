@@ -36,6 +36,23 @@ test('o botão da Mini-Pauta envia o contexto exacto da pauta aberta', () => {
   assert.doesNotMatch(handler, /flushPendentes|flushEliminacoes/);
 });
 
+test('as importações deixam as notas na fila para o botão de sincronização específica', () => {
+  const pasteImport = section(
+    app,
+    'async function importarPasteNotas(){',
+    'var _importNotasAssignments'
+  );
+  const excelImport = section(
+    app,
+    'async function importarNotasExcel(file,config){',
+    '// ── Detecção automática de sexo pelo primeiro nome'
+  );
+  assert.match(pasteImport, /saveNota\([\s\S]*localFirst:true,imported:true/);
+  assert.match(excelImport, /saveNota\([\s\S]*localFirst:true,imported:true/);
+  assert.doesNotMatch(pasteImport, /_sgeSincronizarNotasEmSegundoPlano|sincronizarNotasImportadas/);
+  assert.doesNotMatch(excelImport, /_sgeSincronizarNotasEmSegundoPlano|sincronizarNotasImportadas/);
+});
+
 test('a operação específica só recolhe notas pendentes dos alunos, disciplina e ano seleccionados', () => {
   const fn = section(
     sync,
