@@ -197,7 +197,6 @@
       A5:school.province || 'GOVERNO PROVINCIAL DE BENGUELA',
       A6:school.education || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
       A10:school.name || 'ESTABELECIMENTO DE ENSINO',
-      A78:'O(A) Professor(a)',
       A80:dt.nome || '',
       K78:'O Subdirector Pedagógico',
       K80:window.S?.sped || ''
@@ -271,8 +270,8 @@
       '.model-table{position:relative;z-index:1;width:461.9mm;height:auto;border-collapse:collapse;table-layout:fixed;font-family:"Times New Roman",serif;font-size:8pt}' +
       '.model-table td{padding:0.4mm 0.35mm;overflow:hidden;line-height:1.05;vertical-align:middle}' +
       '.model-img{position:absolute;z-index:2;object-fit:contain;pointer-events:none}' +
-      '.img-one{left:48%;top:2mm;width:52mm;height:29mm}' +
-      '.img-two{left:17%;top:20mm;width:81mm;height:29mm}' +
+      '.img-one{left:43.3%;top:2mm;width:30mm;height:15mm}' +
+      '.img-two{left:11.8%;top:20mm;width:61.7mm;height:10.2mm}' +
       '@media screen{body{background:#e5e7eb;padding:12px}.print-page{margin:0 auto 14px;box-shadow:0 2px 12px #0002;padding:0;background:white}}' +
       '@media print{body{padding:0}.print-page{margin:0;box-shadow:none}}';
   }
