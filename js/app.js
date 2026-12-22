@@ -4491,7 +4491,7 @@ async function _guardarNotaNoServidor(nota) {
     const error = falha && falha.error
       ? falha.error
       : (resultado && resultado.busy ? new Error('A sincronização de notas já está em curso; a nota permanece na fila local.') : null);
-    if (!navigator.onLine || window.__SGE_OFFLINE_MODE) scheduleAutoSync();
+    scheduleAutoSync();
     return { nota: actual || pendente, synced: false, offline: !navigator.onLine, error };
   } catch (error) {
     console.error('[SGE] Falha ao guardar/sincronizar nota:', error);
