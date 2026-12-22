@@ -1980,8 +1980,12 @@
     }
     _notesWriteFlush = (async () => {
       await _loadPersistedWriteQueue();
+      const noteIds = Array.isArray(options.noteIds)
+        ? new Set(options.noteIds.map(value => String(value || '').trim()).filter(Boolean))
+        : null;
       const items = [..._localWriteQueue.values()].filter(item =>
-        item && item.store === 'notas' && item.data && item.data._syncPending === true
+        item && item.store === 'notas' && item.data && item.data._syncPending === true &&
+        (!noteIds || noteIds.has(String(item.id)))
       );
       if (!items.length) return { enviados: 0, falhas: [], pendentes: 0 };
       if (!_currentUser() || !_SB() || !_isOnline()) {
