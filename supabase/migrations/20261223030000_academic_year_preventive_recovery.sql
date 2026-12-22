@@ -72,11 +72,14 @@ $function$;
 revoke all on function public.begin_academic_year_restore(uuid,text,text,bigint,jsonb) from public,anon;
 grant execute on function public.begin_academic_year_restore(uuid,text,text,bigint,jsonb) to authenticated;
 
+drop function if exists public.begin_academic_year_preventive_recovery(uuid,text,text,bigint);
+
 create or replace function public.begin_academic_year_preventive_recovery(
   p_source_restore_id uuid,
   p_safety_storage_path text,
   p_safety_sha256 text,
-  p_safety_file_size_bytes bigint
+  p_safety_file_size_bytes bigint,
+  p_safety_manifest jsonb
 )
 returns jsonb
 language plpgsql
@@ -99,7 +102,9 @@ begin
   if p_safety_storage_path is null or p_safety_storage_path not like 'restore-backups/%'
      or p_safety_sha256 is null or p_safety_sha256 !~ '^[0-9a-f]{64}
      or p_safety_file_size_bytes is null or p_safety_file_size_bytes<=0
-     or p_safety_file_size_bytes>104857600 then
+     or p_safety_file_size_bytes>104857600
+     or p_safety_manifest->>'kind' is distinct from 'pre_restore_snapshot'
+     or jsonb_typeof(p_safety_manifest->'files') is distinct from 'array' then
     raise exception 'A salvaguarda de segurança actual é inválida.';
   end if;
   select nullif(metadata->>'size','')::bigint into v_size from storage.objects
@@ -114,7 +119,7 @@ begin
   ) values (
     v_source.archive_id,v_source.closure_id,v_source.school_year,
     p_safety_storage_path,p_safety_sha256,p_safety_file_size_bytes,
-    v_source.backup_manifest,'preventive_snapshot',v_source.backup_manifest,
+    p_safety_manifest,'preventive_snapshot',v_source.backup_manifest,
     v_source.backup_storage_path,v_source.backup_sha256,v_source.backup_file_size_bytes,auth.uid()
   ) returning id into v_id;
   return jsonb_build_object('restore_id',v_id,'source_restore_id',p_source_restore_id,'status','staging');
@@ -290,10 +295,10 @@ begin
 end;
 $function$;
 
-revoke all on function public.begin_academic_year_preventive_recovery(uuid,text,text,bigint) from public,anon;
+revoke all on function public.begin_academic_year_preventive_recovery(uuid,text,text,bigint,jsonb) from public,anon;
 revoke all on function public.stage_academic_year_preventive_recovery_chunk(uuid,text,integer,jsonb) from public,anon;
 revoke all on function public.commit_academic_year_preventive_recovery(uuid) from public,anon;
-grant execute on function public.begin_academic_year_preventive_recovery(uuid,text,text,bigint) to authenticated;
+grant execute on function public.begin_academic_year_preventive_recovery(uuid,text,text,bigint,jsonb) to authenticated;
 grant execute on function public.stage_academic_year_preventive_recovery_chunk(uuid,text,integer,jsonb) to authenticated;
 grant execute on function public.commit_academic_year_preventive_recovery(uuid) to authenticated;
 
