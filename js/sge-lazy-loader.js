@@ -53,6 +53,8 @@
     'js/academic-history.js?v=20261222-primeiro-nome-lote'
   ];
   const DOCS = ['js/documents-models.js'];
+  const YEAR_LIFECYCLE = ['js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
+  const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
@@ -85,6 +87,18 @@
       window.toast('Não foi possível carregar esta funcionalidade. Verifique a ligação e tente novamente.', 'error', 7000);
     }
   }
+
+  // Gestão do Ano Lectivo: só carregar quando o utilizador abre o assistente.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-concluir-ano, #btn-concluir-ano-def, #btn-consultar-arquivos-anuais');
+    if (!button || loadedFeatures.has('year-lifecycle')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('year-lifecycle', YEAR_LIFECYCLE)
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
 
   // Importador da Relação Nominal: só é necessário quando o utilizador pede este fluxo.
   // A captura suspende o primeiro clique e repete-o depois de o módulo instalar o seu listener.
@@ -138,6 +152,7 @@
   window.SGELazy = {
     loadTab,
     loadAcademicHistory: () => loadFeature('academic-history', HISTORY),
+    loadCharts: () => loadFeature('charts', CHARTS),
     loadFeature
   };
 })();
