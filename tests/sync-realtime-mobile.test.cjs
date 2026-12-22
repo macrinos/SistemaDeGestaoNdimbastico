@@ -189,3 +189,19 @@ test('cache de professores pré-indexa disciplinas por classe e turma no arranqu
   const session = app.slice(end, app.indexOf('window._sgeStartSession', end));
   assert.match(session, /await _sgeRestrictTeacherLocalCache\(\)/);
 });
+
+test('o cursor incremental não salta eventos quando atinge o limite de 50.000', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function _applySyncChangeLog(');
+  const end = sync.indexOf('async function _persistQueueItem(', start);
+  assert.ok(start >= 0 && end > start, 'rotina incremental encontrada');
+  const body = sync.slice(start, end);
+  assert.match(body, /let fullyDrained = watermark <= cursorInicial/);
+  assert.match(body, /if \(page\.length < 500\) \{\s*fullyDrained = true;\s*break;/);
+  assert.match(body, /if \(total >= 50000\) break/);
+  assert.match(body, /if \(fullyDrained\) cursorMax = Math\.max\(cursorMax, watermark\)/);
+  assert.match(body, /hasMore: !fullyDrained/);
+  assert.match(sync, /delta\.hasMore[\s\S]*reason: 'change-log-backlog'/);
+  assert.match(read('js/app.js'), /change-log-backlog[\s\S]*pressione ☁️ Sync novamente/);
+  assert.match(read('js/mobile.js'), /change-log-backlog[\s\S]*pressione Sync novamente/);
+});
