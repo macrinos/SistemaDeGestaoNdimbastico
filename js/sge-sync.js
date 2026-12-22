@@ -2018,8 +2018,44 @@
     };
   }
 
-  async function prepararNovaConta() {
-    if (await temAlteracoesPendentes()) return { ok: false, reason: 'pending' };
+  async function _quarentenarPendentesContaAnterior(ownerKey) {
+    const owner = String(ownerKey || 'legacy-unidentified');
+    await _loadPersistedWriteQueue();
+    const [fila, eliminacoes] = await Promise.all([_dbAll('sync_queue'), _dbAll('sync_deletions')]);
+    const agora = Date.now();
+    for (const item of fila || []) {
+      if (!item || !item.id) continue;
+      await _dbPut('sync_quarantine', { id: owner + ':queue:' + String(item.id), owner, kind: 'sync_queue', payload: item, quarantinedAt: agora });
+    }
+    for (const item of eliminacoes || []) {
+      if (!item || !item.id) continue;
+      await _dbPut('sync_quarantine', { id: owner + ':deletion:' + String(item.id), owner, kind: 'sync_deletions', payload: item, quarantinedAt: agora });
+    }
+    const prefixo = 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_', configKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(prefixo)) configKeys.push(key);
+    }
+    for (const key of configKeys) {
+      await _dbPut('sync_quarantine', {
+        id: owner + ':config:' + key, owner, kind: 'localStorage',
+        storageKey: key, payload: localStorage.getItem(key), quarantinedAt: agora
+      });
+    }
+    configKeys.forEach(key => localStorage.removeItem(key));
+    return { fila: (fila || []).length, eliminacoes: (eliminacoes || []).length, configuracoes: configKeys.length };
+  }
+
+  async function prepararNovaConta(options = {}) {
+    const pendentes = await temAlteracoesPendentes();
+    if (pendentes) {
+      if (!options || options.quarantinePending !== true) return { ok: false, reason: 'pending' };
+      try { await _quarentenarPendentesContaAnterior(options.quarantineOwner); }
+      catch (error) {
+        console.error('[SGE-SYNC] Não foi possível preservar a fila antiga em quarentena:', error);
+        return { ok: false, reason: 'quarantine-failed', error };
+      }
+    }
     if (typeof window.dbClearLocalOnly !== 'function') return { ok: false, reason: 'local-cache-clear-unavailable' };
 
     // Dados operacionais da sessão anterior; cfg e histórico escolar partilhado
@@ -2041,6 +2077,7 @@
     _ultimaSyncCompleta = 0;
     _ultimaVerificacaoComparativa = 0;
     await window.dbClearLocalOnly(['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue']);
+    _localWriteQueue.clear();
     try { _invalidarCache(); } catch (_) {}
     return { ok: true };
   }
