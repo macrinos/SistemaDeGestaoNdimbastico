@@ -5421,6 +5421,11 @@ async function loadDash(){
       notas = await dbAll('notas');
     }
     if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+    const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
+    if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
+      try { await loadCharts(); }
+      catch (error) { console.warn('[SGE] Gráficos do Painel indisponíveis:', error && error.message || error); }
+    }
     if (token !== _sgeDashboardRenderToken ||
         !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
     renderDashCharts(alunos, notas);
@@ -9762,6 +9767,11 @@ function anoAnt_str(ano) {
 
 // ========== ESTATÍSTICA ==========
 async function loadEst(){
+  const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
+  if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
+    try { await loadCharts(); }
+    catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
+  }
   let alunos = await dbByIdx('alunos','ano',S.ano);
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   // Os indicadores gerais desta aba representam toda a escola.
@@ -9898,7 +9908,7 @@ async function loadEst(){
   const rawAp=[[apM,repM,desM],[apF,repF,desF]];
   window._estChApRaw=rawAp;
   const ct1=$('est-ch-ap');
-  if(ct1){
+  if(typeof Chart === 'function' && ct1){
     const ch=new Chart(ct1,{
       type:'bar',
       data:{
@@ -9936,7 +9946,7 @@ async function loadEst(){
     evolData.push(alunos.length>0?Math.round(ap_i/alunos.length*100):0);
   }
   const ctEv=$('est-ch-evolucao');
-  if(ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
+  if(typeof Chart === 'function' && ctEv) charts['est-ch-evolucao']=new Chart(ctEv,{
     type:'line',
     data:{
       labels:['1º Trimestre','2º Trimestre','3º Trimestre'],
@@ -9994,7 +10004,7 @@ async function loadEst(){
   destroyChart('est-ch-dis');
   const meds=discStats.map(x=>parseFloat(x.medFin)||0);
   const ct2=$('est-ch-dis');
-  if(ct2&&!ct2.parentElement?.hasAttribute('hidden')) charts['est-ch-dis']=new Chart(ct2,{
+  if(typeof Chart === 'function' && ct2&&!ct2.parentElement?.hasAttribute('hidden')) charts['est-ch-dis']=new Chart(ct2,{
     type:'bar',
     data:{
       labels:dd.map(d=>d.length>10?d.slice(0,10)+'…':d),
@@ -10064,7 +10074,7 @@ async function loadEst(){
 
   // Histograma mantido apenas como elemento de compatibilidade; a secção já não é apresentada.
   const ctH=$('est-ch-hist');
-  if(ctH&&!ctH.parentElement?.hasAttribute('hidden')){
+  if(typeof Chart === 'function' && ctH&&!ctH.parentElement?.hasAttribute('hidden')){
     destroyChart('est-ch-hist');
     const FAIXAS=[
       {label:'0–4',min:0,max:4.99,cor:'rgba(220,38,38,.75)'},
