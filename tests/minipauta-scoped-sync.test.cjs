@@ -80,3 +80,10 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
   assert.doesNotMatch(migration, /SECURITY DEFINER/i);
   assert.match(migration, /EXCEPTION WHEN OTHERS THEN[\s\S]*v_status := 'error'/);
 });
+
+
+test('as importações mantêm as notas pendentes para o botão de sincronização da Mini-Pauta', () => {
+  assert.match(app, /imported:true/);
+  assert.doesNotMatch(app, /_sgeSincronizarNotasEmSegundoPlano\\(\\);/);
+  assert.match(app, /botão da Mini-Pauta[\\s\\S]*envia pela RPC limitada/s);
+});
