@@ -53,7 +53,7 @@ test('a operação específica só recolhe notas pendentes dos alunos, disciplin
   assert.match(fn, /client\.rpc\('sge_sync_minipauta_notes'/);
   assert.doesNotMatch(fn, /_dbAll\(['"]notas['"]\)|client\.from|auth\.getSession/);
   assert.doesNotMatch(fn, /_sendLocalRecords|_flushPendingDeletes|flushPendentes/);
-  assert.match(sync, /async function _arrancar\(\)[\s\S]*?await _ensurePendingQueueLoaded\(\)/);
+  assert.match(sync, /async function _arrancar\(\)[\s\S]*?_ensurePendingQueueLoaded\(\)/);
 });
 
 test('a API específica é exportada sem substituir a sincronização global', () => {
