@@ -2041,10 +2041,20 @@
                     _syncMutationId: _newNoteMutationId(),
                     _updatedAt: Date.now()
                   };
+                  // Mesmo quando não há novas classificações, preservar todos os
+                  // campos locais alterados durante o INSERT. Só os campos de
+                  // classificação entram novamente na fila de sincronização.
+                  const acknowledgedData = changedAfterInsert.length
+                    ? latestData
+                    : {
+                      ..._syncCleanRecord(result.data),
+                      ..._syncCleanRecord(current),
+                      id: String(entry.item.id)
+                    };
                   const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
                     ? await window.dbPutIfMutationMatches(
                       'notas', entry.item.id, current._syncMutationId, current._updatedAt,
-                      changedAfterInsert.length ? latestData : { ..._syncCleanRecord(result.data), id: String(entry.item.id) }
+                      acknowledgedData
                     ) : false;
                   if (acknowledged && changedAfterInsert.length) {
                     const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latestData };
