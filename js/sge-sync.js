@@ -224,9 +224,18 @@
       if (!client || typeof client.from !== 'function') {
         throw new Error('Cliente Supabase indisponível para sincronização incremental.');
       }
+      const { data: remoteMainRows, error: remoteMainError } = await client.from('cfg')
+        .select('id,data')
+        .eq('id', 'main')
+        .limit(1);
+      if (remoteMainError) {
+        throw new Error('Não foi possível confirmar o ano lectivo remoto: ' + remoteMainError.message);
+      }
+      const remoteYear = remoteMainRows && remoteMainRows[0] && remoteMainRows[0].data &&
+        remoteMainRows[0].data.v && remoteMainRows[0].data.v.ano;
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
-      const anoActivo = window.S && window.S.ano ? String(window.S.ano) : '';
+      const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
       let cacheNeedsBootstrap = false;
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
         cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
@@ -332,13 +341,7 @@
         _fetch('cfg'),
         _fetch('config'),
       ]);
-      const mainCfg = (cfgSnap.docs || [])
-        .map(d => d.data ? d.data() : d)
-        .find(data => data && String(data.k || data.id || '') === 'main');
-      const ano = String(
-        (mainCfg && mainCfg.v && mainCfg.v.ano) ||
-        (window.S && window.S.ano) || ''
-      ) || null;
+      const ano = String(remoteYear || (window.S && window.S.ano) || '') || null;
 
       // Só depois de conhecer o ano remoto consultar os dados operacionais.
       const [alunosSnap, notasSnap, usersSnap] = await Promise.all([
