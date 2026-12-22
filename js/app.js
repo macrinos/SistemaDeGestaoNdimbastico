@@ -783,7 +783,10 @@ async function gerarProcOpt() {
 window.addEventListener('focus',()=>{
   _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active'))loadDefProfDiscs();
-  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active'))loadUsers();
+  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active')){
+    if(isVip&&window.SGEUserAdmin&&typeof window.SGEUserAdmin.loadUsers==='function')window.SGEUserAdmin.loadUsers();
+    else loadUsers();
+  }
 });
 async function _sgeGetTeacherRoster(force) {
   if (_sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
@@ -2481,7 +2484,10 @@ async function syncFromSupabase(silent, options) {
       if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
       toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
       loadDash();
-      if (currentUser && currentUser.role === 'admin') loadUsers();
+      if (currentUser && currentUser.role === 'admin' && document.querySelector('#tab-users.active')) {
+        if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+        else loadUsers();
+      }
     } else {
       if (importados > 0 && ss) ss.textContent = '✅ ' + importados + ' registo(s) novo(s) recebido(s) – ' + new Date().toLocaleTimeString('pt-AO');
     }
@@ -2987,7 +2993,6 @@ async function iniciarSessaoUI(user) {
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
   if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
   onLoad('dashboard');
-  if (currentUser.role === 'admin' && isVip) loadUsers();
   // Iniciar sistema de notificações e prazo
   _setupNotifBellListener();
   setTimeout(() => {
@@ -5138,7 +5143,13 @@ function _carregarTab(n) {
     const sisDiv = document.getElementById('def-sub-sistema');
     if (sisDiv) sisDiv.classList.toggle('visible', !!(currentUser && currentUser.role === 'admin' && isVip));
   }
-  else if(n==='users' && currentUser.role === 'admin') loadUsers();
+  else if(n==='users' && currentUser.role === 'admin') {
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') {
+      window.SGEUserAdmin.loadUsers();
+    } else {
+      loadUsers();
+    }
+  }
   else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
 }
 
@@ -5517,7 +5528,23 @@ function renderDashCharts(alunos,notas){
   if(alunos.length>0){
     const dd=discs(alunos[0]);
     const alunosPorId=new Map(alunos.map(a=>[String(a.id),a]));
-    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=calcMFD(n.mt1,n.mt2,n.mt3);return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const notasPorDisciplina=new Map();
+    notas.forEach(n=>{
+      if(n.anoLectivo!==S.ano)return;
+      if(!notasPorDisciplina.has(n.disciplina))notasPorDisciplina.set(n.disciplina,[]);
+      notasPorDisciplina.get(n.disciplina).push(n);
+    });
+    const m=dd.map(d=>{
+      const vs=notasPorDisciplina.get(d)||[];
+      let total=0,quantidade=0;
+      vs.forEach(n=>{
+        const a=alunosPorId.get(String(n.alunoId));
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const valor=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));
+        if(valor!==null){total+=valor;quantidade++;}
+      });
+      return quantidade?(total/quantidade).toFixed(1):0;
+    });
     const ctx4=$('ch-dis');
     if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
       type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
@@ -14140,7 +14167,8 @@ ${riscoHTML}
       (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
       await syncFromSupabase();
     }
-    loadUsers();
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+    else loadUsers();
   });
 
   const btnSalvarControloReg = document.getElementById('btn-salvar-controlo-reg');
