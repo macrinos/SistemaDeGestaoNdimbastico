@@ -110,7 +110,7 @@ test('filas antigas comparam cada campo e não enviam diferenças sem origem ide
   assert.match(source, /_syncLegacyNeedsReconcile/);
   assert.match(source, /from\('notas'\)[\s\S]*?select\('id,data'\)/);
   assert.match(source, /legacyEdited\.has\(field\) && Object\.is\(previousValue, remoteValue\)/);
-  assert.match(source, /if \(!Object\.is\(localValue, remoteValue\)\) return;/);
+  assert.match(source, /if \(Object\.is\(localValue, remoteValue\)\) return;/);
   assert.match(source, /remoteConflicts\[field\] = remoteValue/);
   assert.match(source, /_syncLegacyEditedFields/);
   assert.match(source, /_persistQueueItem\(reconciledItem\)/);
@@ -125,7 +125,8 @@ test('confirmação de INSERT vazio preserva alterações locais feitas durante 
   assert.match(source, /const changedAfterInsert = _NOTE_SYNC_FIELDS\.filter/);
   assert.match(source, /_syncExpectedFields: Object\.fromEntries\(changedAfterInsert/);
   assert.match(source, /window\.dbPutIfMutationMatches/);
-  assert.match(source, /_syncCleanRecord\(result\.data\), id: String\(entry\.item\.id\)/);
+  assert.match(source, /const acknowledgedData = changedAfterInsert\.length[\s\S]*?_syncCleanRecord\(result\.data\)[\s\S]*?_syncCleanRecord\(current\)/);
+  assert.doesNotMatch(source, /changedAfterInsert\.length \? latestData : \{ \.\.\._syncCleanRecord\(result\.data\)/);
   assert.match(source, /_persistQueueItem\(latestItem\)/);
   assert.match(source, /A identidade da nota mudou durante a criação no servidor/);
   assert.match(app, /const dbPutIfMutationMatches = async/);
