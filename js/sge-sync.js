@@ -966,6 +966,80 @@
     });
   }
 
+  // Recepção leve de notas: subscreve apenas eventos da tabela, sem
+  // descarregar a colecção inteira no arranque. O payload actualiza uma
+  // única nota na IndexedDB e a vista activa é refrescada em seguida.
+  function _iniciarListenerNotasImportadas() {
+    const fb = _SB();
+    const client = fb && fb.db && fb.db._supabaseClient;
+    if (!client || typeof client.channel !== 'function') return;
+    _pararListener('notas-importadas');
+
+    const channel = client.channel('sge-notas-live-' + String(_currentUser() && _currentUser().id || 'sessao'));
+    channel.on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'notas'
+    }, payload => {
+      Promise.resolve().then(async () => {
+        const eventType = payload && payload.eventType;
+        const row = eventType === 'DELETE' ? payload.old : payload.new;
+        const id = row && row.id ? String(row.id) : '';
+        if (!id) return;
+
+        if (eventType === 'DELETE') {
+          const local = await _dbGet('notas', id).catch(() => null);
+          const ano = window.S && window.S.ano ? String(window.S.ano) : '';
+          if (local && (!ano || String(local.anoLectivo || '') === ano)) {
+            if (local._syncPending) return;
+            await _dbDel('notas', id).catch(() => {});
+            _invalidarCache('notas');
+            _debounce('reload-notas-live', () => _recarregarTabAtiva(['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard']), 120);
+          }
+          return;
+        }
+
+        const data = row.data && typeof row.data === 'object' ? { ...row.data, id } : null;
+        if (!data) return;
+        const ano = window.S && window.S.ano ? String(window.S.ano) : '';
+        if (ano && String(data.anoLectivo || '') !== ano) return;
+
+        const local = await _dbGet('notas', id).catch(() => null);
+        const remoteTs = Number(data._updatedAt) || 0;
+        const localTs = local ? Number(local._updatedAt) || 0 : -1;
+        if (local && local._syncPending && localTs > remoteTs) return;
+        if (local && localTs >= remoteTs && _syncRecordsEqual(local, data)) return;
+        if (local && localTs > remoteTs) return;
+
+        await _dbPut('notas', { ...data, _syncPending: false }).catch(error => {
+          console.warn('[SGE-SYNC] Não foi possível aplicar nota recebida em tempo real:', id, error);
+        });
+        _invalidarCache('notas');
+        if (typeof window._sgeNotificarNotaActualizada === 'function') {
+          window._sgeNotificarNotaActualizada(data, 'realtime');
+        } else if (window.DataManager && typeof window.DataManager.onSupabaseChange === 'function') {
+          window.DataManager.onSupabaseChange('notas', { type: 'modified', new: data });
+        }
+        _debounce('reload-notas-live', () => {
+          const tab = _activeTabId();
+          if (['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard'].includes(tab)) {
+            _recarregarTabAtiva([tab]);
+          }
+        }, 120);
+      }).catch(error => console.warn('[SGE-SYNC] Erro ao receber nota em tempo real:', error));
+    }).subscribe(status => {
+      if (status === 'SUBSCRIBED') {
+        console.log('[SGE-SYNC] Canal de notas em tempo real activo.');
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        console.warn('[SGE-SYNC] Canal de notas em tempo real indisponível:', status);
+      }
+    });
+
+    _unsubscribes['notas-importadas'] = () => {
+      try { client.removeChannel(channel); } catch (_) {}
+    };
+  }
+
   // ════════════════════════════════════════════════════════════════
   // ARRANQUE
   // ════════════════════════════════════════════════════════════════
@@ -977,7 +1051,8 @@
     // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
     // descarregar, subscrever Realtime nem enviar dados durante o arranque.
     _inicializado = true;
-    console.log('[SGE-SYNC] Modo Local-First activo; sincronização geral aguardará acção explícita do utilizador.');
+    _iniciarListenerNotasImportadas();
+    console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
     setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
       console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
     ), 0);
@@ -1038,10 +1113,19 @@
   }
 
   function _scheduleResetGenerationRetry() {
-    // Não repetir chamadas de rede em segundo plano. A validação será tentada
-    // novamente apenas quando o utilizador iniciar ☁️ Sync.
-    if (_resetGenerationRetryTimer) clearTimeout(_resetGenerationRetryTimer);
-    _resetGenerationRetryTimer = null;
+    if (_resetGenerationRetryTimer) return;
+    _resetGenerationRetryTimer = setTimeout(() => {
+      _resetGenerationRetryTimer = null;
+      _ensureResetGeneration().then(validated => {
+        if (validated) {
+          return sincronizarNotasImportadas({ generationRetry: true }).catch(error =>
+            console.warn('[SGE-SYNC] Retoma das notas após validar geração falhou:', error)
+          );
+        }
+      }).catch(error => {
+        console.warn('[SGE-SYNC] Nova tentativa de validação da geração falhou:', error);
+      });
+    }, _RESET_GENERATION_RETRY_MS);
   }
 
   // Revalidar periodicamente a geração no servidor. A barreira PostgreSQL
