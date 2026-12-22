@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.16-mobile-refresh-account-isolation-20261222';
+const SW_VERSION = 'sge-v6.17-mobile-force-refresh-20261222';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -161,10 +161,10 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML): manter cache-first no uso normal para preservar a
-  // rapidez/offline; apenas a acção explícita de actualizar força a rede.
+  // Navegação (HTML): cache-first no uso normal; o botão mobile força a rede
+  // através do parâmetro explícito _sge_refresh.
   if (req.mode === 'navigate') {
-    const forceNetwork = new URL(url).searchParams.has('_sge_refresh') || req.cache === 'reload';
+    const forceNetwork = new URL(url).searchParams.has('_sge_refresh');
     const fetchAndCache = function() {
       return fetch(req, forceNetwork ? { cache: 'reload' } : undefined).then(function(resp) {
         if (resp.ok) {
