@@ -1076,6 +1076,8 @@ async function importarMapasComplementares(inp){
   if(cad)for(let i=13;i<=cad.rowCount;i++){
    const r=cad.getRow(i),nome=planTexto(r.getCell(3));if(!nome||/^(NOME DO PROFESSOR|MAPA DE|TOTAL|OBSERVA[CÇ][AÃ]O)/i.test(nome))continue;
    const ag=planTexto(r.getCell(2)).replace(/\D/g,'');
+   // O Cadastro pode conter assinaturas no rodapé. Um registo docente válido tem identificador de agente; sem ele, não deve entrar no matching.
+   if(!ag)continue;
    add('Cadastro',i,nome,ag,{fmEsp:planTexto(r.getCell(4)),fsEsp:planTexto(r.getCell(5)),chc:planTexto(r.getCell(10))},1);read.cad++;
   }
   // Coordenadores: cabeçalhos nas linhas 8-9; dados começam na linha 10.
