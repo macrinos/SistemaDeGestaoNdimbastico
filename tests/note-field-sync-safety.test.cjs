@@ -70,7 +70,7 @@ test('Realtime nunca substitui uma nota local com alterações pendentes', () =>
   const end = sync.indexOf('// ARRANQUE', start);
   assert.ok(start >= 0 && end > start);
   const listener = sync.slice(start, end);
-  assert.match(listener, /if \(local && local\._syncPending && !Array\.isArray\(local\._syncChangedFields\)\) return/);
+  assert.match(listener, /if \(local && local\._syncPending && !Array\.isArray\(local\._syncChangedFields\)\) \{[\s\S]*?return;/);
   assert.match(listener, /pendingFields\.forEach\(field => \{/);
   assert.match(listener, /_syncRemoteConflicts/);
   assert.doesNotMatch(listener, /if \(local && localTs > remoteTs\) return/);
