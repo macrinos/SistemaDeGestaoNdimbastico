@@ -59,7 +59,7 @@ test('a secção só inicializa depois do módulo e ignora respostas de navegaç
 
 test('Histórico Escolar aplica o patch de certificados mesmo quando é carregado primeiro', () => {
   const history = read('js/academic-history.js');
-  assert.match(history, /sge-certificados-ready[\\s\\S]*patchCertificateCalc\\(\\)/);
+  assert.match(history, /sge-certificados-ready[\s\S]*patchCertificateCalc\(\)/);
 });
 
 test('certificados suporta inicialização depois de DOMContentLoaded', () => {
