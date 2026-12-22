@@ -104,6 +104,11 @@ CREATE TABLE IF NOT EXISTS private.notas_audit (
   changed_by uuid,
   changed_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp()
 );
+-- Compatibilidade com a tabela criada por versões anteriores do patch de auditoria.
+ALTER TABLE private.notas_audit
+  ADD COLUMN IF NOT EXISTS changed_fields text[] NOT NULL DEFAULT ARRAY[]::text[],
+  ADD COLUMN IF NOT EXISTS old_values jsonb,
+  ADD COLUMN IF NOT EXISTS new_values jsonb;
 REVOKE ALL ON TABLE private.notas_audit FROM PUBLIC, anon, authenticated;
 ALTER TABLE private.notas_audit ENABLE ROW LEVEL SECURITY;
 
