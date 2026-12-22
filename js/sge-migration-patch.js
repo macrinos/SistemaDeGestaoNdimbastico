@@ -392,7 +392,7 @@
       const file = args[0];
       const fb = _SB();
       if (!fb || !_isOnline()) {
-        return _origImport.call(this, file);
+        return _origImport.apply(this, args);
       }
 
       // Interceptar fbWrite durante a importação
