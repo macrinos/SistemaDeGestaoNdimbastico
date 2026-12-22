@@ -95,6 +95,16 @@ test('a RPC de notas funde apenas campos autorizados e mantém RLS como invoker'
   assert.doesNotMatch(migration, /SECURITY DEFINER/i);
 });
 
+test('Mini-Pauta não limpa uma edição concorrente feita no mesmo milissegundo', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function flushNotasMiniPauta(options = {})');
+  const end = sync.indexOf('async function _flushLocalWriteQueue', start);
+  const flush = sync.slice(start, end);
+  assert.match(flush, /const mesmosValoresEnviados = .*enviadosFields\.every/);
+  assert.match(flush, /&& mesmosValoresEnviados\)/);
+  assert.match(flush, /else if \(atual && atual\._syncPending\)/);
+});
+
 test('migração da Mini-Pauta permite campos parciais apenas no trimestre seleccionado', () => {
   const migration = read('supabase/migrations/20261222190000_sge_minipauta_partial_field_sync.sql');
   assert.match(migration, /NOT \(v_fields \?\| v_keys\)/);
