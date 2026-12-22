@@ -2058,11 +2058,13 @@
               if (current && confirmedFields.length) {
                 const remaining = (Array.isArray(current._syncChangedFields) ? current._syncChangedFields : [])
                   .filter(field => !confirmedFields.includes(field));
+                const unresolvedRemote = { ...remoteConflicts };
                 const clean = { ...result.data, id: String(entry.item.id) };
-                remaining.forEach(field => {
+                [...new Set([...remaining, ...Object.keys(unresolvedRemote)])].forEach(field => {
                   clean[field] = current[field] === undefined ? null : current[field];
                 });
-                if (remaining.length) {
+                const hasUnresolvedConflicts = Object.keys(unresolvedRemote).length > 0;
+                if (remaining.length || hasUnresolvedConflicts) {
                   clean._syncPending = true;
                   clean._syncChangedFields = remaining;
                   clean._syncExpectedFields = Object.fromEntries(remaining
@@ -2070,11 +2072,9 @@
                       Object.prototype.hasOwnProperty.call(current._syncExpectedFields, field))
                     .map(field => [field, current._syncExpectedFields[field] === undefined ? null : current._syncExpectedFields[field]]));
                   clean._syncMutationId = current._syncMutationId || entry.item.data._syncMutationId;
-                  const unresolvedRemote = Object.fromEntries(remaining
-                    .filter(field => Object.prototype.hasOwnProperty.call(remoteConflicts, field))
-                    .map(field => [field, remoteConflicts[field]]));
-                  if (Object.keys(unresolvedRemote).length) clean._syncRemoteConflicts = unresolvedRemote;
+                  if (hasUnresolvedConflicts) clean._syncRemoteConflicts = unresolvedRemote;
                   else delete clean._syncRemoteConflicts;
+                  clean._syncLegacyUnresolved = hasUnresolvedConflicts;
                   clean._updatedAt = current._updatedAt;
                   if (current._sgeImportedNote) clean._sgeImportedNote = true;
                 } else {
@@ -2083,10 +2083,11 @@
                   delete clean._syncExpectedFields;
                   delete clean._syncMutationId;
                   delete clean._syncRemoteConflicts;
+                  delete clean._syncLegacyUnresolved;
                   delete clean._sgeImportedNote;
                 }
                 await _dbPut('notas', clean);
-                if (remaining.length) {
+                if (remaining.length || hasUnresolvedConflicts) {
                   const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: clean };
                   _localWriteQueue.set('notas/' + entry.item.id, latest);
                   await _persistQueueItem(latest);
