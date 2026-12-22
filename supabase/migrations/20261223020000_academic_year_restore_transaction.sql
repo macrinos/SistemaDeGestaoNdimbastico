@@ -319,10 +319,10 @@ begin
       ('encerramento/auditoria.json','academic_year_audit_log')
     ) as mapping(path,table_name)
   loop
-    select coalesce(jsonb_agg(item order by chunk_index),'[]'::jsonb)
+    select coalesce(jsonb_agg(e.value order by s.chunk_index,e.ordinality),'[]'::jsonb)
       into v_rows
     from public.academic_year_restore_staging s
-    cross join lateral jsonb_array_elements(s.rows_data) item
+    cross join lateral jsonb_array_elements(s.rows_data) with ordinality as e(value,ordinality)
     where s.restore_id=p_restore_id and s.file_path=v_path;
     if v_rows is not null then
       v_applied:=v_applied+private.sge_restore_upsert(v_table,v_rows);
@@ -362,10 +362,10 @@ begin
       ('historico/linhas-importadas-arquivadas.json','academic_history_import_row_archive')
     ) as mapping(path,table_name)
   loop
-    select coalesce(jsonb_agg(item order by chunk_index),'[]'::jsonb)
+    select coalesce(jsonb_agg(e.value order by s.chunk_index,e.ordinality),'[]'::jsonb)
       into v_rows
     from public.academic_year_restore_staging s
-    cross join lateral jsonb_array_elements(s.rows_data) item
+    cross join lateral jsonb_array_elements(s.rows_data) with ordinality as e(value,ordinality)
     where s.restore_id=p_restore_id and s.file_path=v_path;
     if v_rows is not null then
       v_applied:=v_applied+private.sge_restore_upsert(v_table,v_rows);
@@ -392,10 +392,10 @@ begin
       ('comunicacao/chat-comunicados.json','chat_comunicados')
     ) as mapping(path,table_name)
   loop
-    select coalesce(jsonb_agg(item order by chunk_index),'[]'::jsonb)
+    select coalesce(jsonb_agg(e.value order by s.chunk_index,e.ordinality),'[]'::jsonb)
       into v_rows
     from public.academic_year_restore_staging s
-    cross join lateral jsonb_array_elements(s.rows_data) item
+    cross join lateral jsonb_array_elements(s.rows_data) with ordinality as e(value,ordinality)
     where s.restore_id=p_restore_id and s.file_path=v_path;
     if v_rows is not null then
       v_applied:=v_applied+private.sge_restore_upsert(v_table,v_rows);
