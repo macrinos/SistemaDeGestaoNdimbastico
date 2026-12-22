@@ -9,7 +9,7 @@ const root = path.join(__dirname, '..');
 const app = fs.readFileSync(path.join(root, 'js', 'app.js'), 'utf8');
 const sync = fs.readFileSync(path.join(root, 'js', 'sge-sync.js'), 'utf8');
 const migration = fs.readFileSync(
-  path.join(root, 'supabase', 'migrations', '20261223040000_sge_minipauta_scoped_note_sync.sql'),
+  path.join(root, 'supabase', 'migrations', '20261222175442_sge_minipauta_scoped_note_sync.sql'),
   'utf8'
 );
 
