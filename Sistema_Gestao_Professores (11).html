@@ -1055,7 +1055,7 @@ async function importarMapasComplementares(inp){
    }
   }
   if(dt&&!dtAssignments.length)throw new Error('A folha Directores de Turma não contém nenhuma atribuição válida. As atribuições existentes foram preservadas.');
-  if(dt&&(dtMissing.length||dtIncomplete.length))throw new Error('A folha Directores de Turma não foi importada para evitar gravação parcial ou perda de atribuições anteriores.\\nSem correspondência: '+dtMissing.slice(0,25).join('; ')+'\\nLinhas incompletas: '+dtIncomplete.slice(0,15).join('; '));
+  // Linhas incompletas ou sem correspondência ficam pendentes; as turmas correspondentes mantêm o valor anterior.
   const dtKeys=new Set(),dtTeachers=new Set();
   dtAssignments.forEach(x=>{
    if(dtKeys.has(x.turma))dtAmbiguous.push('Turma duplicada: '+x.turma);
@@ -1102,12 +1102,15 @@ async function importarMapasComplementares(inp){
    'Linhas incompletas ignoradas: '+incomplete.length,
    'Directores de Turma identificados: '+dtAssignments.length,
    'Directores de Turma sem correspondência: '+dtMissing.length,
+   'Directores de Turma com dados incompletos/por rever: '+dtIncomplete.length,
    '', 'A prioridade dos dados académicos é: Frente ao Aluno → Coordenadores → Cadastro.',
    'Células vazias não apagam dados existentes. Os horários semanais e Directores de Turma serão importados das respectivas folhas.',
    'Os professores ausentes ou sem perfil operacional serão ignorados, sem criação de perfis.',
    'A gravação será apenas local; a sincronização continua exclusivamente manual.',
    '', 'PROFESSORES A ACTUALIZAR (máximo 18):',
    ...[...patches.values()].slice(0,18).map(x=>'• '+x.ft.nome+' — '+Object.keys(x.values).length+' campos ('+[...new Set(x.sources)].join(', ')+')'),
+   ...(dtMissing.length?['','DIRECTORES DE TURMA POR ASSOCIAR (máximo 20):',...dtMissing.slice(0,20).map(x=>'• '+x)]:[]),
+   ...(dtIncomplete.length?['','DIRECTORES DE TURMA INCOMPLETOS (máximo 20):',...dtIncomplete.slice(0,20).map(x=>'• '+x)]:[]),
    ...(missing.length?['','EXCLUÍDOS (máximo 15):',...missing.slice(0,15).map(x=>'• '+x)]:[]),
    ...(incomplete.length?['','INCOMPLETOS (máximo 10):',...incomplete.slice(0,10).map(x=>'• '+x)]:[])];
   if(!confirm(preview.join('\n')))return;
@@ -1142,7 +1145,7 @@ async function importarMapasComplementares(inp){
     if(p){p.hor=hor;p.hrs=hrs;horariosAssociados++;}
     else{DB.hs.push({nome:h.nome,disc:h.disc,hor,hrs});horariosSemCorrespondencia.push(h.nome);}
    });
-   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:applied,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice(),directoresTurma:dtAssignments.length,horariosLidos:horarios.length,horariosAssociados,horariosSemCorrespondencia};
+   DB.mapasComplementaresMeta={ficheiro:file.name||'',importadoEm:new Date().toISOString(),professores:applied,campos:totalFields,linhasLidas:read,excluidos:missing.slice(),incompletos:incomplete.slice(),directoresTurma:dtAssignments.length,directoresTurmaSemCorrespondencia:dtMissing.slice(),directoresTurmaIncompletos:dtIncomplete.slice(),horariosLidos:horarios.length,horariosAssociados,horariosSemCorrespondencia};
    save();show();
    alert('Importação dos mapas complementares concluída.\nProfessores actualizados: '+applied+'\nCampos não vazios processados: '+totalFields+'\nProfessores ausentes/sem perfil operacional excluídos: '+missing.length+'\nLinhas incompletas ignoradas: '+incomplete.length+'\nNenhum horário semanal ou atribuição da Planificação foi substituído. A sincronização permanece manual.');
   }catch(e){DB=JSON.parse(snapshot);throw e;}
