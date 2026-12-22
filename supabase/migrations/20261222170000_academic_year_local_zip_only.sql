@@ -1,5 +1,6 @@
 -- Arquivos anuais ZIP exclusivamente locais. Registos antigos no Storage mantêm-se intactos.
 alter table public.academic_year_archives alter column storage_bucket drop not null;
+alter table public.academic_year_archives alter column storage_bucket drop default;
 alter table public.academic_year_archives alter column storage_path drop not null;
 alter table public.academic_year_restore_runs alter column backup_storage_path drop not null;
 alter table public.academic_year_restore_runs alter column source_storage_path drop not null;
