@@ -43,7 +43,7 @@ begin
      or p_manifest->>'closure_id' is distinct from p_closure_id::text
      or jsonb_typeof(p_manifest->'files') is distinct from 'array'
      or p_manifest->>'schema_version' is distinct from '1.1.0'
-     or jsonb_array_length(p_manifest->'files')<>38 then
+     or jsonb_array_length(case when jsonb_typeof(p_manifest->'files')='array' then p_manifest->'files' else '[]'::jsonb end)<>38 then
     raise exception 'Metadados do arquivo inválidos ou fora dos limites permitidos.';
   end if;
 
@@ -552,7 +552,7 @@ begin
      or p_safety_manifest->>'closure_id' is distinct from v_source.closure_id::text
      or p_safety_manifest->>'school_year' is distinct from v_source.school_year
      or jsonb_typeof(p_safety_manifest->'files') is distinct from 'array'
-     or jsonb_array_length(p_safety_manifest->'files')<>34 then
+     or jsonb_array_length(case when jsonb_typeof(p_safety_manifest->'files')='array' then p_safety_manifest->'files' else '[]'::jsonb end)<>34 then
     raise exception 'A salvaguarda de segurança actual é inválida.';
   end if;
   insert into public.academic_year_restore_runs(
