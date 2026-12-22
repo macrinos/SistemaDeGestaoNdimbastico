@@ -475,6 +475,9 @@ begin
 end;
 $function$;
 
+revoke all on function public.begin_academic_year_restore(uuid,text,text,bigint) from public,anon;
+revoke all on function public.stage_academic_year_restore_chunk(uuid,text,integer,jsonb) from public,anon;
+revoke all on function public.commit_academic_year_restore(uuid) from public,anon;
 grant execute on function public.begin_academic_year_restore(uuid,text,text,bigint) to authenticated;
 grant execute on function public.stage_academic_year_restore_chunk(uuid,text,integer,jsonb) to authenticated;
 grant execute on function public.commit_academic_year_restore(uuid) to authenticated;
