@@ -104,6 +104,8 @@ test('falhas de gravação local são mostradas e impedem confirmação falsa no
   assert.match(handler, /const _mpSaveFailures = new Set\(\)/);
   assert.match(handler, /catch\(error\)[\s\S]*_mpSaveFailures\.add/);
   assert.match(handler, /if \(_mpSaveFailures\.size\)[\s\S]*Corrija-os antes de sincronizar/);
+  assert.match(handler, /const falhasLista = Array\.isArray\(resultado && resultado\.falhas\)/);
+  assert.match(handler, /Detalhe do servidor:/);
 });
 
 test('as importações mantêm as notas pendentes para o botão de sincronização da Mini-Pauta', () => {
