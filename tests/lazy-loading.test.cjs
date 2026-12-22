@@ -18,7 +18,7 @@ test('o carregador leve é executado antes do app e os módulos opcionais saem d
     'pauta-trimestral-template-print.js', 'statistics-school-report.js',
     'statistics-model-78.js', 'academic-history-matching.js',
     'academic-history-xlsm.js', 'academic-history.js',
-    'sge-import-modelo.js', 'sge-user-admin.js', 'utils.js'
+    'sge-import-modelo.js', 'sge-user-admin.js', 'utils.js', 'academic-year-lifecycle.js'
   ]) {
     assert.equal(html.includes('src="js/' + file), false, file + ' não deve carregar no arranque');
     assert.equal(html.includes('src="/js/' + file), false, file + ' não deve carregar no arranque');
@@ -41,6 +41,7 @@ test('os motores pesados de importação só carregam quando o utilizador os sol
   const lazy = read('js/sge-lazy-loader.js');
   assert.match(lazy, /#btn-imp-modelo/);
   assert.match(lazy, /#btn-gerar-pauta-xlsm/);
+  assert.match(lazy, /#btn-concluir-ano, #btn-concluir-ano-def, #btn-consultar-arquivos-anuais/);
   assert.match(lazy, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, 'js\/pauta-xlsm-engine\.js/);
   assert.match(lazy, /loadFeature\('import-modelo', \['js\/sge-import-modelo\.js/);
   assert.match(lazy, /\.al-history-btn, \.btn-consultar-historico/);
