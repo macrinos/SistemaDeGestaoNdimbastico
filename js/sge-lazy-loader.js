@@ -128,14 +128,16 @@
   // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
-    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx');
+    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #btn-mapa-credenciais-professores');
     if (!button) return;
     const withZip = button.id === 'btn-exp-conf-docx';
-    const feature = withZip ? 'spreadsheet-docx-action' : 'spreadsheet-action';
+    const zipOnly = button.id === 'btn-mapa-credenciais-professores';
+    const feature = withZip ? 'spreadsheet-docx-action' : zipOnly ? 'zip-docx-action' : 'spreadsheet-action';
     if (loadedFeatures.has(feature)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature(feature, withZip ? [...XLSX_LIB, ...JSZIP_LIB] : XLSX_LIB)
+    const libraries = withZip ? [...XLSX_LIB, ...JSZIP_LIB] : zipOnly ? JSZIP_LIB : XLSX_LIB;
+    loadFeature(feature, libraries)
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
