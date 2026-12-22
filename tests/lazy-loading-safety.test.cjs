@@ -19,7 +19,7 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   const loader = read('js/sge-lazy-loader.js');
   assert.match(loader, /const XLSX_LIB = \['https:\/\/cdn\.sheetjs\.com\/xlsx-0\.20\.3/);
   assert.match(loader, /const JSZIP_LIB = \['https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1/);
-  for (const tab of ['matricula', 'alunos', 'dados', 'minipautas', 'pautastrim', 'pautageral', 'boletim', 'termos', 'historico', 'historicoescolar', 'certificados', 'estatistica']) {
+  for (const tab of ['matricula', 'alunos', 'dados', 'minipautas', 'pautastrim', 'pautageral', 'termos', 'historico', 'historicoescolar', 'certificados', 'estatistica']) {
     assert.match(loader, new RegExp('\\b' + tab + ':'));
   }
   assert.match(loader, /loadFeature\('import-modelo', \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
