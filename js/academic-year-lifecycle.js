@@ -737,7 +737,7 @@ async function archiveCurrentClosure(){
   if(!Array.isArray(closure.council_decisions_snapshot))throw new Error('O processo não contém a fotografia validada das decisões oficiais do Conselho. Refaça a consolidação antes de arquivar.');
   const nextYearStudentIds=Array.from(new Set(transitions.map(row=>row.new_student_id).filter(Boolean).map(String)));
   const nextYearStudents=await fetchRowsByIds(client,'alunos','id',nextYearStudentIds);
-  const [students,notes,certificateMeans,schoolSettings,yearConfig,teacherRoster,teacherPermissions,systemConfig,schoolStatistics,operationalYear,historyLinks,historyImportsByYear,historyImportArchiveRows,yearTestSnapshot,operationalImportBatches,operationalImportReviews,rosterBatches,rosterBatchItems,rosterPendingReviews]=await Promise.all([
+  const [students,notes,certificateMeans,schoolSettings,yearConfig,teacherRoster,teacherPermissions,systemConfig,schoolStatistics,operationalYear,historyLinks,historyImportsByYear,historyImportArchiveRows,yearTestSnapshot,operationalImportBatches,operationalImportReviews,rosterBatches,rosterPendingReviews]=await Promise.all([
    fetchAllRows(client,'alunos',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'notas',q=>q.filter('data->>anoLectivo','eq',year)),
    fetchAllRows(client,'certificado_medias_ciclo',q=>q.eq('ano_lectivo',year),'aluno_id'),
@@ -755,7 +755,6 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'operational_year_import_batches',q=>q.eq('school_year',year),'batch_id'),
    fetchAllRows(client,'operational_year_import_pending_reviews',q=>q.eq('school_year',year),'review_id'),
    fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year),'batch_id'),
-   fetchAllRows(client,'operational_year_roster_reconcile_items',q=>q.in('batch_id',[]),'id'),
    fetchAllRows(client,'operational_year_roster_reconcile_pending_reviews',q=>q.eq('school_year',year),'review_id')
   ]);
   const historyStudentIds=Array.from(new Set([
