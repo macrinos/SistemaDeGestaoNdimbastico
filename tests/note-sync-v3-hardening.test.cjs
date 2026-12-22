@@ -1,0 +1,66 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('notas normais enviam baseline por campo e não fazem confirmação por JSON.stringify integral', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /_syncExpectedFields/);
+  assert.match(source, /expected: Object\.fromEntries\(/);
+  assert.match(source, /const confirmedFields = current \? sentFields\.filter/);
+  assert.doesNotMatch(source, /JSON\.stringify\(current\) === JSON\.stringify\(entry\.item\.data\)/);
+});
+
+test('Realtime funde campos remotos sem substituir os campos locais pendentes', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /const pendingFields = new Set\(/);
+  assert.match(source, /pendingFields\.forEach\(field => \{/);
+  assert.match(source, /_syncExpectedFields/);
+  assert.match(source, /_persistQueueItem\(pendingItem\)/);
+});
+
+test('Mini-Pauta envia expected por campo e confirma apenas os campos efectivamente enviados', () => {
+  const source = read('js/sge-sync.js');
+  assert.match(source, /expected: Object\.fromEntries\([\s\S]*?nota\._syncExpectedFields/);
+  assert.match(source, /const camposConfirmados = atual \? enviadosFields\.filter/);
+  assert.match(source, /notaServidor\._syncExpectedFields = Object\.fromEntries\(restantes/);
+});
+
+test('RLS mantém atribuição de professor e leitura de conselho sem alargar escrita', () => {
+  const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  assert.match(sql, /private\.teacher_has_assignment\(/);
+  assert.match(sql, /private\.teacher_has_council\(/);
+  assert.match(sql, /ALTER POLICY active_staff_insert[\s\S]*?private\.can_write_note/);
+  assert.match(sql, /ALTER POLICY active_staff_update[\s\S]*?private\.can_write_note/);
+  assert.doesNotMatch(sql, /WITH CHECK \(private\.is_active_staff\(\)\)/);
+});
+
+test('RPC normal rejeita actualização sem baseline para todos os campos enviados', () => {
+  const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  assert.match(sql, /NOT \(v_expected \?& ARRAY\(SELECT jsonb_object_keys\(v_fields\)\)\)/);
+  assert.match(sql, /Falta a versão anterior de um ou mais campos/);
+  assert.match(sql, /COALESCE\(v_old->k\.key, 'null'::jsonb\)/);
+});
+
+test('RPC Mini-Pauta valida trimestre, usa timestamp do servidor e exige baseline por campo', () => {
+  const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  const mini = sql.slice(sql.lastIndexOf('CREATE OR REPLACE FUNCTION public.sge_sync_minipauta_notes'));
+  assert.match(mini, /!~ '\^\[123\]\$'/);
+  assert.match(mini, /clock_timestamp\(\)/);
+  assert.match(mini, /NOT \(v_expected \?& ARRAY\(SELECT jsonb_object_keys\(v_fields\)\)\)/);
+  assert.doesNotMatch(mini, /v_item->>'updatedAt'/);
+});
+
+test('auditoria guarda apenas campos de classificação alterados, não o JSONB integral', () => {
+  const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  assert.match(sql, /changed_fields text\[\]/);
+  assert.match(sql, /old_values jsonb/);
+  assert.match(sql, /new_values jsonb/);
+  assert.doesNotMatch(sql, /old_data jsonb[\s\S]{0,100}new_data jsonb/);
+  assert.match(sql, /private\.is_admin\(\)/);
+});
