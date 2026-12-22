@@ -407,7 +407,7 @@
         await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
       }
 
-      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
+      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '', options);
       if (deltaInicial.requiresBootstrap) {
         try { localStorage.removeItem(cursorKey); } catch(_) {}
         return { ...deltaInicial, ok: true, requiresBootstrap: true };
@@ -417,7 +417,7 @@
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
       _ultimaVerificacaoComparativa = Date.now();
-      _recarregarTabAtiva([_activeTabId()]);
+      if (!(options && options.deferReload)) _recarregarTabAtiva([_activeTabId()]);
 
       // ── Resultado final ──────────────────────────────────────────
       // Esta rotina só descarrega alunos, notas e utilizadores. Comunicação,
@@ -1218,7 +1218,7 @@
     }
   }
 
-  async function _applySyncChangeLog(client, cursor, ano) {
+  async function _applySyncChangeLog(client, cursor, ano, options) {
     const cursorInicial = Math.max(0, Number(cursor) || 0);
     const watermark = await _readSyncChangeWatermark(client);
     let cursorMax = cursorInicial;
@@ -1438,7 +1438,7 @@
       try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
     }
     for (const store of alteradas) _invalidarCache(store);
-    if (alteradas.size) _recarregarTabAtiva([_activeTabId()]);
+    if (alteradas.size && !(options && options.deferReload)) _recarregarTabAtiva([_activeTabId()]);
     return { ok: true, recebidos: total, aplicados, cursor: cursorMax };
   }
 
