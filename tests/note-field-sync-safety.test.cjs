@@ -107,6 +107,7 @@ test('importação Excel de Mini-Pauta regista notas novas na fila incremental p
   const importer = app.slice(importStart, importEnd);
   assert.match(importer, /saveNota\(aluno\.id,disc,config\.ano,'mac'\+config\.tri,row\.mac,\{localFirst:true,imported:true\}\)/);
   assert.match(importer, /saveNota\(aluno\.id,disc,config\.ano,'npt'\+config\.tri,row\.npt,\{localFirst:true,imported:true\}\)/);
+  assert.match(importer, /Use ☁️ Sync para as enviar/);
 
   const saveStart = app.indexOf('async function saveNota(');
   const saveEnd = app.indexOf('\nasync function ', saveStart + 1);
