@@ -250,6 +250,49 @@ async function _sgeMobileForceRefresh(button) {
   reloadFresh();
 }
 
+// Compara o que existe no servidor com o que ficou guardado neste telemóvel.
+// O Sync nunca deve declarar sucesso apenas porque não houve erros: a cache
+// local pode estar vazia ou ser de outro ano lectivo.
+async function _sgeMobileSyncAudit() {
+  const sb = window._SB;
+  const client = sb && sb.db && sb.db._supabaseClient;
+  if (!client || typeof client.from !== 'function' || typeof window.dbAll !== 'function') {
+    return { available: false };
+  }
+  const localAno = String((window.S && window.S.ano) || '');
+  const cfg = await client.from('cfg').select('id,data').eq('id', 'main').limit(1);
+  if (cfg.error) throw new Error('não foi possível ler o ano lectivo remoto: ' + cfg.error.message);
+  const remoteAno = String(cfg.data && cfg.data[0] && cfg.data[0].data && cfg.data[0].data.v && cfg.data[0].data.v.ano || '');
+  const ano = remoteAno || localAno;
+  const countRemote = async (table, byYear) => {
+    let request = client.from(table).select('id', { count: 'exact', head: true });
+    if (byYear && ano) request = request.filter('data->>anoLectivo', 'eq', ano);
+    const { count, error } = await request;
+    if (error) throw new Error('não foi possível contar ' + table + ' no servidor: ' + error.message);
+    return Number(count || 0);
+  };
+  const [remoteAlunos, remoteNotas, remoteAlunosTodos, remoteNotasTodas, localAlunosTodos, localNotasTodas] = await Promise.all([
+    countRemote('alunos', true), countRemote('notas', true),
+    countRemote('alunos', false), countRemote('notas', false),
+    window.dbAll('alunos'), window.dbAll('notas')
+  ]);
+  const inYear = rows => (rows || []).filter(row => row && row.id && (!ano || String(row.anoLectivo || '') === ano)).length;
+  const local = { alunos: inYear(localAlunosTodos), notas: inYear(localNotasTodas) };
+  return {
+    available: true, ano, remoteAno, localAno,
+    remoteAlunos, remoteNotas, remoteAlunosTodos, remoteNotasTodas,
+    localAlunos: local.alunos, localNotas: local.notas,
+    localAlunosTodos: (localAlunosTodos || []).length, localNotasTodas: (localNotasTodas || []).length,
+    complete: local.alunos >= remoteAlunos && local.notas >= remoteNotas
+  };
+}
+window._sgeMobileSyncAudit = _sgeMobileSyncAudit;
+
+function _sgeMobileSyncAuditText(a) {
+  return 'Ano ' + a.ano + ' — servidor: ' + a.remoteAlunos + ' aluno(s) e ' + a.remoteNotas + ' nota(s); neste telemóvel: ' +
+    a.localAlunos + ' aluno(s) e ' + a.localNotas + ' nota(s).';
+}
+
 function _initMobileNav() {
   if (document.getElementById('sge-mob-topbar')) return;
 
@@ -395,6 +438,19 @@ function _initMobileNav() {
             ? failedCount + ' operação(ões) continuam pendentes. Verifique a ligação e as permissões.'
             : 'O envio das alterações locais não foi confirmado. Os dados locais foram preservados.');
         }
+        // Auditoria: o servidor tem de coincidir com a cache local. Se faltar
+        // algo, repete-se uma vez a reconstrução completa antes de falhar.
+        let audit = null;
+        try { audit = await _sgeMobileSyncAudit(); }
+        catch (auditError) { console.warn('[SGE-MOBILE-SYNC] Auditoria não concluída:', auditError); }
+        if (audit && audit.available && !audit.complete && typeof service.sincronizarAgora === 'function') {
+          console.warn('[SGE-MOBILE-SYNC] Cache incompleta; a reconstruir.', audit);
+          await service.sincronizarAgora({ manual: true, force: true });
+          audit = await _sgeMobileSyncAudit();
+        }
+        if (audit && audit.available && !audit.complete) {
+          throw new Error('Os dados não foram todos descarregados. ' + _sgeMobileSyncAuditText(audit));
+        }
         // A cache do roster é independente das tabelas escolares e também tem
         // de ser actualizada através do Sync explícito no telemóvel.
         if (window.currentUser && window.currentUser.role === 'admin' && navigator.onLine !== false &&
@@ -402,8 +458,19 @@ function _initMobileNav() {
           try { await window.sgeCacheTeacherRosterOffline(); }
           catch (rosterError) { console.warn('[SGE-MOBILE-SYNC] Roster de professores não actualizado na cache:', rosterError); }
         }
+        // Como no computador: invalidar a cache em memória e redesenhar a vista activa.
+        try {
+          if (typeof window._invalidarCache === 'function') window._invalidarCache();
+          const active = document.querySelector('.tab-pane.active');
+          const tabId = active ? active.id.replace('tab-', '') : '';
+          const reload = { dashboard: 'loadDash', alunos: 'loadAlunos', minipautas: 'loadMP', pautastrim: 'loadPT',
+            pautageral: 'loadPG', estatistica: 'loadEst', boletim: 'loadBol', users: 'loadUsers' };
+          if (reload[tabId] && typeof window[reload[tabId]] === 'function') await window[reload[tabId]]();
+        } catch (reloadError) { console.warn('[SGE-MOBILE-SYNC] Vista não redesenhada:', reloadError); }
         if (typeof window.toast === 'function') {
-          window.toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.','success',4500);
+          window.toast('✅ Sincronização concluída. ' + (audit && audit.available
+            ? _sgeMobileSyncAuditText(audit)
+            : 'Os dados locais e remotos foram reconciliados.'),'success',9000);
         }
       } catch (error) {
         console.error('[SGE-MOBILE-SYNC]', error);
