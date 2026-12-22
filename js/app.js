@@ -4992,6 +4992,7 @@ function showTab(name){
   onLoad(name);
 }
 
+let _sgeLazyTabRequest = 0;
 function onLoad(n) {
   if (!currentUser) return;
   const isAdmin = [currentUser.role,currentUser.profileRole].some(role=>String(role||'').toLowerCase()==='admin');
@@ -4999,8 +5000,26 @@ function onLoad(n) {
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
-  // Local-First: abrir imediatamente com os dados já disponíveis na IndexedDB.
-  // A recepção de alterações remotas pertence exclusivamente ao Sync manual.
+  // Local-First: carregar primeiro apenas o módulo necessário para a secção pedida.
+  // O conteúdo da secção só é inicializado depois de os seus módulos estarem prontos.
+  const request = ++_sgeLazyTabRequest;
+  const lazy = window.SGELazy;
+  const pending = lazy && typeof lazy.loadTab === 'function' ? lazy.loadTab(n) : null;
+  if (pending && typeof pending.then === 'function') {
+    pending.then(() => {
+      if (request !== _sgeLazyTabRequest || !currentUser) return;
+      const pane = document.getElementById('tab-' + n);
+      if (pane && !pane.classList.contains('active')) return;
+      _carregarTab(n);
+    }).catch(error => {
+      if (request !== _sgeLazyTabRequest || !currentUser) return;
+      console.error('[SGE] Falha ao carregar módulo da secção ' + n + ':', error);
+      toast('Não foi possível carregar esta secção. Verifique a ligação e tente novamente.', 'error', 7000);
+    });
+    return;
+  }
+
+  // Secções sem dependências diferidas continuam a abrir sem espera adicional.
   _carregarTab(n);
 }
 
