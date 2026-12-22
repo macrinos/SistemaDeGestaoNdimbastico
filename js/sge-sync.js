@@ -2261,10 +2261,21 @@
         !note.disciplina || !note.anoLectivo || !_canSyncStore('notas', note)) {
       throw new Error('Não foi possível registar a nota importada na fila de sincronização.');
     }
+    const previous = await _dbGet('notas', note.id).catch(() => null);
+    const changed = new Set([
+      ...(Array.isArray(note._syncChangedFields) ? note._syncChangedFields : []),
+      ...(previous && Array.isArray(previous._syncChangedFields) ? previous._syncChangedFields : [])
+    ]);
+    _NOTE_SYNC_FIELDS.forEach(field => {
+      const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+      const after = note[field] === undefined ? null : note[field];
+      if (previous ? !Object.is(before, after) : after !== null) changed.add(field);
+    });
     const pending = {
       ...note,
       _syncPending: true,
       _sgeImportedNote: true,
+      _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
     };
     await _dbPut('notas', pending);
