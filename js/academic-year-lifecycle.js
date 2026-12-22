@@ -1108,6 +1108,8 @@ async function archiveCurrentClosure(){
   const archiveSha=await sha256Hex(blob);
   const fileName='arquivo-ano-lectivo-'+String(year).replace(/[^A-Za-z0-9_-]+/g,'-')+'-v'+closure.closure_version+'.zip';
   if(blob.size>104857600)throw new Error('O arquivo excede o limite de 100 MB permitido para ZIP local.');
+  report('A verificar CRC, SHA-256 e os 38 ficheiros do ZIP…');
+  await inspectArchiveByMeta({closure_id:lastClosureId,sha256:archiveSha,file_size_bytes:blob.size,manifest},blob);
   report('Integridade do ZIP local confirmada. A descarregar o arquivo…');
   downloadLocalZip(blob,fileName);
   report('A registar apenas os metadados do arquivo no Supabase…');
