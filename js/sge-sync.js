@@ -1039,15 +1039,22 @@
         }
         if (local && local._syncPending) {
           const pendingFields = new Set(local._syncChangedFields);
+          const remoteConflicts = local._syncRemoteConflicts && typeof local._syncRemoteConflicts === 'object'
+            ? { ...local._syncRemoteConflicts } : {};
           const merged = { ...local, ...data, id };
           pendingFields.forEach(field => {
-            merged[field] = local[field] === undefined ? null : local[field];
+            const localValue = local[field] === undefined ? null : local[field];
+            const remoteValue = data[field] === undefined ? null : data[field];
+            if (!Object.is(localValue, remoteValue)) remoteConflicts[field] = remoteValue;
+            merged[field] = localValue;
           });
           ['_syncPending','_syncChangedFields','_syncExpectedFields','_syncMutationId','_sgeImportedNote']
             .forEach(key => {
               if (Object.prototype.hasOwnProperty.call(local, key)) merged[key] = local[key];
               else delete merged[key];
             });
+          if (Object.keys(remoteConflicts).length) merged._syncRemoteConflicts = remoteConflicts;
+          else delete merged._syncRemoteConflicts;
           data = merged;
           const pendingItem = { store: 'notas', table: 'notas', id, data: merged };
           _localWriteQueue.set('notas/' + id, pendingItem);
@@ -1350,6 +1357,7 @@
     delete clean._syncChangedFields;
     delete clean._syncExpectedFields;
     delete clean._syncMutationId;
+    delete clean._syncRemoteConflicts;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1361,7 +1369,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1889,9 +1897,14 @@
               enviados++;
               const current = await _dbGet('notas', entry.item.id).catch(() => null);
               const sentFields = Object.keys(entry.payload.fields);
+              const remoteConflicts = current && current._syncRemoteConflicts && typeof current._syncRemoteConflicts === 'object'
+                ? current._syncRemoteConflicts : {};
               const confirmedFields = current ? sentFields.filter(field =>
                 Object.is(current[field] === undefined ? null : current[field],
-                  entry.payload.fields[field] === undefined ? null : entry.payload.fields[field])
+                  entry.payload.fields[field] === undefined ? null : entry.payload.fields[field]) &&
+                (!Object.prototype.hasOwnProperty.call(remoteConflicts, field) ||
+                 Object.is(remoteConflicts[field] === undefined ? null : remoteConflicts[field],
+                   entry.payload.fields[field] === undefined ? null : entry.payload.fields[field]))
               ) : [];
               if (current && confirmedFields.length) {
                 const remaining = (Array.isArray(current._syncChangedFields) ? current._syncChangedFields : [])
@@ -1908,6 +1921,11 @@
                       Object.prototype.hasOwnProperty.call(current._syncExpectedFields, field))
                     .map(field => [field, current._syncExpectedFields[field] === undefined ? null : current._syncExpectedFields[field]]));
                   clean._syncMutationId = current._syncMutationId || entry.item.data._syncMutationId;
+                  const unresolvedRemote = Object.fromEntries(remaining
+                    .filter(field => Object.prototype.hasOwnProperty.call(remoteConflicts, field))
+                    .map(field => [field, remoteConflicts[field]]));
+                  if (Object.keys(unresolvedRemote).length) clean._syncRemoteConflicts = unresolvedRemote;
+                  else delete clean._syncRemoteConflicts;
                   clean._updatedAt = current._updatedAt;
                   if (current._sgeImportedNote) clean._sgeImportedNote = true;
                 } else {
@@ -1915,6 +1933,7 @@
                   delete clean._syncChangedFields;
                   delete clean._syncExpectedFields;
                   delete clean._syncMutationId;
+                  delete clean._syncRemoteConflicts;
                   delete clean._sgeImportedNote;
                 }
                 await _dbPut('notas', clean);
@@ -2279,11 +2298,16 @@
           enviados++;
           const atual = await _dbGet('notas', item.id).catch(() => null);
           const enviadosFields = Object.keys(item.fields || {});
+          const conflitosRemotos = atual && atual._syncRemoteConflicts && typeof atual._syncRemoteConflicts === 'object'
+            ? atual._syncRemoteConflicts : {};
           const camposConfirmados = atual ? enviadosFields.filter(campo =>
             Object.is(
               atual[campo] === undefined ? null : atual[campo],
               item.fields[campo] === undefined ? null : item.fields[campo]
-            )
+            ) &&
+            (!Object.prototype.hasOwnProperty.call(conflitosRemotos, campo) ||
+             Object.is(conflitosRemotos[campo] === undefined ? null : conflitosRemotos[campo],
+               item.fields[campo] === undefined ? null : item.fields[campo]))
           ) : [];
           if (atual && camposConfirmados.length) {
             const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
@@ -2300,6 +2324,11 @@
                   Object.prototype.hasOwnProperty.call(atual._syncExpectedFields, campo))
                 .map(campo => [campo, atual._syncExpectedFields[campo] === undefined ? null : atual._syncExpectedFields[campo]]));
               notaServidor._syncMutationId = atual._syncMutationId || item.mutationId;
+              const conflitosRestantes = Object.fromEntries(restantes
+                .filter(campo => Object.prototype.hasOwnProperty.call(conflitosRemotos, campo))
+                .map(campo => [campo, conflitosRemotos[campo]]));
+              if (Object.keys(conflitosRestantes).length) notaServidor._syncRemoteConflicts = conflitosRestantes;
+              else delete notaServidor._syncRemoteConflicts;
               notaServidor._updatedAt = atual._updatedAt;
               notaServidor._updatedBy = atual._updatedBy;
               notaServidor._updatedByName = atual._updatedByName;
@@ -2310,6 +2339,7 @@
               delete notaServidor._syncChangedFields;
               delete notaServidor._syncExpectedFields;
               delete notaServidor._syncMutationId;
+              delete notaServidor._syncRemoteConflicts;
               delete notaServidor._sgeImportedNote;
               limpos++;
             }
@@ -2409,6 +2439,8 @@
       const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
       const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
         ? { ...previous._syncExpectedFields } : {};
+      const remoteConflicts = previous && previous._syncRemoteConflicts && typeof previous._syncRemoteConflicts === 'object'
+        ? { ...previous._syncRemoteConflicts } : {};
       const changed = new Set([
         ...(Array.isArray(obj._syncChangedFields) ? obj._syncChangedFields : []),
         ...previousChanged
@@ -2418,15 +2450,19 @@
         const after = obj[field] === undefined ? null : obj[field];
         const didChange = previous ? !Object.is(before, after) : after !== null;
         if (didChange) changed.add(field);
-        // Preserve the first known server baseline for already-pending fields.
-        // Legacy pending fields without a baseline remain unresolved, never guessed.
-        if (didChange && previous && !previousChanged.includes(field) &&
+        // An explicit local edit resolves the shadowed remote value as the new baseline.
+        if (didChange && Object.prototype.hasOwnProperty.call(remoteConflicts, field)) {
+          expected[field] = remoteConflicts[field] === undefined ? null : remoteConflicts[field];
+          delete remoteConflicts[field];
+        } else if (didChange && previous && !previousChanged.includes(field) &&
             !Object.prototype.hasOwnProperty.call(expected, field)) {
           expected[field] = before;
         }
       });
       prepared._syncChangedFields = _NOTE_SYNC_FIELDS.filter(field => changed.has(field));
       prepared._syncExpectedFields = expected;
+      if (Object.keys(remoteConflicts).length) prepared._syncRemoteConflicts = remoteConflicts;
+      else delete prepared._syncRemoteConflicts;
       prepared._syncMutationId = _newNoteMutationId();
     }
     return prepared;
