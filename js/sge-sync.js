@@ -1997,9 +1997,27 @@
                 const unchangedSinceInsert = sameIdentity &&
                   _syncRecordsEqual(current, sentSnapshot);
                 if (unchangedSinceInsert) {
-                  await _dbPut('notas', { ...result.data, id: String(entry.item.id) });
-                  _localWriteQueue.delete('notas/' + entry.item.id);
-                  await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                  const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
+                    ? await window.dbPutIfMutationMatches(
+                      'notas', entry.item.id, sentSnapshot._syncMutationId,
+                      { ...result.data, id: String(entry.item.id) }
+                    ) : false;
+                  if (acknowledged) {
+                    _localWriteQueue.delete('notas/' + entry.item.id);
+                    await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                  } else {
+                    const latest = await _dbGet('notas', entry.item.id).catch(() => null);
+                    if (latest && latest._syncPending) {
+                      const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latest };
+                      _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                      await _persistQueueItem(latestItem);
+                    }
+                    falhas.push({
+                      table,
+                      count: 1,
+                      error: new Error('A nota mudou durante a confirmação da criação; a versão local foi preservada para nova sincronização.')
+                    });
+                  }
                 } else if (sameIdentity) {
                   // A nota foi editada enquanto o INSERT estava em curso.
                   // Usar a resposta do servidor como baseline, mas manter localmente
@@ -2023,15 +2041,30 @@
                     _syncMutationId: _newNoteMutationId(),
                     _updatedAt: Date.now()
                   };
-                  if (changedAfterInsert.length) {
-                    await _dbPut('notas', latestData);
+                  const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
+                    ? await window.dbPutIfMutationMatches(
+                      'notas', entry.item.id, current._syncMutationId,
+                      changedAfterInsert.length ? latestData : _syncCleanRecord(result.data)
+                    ) : false;
+                  if (acknowledged && changedAfterInsert.length) {
                     const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latestData };
                     _localWriteQueue.set('notas/' + entry.item.id, latestItem);
                     await _persistQueueItem(latestItem);
-                  } else {
-                    await _dbPut('notas', _syncCleanRecord(result.data));
+                  } else if (acknowledged) {
                     _localWriteQueue.delete('notas/' + entry.item.id);
                     await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                  } else {
+                    const newest = await _dbGet('notas', entry.item.id).catch(() => null);
+                    if (newest && newest._syncPending) {
+                      const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: newest };
+                      _localWriteQueue.set('notas/' + entry.item.id, latestItem);
+                      await _persistQueueItem(latestItem);
+                    }
+                    falhas.push({
+                      table,
+                      count: 1,
+                      error: new Error('A nota recebeu outra alteração durante a confirmação; a versão local foi preservada para nova sincronização.')
+                    });
                   }
                 } else {
                   // A identidade local mudou durante o INSERT: não substituir nem limpar.
