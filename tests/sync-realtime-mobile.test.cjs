@@ -27,8 +27,7 @@ test('falha de leitura remota não é convertida em colecção vazia', () => {
 test('mobile disponibiliza sincronização manual através do serviço central', () => {
   const source = read('js/mobile.js');
   assert.match(source, /sge-mobile-sync-btn/);
-  assert.match(source, /service\.sincronizarTudo\(\{ silent: true, pendingOnly: true \}\)/);
-  assert.match(source, /service\.flushPendentes\(false\)/);
+   assert.match(source, /service\.flushPendentes\(false\)/);
  assert.match(source, /service\.sincronizarTudo\(\{ silent: true, pendingOnly: true \}\)/);
   assert.match(source, /result\.offline \|\| result\.blocked \|\| result\.error/);
 });
