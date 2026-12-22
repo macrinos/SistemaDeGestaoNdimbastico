@@ -1048,14 +1048,15 @@
     if (_inicializado) return;
     if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
-    // Carregar a fila persistida uma vez no arranque. A Mini-Pauta usa depois
-    // directamente esta fila, sem varrer a store notas a cada sincronização.
-    try { await _ensurePendingQueueLoaded(); }
-    catch (error) { console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error); }
     // Arranque Local-First: manter os dados operacionais em IndexedDB.
     // Só activar a recepção Realtime das notas; não descarregar colecções
     // nem iniciar a sincronização geral durante o arranque.
     _inicializado = true;
+    // Hidratar a fila em segundo plano uma única vez. A sincronização manual
+    // aguarda esta promessa, sem atrasar o arranque nem repetir a leitura.
+    _ensurePendingQueueLoaded().catch(error =>
+      console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error)
+    );
     _iniciarListenerNotasImportadas();
     console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
     setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
