@@ -281,7 +281,7 @@ BEGIN
     BEGIN
       IF v_id IS NULL OR v_aluno_id IS NULL OR v_disciplina IS NULL OR v_ano IS NULL
          OR jsonb_typeof(v_fields) IS DISTINCT FROM 'object'
-         OR v_fields = '{}'::jsonb
+         OR (v_fields = '{}'::jsonb AND NOT COALESCE((v_item->>'createOnly')::boolean, false))
          OR EXISTS (
            SELECT 1 FROM jsonb_each(v_fields) e
             WHERE NOT (e.key = ANY(v_allowed))
@@ -323,6 +323,10 @@ BEGIN
         v_status := 'conflict';
         v_data := v_old;
         v_error := 'A identidade da nota não corresponde ao registo local.';
+      ELSIF COALESCE((v_item->>'createOnly')::boolean, false) THEN
+        v_status := 'conflict';
+        v_data := v_old;
+        v_error := 'A nota marcada para criação já existe no servidor; é necessária reconciliação.';
       ELSIF NOT (v_expected ?& ARRAY(SELECT jsonb_object_keys(v_fields))) THEN
         v_status := 'conflict';
         v_data := v_old;
