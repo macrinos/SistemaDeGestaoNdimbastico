@@ -751,7 +751,7 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'academic_history_student_links',q=>q.eq('current_school_year',year)),
    fetchAllRows(client,'academic_history_imports',q=>q.eq('source_school_year',year)),
    fetchAllRows(client,'academic_history_import_row_archive',q=>q.eq('source_school_year',year)),
-   fetchAllRows(client,'academic_year_test_snapshots',q=>q.eq('closure_id',lastClosureId)),
+   fetchAllRows(client,'academic_year_test_snapshots',q=>q.eq('closure_id',lastClosureId),'closure_id'),
    fetchAllRows(client,'operational_year_import_batches',q=>q.eq('school_year',year),'batch_id'),
    fetchAllRows(client,'operational_year_import_pending_reviews',q=>q.eq('school_year',year),'review_id'),
    fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year),'batch_id'),
