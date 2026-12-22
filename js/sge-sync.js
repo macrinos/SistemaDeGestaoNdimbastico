@@ -1999,7 +1999,7 @@
                 if (unchangedSinceInsert) {
                   const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
                     ? await window.dbPutIfMutationMatches(
-                      'notas', entry.item.id, sentSnapshot._syncMutationId,
+                      'notas', entry.item.id, sentSnapshot._syncMutationId, sentSnapshot._updatedAt,
                       { ...result.data, id: String(entry.item.id) }
                     ) : false;
                   if (acknowledged) {
@@ -2043,7 +2043,7 @@
                   };
                   const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
                     ? await window.dbPutIfMutationMatches(
-                      'notas', entry.item.id, current._syncMutationId,
+                      'notas', entry.item.id, current._syncMutationId, current._updatedAt,
                       changedAfterInsert.length ? latestData : _syncCleanRecord(result.data)
                     ) : false;
                   if (acknowledged && changedAfterInsert.length) {
