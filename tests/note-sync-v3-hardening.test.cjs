@@ -129,6 +129,7 @@ test('confirmação de INSERT vazio preserva alterações locais feitas durante 
   assert.match(source, /A identidade da nota mudou durante a criação no servidor/);
   assert.match(app, /const dbPutIfMutationMatches = async/);
   assert.match(app, /String\(current\._syncMutationId \|\| ''\) !== String\(expectedMutationId\)/);
+  assert.match(app, /current\._updatedAt !== expectedUpdatedAt/);
   assert.match(app, /objectStore\.put\(obj\)/);
 });
 test('notas novas sem classificações enviam a identidade e só limpam a fila após INSERT confirmado', () => {
