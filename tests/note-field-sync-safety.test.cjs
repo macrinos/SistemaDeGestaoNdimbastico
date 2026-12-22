@@ -37,6 +37,15 @@ test('todas as notas pendentes usam RPC por campos e nunca upsert JSONB integral
   assert.match(sender, /_syncChangedFields/);
 });
 
+test('as reconciliações remotas não criam novas alterações pendentes locais', () => {
+  const app = read('js/app.js');
+  assert.match(app, /const dbPutRemote = async \(store, obj\) =>/);
+  assert.match(app, /window\.__SGE_SUPPRESS_AUTO_SYNC = true;[\s\S]*await dbPut\(store, obj\)/);
+  assert.match(app, /dbPutRemote\('notas', \{ \.\.\.serverData, id: docId \}\)/);
+  assert.match(app, /dbPutRemote\('notas', \{\.\.\.data, id: docId \}\)/);
+  assert.match(app, /return dbPutRemote\('notas', x\)/);
+});
+
 test('o lançamento normal de notas não faz upsert integral e confirma pela fila RPC', () => {
   const app = read('js/app.js');
   const sync = read('js/sge-sync.js');
