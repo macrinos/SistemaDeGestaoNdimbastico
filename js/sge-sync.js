@@ -1294,6 +1294,8 @@
     if (!_isAdmin()) for (const event of scopeEvents) {
       if (event.scope_user_id || !event.record_id || event.record_id === '*') continue;
       const alunoId = String(event.record_id);
+      _localWriteQueue.delete('alunos/' + alunoId);
+      await _dbDel('sync_queue', 'alunos/' + alunoId).catch(() => {});
       await _dbDel('alunos', alunoId).catch(() => {});
       const notasLocais = await _dbAll('notas').catch(() => []);
       const notasAfetadas = new Set();
@@ -1309,7 +1311,9 @@
       }
       const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
       for (const item of eliminacoes || []) {
-        if (item && item.store === 'notas' && notasAfetadas.has(String(item.recordId)) && item.id) {
+        if (!item || !item.id) continue;
+        if ((item.store === 'notas' && notasAfetadas.has(String(item.recordId))) ||
+            (item.store === 'alunos' && String(item.recordId) === alunoId)) {
           await _dbDel('sync_deletions', item.id).catch(() => {});
         }
       }
