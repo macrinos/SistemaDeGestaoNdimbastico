@@ -128,10 +128,10 @@
   // Operações Excel aguardam a biblioteca mesmo que o carregamento opcional da secção ainda esteja em curso.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
-    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #btn-mapa-credenciais-professores');
+    const button = target && target.closest('#btn-imp-excel, #btn-imp-notas, #btn-mig-sel-file, #btn-exp-excel, #btn-relatorio-anomalias, #btn-exp-dados-excel, #btn-exp-excel-pt, #btn-exp-excel-pg, #btn-exp-excel-ter, #btn-exp-excel-cert, #btn-exp-excel-est, #btn-export-hist, #btn-exp-conf-docx, #btn-mapa-credenciais-professores, #btn-exportar-certificado-docx, #ah-import-btn, #ah-generate-report');
     if (!button) return;
     const withZip = button.id === 'btn-exp-conf-docx';
-    const zipOnly = button.id === 'btn-mapa-credenciais-professores';
+    const zipOnly = button.id === 'btn-mapa-credenciais-professores' || button.id === 'btn-exportar-certificado-docx';
     const feature = withZip ? 'spreadsheet-docx-action' : zipOnly ? 'zip-docx-action' : 'spreadsheet-action';
     if (loadedFeatures.has(feature)) return;
     event.preventDefault();
