@@ -130,6 +130,17 @@ test('importação Excel de Mini-Pauta regista notas novas na fila incremental p
   assert.match(mini, /trimestre: parseInt\(tri, 10\)/);
 });
 
+test('patch da importação Excel preserva a configuração recebida pelo importador', () => {
+  const patch = read('js/sge-migration-patch.js');
+  const start = patch.indexOf('function _patchImportarNotasExcel()');
+  const end = patch.indexOf('// 7. PATCH DE importarPasteLista', start);
+  assert.ok(start >= 0 && end > start);
+  const wrapper = patch.slice(start, end);
+  assert.match(wrapper, /window\.importarNotasExcel = async function \(\.\.\.args\)/);
+  assert.match(wrapper, /_origImport\.apply\(this, args\)/);
+  assert.doesNotMatch(wrapper, /_origImport\.call\(this, file\)/);
+});
+
 test('Mini-Pauta envia apenas os campos alterados e preserva os restantes do servidor', () => {
   const sync = read('js/sge-sync.js');
   const start = sync.indexOf('async function flushNotasMiniPauta(options = {})');
