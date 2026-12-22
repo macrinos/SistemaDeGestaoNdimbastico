@@ -1907,9 +1907,9 @@
                 fields,
                 expected: Object.fromEntries(
                   Object.keys(fields).filter(field =>
-                    item.data._syncExpectedFields &&
-                    Object.prototype.hasOwnProperty.call(item.data._syncExpectedFields, field)
-                  ).map(field => [field, item.data._syncExpectedFields[field] === undefined ? null : item.data._syncExpectedFields[field]])
+                    noteData._syncExpectedFields &&
+                    Object.prototype.hasOwnProperty.call(noteData._syncExpectedFields, field)
+                  ).map(field => [field, noteData._syncExpectedFields[field] === undefined ? null : noteData._syncExpectedFields[field]])
                 ),
                 mutationId: String(noteData._syncMutationId || ''),
                 updatedByName: String(noteData._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
