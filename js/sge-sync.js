@@ -1903,12 +1903,6 @@
     if (!current || !current._syncPending || current._updatedAt !== snapshot._updatedAt) return false;
 
     await _clearLocalPending({ store: 'notas', table: 'notas', id, data: current });
-    const queued = _localWriteQueue.get(key);
-    if (queued && queued.data && JSON.stringify(queued.data) !== JSON.stringify(current)) {
-      await _persistQueueItem(queued);
-      return false;
-    }
-
     const after = await _dbGet('notas', id).catch(() => null);
     if (!after) return false;
     if (after._syncPending) {
@@ -1917,7 +1911,6 @@
       await _persistQueueItem(latest);
       return false;
     }
-    if (after._updatedAt !== current._updatedAt) return false;
 
     _localWriteQueue.delete(key);
     await _dbDel('sync_queue', key).catch(() => {});
