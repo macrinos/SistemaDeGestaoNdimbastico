@@ -56,6 +56,7 @@ assert.ok(localMigration.includes("and source_kind='annual_archive'"), 'O commit
 assert.ok(localMigration.includes("set status='archived',archived_at=coalesce(archived_at,now())"), 'O restauro deve repor o encerramento no estado arquivado compatível com o arquivo verificado.');
 assert.ok(js.includes('new Set(actualPaths).size!==actualPaths.length'), 'A validação deve rejeitar caminhos duplicados no manifesto anual.');
 assert.ok(js.includes('parsed.length!==Number(entry.records)'), 'A validação deve confirmar a contagem de registos em cada JSON.');
+assert.ok(js.includes('await inspectPreventiveSnapshot({backup_manifest:manifest,backup_file_size_bytes:blob.size,backup_sha256:digest,closure_id:meta.closure_id},blob)'), 'A salvaguarda preventiva deve ser verificada antes do download.');
 assert.ok(js.includes("button.addEventListener('click',()=>{\n    const file=section.querySelector('[data-ayl-preventive-file"), 'A recuperação deve ler o ZIP depois de o utilizador o seleccionar.');
 assert.ok(js.indexOf("const file=section.querySelector('[data-ayl-preventive-file") > js.indexOf("section.querySelectorAll('[data-ayl-preventive-recover]')"), 'O ficheiro preventivo deve ser lido dentro do handler de clique, depois da selecção.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
