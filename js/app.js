@@ -444,6 +444,24 @@ const dbDelLocalOnly = async (store, key) => {
   }
 };
 window.dbDelLocalOnly = dbDelLocalOnly;
+// Limpa uma store exclusivamente no IndexedDB, sem criar eliminações remotas.
+const dbClearLocalOnly = async store => {
+  await ensureDB();
+  if (!DB || !DB.objectStoreNames.contains(store)) return false;
+  await new Promise((resolve, reject) => {
+    let transaction;
+    try {
+      transaction = DB.transaction(store, 'readwrite');
+      transaction.objectStore(store).clear();
+      transaction.oncomplete = () => resolve(true);
+      transaction.onerror = () => reject(transaction.error || new Error('Falha ao limpar a cache local: ' + store));
+      transaction.onabort = () => reject(transaction.error || new Error('Limpeza local cancelada: ' + store));
+    } catch (error) { reject(error); }
+  });
+  if (typeof window._invalidarCache === 'function') window._invalidarCache(store);
+  return true;
+};
+window.dbClearLocalOnly = dbClearLocalOnly;
 const dbAll = store => tx(store, 'readonly', objectStore => objectStore.getAll())
   .then(result => Array.isArray(result) ? result : []).catch(() => []);
 window.dbAll = dbAll;
