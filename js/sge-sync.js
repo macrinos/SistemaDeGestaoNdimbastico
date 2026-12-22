@@ -1997,6 +1997,7 @@
   }
 
   async function sincronizarNotasImportadas(options = {}) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       _agendarNovaTentativaNotasImportadas(1500);
       return { enviados: 0, falhas: [], pendentes: 0, skipped: true, reason: 'mini-pauta-sync-in-progress' };
@@ -2085,6 +2086,7 @@
   }
 
   async function flushNotasMiniPauta(options = {}) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) {
       return { enviados: 0, ignorados: 0, falhas: [{ error: new Error('Já existe uma sincronização de Mini-Pauta em curso.') }], pendentes: 0, busy: true };
     }
@@ -2221,6 +2223,7 @@
   }
 
   async function _flushLocalWriteQueue(silent) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
@@ -2436,6 +2439,7 @@
   // ── Reconciliação completa: registos locais em falta + alterações pendentes ──
   // Não sobrescreve dados já existentes no servidor se não houver alteração local marcada.
   async function sincronizarTudo(options) {
+    if (_notesWriteFlush) await _notesWriteFlush.catch(() => {});
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: 1, blocked: true };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
