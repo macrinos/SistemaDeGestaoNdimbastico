@@ -408,7 +408,9 @@
       if (!isolation || !isolation.ok) {
         await client.auth.signOut().catch(() => {});
         showError(isolation && isolation.reason === 'pending'
-          ? 'A conta anterior ainda tem alterações por sincronizar. Para proteger esses dados, entre primeiro com a conta anterior e termine sessão depois de a sincronização concluir.'
+          ? (previousCacheOwner
+            ? 'A conta anterior ainda tem alterações por sincronizar. Para proteger esses dados, entre primeiro com a conta anterior e termine sessão depois de a sincronização concluir.'
+            : 'Esta cache antiga contém alterações pendentes sem identidade de origem registada. A entrada foi bloqueada para não enviar dados à conta errada. Nenhum dado foi apagado; contacte o Administrador para recuperar a sessão de origem.')
           : 'Não foi possível preparar uma cache limpa para esta conta. Nenhum dado anterior foi apagado. ' + (isolation && isolation.error ? isolation.error.message : 'Tente novamente.'));
         return false;
       }
