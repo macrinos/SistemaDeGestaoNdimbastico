@@ -11,7 +11,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () => {
   const html = read('index.html');
   assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|Chart\.js|jszip)[^>]*>/i);
-  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v2/);
+  assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v3/);
   assert.match(html, /app\.js\?v=lazy-tab-modules-v2/);
 });
 
@@ -52,5 +52,5 @@ test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, 
 
 test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.32-lazy-libraries-20261222/);
+  assert.match(sw, /sge-v6\.33-lazy-loader-repair-20261222/);
 });
