@@ -13,6 +13,7 @@ test('notas normais enviam baseline por campo e não fazem confirmação por JSO
   assert.match(source, /_syncExpectedFields/);
   assert.match(source, /expected: Object\.fromEntries\(/);
   assert.match(source, /const confirmedFields = current \? sentFields\.filter/);
+  assert.match(source, /const remoteConflicts = current && current\._syncRemoteConflicts/);
   assert.doesNotMatch(source, /JSON\.stringify\(current\) === JSON\.stringify\(entry\.item\.data\)/);
 });
 
@@ -22,6 +23,8 @@ test('Realtime funde campos remotos sem substituir os campos locais pendentes', 
   assert.match(source, /pendingFields\.forEach\(field => \{/);
   assert.match(source, /_syncExpectedFields/);
   assert.match(source, /_persistQueueItem\(pendingItem\)/);
+  assert.match(source, /_syncRemoteConflicts/);
+  assert.match(source, /if \(!Object\.is\(localValue, remoteValue\)\) remoteConflicts\[field\] = remoteValue/);
 });
 
 test('Mini-Pauta envia expected por campo e confirma apenas os campos efectivamente enviados', () => {
