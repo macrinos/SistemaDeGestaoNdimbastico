@@ -189,8 +189,10 @@ BEGIN
   IF (SELECT auth.uid()) IS NULL THEN
     RAISE EXCEPTION 'É necessária uma sessão autenticada.' USING ERRCODE = '42501';
   END IF;
-  IF jsonb_typeof(p_notes) IS DISTINCT FROM 'array'
-     OR jsonb_array_length(p_notes) NOT BETWEEN 1 AND 200 THEN
+  IF jsonb_typeof(p_notes) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'O lote de notas tem de ser um array JSON.';
+  END IF;
+  IF jsonb_array_length(p_notes) NOT BETWEEN 1 AND 200 THEN
     RAISE EXCEPTION 'O lote de notas tem de conter entre 1 e 200 registos.';
   END IF;
   IF EXISTS (
