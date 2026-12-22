@@ -46,6 +46,14 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(app, /return dbPutRemote\('notas', x\)/);
 });
 
+test('o lançamento individual sincroniza apenas a nota editada', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  assert.match(app, /flushNotasPendentes\(\{ noteIds: \[String\(nota\.id\)\] \}\)/);
+  assert.match(sync, /const noteIds = Array\.isArray\(options\.noteIds\)/);
+  assert.match(sync, /!noteIds \|\| noteIds\.has\(String\(item\.id\)\)/);
+});
+
 test('o lançamento normal de notas não faz upsert integral e confirma pela fila RPC', () => {
   const app = read('js/app.js');
   const sync = read('js/sge-sync.js');
