@@ -1598,7 +1598,7 @@
     await _dbPut('sync_queue', { ...item, recordId: String(item.id), id: key });
   }
 
-  async function _loadPersistedWriteQueue() {
+  async function _loadPersistedWriteQueue(options = {}) {
     const persisted = await _dbAll('sync_queue').catch(() => []);
     for (const item of persisted || []) {
       if (!item || !item.table || !item.store || !item.data || !item.id) continue;
@@ -1623,7 +1623,7 @@
 
     let backfillDone = false;
     try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
-    if (!backfillDone) {
+    if (!backfillDone && !options.skipBackfill) {
       for (const store of Object.keys(_STORE_TO_TABLE)) {
         const rows = await _dbAll(store).catch(() => []);
         for (const obj of rows || []) {
@@ -1644,7 +1644,7 @@
 
   function _ensurePendingQueueLoaded() {
     if (!_pendingQueueReady) {
-      _pendingQueueReady = _loadPersistedWriteQueue().catch(error => {
+      _pendingQueueReady = _loadPersistedWriteQueue({ skipBackfill: true }).catch(error => {
         _pendingQueueReady = null;
         throw error;
       });
