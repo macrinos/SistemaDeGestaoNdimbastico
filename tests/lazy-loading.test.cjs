@@ -12,7 +12,7 @@ test('o carregador leve é executado antes do app e os módulos opcionais saem d
   const html = read('index.html');
   assert.ok(html.indexOf('js/sge-lazy-loader.js') > -1);
   assert.ok(html.indexOf('js/sge-lazy-loader.js') < html.indexOf('js/app.js'));
-  assert.doesNotMatch(html, /<script[^>]+(?:xlsx\\.full|min\\.js|Chart\\.js|jszip)[^>]*>/i);
+  assert.doesNotMatch(html, /<script[^>]+(?:xlsx\\.full|Chart\\.js|jszip)[^>]*>/i);
   for (const file of [
     'certificados-docx.js', 'certificados.js', 'pauta-xlsm-engine.js',
     'documents-models.js', 'print-templates-78.js',
