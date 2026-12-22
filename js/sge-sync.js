@@ -179,6 +179,11 @@
   // Confirma se a cache operacional ainda contém os registos que o servidor
   // disponibiliza para o ano activo. O cursor, por si só, não prova que a
   // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
+  function _syncCacheVerificationKey(cursorKey, ano) {
+    const year = String(ano || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return cursorKey + '_cache_verified_' + year;
+  }
+
   async function _syncCacheNeedsBootstrap(client, ano) {
     for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
       const local = await _dbAll(item.store);
@@ -236,9 +241,15 @@
       const cursorKey = _syncChangeCursorKey();
       const cursorRaw = localStorage.getItem(cursorKey);
       const anoActivo = String(remoteYear || (window.S && window.S.ano) || '');
+      const cacheVerificationKey = _syncCacheVerificationKey(cursorKey, anoActivo);
       let cacheNeedsBootstrap = false;
       if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
-        cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
+        if (localStorage.getItem(cacheVerificationKey) !== '1') {
+          cacheNeedsBootstrap = await _syncCacheNeedsBootstrap(client, anoActivo);
+          if (!cacheNeedsBootstrap) {
+            try { localStorage.setItem(cacheVerificationKey, '1'); } catch (_) {}
+          }
+        }
         if (!cacheNeedsBootstrap) {
           const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
           if (!delta.requiresBootstrap) {
@@ -259,7 +270,10 @@
           cacheNeedsBootstrap = true;
         }
         if (cacheNeedsBootstrap) {
-          try { localStorage.removeItem(cursorKey); } catch (_) {}
+          try {
+            localStorage.removeItem(cursorKey);
+            localStorage.removeItem(cacheVerificationKey);
+          } catch (_) {}
           _ultimaSyncCompleta = 0;
           _syncLog('🔄', 'Cache incompleta. A reconstruir os dados a partir da base de dados...', 'info');
         }
@@ -472,7 +486,10 @@
         _syncLog('⚠️', 'Reconstrução parcial: foram processadas 50.000 alterações. Execute ☁️ Sync novamente para continuar sem perder eventos.', 'warning');
         return { ...deltaInicial, ok: false, partial: true, reason: 'change-log-backlog' };
       }
-      try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
+      try {
+        localStorage.setItem(cursorKey, String(deltaInicial.cursor));
+        localStorage.setItem(cacheVerificationKey, '1');
+      } catch(_) {}
       _invalidarCache();
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
@@ -1312,6 +1329,7 @@
     const clean = { ...obj };
     delete clean._syncPending;
     delete clean._sgeImportedNote;
+    delete clean._syncChangedFields;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1323,7 +1341,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1429,6 +1447,13 @@
     );
 
     if (scopeChanged) {
+      try {
+        const prefix = _syncChangeCursorKey() + '_cache_verified_';
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefix)) localStorage.removeItem(key);
+        }
+      } catch (_) {}
       for (const store of ['alunos','notas']) {
         const rows = await _dbAll(store).catch(() => []);
         for (const row of rows || []) {
@@ -1783,6 +1808,80 @@
           break;
         }
         const lote = batchItems.slice(offset, offset + 200);
+        if (table === 'notas') {
+          const validItems = [];
+          for (const item of lote) {
+            if (!Array.isArray(item.data && item.data._syncChangedFields)) {
+              falhas.push({
+                table,
+                count: 1,
+                error: new Error('Esta nota tem alterações pendentes antigas sem lista de campos alterados. Volte a guardar as classificações pendentes antes de sincronizar para evitar sobrescrever outros trimestres.')
+              });
+              continue;
+            }
+            const fields = {};
+            item.data._syncChangedFields.forEach(field => {
+              if (_NOTE_SYNC_FIELDS.includes(field)) fields[field] = item.data[field] === undefined ? null : item.data[field];
+            });
+            if (!Object.keys(fields).length) {
+              await _clearLocalPending(item);
+              _localWriteQueue.delete(table + '/' + item.id);
+              continue;
+            }
+            validItems.push({
+              item,
+              payload: {
+                id: String(item.id),
+                alunoId: String(item.data.alunoId || ''),
+                disciplina: String(item.data.disciplina || ''),
+                anoLectivo: String(item.data.anoLectivo || ''),
+                fields,
+                updatedByName: String(item.data._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
+              }
+            });
+          }
+          if (!validItems.length) continue;
+          try {
+            if (!client || typeof client.rpc !== 'function') throw new Error('RPC segura de sincronização de notas indisponível.');
+            const { data, error } = await client.rpc('sge_sync_note_fields', {
+              p_notes: validItems.map(entry => entry.payload)
+            });
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('O servidor devolveu uma confirmação inválida para as notas.');
+            const byId = new Map(data.map(result => [String(result && result.id || ''), result]));
+            for (const entry of validItems) {
+              const result = byId.get(String(entry.item.id));
+              if (!result || !['updated','inserted'].includes(result.status) || !result.data || typeof result.data !== 'object') {
+                falhas.push({
+                  table,
+                  count: 1,
+                  error: new Error((result && result.error) || 'O servidor não confirmou a gravação da nota ' + entry.item.id + '.')
+                });
+                continue;
+              }
+              enviados++;
+              const current = await _dbGet('notas', entry.item.id).catch(() => null);
+              if (current && JSON.stringify(current) === JSON.stringify(entry.item.data)) {
+                const clean = { ...result.data, id: String(entry.item.id) };
+                delete clean._syncPending;
+                delete clean._syncChangedFields;
+                delete clean._sgeImportedNote;
+                await _dbPut('notas', clean);
+                _localWriteQueue.delete('notas/' + entry.item.id);
+                await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+              } else if (current && current._syncPending) {
+                const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: current };
+                _localWriteQueue.set('notas/' + entry.item.id, latest);
+                await _persistQueueItem(latest);
+              }
+            }
+            if (validItems.length && typeof window._quotaAddOps === 'function') window._quotaAddOps(validItems.length);
+          } catch (error) {
+            falhas.push({ table, count: validItems.length, error });
+            console.error('[SGE-SYNC] Falha na sincronização por campos das notas:', error.message || error);
+          }
+          continue;
+        }
         try {
           const remotoPorId = new Map();
           if (table !== 'historico') {
@@ -2128,11 +2227,26 @@
     return _localWriteFlush;
   }
 
-  function _prepareLocalWrite(store, obj) {
+  const _NOTE_SYNC_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+
+  function _prepareLocalWrite(store, obj, previous) {
     if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
     const id = _storeRecordId(store, obj);
     if (!id) return obj;
-    return { ...obj, _syncPending: true, _updatedAt: Date.now() };
+    const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
+    if (store === 'notas') {
+      const changed = new Set([
+        ...(Array.isArray(obj._syncChangedFields) ? obj._syncChangedFields : []),
+        ...(previous && Array.isArray(previous._syncChangedFields) ? previous._syncChangedFields : [])
+      ]);
+      _NOTE_SYNC_FIELDS.forEach(field => {
+        const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
+        const after = obj[field] === undefined ? null : obj[field];
+        if (previous ? !Object.is(before, after) : after !== null) changed.add(field);
+      });
+      prepared._syncChangedFields = _NOTE_SYNC_FIELDS.filter(field => changed.has(field));
+    }
+    return prepared;
   }
 
   function _registerLocalWrite(store, obj) {
