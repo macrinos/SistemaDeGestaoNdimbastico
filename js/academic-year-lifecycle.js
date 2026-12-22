@@ -724,7 +724,8 @@ async function restoreArchiveByMeta(meta,button,file=null){
  assertAdmin();
  if(window.currentUser?.isVip!==true)throw new Error('A restauração integral é exclusiva do Administrador VIP.');
  if(!meta||!meta.id||meta.is_test_archive)throw new Error('Só é permitida a restauração de arquivos anuais finais verificados; arquivos de teste estão excluídos.');
- if(!file&&meta.storage_path){const downloaded=await rawClient().storage.from('academic-year-archives').download(meta.storage_path);if(downloaded.error)throw downloaded.error;file=downloaded.data;}\n if(!file)throw new Error('Seleccione primeiro o ficheiro ZIP local do Ano Lectivo.');
+ if(!file&&meta.storage_path){const downloaded=await rawClient().storage.from('academic-year-archives').download(meta.storage_path);if(downloaded.error)throw downloaded.error;file=downloaded.data;}
+ if(!file)throw new Error('Seleccione primeiro o ficheiro ZIP local do Ano Lectivo.');
  if(!window.confirm('Vai restaurar integralmente o Ano Lectivo '+(meta.manifest?.school_year||'seleccionado')+'. Antes da reposição será descarregada uma cópia preventiva ZIP local de todos os dados actuais. Continuar?'))return null;
  if(!window.confirm('CONFIRMAÇÃO FINAL: a restauração substituirá os dados operacionais do ano arquivado e os conjuntos globais incluídos no arquivo. As contas e perfis de autenticação não serão alterados. Continuar?'))return null;
  const oldLabel=button?.textContent;if(button){button.disabled=true;button.textContent='A validar…';}
