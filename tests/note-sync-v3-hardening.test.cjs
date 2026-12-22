@@ -12,6 +12,7 @@ test('o browser recebe a versão nova do sincronizador e invalida a cache anteri
   const html = read('index.html');
   const sw = read('sw.js');
   assert.match(html, /sge-sync\.js\?v=note-field-sync-v9-hardening-20261222/);
+  assert.match(html, /app\.js\?v=lazy-tab-modules-v4-note-cache-scope-20261222/);
   assert.match(sw, /sge-v6\.39-note-sync-v3-hardening-20261222/);
 });
 
