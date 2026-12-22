@@ -2138,12 +2138,28 @@
         return { enviados: 0, ignorados: 0, falhas: [], pendentes: 0 };
       }
 
-      const itens = pendentes.map(nota => {
+      const itens = [];
+      const falhas = [];
+      let ignorados = 0;
+      for (const nota of pendentes) {
+        if (!Array.isArray(nota._syncChangedFields)) {
+          falhas.push({
+            id: String(nota.id),
+            error: new Error('Esta nota tem alterações pendentes antigas sem identificação dos campos. Volte a guardar as classificações antes de sincronizar.')
+          });
+          continue;
+        }
         const fields = {};
         campos.forEach(campo => {
-          fields[campo] = nota[campo] === undefined ? null : nota[campo];
+          if (nota._syncChangedFields.includes(campo)) {
+            fields[campo] = nota[campo] === undefined ? null : nota[campo];
+          }
         });
-        return {
+        if (!Object.keys(fields).length) {
+          ignorados++;
+          continue;
+        }
+        itens.push({
           id: String(nota.id),
           alunoId: String(nota.alunoId),
           disciplina,
@@ -2156,13 +2172,11 @@
           updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
           updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
           updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
-        };
-      });
+        });
+      }
 
       let enviados = 0;
       let limpos = 0;
-      const ignorados = 0;
-      const falhas = [];
       for (let offset = 0; offset < itens.length; offset += 100) {
         const lote = itens.slice(offset, offset + 100);
         let resultados;
@@ -2191,13 +2205,36 @@
           enviados++;
           const atual = await _dbGet('notas', item.id).catch(() => null);
           if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt)) {
+            const enviadosFields = Object.keys(item.fields || {});
+            const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
+              .filter(campo => !enviadosFields.includes(campo));
             const notaServidor = { ...resultado.data, id: item.id };
-            if (_miniPautaNoteEquivalent(atual, notaServidor)) {
-              if (await _miniPautaClearIfUnchanged(atual)) limpos++;
+            restantes.forEach(campo => {
+              notaServidor[campo] = atual[campo] === undefined ? null : atual[campo];
+            });
+            if (restantes.length) {
+              notaServidor._syncPending = true;
+              notaServidor._syncChangedFields = restantes;
+              notaServidor._updatedAt = atual._updatedAt;
+              notaServidor._updatedBy = atual._updatedBy;
+              notaServidor._updatedByName = atual._updatedByName;
+              notaServidor._updatedByRole = atual._updatedByRole;
+              if (atual._sgeImportedNote) notaServidor._sgeImportedNote = true;
             } else {
-              const fila = { store: 'notas', table: 'notas', id: item.id, data: atual };
-              _localWriteQueue.set('notas/' + item.id, fila);
+              delete notaServidor._syncPending;
+              delete notaServidor._syncChangedFields;
+              delete notaServidor._sgeImportedNote;
+              limpos++;
+            }
+            await _dbPut('notas', notaServidor);
+            const key = 'notas/' + item.id;
+            if (restantes.length) {
+              const fila = { store: 'notas', table: 'notas', id: item.id, data: notaServidor };
+              _localWriteQueue.set(key, fila);
               await _persistQueueItem(fila);
+            } else {
+              _localWriteQueue.delete(key);
+              await _dbDel('sync_queue', key).catch(() => {});
             }
           }
         }
