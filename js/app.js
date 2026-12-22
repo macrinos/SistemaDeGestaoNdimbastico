@@ -564,74 +564,15 @@ async function getAllNotasAno() {
     : (window.S && window.S.ano) ? window.S.ano : '';
   const agora = Date.now();
 
-  // Cache muito curto apenas para evitar leituras duplicadas durante o mesmo
-  // ciclo de renderização. As pautas devem ler a fonte oficial, não depender
-  // exclusivamente do IndexedDB/listener Realtime de cada navegador.
+  // As pautas consomem exclusivamente a cache local. A recepção remota
+  // é responsabilidade do motor incremental, evitando descarregar milhares
+  // de notas sempre que se abre uma mini-pauta ou pauta.
   if (_memCache.notas && (agora - _memCache._tsNotas) < 1000) {
     if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
     return _memCache.notas;
   }
 
-  const cliente = window._SB && (
-    window._SB._clientWrite ||
-    window._SB._client ||
-    (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
-  );
-
-  // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
-  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
-    try {
-      const linhasRemotas = [];
-      let inicio = 0;
-      while (true) {
-        let pagina = cliente.from('notas').select('id,data')
-          .order('id', { ascending: true });
-        if (_anoActivo) pagina = pagina.filter('data->>anoLectivo', 'eq', _anoActivo);
-        const { data: rows, error: pageError } = await pagina.range(inicio, inicio + 499);
-        if (pageError) throw pageError;
-        const lote = rows || [];
-        linhasRemotas.push(...lote);
-        if (lote.length < 500 || linhasRemotas.length >= 50000) break;
-        inicio += lote.length;
-      }
-
-      const remotas = linhasRemotas
-        .filter(row => row && row.id && row.data &&
-          (!_anoActivo || String(row.data.anoLectivo || '') === String(_anoActivo)))
-        .map(row => ({ ...(row.data || {}), id: String(row.id) }));
-
-      // O IndexedDB continua a ser a cache local completa. A versão remota
-      // prevalece, excepto quando existe uma alteração local ainda pendente.
-      let notasVisiveis = remotas;
-      try {
-        let locais = _anoActivo
-          ? await dbByIdx('notas', 'ano', _anoActivo)
-          : await dbAll('notas');
-        if (_anoActivo) {
-          locais = locais.filter(n => String(n && n.anoLectivo || '') === String(_anoActivo));
-        }
-        const porId = new Map((locais || []).filter(n => n && n.id)
-          .map(n => [String(n.id), n]));
-        remotas.forEach(n => {
-          const local = porId.get(String(n.id));
-          if (!local || !local._syncPending) porId.set(String(n.id), n);
-        });
-        notasVisiveis = [...porId.values()];
-      } catch (mergeError) {
-        console.warn('[SGE] Não foi possível reconciliar notas locais com a leitura remota:', mergeError);
-      }
-
-      _memCache.notas = notasVisiveis;
-      _memCache._tsNotas = Date.now();
-      if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
-      return _memCache.notas;
-    } catch (error) {
-      console.warn('[SGE] Não foi possível actualizar as notas directamente do Supabase; a usar cache local:', error);
-    }
-  }
-
-  // Fallback offline: IndexedDB. O índice pode não existir em bases antigas,
-  // por isso a leitura integral e o filtro em memória são mantidos.
+  // IndexedDB: usar o índice do ano lectivo e manter fallback para bases antigas.
   let locais = [];
   try {
     locais = _anoActivo
