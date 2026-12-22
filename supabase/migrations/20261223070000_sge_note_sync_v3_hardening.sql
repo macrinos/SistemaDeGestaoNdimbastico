@@ -359,3 +359,161 @@ REVOKE ALL ON FUNCTION public.sge_get_note_audit(text,bigint,integer) FROM PUBLI
 REVOKE ALL ON FUNCTION public.sge_purge_note_audit(integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.sge_get_note_audit(text,bigint,integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.sge_purge_note_audit(integer) TO authenticated;
+
+
+-- Mini-Pauta: actualização parcial apenas dos campos alterados no trimestre.
+-- A comparação optimista é obrigatória em notas existentes; timestamp e autoria
+-- são sempre definidos no servidor.
+CREATE OR REPLACE FUNCTION public.sge_sync_minipauta_notes(p_notes jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_item jsonb;
+  v_result jsonb := '[]'::jsonb;
+  v_id text;
+  v_aluno_id text;
+  v_disciplina text;
+  v_ano text;
+  v_trimestre integer;
+  v_keys text[];
+  v_fields jsonb;
+  v_expected jsonb;
+  v_old jsonb;
+  v_data jsonb;
+  v_status text;
+  v_error text;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'É necessária uma sessão autenticada.' USING ERRCODE = '42501';
+  END IF;
+  IF jsonb_typeof(p_notes) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'O lote da Mini-Pauta tem de ser um array JSON.';
+  END IF;
+  IF jsonb_array_length(p_notes) NOT BETWEEN 1 AND 200 THEN
+    RAISE EXCEPTION 'O lote da Mini-Pauta tem de conter entre 1 e 200 registos.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM jsonb_array_elements(p_notes) AS x(value)
+     GROUP BY x.value->>'id' HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'O lote da Mini-Pauta contém identificadores duplicados.';
+  END IF;
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_notes) LOOP
+    v_id := NULLIF(btrim(v_item->>'id'), '');
+    v_aluno_id := NULLIF(btrim(v_item->>'alunoId'), '');
+    v_disciplina := NULLIF(btrim(v_item->>'disciplina'), '');
+    v_ano := NULLIF(btrim(v_item->>'anoLectivo'), '');
+    v_data := NULL;
+    v_old := NULL;
+    v_error := NULL;
+    v_status := 'error';
+
+    BEGIN
+      IF COALESCE(v_item->>'trimestre', '') !~ '^[123]$' THEN
+        RAISE EXCEPTION 'O trimestre indicado é inválido.';
+      END IF;
+      v_trimestre := (v_item->>'trimestre')::integer;
+      v_keys := ARRAY[
+        'mac' || v_trimestre::text,
+        'npt' || v_trimestre::text,
+        'mt' || v_trimestre::text
+      ];
+      v_fields := v_item->'fields';
+      v_expected := CASE
+        WHEN jsonb_typeof(v_item->'expected') = 'object' THEN v_item->'expected'
+        ELSE '{}'::jsonb
+      END;
+
+      IF v_id IS NULL OR v_aluno_id IS NULL OR v_disciplina IS NULL OR v_ano IS NULL
+         OR jsonb_typeof(v_fields) IS DISTINCT FROM 'object'
+         OR v_fields = '{}'::jsonb
+         OR EXISTS (
+           SELECT 1 FROM jsonb_each(v_fields) e
+            WHERE NOT (e.key = ANY(v_keys))
+               OR jsonb_typeof(e.value) NOT IN ('number','null')
+         ) THEN
+        RAISE EXCEPTION 'A nota contém identidade ou campos inválidos para o trimestre.';
+      END IF;
+
+      SELECT n.data INTO v_old
+        FROM public.notas n
+       WHERE n.id = v_id
+       FOR UPDATE;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.notas(id, data)
+        VALUES (
+          v_id,
+          jsonb_build_object(
+            'alunoId', v_aluno_id,
+            'disciplina', v_disciplina,
+            'anoLectivo', v_ano
+          ) || v_fields || jsonb_build_object(
+            '_updatedAt', floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+          )
+        )
+        ON CONFLICT (id) DO NOTHING
+        RETURNING data INTO v_data;
+
+        IF FOUND THEN
+          v_status := 'inserted';
+        ELSE
+          SELECT n.data INTO v_old FROM public.notas n WHERE n.id = v_id FOR UPDATE;
+          v_status := 'conflict';
+          v_data := v_old;
+          v_error := 'A nota já existe no servidor; é necessária reconciliação.';
+        END IF;
+      ELSIF (v_old->>'alunoId', v_old->>'disciplina', v_old->>'anoLectivo')
+          IS DISTINCT FROM (v_aluno_id, v_disciplina, v_ano) THEN
+        v_status := 'conflict';
+        v_data := v_old;
+        v_error := 'A identidade da nota não corresponde ao registo local.';
+      ELSIF NOT (v_expected ?& ARRAY(SELECT jsonb_object_keys(v_fields))) THEN
+        v_status := 'conflict';
+        v_data := v_old;
+        v_error := 'Falta a versão anterior de um ou mais campos do trimestre; a nota não foi sobrescrita.';
+      ELSIF EXISTS (
+        SELECT 1 FROM jsonb_object_keys(v_fields) AS k(key)
+         WHERE COALESCE(v_old->k.key, 'null'::jsonb)
+            IS DISTINCT FROM COALESCE(v_expected->k.key, 'null'::jsonb)
+      ) THEN
+        v_status := 'conflict';
+        v_data := v_old;
+        v_error := 'A classificação foi alterada noutro dispositivo; é necessária reconciliação.';
+      ELSE
+        UPDATE public.notas n
+           SET data = n.data || v_fields || jsonb_build_object(
+             '_updatedAt', floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint
+           )
+         WHERE n.id = v_id
+           AND n.data->>'alunoId' = v_aluno_id
+           AND n.data->>'disciplina' = v_disciplina
+           AND n.data->>'anoLectivo' = v_ano
+        RETURNING n.data INTO v_data;
+
+        IF FOUND THEN
+          v_status := 'updated';
+        ELSE
+          v_status := 'error';
+          v_error := 'Sem permissão para alterar esta nota.';
+        END IF;
+      END IF;
+    EXCEPTION WHEN OTHERS THEN
+      v_status := 'error';
+      v_data := NULL;
+      v_error := SQLERRM;
+    END;
+
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'id', v_id, 'status', v_status, 'data', v_data, 'error', v_error
+    ));
+  END LOOP;
+  RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.sge_sync_minipauta_notes(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.sge_sync_minipauta_notes(jsonb) TO authenticated;
