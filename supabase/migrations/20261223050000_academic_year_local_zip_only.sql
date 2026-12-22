@@ -489,6 +489,13 @@ begin
   end loop;
 
   v_closure_id:=v_run.closure_id;
+  -- O ZIP é criado antes do registo final, quando o processo ainda está
+  -- transition_ready. Depois de repor a fotografia, restaurar o estado
+  -- arquivado coerente com o registo verified que permanece na tabela.
+  update public.academic_year_closures
+     set status='archived',archived_at=coalesce(archived_at,now()),
+         updated_at=now(),updated_by=auth.uid()
+   where id=v_closure_id;
   delete from public.academic_year_restore_staging where restore_id=p_restore_id;
 
   update public.academic_year_restore_runs
