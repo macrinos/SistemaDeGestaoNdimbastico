@@ -41,7 +41,7 @@ test('todas as notas pendentes usam RPC por campos e nunca upsert JSONB integral
 test('as reconciliações remotas não criam novas alterações pendentes locais', () => {
   const app = read('js/app.js');
   assert.match(app, /const dbPutRemote = \(store, obj\) => dbPutInternal\(store, obj, true\)/);
-  assert.match(app, /const dbPutInternal = async \(store, obj, remoto = false\) =>/);
+  assert.match(app, /const dbPutInternal = async \(store, obj, remote = false\) =>/);
   assert.match(app, /const dbPutRemote = \(store, obj\) => dbPutInternal\(store, obj, true\)/);
   assert.match(app, /window\.dbPutRemote\s*=\s*dbPutRemote/);
   assert.match(sync, /const putRemote = window\.dbPutRemote/);
