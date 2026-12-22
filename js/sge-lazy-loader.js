@@ -73,7 +73,7 @@
     minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
     pautastrim: [...XLSX_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
     pautageral: [...XLSX_LIB, ...DOCS, ...PRINT],
-    boletim: [...XLSX_LIB, ...DOCS, ...PRINT],
+    boletim: [...DOCS, ...PRINT],
     termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
     cartao: [...DOCS, ...PRINT],
     historico: [...XLSX_LIB],
