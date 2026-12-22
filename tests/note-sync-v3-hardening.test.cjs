@@ -25,6 +25,8 @@ test('Realtime funde campos remotos sem substituir os campos locais pendentes', 
   assert.match(source, /_persistQueueItem\(pendingItem\)/);
   assert.match(source, /_syncRemoteConflicts/);
   assert.match(source, /if \(!Object\.is\(localValue, remoteValue\)\) remoteConflicts\[field\] = remoteValue/);
+  assert.match(source, /_syncLegacyUnresolved/);
+  assert.match(source, /Uma fila antiga sem mapa de campos é preservada integralmente/);
 });
 
 test('Mini-Pauta envia expected por campo e confirma apenas os campos efectivamente enviados', () => {
