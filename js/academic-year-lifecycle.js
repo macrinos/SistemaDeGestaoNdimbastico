@@ -692,7 +692,11 @@ async function inspectArchiveByMeta(meta,localBlob=null){
   const file=zip.file(entry.path);if(!file)throw new Error('Ficheiro em falta no ZIP: '+entry.path);
   const bytes=await file.async('uint8array');
   if(bytes.byteLength!==Number(entry.size_bytes)||await sha256Hex(new Blob([bytes]))!==entry.sha256)throw new Error('Falha de integridade no ficheiro: '+entry.path);
-  if(entry.path.endsWith('.json'))JSON.parse(new TextDecoder().decode(bytes));
+  if(entry.path.endsWith('.json')){
+   const parsed=JSON.parse(new TextDecoder().decode(bytes));
+   if(!Array.isArray(parsed)||!Number.isInteger(Number(entry.records))||parsed.length!==Number(entry.records))
+    throw new Error('Estrutura ou contagem de registos inválida no ficheiro: '+entry.path);
+  }
   verified.push({path:entry.path,records:Number(entry.records)||0});
  }
  const required=[
