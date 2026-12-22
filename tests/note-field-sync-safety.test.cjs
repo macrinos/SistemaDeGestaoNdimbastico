@@ -50,7 +50,7 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(sync, /window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'/);
   assert.match(sync, /function _registerLocalWrite[\s\S]*?window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'/);
   assert.match(app, /dbPutRemote\('notas', \{ \.\.\.serverData, id: docId \}\)/);
-  assert.match(app, /dbPutRemote\('notas', \{\.\.\.data, id: docId \}\)/);
+  assert.match(app, /dbPutRemote\('notas', \{\.\.\.data, id: docId\}\)/);
   assert.match(app, /return dbPutRemote\('notas', x\)/);
 });
 
