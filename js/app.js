@@ -14167,7 +14167,8 @@ ${riscoHTML}
       (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
       await syncFromSupabase();
     }
-    loadUsers();
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+    else loadUsers();
   });
 
   const btnSalvarControloReg = document.getElementById('btn-salvar-controlo-reg');
