@@ -432,7 +432,7 @@ const dbPutInternal = async (store, obj, remote = false) => {
 const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
 // Compare-and-set atómica para confirmações de sincronização: só substitui
 // a nota se nenhuma gravação local tiver mudado o identificador de mutação.
-const dbPutIfMutationMatches = async (store, key, expectedMutationId, obj) => {
+const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUpdatedAt, obj) => {
   await ensureDB();
   if (!DB.objectStoreNames.contains(store)) throw new Error('Store ' + store + ' não existe na IndexedDB.');
   return new Promise((resolve, reject) => {
@@ -445,7 +445,8 @@ const dbPutIfMutationMatches = async (store, key, expectedMutationId, obj) => {
       request.onsuccess = () => {
         const current = request.result;
         if (!current || !expectedMutationId ||
-            String(current._syncMutationId || '') !== String(expectedMutationId)) return;
+            String(current._syncMutationId || '') !== String(expectedMutationId) ||
+            current._updatedAt !== expectedUpdatedAt) return;
         matched = true;
         objectStore.put(obj);
       };
