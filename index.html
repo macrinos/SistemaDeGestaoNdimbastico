@@ -58,13 +58,10 @@
 
 <!-- Bibliotecas externas -->
 <!--
-  XLSX e JSZip: carregados de forma diferida (defer) — não bloqueiam o parse do HTML.
-  html2pdf: REMOVIDO daqui — é carregado dinamicamente em melhorias.js apenas quando o
-  utilizador pede exportação PDF (lazy loading). Poupa ~200 KB no boot inicial.
+  XLSX, JSZip e Chart.js são carregados sob-demanda pelo SGELazy, apenas quando
+  a secção ou operação que os utiliza é aberta.
+  html2pdf é carregado dinamicamente em melhorias.js apenas na exportação PDF.
 -->
-<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 
 <!-- Supabase SDK (PRIMEIRO - antes do init) -->
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
@@ -74,7 +71,7 @@
 
 <!-- Módulo de sincronização em tempo real (ANTES do app.js) -->
 <script defer src="js/sge-sync.js?v=note-field-sync-v8-20261222"></script>
-<script defer src="js/sge-lazy-loader.js?v=tab-modules-v1-20261222"></script>
+<script defer src="js/sge-lazy-loader.js?v=tab-modules-v2-20261222"></script>
 
 <!-- Módulos documentais, estatísticos, de importação e gestão: carregados sob-demanda pelo SGELazy. -->
 <!-- html2pdf é carregado sob-demanda em melhorias.js. -->
@@ -82,7 +79,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=lazy-tab-modules-v1-20261222"></script>
+<script defer src="js/app.js?v=lazy-tab-modules-v2-20261222"></script>
 <!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
 <!-- Módulos de documentos e modelos carregados sob-demanda. -->
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
