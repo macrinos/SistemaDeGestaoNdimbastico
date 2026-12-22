@@ -1,0 +1,131 @@
+/* SGE — carregamento modular sob-demanda.
+ * Os módulos são carregados uma única vez, em ordem, apenas quando a funcionalidade
+ * correspondente é aberta ou utilizada. Os scripts clássicos mantêm a API global existente.
+ */
+(function () {
+  'use strict';
+
+  const scriptPromises = new Map();
+  const featurePromises = new Map();
+  const loadedFeatures = new Set();
+
+  function loadScript(src) {
+    if (scriptPromises.has(src)) return scriptPromises.get(src);
+    const promise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.async = false;
+      script.dataset.sgeLazySrc = src;
+      script.onload = () => resolve(src);
+      script.onerror = () => {
+        script.remove();
+        scriptPromises.delete(src);
+        reject(new Error('Não foi possível carregar ' + src));
+      };
+      document.head.appendChild(script);
+    });
+    scriptPromises.set(src, promise);
+    return promise;
+  }
+
+  function loadMany(sources) {
+    return sources.reduce((chain, src) => chain.then(() => loadScript(src)), Promise.resolve());
+  }
+
+  function loadFeature(name, sources) {
+    if (loadedFeatures.has(name)) return Promise.resolve(true);
+    if (featurePromises.has(name)) return featurePromises.get(name);
+    const pending = loadMany(sources).then(() => {
+      loadedFeatures.add(name);
+      featurePromises.delete(name);
+      return true;
+    }).catch(error => {
+      featurePromises.delete(name);
+      throw error;
+    });
+    featurePromises.set(name, pending);
+    return pending;
+  }
+
+  const HISTORY = [
+    'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
+    'js/academic-history-xlsm.js',
+    'js/academic-history.js?v=20261222-primeiro-nome-lote'
+  ];
+  const DOCS = ['js/documents-models.js'];
+  const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
+  const CERTIFICATES = [
+    'js/certificados-docx.js?v=20261214-language-reviewfix2',
+    'js/certificados.js?v=ordem-lista-20261221'
+  ];
+
+  const TAB_MODULES = {
+    minipautas: [...DOCS, ...PRINT],
+    pautastrim: [...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
+    pautageral: [...DOCS, ...PRINT],
+    boletim: [...DOCS, ...PRINT],
+    termos: [...DOCS, ...PRINT, ...HISTORY],
+    cartao: [...DOCS, ...PRINT],
+    historicoescolar: [...HISTORY],
+    certificados: [...DOCS, ...HISTORY, ...CERTIFICATES],
+    estatistica: ['js/statistics-school-report.js', 'js/statistics-model-78.js'],
+    definicoes: [...DOCS, ...CERTIFICATES],
+    users: ['js/utils.js', 'js/sge-user-admin.js']
+  };
+
+  function loadTab(name) {
+    const sources = TAB_MODULES[name];
+    if (!sources || !sources.length) return null;
+    return loadMany(sources);
+  }
+
+  function showLoadError(error) {
+    console.error('[SGE-LAZY] Falha ao carregar funcionalidade:', error);
+    if (typeof window.toast === 'function') {
+      window.toast('Não foi possível carregar esta funcionalidade. Verifique a ligação e tente novamente.', 'error', 7000);
+    }
+  }
+
+  // Importador da Relação Nominal: só é necessário quando o utilizador pede este fluxo.
+  // A captura suspende o primeiro clique e repete-o depois de o módulo instalar o seu listener.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-imp-modelo');
+    if (!button || loadedFeatures.has('import-modelo')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('import-modelo', ['js/sge-import-modelo.js?v=ordem-lista-20261221'])
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
+  // O motor XLSM e o Histórico Escolar só são necessários ao gerar este ficheiro.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('#btn-gerar-pauta-xlsm');
+    if (!button || loadedFeatures.has('pauta-xlsm')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('pauta-xlsm', [...HISTORY, 'js/pauta-xlsm-engine.js?v=ordem-lista-20261221'])
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
+  // Consulta do histórico individual: não obriga a carregar o módulo ao abrir a Lista dos Alunos.
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest ? event.target : null;
+    const button = target && target.closest('.al-history-btn, .btn-consultar-historico');
+    if (!button || window.AcademicHistory) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    loadFeature('academic-history', HISTORY)
+      .then(() => { if (button.isConnected) button.click(); })
+      .catch(showLoadError);
+  }, true);
+
+  window.SGELazy = {
+    loadTab,
+    loadAcademicHistory: () => loadFeature('academic-history', HISTORY),
+    loadFeature
+  };
+})();
