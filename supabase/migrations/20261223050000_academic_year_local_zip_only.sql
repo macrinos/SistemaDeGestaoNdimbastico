@@ -4,6 +4,12 @@ alter table public.academic_year_archives alter column storage_bucket drop defau
 alter table public.academic_year_archives alter column storage_path drop not null;
 alter table public.academic_year_restore_runs alter column backup_storage_path drop not null;
 alter table public.academic_year_restore_runs alter column source_storage_path drop not null;
+
+-- Impedir que clientes antigos ou chamadas directas continuem a criar backups remotos.
+-- As políticas de leitura permanecem activas para descarregar arquivos históricos.
+revoke all on function public.register_academic_year_archive(uuid,text,text,text,bigint,jsonb) from public,anon,authenticated;
+drop policy if exists academic_year_archives_storage_admin_insert on storage.objects;
+drop policy if exists academic_year_archives_storage_admin_update on storage.objects;
 create or replace function public.register_academic_year_archive_local(
   p_closure_id uuid,
   p_file_name text,
