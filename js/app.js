@@ -1174,13 +1174,13 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
 
 async function saveCfg() {
   // A insígnia só é considerada guardada quando o upload para o Storage termina.
-  if (S.insignia && typeof S.insignia === 'string' && !/^https?:\\/\\//i.test(S.insignia)) {
+  if (S.insignia && typeof S.insignia === 'string' && !/^https?:\/\//i.test(S.insignia)) {
     const uploaded = await _sgeUploadSchoolInsigniaIfNeeded();
     if (!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique o bucket school-assets, as permissões de Storage e o formato/tamanho do ficheiro (máx. 5 MB).');
   }
 
   const SforFB = Object.assign({}, S);
-  if (SforFB.insignia && !/^https?:\\/\\//i.test(SforFB.insignia)) delete SforFB.insignia;
+  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
   if (!SforFB.insignia) delete SforFB.insignia;
   if (SforFB.docTipografias) {
     const safeTypo = {};
@@ -6657,7 +6657,7 @@ async function exportarRelatorioAnomaliasAlunos() {
     };
     criarFolha(analise.semProcesso, 'Sem Nº Processo');
     criarFolha(analise.multiLista, 'Em Várias Listas');
-    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\\/]/g,'_') + '.xlsx');
+    XLSX.writeFile(wb, 'relatorio_anomalias_alunos_' + String(S.ano || '').replace(/[\/]/g,'_') + '.xlsx');
     const total = linhasProcesso.length + analise.semProcesso.length + analise.multiLista.length;
     (window.toast||function(){})('Relatório Excel exportado: ' + total + ' ocorrência(s) nas três categorias.','success');
   } catch (e) {
