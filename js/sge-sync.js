@@ -2323,7 +2323,7 @@
   const _NOTE_SYNC_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
 
   function _prepareLocalWrite(store, obj, previous) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
+    if ((window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas') || !obj || typeof obj !== 'object' || !_canSyncStore(store, obj)) return obj;
     const id = _storeRecordId(store, obj);
     if (!id) return obj;
     const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
@@ -2343,7 +2343,7 @@
   }
 
   function _registerLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return Promise.resolve();
+    if ((window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas') || !_canSyncStore(store, obj)) return Promise.resolve();
     return _queueLocalRecord(store, obj);
   }
 
