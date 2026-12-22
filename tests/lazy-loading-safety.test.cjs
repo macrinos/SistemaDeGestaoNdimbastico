@@ -26,7 +26,7 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   assert.match(loader, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, \.\.\.JSZIP_LIB/);
   assert.match(loader, /const CERTIFICATES = \[[\s\S]*?\.\.\.XLSX_LIB,[\s\S]*?\.\.\.JSZIP_LIB/);
   assert.match(loader, /definicoes: \[\.\.\.DOCS, \.\.\.CERTIFICATE_MODULES\]/);
-  assert.match(loader, /users: \['js\/utils\.js', 'js\/sge-user-admin\.js'\]/);
+  assert.match(loader, /users: \[\.\.\.JSZIP_LIB, 'js\/utils\.js', 'js\/sge-user-admin\.js'\]/);
   assert.match(loader, /#btn-imp-excel[\s\S]*#btn-exp-conf-docx/);
   assert.match(loader, /loadFeature\(feature, withZip \? \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB\] : XLSX_LIB\)/);
 });
