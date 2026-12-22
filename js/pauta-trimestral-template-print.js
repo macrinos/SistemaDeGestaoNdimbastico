@@ -230,7 +230,7 @@
     if(!includeSignatures){out.A80='';out.K80='';}
     return out;
   }
-  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs) {
+  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs, positiveRefs) {
     const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
     const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
     const disciplines=group.disciplinas.slice(0,12);
@@ -249,7 +249,7 @@
             if(Number.isFinite(n)){
               value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);
               sum+=n;hasMark=true;
-              if(n<10){negative=true;if(negativeRefs)negativeRefs.push(col+row);}
+              if(n<10){negative=true;if(negativeRefs)negativeRefs.push(col+row);}else if(positiveRefs)positiveRefs.push(col+row);
             }
           }else negative=true;
         }else if(disc)negative=true;
@@ -392,56 +392,55 @@
     }
     area.textContent="'"+String(sheetName).replace(/'/g,"''")+"'!$A$1:$Q$"+lastRow;
   }
-  function addNegativeFontStyles(stylesDoc, baseStyleIds, cache) {
+  function addNoteFontStyles(stylesDoc, baseStyleIds, cache, rgb) {
     const fonts=stylesDoc.getElementsByTagName('fonts')[0],xfs=stylesDoc.getElementsByTagName('cellXfs')[0];
     if(!fonts||!xfs)throw new Error('O modelo Excel não contém a estrutura de estilos esperada.');
     for(const baseId of new Set(baseStyleIds.map(Number))){
-      if(cache.styles.has(baseId))continue;
-      const baseXf=xfs.children[baseId];if(!baseXf)continue;
-      const originalFontId=Number(baseXf.getAttribute('fontId')||0);
-      let redFontId=cache.fonts.get(originalFontId);
-      if(redFontId===undefined){
-        const originalFont=fonts.children[originalFontId];
-        if(!originalFont)throw new Error('O modelo Excel contém uma fonte de célula inválida.');
-        const redFont=originalFont.cloneNode(true);
-        let colorNode=Array.from(redFont.children).find(node=>node.localName==='color');
-        if(!colorNode){colorNode=stylesDoc.createElementNS(NS,'color');redFont.appendChild(colorNode);}
+      const styleKey=baseId+':'+rgb;if(cache.styles.has(styleKey))continue;
+      const baseXf=xfs.children[baseId];if(!baseXf)throw new Error('Estilo base inválido na célula: '+baseId+'.');
+      const originalFontId=Number(baseXf.getAttribute('fontId')||0),fontKey=originalFontId+':'+rgb;
+      let fontId=cache.fonts.get(fontKey);
+      if(fontId===undefined){
+        const originalFont=fonts.children[originalFontId];if(!originalFont)throw new Error('O modelo Excel contém uma fonte de célula inválida.');
+        const nextFont=originalFont.cloneNode(true);
+        let colorNode=Array.from(nextFont.children).find(node=>node.localName==='color');
+        if(!colorNode){colorNode=stylesDoc.createElementNS(NS,'color');nextFont.appendChild(colorNode);}
         for(const attr of Array.from(colorNode.attributes))colorNode.removeAttribute(attr.name);
-        colorNode.setAttribute('rgb','FFFF0000');
-        redFontId=fonts.children.length;fonts.appendChild(redFont);fonts.setAttribute('count',String(fonts.children.length));
-        cache.fonts.set(originalFontId,redFontId);
+        colorNode.setAttribute('rgb',rgb);fontId=fonts.children.length;fonts.appendChild(nextFont);
+        fonts.setAttribute('count',String(fonts.children.length));cache.fonts.set(fontKey,fontId);
       }
-      const redXf=baseXf.cloneNode(true);redXf.setAttribute('fontId',String(redFontId));redXf.setAttribute('applyFont','1');
-      const newId=xfs.children.length;xfs.appendChild(redXf);xfs.setAttribute('count',String(xfs.children.length));cache.styles.set(baseId,newId);
+      const nextXf=baseXf.cloneNode(true);nextXf.setAttribute('fontId',String(fontId));nextXf.setAttribute('applyFont','1');
+      const newId=xfs.children.length;xfs.appendChild(nextXf);xfs.setAttribute('count',String(xfs.children.length));cache.styles.set(styleKey,newId);
     }
     return cache.styles;
   }
-  function applyNegativeCellStyles(sheetDoc, stylesDoc, negativeRefs, template, cache) {
-    const getCell = ref => {
-      const parts = cellParts(ref);
-      const row = Array.from(sheetDoc.getElementsByTagName('row')).find(node => Number(node.getAttribute('r')) === parts?.row);
-      return Array.from(row?.children || []).find(node => node.localName === 'c' && node.getAttribute('r') === ref);
-    };
-    const baseStyleIds = negativeRefs.map(ref => {
-      const cell = getCell(ref);
-      if (!cell) throw new Error('Não foi possível localizar a célula da nota negativa ' + ref + '.');
-      return Number(cell.getAttribute('s') || 0);
-    });
-    const redStyles = addNegativeFontStyles(stylesDoc, baseStyleIds, cache);
-    for (const ref of new Set(negativeRefs)) {
-      const cell = getCell(ref);
-      const baseStyleId = Number(cell.getAttribute('s') || 0);
-      const redStyleId = redStyles.get(baseStyleId);
-      if (redStyleId === undefined) throw new Error('Não foi possível aplicar o estilo vermelho à nota ' + ref + '.');
-      cell.setAttribute('s', String(redStyleId));
-      const xf = stylesDoc.getElementsByTagName('cellXfs')[0]?.children[redStyleId];
-      const fontId = Number(xf?.getAttribute('fontId') || 0);
-      const font = stylesDoc.getElementsByTagName('fonts')[0]?.children[fontId];
-      const fontColor = Array.from(font?.children || []).find(node => node.localName === 'color');
-      if ((fontColor?.getAttribute('rgb') || '').toUpperCase() !== 'FFFF0000') {
-        throw new Error('A validação da cor vermelha falhou na nota ' + ref + '.');
-      }
+  function applyNoteCellStyles(sheetDoc, stylesDoc, refs, template, cache, rgb) {
+    const getCell=ref=>{const parts=cellParts(ref);const row=Array.from(sheetDoc.getElementsByTagName('row')).find(node=>Number(node.getAttribute('r'))===parts?.row);return Array.from(row?.children||[]).find(node=>node.localName==='c'&&node.getAttribute('r')===ref);};
+    const baseIds=refs.map(ref=>{const cell=getCell(ref);if(!cell)throw new Error('Não foi possível localizar a célula da nota '+ref+'.');return Number(cell.getAttribute('s')||0);});
+    const styles=addNoteFontStyles(stylesDoc,baseIds,cache,rgb);
+    for(const ref of new Set(refs)){
+      const cell=getCell(ref),baseId=Number(cell.getAttribute('s')||0),styleId=styles.get(baseId+':'+rgb);
+      if(styleId===undefined)throw new Error('Não foi possível aplicar a cor à nota '+ref+'.');
+      cell.setAttribute('s',String(styleId));
+      const xf=stylesDoc.getElementsByTagName('cellXfs')[0]?.children[styleId],fontId=Number(xf?.getAttribute('fontId')||0);
+      const font=stylesDoc.getElementsByTagName('fonts')[0]?.children[fontId],fontColor=Array.from(font?.children||[]).find(node=>node.localName==='color');
+      if((fontColor?.getAttribute('rgb')||'').toUpperCase()!==rgb)throw new Error('A validação da cor da nota '+ref+' falhou.');
     }
+  }
+  function stripConditionalFormatting(sheetDoc) {
+    for(const node of Array.from(sheetDoc.getElementsByTagName('*')).reverse()){
+      if(node.localName==='conditionalFormatting'||node.localName==='conditionalFormattings')node.parentNode?.removeChild(node);
+      else if(node.localName==='ext'&&Array.from(node.getElementsByTagName('*')).some(child=>child.localName==='conditionalFormattings'))node.parentNode?.removeChild(node);
+    }
+    for(const extList of Array.from(sheetDoc.getElementsByTagName('*')).filter(node=>node.localName==='extLst'))if(!extList.children.length)extList.parentNode?.removeChild(extList);
+  }
+  function removeCalcChain(zip, workbookDoc, relsDoc, typesDoc) {
+    if(zip.file('xl/calcChain.xml'))zip.remove('xl/calcChain.xml');
+    for(const rel of Array.from(relsDoc.documentElement.children))if((rel.getAttribute('Type')||'').endsWith('/calcChain')||(rel.getAttribute('Target')||'').endsWith('calcChain.xml'))relsDoc.documentElement.removeChild(rel);
+    for(const node of Array.from(typesDoc.documentElement.children))if(node.getAttribute('PartName')==='/xl/calcChain.xml')typesDoc.documentElement.removeChild(node);
+    let calcPr=Array.from(workbookDoc.documentElement.children).find(node=>node.localName==='calcPr');
+    if(!calcPr){calcPr=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'calcPr');workbookDoc.documentElement.appendChild(calcPr);}
+    calcPr.setAttribute('calcMode','auto');calcPr.setAttribute('fullCalcOnLoad','1');calcPr.setAttribute('forceFullCalc','1');
   }
   function setXlsxCell(sheetDoc, ref, value, template, styleId) {
     const parts = cellParts(ref);
@@ -488,15 +487,22 @@
     const template = await loadTemplate();
     const parser=new DOMParser();
     const workbookDoc=parser.parseFromString(await template.zip.file('xl/workbook.xml').async('text'),'application/xml');
+    const relsDoc=parser.parseFromString(await template.zip.file('xl/_rels/workbook.xml.rels').async('text'),'application/xml');
+    const typesDoc=parser.parseFromString(await template.zip.file('[Content_Types].xml').async('text'),'application/xml');
+    removeCalcChain(template.zip,workbookDoc,relsDoc,typesDoc);
     const sheetName=workbookDoc.getElementsByTagName('sheets')[0]?.getElementsByTagName('sheet')[0]?.getAttribute('name')||'Pauta';
     const extraRows=expandWorksheetRows(template.sheetDoc,template,group.alunos.length);
     updateWorkbookPrintArea(workbookDoc,0,sheetName,80+extraRows);
     template.zip.file('xl/workbook.xml',new XMLSerializer().serializeToString(workbookDoc));
-    const negativeRefs=[];
-    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
+    template.zip.file('xl/_rels/workbook.xml.rels',new XMLSerializer().serializeToString(relsDoc));
+    template.zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(typesDoc));
+    const negativeRefs=[],positiveRefs=[];
+    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs);
     const styleCache={fonts:new Map(),styles:new Map()};
     Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(template.sheetDoc,ref,value,template));
-    applyNegativeCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache);
+    stripConditionalFormatting(template.sheetDoc);
+    applyNoteCellStyles(template.sheetDoc,template.stylesDoc,negativeRefs,template,styleCache,'FFFF0000');
+    applyNoteCellStyles(template.sheetDoc,template.stylesDoc,positiveRefs,template,styleCache,'FF0000FF');
     template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -526,6 +532,7 @@
     const relsPath = 'xl/_rels/workbook.xml.rels';
     const relsDoc = parser.parseFromString(await zip.file(relsPath).async('text'),'application/xml');
     const typesDoc = parser.parseFromString(await zip.file('[Content_Types].xml').async('text'),'application/xml');
+    removeCalcChain(zip,workbookDoc,relsDoc,typesDoc);
     if (workbookDoc.querySelector('parsererror') || relsDoc.querySelector('parsererror') || typesDoc.querySelector('parsererror')) {
       throw new Error('O modelo Excel contém XML inválido nas relações do livro.');
     }
@@ -576,9 +583,11 @@
       if(sheetDoc.querySelector('parsererror'))throw new Error('A folha original do modelo Excel contém XML inválido.');
       const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
       updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
-      const negativeRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
+      const negativeRefs=[],positiveRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs,positiveRefs);
       Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(sheetDoc,ref,value,sheetTemplate));
-      applyNegativeCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache);
+      stripConditionalFormatting(sheetDoc);
+      applyNoteCellStyles(sheetDoc,template.stylesDoc,negativeRefs,sheetTemplate,styleCache,'FFFF0000');
+      applyNoteCellStyles(sheetDoc,template.stylesDoc,positiveRefs,sheetTemplate,styleCache,'FF0000FF');
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
 
       const relationshipId='rId'+(++nextRelationshipNumber);
