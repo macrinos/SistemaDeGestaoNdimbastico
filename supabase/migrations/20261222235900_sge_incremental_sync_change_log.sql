@@ -92,6 +92,25 @@ $function$;
 revoke all on function private.sge_is_active_teacher() from public, anon;
 grant execute on function private.sge_is_active_teacher() to authenticated;
 
+-- Devolve apenas a marca global da sequência, sem expor eventos ocultos por RLS.
+-- Permite aos clientes avançar o cursor mesmo quando não têm alterações visíveis.
+create or replace function public.sge_sync_change_watermark()
+returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select case
+    when private.is_active_staff()
+      then coalesce((select max(c.seq) from public.sge_sync_changes c), 0)
+    else 0
+  end;
+$function$;
+
+revoke all on function public.sge_sync_change_watermark() from public, anon;
+grant execute on function public.sge_sync_change_watermark() to authenticated;
+
 -- Regista INSERT/UPDATE/DELETE sem expor o conteúdo JSONB das tabelas.
 create or replace function private.sge_capture_sync_change()
 returns trigger
