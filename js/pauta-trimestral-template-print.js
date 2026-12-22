@@ -208,7 +208,7 @@
   function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
     const out = headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
-    group.alunos.slice(offset,offset+18).forEach((student,i)=>{
+    group.alunos.forEach((student,i)=>{
       const row=18+i, isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function' &&
         window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
@@ -241,19 +241,16 @@
     if(images['image2.png']) html+='<img class="model-img img-two" src="'+images['image2.png']+'" alt="">';
     return html;
   }
-  function renderPage(template, group, tri, notes, offset, pageIndex, pageCount, school) {
-    const last=pageIndex===pageCount-1;
-    const overrides=groupOverrides(group,tri,notes,offset,last,school);
-    const rows=buildRows(template,1,17,overrides)+
-      buildRows(template,18,17+Math.min(18,group.alunos.length-offset),overrides)+
-      (last?buildRows(template,78,80,overrides):'');
+  function renderPage(template, group, tri, notes, school) {
+    const overrides=groupOverrides(group,tri,notes,0,true,school);
+    const rows=buildRows(template,1,17,overrides)+buildRows(template,18,77,overrides)+buildRows(template,78,80,overrides);
     const totalWidth=Array.from({length:17},(_,i)=>colWidth(template,i+1)).reduce((a,b)=>a+b,0);
     const cols=Array.from({length:17},(_,i)=>{
       const width=colWidth(template,i+1);
       const hidden=template.cols.some(x=>x.hidden&&i+1>=x.min&&i+1<=x.max);
       return '<col style="width:'+(hidden?0:(width/totalWidth*100)).toFixed(4)+'%">';
     }).join('');
-    return '<section class="print-page">'+imageLayer(template.images)+'<table class="model-table"><colgroup>'+cols+'</colgroup><tbody>'+rows+'</tbody></table></section>';
+    return '<section class="print-page"><div class="model-sheet">'+imageLayer(template.images)+'<table class="model-table"><colgroup>'+cols+'</colgroup><tbody>'+rows+'</tbody></table></div></section>';
   }
   function schoolInfo() {
     const s=window.S||{};
@@ -265,16 +262,17 @@
     };
   }
   function css() {
-    return '@page{size:A4 portrait;margin:8mm 8mm 8mm 8mm}' +
+    return '@page{size:A4 portrait;margin:0}' +
       '*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff;color:#111}' +
       'body{font-family:"Times New Roman",serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
-      '.print-page{position:relative;width:194mm;min-height:281mm;page-break-after:always;break-after:page;overflow:hidden;background:#fff}' +
+      '.print-page{position:relative;width:210mm;height:297mm;page-break-after:always;break-after:page;overflow:hidden;background:#fff}' +
       '.print-page:last-child{page-break-after:auto;break-after:auto}' +
-      '.model-table{position:relative;z-index:1;width:100%;height:auto;border-collapse:collapse;table-layout:fixed;font-family:"Times New Roman",serif;font-size:8pt}' +
+      '.model-sheet{position:relative;width:461.9mm;transform:scale(.42);transform-origin:top left;margin-left:8mm}' +
+      '.model-table{position:relative;z-index:1;width:461.9mm;height:auto;border-collapse:collapse;table-layout:fixed;font-family:"Times New Roman",serif;font-size:8pt}' +
       '.model-table td{padding:0.4mm 0.35mm;overflow:hidden;line-height:1.05;vertical-align:middle}' +
       '.model-img{position:absolute;z-index:2;object-fit:contain;pointer-events:none}' +
-      '.img-one{left:48%;top:2mm;width:22mm;height:12mm}' +
-      '.img-two{left:17%;top:20mm;width:34mm;height:12mm}' +
+      '.img-one{left:48%;top:2mm;width:52mm;height:29mm}' +
+      '.img-two{left:17%;top:20mm;width:81mm;height:29mm}' +
       '@media screen{body{background:#e5e7eb;padding:12px}.print-page{margin:0 auto 14px;box-shadow:0 2px 12px #0002;padding:0;background:white}}' +
       '@media print{body{padding:0}.print-page{margin:0;box-shadow:none}}';
   }
@@ -298,10 +296,7 @@
     const pages=[];
     for(const group of groups){
       if(!group.disciplinas.length) throw new Error('A turma '+group.classe+' / '+group.turma+' não tem disciplinas configuradas.');
-      const pageCount=Math.ceil(group.alunos.length/18);
-      for(let page=0;page<pageCount;page++){
-        pages.push(renderPage(template,group,tri,notes,page*18,page,pageCount,school));
-      }
+      pages.push(renderPage(template,group,tri,notes,school));
     }
     const html='<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Pautas Trimestrais</title><style>'+css()+'</style></head><body>'+pages.join('')+
       '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
@@ -315,6 +310,8 @@
     }
     const tri=Number($('pt-tri')?.value||1);
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
+    const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
+    if(user&&user.role!=='admin'){if(typeof window.toast==='function')window.toast('Apenas administradores podem imprimir pautas.','error');return;}
     const win=window.open('','_blank','width=1100,height=900');
     if(!win){if(typeof window.toast==='function')window.toast('Permita janelas pop-up para imprimir.','warning');return;}
     busy=true;
