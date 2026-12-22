@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const migration = readFileSync(new URL('../supabase/migrations/20261214233000_register_academic_year_archive.sql', import.meta.url), 'utf8');
-const localMigration = readFileSync(new URL('../supabase/migrations/20261222170000_academic_year_local_zip_only.sql', import.meta.url), 'utf8');
+const localMigration = readFileSync(new URL('../supabase/migrations/20261223040000_academic_year_local_zip_only.sql', import.meta.url), 'utf8');
 const js = readFileSync(new URL('../js/academic-year-lifecycle.js', import.meta.url), 'utf8');
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
