@@ -86,7 +86,7 @@ test('falha ou execução ignorada na reconciliação inicial impede falso suces
   const initial = sync.slice(start, end);
   assert.match(initial, /return \{ ok: false, skipped: true, reason: 'offline-or-unavailable' \}/);
   assert.match(initial, /return \{ ok: false, skipped: true, reason: 'sync-in-progress' \}/);
-  assert.match(initial, /if \(!\(options && options\.manual\) && agora - _ultimaSyncCompleta/);
+  assert.match(initial, /if \(!\(options && \(options\.manual \|\| options\.force\)\) && agora - _ultimaSyncCompleta/);
   assert.match(initial, /return \{ ok: true, recebidos: novosTotal \}/);
   assert.match(initial, /catch\(e\)\s*\{[\s\S]*?throw e;\s*\} finally/);
   assert.match(mobile, /let initial = await service\.sincronizarAgora\(\{ manual: true \}\s*\)/);
