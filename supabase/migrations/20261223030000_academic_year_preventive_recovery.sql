@@ -11,6 +11,68 @@ alter table public.academic_year_restore_runs
 
 drop function if exists public.begin_academic_year_restore(uuid,text,text,bigint);
 
+create or replace function private.sge_is_valid_preventive_snapshot_manifest(
+  p_manifest jsonb,p_closure_id uuid,p_school_year text
+)
+returns boolean language sql immutable set search_path = pg_catalog
+as $function$
+  with expected(path) as (values
+    ('operacional/alunos.json'),
+    ('operacional/notas.json'),
+    ('operacional/medias-certificados.json'),
+    ('operacional/estatisticas-escolares.json'),
+    ('operacional/ano-operacional.json'),
+    ('escola/definicoes-escola.json'),
+    ('escola/configuracoes-ano.json'),
+    ('escola/configuracao-global.json'),
+    ('docentes/quadro-docente.json'),
+    ('docentes/permissoes-docentes.json'),
+    ('comunicacao/comunicados.json'),
+    ('comunicacao/chat-comunicados.json'),
+    ('historico/identidades.json'),
+    ('historico/ligacoes-todos-os-anos.json'),
+    ('historico/matriculas-todas-as-classes-e-anos.json'),
+    ('historico/classificacoes.json'),
+    ('historico/curriculos.json'),
+    ('historico/disciplinas-curriculares.json'),
+    ('historico/importacoes.json'),
+    ('historico/linhas-importadas.json'),
+    ('historico/auditoria-importacoes.json'),
+    ('historico/linhas-importadas-arquivadas.json'),
+    ('operacional/lotes-importacao-ano.json'),
+    ('operacional/revisoes-importacao-ano.json'),
+    ('operacional/lotes-reconciliacao-turmas.json'),
+    ('operacional/itens-reconciliacao-turmas.json'),
+    ('operacional/revisoes-reconciliacao-turmas.json'),
+    ('encerramento/fotografia-teste.json'),
+    ('auditoria/historico-legado-relacionado.json'),
+    ('encerramento/processo.json'),
+    ('encerramento/resultados.json'),
+    ('encerramento/revisoes-identidade.json'),
+    ('encerramento/transicoes.json'),
+    ('encerramento/auditoria.json')
+  ), entries as (
+    select e.value->>'path' as path,e.value->>'sha256' as sha256,
+      case when e.value->>'size_bytes' ~ '^[0-9]+$' then (e.value->>'size_bytes')::bigint else -1 end as size_bytes,
+      case when e.value->>'records' ~ '^[0-9]+$' then (e.value->>'records')::bigint else -1 end as records
+    from pg_catalog.jsonb_array_elements(case when pg_catalog.jsonb_typeof(p_manifest->'files')='array' then p_manifest->'files' else '[]'::jsonb end) e(value)
+  )
+  select coalesce(
+    p_manifest->>'kind'='pre_restore_snapshot'
+    and p_manifest->>'schema_version'='1.1.0'
+    and p_manifest->>'closure_id'=p_closure_id::text
+    and p_manifest->>'school_year'=p_school_year
+    and pg_catalog.jsonb_typeof(p_manifest->'files')='array'
+    and pg_catalog.jsonb_array_length(p_manifest->'files')=34
+    and (select count(*)=34 and count(distinct path)=34 from entries)
+    and not exists(select 1 from entries e where e.path is null or e.sha256 !~ '^[0-9a-f]{64}$' or e.size_bytes<0 or e.records<0)
+    and not exists(select 1 from expected x where not exists(select 1 from entries e where e.path=x.path))
+    and not exists(select 1 from entries e where not exists(select 1 from expected x where x.path=e.path)),
+    false
+  );
+$function$;
+revoke all on function private.sge_is_valid_preventive_snapshot_manifest(jsonb,uuid,text) from public,anon,authenticated;
+
 create or replace function public.begin_academic_year_restore(
   p_archive_id uuid,
   p_backup_storage_path text,
@@ -47,6 +109,9 @@ begin
   where id=p_archive_id and archive_status='verified' for share;
   if not found or coalesce(v_archive.is_test_archive,false) then
     raise exception 'Arquivo anual final não encontrado, não verificado ou marcado como teste.';
+  end if;
+  if not private.sge_is_valid_preventive_snapshot_manifest(p_backup_manifest,v_archive.closure_id,v_archive.manifest->>'school_year') then
+    raise exception 'Manifesto da salvaguarda preventiva incompleto, duplicado ou incompatível com o arquivo anual.';
   end if;
   if p_backup_manifest->>'closure_id' is distinct from v_archive.closure_id::text
      or p_backup_manifest->>'school_year' is distinct from v_archive.manifest->>'school_year' then
@@ -105,6 +170,9 @@ begin
     and requested_by=auth.uid() and backup_manifest->>'kind'='pre_restore_snapshot'
   for share;
   if not found then raise exception 'Salvaguarda preventiva não encontrada ou não recuperável.'; end if;
+  if not private.sge_is_valid_preventive_snapshot_manifest(p_safety_manifest,v_source.closure_id,v_source.school_year) then
+    raise exception 'Manifesto da nova salvaguarda de segurança inválido ou incompleto.';
+  end if;
   if p_safety_storage_path is null or p_safety_storage_path not like 'restore-backups/%'
      or p_safety_sha256 is null or p_safety_sha256 !~ '^[0-9a-f]{64}$'
      or p_safety_file_size_bytes is null or p_safety_file_size_bytes<=0
@@ -198,12 +266,7 @@ begin
     and nullif(metadata->>'size','')::bigint=v_run.backup_file_size_bytes) then
     raise exception 'A cópia de origem ou a salvaguarda de segurança deixou de existir.';
   end if;
-  if v_run.source_manifest->>'kind'<>'pre_restore_snapshot'
-     or v_run.source_manifest->>'schema_version'<>'1.1.0'
-     or v_run.source_manifest->>'closure_id' is distinct from v_run.closure_id::text
-     or v_run.source_manifest->>'school_year' is distinct from v_run.school_year
-     or jsonb_typeof(v_run.source_manifest->'files')<>'array'
-     or jsonb_array_length(v_run.source_manifest->'files')<>34 then
+  if not private.sge_is_valid_preventive_snapshot_manifest(v_run.source_manifest,v_run.closure_id,v_run.school_year) then
     raise exception 'Manifesto da salvaguarda preventiva inválido.';
   end if;
   for v_entry in select value from jsonb_array_elements(v_run.source_manifest->'files')
