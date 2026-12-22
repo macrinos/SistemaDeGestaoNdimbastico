@@ -70,5 +70,5 @@ test('certificados suporta inicialização depois de DOMContentLoaded', () => {
 
 test('Service Worker muda de versão para disponibilizar o novo carregador', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.30-lazy-tab-modules-20261222/);
+  assert.match(sw, /sge-v6\.32-lazy-history-cert-patch-20261222/);
 });
