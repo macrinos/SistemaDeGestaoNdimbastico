@@ -98,6 +98,37 @@ test('o lançamento normal de notas não faz upsert integral e confirma pela fil
   assert.doesNotMatch(app, /fbWrite\('notas', n\.id, n\)/);
 });
 
+test('importação Excel de Mini-Pauta regista notas novas na fila incremental persistente', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  const importStart = app.indexOf('async function importarNotasExcel(file,config)');
+  const importEnd = app.indexOf('// ── Detecção automática', importStart);
+  assert.ok(importStart >= 0 && importEnd > importStart);
+  const importer = app.slice(importStart, importEnd);
+  assert.match(importer, /saveNota\(aluno\.id,disc,config\.ano,'mac'\+config\.tri,row\.mac,\{localFirst:true,imported:true\}\)/);
+  assert.match(importer, /saveNota\(aluno\.id,disc,config\.ano,'npt'\+config\.tri,row\.npt,\{localFirst:true,imported:true\}\)/);
+
+  const saveStart = app.indexOf('async function saveNota(');
+  const saveEnd = app.indexOf('\nasync function ', saveStart + 1);
+  const save = app.slice(saveStart, saveEnd);
+  assert.match(save, /if\(_localFirst\)[\s\S]*?await dbPut\('notas',n\)[\s\S]*?registarNotaImportada\(n\)/);
+
+  const registerStart = sync.indexOf('async function _registerImportedNote(note)');
+  const registerEnd = sync.indexOf('// Eliminações offline', registerStart);
+  const register = sync.slice(registerStart, registerEnd);
+  assert.match(register, /_syncPending: true/);
+  assert.match(register, /_syncChangedFields: _NOTE_SYNC_FIELDS\.filter/);
+  assert.match(register, /await _queueLocalRecord\('notas', pending\)/);
+
+  const miniStart = app.indexOf("const btnSalvar = document.getElementById('btn-salvar-notas-mp')");
+  const miniEnd = app.indexOf('\n  }', miniStart);
+  const mini = app.slice(miniStart, miniEnd);
+  assert.match(mini, /flushNotasMiniPauta\(\{[\s\S]*?alunoIds: alunos\.map/);
+  assert.match(mini, /disciplina: String\(d\)/);
+  assert.match(mini, /anoLectivo: String\(S\.ano\)/);
+  assert.match(mini, /trimestre: parseInt\(tri, 10\)/);
+});
+
 test('Mini-Pauta envia apenas os campos alterados e preserva os restantes do servidor', () => {
   const sync = read('js/sge-sync.js');
   const start = sync.indexOf('async function flushNotasMiniPauta(options = {})');
