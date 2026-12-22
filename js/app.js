@@ -4487,7 +4487,7 @@ async function _guardarNotaNoServidor(nota) {
       return { nota: pendente, synced: false, offline: !navigator.onLine };
     }
 
-    const resultado = await syncApi.flushNotasPendentes();
+    const resultado = await syncApi.flushNotasPendentes({ noteIds: [String(nota.id)] });
     const actual = await dbGet('notas', String(nota.id)).catch(() => null);
     if (actual && actual._syncPending !== true) {
       _sgeNotificarNotaActualizada(actual, 'local-confirmada');
