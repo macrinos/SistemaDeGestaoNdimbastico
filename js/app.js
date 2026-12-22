@@ -10589,7 +10589,7 @@ async function limparDadosNavegacao() {
   const status = document.getElementById('limpar-nav-status');
   const btn = document.getElementById('btn-limpar-navegacao');
 
-  if (!confirm('⚠️ Limpar a cache local do SGE neste navegador?\\n\\nSerão removidos apenas os dados locais da aplicação SGE, incluindo a base IndexedDB offline e as caches do Service Worker. A base de dados Supabase, a sessão de autenticação e os dados de outros sites não serão afectados. Será necessário voltar a sincronizar os informações do SGE.')) return;
+  if (!confirm('⚠️ Limpar a cache local do SGE neste navegador?\n\nSerão removidos apenas os dados locais da aplicação SGE, incluindo a base IndexedDB offline e as caches do Service Worker. A base de dados Supabase, a sessão de autenticação e os dados de outros sites não serão afectados. Será necessário voltar a sincronizar novamente as informações do SGE.')) return;
 
   if (btn) { btn.disabled = true; btn.textContent = '⏳ A limpar...'; }
   if (status) { status.style.display = 'block'; status.textContent = '⏳ A limpar cache do SGE...'; }
