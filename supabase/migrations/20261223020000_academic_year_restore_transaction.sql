@@ -42,6 +42,22 @@ revoke all on public.academic_year_restore_runs from anon, authenticated;
 revoke all on public.academic_year_restore_staging from anon, authenticated;
 grant select on public.academic_year_restore_runs, public.academic_year_restore_staging to authenticated;
 
+create or replace function private.is_admin_vip()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $function$
+  select private.is_admin() and exists(
+    select 1 from auth.users u
+    where u.id=(select auth.uid())
+      and lower(btrim(coalesce(u.email,'')))='macrinondimba@gmail.com'
+  );
+$function$;
+
+revoke all on function private.is_admin_vip() from public,anon,authenticated;
+
 create or replace function private.sge_restore_upsert(p_table text,p_rows jsonb)
 returns bigint
 language plpgsql
@@ -123,7 +139,7 @@ declare
   v_size bigint;
   v_id uuid;
 begin
-  if auth.uid() is null or not private.is_admin() then
+  if auth.uid() is null or not private.is_admin_vip() then
     raise exception 'Apenas o administrador pode restaurar um Ano Lectivo.';
   end if;
   if p_archive_id is null or nullif(trim(p_backup_storage_path),'') is null
@@ -183,7 +199,7 @@ declare
   v_status text;
   v_count integer;
 begin
-  if auth.uid() is null or not private.is_admin() then
+  if auth.uid() is null or not private.is_admin_vip() then
     raise exception 'Apenas o administrador pode preparar a restauração.';
   end if;
   if p_chunk_index is null or p_chunk_index < 0
@@ -231,7 +247,7 @@ declare
   v_next_year text;
   v_batch_ids text[];
 begin
-  if auth.uid() is null or not private.is_admin() then
+  if auth.uid() is null or not private.is_admin_vip() then
     raise exception 'Apenas o administrador pode concluir a restauração.';
   end if;
   select * into v_run from public.academic_year_restore_runs
