@@ -69,5 +69,5 @@ test('certificados suporta inicialização depois de DOMContentLoaded', () => {
 
 test('Service Worker muda de versão para disponibilizar o novo carregador', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.35-mini-import-sync-guidance-20261222/);
+  assert.match(sw, /sge-v6\.36-mini-import-config-fix-20261222/);
 });
