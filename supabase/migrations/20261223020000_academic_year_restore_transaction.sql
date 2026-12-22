@@ -51,6 +51,8 @@ as $function$
 declare
   v_pk text;
   v_update text;
+  v_insert_columns text;
+  v_select_columns text;
   v_count bigint;
 begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows)=0 then
@@ -69,23 +71,32 @@ begin
 
   if v_pk is null then raise exception 'Chave primária não encontrada para %',p_table; end if;
 
+  select
+    string_agg(format('%I',a.attname),',' order by a.attnum),
+    string_agg(format('x.%I',a.attname),',' order by a.attnum)
+  into v_insert_columns,v_select_columns
+  from pg_attribute a
+  where a.attrelid=format('public.%I',p_table)::regclass
+    and a.attnum > 0 and not a.attisdropped
+    and a.attgenerated = '' and a.attidentity <> 'a';
+
   select string_agg(format('%1$I = excluded.%1$I',a.attname),',' order by a.attnum)
     into v_update
   from pg_attribute a
   where a.attrelid=format('public.%I',p_table)::regclass
     and a.attnum > 0 and not a.attisdropped
-    and a.attgenerated = ''
+    and a.attgenerated = '' and a.attidentity <> 'a'
     and a.attname <> all(string_to_array(replace(replace(v_pk,'"',''), ' ',''),','));
 
   if v_update is null then
     execute format(
-      'insert into public.%1$I select * from jsonb_populate_recordset(null::public.%1$I,$1) on conflict (%2$s) do nothing',
-      p_table,v_pk
+      'insert into public.%1$I (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) as x on conflict (%4$s) do nothing',
+      p_table,v_insert_columns,v_select_columns,v_pk
     ) using p_rows;
   else
     execute format(
-      'insert into public.%1$I select * from jsonb_populate_recordset(null::public.%1$I,$1) on conflict (%2$s) do update set %3$s',
-      p_table,v_pk,v_update
+      'insert into public.%1$I (%2$s) select %3$s from jsonb_populate_recordset(null::public.%1$I,$1) as x on conflict (%4$s) do update set %5$s',
+      p_table,v_insert_columns,v_select_columns,v_pk,v_update
     ) using p_rows;
   end if;
   get diagnostics v_count = row_count;
@@ -281,7 +292,6 @@ begin
       ('historico/classificacoes.json','academic_history_grades'),
       ('historico/ligacoes-todos-os-anos.json','academic_history_student_links'),
       ('historico/linhas-importadas-arquivadas.json','academic_history_import_row_archive'),
-      ('historico/auditoria-importacoes.json','academic_history_audit_log'),
       ('operacional/alunos.json','alunos'),
       ('transicao/alunos-novo-ano.json','alunos'),
       ('operacional/notas.json','notas'),
