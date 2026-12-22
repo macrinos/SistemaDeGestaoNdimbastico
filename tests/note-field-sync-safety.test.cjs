@@ -45,6 +45,7 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(app, /const dbPutRemote = \(store, obj\) => dbPutInternal\(store, obj, true\)/);
   assert.match(app, /window\.dbPutRemote\s*=\s*dbPutRemote/);
   assert.match(sync, /const putRemote = window\.dbPutRemote/);
+  assert.match(sync, /A escrita remota segura na IndexedDB não está disponível/);
   assert.doesNotMatch(sync, /window\.__SGE_SUPPRESS_AUTO_SYNC = true/);
   assert.match(sync, /window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'/);
   assert.match(sync, /function _registerLocalWrite[\s\S]*?window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'/);
