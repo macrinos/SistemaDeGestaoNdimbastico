@@ -464,7 +464,9 @@ const dbClearLocalOnly = async stores => {
       transaction.onabort = () => reject(transaction.error || new Error('Limpeza local cancelada; os dados foram preservados.'));
     } catch (error) { reject(error); }
   });
-  if (typeof window._invalidarCache === 'function') names.forEach(store => window._invalidarCache(store));
+  if (typeof window._invalidarCache === 'function') {
+    try { names.forEach(store => window._invalidarCache(store)); } catch (_) {}
+  }
   return true;
 };
 window.dbClearLocalOnly = dbClearLocalOnly;
