@@ -395,18 +395,9 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPutRemote = async (store, obj) => {
-  const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-  window.__SGE_SUPPRESS_AUTO_SYNC = true;
-  try {
-    return await dbPut(store, obj);
-  } finally {
-    window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
-  }
-};
-const dbPut = async (store, obj) => {
+const dbPutInternal = async (store, obj, remoto = false) => {
   const syncApi = window.SGESync;
-  const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
+  remoto = !!remoto;
   let anterior = null;
   if (!remoto && store === 'notas' && obj && obj.id) {
     await ensureDB();
@@ -436,6 +427,8 @@ const dbPut = async (store, obj) => {
   }
   return result;
 };
+const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+const dbPut = (store, obj) => dbPutInternal(store, obj, false);
 const dbDel = async (store, key) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
   const result = await tx(store, 'readwrite', objectStore => objectStore.delete(key));
@@ -4350,6 +4343,7 @@ function _exposeGlobals() {
   window.idade          = idade;
   window.dbByIdx        = dbByIdx;
   window.dbPut          = dbPut;
+  window.dbPutRemote    = dbPutRemote;
   window.dbDel          = dbDel;
   window.backup         = backup;
   window.saveCfg        = saveCfg;
