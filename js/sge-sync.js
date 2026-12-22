@@ -315,8 +315,6 @@
       // ETAPA 3 — Buscar dados novos do servidor
       // ────────────────────────────────────────────────────────────
       _syncLog('🔍', 'Buscando dados novos no servidor...', 'info');
-      const ano = (window.S && window.S.ano) ? window.S.ano : null;
-
       // Carregar registos locais uma vez por store. Além de evitar N leituras
       // individuais, permite reconciliar dados remotos mais recentes sem
       // substituir alterações locais ainda pendentes.
@@ -328,13 +326,25 @@
         porId(localAlunos), porId(localNotas), porId(localUsers)
       ];
 
-      // Buscar servidor em paralelo (todas as colecções de uma vez)
-      const [alunosSnap, notasSnap, usersSnap, cfgSnap, configSnap] = await Promise.all([
+      // Ler primeiro as configurações remotas: o ano lectivo oficial pode
+      // ser diferente do valor antigo guardado neste dispositivo.
+      const [cfgSnap, configSnap] = await Promise.all([
+        _fetch('cfg'),
+        _fetch('config'),
+      ]);
+      const mainCfg = (cfgSnap.docs || [])
+        .map(d => d.data ? d.data() : d)
+        .find(data => data && String(data.k || data.id || '') === 'main');
+      const ano = String(
+        (mainCfg && mainCfg.v && mainCfg.v.ano) ||
+        (window.S && window.S.ano) || ''
+      ) || null;
+
+      // Só depois de conhecer o ano remoto consultar os dados operacionais.
+      const [alunosSnap, notasSnap, usersSnap] = await Promise.all([
         _fetch('alunos', ano ? query(collection(db,'alunos'), where('anoLectivo','==',ano)) : null),
         _fetch('notas',  ano ? query(collection(db,'notas'),  where('anoLectivo','==',ano)) : null),
         _fetch('users'),
-        _fetch('cfg'),
-        _fetch('config'),
       ]);
 
       // Contagem total do servidor
