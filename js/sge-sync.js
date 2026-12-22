@@ -1358,6 +1358,9 @@
     delete clean._syncExpectedFields;
     delete clean._syncMutationId;
     delete clean._syncRemoteConflicts;
+    delete clean._syncCreatePending;
+    delete clean._syncLegacyUnresolved;
+    delete clean._syncLegacyNeedsReconcile;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1369,7 +1372,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_syncChangedFields', '_syncExpectedFields', '_syncMutationId', '_syncRemoteConflicts', '_syncCreatePending', '_syncLegacyUnresolved', '_syncLegacyNeedsReconcile', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1846,6 +1849,9 @@
                   .select('id,data').eq('id', String(item.id)).limit(1);
                 if (remoteError) throw remoteError;
                 const remoteRow = Array.isArray(remoteRows) ? remoteRows[0] : null;
+                if (remoteRow && (!remoteRow.data || typeof remoteRow.data !== 'object' || Array.isArray(remoteRow.data))) {
+                  throw new Error('O registo remoto da nota antiga tem dados inválidos; os dados locais foram preservados.');
+                }
                 if (remoteRow && remoteRow.data &&
                     (String(remoteRow.data.alunoId || '') !== String(noteData.alunoId || '') ||
                      String(remoteRow.data.disciplina || '') !== String(noteData.disciplina || '') ||
