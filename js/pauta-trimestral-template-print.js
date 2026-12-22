@@ -196,11 +196,10 @@
       A4:school.country || 'REPÚBLICA DE ANGOLA',
       A5:school.province || 'GOVERNO PROVINCIAL DE BENGUELA',
       A6:school.education || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
-      A10:school.name || 'ESTABELECIMENTO DE ENSINO',
-      A80:dt.nome || '',
-      K78:'O Subdirector Pedagógico',
-      K80:window.S?.sped || ''
+      A10:school.name || 'ESTABELECIMENTO DE ENSINO'
     };
+    if(dt.nome) out.A80=dt.nome;
+    if(window.S?.sped) out.K80=window.S.sped;
     for (let i=0;i<12;i++) out[colLetters(3+i)+'14']=names[i] || '';
     return out;
   }
