@@ -1480,7 +1480,9 @@
       for (const store of Object.keys(_STORE_TO_TABLE)) {
         const rows = await lerEstrito(store);
         for (const obj of rows || []) {
-          if (!obj || !obj._syncPending || !_canSyncStore(store, obj)) continue;
+          // Detectar pendências de qualquer papel; a autorização de envio é
+          // revalidada em _sendLocalRecords com a conta que originou a sessão.
+          if (!obj || !obj._syncPending) continue;
           const id = _storeRecordId(store, obj);
           if (!id) continue;
           const table = _STORE_TO_TABLE[store];
@@ -2011,8 +2013,7 @@
     }
     return {
       ok: true,
-      enviados: (resultado && resultado.alteracoes && resultado.alteracoes.enviados || 0) +
-        (resultado && resultado.eliminacoes && resultado.eliminacoes.enviados || 0),
+      enviados: Number(resultado && resultado.enviados || 0),
       resultado
     };
   }
