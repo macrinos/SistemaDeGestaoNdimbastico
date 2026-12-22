@@ -125,10 +125,15 @@ begin
 
   -- Mudanças de turma/classe alteram a visibilidade das notas do aluno.
   if tg_table_name = 'alunos'
-     and tg_op = 'UPDATE'
      and (
-       v_old ->> 'classe' is distinct from v_new ->> 'classe'
-       or v_old ->> 'turma' is distinct from v_new ->> 'turma'
+       tg_op = 'DELETE'
+       or (
+         tg_op = 'UPDATE'
+         and (
+           v_old ->> 'classe' is distinct from v_new ->> 'classe'
+           or v_old ->> 'turma' is distinct from v_new ->> 'turma'
+         )
+       )
      ) then
     insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
     values ('scope', '*', 'UPDATE', null);
