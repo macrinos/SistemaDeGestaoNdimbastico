@@ -2204,8 +2204,14 @@
 
           enviados++;
           const atual = await _dbGet('notas', item.id).catch(() => null);
-          if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt)) {
-            const enviadosFields = Object.keys(item.fields || {});
+          const enviadosFields = Object.keys(item.fields || {});
+          const mesmosValoresEnviados = !!atual && enviadosFields.every(campo =>
+            Object.is(
+              atual[campo] === undefined ? null : atual[campo],
+              item.fields[campo] === undefined ? null : item.fields[campo]
+            )
+          );
+          if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt) && mesmosValoresEnviados) {
             const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
               .filter(campo => !enviadosFields.includes(campo));
             const notaServidor = { ...resultado.data, id: item.id };
@@ -2236,6 +2242,10 @@
               _localWriteQueue.delete(key);
               await _dbDel('sync_queue', key).catch(() => {});
             }
+          } else if (atual && atual._syncPending) {
+            const fila = { store: 'notas', table: 'notas', id: item.id, data: atual };
+            _localWriteQueue.set('notas/' + item.id, fila);
+            await _persistQueueItem(fila);
           }
         }
       }
