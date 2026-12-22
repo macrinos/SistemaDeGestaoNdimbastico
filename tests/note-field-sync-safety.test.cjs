@@ -46,10 +46,20 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(app, /return dbPutRemote\('notas', x\)/);
 });
 
+test('pedidos concorrentes de lançamento individual aguardam e voltam a tentar a nota seguinte', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function flushNotasPendentes(options = {})');
+  const end = sync.indexOf('async function sincronizarNotasImportadas', start);
+  const flush = sync.slice(start, end);
+  assert.match(flush, /const running = _notesWriteFlush/);
+  assert.match(flush, /return Array\.isArray\(options\.noteIds\) \? flushNotasPendentes\(options\) : running/);
+  assert.match(flush, /await _localWriteFlush\.catch\(\(\) => \{\}\);[\s\S]*return flushNotasPendentes\(options\)/);
+});
+
 test('Realtime nunca substitui uma nota local com alterações pendentes', () => {
   const sync = read('js/sge-sync.js');
   const start = sync.indexOf('function _iniciarListenerNotasImportadas()');
-  const end = sync.indexOf('function _iniciarListenerUsers', start);
+  const end = sync.indexOf('// ARRANQUE', start);
   assert.ok(start >= 0 && end > start);
   const listener = sync.slice(start, end);
   assert.match(listener, /if \(local && local\._syncPending\) return/);
