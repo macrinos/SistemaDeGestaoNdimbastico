@@ -46,7 +46,11 @@ test('falha ou lentidão do CDN não bloqueia a abertura da secção Local-First
 test('Gestão do Ano Lectivo tem um único ponto de carregamento e repete o clique original', () => {
   const loader = read('js/sge-lazy-loader.js');
   assert.equal((loader.match(/loadFeature\('year-lifecycle'/g) || []).length, 1);
-  assert.match(loader, /const YEAR_LIFECYCLE = \['js\/academic-year-lifecycle\.js\?/);
+  assert.match(loader, /const YEAR_LIFECYCLE = \[\.\.\.JSZIP_LIB, 'js\/academic-year-lifecycle\.js\?/);
+  assert.match(loader, /pautastrim: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
+  assert.match(loader, /users: \[\.\.\.JSZIP_LIB, 'js\/utils\.js'/);
+  assert.match(loader, /#btn-print-pt, #btn-print-all-pt, #btn-certificados-zip/);
+  assert.match(loader, /#btn-migrar-xlsm/);
   assert.match(loader, /button\.isConnected\) button\.click\(\)/);
   assert.doesNotMatch(loader, /loadFeature\('academic-year'/);
   assert.doesNotMatch(read('index.html'), /academic-year-lifecycle\.js/);
