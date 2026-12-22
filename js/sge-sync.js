@@ -1871,9 +1871,9 @@
                   _updatedAt: Date.now()
                 };
                 await _dbPut('notas', noteData);
-                item = { ...item, data: noteData };
-                _localWriteQueue.set('notas/' + item.id, item);
-                await _persistQueueItem(item);
+                const reconciledItem = { ...item, data: noteData };
+                _localWriteQueue.set('notas/' + item.id, reconciledItem);
+                await _persistQueueItem(reconciledItem);
               } catch (reconcileError) {
                 falhas.push({ table, count: 1, error: reconcileError });
                 continue;
@@ -2597,11 +2597,13 @@
         _syncPending: true,
         _sgeImportedNote: true,
         _syncLegacyUnresolved: true,
+        _syncLegacyNeedsReconcile: true,
+        _syncChangedFields: _NOTE_SYNC_FIELDS.slice(),
+        _syncExpectedFields: {},
+        _syncCreatePending: false,
+        _syncMutationId: _newNoteMutationId(),
         _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
       };
-      delete unresolved._syncChangedFields;
-      delete unresolved._syncExpectedFields;
-      delete unresolved._syncMutationId;
       await _dbPut('notas', unresolved);
       await _queueLocalRecord('notas', unresolved);
       return unresolved;
