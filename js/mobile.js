@@ -119,6 +119,7 @@ function _mostrarBotaoInstalar() {
 
 const _isMobile = /Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
   || (window.innerWidth <= 768);
+if (_isMobile) window.__SGE_MOBILE_APP = true;
 
 // ── PWA já registado acima via _registerSW() ──────────────────────
 
@@ -223,6 +224,17 @@ async function _sgeMobileForceRefresh(button) {
   };
 
   try {
+    if (window.currentUser && navigator.onLine !== false && !window.__SGE_OFFLINE_MODE &&
+        window.SGESync && typeof window.SGESync.sincronizarAgora === 'function') {
+      try {
+        const syncResult = await window.SGESync.sincronizarAgora({ force: true, manual: true, deferReload: true });
+        if (!syncResult || syncResult.ok !== true) throw new Error('O servidor não confirmou a actualização dos dados.');
+        if (typeof window.toast === 'function') window.toast('Dados da conta actualizados. A aplicação será recarregada.', 'success', 3500);
+      } catch (syncError) {
+        console.warn('[SGE-MOBILE] Actualização dos dados não concluída:', syncError);
+        if (typeof window.toast === 'function') window.toast('Não foi possível actualizar os dados: ' + (syncError.message || syncError), 'warning', 5000);
+      }
+    }
     if ('serviceWorker' in navigator) {
       const registration = await navigator.serviceWorker.getRegistration();
       if (registration) {
@@ -273,6 +285,8 @@ function _initMobileNav() {
   const mainEl = document.getElementById('main') || document.getElementById('main-system');
   if (mainEl) mainEl.prepend(topbar);
   else document.body.prepend(topbar);
+  const mobileRefreshActionButton = topbar.querySelector('#sge-mob-refresh-btn');
+  if (mobileRefreshActionButton) mobileRefreshActionButton.addEventListener('click', () => _sgeMobileForceRefresh(mobileRefreshActionButton));
   const networkIndicator = topbar.querySelector("#sge-mob-network-indicator");
   const updateNetworkIndicator = () => {
     if (!networkIndicator) return;
