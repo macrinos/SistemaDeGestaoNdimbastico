@@ -1174,66 +1174,70 @@ async function _sgeUploadSchoolInsigniaIfNeeded(){
 
 async function saveCfg() {
   // A insígnia só é considerada guardada quando o upload para o Storage termina.
-  if(S.insignia&&typeof S.insignia==='string'&&!/^https?:\/\//i.test(S.insignia)){
-    const uploaded=await _sgeUploadSchoolInsigniaIfNeeded();
-    if(!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique a ligação, o formato, o tamanho (máx. 5 MB) e as permissões de administrador.');
+  if (S.insignia && typeof S.insignia === 'string' && !/^https?:\\/\\//i.test(S.insignia)) {
+    const uploaded = await _sgeUploadSchoolInsigniaIfNeeded();
+    if (!uploaded) throw new Error('Não foi possível publicar a insígnia no Supabase Storage. Verifique o bucket school-assets, as permissões de Storage e o formato/tamanho do ficheiro (máx. 5 MB).');
   }
 
   const SforFB = Object.assign({}, S);
-  if (SforFB.insignia && !/^https?:\/\//i.test(SforFB.insignia)) delete SforFB.insignia;
+  if (SforFB.insignia && !/^https?:\\/\\//i.test(SforFB.insignia)) delete SforFB.insignia;
   if (!SforFB.insignia) delete SforFB.insignia;
   if (SforFB.docTipografias) {
     const safeTypo = {};
     Object.keys(SforFB.docTipografias).forEach(k => {
-      const t = SforFB.docTipografias[k];
-      if (t && typeof t === 'object') safeTypo[k] = {
-        fontFamily: t.fontFamily || 'Arial, sans-serif',
-        fontSize: t.fontSize || '10px',
-        fontSizeTable: t.fontSizeTable || '9px',
-        fontSizeTitle: t.fontSizeTitle || '12px',
-        fontSizeNotas: t.fontSizeNotas || '10px'
+      const typo = SforFB.docTipografias[k];
+      if (typo && typeof typo === 'object') safeTypo[k] = {
+        fontFamily: typo.fontFamily || 'Arial, sans-serif',
+        fontSize: typo.fontSize || '10px',
+        fontSizeTable: typo.fontSizeTable || '9px',
+        fontSizeTitle: typo.fontSizeTitle || '12px',
+        fontSizeNotas: typo.fontSizeNotas || '10px'
       };
     });
     SforFB.docTipografias = safeTypo;
   }
   if (SforFB.certTextos && typeof SforFB.certTextos === 'object') {
     const safeTextos = {};
-    Object.keys(SforFB.certTextos).forEach(k => {
-      safeTextos[k] = (SforFB.certTextos[k] || '').toString().substring(0, 2000);
+    Object.keys(SforFB.certTextos).forEach(key => {
+      safeTextos[key] = (SforFB.certTextos[key] || '').toString().substring(0, 2000);
     });
     SforFB.certTextos = safeTextos;
   }
 
   const timestamp = Date.now();
-  const cfgLocal = { k:'main', v:S, _updatedAt:timestamp, _syncPending:false };
+  const cfgLocal = { k:'main', v:S, _updatedAt:timestamp, _syncPending:true };
   const cfgCloud = { k:'main', v:SforFB, _updatedAt:timestamp };
   const cliente = (typeof SB !== 'undefined' && SB) || window._SB || null;
-  // Em PWA/mobile, isOnline pode ficar desactualizado. Tentar a escrita real;
-  // o próprio Supabase confirma a ligação e, em caso de falha, mantemos a fila local.
-  const podeGravarNaNuvem = !!(cliente && cliente.setDoc && cliente.doc && cliente.collection && cliente.db);
+  const supabaseClient = cliente && (cliente._client || cliente.db && cliente.db._supabaseClient);
 
-  if (podeGravarNaNuvem) {
-    const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
-    window.__SGE_SUPPRESS_AUTO_SYNC = true;
-    try {
-      await dbPut('cfg', cfgLocal);
-    } finally {
-      window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
-    }
-
-    try {
-      await cliente.setDoc(cliente.doc(cliente.collection(cliente.db, 'cfg'), 'main'), cfgCloud);
-      console.log('[SGE] Definições confirmadas no Supabase.');
-      return true;
-    } catch (error) {
-      await dbPut('cfg', { ...cfgLocal, _syncPending:true }).catch(() => {});
-      scheduleAutoSync();
-      throw new Error('As definições foram mantidas neste dispositivo, mas o Supabase não confirmou a gravação: ' + (error.message || error));
-    }
-  } else {
+  // Guardar primeiro localmente como pendente. Só marcar sincronizado depois
+  // de o Supabase confirmar a escrita real na tabela cfg.
+  const anterior = window.__SGE_SUPPRESS_AUTO_SYNC;
+  window.__SGE_SUPPRESS_AUTO_SYNC = true;
+  try {
     await dbPut('cfg', cfgLocal);
+  } finally {
+    window.__SGE_SUPPRESS_AUTO_SYNC = anterior || false;
+  }
+
+  if (!supabaseClient || typeof supabaseClient.from !== 'function') {
     scheduleAutoSync();
     return false;
+  }
+
+  try {
+    const { error } = await supabaseClient
+      .from('cfg')
+      .upsert({ id:'main', data:cfgCloud }, { onConflict:'id' });
+    if (error) throw error;
+
+    await dbPut('cfg', { ...cfgLocal, _syncPending:false });
+    console.log('[SGE] Definições confirmadas no Supabase.');
+    return true;
+  } catch (error) {
+    await dbPut('cfg', { ...cfgLocal, _syncPending:true }).catch(() => {});
+    scheduleAutoSync();
+    throw new Error('As definições ficaram guardadas localmente, mas o Supabase não confirmou a gravação em cfg/main: ' + (error.message || error));
   }
 }
  
@@ -10583,67 +10587,86 @@ async function exportarConfDocx() {
 // ========== LIMPAR DADOS DE NAVEGAÇÃO (cache local SGE) ==========
 async function limparDadosNavegacao() {
   const status = document.getElementById('limpar-nav-status');
-  const btn    = document.getElementById('btn-limpar-navegacao');
-  
-  if (!confirm('⚠️ Tem a certeza que quer limpar todos os dados locais do SGE?\n\nOs dados da BD NÃO serão afectados. Ao reentrar, tudo será sincronizado novamente.')) return;
+  const btn = document.getElementById('btn-limpar-navegacao');
 
-  if (btn)    { btn.disabled = true; btn.textContent = '⏳ A limpar...'; }
-  if (status) { status.style.display = 'block'; status.textContent = '⏳ A limpar dados locais...'; }
-  const log = msg => { if (status) status.textContent = msg; console.log('[Limpar]', msg); };
+  if (!confirm('⚠️ Limpar a cache local do SGE neste navegador?\\n\\nSerão removidos apenas os dados locais da aplicação SGE, incluindo a base IndexedDB offline e as caches do Service Worker. A base de dados Supabase, a sessão de autenticação e os dados de outros sites não serão afectados. Será necessário voltar a sincronizar os informações do SGE.')) return;
 
-  // ── Chaves protegidas: config BD + licença — NUNCA apagar ──
-  // Garantem que a escola não precisa de reactivar após limpeza de cache.
-  // Só são removidas em caso de revogação/expiração de licença pelo servidor.
-  const _CHAVES_PROTEGIDAS = new Set([
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ A limpar...'; }
+  if (status) { status.style.display = 'block'; status.textContent = '⏳ A limpar cache do SGE...'; }
+  const log = message => {
+    if (status) status.textContent = message;
+    console.log('[SGE-CACHE]', message);
+  };
+
+  const protectedKeys = new Set([
     'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
     'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
     'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
   ]);
-  const _cookiesProtegidos = new Set([
-    'sge_supabase_config', 'sge_active_fb_config', 'sge_lic_state',
-    'sge_supabase_active_label', 'sge_cfg_k', 'sge_cfg_p',
-    'sge_cfg_a', 'sge_cfg_l', 'sge_c_param', 'sge_lic_param'
-  ]);
+  const dbName = 'SGEv4_MCN_rqmkhnzuovpcgrsbbcdm';
 
   try {
-    // 1. localStorage (chaves SGE — excepto chaves protegidas)
-    const sgeKeys = Object.keys(localStorage).filter(k => /^sge/i.test(k) && !_CHAVES_PROTEGIDAS.has(k));
-    sgeKeys.forEach(k => { try { localStorage.removeItem(k); } catch(e){} });
-    log('✅ localStorage: ' + sgeKeys.length + ' entradas removidas (config e licença preservadas)');
-
-    // 2. sessionStorage (chaves SGE — excepto chaves protegidas)
-    Object.keys(sessionStorage).filter(k => /^sge/i.test(k) && !_CHAVES_PROTEGIDAS.has(k))
-      .forEach(k => { try { sessionStorage.removeItem(k); } catch(e){} });
-
-    // 3. Cookies SGE (excepto cookies protegidos de config/licença)
-    document.cookie.split(';').forEach(c => {
-      const name = (c.trim().split('=')[0]||'');
-      if (/^sge/i.test(name) && !_cookiesProtegidos.has(name)) {
-        document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; SameSite=Strict';
+    // Remover apenas chaves pertencentes ao SGE; preservar ligação e licença.
+    let localRemoved = 0;
+    for (const key of Object.keys(localStorage)) {
+      if (/^sge/i.test(key) && !protectedKeys.has(key)) {
+        localStorage.removeItem(key);
+        localRemoved++;
       }
-    });
-
-    // 4. IndexedDB SGEv4
-    await new Promise(resolve => {
-      try { if (typeof DB !== 'undefined' && DB) DB.close(); } catch(e) {}
-      const req = indexedDB.deleteDatabase('SGEv4');
-      req.onsuccess = () => { log('✅ IndexedDB (SGEv4) apagado'); resolve(); };
-      req.onerror   = () => { log('⚠️ Erro IDB: ' + (req.error||'')); resolve(); };
-      req.onblocked = () => { log('⚠️ IndexedDB bloqueado — feche outros separadores do SGE'); resolve(); };
-      setTimeout(resolve, 3000); // fallback timeout
-    });
-
-    // 5. Terminar cliente Supabase (limpa canais Realtime)
-    if (window._SB && typeof window._SB.terminate === 'function') {
-      try { await window._SB.terminate(); log('✅ Cache BD terminado'); } catch(e) {}
+    }
+    for (const key of Object.keys(sessionStorage)) {
+      if (/^sge/i.test(key) && !protectedKeys.has(key)) sessionStorage.removeItem(key);
     }
 
-    log('✅ Cache limpo! A recarregar...');
-    if (btn) btn.textContent = '✅ Limpo!';
-    setTimeout(() => window.location.reload(), 1500);
-  } catch(err) {
-    log('❌ Erro: ' + err.message);
-    if (btn) { btn.disabled = false; btn.textContent = '🧹 Limpar Cache Local (SGE)'; }
+    // Cookies próprios do SGE. Cookies de autenticação Supabase (sb-*) não são tocados.
+    document.cookie.split(';').forEach(cookie => {
+      const name = (cookie.trim().split('=')[0] || '');
+      if (/^sge/i.test(name) && !protectedKeys.has(name)) {
+        document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Strict';
+      }
+    });
+    log('Dados temporários do SGE removidos (' + localRemoved + ' chaves locais).');
+
+    // Fechar a ligação antes de eliminar exclusivamente a IndexedDB actual do SGE.
+    try { if (DB) DB.close(); } catch (error) {}
+    DB = null;
+    _dbInitPromise = null;
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error) => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(error); else resolve();
+      };
+      const request = indexedDB.deleteDatabase(dbName);
+      request.onsuccess = () => finish();
+      request.onerror = () => finish(request.error || new Error('Não foi possível eliminar a cache IndexedDB do SGE.'));
+      request.onblocked = () => finish(new Error('A cache IndexedDB está aberta noutro separador do SGE. Feche os outros separadores e tente novamente.'));
+    });
+    log('Base IndexedDB local do SGE removida.');
+
+    // Cache Storage: apagar apenas caches identificadas pelo prefixo exclusivo do SGE.
+    if ('caches' in window) {
+      const cacheNames = await caches.keys();
+      const sgeCaches = cacheNames.filter(name => /^sge-/i.test(name));
+      const results = await Promise.all(sgeCaches.map(name => caches.delete(name)));
+      if (results.some(deleted => !deleted)) {
+        throw new Error('Uma ou mais caches do SGE não puderam ser eliminadas.');
+      }
+      log(sgeCaches.length + ' cache(s) do Service Worker removida(s).');
+    }
+
+    // Não remover o Service Worker, a sessão Supabase, cookies de outros sites,
+    // histórico do navegador ou qualquer armazenamento de outra aplicação.
+    log('✅ Cache local do SGE limpa. A recarregar a aplicação...');
+    if (btn) btn.textContent = '✅ Cache limpa!';
+    setTimeout(() => window.location.reload(), 1200);
+  } catch (error) {
+    log('❌ Não foi possível concluir a limpeza: ' + (error.message || error));
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '🧹 Limpar Cache Local (SGE)';
+    }
   }
 }
 
@@ -14269,7 +14292,22 @@ document.querySelectorAll('[data-defsub]').forEach(btn => {
   if (sigInput) sigInput.addEventListener('change',e=>{ loadSig(e.target); });
   
   const btnSigRm = document.getElementById('btn-sig-rm');
-  if (btnSigRm) btnSigRm.addEventListener('click',()=>{ S.insignia=null; updateSig(); saveCfg(); (window.toast||function(){})('Insígnia removida.','info'); });
+  if (btnSigRm) btnSigRm.addEventListener('click', async ()=>{
+    const insigniaAnterior = S.insignia;
+    S.insignia = null;
+    updateSig();
+    try {
+      const sincronizada = await saveCfg();
+      (window.toast||function(){})(
+        sincronizada ? 'Insígnia removida e alteração confirmada no Supabase.' : 'Insígnia removida localmente; a sincronização ficará pendente.',
+        sincronizada ? 'success' : 'warning'
+      );
+    } catch (error) {
+      S.insignia = insigniaAnterior;
+      updateSig();
+      (window.toast||function(){})('Não foi possível remover a insígnia na base de dados: ' + (error.message || error), 'error', 9000);
+    }
+  });
   
   const btnAddDt = document.getElementById('btn-add-dt');
 if (btnAddDt) btnAddDt.addEventListener('click', async ()=>{
