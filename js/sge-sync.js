@@ -977,7 +977,10 @@
     // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
     // descarregar, subscrever Realtime nem enviar dados durante o arranque.
     _inicializado = true;
-    console.log('[SGE-SYNC] Modo Local-First activo; sincronização aguardará acção explícita do utilizador.');
+    console.log('[SGE-SYNC] Modo Local-First activo; sincronização geral aguardará acção explícita do utilizador.');
+    setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
+      console.warn('[SGE-SYNC] Retoma do envio prioritário de notas importadas falhou:', error)
+    ), 0);
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1007,6 +1010,9 @@
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
+  let _priorityNotesFlush = null;
+  let _priorityNotesRetryTimer = null;
+  let _priorityNotesRetryDelay = 5000;
   const _RESET_GENERATION_KEY = 'sge_reset_generation_rqmkhnzuovpcgrsbbcdm';
   const _RESET_GENERATION_RECHECK_MS = 15000;
   let _resetGenerationPromise = null;
@@ -1204,6 +1210,7 @@
   function _syncCleanRecord(obj) {
     const clean = { ...obj };
     delete clean._syncPending;
+    delete clean._sgeImportedNote;
     if (clean.k === 'main' && clean.v && typeof clean.v === 'object' &&
         typeof clean.v.insignia === 'string' && clean.v.insignia.length > 700000) {
       clean.v = { ...clean.v };
@@ -1215,7 +1222,7 @@
   function _syncComparableValue(value) {
     if (Array.isArray(value)) return value.map(_syncComparableValue);
     if (!value || typeof value !== 'object') return value;
-    const ignored = new Set(['_syncPending', '_updatedAt', 'updatedAt', 'updated_at']);
+    const ignored = new Set(['_syncPending', '_sgeImportedNote', '_updatedAt', 'updatedAt', 'updated_at']);
     const result = {};
     Object.keys(value).filter(key => !ignored.has(key)).sort().forEach(key => {
       result[key] = _syncComparableValue(value[key]);
@@ -1616,7 +1623,7 @@
     return { ...result, ok: true, incremental: true };
   }
 
-  async function _sendLocalRecords(items) {
+  async function _sendLocalRecords(items, options) {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     const fb = _SB();
     if (!fb || !_isOnline()) throw new Error('Supabase indisponível ou sem ligação.');
@@ -1641,7 +1648,8 @@
     for (const table of tabelas) {
       const batchItems = [...grouped.get(table).values()];
       for (let offset = 0; offset < batchItems.length; offset += 200) {
-        if (_isSyncPaused() || _isQuotaBlocked()) {
+        const prioridadeNotas = !!(options && options.priorityNotes && table === 'notas');
+        if (!prioridadeNotas && (_isSyncPaused() || _isQuotaBlocked())) {
           falhas.push({ table, count: batchItems.length - offset, error: new Error(_isSyncPaused() ? 'Sincronização pausada pelo utilizador.' : 'Limite de quota atingido.') });
           break;
         }
@@ -1721,6 +1729,65 @@
       }
     }
     return { enviados, falhas };
+  }
+
+  function _agendarNovaTentativaNotasImportadas(delay) {
+    if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+    _priorityNotesRetryTimer = setTimeout(() => {
+      _priorityNotesRetryTimer = null;
+      sincronizarNotasImportadas({ retry: true }).catch(error =>
+        console.warn('[SGE-SYNC] Nova tentativa prioritária das notas importadas falhou:', error)
+      );
+    }, Math.max(1000, Number(delay) || 5000));
+  }
+
+  async function sincronizarNotasImportadas(options = {}) {
+    if (_priorityNotesFlush) return _priorityNotesFlush;
+    _priorityNotesFlush = (async () => {
+      await _loadPersistedWriteQueue();
+      const items = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._sgeImportedNote === true
+      );
+      if (!items.length) {
+        _priorityNotesRetryDelay = 5000;
+        if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+        _priorityNotesRetryTimer = null;
+        return { enviados: 0, falhas: [], pendentes: 0 };
+      }
+      if (!_currentUser()) {
+        return { enviados: 0, falhas: [], pendentes: items.length, skipped: true, reason: 'no-session' };
+      }
+      if (!_SB() || !_isOnline()) {
+        _agendarNovaTentativaNotasImportadas(_priorityNotesRetryDelay);
+        _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
+        return { enviados: 0, falhas: [{ table: 'notas', count: items.length, error: new Error('Sem ligação ou cliente Supabase disponível.') }], pendentes: items.length, offline: true };
+      }
+      const result = await _sendLocalRecords(items, { priorityNotes: true });
+      if (result.falhas.length) {
+        const messages = result.falhas.map(item => String(item.error && item.error.message || '')).join(' ');
+        const transient = /network|fetch|timeout|offline|unavailable|temporar|502|503|504|429|resource|geração de segurança|cliente supabase/i.test(messages);
+        if (transient) {
+          _agendarNovaTentativaNotasImportadas(_priorityNotesRetryDelay);
+          _priorityNotesRetryDelay = Math.min(_priorityNotesRetryDelay * 2, 60000);
+        } else {
+          console.error('[SGE-SYNC] Notas importadas permanecem pendentes; erro não transitório requer verificação:', messages);
+        }
+      }
+      const restantes = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._sgeImportedNote === true
+      ).length;
+      if (!result.falhas.length && restantes === 0) {
+        _priorityNotesRetryDelay = 5000;
+        if (_priorityNotesRetryTimer) clearTimeout(_priorityNotesRetryTimer);
+        _priorityNotesRetryTimer = null;
+      } else if (!result.falhas.length && restantes > 0) {
+        // Uma edição concorrente pode ter substituído a versão enviada enquanto
+        // o lote estava em trânsito; voltar a ler a fila e enviar a versão actual.
+        _agendarNovaTentativaNotasImportadas(1000);
+      }
+      return { ...result, pendentes: restantes };
+    })().finally(() => { _priorityNotesFlush = null; });
+    return _priorityNotesFlush;
   }
 
   async function _flushLocalWriteQueue(silent) {
@@ -2047,6 +2114,7 @@
   // agenda novas tentativas sem eliminar nem descartar as filas locais.
   window.addEventListener('online', () => {
     console.log('[SGE-SYNC] Ligação restaurada. Os dados locais permanecem intactos; use ☁️ Sync para sincronizar.');
+    _agendarNovaTentativaNotasImportadas(1000);
   });
 
   // Re-sincronizar após login (throttle resetado — login é sempre uma sessão nova)
@@ -2071,6 +2139,7 @@
     sincronizarAgora: sincronizacaoInicial,
     sincronizarTudo,
     sincronizarNotasIncremental,
+    sincronizarNotasImportadas,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
