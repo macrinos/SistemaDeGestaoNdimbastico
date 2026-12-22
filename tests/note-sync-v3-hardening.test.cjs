@@ -110,7 +110,7 @@ test('filas antigas são reconciliadas com leitura remota antes de reconstruir a
   assert.match(source, /_syncLegacyNeedsReconcile/);
   assert.match(source, /from\('notas'\)[\s\S]*?select\('id,data'\)/);
   assert.match(source, /_syncExpectedFields: expected/);
-  assert.match(source, /_persistQueueItem\(item\)/);
+  assert.match(source, /_persistQueueItem\(reconciledItem\)/);
   assert.doesNotMatch(source, /Volte a guardar as classificações pendentes antes de sincronizar/);
 });
 
