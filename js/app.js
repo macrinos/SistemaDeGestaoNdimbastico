@@ -4689,7 +4689,8 @@ function _sgeSincronizarNotasEmSegundoPlano(){
   },0);
 }
 
-// Função auxiliar de lançamento: Supabase imediato, IndexedDB como cache/fila offline.
+// Função auxiliar da Mini-Pauta: guardar imediatamente no IndexedDB e
+// deixar o envio ao Supabase para o botão de sincronização por lote.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
   if (!aid || !disc || !ano || !campo) return null;
@@ -4729,11 +4730,14 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
-  const _resultadoGravacao = await _guardarNotaNoServidor(n);
-  n = _resultadoGravacao.nota;
-  if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
-    toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Será necessário sincronizar novamente.', 'warning', 7000);
+  // dbPut aplica _syncPending e persiste a entrada na fila durável.
+  // Não fazer getSession/upsert por cada campo: o botão envia as notas em lote.
+  await dbPut('notas', n);
+  n = await dbGet('notas', id);
+  if (!n || n._syncPending !== true) {
+    throw new Error('A nota foi guardada, mas não ficou registada na fila de sincronização. Tente novamente.');
   }
+  _sgeNotificarNotaActualizada(n, 'local-pendente');
   // Flash visual na célula activa
   if (typeof _flashCell === 'function') {
     const _el = document.activeElement;
