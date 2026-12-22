@@ -73,7 +73,7 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
   assert.match(migration, /n\.data\s*\|\|\s*v_fields/);
   assert.match(migration, /IF v_expected IS NULL THEN[\s\S]*?UPDATE public\.notas AS n[\s\S]*?RETURNING n\.data INTO v_data[\s\S]*?INSERT INTO public\.notas/);
   assert.match(migration, /IS NOT DISTINCT FROM COALESCE\(v_expected/);
-  assert.match(migration, /n\.data ->> '_updatedAt'[\s\S]*?<= v_updated_at/);
+  assert.match(migration, /jsonb_typeof\(n\.data -> '_updatedAt'\)[\s\S]*?<= v_updated_at/);
   assert.match(migration, /ON CONFLICT \(id\) DO NOTHING/);
   assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
   assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
