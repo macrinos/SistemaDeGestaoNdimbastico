@@ -430,6 +430,36 @@ const dbPutInternal = async (store, obj, remote = false) => {
   return result;
 };
 const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
+// Compare-and-set atómica para confirmações de sincronização: só substitui
+// a nota se nenhuma gravação local tiver mudado o identificador de mutação.
+const dbPutIfMutationMatches = async (store, key, expectedMutationId, obj) => {
+  await ensureDB();
+  if (!DB.objectStoreNames.contains(store)) throw new Error('Store ' + store + ' não existe na IndexedDB.');
+  return new Promise((resolve, reject) => {
+    let matched = false;
+    let transaction;
+    try {
+      transaction = DB.transaction(store, 'readwrite');
+      const objectStore = transaction.objectStore(store);
+      const request = objectStore.get(key);
+      request.onsuccess = () => {
+        const current = request.result;
+        if (!current || !expectedMutationId ||
+            String(current._syncMutationId || '') !== String(expectedMutationId)) return;
+        matched = true;
+        objectStore.put(obj);
+      };
+      request.onerror = () => {
+        try { transaction.abort(); } catch (_) {}
+        reject(request.error || new Error('Não foi possível validar a versão local da nota.'));
+      };
+      transaction.oncomplete = () => resolve(matched);
+      transaction.onerror = () => reject(transaction.error || new Error('Falha ao confirmar a versão local da nota.'));
+      transaction.onabort = () => reject(transaction.error || new Error('A confirmação local da nota foi cancelada.'));
+    } catch (error) { reject(error); }
+  });
+};
+window.dbPutIfMutationMatches = dbPutIfMutationMatches;
 const dbPut = (store, obj) => dbPutInternal(store, obj, false);
 const dbDel = async (store, key) => {
   const anterior = (store === 'alunos' || store === 'notas') ? await dbGet(store, key) : null;
