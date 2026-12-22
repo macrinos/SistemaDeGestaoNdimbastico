@@ -395,9 +395,11 @@ const dbGet = async (store, key) => {
     });
   } catch(error) { return null; }
 };
-const dbPutInternal = async (store, obj, remoto = false) => {
+const dbPutInternal = async (store, obj, remote = false) => {
   const syncApi = window.SGESync;
-  remoto = !!remoto;
+  // A supressão legada continua válida para outras stores, mas nunca pode
+  // classificar uma gravação local de nota como remota.
+  const remoto = !!remote || (!!window.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas');
   let anterior = null;
   if (!remoto && store === 'notas' && obj && obj.id) {
     await ensureDB();
@@ -2479,7 +2481,8 @@ async function syncFromSupabase(silent, options) {
       try {
         const existe = await dbGet(store, id);
         if (existe) return false;
-        await dbPut(store, data);
+        if (store === 'notas') await dbPutRemote(store, data);
+        else await dbPut(store, data);
         return true;
       } catch(e) { return false; }
     };
