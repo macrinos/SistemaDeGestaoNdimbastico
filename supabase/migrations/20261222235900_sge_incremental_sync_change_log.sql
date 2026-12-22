@@ -53,7 +53,18 @@ create policy sge_sync_changes_select_visible
       when table_name = 'scope' then
         coalesce(private.is_admin(), false)
         or scope_user_id = (select auth.uid())
-        or (scope_user_id is null and coalesce(private.is_active_staff(), false))
+        or (
+          scope_user_id is null
+          and record_id <> '*'
+          and coalesce(private.is_active_staff(), false)
+          and (
+            not coalesce(private.sge_is_active_teacher(), false)
+            or coalesce(private.teacher_has_assignment(old_classe, old_turma, null), false)
+            or coalesce(private.teacher_has_assignment(new_classe, new_turma, null), false)
+            or coalesce(private.teacher_has_council(old_classe, old_turma), false)
+            or coalesce(private.teacher_has_council(new_classe, new_turma), false)
+          )
+        )
 
       else
         coalesce(private.is_active_staff(), false)
@@ -135,8 +146,15 @@ begin
          )
        )
      ) then
-    insert into public.sge_sync_changes (table_name, record_id, operation, scope_user_id)
-    values ('scope', '*', 'UPDATE', null);
+    insert into public.sge_sync_changes (
+      table_name, record_id, operation, scope_user_id,
+      old_classe, new_classe, old_turma, new_turma
+    )
+    values (
+      'scope', v_record_id, tg_op, null,
+      v_old ->> 'classe', v_new ->> 'classe',
+      v_old ->> 'turma', v_new ->> 'turma'
+    );
   end if;
 
   -- Mudanças de papel/conselho no registo users também alteram o âmbito de acesso.
