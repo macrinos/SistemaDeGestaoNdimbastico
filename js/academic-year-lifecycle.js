@@ -770,7 +770,7 @@ async function listArchives(){
  if(!host)throw new Error('Área de consulta dos arquivos anuais não encontrada.');
  host.textContent='A consultar arquivos anuais…';
  const result=await rawClient().from('academic_year_archives')
-  .select('id,closure_id,file_name,sha256,file_size_bytes,archive_status,uploaded_at,verified_at,is_test_archive')
+  .select('id,closure_id,storage_path,file_name,sha256,file_size_bytes,manifest,archive_status,uploaded_at,verified_at,is_test_archive')
   .eq('archive_status','verified').order('uploaded_at',{ascending:false});
  if(result.error)throw result.error;
  const archives=Array.isArray(result.data)?result.data:[];
