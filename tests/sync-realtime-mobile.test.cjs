@@ -151,7 +151,7 @@ test('cursor incremental não mascara cache operacional incompleta e reconstrói
   assert.match(source, /async function _syncCacheNeedsBootstrap\(client, ano\)/);
   assert.match(source, /select\('id', \{ count: 'exact', head: true \}\)/);
   assert.match(source, /localCount < Number\(count \|\| 0\)/);
-  assert.match(source, /if \(delta\\.requiresBootstrap\)/);
-  assert.match(source, /localStorage\\.removeItem\(cursorKey\)/);
+  assert.match(source, /if \(delta\.requiresBootstrap\)/);
+  assert.match(source, /localStorage\.removeItem\(cursorKey\)/);
   assert.match(source, /A reconstruir os dados a partir da base de dados/);
 });
