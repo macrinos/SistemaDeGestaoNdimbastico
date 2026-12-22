@@ -1449,7 +1449,10 @@
   }
 
   async function _loadPersistedWriteQueue() {
-    const persisted = await _dbAll('sync_queue').catch(() => []);
+    // A fila é dado de segurança: uma falha de leitura não pode ser confundida
+    // com uma fila vazia antes de limpar a cache de outra conta.
+    const lerEstrito = typeof window.dbAllStrict === 'function' ? window.dbAllStrict : _dbAll;
+    const persisted = await lerEstrito('sync_queue');
     for (const item of persisted || []) {
       if (!item || !item.table || !item.store || !item.data || !item.id) continue;
       const prefix = item.table + '/';
@@ -1475,7 +1478,7 @@
     try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
     if (!backfillDone) {
       for (const store of Object.keys(_STORE_TO_TABLE)) {
-        const rows = await _dbAll(store).catch(() => []);
+        const rows = await lerEstrito(store);
         for (const obj of rows || []) {
           if (!obj || !obj._syncPending || !_canSyncStore(store, obj)) continue;
           const id = _storeRecordId(store, obj);
