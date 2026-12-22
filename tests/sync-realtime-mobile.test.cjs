@@ -167,10 +167,12 @@ test('bootstrap mobile usa o ano lectivo remoto antes de filtrar alunos e notas'
   const start = source.indexOf('async function sincronizacaoInicial(options = {})');
   const end = source.indexOf('// HELPERS DE PERMISSÕES', start);
   const body = source.slice(start, end);
-  const remoteConfig = body.indexOf("const [cfgSnap, configSnap] = await Promise.all");
-  const remoteYear = body.indexOf("const ano = String(", remoteConfig);
-  const operationalFetch = body.indexOf("const [alunosSnap, notasSnap, usersSnap] = await Promise.all", remoteYear);
-  assert.ok(remoteConfig >= 0 && remoteYear > remoteConfig && operationalFetch > remoteYear,
-    'as configurações e o ano remoto devem ser lidos antes dos alunos e das notas');
-  assert.match(body, /mainCfg && mainCfg\.v && mainCfg\.v\.ano/);
+  const remoteConfig = body.indexOf("await client.from('cfg')");
+  const cacheCheck = body.indexOf("_syncCacheNeedsBootstrap(client, anoActivo)");
+  const bootstrapConfig = body.indexOf("const [cfgSnap, configSnap] = await Promise.all");
+  const operationalFetch = body.indexOf("const [alunosSnap, notasSnap, usersSnap] = await Promise.all");
+  assert.ok(remoteConfig >= 0 && cacheCheck > remoteConfig && bootstrapConfig > cacheCheck && operationalFetch > bootstrapConfig,
+    'o ano remoto deve ser conhecido antes de validar o cursor e consultar alunos/notas');
+  assert.match(body, /const anoActivo = String\(remoteYear/);
+  assert.match(body, /const ano = String\(remoteYear/);
 });
