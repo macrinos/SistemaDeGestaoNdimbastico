@@ -728,19 +728,19 @@ function parseXl(ws){
  const rows=[];ws.eachRow({includeEmpty:true},(row,r)=>{const cells=[];row.eachCell({includeEmpty:true},(cell,i)=>cells[i]=txt(cell.value).trim());rows.push({r,cells});});
  const B=[];
  rows.forEach(({r,cells})=>cells.forEach((value,col)=>{
-  const marker=String(value||'').match(/NOME DO PROFESSOR:\\s*(.*)/i);if(!marker)return;
+  const marker=String(value||'').match(/NOME DO PROFESSOR:\s*(.*)/i);if(!marker)return;
   const nome=(marker[1]||cells[col+1]||'').trim();if(!nome)return;
   const block={nome,disc:'',g:[]},end=Math.min(col+10,Math.max(...rows.map(x=>x.cells.length),col+1));
   let headerAt=-1;
   rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
    for(let j=col;j<end;j++){
     const text=String(item.cells[j]||'');
-    if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\\s*/i,'').trim();
+    if(/DISCIPLINA QUE LECCIONA:/i.test(text))block.disc=text.replace(/^.*?DISCIPLINA QUE LECCIONA:\s*/i,'').trim();
     if(/HORAS/i.test(text)&&/TEMPOS/i.test(text))headerAt=item.r;
    }
   });
   if(headerAt>=0)rows.filter(x=>x.r>headerAt&&x.r<=headerAt+14).forEach(item=>{
-   for(let j=col;j<end&&block.g.length<6;j++)if(/^\\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
+   for(let j=col;j<end&&block.g.length<6;j++)if(/^\d+º$/.test(String(item.cells[j]||'')))block.g.push([item.cells[j-1]||'',...[1,2,3,4,5].map(k=>item.cells[j+k]||'')]);
   });
   if(block.g.length)B.push(block);
  }));
