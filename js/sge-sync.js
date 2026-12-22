@@ -180,7 +180,7 @@
     if (!(await _ensureResetGeneration())) return { ok: false, enviados: 0, falhas: 1, blocked: true };
     // Throttle: ignorar se a última sync foi há menos de 5 minutos
     const agora = Date.now();
-    if (!(options && options.manual) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
+    if (!(options && (options.manual || options.force)) && agora - _ultimaSyncCompleta < _SYNC_MIN_INTERVAL && _ultimaSyncCompleta > 0) {
       console.log(`[SGE-SYNC] ⏭️ Sync ignorada (última há ${Math.round((agora - _ultimaSyncCompleta)/1000)}s — mínimo: ${_SYNC_MIN_INTERVAL/1000}s)`);
       return { ok: false, skipped: true, reason: 'throttled' };
     }
@@ -190,6 +190,31 @@
     _syncEmCurso = true;
 
     try {
+      const client = fb.db && fb.db._supabaseClient;
+      if (!client || typeof client.from !== 'function') {
+        throw new Error('Cliente Supabase indisponível para sincronização incremental.');
+      }
+      const cursorKey = _syncChangeCursorKey();
+      const cursorRaw = localStorage.getItem(cursorKey);
+      const anoActivo = window.S && window.S.ano ? String(window.S.ano) : '';
+      if (cursorRaw !== null && /^\d+$/.test(String(cursorRaw))) {
+        const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
+        if (delta.requiresBootstrap) {
+          _ultimaSyncCompleta = 0;
+          return { ...delta, ok: true, incremental: true };
+        }
+        _ultimaSyncCompleta = Date.now();
+        _ultimaVerificacaoComparativa = Date.now();
+        _setLastSyncAt(Date.now());
+        if (delta.aplicados) {
+          _syncLog('✅', 'Sincronização incremental concluída — ' + delta.aplicados + ' alteração(ões) recebida(s).', 'success');
+        } else {
+          _syncLog('✅', 'Tudo actualizado. Não existem alterações remotas novas.', 'success');
+        }
+        return { ...delta, ok: true, incremental: true };
+      }
+      const bootstrapWatermark = await _readSyncChangeWatermark(client);
+
       // ────────────────────────────────────────────────────────────
       // ETAPA 1 — Conectar
       // ────────────────────────────────────────────────────────────
@@ -382,6 +407,12 @@
         await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
       }
 
+      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
+      if (deltaInicial.requiresBootstrap) {
+        try { localStorage.removeItem(cursorKey); } catch(_) {}
+        return { ...deltaInicial, ok: true, requiresBootstrap: true };
+      }
+      try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
       _invalidarCache();
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
@@ -1036,7 +1067,7 @@
         _localWriteQueue.clear();
 
         const stores = [
-          'alunos','notas','users','cfg','historico','sync_deletions',
+          'alunos','notas','users','cfg','historico','sync_deletions','sync_queue',
           'teachers','teacher_permissions','academic_history_students',
           'academic_history_grades','academic_history_enrollments',
           'academic_history_imports','academic_history_import_rows',
@@ -1072,7 +1103,9 @@
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
             const key = localStorage.key(i);
-            if (key && key.startsWith('sge_sync_pending_')) localStorage.removeItem(key);
+            if (key && (key.startsWith('sge_sync_pending_') ||
+                        key.startsWith(_SYNC_CURSOR_PREFIX) ||
+                        key === _SYNC_QUEUE_BACKFILL_KEY)) localStorage.removeItem(key);
           }
         } catch (error) {
           throw new Error('Não foi possível limpar as filas locais pendentes: ' + (error.message || error));
@@ -1145,6 +1178,320 @@
     } catch (_) { return false; }
   }
 
+  const _SYNC_CURSOR_PREFIX = 'sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_';
+  const _SYNC_QUEUE_BACKFILL_KEY = 'sge_sync_queue_backfill_v1_rqmkhnzuovpcgrsbbcdm';
+
+  function _syncChangeCursorKey() {
+    const user = _currentUser();
+    const uid = String(user && user.id || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const year = String((window.S && window.S.ano) || 'all').replace(/[^a-zA-Z0-9_-]/g, '_');
+    return _SYNC_CURSOR_PREFIX + uid + '_' + year;
+  }
+
+  async function _readSyncChangeWatermark(client) {
+    const { data, error } = await client.rpc('sge_sync_change_watermark');
+    if (error) {
+      throw new Error('A sincronização incremental ainda não está preparada no servidor. Aplique primeiro a migração sge_incremental_sync_change_log. Detalhe: ' + error.message);
+    }
+    return Math.max(0, Number(data) || 0);
+  }
+
+  function _applyRemoteCfgRecord(id, data) {
+    if (!data) return;
+    if (id === 'main' && data.v) {
+      if (typeof window._sgeApplyRemoteSettings === 'function') {
+        window._sgeApplyRemoteSettings(data.v);
+      } else {
+        window.S = { ...(window.S || {}), ...data.v };
+        if (!window.S.margens) window.S.margens = { top:'10mm', bot:'10mm', left:'10mm', right:'10mm' };
+        if (window.S.insignia) _aplicarInsignia(window.S.insignia);
+        if (typeof window.applySettings === 'function') try { window.applySettings(); } catch(e) {}
+      }
+    }
+    if (id === 'main_insignia' && data.insignia) {
+      window.S = window.S || {};
+      window.S.insignia = data.insignia;
+      _aplicarInsignia(data.insignia);
+    }
+    if (id === 'desistidos_bloqueio') {
+      window._mpDesistidosBloqueados = !!data.bloqueado;
+    }
+  }
+
+  async function _applySyncChangeLog(client, cursor, ano) {
+    const cursorInicial = Math.max(0, Number(cursor) || 0);
+    const watermark = await _readSyncChangeWatermark(client);
+    let cursorMax = cursorInicial;
+    let offset = 0;
+    let total = 0;
+    const latest = new Map();
+
+    while (watermark > cursorInicial) {
+      const { data, error } = await client.from('sge_sync_changes')
+        .select('seq,table_name,record_id,operation,old_ano_lectivo,new_ano_lectivo,scope_user_id,created_at')
+        .gt('seq', String(cursorInicial))
+        .lte('seq', String(watermark))
+        .order('seq', { ascending: true })
+        .range(offset, offset + 499);
+      if (error) throw new Error('Não foi possível consultar as alterações incrementais: ' + error.message);
+      const page = data || [];
+      total += page.length;
+
+      for (const event of page) {
+        if (!event || !event.record_id || !event.table_name) continue;
+        const seq = Number(event.seq) || 0;
+        if (seq > cursorMax) cursorMax = seq;
+        if ((event.table_name === 'alunos' || event.table_name === 'notas') && ano &&
+            String(event.old_ano_lectivo || '') !== String(ano) &&
+            String(event.new_ano_lectivo || '') !== String(ano)) continue;
+        latest.set(event.table_name + '/' + String(event.record_id), event);
+      }
+
+      if (page.length < 500 || total >= 50000) break;
+      offset += page.length;
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    cursorMax = Math.max(cursorMax, watermark);
+
+    const currentUser = _currentUser();
+    const scopeEvents = [...latest.values()].filter(event => event.table_name === 'scope');
+    const scopeChanged = !_isAdmin() && currentUser && scopeEvents.some(event =>
+      event.scope_user_id && String(event.scope_user_id) === String(currentUser.id)
+    );
+
+    if (scopeChanged) {
+      for (const store of ['alunos','notas']) {
+        const rows = await _dbAll(store).catch(() => []);
+        for (const row of rows || []) {
+          if (row && row.id) await _dbDel(store, row.id).catch(() => {});
+        }
+        _invalidarCache(store);
+      }
+      for (const store of ['alunos','notas']) {
+        for (const item of await _dbAll('sync_queue').catch(() => [])) {
+          if (item && item.store === store && item.id) {
+            _localWriteQueue.delete(item.table + '/' + item.recordId);
+            await _dbDel('sync_queue', item.id).catch(() => {});
+          }
+        }
+        for (const item of await _dbAll('sync_deletions').catch(() => [])) {
+          if (item && item.store === store && item.id) await _dbDel('sync_deletions', item.id).catch(() => {});
+        }
+      }
+      for (const [key, item] of _localWriteQueue) {
+        if (item && (item.store === 'alunos' || item.store === 'notas')) _localWriteQueue.delete(key);
+      }
+      const uid = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const prefix = _SYNC_CURSOR_PREFIX + uid + '_';
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i);
+          if (key && key.startsWith(prefix)) localStorage.removeItem(key);
+        }
+      } catch(_) {}
+      return { ok: true, recebidos: total, aplicados: 0, cursor: cursorMax, requiresBootstrap: true };
+    }
+
+    // Alterações de turma/classe de um aluno invalidam apenas esse aluno e
+    // as respectivas notas; os restantes registos locais e pendentes mantêm-se.
+    if (!_isAdmin()) for (const event of scopeEvents) {
+      if (event.scope_user_id || !event.record_id || event.record_id === '*') continue;
+      const alunoId = String(event.record_id);
+      _localWriteQueue.delete('alunos/' + alunoId);
+      await _dbDel('sync_queue', 'alunos/' + alunoId).catch(() => {});
+      await _dbDel('alunos', alunoId).catch(() => {});
+      const notasLocais = await _dbAll('notas').catch(() => []);
+      const notasAfetadas = new Set();
+      for (const nota of notasLocais || []) {
+        if (!nota || String(nota.alunoId || '') !== alunoId) continue;
+        const notaId = String(nota.id || '');
+        if (notaId) {
+          notasAfetadas.add(notaId);
+          _localWriteQueue.delete('notas/' + notaId);
+          await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
+          await _dbDel('notas', notaId).catch(() => {});
+        }
+      }
+      const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
+      for (const item of eliminacoes || []) {
+        if (!item || !item.id) continue;
+        if ((item.store === 'notas' && notasAfetadas.has(String(item.recordId))) ||
+            (item.store === 'alunos' && String(item.recordId) === alunoId)) {
+          await _dbDel('sync_deletions', item.id).catch(() => {});
+        }
+      }
+      _invalidarCache('alunos');
+      _invalidarCache('notas');
+    }
+
+    const grouped = new Map();
+    for (const event of latest.values()) {
+      if (!['alunos','notas','users','historico','cfg','config'].includes(event.table_name)) continue;
+      if (!grouped.has(event.table_name)) grouped.set(event.table_name, []);
+      grouped.get(event.table_name).push(event);
+    }
+
+    let aplicados = 0;
+    const alteradas = new Set();
+    for (const [table, events] of grouped) {
+      const remoteById = new Map();
+      const ids = events.filter(event => event.operation !== 'DELETE')
+        .map(event => String(event.record_id));
+      for (let i = 0; i < ids.length; i += 100) {
+        const batchIds = [...new Set(ids.slice(i, i + 100))];
+        if (!batchIds.length) continue;
+        const { data, error } = await client.from(table).select('id,data').in('id', batchIds);
+        if (error) throw new Error('Não foi possível obter alterações de ' + table + ': ' + error.message);
+        (data || []).forEach(row => {
+          if (row && row.id) remoteById.set(String(row.id), {
+            ...(row.data && typeof row.data === 'object' ? row.data : {}),
+            id: String(row.id)
+          });
+        });
+      }
+
+      for (const event of events) {
+        const id = String(event.record_id);
+        const remote = remoteById.get(id) || null;
+        let store = table;
+        let localId = id;
+
+        if (table === 'config') {
+          store = 'cfg';
+          localId = 'config_' + id;
+        }
+        if (table === 'cfg') store = 'cfg';
+
+        if (event.operation === 'DELETE' || !remote) {
+          const pendingLocal = await _dbGet(store, localId).catch(() => null);
+          const localTsRaw = pendingLocal && (pendingLocal._updatedAt || pendingLocal.updatedAt || pendingLocal.updated_at);
+          const localTs = typeof localTsRaw === 'number' ? localTsRaw : (Date.parse(localTsRaw || '') || 0);
+          const eventTs = Date.parse(event.created_at || '') || 0;
+          if (pendingLocal && pendingLocal._syncPending && localTs > eventTs) continue;
+          if (table === 'users' && _currentUser() && String(_currentUser().id) === id) {
+            _bloquearUtilizadorAtual('A sua conta foi eliminada pelo administrador.\nContacte o administrador da escola.');
+            continue;
+          }
+          if (table === 'config' && _isAdmin()) {
+            try { localStorage.removeItem(_customConfigStorageKey('config', id)); } catch(_) {}
+            _localWriteQueue.delete('config/' + id);
+          }
+          if (table === 'alunos') {
+            const notasLocais = await _dbAll('notas').catch(() => []);
+            for (const nota of notasLocais || []) {
+              if (!nota || String(nota.alunoId || '') !== id || !nota.id) continue;
+              const notaId = String(nota.id);
+              _localWriteQueue.delete('notas/' + notaId);
+              await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
+              await _dbDel('notas', notaId).catch(() => {});
+            }
+            alteradas.add('notas');
+          }
+          if (['alunos','notas','users','historico','cfg','config'].includes(table)) {
+            _localWriteQueue.delete(table + '/' + id);
+            await _dbDel('sync_queue', table + '/' + id).catch(() => {});
+            await _dbDel(store, localId).catch(() => {});
+            alteradas.add(store);
+            aplicados++;
+          }
+          continue;
+        }
+
+        const local = await _dbGet(store, localId).catch(() => null);
+        if (local && local._syncPending) continue;
+        if (table === 'config' && _isAdmin()) {
+          const customKey = _customConfigStorageKey('config', id);
+          if (localStorage.getItem(customKey)) continue;
+        }
+
+        if (table === 'users') {
+          if (typeof window._sgeUpsertRemoteUser === 'function') {
+            await window._sgeUpsertRemoteUser(remote).catch(error => {
+              console.warn('[SGE-SYNC] Perfil remoto não aplicado:', id, error);
+              throw error;
+            });
+          } else {
+            await _dbPut('users', { ...remote, id, _syncPending: false });
+          }
+          const user = _currentUser();
+          if (user && String(user.id) === id && ['rejected','deleted','blocked'].includes(remote.status)) {
+            _bloquearUtilizadorAtual('O seu acesso ao sistema foi revogado pelo administrador.');
+          }
+          alteradas.add('users');
+        } else if (table === 'cfg') {
+          await _dbPut('cfg', { ...remote, k: id, id, _syncPending: false });
+          _applyRemoteCfgRecord(id, remote);
+          alteradas.add('cfg');
+        } else if (table === 'config') {
+          await _dbPut('cfg', { ...remote, k: localId, id: localId, _syncPending: false });
+          if (id === 'permissoes_professores') _aplicarPermissoesLocalmente(remote);
+          alteradas.add('cfg');
+        } else {
+          await _dbPut(store, { ...remote, id, _syncPending: false });
+          alteradas.add(store);
+        }
+        aplicados++;
+      }
+    }
+
+    if (cursorMax > Number(cursor || 0)) {
+      try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
+    }
+    for (const store of alteradas) _invalidarCache(store);
+    if (alteradas.size) _recarregarTabAtiva([_activeTabId()]);
+    return { ok: true, recebidos: total, aplicados, cursor: cursorMax };
+  }
+
+  async function _persistQueueItem(item) {
+    if (!item || !item.table || !item.id) return;
+    const key = item.table + '/' + item.id;
+    await _dbPut('sync_queue', { ...item, recordId: String(item.id), id: key });
+  }
+
+  async function _loadPersistedWriteQueue() {
+    const persisted = await _dbAll('sync_queue').catch(() => []);
+    for (const item of persisted || []) {
+      if (!item || !item.table || !item.store || !item.data || !item.id) continue;
+      const prefix = item.table + '/';
+      const recordId = item.recordId
+        ? String(item.recordId)
+        : String(item.id).startsWith(prefix)
+          ? String(item.id).slice(prefix.length)
+          : String(item.id);
+      if (!recordId) continue;
+      const restored = {
+        store: item.store, table: item.table,
+        id: recordId, recordId, data: item.data
+      };
+      _localWriteQueue.set(item.table + '/' + recordId, restored);
+      if (!item.recordId || String(item.id) !== prefix + recordId) {
+        await _persistQueueItem(restored).catch(error =>
+          console.warn('[SGE-SYNC] Não foi possível actualizar o formato da fila pendente:', error)
+        );
+      }
+    }
+
+    let backfillDone = false;
+    try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
+    if (!backfillDone) {
+      for (const store of Object.keys(_STORE_TO_TABLE)) {
+        const rows = await _dbAll(store).catch(() => []);
+        for (const obj of rows || []) {
+          if (!obj || !obj._syncPending || !_canSyncStore(store, obj)) continue;
+          const id = _storeRecordId(store, obj);
+          if (!id) continue;
+          const table = _STORE_TO_TABLE[store];
+          const key = table + '/' + id;
+          const item = { store, table, id: String(id), data: obj };
+          _localWriteQueue.set(key, item);
+          await _persistQueueItem(item);
+        }
+      }
+      try { localStorage.setItem(_SYNC_QUEUE_BACKFILL_KEY, '1'); } catch(_) {}
+    }
+    return _localWriteQueue.size;
+  }
+
   function _canSyncStore(store, obj) {
     if (!_STORE_TO_TABLE[store]) return false;
     // A tabela users só permite escrita a administradores; admitir apenas
@@ -1157,13 +1504,16 @@
   }
 
   function _queueLocalRecord(store, obj) {
-    if (!_canSyncStore(store, obj)) return;
+    if (!_canSyncStore(store, obj)) return Promise.resolve();
     const id = _storeRecordId(store, obj);
-    if (!id) return;
+    if (!id) return Promise.resolve();
     const table = _STORE_TO_TABLE[store];
-    _localWriteQueue.set(table + '/' + id, { store, table, id, data: obj });
-    // A fila fica persistida localmente e será reconciliada no intervalo configurado
-    // ou através da sincronização manual.
+    const item = { store, table, id: String(id), data: obj };
+    _localWriteQueue.set(table + '/' + id, item);
+    return _persistQueueItem(item).catch(error => {
+      console.error('[SGE-SYNC] Não foi possível persistir a fila local:', error);
+      try { localStorage.removeItem(_SYNC_QUEUE_BACKFILL_KEY); } catch(_) {}
+    });
   }
 
   const _customConfigStorageKey = (table, id) => 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_' + table + '_' + id;
@@ -1175,6 +1525,7 @@
     catch (error) { console.error('[SGE-SYNC] Não foi possível persistir configuração pendente:', error); return false; }
     const item = { store: '__custom_config__', table, id: String(id), data: { ...data } };
     _localWriteQueue.set(table + '/' + id, item);
+    _persistQueueItem(item).catch(error => console.warn('[SGE-SYNC] Fila de configuração não persistida:', error));
     return true;
   }
 
@@ -1185,6 +1536,7 @@
         const raw = localStorage.getItem(key);
         if (raw && JSON.stringify(JSON.parse(raw)) === JSON.stringify(item.data)) localStorage.removeItem(key);
       } catch(e) {}
+      await _dbDel('sync_queue', item.table + '/' + item.id).catch(() => {});
       return;
     }
     if (!item || !item.data || !item.data._syncPending) return;
@@ -1192,6 +1544,7 @@
     if (!current || current._updatedAt !== item.data._updatedAt) return;
     const clean = _syncCleanRecord(current);
     await _dbPut(item.store, clean).catch(() => {});
+    await _dbDel('sync_queue', item.table + '/' + item.id).catch(() => {});
   }
 
   async function sincronizarNotasIncremental(options = {}) {
@@ -1201,51 +1554,15 @@
     if (!client || typeof client.from !== 'function' || !_isOnline()) {
       return { ok: false, recebidos: 0, skipped: true, reason: 'offline-or-unavailable' };
     }
-    const cursorKey = 'sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm';
-    const cursorInicial = Math.max(0, Number(localStorage.getItem(cursorKey) || 0) || 0);
-    const ano = window.S && window.S.ano ? String(window.S.ano) : '';
-    const locais = await _dbAll('notas');
-    const localPorId = new Map((locais || []).filter(n => n && n.id).map(n => [String(n.id), n]));
-    let cursorMax = cursorInicial, recebidos = 0, aplicados = 0, offset = 0, total = 0;
-
-    while (true) {
-      let request = client.from('notas').select('id,data').order('id', { ascending: true });
-      if (ano) request = request.filter('data->>anoLectivo', 'eq', ano);
-      if (cursorInicial > 0) request = request.filter('data->>_updatedAt', 'gt', String(cursorInicial));
-      const { data, error } = await request.range(offset, offset + 499);
-      if (error) throw new Error('Não foi possível verificar notas novas: ' + error.message);
-      const page = data || [];
-      recebidos += page.length;
-      total += page.length;
-      const writes = [];
-
-      for (const row of page) {
-        if (!row || !row.id) continue;
-        const id = String(row.id);
-        const remote = { ...(row.data && typeof row.data === 'object' ? row.data : {}), id };
-        const remoteValue = remote._updatedAt || remote.updatedAt || remote.updated_at;
-        const remoteTs = typeof remoteValue === 'number' ? remoteValue : (Date.parse(remoteValue || '') || Number(remoteValue) || 0);
-        if (remoteTs > cursorMax) cursorMax = remoteTs;
-        const local = localPorId.get(id);
-        if (local && local._syncPending) continue;
-        const localValue = local && (local._updatedAt || local.updatedAt || local.updated_at);
-        const localTs = typeof localValue === 'number' ? localValue : (Date.parse(localValue || '') || Number(localValue) || 0);
-        if (!local || (remoteTs >= localTs && !_syncRecordsEqual(local, remote))) {
-          writes.push(_dbPut('notas', { ...remote, _syncPending: false }));
-          localPorId.set(id, remote);
-        }
-      }
-      if (writes.length) { await Promise.all(writes); aplicados += writes.length; }
-      if (page.length < 500 || total >= 50000) break;
-      offset += page.length;
-      await new Promise(resolve => setTimeout(resolve, 0));
-    }
-    if (!cursorMax && !cursorInicial) cursorMax = Date.now();
-    if (cursorMax > cursorInicial) {
-      try { localStorage.setItem(cursorKey, String(cursorMax)); } catch(_) {}
-    }
-    if (aplicados) _invalidarCache('notas');
-    return { ok: true, recebidos, aplicados, cursor: cursorMax };
+    const cursorKey = _syncChangeCursorKey();
+    const cursorRaw = localStorage.getItem(cursorKey);
+    if (cursorRaw === null) return sincronizacaoInicial({ ...options, manual: true });
+    const result = await _applySyncChangeLog(
+      client,
+      Math.max(0, Number(cursorRaw) || 0),
+      window.S && window.S.ano ? String(window.S.ano) : ''
+    );
+    return { ...result, ok: true, incremental: true };
   }
 
   async function _sendLocalRecords(items) {
@@ -1314,6 +1631,7 @@
                 if (item.store === 'cfg') restored.k = String(item.id);
                 await _dbPut(item.store, restored);
                 _localWriteQueue.delete(table + '/' + item.id);
+                await _dbDel('sync_queue', table + '/' + item.id).catch(() => {});
                 _invalidarCache(item.store);
                 console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + table + '/' + item.id);
                 continue;
@@ -1357,13 +1675,14 @@
   async function _flushLocalWriteQueue(silent) {
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_localWriteFlush) return _localWriteFlush;
-    if (_fullSyncPromise) {
+    if (_fullSyncPromise || _syncEmCurso) {
       clearTimeout(_localWriteTimer);
       _localWriteTimer = setTimeout(() => {
         if (_getAutoSyncIntervalMs() > 0) _flushLocalWriteQueue(true);
       }, 1800);
       return { enviados: 0, falhas: [] };
     }
+    await _loadPersistedWriteQueue();
     if (!_SB() || !_isOnline() || !_currentUser() || _isSyncPaused() || _isQuotaBlocked() || _localWriteQueue.size === 0) return { enviados: 0, falhas: [] };
     _localWriteFlush = (async () => {
       const items = [..._localWriteQueue.values()];
@@ -1392,8 +1711,8 @@
   }
 
   function _registerLocalWrite(store, obj) {
-    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return;
-    _queueLocalRecord(store, obj);
+    if (window.__SGE_SUPPRESS_AUTO_SYNC || !_canSyncStore(store, obj)) return Promise.resolve();
+    return _queueLocalRecord(store, obj);
   }
 
   // Eliminações offline: tombstones persistentes para não perder deletes
@@ -1503,6 +1822,8 @@
     if (!table || !_canSyncStore(store, { id: String(id) })) return false;
     const user = _currentUser();
     if (store === 'alunos' && (!user || user.role !== 'admin')) return false;
+    _localWriteQueue.delete(table + '/' + String(id));
+    _dbDel('sync_queue', table + '/' + String(id)).catch(() => {});
     const item = {
       id: table + '/' + String(id),
       store, table, recordId: String(id),
@@ -1536,29 +1857,37 @@
       const aEnviar = [];
       let totalLocal = 0;
 
+      if (opts.pendingOnly) {
+        await _loadPersistedWriteQueue();
+        for (const item of _localWriteQueue.values()) {
+          if (item && (item.store === '__custom_config__' ? _isAdmin() : _canSyncStore(item.store, item.data))) {
+            aEnviar.push(item);
+          }
+        }
+        totalLocal = aEnviar.length;
+      }
+
+      if (opts.pendingOnly && _isAdmin()) {
+        const customKey = _customConfigStorageKey('config', 'permissoes_professores');
+        try {
+          const raw = localStorage.getItem(customKey);
+          if (raw && !_localWriteQueue.has('config/permissoes_professores')) {
+            const localConfig = JSON.parse(raw);
+            aEnviar.push({ store: '__custom_config__', table: 'config', id: 'permissoes_professores', data: localConfig });
+          }
+        } catch(_) {}
+      }
+
       if (ss) ss.textContent = '☁️ A verificar dados locais e turmas...';
-      for (const store of stores) {
+      for (const store of (opts.pendingOnly ? [] : stores)) {
         const table = _STORE_TO_TABLE[store];
         const local = (await _dbAll(store).catch(() => [])) || [];
         totalLocal += local.length;
         if (ss) ss.textContent = '☁️ A verificar ' + store + ' (' + local.length + ' registo(s))...';
         if (!local.length) continue;
 
-        const localParaComparar = opts.pendingOnly
-          ? local.filter(obj => {
-              const id = _storeRecordId(store, obj);
-              return !!id && (!!obj._syncPending || _localWriteQueue.has(table + '/' + id));
-            })
-          : local;
+        const localParaComparar = local;
         if (!localParaComparar.length) continue;
-
-        if (opts.pendingOnly) {
-          for (const obj of localParaComparar) {
-            const id = _storeRecordId(store, obj);
-            if (id) aEnviar.push({ store, table, id: String(id), data: obj });
-          }
-          continue;
-        }
 
         const snap = await (fb.getDocsFromServer || fb.getDocs)(fb.collection(fb.db, table));
         const remotoPorId = new Map((snap.docs || []).map(d => {
@@ -1593,7 +1922,7 @@
         await new Promise(resolve => setTimeout(resolve, 0));
       }
 
-      if (_isAdmin()) {
+      if (_isAdmin() && !opts.pendingOnly) {
         const customKey = _customConfigStorageKey('config', 'permissoes_professores');
         try {
           const raw = localStorage.getItem(customKey);
@@ -1625,7 +1954,7 @@
       if (!opts.silent) {
         _toast(falhas
           ? '⚠️ ' + enviados + ' registos enviados. ' + falhas + ' lote(s) ficaram pendentes.'
-          : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + ' locais verificados.',
+          : '☁️ Sincronização concluída. ' + enviados + ' registo(s) enviados; ' + totalLocal + (opts.pendingOnly ? ' alteração(ões) pendente(s) verificadas.' : ' registo(s) locais verificados.'),
           falhas ? 'warning' : 'success', 6000);
       }
       _ultimaVerificacaoComparativa = Date.now();
@@ -1641,13 +1970,10 @@
   }
 
   async function temAlteracoesPendentes() {
+    await _loadPersistedWriteQueue();
     if (_localWriteQueue.size) return true;
     const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
     if ((eliminacoes || []).length) return true;
-    for (const store of Object.keys(_STORE_TO_TABLE)) {
-      const rows = await _dbAll(store);
-      if ((rows || []).some(obj => obj && obj._syncPending && _canSyncStore(store, obj))) return true;
-    }
     if (_isAdmin()) {
       const key = _customConfigStorageKey('config', 'permissoes_professores');
       try { if (localStorage.getItem(key)) return true; } catch (_) {}
@@ -1697,9 +2023,11 @@
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
+    carregarPendentes: _loadPersistedWriteQueue,
     registarConfigPendente,
     registarEliminacao,
     flushPendentes: async function (silent) {
+      await _loadPersistedWriteQueue();
       const eliminacoes = await _flushPendingDeletes();
       const alteracoes = await _flushLocalWriteQueue(silent);
       return { eliminacoes, alteracoes };

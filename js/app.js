@@ -278,6 +278,7 @@ function _applyUpgrades(db, e) {
     if (db.objectStoreNames.contains(name)) db.deleteObjectStore(name);
   });
   if (!db.objectStoreNames.contains('sync_deletions')) db.createObjectStore('sync_deletions', {keyPath:'id'});
+  if (!db.objectStoreNames.contains('sync_queue')) db.createObjectStore('sync_queue', {keyPath:'id'});
 }
 
 
@@ -292,7 +293,7 @@ function _openDB(version) {
 
 const _SGE_REQUIRED_STORES = [
   'alunos','notas','cfg','users','historico',
-  'sync_deletions'
+  'sync_deletions','sync_queue'
 ];
 
 function _dbHasRequiredStores(db) {
@@ -400,7 +401,9 @@ const dbPut = async (store, obj) => {
     ? syncApi.prepararGravacaoLocal(store, obj) : obj;
   const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
   if (!remoto && preparado !== obj && syncApi && typeof syncApi.registarAlteracao === 'function') {
-    syncApi.registarAlteracao(store, preparado);
+    await Promise.resolve(syncApi.registarAlteracao(store, preparado)).catch(error => {
+      console.warn('[SGE] Não foi possível persistir a fila de sincronização:', error);
+    });
   }
   if (store === 'alunos' || store === 'notas') {
     if (typeof window._sgeActualizarCacheRegisto === 'function') window._sgeActualizarCacheRegisto(store, preparado);
@@ -561,65 +564,15 @@ async function getAllNotasAno() {
     : (window.S && window.S.ano) ? window.S.ano : '';
   const agora = Date.now();
 
-  // Cache muito curto apenas para evitar leituras duplicadas durante o mesmo
-  // ciclo de renderização. As pautas devem ler a fonte oficial, não depender
-  // exclusivamente do IndexedDB/listener Realtime de cada navegador.
+  // As pautas consomem exclusivamente a cache local. A recepção remota
+  // é responsabilidade do motor incremental, evitando descarregar milhares
+  // de notas sempre que se abre uma mini-pauta ou pauta.
   if (_memCache.notas && (agora - _memCache._tsNotas) < 1000) {
     if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
     return _memCache.notas;
   }
 
-  const cliente = window._SB && (
-    window._SB._clientWrite ||
-    window._SB._client ||
-    (window._SB.db && (window._SB.db._supabaseClientWrite || window._SB.db._supabaseClient))
-  );
-
-  // Primeiro: leitura directa do Supabase com a sessão do utilizador e RLS.
-  if (cliente && typeof cliente.from === 'function' && navigator.onLine !== false && isOnline && !window.__SGE_OFFLINE_MODE) {
-    try {
-      let consulta = cliente.from('notas').select('id,data');
-      if (_anoActivo) {
-        consulta = consulta.filter('data->>anoLectivo', 'eq', _anoActivo);
-      }
-      const { data, error } = await consulta;
-      if (error) throw error;
-
-      const remotas = (data || [])
-        .filter(row => row && row.id && row.data &&
-          (!_anoActivo || String(row.data.anoLectivo || '') === String(_anoActivo)))
-        .map(row => ({ id: String(row.id), ...row.data }));
-
-      // Uma leitura remota não pode apagar da interface notas que já foram
-      // guardadas localmente e ainda aguardam sincronização.
-      let notasVisiveis = remotas;
-      try {
-        let locaisPendentes = _anoActivo
-          ? await dbByIdx('notas', 'ano', _anoActivo)
-          : await dbAll('notas');
-        if (_anoActivo) {
-          locaisPendentes = locaisPendentes.filter(n => String(n && n.anoLectivo || '') === String(_anoActivo));
-        }
-        const porId = new Map(remotas.map(n => [String(n.id), n]));
-        locaisPendentes.forEach(n => {
-          if (n && n.id && n._syncPending) porId.set(String(n.id), n);
-        });
-        notasVisiveis = [...porId.values()];
-      } catch (mergeError) {
-        console.warn('[SGE] Não foi possível reconciliar notas locais pendentes com a leitura remota:', mergeError);
-      }
-
-      _memCache.notas = notasVisiveis;
-      _memCache._tsNotas = Date.now();
-      if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
-      return _memCache.notas;
-    } catch (error) {
-      console.warn('[SGE] Não foi possível actualizar as notas directamente do Supabase; a usar cache local:', error);
-    }
-  }
-
-  // Fallback offline: IndexedDB. O índice pode não existir em bases antigas,
-  // por isso a leitura integral e o filtro em memória são mantidos.
+  // IndexedDB: usar o índice do ano lectivo e manter fallback para bases antigas.
   let locais = [];
   try {
     locais = _anoActivo
@@ -2193,9 +2146,12 @@ function scheduleAutoSync() {
   window.__SGE_AUTO_SYNC_DIRTY = true;
 }
 
+let _manualSyncInProgress = false;
+
 async function _executarVerificacaoAutoSync(forcar) {
   const interval = _getAutoSyncInterval();
   if (!interval || !SB || !currentUser || !isOnline || _isQuotaExcedida() || _sbManualPaused) return;
+  if (_manualSyncInProgress) return;
   if (_autoSyncRunPromise) return _autoSyncRunPromise;
   if (!forcar && _lastAutoSyncRunAt && Date.now() - _lastAutoSyncRunAt < interval) return;
 
@@ -2212,17 +2168,12 @@ async function _executarVerificacaoAutoSync(forcar) {
       if (temFilaAutomatica) await flushSyncQueue(true);
       if ([..._syncQueue.values()].some(item => item.col !== 'historico')) return;
 
-      const keySecundaria = 'sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm';
-      const ultimaSecundaria = Number(localStorage.getItem(keySecundaria) || 0) || 0;
-      const verificarRestantes = !ultimaSecundaria || Date.now() - ultimaSecundaria >= 24 * 60 * 60 * 1000;
-      if (verificarRestantes && typeof service.sincronizarAgora === 'function') {
-        const recebido = await service.sincronizarAgora({ auto: true });
-        if (recebido && recebido.ok) localStorage.setItem(keySecundaria, String(Date.now()));
-        else if (!(recebido && recebido.skipped)) return;
-      } else if (typeof service.sincronizarNotasIncremental === 'function') {
-        const notas = await service.sincronizarNotasIncremental({ silent: true });
-        if (!notas || notas.ok !== true) return;
+      if (typeof service.sincronizarAgora !== 'function') return;
+      let recebido = await service.sincronizarAgora({ auto: true, force: true });
+      if (recebido && recebido.requiresBootstrap) {
+        recebido = await service.sincronizarAgora({ auto: true, force: true });
       }
+      if (!recebido || recebido.ok !== true) return;
       _lastAutoSyncRunAt = Date.now();
       window.__SGE_AUTO_SYNC_DIRTY = false;
     } catch (error) {
@@ -2286,11 +2237,9 @@ function _atualizarStatusAutoSync() {
 async function _marcarDocsPendentes() {
   if (!DB) return;
   try {
-    const todasNotas = await getAllNotasAno(); // OPT-5
-    for (const nota of todasNotas) {
-      if (nota._syncPending && !_syncQueue.has('notas/' + nota.id)) {
-        _queueDoc('notas', nota.id, nota);
-      }
+    const service = window.SGESync;
+    if (service && typeof service.carregarPendentes === 'function') {
+      await service.carregarPendentes();
     }
   } catch(e) {
     console.warn('Erro ao marcar docs pendentes:', e);
@@ -2298,7 +2247,7 @@ async function _marcarDocsPendentes() {
 }
 
 // syncToSupabase — botão manual ☁️ Sync: envia dados novos E recebe dados novos (bidirecional com dedup)
-async function syncToSupabase(silent) {
+async function _syncToSupabaseManual(silent) {
   // Sync manual único para desktop e mobile: primeiro receber dados remotos,
   // depois enviar/reconciliar alterações locais pendentes.
   if (!SB) {
@@ -2341,7 +2290,10 @@ async function syncToSupabase(silent) {
     }
 
     // 4. Só depois de enviar, receber as alterações dos outros dispositivos.
-    const recebido = await service.sincronizarAgora({ manual: true });
+    let recebido = await service.sincronizarAgora({ manual: true });
+    if (recebido && recebido.requiresBootstrap) {
+      recebido = await service.sincronizarAgora({ manual: true, force: true });
+    }
     if (!recebido || recebido.ok !== true) {
       const reason = recebido && recebido.reason === 'offline-or-unavailable'
         ? 'Não foi possível estabelecer ligação ao Supabase. Os dados já enviados foram preservados.'
@@ -2383,6 +2335,22 @@ async function syncToSupabase(silent) {
     if (!silent) toast('⚠️ Sincronização incompleta: ' + (e.message || e), 'warning', 5000);
   } finally {
     updateSBStatus(isOnline ? 'online' : 'offline');
+  }
+}
+
+async function syncToSupabase(silent) {
+  // Com sincronização automática activa, o ciclo automático tem sempre
+  // precedência. O clique manual apenas solicita uma execução imediata desse ciclo.
+  if (_getAutoSyncInterval() > 0) {
+    if (!silent) toast('🔄 A sincronização automática está activa; o pedido foi integrado no ciclo automático.', 'info', 3500);
+    return _executarVerificacaoAutoSync(true);
+  }
+  if (_manualSyncInProgress) return;
+  _manualSyncInProgress = true;
+  try {
+    return await _syncToSupabaseManual(silent);
+  } finally {
+    _manualSyncInProgress = false;
   }
 }
 
