@@ -11,12 +11,13 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 test('gravação local de notas calcula os campos alterados antes de actualizar a IndexedDB', () => {
   const app = read('js/app.js');
   const sync = read('js/sge-sync.js');
-  const start = app.indexOf('const dbPut = async (store, obj) =>');
+  const start = app.indexOf('const dbPutInternal = async (store, obj, remote = false) =>');
   const end = app.indexOf('\nconst dbDel = async', start);
   assert.ok(start >= 0 && end > start);
   const dbPut = app.slice(start, end);
   assert.match(dbPut, /DB\.transaction\('notas', 'readonly'\)/);
   assert.match(dbPut, /prepararGravacaoLocal\(store, obj, anterior\)/);
+  assert.match(dbPut, /const remoto = !!remote \|\| \(!!window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'\)/);
   assert.match(sync, /const _NOTE_SYNC_FIELDS = \['mac1'.*?'rec'\]/);
   assert.match(sync, /previous\._syncChangedFields/);
   assert.match(sync, /prepared\._syncChangedFields = _NOTE_SYNC_FIELDS\.filter/);
@@ -45,6 +46,7 @@ test('as reconciliações remotas não criam novas alterações pendentes locais
   assert.match(app, /window\.dbPutRemote\s*=\s*dbPutRemote/);
   assert.match(sync, /const putRemote = window\.dbPutRemote/);
   assert.doesNotMatch(sync, /window\.__SGE_SUPPRESS_AUTO_SYNC = true/);
+  assert.match(sync, /if \(window\.__SGE_SUPPRESS_AUTO_SYNC && store !== 'notas'\)/);
   assert.match(app, /dbPutRemote\('notas', \{ \.\.\.serverData, id: docId \}\)/);
   assert.match(app, /dbPutRemote\('notas', \{\.\.\.data, id: docId \}\)/);
   assert.match(app, /return dbPutRemote\('notas', x\)/);
