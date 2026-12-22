@@ -46,7 +46,7 @@ const ALL_BTNS = [
   {id:'btn-concluir-ano',   label:'Concluir Ano Lectivo'},
   {id:'btn-gerir-professores', label:'Gerir Professores'},
   {id:'btn-anos-ant',       label:'Consultar Anos Anteriores'},
-  {id:'btn-backup',         label:'Fazer Backup'},
+  {id:'btn-backup',         label:'Fazer Backup ZIP'},
   {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
   {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
   {id:'btn-print-cert',     label:'Imprimir Certificados'},
