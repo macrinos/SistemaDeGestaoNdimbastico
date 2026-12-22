@@ -39,9 +39,9 @@ const isTec=p=>/^(T[eé]c|T\. )/.test(p.hab||'');
 function der(p){if(!p.hor)return null;const o={tl:0,n:0,d:{}};p.hor.forEach(r=>r.forEach(c=>{if(!c||!c.trim())return;o.tl++;const [a,b]=c.split('\n'),m=a.match(/^(.+?)\s*-\s*([A-Za-z])\s*$/);if(!m)return;const k=cd(b)||p.ds[0]||'',q=m[1].trim();((o.d[k]=o.d[k]||{})[q]=o.d[k][q]||new Set).add(m[2])}));
  Object.values(o.d).forEach(x=>Object.values(x).forEach(s=>o.n+=s.size));return o.tl?o:null}
 function info(p){const d=der(p),ds=p.ds.filter(Boolean),m=p.man||{},pl=p.planificacaoImportada;let r;
- if(pl)r={turma:pl.turma||m.turma||'',classe:pl.classe||m.classe||'',adic:pl.disciplinaAdicional||'',tl:Number(pl.lectiva)||0,n:(String(pl.turma||'').match(/\b[A-Z]\b/g)||[]).length};
- else if(d){const ks=Object.keys(d.d),f=o=>Object.keys(o).sort(cl).map(c=>c+' - '+[...o[c]].sort().join(',')).join('/');
+ if(d){const ks=Object.keys(d.d),f=o=>Object.keys(o).sort(cl).map(c=>c+' - '+[...o[c]].sort().join(',')).join('/');
   r={turma:ks.length>1?ks.map(k=>k+' ('+f(d.d[k])+')').join('/'):ks.length?f(d.d[ks[0]]):'',classe:[...new Set(ks.flatMap(k=>Object.keys(d.d[k])))].sort(cl).join('/'),adic:ks.filter(k=>k!==ds[0]).join(', ')||'0',tl:d.tl,n:d.n}}
+ else if(pl)r={turma:pl.turma||m.turma||'',classe:pl.classe||m.classe||'',adic:pl.disciplinaAdicional||'',tl:Number(pl.lectiva)||0,n:(String(pl.turma||'').match(/\b[A-Z]\b/g)||[]).length};
  else r={turma:m.turma||'',classe:m.classe||'',adic:p.adic||'0',tl:+m.tl||0,n:(String(m.turma||'').match(/\b[A-Z]\b/g)||[]).length};
  r.adic=(p.ds[1]&&p.ds[1]!==ds[0])?p.ds[1]:(pl&&pl.disciplinaAdicional&&!/^0(?:[,.]0+)?$/.test(String(pl.disciplinaAdicional).trim())?pl.disciplinaAdicional:'');r.tot=r.tl+(+p.cargo||0);return r}
 const sel=(o,c)=>(o.includes(c)||!c?o:[...o,c]);
