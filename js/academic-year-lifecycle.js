@@ -297,8 +297,7 @@ async function rejectRepeat(transitionId,noteId){
   p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
  });
  if(result.error)throw result.error;
- await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);}
-async function resumeCurrentClosure(){
+ await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);}async function resumeCurrentClosure(){
  assertAdmin();
  const year=String(window.S&&window.S.ano||'').trim();
  let result=await rawClient().from('academic_year_closures')
@@ -597,8 +596,7 @@ async function openNextAcademicYear(){
    window._invalidarCache?.('notas');   window.applySettings?.();
    window._iniciarListenerNotasTempoReal?.();   if(window.loadDash)await window.loadDash();
    const activeTab=document.querySelector('.tab-pane.active')?.id||'';   if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
-   if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
-   if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
+   if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();   if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
    if(activeTab==='tab-pautageral'&&window.loadPG)await window.loadPG();
   }catch(refreshError){
    localRefreshError=refreshError;
@@ -890,17 +888,20 @@ async function listArchives(){
    restoreArchiveByMeta(archive,button).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
   });
  });
+ if(window.currentUser?.isVip===true){
  const runsResult=await rawClient().from('academic_year_restore_runs')
-  .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
+  .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')
+  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
  if(runsResult.error)throw runsResult.error;
- const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot'); if(recoverable.length){
+ const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot');
+ if(recoverable.length){
   const section=document.createElement('section');section.style.marginTop='18px';
   section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
   host.appendChild(section);
-  section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{
-   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
+  section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
    button.addEventListener('click',()=>recoverPreventiveBackup(run,button).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
   });
+ }
  }
  return archives;
 }
@@ -1197,8 +1198,7 @@ function renderAnalysis(data){
  const save=$('ayl-consolidate'); if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
   console.error('[Ano Lectivo] Consolidação:',error);
   if(window.toast)window.toast(error.message||String(error),'error',7000);
- }));
- const prepare=$('ayl-prepare-identities');
+ })); const prepare=$('ayl-prepare-identities');
  if(prepare)prepare.addEventListener('click',()=>prepareIdentityReviews().then(loadTransitionReviews).then(renderArchiveButton).catch(error=>{
   console.error('[Ano Lectivo] Revisão de identidades:',error);
   if(window.toast)window.toast(error.message||String(error),'error',7000);
