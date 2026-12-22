@@ -1031,11 +1031,10 @@
         if (ano && String(data.anoLectivo || '') !== ano) return;
 
         const local = await _dbGet('notas', id).catch(() => null);
-        const remoteTs = Number(data._updatedAt) || 0;
-        const localTs = local ? Number(local._updatedAt) || 0 : -1;
-        if (local && local._syncPending && localTs > remoteTs) return;
-        if (local && localTs >= remoteTs && _syncRecordsEqual(local, data)) return;
-        if (local && localTs > remoteTs) return;
+        // Nunca substituir uma nota local pendente por um snapshot remoto inteiro.
+        // A fila envia apenas os campos alterados e reconcilia depois a nota completa.
+        if (local && local._syncPending) return;
+        if (local && _syncRecordsEqual(local, data)) return;
 
         await _dbPut('notas', { ...data, _syncPending: false }).catch(error => {
           console.warn('[SGE-SYNC] Não foi possível aplicar nota recebida em tempo real:', id, error);
