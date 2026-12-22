@@ -2967,6 +2967,7 @@ async function _sgeRestrictTeacherLocalCache(){
  await removerLote('notas',notasRemover);
  _invalidarCache();
 }
+window._sgeRestrictTeacherLocalCache = _sgeRestrictTeacherLocalCache;
 
 async function iniciarSessaoUI(user) {
   // Não existe validação/licenciamento externo nesta instalação dedicada.
