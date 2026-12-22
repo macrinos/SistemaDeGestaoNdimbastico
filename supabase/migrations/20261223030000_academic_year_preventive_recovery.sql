@@ -176,6 +176,9 @@ begin
   where id=p_restore_id and requested_by=auth.uid() and restore_status='staging'
     and source_kind='preventive_snapshot' for update;
   if not found then raise exception 'Processo de recuperação inexistente ou encerrado.'; end if;
+  perform pg_advisory_xact_lock(hashtext(v_run.closure_id::text));
+  perform 1 from public.academic_year_closures where id=v_run.closure_id for update;
+  if not found then raise exception 'O processo anual associado à salvaguarda deixou de existir.'; end if;
   if not exists(select 1 from storage.objects where bucket_id='academic-year-archives'
     and name=v_run.source_storage_path
     and nullif(metadata->>'size','')::bigint=v_run.source_file_size_bytes)
@@ -289,6 +292,11 @@ begin
     result_data=jsonb_build_object('rows_applied',v_applied,'recovered_from',v_run.source_storage_path,
       'safety_backup_path',v_run.backup_storage_path)
   where id=p_restore_id;
+  insert into public.academic_year_audit_log(closure_id,entity_type,entity_id,action,after_data,reason,actor_id)
+  values(v_run.closure_id,'academic_year_restore',p_restore_id::text,'restore_completed',
+    jsonb_build_object('source_preventive_backup',v_run.source_storage_path,
+      'safety_backup',v_run.backup_storage_path,'rows_applied',v_applied),
+    'Recuperação integral de salvaguarda preventiva, com nova salvaguarda de segurança.',auth.uid());
   return jsonb_build_object('restore_id',p_restore_id,'status','completed','rows_applied',v_applied,
     'safety_backup_path',v_run.backup_storage_path);
 end;
