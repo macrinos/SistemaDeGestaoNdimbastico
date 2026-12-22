@@ -77,5 +77,7 @@ test('auditoria guarda apenas campos de classificação alterados, não o JSONB 
   assert.match(sql, /old_values jsonb/);
   assert.match(sql, /new_values jsonb/);
   assert.doesNotMatch(sql, /old_data jsonb[\s\S]{0,100}new_data jsonb/);
+  assert.match(sql, /UPDATE private\.notas_audit SET old_data = NULL, new_data = NULL/);
+  assert.match(sql, /jsonb_object_agg\(k\.key, a\.old_data->k\.key\)/);
   assert.match(sql, /private\.is_admin\(\)/);
 });
