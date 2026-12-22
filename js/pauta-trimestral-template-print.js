@@ -129,7 +129,7 @@
         width:Number(c.getAttribute('width') || 8.43), hidden:c.getAttribute('hidden') === '1'
       }));
       const merges = Array.from(sheetDoc.getElementsByTagName('mergeCell')).map(m => m.getAttribute('ref'));
-      return { zip, sheetDoc, rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
+      return { zip, sheetDoc, stylesDoc, rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
     })();
     try { return await templatePromise; } catch (e) { templatePromise = null; throw e; }
   }
@@ -181,7 +181,7 @@
     }
     return rows.join('');
   }
-  function headerOverrides(group, tri, year, school) {
+  function headerOverrides(group, tri, year, school, footerRow=80) {
     const classLabel = typeof window.cls === 'function' ? window.cls(group.classe) : group.classe + 'ª Classe';
     const dt = (window.S?.directores || []).find(x=>x.classe===group.classe && x.turma===group.turma) || {};
     const period = dt.periodo || '';
@@ -198,40 +198,68 @@
       A6:school.education || 'GABINETE PROVINCIAL DA EDUCAÇÃO',
       A10:school.name || 'ESTABELECIMENTO DE ENSINO'
     };
-    if(dt.nome) out.B80=dt.nome;
-    if(window.S?.sped) out.K80=window.S.sped;
+    if(dt.nome) out['B'+footerRow]=dt.nome;
+    if(window.S?.sped) out['K'+footerRow]=window.S.sped;
     for (let i=0;i<12;i++) out[colLetters(3+i)+'14']=names[i] || '';
     return out;
   }
   function groupOverrides(group, tri, notes, offset, includeSignatures, school) {
-    const out = headerOverrides(group,tri,window.S?.ano||'',school);
+    const out=headerOverrides(group,tri,window.S?.ano||'',school);
     const disciplines=group.disciplinas.slice(0,12);
-    for(let i=0;i<60;i++) for(let c=1;c<=17;c++) out[colLetters(c)+(18+i)]='';
+    for(let i=0;i<60;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
     group.alunos.slice(offset,offset+60).forEach((student,i)=>{
-      const row=18+i, isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function' &&
-        window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
+      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
       const showDrop=window._sgeMostrarNotasDesistidos===true;
-      out['A'+row]=offset+i+1;
-      out['B'+row]=student.nome || '';
+      out['A'+row]=offset+i+1;out['B'+row]=student.nome||'';
       let sum=0,hasMark=false,negative=false;
       for(let d=0;d<12;d++){
-        const col=colLetters(3+d),disc=disciplines[d];
-        let value='';
-        if(disc && (!isDrop || showDrop)){
-          const note=window.getN(notes,student.id,disc,window.S.ano) || {};
-          const raw=note['mt'+tri];
-          if(raw!==null && raw!==undefined && raw!==''){
+        const col=colLetters(3+d),disc=disciplines[d];let value='';
+        if(disc&&(!isDrop||showDrop)){
+          const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
+          if(raw!==null&&raw!==undefined&&raw!==''){
             const n=Number(raw);
             if(Number.isFinite(n)){value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);sum+=n;hasMark=true;if(n<10)negative=true;}
-          } else negative=true;
-        } else if(disc) negative=true;
+          }else negative=true;
+        }else if(disc)negative=true;
         out[col+row]=value;
       }
       out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));
-      out['P'+row]=student.genero || student.sexo || student.sex || '';
+      out['P'+row]=student.genero||student.sexo||student.sex||'';
       out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
     });
     if(!includeSignatures){out.A80='';out.K80='';}
+    return out;
+  }
+  function groupOverridesExport(group, tri, notes, includeSignatures, school, negativeRefs) {
+    const extraRows=Math.max(0,group.alunos.length-60),footerRow=80+extraRows;
+    const out=headerOverrides(group,tri,window.S?.ano||'',school,footerRow);
+    const disciplines=group.disciplinas.slice(0,12);
+    for(let i=0;i<group.alunos.length;i++)for(let c=1;c<=17;c++)out[colLetters(c)+(18+i)]='';
+    group.alunos.forEach((student,i)=>{
+      const row=18+i,isDrop=typeof window._sgeAlunoDesistidoPorNotas==='function'&&window._sgeAlunoDesistidoPorNotas(student,disciplines,notes,window.S.ano,false);
+      const showDrop=window._sgeMostrarNotasDesistidos===true;
+      out['A'+row]=i+1;out['B'+row]=student.nome||'';
+      let sum=0,hasMark=false,negative=false;
+      for(let d=0;d<12;d++){
+        const col=colLetters(3+d),disc=disciplines[d];let value='';
+        if(disc&&(!isDrop||showDrop)){
+          const note=window.getN(notes,student.id,disc,window.S.ano)||{},raw=note['mt'+tri];
+          if(raw!==null&&raw!==undefined&&raw!==''){
+            const n=Number(raw);
+            if(Number.isFinite(n)){
+              value=new Intl.NumberFormat('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1}).format(n);
+              sum+=n;hasMark=true;
+              if(n<10){negative=true;if(negativeRefs)negativeRefs.push(col+row);}
+            }
+          }else negative=true;
+        }else if(disc)negative=true;
+        out[col+row]=value;
+      }
+      out['O'+row]=isDrop?'Desistido/a':(negative?(group.classe==='9'||group.classe==='EJA2'?'Não Apto/a':'Não Transita'):(group.classe==='9'||group.classe==='EJA2'?'Apto/a':'Transita'));
+      out['P'+row]=student.genero||student.sexo||student.sex||'';
+      out['Q'+row]=hasMark?new Intl.NumberFormat('pt-PT',{minimumFractionDigits:2,maximumFractionDigits:2}).format(sum/12):'';
+    });
+    if(!includeSignatures){out['A'+footerRow]='';out['K'+footerRow]='';}
     return out;
   }
   function imageLayer(images) {
@@ -304,7 +332,91 @@
     win.document.open();win.document.write(html);win.document.close();
   }
 
-  function setXlsxCell(sheetDoc, ref, value, template) {
+  function shiftRowReference(value, threshold, delta) {
+    if(!value||!delta)return value;
+    return String(value).replace(/(\$?[A-Z]{1,3}\$?)(\d+)/g,(match,column,rowText)=>{
+      const row=Number(rowText);return column+(row>=threshold?row+delta:row);
+    });
+  }
+  function expandWorksheetRows(sheetDoc, template, studentCount) {
+    const extra=Math.max(0,studentCount-60);
+    if(!extra)return 0;
+    const sheetData=sheetDoc.getElementsByTagName('sheetData')[0];
+    const source=Array.from(sheetData?.children||[]).find(row=>Number(row.getAttribute('r'))===77);
+    if(!sheetData||!source)throw new Error('Não foi possível expandir as linhas de alunos do modelo oficial.');
+    const clones=[];
+    for(let i=0;i<extra;i++){
+      const clone=source.cloneNode(true),newRow=78+i;
+      clone.setAttribute('r',String(newRow));
+      for(const cell of Array.from(clone.children).filter(node=>node.localName==='c')){
+        const parts=cellParts(cell.getAttribute('r'));if(!parts)continue;
+        cell.setAttribute('r',colLetters(parts.col)+newRow);
+        while(cell.firstChild)cell.removeChild(cell.firstChild);
+        cell.removeAttribute('t');
+      }
+      clones.push(clone);
+    }
+    const allRows=Array.from(sheetData.children).filter(node=>node.localName==='row');
+    for(const row of allRows){
+      const oldRow=Number(row.getAttribute('r'));
+      if(oldRow>=78){
+        row.setAttribute('r',String(oldRow+extra));
+        for(const cell of Array.from(row.children).filter(node=>node.localName==='c')){
+          const parts=cellParts(cell.getAttribute('r'));
+          if(parts&&parts.row>=78)cell.setAttribute('r',colLetters(parts.col)+(parts.row+extra));
+        }
+      }
+    }
+    const firstFooter=Array.from(sheetData.children).find(node=>node.localName==='row'&&Number(node.getAttribute('r'))>77);
+    for(const clone of clones)sheetData.insertBefore(clone,firstFooter||null);
+    for(const node of Array.from(sheetDoc.getElementsByTagName('*'))){
+      for(const attr of ['ref','sqref'])if(node.hasAttribute(attr))node.setAttribute(attr,shiftRowReference(node.getAttribute(attr),78,extra));
+      if(node.localName==='brk'&&Number(node.getAttribute('id'))>=78)node.setAttribute('id',String(Number(node.getAttribute('id'))+extra));
+    }
+    for(const formula of Array.from(sheetDoc.getElementsByTagName('f')))formula.textContent=shiftRowReference(formula.textContent,78,extra);
+    return extra;
+  }
+  function updateWorkbookPrintArea(workbookDoc, sheetIndex, sheetName, lastRow) {
+    let definedNames=workbookDoc.getElementsByTagName('definedNames')[0];
+    if(!definedNames){
+      definedNames=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'definedNames');
+      const insertBefore=Array.from(workbookDoc.documentElement.children).find(node=>node.localName==='calcPr'||node.localName==='extLst');
+      workbookDoc.documentElement.insertBefore(definedNames,insertBefore||null);
+    }
+    let area=Array.from(definedNames.children).find(node=>node.getAttribute('name')==='_xlnm.Print_Area'&&Number(node.getAttribute('localSheetId'))===sheetIndex);
+    if(!area){
+      area=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'definedName');
+      area.setAttribute('name','_xlnm.Print_Area');
+      area.setAttribute('localSheetId',String(sheetIndex));
+      definedNames.appendChild(area);
+    }
+    area.textContent="'"+String(sheetName).replace(/'/g,"''")+"'!$A$1:$Q$"+lastRow;
+  }
+  function addNegativeFontStyles(stylesDoc, baseStyleIds, cache) {
+    const fonts=stylesDoc.getElementsByTagName('fonts')[0],xfs=stylesDoc.getElementsByTagName('cellXfs')[0];
+    if(!fonts||!xfs)throw new Error('O modelo Excel não contém a estrutura de estilos esperada.');
+    for(const baseId of new Set(baseStyleIds.map(Number))){
+      if(cache.styles.has(baseId))continue;
+      const baseXf=xfs.children[baseId];if(!baseXf)continue;
+      const originalFontId=Number(baseXf.getAttribute('fontId')||0);
+      let redFontId=cache.fonts.get(originalFontId);
+      if(redFontId===undefined){
+        const originalFont=fonts.children[originalFontId];
+        if(!originalFont)throw new Error('O modelo Excel contém uma fonte de célula inválida.');
+        const redFont=originalFont.cloneNode(true);
+        let colorNode=Array.from(redFont.children).find(node=>node.localName==='color');
+        if(!colorNode){colorNode=stylesDoc.createElementNS(NS,'color');redFont.appendChild(colorNode);}
+        for(const attr of Array.from(colorNode.attributes))colorNode.removeAttribute(attr.name);
+        colorNode.setAttribute('rgb','FFFF0000');
+        redFontId=fonts.children.length;fonts.appendChild(redFont);fonts.setAttribute('count',String(fonts.children.length));
+        cache.fonts.set(originalFontId,redFontId);
+      }
+      const redXf=baseXf.cloneNode(true);redXf.setAttribute('fontId',String(redFontId));redXf.setAttribute('applyFont','1');
+      const newId=xfs.children.length;xfs.appendChild(redXf);xfs.setAttribute('count',String(xfs.children.length));cache.styles.set(baseId,newId);
+    }
+    return cache.styles;
+  }
+  function setXlsxCell(sheetDoc, ref, value, template, styleId) {
     const parts = cellParts(ref);
     if (!parts) throw new Error('Referência de célula inválida: ' + ref);
     const sheetData = sheetDoc.getElementsByTagName('sheetData')[0];
@@ -326,6 +438,7 @@
       const next = Array.from(row.children).find(x => x.localName === 'c' && (cellParts(x.getAttribute('r'))?.col || 0) > parts.col);
       row.insertBefore(cell, next || null);
     }
+    if(styleId!==undefined&&styleId!==null)cell.setAttribute('s',String(styleId));
     while (cell.firstChild) cell.removeChild(cell.firstChild);
     cell.setAttribute('t', 'inlineStr');
     const inline = sheetDoc.createElementNS(NS, 'is');
@@ -343,13 +456,23 @@
     if (!classe || !turma) throw new Error('Seleccione a classe e a turma antes de exportar.');
     const group = groups.find(g => g.classe === classe && g.turma === turma);
     if (!group) throw new Error('Não existem alunos nesta classe e turma.');
-    if (group.alunos.length > 60) throw new Error('O modelo oficial comporta até 60 alunos por folha. Esta turma tem ' + group.alunos.length + '; não foi gerado um ficheiro incompleto.');
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
     const template = await loadTemplate();
-    const overrides = groupOverrides(group, tri, notes, 0, true, schoolInfo());
-    Object.entries(overrides).forEach(([ref, value]) => setXlsxCell(template.sheetDoc, ref, value, template));
-    template.zip.file('xl/worksheets/sheet1.xml', new XMLSerializer().serializeToString(template.sheetDoc));
+    const parser=new DOMParser();
+    const workbookDoc=parser.parseFromString(await template.zip.file('xl/workbook.xml').async('text'),'application/xml');
+    const sheetName=workbookDoc.getElementsByTagName('sheets')[0]?.getElementsByTagName('sheet')[0]?.getAttribute('name')||'Pauta';
+    const extraRows=expandWorksheetRows(template.sheetDoc,template,group.alunos.length);
+    updateWorkbookPrintArea(workbookDoc,0,sheetName,80+extraRows);
+    template.zip.file('xl/workbook.xml',new XMLSerializer().serializeToString(workbookDoc));
+    const negativeRefs=[];
+    const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
+    const styleCache={fonts:new Map(),styles:new Map()};
+    const getCell=ref=>Array.from(Array.from(template.sheetDoc.getElementsByTagName('row')).find(row=>Number(row.getAttribute('r'))===cellParts(ref)?.row)?.children||[]).find(cell=>cell.localName==='c'&&cell.getAttribute('r')===ref);
+    const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
+    Object.entries(overrides).forEach(([ref,value])=>{const base=Number(getCell(ref)?.getAttribute('s')||0);setXlsxCell(template.sheetDoc,ref,value,template,negativeRefs.includes(ref)?redStyles.get(base):undefined);});
+    template.zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
+    template.zip.file('xl/worksheets/sheet1.xml',new XMLSerializer().serializeToString(template.sheetDoc));
     const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
@@ -383,32 +506,37 @@
     const overridesNode = typesDoc.getElementsByTagName('Types')[0];
     const sheetRelType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
     const sheetContentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
-    let sheetIndex = 0;
-    for (const group of groups) {
-      if (!group.disciplinas.length) continue;
-      if (group.disciplinas.length > 12) throw new Error('A turma ' + group.classe + ' / ' + group.turma + ' tem mais de 12 disciplinas.');
-      for (let offset=0; offset<group.alunos.length; offset+=60) {
-        sheetIndex++;
-        const sheetName = ('P' + group.classe + group.turma + (offset ? '_' + (Math.floor(offset/60)+1) : '')).replace(/[^A-Za-z0-9_]/g,'').slice(0,31) || ('Pauta' + sheetIndex);
-        const sheetDoc = parser.parseFromString(originalSheet,'application/xml');
-        const sheetTemplate = {...template,sheetDoc};
-        const overrides = groupOverrides(group,tri,notes,offset,true,schoolInfo());
-        Object.entries(overrides).forEach(([ref,value])=>setXlsxCell(sheetDoc,ref,value,sheetTemplate));
-        const sheetPath = 'xl/worksheets/sheet' + sheetIndex + '.xml';
-        zip.file(sheetPath,new XMLSerializer().serializeToString(sheetDoc));
-        if (sheetIndex > 1) {
-          const rel = parser.parseFromString('<Relationship xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Id="rId' + sheetIndex + '" Type="' + sheetRelType + '" Target="worksheets/sheet' + sheetIndex + '.xml"/>','application/xml').documentElement;
-          relationships.appendChild(rel);
-          const override = parser.parseFromString('<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/xl/worksheets/sheet' + sheetIndex + '.xml" ContentType="' + sheetContentType + '"/>','application/xml').documentElement;
-          overridesNode.appendChild(override);
-        }
-        const sheet = parser.parseFromString('<sheet xmlns="' + NS + '" name="' + esc(sheetName) + '" sheetId="' + sheetIndex + '" r:id="rId' + sheetIndex + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>','application/xml').documentElement;
-        sheets.appendChild(sheet);
-        const templateRels = template.zip.file('xl/worksheets/_rels/sheet1.xml.rels');
-        if (templateRels) zip.file('xl/worksheets/_rels/sheet' + sheetIndex + '.xml.rels',await templateRels.async('uint8array'));
+    let sheetIndex=0;
+    const usedNames=new Set(),styleCache={fonts:new Map(),styles:new Map()};
+    for(const group of groups){
+      if(!group.disciplinas.length)continue;
+      if(group.disciplinas.length>12)throw new Error('A turma '+group.classe+' / '+group.turma+' tem mais de 12 disciplinas.');
+      sheetIndex++;
+      const baseName=('P'+group.classe+group.turma).replace(/[^A-Za-z0-9_]/g,'').slice(0,31)||('Pauta'+sheetIndex);
+      let sheetName=baseName,suffix=2;
+      while(usedNames.has(sheetName)){const tail='_'+suffix++;sheetName=baseName.slice(0,31-tail.length)+tail;}
+      usedNames.add(sheetName);
+      const sheetDoc=parser.parseFromString(originalSheet,'application/xml'),sheetTemplate={...template,sheetDoc};
+      const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
+      updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
+      const negativeRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
+      const getCell=ref=>Array.from(Array.from(sheetDoc.getElementsByTagName('row')).find(row=>Number(row.getAttribute('r'))===cellParts(ref)?.row)?.children||[]).find(cell=>cell.localName==='c'&&cell.getAttribute('r')===ref);
+      const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
+      Object.entries(overrides).forEach(([ref,value])=>{const base=Number(getCell(ref)?.getAttribute('s')||0);setXlsxCell(sheetDoc,ref,value,sheetTemplate,negativeRefs.includes(ref)?redStyles.get(base):undefined);});
+      zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
+      if(sheetIndex>1){
+        const rel=parser.parseFromString('<Relationship xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Id="rId'+sheetIndex+'" Type="'+sheetRelType+'" Target="worksheets/sheet'+sheetIndex+'.xml"/>','application/xml').documentElement;
+        relationships.appendChild(rel);
+        const override=parser.parseFromString('<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/xl/worksheets/sheet'+sheetIndex+'.xml" ContentType="'+sheetContentType+'"/>','application/xml').documentElement;
+        overridesNode.appendChild(override);
       }
+      const sheet=parser.parseFromString('<sheet xmlns="'+NS+'" name="'+esc(sheetName)+'" sheetId="'+sheetIndex+'" r:id="rId'+sheetIndex+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>','application/xml').documentElement;
+      sheets.appendChild(sheet);
+      const templateRels=template.zip.file('xl/worksheets/_rels/sheet1.xml.rels');
+      if(templateRels)zip.file('xl/worksheets/_rels/sheet'+sheetIndex+'.xml.rels',await templateRels.async('uint8array'));
     }
     if (!sheetIndex) throw new Error('Não existem pautas válidas para exportar.');
+    zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     zip.file('xl/workbook.xml',new XMLSerializer().serializeToString(workbookDoc));
     zip.file(relsPath,new XMLSerializer().serializeToString(relsDoc));
     zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(typesDoc));
