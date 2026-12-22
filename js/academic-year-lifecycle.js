@@ -906,9 +906,12 @@ async function listArchives(){
   const section=document.createElement('section');section.style.marginTop='18px';
   section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><input type="file" accept=".zip,application/zip" data-ayl-preventive-file="'+index+'" style="display:block;margin-top:7px;font-size:11px"><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Validar e recuperar ZIP</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
   host.appendChild(section);
-  section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
-   const file=section.querySelector('[data-ayl-preventive-file=\"'+Number(button.dataset.aylPreventiveRecover)+'\"]')?.files?.[0]||null;
-   button.addEventListener('click',()=>recoverPreventiveBackup(run,button,file).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
+  section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{
+   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
+   button.addEventListener('click',()=>{
+    const file=section.querySelector('[data-ayl-preventive-file="'+Number(button.dataset.aylPreventiveRecover)+'"]')?.files?.[0]||null;
+    recoverPreventiveBackup(run,button,file).catch(error=>window.toast?.(error.message||String(error),'error',10000));
+   });
   });
  }
  }
