@@ -180,6 +180,7 @@
   async function loadUsers() {
     ensureInviteButton();
     if(!isVip())return;
+    if(!document.getElementById('tab-users')?.classList.contains('active'))return;
     const pendingDiv=document.getElementById('users-pending'), approvedDiv=document.getElementById('users-approved');
     if(!pendingDiv||!approvedDiv||loading)return;
     loading=true;pendingDiv.innerHTML='<div class="empty">A carregar utilizadores…</div>';
@@ -333,6 +334,5 @@
   window.SGEUserAdmin=api;
   if(typeof window._sgeInstallUserAdmin==='function')window._sgeInstallUserAdmin(api);
   bind();
-  if(window.currentUser&&window.currentUser.profileRole==='admin'&&window.currentUser.isVip===true)loadUsers().catch(function(e){console.warn('[SGE-USER-ADMIN] Carga inicial:',e.message);});
   console.info('[SGE-USER-ADMIN] Gestão integrada com Supabase Auth.');
 })();
