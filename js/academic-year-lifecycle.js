@@ -297,8 +297,7 @@ async function rejectRepeat(transitionId,noteId){
   p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
  });
  if(result.error)throw result.error;
- await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);
-}
+ await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);}
 
 async function resumeCurrentClosure(){
  assertAdmin();
@@ -597,8 +596,7 @@ async function openNextAcademicYear(){
     }
    }   window._invalidarCache?.('alunos');
    window._invalidarCache?.('notas');   window.applySettings?.();
-   window._iniciarListenerNotasTempoReal?.();
-   if(window.loadDash)await window.loadDash();
+   window._iniciarListenerNotasTempoReal?.();   if(window.loadDash)await window.loadDash();
    const activeTab=document.querySelector('.tab-pane.active')?.id||'';
    if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
    if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
@@ -808,7 +806,7 @@ async function recoverPreventiveBackup(run,button){
   const meta={id:run.archive_id,closure_id:run.closure_id,manifest:{school_year:run.school_year}};
   const safety=await createPreventiveRestoreBackup(meta,report);
   report('Salvaguarda de segurança verificada. A preparar recuperação…');
-  const begun=await rawClient().rpc('begin_academic_year_preventive_recovery',{p_source_restore_id:run.id,p_safety_storage_path:safety.path,p_safety_sha256:safety.sha256,p_safety_file_size_bytes:safety.size});
+  const begun=await rawClient().rpc('begin_academic_year_preventive_recovery',{p_source_restore_id:run.id,p_safety_storage_path:safety.path,p_safety_sha256:safety.sha256,p_safety_file_size_bytes:safety.size,p_safety_manifest:safety.manifest});
   if(begun.error)throw begun.error;
   const restoreId=begun.data?.restore_id;if(!restoreId)throw new Error('O servidor não devolveu o processo de recuperação.');
   for(const entry of inspected.manifest.files){
@@ -897,8 +895,7 @@ async function listArchives(){
  const runsResult=await rawClient().from('academic_year_restore_runs')
   .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
  if(runsResult.error)throw runsResult.error;
- const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot');
- if(recoverable.length){
+ const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot'); if(recoverable.length){
   const section=document.createElement('section');section.style.marginTop='18px';
   section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+
    recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
@@ -1197,8 +1194,7 @@ function renderAnalysis(data){
   renderRows('Alunos para revisão administrativa',review)+  renderRows('Alunos com pendências impeditivas',pending)+
   '<div class="alert '+(data.blockers.length?'a-w':'a-in')+'" style="margin-top:14px">'+
    (data.blockers.length?'⛔ Encerramento bloqueado: '+data.blockers.map(esc).join('; '):'A análise inicial não identificou pendências de classificação.')+
-  '</div>'+
-  '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
+  '</div>'+  '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
   '<div class="card" style="padding:10px;margin-top:12px"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="ayl-test-mode" style="margin-top:3px"><span><strong>Iniciar em modo de teste reversível</strong><span class="muted" style="display:block;font-size:12px">Cria uma fotografia anterior e bloqueia alterações aos dados dos dois anos até executar a reversão. Use esta opção para testar o fluxo sem consolidar definitivamente o Ano Lectivo.</span></span></label></div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+
   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
  const save=$('ayl-consolidate');
