@@ -242,9 +242,13 @@
         if (!cacheNeedsBootstrap) {
           const delta = await _applySyncChangeLog(client, Number(cursorRaw), anoActivo);
           if (!delta.requiresBootstrap) {
-            _ultimaSyncCompleta = Date.now();
             _ultimaVerificacaoComparativa = Date.now();
             _setLastSyncAt(Date.now());
+            if (delta.hasMore) {
+              _syncLog('⚠️', 'Sincronização parcial: foram processadas 50.000 alterações. Execute ☁️ Sync novamente para continuar sem perder eventos.', 'warning');
+              return { ...delta, ok: false, partial: true, reason: 'change-log-backlog', incremental: true };
+            }
+            _ultimaSyncCompleta = Date.now();
             if (delta.aplicados) {
               _syncLog('✅', 'Sincronização incremental concluída — ' + delta.aplicados + ' alteração(ões) recebida(s).', 'success');
             } else {
@@ -462,6 +466,11 @@
       if (deltaInicial.requiresBootstrap) {
         try { localStorage.removeItem(cursorKey); } catch(_) {}
         return { ...deltaInicial, ok: true, requiresBootstrap: true };
+      }
+      if (deltaInicial.hasMore) {
+        _setLastSyncAt(Date.now());
+        _syncLog('⚠️', 'Reconstrução parcial: foram processadas 50.000 alterações. Execute ☁️ Sync novamente para continuar sem perder eventos.', 'warning');
+        return { ...deltaInicial, ok: false, partial: true, reason: 'change-log-backlog' };
       }
       try { localStorage.setItem(cursorKey, String(deltaInicial.cursor)); } catch(_) {}
       _invalidarCache();
@@ -1374,6 +1383,7 @@
     let cursorMax = cursorInicial;
     let offset = 0;
     let total = 0;
+    let fullyDrained = watermark <= cursorInicial;
     const latest = new Map();
 
     while (watermark > cursorInicial) {
@@ -1388,20 +1398,29 @@
       total += page.length;
 
       for (const event of page) {
-        if (!event || !event.record_id || !event.table_name) continue;
+        if (!event) continue;
         const seq = Number(event.seq) || 0;
         if (seq > cursorMax) cursorMax = seq;
+        if (!event.record_id || !event.table_name) continue;
         if ((event.table_name === 'alunos' || event.table_name === 'notas') && ano &&
             String(event.old_ano_lectivo || '') !== String(ano) &&
             String(event.new_ano_lectivo || '') !== String(ano)) continue;
         latest.set(event.table_name + '/' + String(event.record_id), event);
       }
 
-      if (page.length < 500 || total >= 50000) break;
+      if (page.length < 500) {
+        fullyDrained = true;
+        break;
+      }
+      if (total >= 50000) break;
       offset += page.length;
       await new Promise(resolve => setTimeout(resolve, 0));
     }
-    cursorMax = Math.max(cursorMax, watermark);
+    // Só saltar directamente para o watermark quando todas as páginas visíveis
+    // foram lidas. Ao atingir o limite de segurança, conservar o último seq
+    // efectivamente processado para continuar no próximo Sync sem perder eventos.
+    if (fullyDrained) cursorMax = Math.max(cursorMax, watermark);
+    const hasMore = !fullyDrained;
 
     const currentUser = _currentUser();
     const scopeEvents = [...latest.values()].filter(event => event.table_name === 'scope');
@@ -1589,7 +1608,7 @@
     }
     for (const store of alteradas) _invalidarCache(store);
     if (alteradas.size) _recarregarTabAtiva([_activeTabId()]);
-    return { ok: true, recebidos: total, aplicados, cursor: cursorMax };
+    return { ok: true, recebidos: total, aplicados, cursor: cursorMax, hasMore };
   }
 
   async function _persistQueueItem(item) {
@@ -1728,7 +1747,9 @@
       Math.max(0, Number(cursorRaw) || 0),
       window.S && window.S.ano ? String(window.S.ano) : ''
     );
-    return { ...result, ok: true, incremental: true };
+    return result.hasMore
+      ? { ...result, ok: false, partial: true, reason: 'change-log-backlog', incremental: true }
+      : { ...result, ok: true, incremental: true };
   }
 
   async function _sendLocalRecords(items, options) {

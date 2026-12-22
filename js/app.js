@@ -2305,7 +2305,9 @@ async function _syncToSupabaseManual(silent) {
           ? 'Já existe uma sincronização em curso.'
           : recebido && recebido.blocked
             ? 'A validação de segurança não foi concluída. Tente novamente.'
-            : 'A recepção dos dados remotos não foi concluída.';
+            : recebido && recebido.reason === 'change-log-backlog'
+              ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
+              : 'A recepção dos dados remotos não foi concluída.';
       throw new Error(reason);
     }
     try { localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now())); } catch(_) {}
@@ -2908,7 +2910,14 @@ async function _sgeRestrictTeacherLocalCache(){
  if(!currentUser||currentUser.role!=='teacher')return;
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
- const allowedPairs=new Set(assignments.map(x=>String(x.classe)+'_'+String(x.turma||'').toUpperCase()));
+ const allowedPairs=new Set();
+ const allowedDisciplinesByPair=new Map();
+ assignments.forEach(x=>{
+  const pair=String(x.classe)+'_'+String(x.turma||'').toUpperCase();
+  allowedPairs.add(pair);
+  if(!allowedDisciplinesByPair.has(pair))allowedDisciplinesByPair.set(pair,new Set());
+  allowedDisciplinesByPair.get(pair).add(_sgeCanonicalDisc(x.disciplina));
+ });
  const removerLote=async(store,ids)=>{
   if(!ids.length)return;
   await new Promise((resolve,reject)=>{
@@ -2937,11 +2946,9 @@ async function _sgeRestrictTeacherLocalCache(){
  for(const n of notes){
   const student=studentById.get(String(n.alunoId||''));
   if(!student){if(n&&n.id!==undefined)notasRemover.push(n.id);continue;}
-  const allowed=assignments.some(x=>
-   String(x.classe)===String(_sgeNormalizeClass(student.classe)) &&
-   String(x.turma||'').toUpperCase()===String(student.turma||'').toUpperCase() &&
-   _sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(n.disciplina)
-  );
+  const pair=String(_sgeNormalizeClass(student.classe))+'_'+String(student.turma||'').toUpperCase();
+  const allowedDisciplines=allowedDisciplinesByPair.get(pair);
+  const allowed=!!(allowedDisciplines&&allowedDisciplines.has(_sgeCanonicalDisc(n.disciplina)));
   if(!allowed&&n&&n.id!==undefined)notasRemover.push(n.id);
  }
  await removerLote('notas',notasRemover);
@@ -4689,7 +4696,8 @@ function _sgeSincronizarNotasEmSegundoPlano(){
   },0);
 }
 
-// Função auxiliar de lançamento: Supabase imediato, IndexedDB como cache/fila offline.
+// Função auxiliar da Mini-Pauta: guardar imediatamente no IndexedDB e
+// deixar o envio ao Supabase para o botão de sincronização por lote.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
   if (!aid || !disc || !ano || !campo) return null;
@@ -4729,11 +4737,14 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
-  const _resultadoGravacao = await _guardarNotaNoServidor(n);
-  n = _resultadoGravacao.nota;
-  if (!_resultadoGravacao.synced && !_resultadoGravacao.offline) {
-    toast('⚠️ A nota ficou guardada neste dispositivo, mas o Supabase não confirmou a gravação. Será necessário sincronizar novamente.', 'warning', 7000);
+  // dbPut aplica _syncPending e persiste a entrada na fila durável.
+  // Não fazer getSession/upsert por cada campo: o botão envia as notas em lote.
+  await dbPut('notas', n);
+  n = await dbGet('notas', id);
+  if (!n || n._syncPending !== true) {
+    throw new Error('A nota foi guardada, mas não ficou registada na fila de sincronização. Tente novamente.');
   }
+  _sgeNotificarNotaActualizada(n, 'local-pendente');
   // Flash visual na célula activa
   if (typeof _flashCell === 'function') {
     const _el = document.activeElement;
@@ -7531,6 +7542,7 @@ async function loadMP(){
   if (podeEditar) {
     // Aguardar gravações locais iniciadas pelo evento change antes de sincronizar.
     const _mpPendingSavePromises = new Set();
+    const _mpSaveFailures = new Set();
 
     cont.querySelectorAll('.ni:not(.calc)').forEach(inp=>{
       // Actualizar MT em tempo real enquanto digita (input event)
@@ -7646,7 +7658,8 @@ async function loadMP(){
         if (typeof salvarNotaLocal === 'function') {
           const nota = await salvarNotaLocal(inp.dataset.aid, d, S.ano, inp.dataset.campo, v);
           if(!nota){ toast('Erro ao guardar nota.','error'); return; }
-          
+          _mpSaveFailures.delete(String(inp.dataset.aid) + '|' + String(inp.dataset.campo));
+
           const t2 = inp.dataset.campo.slice(-1);
           const mtEl = $('mt-'+inp.dataset.aid+'-'+t2);
           if(mtEl) mtEl.value = nota['mt'+t2] != null ? parseFloat(nota['mt'+t2]).toFixed(2) : '--';
@@ -7654,6 +7667,10 @@ async function loadMP(){
         } else {
           toast('Erro: função salvarNotaLocal não disponível', 'error');
         }
+        } catch(error) {
+          _mpSaveFailures.add(String(inp.dataset.aid) + '|' + String(inp.dataset.campo));
+          console.error('[Mini-Pauta] Não foi possível guardar a nota localmente:', error);
+          toast('Não foi possível guardar esta nota neste dispositivo: ' + (error.message || error), 'error', 7000);
         } finally {
           concluirGravacao();
           _mpPendingSavePromises.delete(gravacaoPendente);
@@ -7677,15 +7694,22 @@ async function loadMP(){
           }
           const savesEmCurso = Array.from(_mpPendingSavePromises);
           if (savesEmCurso.length) await Promise.all(savesEmCurso);
+          if (_mpSaveFailures.size) {
+            throw new Error(_mpSaveFailures.size + ' campo(s) não foram guardados localmente. Corrija-os antes de sincronizar.');
+          }
           const resultado = await window.SGESync.flushNotasMiniPauta({
             alunoIds: alunos.map(a => String(a.id)),
             disciplina: String(d),
             anoLectivo: String(S.ano),
             trimestre: parseInt(tri, 10)
           });
-          const falhas = Array.isArray(resultado && resultado.falhas) ? resultado.falhas.length : 0;
+          const falhasLista = Array.isArray(resultado && resultado.falhas) ? resultado.falhas : [];
+          const falhas = falhasLista.length;
           if (falhas) {
-            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.');
+            const primeiraFalha = falhasLista[0];
+            const detalhe = primeiraFalha && primeiraFalha.error && primeiraFalha.error.message;
+            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.' +
+              (detalhe ? ' Detalhe do servidor: ' + detalhe : ''));
           }
           const enviados = Number(resultado && resultado.enviados) || 0;
           const pendentes = Number(resultado && resultado.pendentes) || 0;

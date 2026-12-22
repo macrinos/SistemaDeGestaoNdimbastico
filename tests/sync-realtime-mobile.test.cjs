@@ -176,3 +176,35 @@ test('bootstrap mobile usa o ano lectivo remoto antes de filtrar alunos e notas'
   assert.match(body, /const anoActivo = String\(remoteYear/);
   assert.match(body, /const ano = String\(remoteYear/);
 });
+
+test('cache de professores pré-indexa disciplinas por classe e turma no arranque', () => {
+  const app = read('js/app.js');
+  const start = app.indexOf('async function _sgeRestrictTeacherLocalCache()');
+  const end = app.indexOf('async function iniciarSessaoUI(user)', start);
+  assert.ok(start >= 0 && end > start, 'rotina de restrição da cache encontrada');
+  const scope = app.slice(start, end);
+  assert.match(scope, /allowedDisciplinesByPair=new Map\(\)/);
+  assert.match(scope, /allowedDisciplinesByPair\.get\(pair\)\.add\(_sgeCanonicalDisc\(x\.disciplina\)\)/);
+  assert.doesNotMatch(scope, /assignments\.some\(/);
+  const session = app.slice(end, app.indexOf('window._sgeStartSession', end));
+  assert.match(session, /await _sgeRestrictTeacherLocalCache\(\)/);
+});
+
+test('o cursor incremental não salta eventos quando atinge o limite de 50.000', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function _applySyncChangeLog(');
+  const end = sync.indexOf('async function _persistQueueItem(', start);
+  assert.ok(start >= 0 && end > start, 'rotina incremental encontrada');
+  const body = sync.slice(start, end);
+  assert.match(body, /let fullyDrained = watermark <= cursorInicial/);
+  assert.match(body, /if \(page\.length < 500\) \{\s*fullyDrained = true;\s*break;/);
+  assert.match(body, /if \(total >= 50000\) break/);
+  assert.ok(body.indexOf('if (seq > cursorMax) cursorMax = seq;') < body.indexOf('if (!event.record_id || !event.table_name) continue;'),
+    'o cursor também avança sobre metadados inválidos já lidos');
+  assert.match(body, /if \(fullyDrained\) cursorMax = Math\.max\(cursorMax, watermark\)/);
+  assert.match(body, /const hasMore = !fullyDrained/);
+  assert.match(body, /return \{ ok: true, recebidos: total, aplicados, cursor: cursorMax, hasMore \}/);
+  assert.match(sync, /delta\.hasMore[\s\S]*reason: 'change-log-backlog'/);
+  assert.match(read('js/app.js'), /change-log-backlog[\s\S]*pressione ☁️ Sync novamente/);
+  assert.match(read('js/mobile.js'), /change-log-backlog[\s\S]*pressione Sync novamente/);
+});
