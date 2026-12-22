@@ -388,36 +388,37 @@
     // As operações privilegiadas continuam autorizadas exclusivamente pela Edge Function.
     data.isVip = data.role === 'admin' &&
       String(session.user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
+    const mobileAccountIsolation = window.__SGE_MOBILE_APP === true;
     let accountChanged = false;
     let previousCacheOwner = null;
-    try { previousCacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
     const currentCacheOwner = String(data.id) + ':' + String(data.role || '');
-    accountChanged = previousCacheOwner !== currentCacheOwner;
-    if (accountChanged) {
-      const syncApi = window.SGESync;
-      if (!syncApi || typeof syncApi.prepararNovaConta !== 'function') {
-        showError('Não foi possível isolar os dados da sessão anterior. Actualize a aplicação e tente novamente.');
-        await client.auth.signOut().catch(() => {});
-        return false;
-      }
-      let isolation = null;
-      try {
-        isolation = await withTimeout(
-          syncApi.prepararNovaConta(), 12000,
-          'Tempo limite ao verificar e limpar a cache da conta anterior.'
-        );
-      } catch (error) { isolation = { ok: false, error }; }
-      if (!isolation || !isolation.ok) {
-        await client.auth.signOut().catch(() => {});
-        showError(isolation && isolation.reason === 'pending'
-          ? (previousCacheOwner
-            ? 'A conta anterior ainda tem alterações por sincronizar. Para proteger esses dados, entre primeiro com a conta anterior e termine sessão depois de a sincronização concluir.'
-            : 'Esta cache antiga contém alterações pendentes sem identidade de origem registada. A entrada foi bloqueada para não enviar dados à conta errada. Nenhum dado foi apagado; contacte o Administrador para recuperar a sessão de origem.')
-          : 'Não foi possível preparar uma cache limpa para esta conta. Nenhum dado anterior foi apagado. ' + (isolation && isolation.error ? isolation.error.message : 'Tente novamente.'));
-        return false;
+    if (mobileAccountIsolation) {
+      try { previousCacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
+      accountChanged = previousCacheOwner !== currentCacheOwner;
+      if (accountChanged) {
+        const syncApi = window.SGESync;
+        if (!syncApi || typeof syncApi.prepararNovaConta !== 'function') {
+          showError('Não foi possível isolar os dados da sessão anterior. Actualize a aplicação e tente novamente.');
+          await client.auth.signOut().catch(() => {});
+          return false;
+        }
+        let isolation = null;
+        try {
+          isolation = await withTimeout(syncApi.prepararNovaConta({
+            quarantinePending: true,
+            quarantineOwner: previousCacheOwner || 'legacy-unidentified'
+          }), 20000, 'Tempo limite ao preservar e isolar a cache da conta anterior.');
+        } catch (error) { isolation = { ok: false, error }; }
+        if (!isolation || !isolation.ok) {
+          await client.auth.signOut().catch(() => {});
+          showError(isolation && isolation.reason === 'quarantine-failed'
+            ? 'Não foi possível preservar com segurança as alterações antigas. Nenhum dado foi apagado. Tente novamente ou contacte o Administrador.'
+            : 'Não foi possível preparar uma cache isolada para esta conta. Nenhum dado anterior foi apagado. ' +
+              (isolation && isolation.error ? isolation.error.message : 'Tente novamente.'));
+          return false;
+        }
       }
     }
-
     if (data.role === 'admin') {
       const legacyUser = {
         id: data.id, nome: data.full_name || session.user.email, email: data.email || session.user.email,
@@ -555,6 +556,16 @@
   }
 
   async function logout() {
+    if (window.__SGE_MOBILE_APP !== true) {
+      if (client) {
+        const { error } = await client.auth.signOut();
+        if (error) { showError('Não foi possível terminar sessão: ' + error.message); return; }
+      }
+      window.currentUser = null;
+      window.__SGE_OFFLINE_MODE = false;
+      window.location.reload();
+      return;
+    }
     const btn = document.getElementById('logout-btn');
     const originalText = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'A verificar alterações…'; }
