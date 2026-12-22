@@ -1839,30 +1839,71 @@
         if (table === 'notas') {
           const validItems = [];
           for (const item of lote) {
-            if (!Array.isArray(item.data && item.data._syncChangedFields)) {
+            let noteData = item.data;
+            if (noteData && noteData._syncLegacyNeedsReconcile) {
+              try {
+                const { data: remoteRows, error: remoteError } = await client.from('notas')
+                  .select('id,data').eq('id', String(item.id)).limit(1);
+                if (remoteError) throw remoteError;
+                const remoteRow = Array.isArray(remoteRows) ? remoteRows[0] : null;
+                if (remoteRow && remoteRow.data &&
+                    (String(remoteRow.data.alunoId || '') !== String(noteData.alunoId || '') ||
+                     String(remoteRow.data.disciplina || '') !== String(noteData.disciplina || '') ||
+                     String(remoteRow.data.anoLectivo || '') !== String(noteData.anoLectivo || ''))) {
+                  throw new Error('A identidade da nota antiga não corresponde à nota do servidor; os dados locais foram preservados.');
+                }
+                const latestLocal = await _dbGet('notas', item.id).catch(() => null);
+                if (latestLocal && latestLocal._syncPending) noteData = latestLocal;
+                const expected = {};
+                if (remoteRow) {
+                  _NOTE_SYNC_FIELDS.forEach(field => {
+                    expected[field] = remoteRow.data[field] === undefined ? null : remoteRow.data[field];
+                  });
+                }
+                noteData = {
+                  ...noteData,
+                  _syncChangedFields: _NOTE_SYNC_FIELDS.slice(),
+                  _syncExpectedFields: expected,
+                  _syncLegacyUnresolved: false,
+                  _syncLegacyNeedsReconcile: false,
+                  _syncCreatePending: !remoteRow,
+                  _syncMutationId: noteData._syncMutationId || _newNoteMutationId(),
+                  _updatedAt: Date.now()
+                };
+                await _dbPut('notas', noteData);
+                item = { ...item, data: noteData };
+                _localWriteQueue.set('notas/' + item.id, item);
+                await _persistQueueItem(item);
+              } catch (reconcileError) {
+                falhas.push({ table, count: 1, error: reconcileError });
+                continue;
+              }
+            }
+            if (!Array.isArray(noteData && noteData._syncChangedFields)) {
               falhas.push({
                 table,
                 count: 1,
-                error: new Error('Esta nota tem alterações pendentes antigas sem lista de campos alterados. Volte a guardar as classificações pendentes antes de sincronizar para evitar sobrescrever outros trimestres.')
+                error: new Error('A nota pendente não tem mapa de campos válido; foi preservada para reconciliação.')
               });
               continue;
             }
             const fields = {};
-            item.data._syncChangedFields.forEach(field => {
-              if (_NOTE_SYNC_FIELDS.includes(field)) fields[field] = item.data[field] === undefined ? null : item.data[field];
+            noteData._syncChangedFields.forEach(field => {
+              if (_NOTE_SYNC_FIELDS.includes(field)) fields[field] = noteData[field] === undefined ? null : noteData[field];
             });
-            if (!Object.keys(fields).length) {
-              await _clearLocalPending(item);
+            if (!Object.keys(fields).length && !noteData._syncCreatePending) {
+              await _clearLocalPending({ ...item, data: noteData });
               _localWriteQueue.delete(table + '/' + item.id);
               continue;
             }
             validItems.push({
-              item,
+              item: { ...item, data: noteData },
               payload: {
                 id: String(item.id),
-                alunoId: String(item.data.alunoId || ''),
-                disciplina: String(item.data.disciplina || ''),
-                anoLectivo: String(item.data.anoLectivo || ''),
+                alunoId: String(noteData.alunoId || ''),
+                disciplina: String(noteData.disciplina || ''),
+                anoLectivo: String(noteData.anoLectivo || ''),
+                createOnly: !!noteData._syncCreatePending,
                 fields,
                 expected: Object.fromEntries(
                   Object.keys(fields).filter(field =>
@@ -1870,8 +1911,8 @@
                     Object.prototype.hasOwnProperty.call(item.data._syncExpectedFields, field)
                   ).map(field => [field, item.data._syncExpectedFields[field] === undefined ? null : item.data._syncExpectedFields[field]])
                 ),
-                mutationId: String(item.data._syncMutationId || ''),
-                updatedByName: String(item.data._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
+                mutationId: String(noteData._syncMutationId || ''),
+                updatedByName: String(noteData._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || '')
               }
             });
           }
@@ -1907,6 +1948,12 @@
               enviados++;
               const current = await _dbGet('notas', entry.item.id).catch(() => null);
               const sentFields = Object.keys(entry.payload.fields);
+              if (!sentFields.length && result.status === 'inserted' && current && current._syncPending) {
+                await _dbPut('notas', { ...result.data, id: String(entry.item.id) });
+                _localWriteQueue.delete('notas/' + entry.item.id);
+                await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                continue;
+              }
               const remoteConflicts = current && current._syncRemoteConflicts && typeof current._syncRemoteConflicts === 'object'
                 ? current._syncRemoteConflicts : {};
               const confirmedFields = current ? sentFields.filter(field =>
@@ -2487,12 +2534,16 @@
     if (!id) return obj;
     const prepared = { ...obj, _syncPending: true, _updatedAt: Date.now() };
     if (store === 'notas') {
+      if (!previous) prepared._syncCreatePending = true;
       if (previous && previous._syncPending && !Array.isArray(previous._syncChangedFields)) {
-        // Pendências antigas sem mapa de campos não podem ser inferidas com segurança.
-        delete prepared._syncChangedFields;
-        delete prepared._syncExpectedFields;
-        delete prepared._syncMutationId;
+        // Um novo guardar é uma confirmação explícita dos valores locais desta nota.
+        // A baseline remota será lida antes do envio; nunca se inventa uma baseline local.
+        prepared._syncChangedFields = _NOTE_SYNC_FIELDS.slice();
+        prepared._syncExpectedFields = {};
         prepared._syncLegacyUnresolved = true;
+        prepared._syncLegacyNeedsReconcile = true;
+        prepared._syncCreatePending = false;
+        prepared._syncMutationId = _newNoteMutationId();
         return prepared;
       }
       const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
@@ -2586,6 +2637,7 @@
       _sgeImportedNote: true,
       _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
       _syncExpectedFields: expected,
+      _syncCreatePending: !previous,
       ...(Object.keys(remoteConflicts).length ? { _syncRemoteConflicts: remoteConflicts } : {}),
       _syncMutationId: _newNoteMutationId(),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
