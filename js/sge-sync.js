@@ -1291,7 +1291,7 @@
 
     // Alterações de turma/classe de um aluno invalidam apenas esse aluno e
     // as respectivas notas; os restantes registos locais e pendentes mantêm-se.
-    for (const event of scopeEvents) {
+    if (!_isAdmin()) for (const event of scopeEvents) {
       if (event.scope_user_id || !event.record_id || event.record_id === '*') continue;
       const alunoId = String(event.record_id);
       await _dbDel('alunos', alunoId).catch(() => {});
@@ -1368,6 +1368,17 @@
           if (table === 'config' && _isAdmin()) {
             try { localStorage.removeItem(_customConfigStorageKey('config', id)); } catch(_) {}
             _localWriteQueue.delete('config/' + id);
+          }
+          if (table === 'alunos') {
+            const notasLocais = await _dbAll('notas').catch(() => []);
+            for (const nota of notasLocais || []) {
+              if (!nota || String(nota.alunoId || '') !== id || !nota.id) continue;
+              const notaId = String(nota.id);
+              _localWriteQueue.delete('notas/' + notaId);
+              await _dbDel('sync_queue', 'notas/' + notaId).catch(() => {});
+              await _dbDel('notas', notaId).catch(() => {});
+            }
+            alteradas.add('notas');
           }
           if (['alunos','notas','users','historico','cfg','config'].includes(table)) {
             _localWriteQueue.delete(table + '/' + id);
