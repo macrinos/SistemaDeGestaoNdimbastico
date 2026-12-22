@@ -103,9 +103,12 @@ set search_path = ''
 as $function$
   select case
     when private.is_active_staff()
-      then coalesce((select max(c.seq) from public.sge_sync_changes c), 0)
-    else 0
-  end;
+      then coalesce(max(c.seq), 0)
+    else coalesce(max(c.seq) filter (
+      where c.scope_user_id = (select auth.uid())
+    ), 0)
+  end
+  from public.sge_sync_changes c;
 $function$;
 
 revoke all on function public.sge_sync_change_watermark() from public, anon;
