@@ -228,6 +228,7 @@ declare
   v_path text;
   v_table text;
   v_closure_id uuid;
+  v_next_year text;
   v_batch_ids text[];
 begin
   if auth.uid() is null or not private.is_admin() then
@@ -250,6 +251,28 @@ begin
       and o.name=v_run.backup_storage_path
       and nullif(o.metadata->>'size','')::bigint=v_run.backup_file_size_bytes
   ) then raise exception 'A salvaguarda preventiva deixou de estar disponível.'; end if;
+  select next_school_year into v_next_year from public.academic_year_closures where id=v_run.closure_id;
+
+  -- Impedir que um arquivo adulterado introduza alunos/notas de outro ano
+  -- dentro do conjunto que será substituído.
+  if exists(
+    select 1 from public.academic_year_restore_staging s
+    cross join lateral jsonb_array_elements(s.rows_data) r
+    where s.restore_id=p_restore_id and s.file_path='operacional/alunos.json'
+      and r->'data'->>'anoLectivo' is distinct from v_run.school_year
+  ) or exists(
+    select 1 from public.academic_year_restore_staging s
+    cross join lateral jsonb_array_elements(s.rows_data) r
+    where s.restore_id=p_restore_id and s.file_path='operacional/notas.json'
+      and r->'data'->>'anoLectivo' is distinct from v_run.school_year
+  ) or exists(
+    select 1 from public.academic_year_restore_staging s
+    cross join lateral jsonb_array_elements(s.rows_data) r
+    where s.restore_id=p_restore_id and s.file_path='transicao/alunos-novo-ano.json'
+      and r->'data'->>'anoLectivo' is distinct from v_next_year
+  ) then
+    raise exception 'O arquivo contém alunos ou notas associados a um Ano Lectivo diferente do manifesto.';
+  end if;
 
   v_manifest:=v_archive.manifest;
   if v_manifest->>'schema_version' is distinct from '1.1.0'
