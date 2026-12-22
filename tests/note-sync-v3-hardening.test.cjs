@@ -46,6 +46,8 @@ test('Mini-Pauta envia expected por campo e confirma apenas os campos efectivame
 
 test('RLS mantém atribuição de professor e leitura de conselho sem alargar escrita', () => {
   const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
+  assert.match(sql, /FUNCTION private\.can_write_note[\s\S]*?SECURITY INVOKER/);
+  assert.match(sql, /FUNCTION private\.can_read_note[\s\S]*?SECURITY INVOKER/);
   assert.match(sql, /private\.is_active_staff\(\)/);
   assert.match(sql, /COALESCE\(\(SELECT p\.role[\s\S]*?\) <> 'teacher'/);
   assert.match(sql, /private\.teacher_has_assignment\(/);
