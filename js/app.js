@@ -1098,20 +1098,25 @@ async function exportarEstadoLancamentosProfessores() {
     const dadosLocais = await _sgeTeacherLocalData();
     const jaLancaram = [];
     const aindaNaoLancaram = [];
-    let numero = 0;
+
+    const valoresUnicos = valores => [...new Set(valores.map(v => String(v || '').trim()).filter(v => v && v !== '—'))]
+      .sort(cmp);
+    const juntar = valores => valoresUnicos(valores).join('; ') || '—';
 
     for (const professor of professores) {
-      numero++;
       const assignments = Array.isArray(professor._assignments) ? professor._assignments : [];
       const estados = await _sgeTeacherLaunchStatus(professor, dadosLocais);
-
-      if (!assignments.length) {
-        aindaNaoLancaram.push([
-          numero, professor.nome || 'Professor sem nome', '—', '—', '—',
-          0, 0, '—', 'Sem atribuições identificadas'
-        ]);
-        continue;
-      }
+      const resumo = {
+        classes: [],
+        turmas: [],
+        disciplinas: [],
+        atribuicoes: assignments.length,
+        comNotas: 0,
+        total: 0,
+        lancamentos: 0,
+        semLancamentos: 0,
+        semAlunos: 0
+      };
 
       assignments.forEach((assignment, index) => {
         const estado = estados[index] || {};
@@ -1119,43 +1124,62 @@ async function exportarEstadoLancamentosProfessores() {
         const comNotas = tri
           ? Number((estado.contagemTrimestres || {})[tri] || 0)
           : Number(estado.comNotas || 0);
-        const percentagem = total > 0 ? Math.round((comNotas / total) * 100) : 0;
-        const classe = assignment.classeLabel || CLASSES_MAP[assignment.classe] || assignment.classe || '—';
-        const base = [
-          numero,
-          professor.nome || 'Professor sem nome',
-          classe,
-          assignment.turma || '—',
-          assignment.disciplina || '—',
-          comNotas,
-          total,
-          total > 0 ? percentagem + '%' : '—',
-          total > 0 ? (comNotas > 0 ? 'Lançamento identificado' : 'Sem lançamento') : 'Sem alunos na turma'
-        ];
-        (comNotas > 0 ? jaLancaram : aindaNaoLancaram).push(base);
+        resumo.classes.push(assignment.classeLabel || CLASSES_MAP[assignment.classe] || assignment.classe || '—');
+        resumo.turmas.push(assignment.turma || '—');
+        resumo.disciplinas.push(assignment.disciplina || '—');
+        resumo.comNotas += comNotas;
+        resumo.total += total;
+        if (total > 0 && comNotas > 0) resumo.lancamentos++;
+        else if (total > 0) resumo.semLancamentos++;
+        else resumo.semAlunos++;
       });
+
+      const cobertura = resumo.total > 0
+        ? Math.min(100, Math.round((resumo.comNotas / resumo.total) * 100)) + '%'
+        : '—';
+      const estadoGeral = !assignments.length
+        ? 'Sem atribuições identificadas'
+        : resumo.lancamentos > 0
+          ? (resumo.semLancamentos > 0 ? 'Já lançou (existem atribuições por lançar)' : 'Já lançou')
+          : resumo.semAlunos === assignments.length
+            ? 'Sem alunos nas turmas'
+            : 'Ainda não lançou';
+
+      const linha = [
+        professor.nome || 'Professor sem nome',
+        juntar(resumo.classes),
+        juntar(resumo.turmas),
+        juntar(resumo.disciplinas),
+        resumo.atribuicoes,
+        resumo.comNotas,
+        resumo.total,
+        cobertura,
+        estadoGeral
+      ];
+
+      (resumo.lancamentos > 0 ? jaLancaram : aindaNaoLancaram).push(linha);
     }
 
     const wb = XLSX.utils.book_new();
-    const cabecalho = ['N.º', 'Professor', 'Classe', 'Turma', 'Disciplina', 'Alunos com notas', 'Total de alunos', 'Cobertura', 'Estado'];
+    const cabecalho = ['Professor', 'Classes', 'Turmas', 'Disciplinas', 'N.º de atribuições', 'Alunos com notas', 'Total de alunos', 'Cobertura', 'Estado'];
     const nomeEscola = (S && (S.nomeEscola || S.escola || S.nome)) || 'SGE Escolar';
     const dataHora = new Date().toLocaleString('pt-AO');
 
-    function criarFolha(titulo, linhas, totalProfessores) {
+    function criarFolha(titulo, linhas) {
       const aoa = [
         [nomeEscola],
         [titulo],
         ['Ano lectivo: ' + (S.ano || '—') + '    |    Período analisado: ' + triLabel],
         ['Gerado em: ' + dataHora],
-        ['Professores abrangidos: ' + totalProfessores + '    |    Atribuições listadas: ' + linhas.length],
+        ['Total de professores: ' + linhas.length],
         [],
         cabecalho,
         ...linhas
       ];
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [
-        { wch: 7 }, { wch: 34 }, { wch: 18 }, { wch: 10 }, { wch: 28 },
-        { wch: 17 }, { wch: 15 }, { wch: 12 }, { wch: 29 }
+        { wch: 34 }, { wch: 22 }, { wch: 18 }, { wch: 30 }, { wch: 17 },
+        { wch: 17 }, { wch: 15 }, { wch: 12 }, { wch: 43 }
       ];
       ws['!merges'] = [0, 1, 2, 3, 4].map(row => ({
         s: { r: row, c: 0 }, e: { r: row, c: cabecalho.length - 1 }
@@ -1166,10 +1190,8 @@ async function exportarEstadoLancamentosProfessores() {
       return ws;
     }
 
-    const nomesJa = new Set(jaLancaram.map(row => row[1]));
-    const nomesNao = new Set(aindaNaoLancaram.map(row => row[1]));
-    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE JÁ LANÇARAM NOTAS', jaLancaram, nomesJa.size), 'Já Lançaram');
-    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE AINDA NÃO LANÇARAM', aindaNaoLancaram, nomesNao.size), 'Ainda Não Lançaram');
+    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE JÁ LANÇARAM NOTAS', jaLancaram), 'Já Lançaram');
+    XLSX.utils.book_append_sheet(wb, criarFolha('PROFESSORES QUE AINDA NÃO LANÇARAM', aindaNaoLancaram), 'Ainda Não Lançaram');
 
     const triSufixo = tri ? 'T' + tri : 'Todos_Trimestres';
     const anoSufixo = String(S.ano || 'ano').replace(/[^0-9A-Za-z_-]+/g, '_');
@@ -1182,7 +1204,6 @@ async function exportarEstadoLancamentosProfessores() {
     if (btn) { btn.disabled = false; btn.textContent = textoOriginal || '📊 Exportar Lançamentos (Excel)'; }
   }
 }
-
 // ── Disciplinas por Classe (VIP) ──
 function renderDiscsPorClasse() {
   const el = document.getElementById('def-discs-classe-list');
