@@ -12,7 +12,7 @@ test('XLSX, JSZip e Chart.js não são descarregados no arranque inicial', () =>
   const html = read('index.html');
   assert.doesNotMatch(html, /<script[^>]+(?:xlsx\.full|Chart\.js|jszip)[^>]*>/i);
   assert.match(html, /sge-lazy-loader\.js\?v=tab-modules-v4/);
-  assert.match(html, /app\.js\?v=lazy-tab-modules-v2/);
+  assert.match(html, /app\.js\?v=lazy-tab-modules-v3/);
 });
 
 test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operações que as utilizam', () => {
@@ -78,5 +78,5 @@ test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, 
 
 test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.34-offline-safe-lazy-tabs-20261222/);
+  assert.match(sw, /sge-v6\.35-mini-import-sync-guidance-20261222/);
 });
