@@ -730,7 +730,7 @@ function parseXl(ws){
  rows.forEach(({r,cells})=>cells.forEach((value,col)=>{
   const marker=String(value||'').match(/NOME DO PROFESSOR:\s*(.*)/i);if(!marker)return;
   const nome=(marker[1]||cells[col+1]||'').trim();if(!nome)return;
-  const block={nome,disc:'',g:[]},end=Math.min(col+10,Math.max(...rows.map(x=>x.cells.length),col+1));
+  const nextMarker=cells.findIndex((v,j)=>j>col&&/NOME DO PROFESSOR:/i.test(String(v||'')));\n  const block={nome,disc:'',g:[]},end=nextMarker>col?nextMarker:col+9;
   let headerAt=-1;
   rows.filter(x=>x.r>r&&x.r<=r+12).forEach(item=>{
    const blockText=item.cells.slice(col,end).filter(Boolean).join(' ');
