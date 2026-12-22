@@ -160,7 +160,7 @@ begin
     archive_id,closure_id,school_year,backup_storage_path,backup_sha256,
     backup_file_size_bytes,requested_by
   ) values (
-    p_archive_id,v_archive.id,v_closure.school_year,p_backup_storage_path,
+    p_archive_id,v_archive.closure_id,v_closure.school_year,p_backup_storage_path,
     p_backup_sha256,p_backup_file_size_bytes,auth.uid()
   ) returning id into v_id;
 
