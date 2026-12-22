@@ -47,7 +47,10 @@
     return pending;
   }
 
+  const XLSX_LIB = ['https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'];
+  const JSZIP_LIB = ['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'];
   const HISTORY = [
+    ...XLSX_LIB,
     'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
     'js/academic-history-xlsm.js',
     'js/academic-history.js?v=20261222-lazy-cert-patch-v2'
@@ -57,20 +60,26 @@
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
   const CERTIFICATES = [
+    ...XLSX_LIB,
+    ...JSZIP_LIB,
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
     'js/certificados.js?v=lazy-init-v2-20261222'
   ];
 
   const TAB_MODULES = {
-    minipautas: [...DOCS, ...PRINT],
-    pautastrim: [...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
-    pautageral: [...DOCS, ...PRINT],
-    boletim: [...DOCS, ...PRINT],
-    termos: [...DOCS, ...PRINT, ...HISTORY],
+    matricula: [...XLSX_LIB, ...JSZIP_LIB],
+    alunos: [...XLSX_LIB],
+    dados: [...XLSX_LIB],
+    minipautas: [...XLSX_LIB, ...DOCS, ...PRINT],
+    pautastrim: [...XLSX_LIB, ...DOCS, ...PRINT, 'js/pauta-trimestral-template-print.js?v=modelo-oficial-20261222'],
+    pautageral: [...XLSX_LIB, ...DOCS, ...PRINT],
+    boletim: [...XLSX_LIB, ...DOCS, ...PRINT],
+    termos: [...XLSX_LIB, ...DOCS, ...PRINT, ...HISTORY],
     cartao: [...DOCS, ...PRINT],
+    historico: [...XLSX_LIB],
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
-    estatistica: ['js/statistics-school-report.js', 'js/statistics-model-78.js'],
+    estatistica: [...XLSX_LIB, 'js/statistics-school-report.js', 'js/statistics-model-78.js'],
     definicoes: [...DOCS, ...CERTIFICATES],
     users: ['js/utils.js', 'js/sge-user-admin.js']
   };
@@ -108,7 +117,7 @@
     if (!button || loadedFeatures.has('import-modelo')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('import-modelo', ['js/sge-import-modelo.js?v=ordem-lista-20261221'])
+    loadFeature('import-modelo', [...XLSX_LIB, ...JSZIP_LIB, 'js/sge-import-modelo.js?v=ordem-lista-20261221'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
@@ -120,11 +129,6 @@
     if (!button || loadedFeatures.has('academic-year')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('academic-year', ['js/academic-year-lifecycle.js?v=20261222-archive-restore-0.7.0'])
-      .then(() => { if (button.isConnected) button.click(); })
-      .catch(showLoadError);
-  }, true);
-
   // O motor XLSM e o Histórico Escolar só são necessários ao gerar este ficheiro.
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest ? event.target : null;
@@ -132,7 +136,7 @@
     if (!button || loadedFeatures.has('pauta-xlsm')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('pauta-xlsm', [...HISTORY, 'js/pauta-xlsm-engine.js?v=ordem-lista-20261221'])
+    loadFeature('pauta-xlsm', [...HISTORY, ...JSZIP_LIB, 'js/pauta-xlsm-engine.js?v=ordem-lista-20261221'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
