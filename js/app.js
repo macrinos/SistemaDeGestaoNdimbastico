@@ -398,7 +398,18 @@ const dbGet = async (store, key) => {
 const dbPut = async (store, obj) => {
   const syncApi = window.SGESync;
   const remoto = !!window.__SGE_SUPPRESS_AUTO_SYNC;
-  const anterior = (!remoto && store === 'notas' && obj && obj.id) ? await dbGet('notas', obj.id) : null;
+  let anterior = null;
+  if (!remoto && store === 'notas' && obj && obj.id) {
+    await ensureDB();
+    if (!DB.objectStoreNames.contains('notas')) throw new Error('Store notas não existe na IndexedDB.');
+    anterior = await new Promise((resolve, reject) => {
+      try {
+        const request = DB.transaction('notas', 'readonly').objectStore('notas').get(obj.id);
+        request.onsuccess = () => resolve(request.result !== undefined ? request.result : null);
+        request.onerror = () => reject(request.error || new Error('Não foi possível ler a nota anterior da IndexedDB.'));
+      } catch (error) { reject(error); }
+    });
+  }
   const preparado = (!remoto && syncApi && typeof syncApi.prepararGravacaoLocal === 'function')
     ? syncApi.prepararGravacaoLocal(store, obj, anterior) : obj;
   const result = await tx(store, 'readwrite', objectStore => objectStore.put(preparado));
