@@ -7,7 +7,7 @@
  * ══════════════════════════════════════════════════════════════════
  */
 
-const SW_VERSION = 'sge-v6.17-mobile-force-refresh-20261222';
+const SW_VERSION = 'sge-v6.18-mobile-network-first-20261222';
 const CACHE_STATIC = SW_VERSION + '-static';
 const CACHE_PAGES = SW_VERSION + '-pages';
 const CACHE_API = SW_VERSION + '-api';
@@ -161,37 +161,26 @@ self.addEventListener('fetch', function(event) {
   // Os modelos XLSM limpos são obtidos sempre da rede e nunca entram em cache.
   if (new URL(url).pathname.startsWith('/modelos/')) return;
 
-  // Navegação (HTML): cache-first no uso normal; o botão mobile força a rede
-  // através do parâmetro explícito _sge_refresh.
+  // Navegação (HTML) → Network-first com fallback para cache
   if (req.mode === 'navigate') {
-    const forceNetwork = new URL(url).searchParams.has('_sge_refresh');
-    const fetchAndCache = function() {
-      return fetch(req, forceNetwork ? { cache: 'reload' } : undefined).then(function(resp) {
+    event.respondWith(
+      fetch(req).then(function(resp) {
         if (resp.ok) {
           const clone = resp.clone();
           caches.open(CACHE_PAGES).then(function(c) { c.put(req, clone); });
         }
         return resp;
-      });
-    };
-    event.respondWith(
-      (forceNetwork ? fetchAndCache().catch(function() { return caches.match(req, { ignoreSearch: true }); })
-        : caches.match(req, { ignoreSearch: true }).then(function(cachedPage) { return cachedPage || fetchAndCache(); }))
-        .then(function(response) {
-          return response || caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
-          });
-        }).catch(function() {
+      }).catch(function() {
+        // Os scripts e estilos são solicitados com parâmetros ?v=...
+        // enquanto o pré-cache guarda os caminhos sem query string.
+        // Ignorar a pesquisa permite reutilizar o asset pré-cacheado offline.
+        return caches.match(req, { ignoreSearch: true }).then(function(page) {
+          if (page) return page;
           return caches.match('/index.html', { ignoreSearch: true }).then(function(cached) {
-            return cached || caches.match('/', { ignoreSearch: true }) ||
-              new Response('Aplicação ainda não disponível offline. Abra-a uma vez com ligação à internet.', {
-                status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
-              });
+            return cached || caches.match('/', { ignoreSearch: true });
           });
-        })
+        });
+      })
     );
     return;
   }
