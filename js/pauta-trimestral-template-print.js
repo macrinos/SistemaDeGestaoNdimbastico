@@ -129,7 +129,7 @@
         width:Number(c.getAttribute('width') || 8.43), hidden:c.getAttribute('hidden') === '1'
       }));
       const merges = Array.from(sheetDoc.getElementsByTagName('mergeCell')).map(m => m.getAttribute('ref'));
-      return { rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
+      return { zip, sheetDoc, rowMap, cols, merges, css:styleCss(stylesDoc), shared, images };
     })();
     try { return await templatePromise; } catch (e) { templatePromise = null; throw e; }
   }
@@ -303,17 +303,77 @@
       '<script>window.addEventListener("load",function(){setTimeout(function(){window.focus();window.print();},350);});window.onafterprint=function(){window.close();};<\/script></body></html>';
     win.document.open();win.document.write(html);win.document.close();
   }
-  async function run(all) {
+
+  function setXlsxCell(sheetDoc, ref, value, template) {
+    const parts = cellParts(ref);
+    if (!parts) throw new Error('Referência de célula inválida: ' + ref);
+    const sheetData = sheetDoc.getElementsByTagName('sheetData')[0];
+    if (!sheetData) throw new Error('O modelo Excel não contém dados de folha.');
+    let row = Array.from(sheetData.getElementsByTagName('row')).find(x => Number(x.getAttribute('r')) === parts.row);
+    if (!row) {
+      row = sheetDoc.createElementNS(NS, 'row');
+      row.setAttribute('r', String(parts.row));
+      const next = Array.from(sheetData.children).find(x => Number(x.getAttribute('r')) > parts.row);
+      sheetData.insertBefore(row, next || null);
+    }
+    let cell = Array.from(row.children).find(x => x.localName === 'c' && x.getAttribute('r') === ref);
+    if (!cell) {
+      cell = sheetDoc.createElementNS(NS, 'c');
+      cell.setAttribute('r', ref);
+      const templateRow = template.rowMap.get(18);
+      const sourceCell = Array.from(templateRow?.children || []).find(x => x.localName === 'c' && cellParts(x.getAttribute('r'))?.col === parts.col);
+      if (sourceCell?.getAttribute('s')) cell.setAttribute('s', sourceCell.getAttribute('s'));
+      const next = Array.from(row.children).find(x => x.localName === 'c' && (cellParts(x.getAttribute('r'))?.col || 0) > parts.col);
+      row.insertBefore(cell, next || null);
+    }
+    while (cell.firstChild) cell.removeChild(cell.firstChild);
+    cell.setAttribute('t', 'inlineStr');
+    const inline = sheetDoc.createElementNS(NS, 'is');
+    const textNode = sheetDoc.createElementNS(NS, 't');
+    textNode.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+    textNode.textContent = value == null ? '' : String(value);
+    inline.appendChild(textNode);
+    cell.appendChild(inline);
+  }
+  async function exportSelected(tri) {
+    const [students, notes] = await Promise.all([window.getAllAlunosAno(), window.getAllNotasAno()]);
+    const groups = makeGroupMap(students);
+    const classe = $('pt-cls')?.value || '';
+    const turma = $('pt-trm')?.value || '';
+    if (!classe || !turma) throw new Error('Seleccione a classe e a turma antes de exportar.');
+    const group = groups.find(g => g.classe === classe && g.turma === turma);
+    if (!group) throw new Error('Não existem alunos nesta classe e turma.');
+    if (group.alunos.length > 60) throw new Error('O modelo oficial comporta até 60 alunos por folha. Esta turma tem ' + group.alunos.length + '; não foi gerado um ficheiro incompleto.');
+    if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
+    if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
+    const template = await loadTemplate();
+    const overrides = groupOverrides(group, tri, notes, 0, true, schoolInfo());
+    Object.entries(overrides).forEach(([ref, value]) => setXlsxCell(template.sheetDoc, ref, value, template));
+    template.zip.file('xl/worksheets/sheet1.xml', new XMLSerializer().serializeToString(template.sheetDoc));
+    const blob = await template.zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    const safe = value => String(value || '').replace(/[^a-z0-9_-]+/gi, '_').replace(/^_+|_+$/g, '');
+    anchor.href = url;
+    anchor.download = 'Pauta_Trimestral_' + safe(classe) + '_' + safe(turma) + '_' + tri + 'T_' + safe((typeof S !== 'undefined' ? S.ano : window.S?.ano) || '') + '.xlsx';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    if (typeof window.logAction === 'function') window.logAction('exportacao', 'pautastrim', 'Exportou modelo Excel da pauta trimestral · ' + tri + 'º trimestre', { trimestre: tri, turma: classe + ' / ' + turma, alunos: group.alunos.length });
+    if (typeof window.toast === 'function') window.toast('Modelo Excel oficial exportado com as notas da turma.', 'success');
+  }
+\n  async function run(all) {
     if(busy) return;
     if(window.currentUser && window.currentUser.role!=='admin'){
-      if(typeof window.toast==='function') window.toast('Apenas administradores podem imprimir pautas.','error');
+      if(typeof window.toast==='function') window.toast('Apenas administradores podem exportar pautas.','error');
       return;
     }
     const tri=Number($('pt-tri')?.value||1);
     if(![1,2,3].includes(tri)) throw new Error('O trimestre seleccionado não é válido.');
     const user=typeof currentUser!=='undefined'?currentUser:window.currentUser;
     if(user&&user.role!=='admin'){if(typeof window.toast==='function')window.toast('Apenas administradores podem imprimir pautas.','error');return;}
-    const win=window.open('','_blank','width=1100,height=900');
+    if (!all) {\n      busy = true;\n      try { await exportSelected(tri); }\n      catch (err) { console.error('[Pauta Trimestral Modelo] Falha na exportação:', err); if (typeof window.toast === 'function') window.toast(err.message || 'Falha ao exportar o modelo Excel.', 'error'); }\n      finally { busy = false; }\n      return;\n    }\n    const win=window.open('','_blank','width=1100,height=900');
     if(!win){if(typeof window.toast==='function')window.toast('Permita janelas pop-up para imprimir.','warning');return;}
     busy=true;
     try{
@@ -351,5 +411,5 @@
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind,{once:true});
   else bind();
-  window.SGEPautaTrimestralPrint={imprimir:()=>run(false),imprimirTodas:()=>run(true)};
+  window.SGEPautaTrimestralPrint={exportar:()=>run(false),imprimirTodas:()=>run(true)};
 })();
