@@ -407,7 +407,7 @@
         await _dbPut('cfg', { ...data, k: cfgKey, id: cfgKey }).catch(() => {});
       }
 
-      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '', options);
+      const deltaInicial = await _applySyncChangeLog(client, bootstrapWatermark, ano || '');
       if (deltaInicial.requiresBootstrap) {
         try { localStorage.removeItem(cursorKey); } catch(_) {}
         return { ...deltaInicial, ok: true, requiresBootstrap: true };
@@ -417,7 +417,7 @@
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
       _ultimaVerificacaoComparativa = Date.now();
-      if (!(options && options.deferReload)) _recarregarTabAtiva([_activeTabId()]);
+      _recarregarTabAtiva([_activeTabId()]);
 
       // ── Resultado final ──────────────────────────────────────────
       // Esta rotina só descarrega alunos, notas e utilizadores. Comunicação,
@@ -1218,7 +1218,7 @@
     }
   }
 
-  async function _applySyncChangeLog(client, cursor, ano, options) {
+  async function _applySyncChangeLog(client, cursor, ano) {
     const cursorInicial = Math.max(0, Number(cursor) || 0);
     const watermark = await _readSyncChangeWatermark(client);
     let cursorMax = cursorInicial;
@@ -1438,7 +1438,7 @@
       try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
     }
     for (const store of alteradas) _invalidarCache(store);
-    if (alteradas.size && !(options && options.deferReload)) _recarregarTabAtiva([_activeTabId()]);
+    if (alteradas.size) _recarregarTabAtiva([_activeTabId()]);
     return { ok: true, recebidos: total, aplicados, cursor: cursorMax };
   }
 
@@ -1449,10 +1449,7 @@
   }
 
   async function _loadPersistedWriteQueue() {
-    // A fila é dado de segurança: uma falha de leitura não pode ser confundida
-    // com uma fila vazia antes de limpar a cache de outra conta.
-    const lerEstrito = typeof window.dbAllStrict === 'function' ? window.dbAllStrict : _dbAll;
-    const persisted = await lerEstrito('sync_queue');
+    const persisted = await _dbAll('sync_queue').catch(() => []);
     for (const item of persisted || []) {
       if (!item || !item.table || !item.store || !item.data || !item.id) continue;
       const prefix = item.table + '/';
@@ -1478,11 +1475,9 @@
     try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
     if (!backfillDone) {
       for (const store of Object.keys(_STORE_TO_TABLE)) {
-        const rows = await lerEstrito(store);
+        const rows = await _dbAll(store).catch(() => []);
         for (const obj of rows || []) {
-          // Detectar pendências de qualquer papel; a autorização de envio é
-          // revalidada em _sendLocalRecords com a conta que originou a sessão.
-          if (!obj || !obj._syncPending) continue;
+          if (!obj || !obj._syncPending || !_canSyncStore(store, obj)) continue;
           const id = _storeRecordId(store, obj);
           if (!id) continue;
           const table = _STORE_TO_TABLE[store];
@@ -1977,142 +1972,13 @@
   async function temAlteracoesPendentes() {
     await _loadPersistedWriteQueue();
     if (_localWriteQueue.size) return true;
-    try {
-      const lerEstrito = typeof window.dbAllStrict === 'function' ? window.dbAllStrict : _dbAll;
-      const [fila, eliminacoes] = await Promise.all([
-        lerEstrito('sync_queue'), lerEstrito('sync_deletions')
-      ]);
-      if ((fila || []).length || (eliminacoes || []).length) return true;
-    } catch (error) {
-      console.warn('[SGE-SYNC] Não foi possível confirmar se existem alterações pendentes:', error);
-      return true; // Falha de leitura: nunca apagar dados sem confirmação.
+    const eliminacoes = await _dbAll('sync_deletions').catch(() => []);
+    if ((eliminacoes || []).length) return true;
+    if (_isAdmin()) {
+      const key = _customConfigStorageKey('config', 'permissoes_professores');
+      try { if (localStorage.getItem(key)) return true; } catch (_) {}
     }
-    try {
-      const prefixo = 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_';
-      for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith(prefixo)) return true;
-      }
-    } catch (_) { return true; }
     return false;
-  }
-
-  async function prepararSaidaSessao() {
-    const pendentes = await temAlteracoesPendentes();
-    if (!pendentes) return { ok: true, enviados: 0 };
-    if (!_currentUser()) return { ok: false, reason: 'session-unavailable' };
-    if (!_isOnline()) return { ok: false, reason: 'offline' };
-
-    // Enviar exclusivamente a fila de alterações, incluindo configurações
-    // pendentes guardadas em localStorage; nunca iniciar uma sincronização completa.
-    if (_fullSyncPromise) await _fullSyncPromise.catch(() => {});
-    const resultado = await sincronizarTudo({ pendingOnly: true, silent: true });
-    const continuamPendentes = await temAlteracoesPendentes();
-    if (continuamPendentes || !resultado || Number(resultado.falhas || 0) > 0) {
-      return { ok: false, reason: 'pending', resultado };
-    }
-    return {
-      ok: true,
-      enviados: Number(resultado && resultado.enviados || 0),
-      resultado
-    };
-  }
-
-  function _persistirQuarentenaMobile(registo) {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open('SGE_Mobile_Account_Quarantine_v1', 1);
-      request.onupgradeneeded = () => {
-        const db = request.result;
-        if (!db.objectStoreNames.contains('pending')) db.createObjectStore('pending', { keyPath: 'id' });
-      };
-      request.onerror = () => reject(request.error || new Error('Não foi possível abrir a quarentena local mobile.'));
-      request.onsuccess = () => {
-        const db = request.result;
-        let transaction;
-        try {
-          transaction = db.transaction('pending', 'readwrite');
-          transaction.objectStore('pending').put(registo);
-        } catch (error) {
-          db.close();
-          reject(error);
-          return;
-        }
-        transaction.oncomplete = () => { db.close(); resolve(true); };
-        transaction.onerror = () => { const error = transaction.error; db.close(); reject(error || new Error('Falha ao preservar uma alteração pendente.')); };
-        transaction.onabort = () => { const error = transaction.error; db.close(); reject(error || new Error('A preservação da alteração pendente foi interrompida.')); };
-      };
-    });
-  }
-
-  async function _quarentenarPendentesContaAnterior(ownerKey) {
-    const owner = String(ownerKey || 'legacy-unidentified');
-    await _loadPersistedWriteQueue();
-    const [fila, eliminacoes] = await Promise.all([_dbAll('sync_queue'), _dbAll('sync_deletions')]);
-    const agora = Date.now();
-    for (const item of fila || []) {
-      if (!item || !item.id) continue;
-      await _persistirQuarentenaMobile({
-        id: owner + ':' + agora + ':queue:' + String(item.id),
-        owner, kind: 'sync_queue', payload: item, quarantinedAt: agora
-      });
-    }
-    for (const item of eliminacoes || []) {
-      if (!item || !item.id) continue;
-      await _persistirQuarentenaMobile({
-        id: owner + ':' + agora + ':deletion:' + String(item.id),
-        owner, kind: 'sync_deletions', payload: item, quarantinedAt: agora
-      });
-    }
-    const prefixo = 'sge_sync_pending_rqmkhnzuovpcgrsbbcdm_', configKeys = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith(prefixo)) configKeys.push(key);
-    }
-    for (const key of configKeys) {
-      await _persistirQuarentenaMobile({
-        id: owner + ':' + agora + ':config:' + key,
-        owner, kind: 'localStorage', storageKey: key,
-        payload: localStorage.getItem(key), quarantinedAt: agora
-      });
-    }
-    configKeys.forEach(key => localStorage.removeItem(key));
-    return { fila: (fila || []).length, eliminacoes: (eliminacoes || []).length, configuracoes: configKeys.length };
-  }
-
-  async function prepararNovaConta(options = {}) {
-    const pendentes = await temAlteracoesPendentes();
-    if (pendentes) {
-      if (!options || options.quarantinePending !== true) return { ok: false, reason: 'pending' };
-      try { await _quarentenarPendentesContaAnterior(options.quarantineOwner); }
-      catch (error) {
-        console.error('[SGE-SYNC] Não foi possível preservar a fila antiga em quarentena:', error);
-        return { ok: false, reason: 'quarantine-failed', error };
-      }
-    }
-    if (typeof window.dbClearLocalOnly !== 'function') return { ok: false, reason: 'local-cache-clear-unavailable' };
-
-    // Dados operacionais da sessão anterior; cfg e histórico escolar partilhado
-    // permanecem intactos. A nova conta recebe os dados operacionais do servidor.
-    try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const key = localStorage.key(i);
-        if (key && key.startsWith(_SYNC_CURSOR_PREFIX)) localStorage.removeItem(key);
-      }
-      localStorage.removeItem('sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm');
-      localStorage.setItem(_SYNC_QUEUE_BACKFILL_KEY, '1');
-    } catch (error) {
-      throw new Error('Não foi possível reiniciar os marcadores locais de sincronização: ' + (error.message || error));
-    }
-    _pararTodosListeners();
-    _inicializado = false;
-    _prevCountPendentes = -1;
-    _localWriteQueue.clear();
-    _ultimaSyncCompleta = 0;
-    _ultimaVerificacaoComparativa = 0;
-    await window.dbClearLocalOnly(['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue']);
-    _localWriteQueue.clear();
-    try { _invalidarCache(); } catch (_) {}
-    return { ok: true };
   }
 
   function _hookDbPutOffline() {
@@ -2155,8 +2021,6 @@
     sincronizarTudo,
     sincronizarNotasIncremental,
     temAlteracoesPendentes,
-    prepararSaidaSessao,
-    prepararNovaConta,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
     carregarPendentes: _loadPersistedWriteQueue,
