@@ -268,7 +268,8 @@ BEGIN
       ELSIF EXISTS (
         SELECT 1
           FROM jsonb_object_keys(v_fields) AS k(key)
-         WHERE (v_old->k.key) IS DISTINCT FROM (v_expected->k.key)
+         WHERE COALESCE(v_old->k.key, 'null'::jsonb)
+             IS DISTINCT FROM COALESCE(v_expected->k.key, 'null'::jsonb)
       ) THEN
         v_status := 'conflict';
         v_data := v_old;
