@@ -1052,6 +1052,11 @@
     // Só activar a recepção Realtime das notas; não descarregar colecções
     // nem iniciar a sincronização geral durante o arranque.
     _inicializado = true;
+    // Hidratar a fila em segundo plano uma única vez. A sincronização manual
+    // aguarda esta promessa, sem atrasar o arranque nem repetir a leitura.
+    _ensurePendingQueueLoaded().catch(error =>
+      console.warn('[SGE-SYNC] Não foi possível hidratar a fila local no arranque:', error)
+    );
     _iniciarListenerNotasImportadas();
     console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
     setTimeout(() => sincronizarNotasImportadas({ startup: true }).catch(error =>
@@ -1083,6 +1088,7 @@
     return typeof window._getAutoSyncInterval === 'function' ? window._getAutoSyncInterval() : 0;
   }
   const _localWriteQueue = new Map();
+  let _pendingQueueReady = null;
   let _localWriteTimer = null;
   let _localWriteFlush = null;
   let _fullSyncPromise = null;
@@ -1592,7 +1598,7 @@
     await _dbPut('sync_queue', { ...item, recordId: String(item.id), id: key });
   }
 
-  async function _loadPersistedWriteQueue() {
+  async function _loadPersistedWriteQueue(options = {}) {
     const persisted = await _dbAll('sync_queue').catch(() => []);
     for (const item of persisted || []) {
       if (!item || !item.table || !item.store || !item.data || !item.id) continue;
@@ -1617,7 +1623,7 @@
 
     let backfillDone = false;
     try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch(_) {}
-    if (!backfillDone) {
+    if (!backfillDone && !options.skipBackfill) {
       for (const store of Object.keys(_STORE_TO_TABLE)) {
         const rows = await _dbAll(store).catch(() => []);
         for (const obj of rows || []) {
@@ -1634,6 +1640,20 @@
       try { localStorage.setItem(_SYNC_QUEUE_BACKFILL_KEY, '1'); } catch(_) {}
     }
     return _localWriteQueue.size;
+  }
+
+  function _ensurePendingQueueLoaded() {
+    if (!_pendingQueueReady) {
+      // Só fazer o backfill legado se ainda não tiver sido concluído neste
+      // dispositivo; nas sessões seguintes lê apenas a fila persistida.
+      let backfillDone = false;
+      try { backfillDone = localStorage.getItem(_SYNC_QUEUE_BACKFILL_KEY) === '1'; } catch (_) {}
+      _pendingQueueReady = _loadPersistedWriteQueue({ skipBackfill: backfillDone }).catch(error => {
+        _pendingQueueReady = null;
+        throw error;
+      });
+    }
+    return _pendingQueueReady;
   }
 
   function _canSyncStore(store, obj) {
@@ -1936,17 +1956,10 @@
 
       const fb = _SB();
       const client = fb && fb.db && fb.db._supabaseClient;
-      if (!client || typeof client.from !== 'function' || typeof client.rpc !== 'function' || !_isOnline()) {
+      if (!client || typeof client.rpc !== 'function' || !_isOnline()) {
         throw new Error('Supabase indisponível ou sem ligação à Internet.');
       }
       if (!_currentUser()) throw new Error('Não existe uma sessão autenticada.');
-
-      if (!client.auth || typeof client.auth.getSession !== 'function') {
-        throw new Error('O cliente Supabase não disponibiliza a sessão autenticada.');
-      }
-      const { data: authData, error: authError } = await client.auth.getSession();
-      if (authError) throw authError;
-      if (!authData || !authData.session) throw new Error('A sessão Supabase expirou. Entre novamente no sistema.');
 
       const alunoIds = [...new Set((Array.isArray(options.alunoIds) ? options.alunoIds : [])
         .map(value => String(value || '').trim()).filter(Boolean))];
@@ -1957,76 +1970,49 @@
         throw new Error('O contexto da Mini-Pauta é inválido ou está incompleto.');
       }
 
+      // A fila já é alimentada quando a nota é gravada localmente e é hidratada
+      // uma vez no arranque. Não consultar toda a IndexedDB nem reler notas remotas.
+      await _ensurePendingQueueLoaded();
       const alunoSet = new Set(alunoIds);
       const campos = ['mac' + trimestre, 'npt' + trimestre, 'mt' + trimestre];
-      const notasLocais = await _dbAll('notas');
-      const pendentes = (notasLocais || []).filter(nota =>
-        nota && nota._syncPending === true && nota.id &&
-        alunoSet.has(String(nota.alunoId || '')) &&
-        String(nota.disciplina || '').trim() === disciplina &&
-        String(nota.anoLectivo || '').trim() === anoLectivo
-      );
+      const pendentes = [..._localWriteQueue.values()]
+        .filter(item => {
+          const nota = item && item.store === 'notas' ? item.data : null;
+          return nota && nota._syncPending === true && nota.id &&
+            alunoSet.has(String(nota.alunoId || '')) &&
+            String(nota.disciplina || '').trim() === disciplina &&
+            String(nota.anoLectivo || '').trim() === anoLectivo;
+        })
+        .map(item => item.data);
 
       if (!pendentes.length) {
         return { enviados: 0, ignorados: 0, falhas: [], pendentes: 0 };
       }
 
-      const remotas = new Map();
-      for (let offset = 0; offset < pendentes.length; offset += 200) {
-        const lote = pendentes.slice(offset, offset + 200);
-        const ids = [...new Set(lote.map(nota => String(nota.id)))];
-        const { data, error } = await client.from('notas').select('id,data').in('id', ids);
-        if (error) throw new Error('Não foi possível verificar as notas no servidor: ' + error.message);
-        for (const row of data || []) {
-          if (row && row.id && row.data && typeof row.data === 'object') {
-            remotas.set(String(row.id), { ...row.data, id: String(row.id) });
-          }
-        }
-      }
-
-      const itens = [];
-      let ignorados = 0;
-      let limpos = 0;
-      for (const nota of pendentes) {
-        const id = String(nota.id);
-        const remota = remotas.get(id) || null;
+      const itens = pendentes.map(nota => {
         const fields = {};
-        const expected = {};
         campos.forEach(campo => {
           fields[campo] = nota[campo] === undefined ? null : nota[campo];
-          expected[campo] = remota && remota[campo] !== undefined ? remota[campo] : null;
         });
-
-        const iguaisNoTrimestre = !!remota && campos.every(campo => {
-          const localValue = fields[campo];
-          const remoteValue = expected[campo];
-          return localValue === remoteValue;
-        });
-        const semValoresParaCriar = !remota && campos.every(campo => fields[campo] === null);
-        if (iguaisNoTrimestre || semValoresParaCriar) {
-          ignorados++;
-          if (remota && _miniPautaNoteEquivalent(nota, remota)) {
-            if (await _miniPautaClearIfUnchanged(nota)) limpos++;
-          }
-          continue;
-        }
-
-        itens.push({
-          id,
+        return {
+          id: String(nota.id),
           alunoId: String(nota.alunoId),
           disciplina,
           anoLectivo,
           trimestre,
-          expected: remota ? expected : null,
+          // null instrui a RPC a actualizar directamente, sem leitura prévia.
+          expected: null,
           fields,
           updatedAt: Number(nota._updatedAt) > 0 ? Number(nota._updatedAt) : Date.now(),
           updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
           updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
           updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
-        });
-      }
+        };
+      });
 
       let enviados = 0;
+      let limpos = 0;
+      const ignorados = 0;
       const falhas = [];
       for (let offset = 0; offset < itens.length; offset += 100) {
         const lote = itens.slice(offset, offset + 100);
@@ -2048,9 +2034,7 @@
               !resultado.data || typeof resultado.data !== 'object') {
             falhas.push({
               id: item.id,
-              error: new Error(resultado && resultado.status === 'conflict'
-                ? 'A nota foi alterada no servidor durante a sincronização. Reabra a Mini-Pauta e tente novamente.'
-                : (resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
+              error: new Error((resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
             });
             continue;
           }

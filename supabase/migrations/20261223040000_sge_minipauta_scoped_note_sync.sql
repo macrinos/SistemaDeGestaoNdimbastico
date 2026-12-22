@@ -110,14 +110,10 @@ BEGIN
 
     BEGIN
       IF v_expected IS NULL THEN
-        INSERT INTO public.notas (id, data)
-        VALUES (
-          v_id,
-          jsonb_build_object(
-            'alunoId', v_aluno_id,
-            'disciplina', v_disciplina,
-            'anoLectivo', v_ano_lectivo
-          )
+        -- Caminho rápido: a nota já foi identificada na fila local.
+        -- Actualizar directamente por chave e identidade, sem SELECT remoto.
+        UPDATE public.notas AS n
+        SET data = n.data
           || v_fields
           || jsonb_build_object(
             '_updatedAt', v_updated_at,
@@ -125,18 +121,50 @@ BEGIN
             '_updatedByName', v_updated_by_name,
             '_updatedByRole', v_updated_by_role
           )
-        )
-        ON CONFLICT (id) DO NOTHING
-        RETURNING data INTO v_data;
+        WHERE n.id = v_id
+          AND n.data ->> 'alunoId' = v_aluno_id
+          AND n.data ->> 'disciplina' = v_disciplina
+          AND n.data ->> 'anoLectivo' = v_ano_lectivo
+          AND (
+            jsonb_typeof(n.data -> '_updatedAt') IS DISTINCT FROM 'number'
+            OR (n.data ->> '_updatedAt')::numeric <= v_updated_at
+          )
+        RETURNING n.data INTO v_data;
 
         IF FOUND THEN
-          v_status := 'inserted';
+          v_status := 'updated';
         ELSE
-          SELECT n.data INTO v_data
-          FROM public.notas AS n
-          WHERE n.id = v_id;
+          INSERT INTO public.notas (id, data)
+          VALUES (
+            v_id,
+            jsonb_build_object(
+              'alunoId', v_aluno_id,
+              'disciplina', v_disciplina,
+              'anoLectivo', v_ano_lectivo
+            )
+            || v_fields
+            || jsonb_build_object(
+              '_updatedAt', v_updated_at,
+              '_updatedBy', v_updated_by,
+              '_updatedByName', v_updated_by_name,
+              '_updatedByRole', v_updated_by_role
+            )
+          )
+          ON CONFLICT (id) DO NOTHING
+          RETURNING data INTO v_data;
+
+          IF FOUND THEN
+            v_status := 'inserted';
+          ELSE
+            -- A chave já existe com outra identidade; não sobrescrever.
+            SELECT n.data INTO v_data
+            FROM public.notas AS n
+            WHERE n.id = v_id;
+            v_status := 'conflict';
+          END IF;
         END IF;
       ELSE
+        -- Compatibilidade com chamadas antigas que ainda enviem expected.
         UPDATE public.notas AS n
         SET data = n.data
           || v_fields

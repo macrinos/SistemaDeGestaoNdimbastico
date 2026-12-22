@@ -43,13 +43,19 @@ test('a operação específica só recolhe notas pendentes dos alunos, disciplin
     'async function _flushLocalWriteQueue(silent)'
   );
   assert.match(fn, /nota\._syncPending === true/);
+  assert.match(fn, /_localWriteQueue\.values\(\)/);
+  assert.match(fn, /_ensurePendingQueueLoaded\(\)/);
   assert.match(fn, /alunoSet\.has\(String\(nota\.alunoId/);
   assert.match(fn, /String\(nota\.disciplina[\s\S]*?=== disciplina/);
   assert.match(fn, /String\(nota\.anoLectivo[\s\S]*?=== anoLectivo/);
   assert.match(fn, /_ensureResetGeneration/);
-  assert.match(fn, /auth\.getSession/);
+  assert.match(fn, /expected:\s*null/);
   assert.match(fn, /client\.rpc\('sge_sync_minipauta_notes'/);
+  assert.doesNotMatch(fn, /_dbAll\(['"]notas['"]\)|client\.from|auth\.getSession/);
   assert.doesNotMatch(fn, /_sendLocalRecords|_flushPendingDeletes|flushPendentes/);
+  assert.match(sync, /async function _arrancar\(\)[\s\S]*?_ensurePendingQueueLoaded\(\)/);
+  assert.match(sync, /_loadPersistedWriteQueue\(\{ skipBackfill: backfillDone \}\)/);
+  assert.match(sync, /!backfillDone && !options\.skipBackfill/);
 });
 
 test('a API específica é exportada sem substituir a sincronização global', () => {
@@ -65,7 +71,9 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
   assert.match(migration, /v_keys := ARRAY\[/);
   assert.match(migration, /NOT \(v_fields \?& v_keys\)/);
   assert.match(migration, /n\.data\s*\|\|\s*v_fields/);
+  assert.match(migration, /IF v_expected IS NULL THEN[\s\S]*?UPDATE public\.notas AS n[\s\S]*?RETURNING n\.data INTO v_data[\s\S]*?INSERT INTO public\.notas/);
   assert.match(migration, /IS NOT DISTINCT FROM COALESCE\(v_expected/);
+  assert.match(migration, /jsonb_typeof\(n\.data -> '_updatedAt'\)[\s\S]*?<= v_updated_at/);
   assert.match(migration, /ON CONFLICT \(id\) DO NOTHING/);
   assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
   assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
