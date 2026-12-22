@@ -7542,6 +7542,7 @@ async function loadMP(){
   if (podeEditar) {
     // Aguardar gravações locais iniciadas pelo evento change antes de sincronizar.
     const _mpPendingSavePromises = new Set();
+    const _mpSaveFailures = new Set();
 
     cont.querySelectorAll('.ni:not(.calc)').forEach(inp=>{
       // Actualizar MT em tempo real enquanto digita (input event)
@@ -7657,7 +7658,8 @@ async function loadMP(){
         if (typeof salvarNotaLocal === 'function') {
           const nota = await salvarNotaLocal(inp.dataset.aid, d, S.ano, inp.dataset.campo, v);
           if(!nota){ toast('Erro ao guardar nota.','error'); return; }
-          
+          _mpSaveFailures.delete(String(inp.dataset.aid) + '|' + String(inp.dataset.campo));
+
           const t2 = inp.dataset.campo.slice(-1);
           const mtEl = $('mt-'+inp.dataset.aid+'-'+t2);
           if(mtEl) mtEl.value = nota['mt'+t2] != null ? parseFloat(nota['mt'+t2]).toFixed(2) : '--';
@@ -7665,6 +7667,10 @@ async function loadMP(){
         } else {
           toast('Erro: função salvarNotaLocal não disponível', 'error');
         }
+        } catch(error) {
+          _mpSaveFailures.add(String(inp.dataset.aid) + '|' + String(inp.dataset.campo));
+          console.error('[Mini-Pauta] Não foi possível guardar a nota localmente:', error);
+          toast('Não foi possível guardar esta nota neste dispositivo: ' + (error.message || error), 'error', 7000);
         } finally {
           concluirGravacao();
           _mpPendingSavePromises.delete(gravacaoPendente);
@@ -7688,6 +7694,9 @@ async function loadMP(){
           }
           const savesEmCurso = Array.from(_mpPendingSavePromises);
           if (savesEmCurso.length) await Promise.all(savesEmCurso);
+          if (_mpSaveFailures.size) {
+            throw new Error(_mpSaveFailures.size + ' campo(s) não foram guardados localmente. Corrija-os antes de sincronizar.');
+          }
           const resultado = await window.SGESync.flushNotasMiniPauta({
             alunoIds: alunos.map(a => String(a.id)),
             disciplina: String(d),
