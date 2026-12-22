@@ -33,7 +33,9 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
 
 test('falha ou lentidão do CDN não bloqueia a abertura da secção Local-First', () => {
   const loader = read('js/sge-lazy-loader.js');
-  assert.match(loader, /const modules = sources\.filter\(src => !\/\^https\?:\\\\\/\\\\\/i\.test\(src\)\)/);
+  assert.ok(loader.includes('const isExternal = src =>'));
+  assert.ok(loader.includes('const external = sources.filter(isExternal)'));
+  assert.ok(loader.includes('const modules = sources.filter(src => !isExternal(src)'));
   assert.match(loader, /Biblioteca opcional indisponível/);
   assert.match(loader, /Promise\.race\(\[[\s\S]*?setTimeout\(resolve, 1200\)/);
 });
