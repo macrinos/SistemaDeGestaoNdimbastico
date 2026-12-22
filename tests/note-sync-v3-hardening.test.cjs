@@ -95,4 +95,8 @@ test('auditoria guarda apenas campos de classificação alterados, não o JSONB 
   assert.match(sql, /UPDATE private\.notas_audit SET old_data = NULL, new_data = NULL/);
   assert.match(sql, /jsonb_object_agg\(k\.key, a\.old_data->k\.key\)/);
   assert.match(sql, /private\.is_admin\(\)/);
+  assert.match(sql, /CREATE POLICY admin_read_note_audit[\s\S]*?private\.is_admin\(\)/);
+  assert.match(sql, /CREATE POLICY admin_delete_note_audit[\s\S]*?private\.is_admin\(\)/);
+  assert.match(sql, /FUNCTION public\.sge_get_note_audit[\s\S]*?SECURITY INVOKER/);
+  assert.match(sql, /FUNCTION public\.sge_purge_note_audit[\s\S]*?SECURITY INVOKER/);
 });
