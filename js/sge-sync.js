@@ -1887,6 +1887,16 @@
             for (const entry of validItems) {
               const result = byId.get(String(entry.item.id));
               if (!result || !['updated','inserted'].includes(result.status) || !result.data || typeof result.data !== 'object') {
+                if (result && result.status === 'conflict' && result.data && typeof result.data === 'object') {
+                  const currentConflict = await _dbGet('notas', entry.item.id).catch(() => null);
+                  if (currentConflict && currentConflict._syncPending && Array.isArray(currentConflict._syncChangedFields)) {
+                    const mergedConflict = _mergeRemoteNotePreservingPending(currentConflict, result.data, entry.item.id);
+                    await _dbPut('notas', mergedConflict);
+                    const conflictItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: mergedConflict };
+                    _localWriteQueue.set('notas/' + entry.item.id, conflictItem);
+                    await _persistQueueItem(conflictItem);
+                  }
+                }
                 falhas.push({
                   table,
                   count: 1,
@@ -2288,6 +2298,16 @@
           const resultado = porId.get(item.id);
           if (!resultado || !['updated','inserted'].includes(resultado.status) ||
               !resultado.data || typeof resultado.data !== 'object') {
+            if (resultado && resultado.status === 'conflict' && resultado.data && typeof resultado.data === 'object') {
+              const currentConflict = await _dbGet('notas', item.id).catch(() => null);
+              if (currentConflict && currentConflict._syncPending && Array.isArray(currentConflict._syncChangedFields)) {
+                const mergedConflict = _mergeRemoteNotePreservingPending(currentConflict, resultado.data, item.id);
+                await _dbPut('notas', mergedConflict);
+                const conflictItem = { store: 'notas', table: 'notas', id: String(item.id), data: mergedConflict };
+                _localWriteQueue.set('notas/' + item.id, conflictItem);
+                await _persistQueueItem(conflictItem);
+              }
+            }
             falhas.push({
               id: item.id,
               error: new Error((resultado && resultado.error) || 'O servidor não confirmou a gravação desta nota.')
@@ -2416,6 +2436,29 @@
   }
 
   const _NOTE_SYNC_FIELDS = ['mac1','npt1','mt1','mac2','npt2','mt2','mac3','npt3','mt3','ne','rec'];
+  function _mergeRemoteNotePreservingPending(local, remote, id) {
+    if (!local || !local._syncPending) return { ...remote, id: String(id) };
+    if (!Array.isArray(local._syncChangedFields)) return local;
+    const pendingFields = new Set(local._syncChangedFields);
+    const remoteConflicts = local._syncRemoteConflicts && typeof local._syncRemoteConflicts === 'object'
+      ? { ...local._syncRemoteConflicts } : {};
+    const merged = { ...local, ...remote, id: String(id) };
+    pendingFields.forEach(field => {
+      const localValue = local[field] === undefined ? null : local[field];
+      const remoteValue = remote[field] === undefined ? null : remote[field];
+      if (!Object.is(localValue, remoteValue)) remoteConflicts[field] = remoteValue;
+      merged[field] = localValue;
+    });
+    ['_syncPending','_syncChangedFields','_syncExpectedFields','_syncMutationId','_sgeImportedNote']
+      .forEach(key => {
+        if (Object.prototype.hasOwnProperty.call(local, key)) merged[key] = local[key];
+        else delete merged[key];
+      });
+    if (Object.keys(remoteConflicts).length) merged._syncRemoteConflicts = remoteConflicts;
+    else delete merged._syncRemoteConflicts;
+    return merged;
+  }
+
   let _noteMutationCounter = 0;
   function _newNoteMutationId() {
     _noteMutationCounter = (_noteMutationCounter + 1) % 1000000000;
