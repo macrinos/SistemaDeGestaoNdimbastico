@@ -2044,7 +2044,7 @@
                   const acknowledged = typeof window.dbPutIfMutationMatches === 'function'
                     ? await window.dbPutIfMutationMatches(
                       'notas', entry.item.id, current._syncMutationId, current._updatedAt,
-                      changedAfterInsert.length ? latestData : _syncCleanRecord(result.data)
+                      changedAfterInsert.length ? latestData : { ..._syncCleanRecord(result.data), id: String(entry.item.id) }
                     ) : false;
                   if (acknowledged && changedAfterInsert.length) {
                     const latestItem = { store: 'notas', table: 'notas', id: String(entry.item.id), data: latestData };
