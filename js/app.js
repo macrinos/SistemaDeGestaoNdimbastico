@@ -783,7 +783,10 @@ async function gerarProcOpt() {
 window.addEventListener('focus',()=>{
   _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active'))loadDefProfDiscs();
-  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active'))loadUsers();
+  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active')){
+    if(isVip&&window.SGEUserAdmin&&typeof window.SGEUserAdmin.loadUsers==='function')window.SGEUserAdmin.loadUsers();
+    else loadUsers();
+  }
 });
 async function _sgeGetTeacherRoster(force) {
   if (_sgeTeacherRosterCache && Date.now()-_sgeTeacherRosterCacheAt < 30000) return _sgeTeacherRosterCache;
@@ -2481,7 +2484,10 @@ async function syncFromSupabase(silent, options) {
       if (ss) ss.textContent = '✅ Dados recebidos (' + importados + ' novos) – ' + new Date().toLocaleTimeString('pt-AO');
       toast('✅ Dados recebidos da BD! (' + importados + ' registos novos)', 'success');
       loadDash();
-      if (currentUser && currentUser.role === 'admin') loadUsers();
+      if (currentUser && currentUser.role === 'admin' && document.querySelector('#tab-users.active')) {
+        if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+        else loadUsers();
+      }
     } else {
       if (importados > 0 && ss) ss.textContent = '✅ ' + importados + ' registo(s) novo(s) recebido(s) – ' + new Date().toLocaleTimeString('pt-AO');
     }
@@ -2987,7 +2993,6 @@ async function iniciarSessaoUI(user) {
   if (_pt) _pt.textContent = TAB_TITLES['dashboard'] || 'Dashboard';
   if (window.sgeAtualizarMigalhas) window.sgeAtualizarMigalhas('dashboard');
   onLoad('dashboard');
-  if (currentUser.role === 'admin' && isVip) loadUsers();
   // Iniciar sistema de notificações e prazo
   _setupNotifBellListener();
   setTimeout(() => {
@@ -4634,6 +4639,8 @@ async function saveNota(aid, disc, ano, campo, val, options) {
   n._updatedAt = Date.now();
   let _resultadoGravacao;
   if(_localFirst){
+    if(options&&options.imported)n._sgeImportedNote=true;
+    else delete n._sgeImportedNote;
     await dbPut('notas',n);
     const _notaLocal=await dbGet('notas',id).catch(()=>null);
     n=_notaLocal||{...n,_syncPending:true};
@@ -4670,13 +4677,13 @@ async function saveNota(aid, disc, ano, campo, val, options) {
 
 function _sgeSincronizarNotasEmSegundoPlano(){
   const sync=window.SGESync;
-  if(!sync||typeof sync.flushPendentes!=='function')return;
+  if(!sync||typeof sync.sincronizarNotasImportadas!=='function')return;
   setTimeout(async()=>{
     try{
-      const resultado=await sync.flushPendentes(true);
-      const falhas=resultado&&resultado.alteracoes&&Array.isArray(resultado.alteracoes.falhas)?resultado.alteracoes.falhas.length:0;
-      if(falhas)toast('As notas já estão disponíveis neste dispositivo, mas '+falhas+' lote(s) continuam pendentes de sincronização.','warning',7000);
-    }catch(error){console.warn('[Mini-Pauta] Sincronização em segundo plano pendente:',error);}
+      const resultado=await sync.sincronizarNotasImportadas();
+      const falhas=resultado&&Array.isArray(resultado.falhas)?resultado.falhas.length:0;
+      if(falhas)toast('As notas já estão disponíveis neste dispositivo, mas '+falhas+' lote(s) continuam pendentes de envio prioritário.','warning',7000);
+    }catch(error){console.warn('[Importar Notas] Envio prioritário em segundo plano pendente:',error);}
   },0);
 }
 
@@ -5006,22 +5013,8 @@ function onLoad(n) {
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
-  // Sync automático para tabs que precisam de notas actualizadas dos professores
-  const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
-  if (tabsComNotas.includes(n) && isOnline && SB) {
-    // Throttle: só sincronizar se passaram >30s desde o último sync desta tab
-    const _tabSyncKey = '_tabSyncAt_' + n;
-    const _lastSync = window[_tabSyncKey] || 0;
-    const _needSync = (Date.now() - _lastSync) > 30000;
-    if (_needSync) {
-      window[_tabSyncKey] = Date.now();
-      _lastNotasSyncAt = 0; // Forçar nova sincronização ao mudar de tab
-      sincronizarNotasDoSupabase().then(() => {
-        _carregarTab(n);
-      });
-      return;
-    }
-  }
+  // Local-First: abrir imediatamente com os dados já disponíveis na IndexedDB.
+  // A recepção de alterações remotas pertence exclusivamente ao Sync manual.
   _carregarTab(n);
 }
 
@@ -5150,7 +5143,13 @@ function _carregarTab(n) {
     const sisDiv = document.getElementById('def-sub-sistema');
     if (sisDiv) sisDiv.classList.toggle('visible', !!(currentUser && currentUser.role === 'admin' && isVip));
   }
-  else if(n==='users' && currentUser.role === 'admin') loadUsers();
+  else if(n==='users' && currentUser.role === 'admin') {
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') {
+      window.SGEUserAdmin.loadUsers();
+    } else {
+      loadUsers();
+    }
+  }
   else if(n==='historico' && currentUser.role === 'admin') loadHistorico();
 }
 
@@ -5374,17 +5373,22 @@ async function sincronizarDirectorAoSupabase(dt) {
 }
 
 // ========== DASHBOARD ==========
-async function loadDash(){
-  // OPT-1/2: índice + cache em memória
-  const alunos = await getAllAlunosAno();
-  const anoLocal = (S && S.ano) ? String(S.ano) : '';
-  let notas = [];
-  try {
-    notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
-  } catch (_) {
-    notas = await dbAll('notas');
+let _sgeDashboardRenderToken = 0;
+function _sgeScheduleIdle(task, timeout = 1800) {
+  const run = () => Promise.resolve().then(task).catch(error => {
+    console.warn('[SGE] Tarefa secundária do dashboard:', error && error.message || error);
+  });
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout });
+  } else {
+    setTimeout(run, 0);
   }
-  if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+}
+
+async function loadDash(){
+  // Primeiro apresentar os indicadores essenciais, usando apenas dados locais.
+  const token = ++_sgeDashboardRenderToken;
+  const alunos = await getAllAlunosAno();
   const masc = alunos.filter(a=>a.sexo==='M').length;
   const fem = alunos.filter(a=>a.sexo==='F').length;
   const clSet = new Set(alunos.map(a=>a.classe));
@@ -5394,41 +5398,59 @@ async function loadDash(){
   sv_inner('ds-cls',clSet.size);
   sv_inner('ds-trm',trSet.size);
   sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
-  const _teacherStatsBox=document.getElementById('dash-professor-stats');
-  const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
-  const _showTeacherStats=!!(currentUser&&currentUser.role==='admin');
-  if(_teacherStatsBox)_teacherStatsBox.style.display=_showTeacherStats?'':'none';
-  if(_teacherBreakdown)_teacherBreakdown.style.display=_showTeacherStats?'':'none';
-  if(_showTeacherStats){
-    try{await _sgeLoadTeacherDashboardStats();}
-    catch(e){sv_inner('ds-prof-total','—');sv_inner('ds-prof-turmas','—');const box=document.getElementById('ds-prof-list');if(box)box.innerHTML='<div class="alert a-wa">Não foi possível carregar as estatísticas dos professores: '+escHTML(e.message||String(e))+'</div>';}
-  }
-  // ── Cache local do dashboard (modo offline) ──────────────────────────────
+
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
   try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
-  renderDashCharts(alunos,notas);
-  // Alerta de prazo de notas (≤7 dias)
-  const _yearBanner = document.getElementById('year-banner-area');
-  if (_yearBanner) {
-    const _pz = _getPrazoInfo ? _getPrazoInfo() : null;
-    const _pzOld = _yearBanner.querySelector('.sge-prazo-alert');
-    if (_pzOld) _pzOld.remove();
-    if (_pz && _pz.diasRestantes <= 7) {
-      const _cor = _pz.expirado ? '#ef4444' : (_pz.diasRestantes <= 2 ? '#ef4444' : '#f59e0b');
-      const _msg = _pz.expirado
-        ? '⚠️ O prazo de lançamento de notas terminou!'
-        : `⏰ Faltam ${_pz.diasRestantes} dia(s) para o prazo de notas (${new Date(_pz.dataTs).toLocaleDateString('pt-AO')})`;
-      const _b = document.createElement('div');
-      _b.className = 'sge-prazo-alert';
-      _b.style.cssText = `background:${_cor}15;border:1px solid ${_cor}40;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${_cor};font-weight:600`;
-      _b.textContent = _msg;
-      _yearBanner.appendChild(_b);
+
+  // Gráficos, estatísticas de professores e histórico são complementares.
+  // Executá-los quando o navegador tiver oportunidade, sem bloquear a navegação.
+  _sgeScheduleIdle(async () => {
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+
+    const anoLocal = (S && S.ano) ? String(S.ano) : '';
+    let notas = [];
+    try {
+      notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
+    } catch (_) {
+      notas = await dbAll('notas');
     }
-  }
-  // Render notifications (admin only)
-  if (currentUser && currentUser.role === 'admin') {
-    renderDashNotifications();
-  }
+    if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+    renderDashCharts(alunos, notas);
+
+    const _teacherStatsBox=document.getElementById('dash-professor-stats');
+    const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
+    const _showTeacherStats=!!(currentUser&&currentUser.role==='admin');
+    if(_teacherStatsBox)_teacherStatsBox.style.display=_showTeacherStats?'':'none';
+    if(_teacherBreakdown)_teacherBreakdown.style.display=_showTeacherStats?'':'none';
+    if(_showTeacherStats){
+      try{await _sgeLoadTeacherDashboardStats();}
+      catch(e){sv_inner('ds-prof-total','—');sv_inner('ds-prof-turmas','—');const box=document.getElementById('ds-prof-list');if(box)box.innerHTML='<div class="alert a-wa">Não foi possível carregar as estatísticas dos professores: '+escHTML(e.message||String(e))+'</div>';}
+    }
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+
+    const _yearBanner = document.getElementById('year-banner-area');
+    if (_yearBanner) {
+      const _pz = _getPrazoInfo ? _getPrazoInfo() : null;
+      const _pzOld = _yearBanner.querySelector('.sge-prazo-alert');
+      if (_pzOld) _pzOld.remove();
+      if (_pz && _pz.diasRestantes <= 7) {
+        const _cor = _pz.expirado ? '#ef4444' : (_pz.diasRestantes <= 2 ? '#ef4444' : '#f59e0b');
+        const _msg = _pz.expirado
+          ? '⚠️ O prazo de lançamento de notas terminou!'
+          : `⏰ Faltam ${_pz.diasRestantes} dia(s) para o prazo de notas (${new Date(_pz.dataTs).toLocaleDateString('pt-AO')})`;
+        const _b = document.createElement('div');
+        _b.className = 'sge-prazo-alert';
+        _b.style.cssText = `background:${_cor}15;border:1px solid ${_cor}40;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${_cor};font-weight:600`;
+        _b.textContent = _msg;
+        _yearBanner.appendChild(_b);
+      }
+    }
+    if (currentUser && currentUser.role === 'admin') renderDashNotifications();
+  }, 1800);
 }
 
 function sv_inner(id,v){const e=$(id); if(e) e.textContent=v;}
@@ -5506,7 +5528,23 @@ function renderDashCharts(alunos,notas){
   if(alunos.length>0){
     const dd=discs(alunos[0]);
     const alunosPorId=new Map(alunos.map(a=>[String(a.id),a]));
-    const m=dd.map(d=>{ const vs=notas.filter(n=>n.disciplina===d && n.anoLectivo===S.ano); const mfds=vs.map(n=>{const a=alunosPorId.get(String(n.alunoId));const mfd=calcMFD(n.mt1,n.mt2,n.mt3);return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));}).filter(v=>v!==null); return mfds.length ? (mfds.reduce((a,b)=>a+b,0)/mfds.length).toFixed(1) : 0; });
+    const notasPorDisciplina=new Map();
+    notas.forEach(n=>{
+      if(n.anoLectivo!==S.ano)return;
+      if(!notasPorDisciplina.has(n.disciplina))notasPorDisciplina.set(n.disciplina,[]);
+      notasPorDisciplina.get(n.disciplina).push(n);
+    });
+    const m=dd.map(d=>{
+      const vs=notasPorDisciplina.get(d)||[];
+      let total=0,quantidade=0;
+      vs.forEach(n=>{
+        const a=alunosPorId.get(String(n.alunoId));
+        const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
+        const valor=_sgeNotaFinalOficial(a,d,n,S.ano,mfd,a&&(a.classe==='9'||a.classe==='EJA2'));
+        if(valor!==null){total+=valor;quantidade++;}
+      });
+      return quantidade?(total/quantidade).toFixed(1):0;
+    });
     const ctx4=$('ch-dis');
     if(ctx4) charts['ch-dis'] = new Chart(ctx4,{
       type:'bar', data:{ labels:dd.map(d=>d.length>12?d.slice(0,10)+'..':d), datasets:[{ data:m, backgroundColor:m.map(v=>+v>=10?'rgba(34,197,94,.7)':'rgba(239,68,68,.7)'), borderRadius:4 }] },
@@ -7489,9 +7527,9 @@ async function loadMP(){
     +'</div></div>';
   
   if (podeEditar) {
-    // Guardar referência das notas alteradas localmente
-    const notasAlteradas = new Map(); // key: aid_disc_campo -> valor
-    
+    // Aguardar gravações locais iniciadas pelo evento change antes de sincronizar.
+    const _mpPendingSavePromises = new Set();
+
     cont.querySelectorAll('.ni:not(.calc)').forEach(inp=>{
       // Actualizar MT em tempo real enquanto digita (input event)
       inp.addEventListener('input', () => {
@@ -7525,13 +7563,14 @@ async function loadMP(){
           if (mtEl) mtEl.value = '--'; // não calcula MT enquanto houver erro
         }
         
-        // Marcar como alterado
-        const key = inp.dataset.aid + '_' + d + '_' + inp.dataset.campo;
-        notasAlteradas.set(key, inp.value === '' ? null : parseFloat(inp.value));
       });
       
       // Guardar no IndexedDB local apenas (sem sync) ao sair do campo
       inp.addEventListener('change', async () => {
+        let concluirGravacao;
+        const gravacaoPendente = new Promise(resolve => { concluirGravacao = resolve; });
+        _mpPendingSavePromises.add(gravacaoPendente);
+        try {
         const v = inp.value === '' ? null : parseFloat(inp.value);
         const isMac = inp.dataset.campo.startsWith('mac');
         const isNpt = inp.dataset.campo.startsWith('npt');
@@ -7613,35 +7652,53 @@ async function loadMP(){
         } else {
           toast('Erro: função salvarNotaLocal não disponível', 'error');
         }
+        } finally {
+          concluirGravacao();
+          _mpPendingSavePromises.delete(gravacaoPendente);
+        }
       });
     });
     
-    // Botão "Salvar Notas" - força sync imediato
+    // Sincronizar exclusivamente as notas pendentes desta Mini-Pauta e trimestre.
     const btnSalvar = document.getElementById('btn-salvar-notas-mp');
     if (btnSalvar) {
       btnSalvar.addEventListener('click', async () => {
-        if (notasAlteradas.size === 0) {
-          toast('Nenhuma alteração para sincronizar.', 'info');
-          return;
-        }
-        
         btnSalvar.disabled = true;
         btnSalvar.textContent = '⏳ A sincronizar...';
-        
+        const camposEditaveis = Array.from(cont.querySelectorAll('.ni:not(.calc)'));
+        const estadoDisabled = camposEditaveis.map(inp => inp.disabled);
+        camposEditaveis.forEach(inp => { inp.disabled = true; });
+
         try {
-          if (!window.SGESync || typeof window.SGESync.flushPendentes !== 'function') {
-            throw new Error('O serviço de sincronização ainda não está disponível.');
+          if (!window.SGESync || typeof window.SGESync.flushNotasMiniPauta !== 'function') {
+            throw new Error('O serviço de sincronização específica da Mini-Pauta ainda não está disponível.');
           }
-          const resultado = await window.SGESync.flushPendentes(false);
-          const falhas = resultado && resultado.alteracoes && resultado.alteracoes.falhas
-            ? resultado.alteracoes.falhas.length : 0;
-          if (falhas) throw new Error(falhas + ' lote(s) continuam pendentes. Verifique a ligação e as permissões.');
-          notasAlteradas.clear();
-          toast('✅ Notas pendentes sincronizadas com o Supabase.', 'success');
+          const savesEmCurso = Array.from(_mpPendingSavePromises);
+          if (savesEmCurso.length) await Promise.all(savesEmCurso);
+          const resultado = await window.SGESync.flushNotasMiniPauta({
+            alunoIds: alunos.map(a => String(a.id)),
+            disciplina: String(d),
+            anoLectivo: String(S.ano),
+            trimestre: parseInt(tri, 10)
+          });
+          const falhas = Array.isArray(resultado && resultado.falhas) ? resultado.falhas.length : 0;
+          if (falhas) {
+            throw new Error(falhas + ' nota(s) não foram confirmadas. Verifique a ligação, as permissões ou se houve alterações noutro dispositivo.');
+          }
+          const enviados = Number(resultado && resultado.enviados) || 0;
+          const pendentes = Number(resultado && resultado.pendentes) || 0;
+          if (enviados) {
+            toast('✅ ' + enviados + ' nota(s) do ' + tri + 'º trimestre desta Mini-Pauta sincronizadas.' +
+              (pendentes ? ' ' + pendentes + ' registo(s) continuam pendentes por conterem outras alterações.' : ''),
+              'success', 6000);
+          } else {
+            toast('Não existem valores pendentes do trimestre seleccionado nesta Mini-Pauta.' + (pendentes ? ' Há ' + pendentes + ' registo(s) com outras alterações ainda pendentes.' : ''), 'info');
+          }
         } catch(e) {
-          console.error('[btnSalvar]', e);
-          toast('Não foi possível sincronizar todas as notas: ' + (e.message || e), 'error', 7000);
+          console.error('[btnSalvar Mini-Pauta]', e);
+          toast('Não foi possível sincronizar as notas desta Mini-Pauta: ' + (e.message || e), 'error', 7000);
         } finally {
+          camposEditaveis.forEach((inp, i) => { inp.disabled = estadoDisabled[i]; });
           btnSalvar.disabled = false;
           btnSalvar.textContent = '☁️ Sincronizar notas pendentes';
         }
@@ -11526,8 +11583,8 @@ async function importarPasteNotas(){
     if((macRaw!==''&&mac===null)||(nptRaw!==''&&npt===null)){invalidos++;continue;}
     if(mac===null&&npt===null)continue;
     let saved=0;
-    if(mac!==null&&await saveNota(aluno.id,d,S.ano,'mac'+tri,mac,{localFirst:true}))saved++;
-    if(npt!==null&&await saveNota(aluno.id,d,S.ano,'npt'+tri,npt,{localFirst:true}))saved++;
+    if(mac!==null&&await saveNota(aluno.id,d,S.ano,'mac'+tri,mac,{localFirst:true,imported:true}))saved++;
+    if(npt!==null&&await saveNota(aluno.id,d,S.ano,'npt'+tri,npt,{localFirst:true,imported:true}))saved++;
     if(saved){actualizados++;campoGuardados+=saved;processados.add(String(aluno.id));}
   }
   closeMo('mo-paste-notas');
@@ -11795,11 +11852,11 @@ async function importarNotasExcel(file,config){
       processed.add(key);
       let savedForStudent=0;
       if(row.mac!==null){
-        const result=await saveNota(aluno.id,disc,config.ano,'mac'+config.tri,row.mac,{localFirst:true});
+        const result=await saveNota(aluno.id,disc,config.ano,'mac'+config.tri,row.mac,{localFirst:true,imported:true});
         if(result){fieldsSaved++;savedForStudent++;}
       }
       if(row.npt!==null){
-        const result=await saveNota(aluno.id,disc,config.ano,'npt'+config.tri,row.npt,{localFirst:true});
+        const result=await saveNota(aluno.id,disc,config.ano,'npt'+config.tri,row.npt,{localFirst:true,imported:true});
         if(result){fieldsSaved++;savedForStudent++;}
       }
       if(savedForStudent){matched++;updatedStudents.add(aluno.id);}
@@ -12538,7 +12595,7 @@ async function exportarExcelTermo(){
   (window.toast||function(){})('Termo de Frequência exportado!','success');
 }
 
-// ========== BACKUP ZIP ==========
+// ========== BACKUP ==========
 async function backup(auto){
   if(!window.JSZip)throw new Error('A biblioteca ZIP não está disponível.');
   const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
@@ -14145,7 +14202,8 @@ ${riscoHTML}
       (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
       await syncFromSupabase();
     }
-    loadUsers();
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
+    else loadUsers();
   });
 
   const btnSalvarControloReg = document.getElementById('btn-salvar-controlo-reg');
@@ -17027,7 +17085,11 @@ iniciarSessaoUI = async function(user) {
   // Mostrar avatar
   if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
   // Carregar comparação de turmas no dashboard
-  setTimeout(loadDashboardComparacaoTurmas, 600);
+  _sgeScheduleIdle(() => {
+    if (document.getElementById('tab-dashboard')?.classList.contains('active')) {
+      return loadDashboardComparacaoTurmas();
+    }
+  }, 2500);
 };
 
 // Patch loadDash para incluir comparação
