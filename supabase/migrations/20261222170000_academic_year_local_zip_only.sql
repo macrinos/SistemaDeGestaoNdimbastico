@@ -246,6 +246,11 @@ begin
      or v_archive.manifest->>'schema_version' is distinct from '1.1.0' then
     raise exception 'O arquivo não corresponde a um processo anual compatível.';
   end if;
+  if p_backup_manifest->>'closure_id' is distinct from v_archive.closure_id::text
+     or p_backup_manifest->>'school_year' is distinct from v_archive.manifest->>'school_year'
+     or jsonb_array_length(p_backup_manifest->'files')<>34 then
+    raise exception 'A salvaguarda preventiva não corresponde ao arquivo anual seleccionado.';
+  end if;
 
   insert into public.academic_year_restore_runs(
     archive_id,closure_id,school_year,backup_sha256,
