@@ -298,7 +298,6 @@ async function rejectRepeat(transitionId,noteId){
  });
  if(result.error)throw result.error;
  await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton(); if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);}
-
 async function resumeCurrentClosure(){
  assertAdmin();
  const year=String(window.S&&window.S.ano||'').trim();
@@ -597,8 +596,7 @@ async function openNextAcademicYear(){
    }   window._invalidarCache?.('alunos');
    window._invalidarCache?.('notas');   window.applySettings?.();
    window._iniciarListenerNotasTempoReal?.();   if(window.loadDash)await window.loadDash();
-   const activeTab=document.querySelector('.tab-pane.active')?.id||'';
-   if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
+   const activeTab=document.querySelector('.tab-pane.active')?.id||'';   if(activeTab==='tab-alunos'&&window.loadAlunos)await window.loadAlunos();
    if(activeTab==='tab-minipautas'&&window.loadMP)await window.loadMP();
    if(activeTab==='tab-pautastrim'&&window.loadPT)await window.loadPT();
    if(activeTab==='tab-pautageral'&&window.loadPG)await window.loadPG();
@@ -783,7 +781,7 @@ async function inspectPreventiveSnapshot(run){
  if(!manifestFile)throw new Error('A salvaguarda não contém manifest.json.');
  const manifest=JSON.parse(await manifestFile.async('string'));
  if(manifest.kind!=='pre_restore_snapshot'||manifest.schema_version!=='1.1.0'||!Array.isArray(manifest.files)||manifest.closure_id!==run.closure_id)throw new Error('Manifesto da salvaguarda incompatível.');
- if(JSON.stringify(manifest.files)!==JSON.stringify(run.backup_manifest.files))throw new Error('O manifesto do ZIP não corresponde aos metadados guardados no Supabase.');
+ const expectedFiles=Array.isArray(run.backup_manifest.files)?run.backup_manifest.files:[];if(manifest.files.length!==expectedFiles.length||manifest.files.some((entry,index)=>{const expected=expectedFiles[index]||{};return entry.path!==expected.path||entry.sha256!==expected.sha256||Number(entry.size_bytes)!==Number(expected.size_bytes)||Number(entry.records)!==Number(expected.records);}))throw new Error('O manifesto do ZIP não corresponde aos metadados guardados no Supabase.');
  for(const entry of manifest.files){
   if(!entry||typeof entry.path!=='string'||!/^[0-9a-f]{64}$/.test(String(entry.sha256||'')))throw new Error('Entrada inválida no manifesto preventivo.');
   const file=zip.file(entry.path);if(!file)throw new Error('Ficheiro em falta: '+entry.path);
@@ -897,8 +895,7 @@ async function listArchives(){
  if(runsResult.error)throw runsResult.error;
  const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot'); if(recoverable.length){
   const section=document.createElement('section');section.style.marginTop='18px';
-  section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+
-   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
+  section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
   host.appendChild(section);
   section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{
    const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
@@ -1197,8 +1194,7 @@ function renderAnalysis(data){
   '</div>'+  '<div class="muted" style="font-size:11px;margin-top:8px">Ano seguinte previsto: '+esc(data.nextYear)+'. A gravação abaixo consolida os resultados calculados e os destinos preliminares; ainda não cria matrículas.</div>'+
   '<div class="card" style="padding:10px;margin-top:12px"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="ayl-test-mode" style="margin-top:3px"><span><strong>Iniciar em modo de teste reversível</strong><span class="muted" style="display:block;font-size:12px">Cria uma fotografia anterior e bloqueia alterações aos dados dos dois anos até executar a reversão. Use esta opção para testar o fluxo sem consolidar definitivamente o Ano Lectivo.</span></span></label></div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-consolidate">Guardar consolidação no Supabase</button><div id="ayl-persist-result"></div></div>'+
   '<div style="margin-top:12px"><button class="btn btn-s" id="ayl-prepare-identities">Preparar / actualizar revisão de identidades</button><div id="ayl-identity-reviews"></div><div id="ayl-transition-reviews"></div></div>';
- const save=$('ayl-consolidate');
- if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
+ const save=$('ayl-consolidate'); if(save)save.addEventListener('click',()=>persistResults().catch(error=>{
   console.error('[Ano Lectivo] Consolidação:',error);
   if(window.toast)window.toast(error.message||String(error),'error',7000);
  }));
