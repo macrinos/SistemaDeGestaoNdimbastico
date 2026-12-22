@@ -297,8 +297,7 @@ async function rejectRepeat(transitionId,noteId){
   p_transition_id:transitionId,p_decision_reason:$(noteId)?.value||''
  });
  if(result.error)throw result.error;
- await loadTransitionReviews();
- if(lastClosureStatus==='reviewing')renderArchiveButton();
+ await loadTransitionReviews(); if(lastClosureStatus==='reviewing')renderArchiveButton();
  if(window.toast)window.toast('Decisão de não autorizar repetência registada e auditada. Não será criada matrícula no ano seguinte.','success',6000);
 }
 
@@ -597,8 +596,7 @@ async function openNextAcademicYear(){
      catch(cacheError){localRefreshError=cacheError;console.warn('[Ano Lectivo] A cache local não foi actualizada:',cacheError);}
      finally{window.__SGE_SUPPRESS_AUTO_SYNC=oldSuppress||false;}
     }
-   }
-   window._invalidarCache?.('alunos');
+   }   window._invalidarCache?.('alunos');
    window._invalidarCache?.('notas');
    window.applySettings?.();
    window._iniciarListenerNotasTempoReal?.();
@@ -729,7 +727,7 @@ async function createPreventiveRestoreBackup(meta,report){
  const downloaded=await client.storage.from('academic-year-archives').download(path);
  if(downloaded.error)throw downloaded.error;
  if(downloaded.data.size!==blob.size||await sha256Hex(downloaded.data)!==digest)throw new Error('A salvaguarda preventiva não passou na verificação após o download.');
- return {path,sha256:digest,size:blob.size,file_name:'salvaguarda-pre-restauro-'+String(meta.manifest?.school_year||'ano').replace(/[^A-Za-z0-9_-]+/g,'-')+'.zip'};
+ return {path,sha256:digest,size:blob.size,manifest,file_name:'salvaguarda-pre-restauro-'+String(meta.manifest?.school_year||'ano').replace(/[^A-Za-z0-9_-]+/g,'-')+'.zip'};
 }
 async function restoreArchiveByMeta(meta,button){
  assertAdmin();
@@ -742,7 +740,7 @@ async function restoreArchiveByMeta(meta,button){
  try{
   const inspected=await inspectArchiveByMeta(meta);meta.manifest=inspected.manifest;const backup=await createPreventiveRestoreBackup(meta,report);
   report('Salvaguarda preventiva verificada. A preparar restauração por blocos…');
-  const begun=await rawClient().rpc('begin_academic_year_restore',{p_archive_id:meta.id,p_backup_storage_path:backup.path,p_backup_sha256:backup.sha256,p_backup_file_size_bytes:backup.size});
+  const begun=await rawClient().rpc('begin_academic_year_restore',{p_archive_id:meta.id,p_backup_storage_path:backup.path,p_backup_sha256:backup.sha256,p_backup_file_size_bytes:backup.size,p_backup_manifest:backup.manifest});
   if(begun.error)throw begun.error;
   const restoreId=begun.data?.restore_id;if(!restoreId)throw new Error('O servidor não devolveu o identificador do processo de restauração.');
   for(const entry of inspected.manifest.files){
@@ -776,6 +774,68 @@ async function restoreArchiveByMeta(meta,button){
   window.toast?.('Ano Lectivo restaurado integralmente. Recarregue a aplicação e faça uma sincronização manual.','success',10000);
   return committed.data;
  }finally{if(button){button.disabled=false;button.textContent=oldLabel||'Restaurar Ano Lectivo';}}
+}
+
+async function inspectPreventiveSnapshot(run){
+ assertAdmin();
+ if(!window.JSZip||!run?.backup_storage_path||!run?.backup_manifest)throw new Error('Metadados da salvaguarda preventiva incompletos.');
+ const downloaded=await rawClient().storage.from('academic-year-archives').download(run.backup_storage_path);
+ if(downloaded.error)throw downloaded.error;
+ if(downloaded.data.size!==Number(run.backup_file_size_bytes)||await sha256Hex(downloaded.data)!==run.backup_sha256)throw new Error('A salvaguarda preventiva não passou na verificação SHA-256 e dimensão.');
+ const zip=await window.JSZip.loadAsync(downloaded.data,{checkCRC32:true});
+ const manifestFile=zip.file('manifest.json');
+ if(!manifestFile)throw new Error('A salvaguarda não contém manifest.json.');
+ const manifest=JSON.parse(await manifestFile.async('string'));
+ if(manifest.kind!=='pre_restore_snapshot'||manifest.schema_version!=='1.1.0'||!Array.isArray(manifest.files)||manifest.closure_id!==run.closure_id)throw new Error('Manifesto da salvaguarda incompatível.');
+ if(JSON.stringify(manifest.files)!==JSON.stringify(run.backup_manifest.files))throw new Error('O manifesto do ZIP não corresponde aos metadados guardados no Supabase.');
+ for(const entry of manifest.files){
+  if(!entry||typeof entry.path!=='string'||!/^[0-9a-f]{64}$/.test(String(entry.sha256||'')))throw new Error('Entrada inválida no manifesto preventivo.');
+  const file=zip.file(entry.path);if(!file)throw new Error('Ficheiro em falta: '+entry.path);
+  const bytes=await file.async('uint8array');
+  if(bytes.byteLength!==Number(entry.size_bytes)||await sha256Hex(new Blob([bytes]))!==entry.sha256)throw new Error('Falha de integridade no ficheiro '+entry.path+'.');
+  if(entry.path.endsWith('.json')){const parsed=JSON.parse(new TextDecoder().decode(bytes));if(!Array.isArray(parsed)||parsed.length!==Number(entry.records))throw new Error('Contagem inválida no ficheiro '+entry.path+'.');}
+ }
+ return {manifest,zip};
+}
+async function recoverPreventiveBackup(run,button){
+ assertAdmin();
+ if(window.currentUser?.isVip!==true)throw new Error('A recuperação preventiva é exclusiva do Administrador VIP.');
+ if(!run?.id||run.restore_status!=='completed'||run.backup_manifest?.kind!=='pre_restore_snapshot')throw new Error('Salvaguarda preventiva não recuperável.');
+ if(!window.confirm('Vai recuperar a fotografia integral guardada antes de uma restauração anterior. Os dados operacionais, Histórico Escolar, configurações, docentes e comunicados serão repostos. As contas e perfis de autenticação serão preservados. Antes disso será criada outra salvaguarda do estado actual. Continuar?'))return null;
+ if(!window.confirm('CONFIRMAÇÃO FINAL: a recuperação substituirá os conjuntos de dados cobertos pela salvaguarda. A operação é transaccional; se falhar, a transacção será revertida. Continuar?'))return null;
+ const oldLabel=button?.textContent;if(button){button.disabled=true;button.textContent='A validar salvaguarda…';}
+ const host=$('ayl-archive-list'),report=message=>{if(host){let status=host.querySelector('[data-ayl-recovery-status="'+run.id+'"]');if(!status){status=document.createElement('div');status.dataset.aylRecoveryStatus=run.id;status.className='muted';status.style.cssText='font-size:11px;margin-top:8px';host.appendChild(status);}status.textContent=message;}};
+ try{
+  const inspected=await inspectPreventiveSnapshot(run);
+  const meta={id:run.archive_id,closure_id:run.closure_id,manifest:{school_year:run.school_year}};
+  const safety=await createPreventiveRestoreBackup(meta,report);
+  report('Salvaguarda de segurança verificada. A preparar recuperação…');
+  const begun=await rawClient().rpc('begin_academic_year_preventive_recovery',{p_source_restore_id:run.id,p_safety_storage_path:safety.path,p_safety_sha256:safety.sha256,p_safety_file_size_bytes:safety.size});
+  if(begun.error)throw begun.error;
+  const restoreId=begun.data?.restore_id;if(!restoreId)throw new Error('O servidor não devolveu o processo de recuperação.');
+  for(const entry of inspected.manifest.files){
+   const rows=JSON.parse(await inspected.zip.file(entry.path).async('string'));
+   if(!Array.isArray(rows))throw new Error('O ficheiro preventivo não contém uma lista: '+entry.path);
+   const chunkSize=50,chunks=Math.max(1,Math.ceil(rows.length/chunkSize));
+   for(let chunk=0;chunk<chunks;chunk++){
+    const staged=await rawClient().rpc('stage_academic_year_preventive_recovery_chunk',{p_restore_id:restoreId,p_file_path:entry.path,p_chunk_index:chunk,p_rows:rows.slice(chunk*chunkSize,(chunk+1)*chunkSize)});
+    if(staged.error)throw new Error('Falha ao preparar '+entry.path+' (bloco '+(chunk+1)+'/'+chunks+'): '+(staged.error.message||String(staged.error)));
+   }
+   report('Preparado: '+entry.path+' · '+rows.length+' registo(s).');
+  }
+  report('Fotografia integral preparada. A recuperar numa única transacção…');
+  const committed=await rawClient().rpc('commit_academic_year_preventive_recovery',{p_restore_id:restoreId});
+  if(committed.error)throw committed.error;
+  window._invalidarCache?.();
+  report('Recuperação concluída. A salvaguarda do estado anterior à recuperação foi preservada.');
+  if(host){
+   const backupButton=document.createElement('button');backupButton.type='button';backupButton.className='btn btn-s btn-sm';backupButton.style.marginTop='6px';backupButton.textContent='Descarregar salvaguarda anterior à recuperação';
+   backupButton.addEventListener('click',()=>downloadArchiveByMeta({storage_path:safety.path,file_name:safety.file_name,sha256:safety.sha256,file_size_bytes:safety.size},false).catch(error=>window.toast?.(error.message||String(error),'error',7000)));
+   host.appendChild(backupButton);
+  }
+  window.toast?.('Salvaguarda preventiva recuperada. Recarregue a aplicação e faça uma sincronização manual.','success',10000);
+  return committed.data;
+ }finally{if(button){button.disabled=false;button.textContent=oldLabel||'Recuperar salvaguarda';}}
 }
 async function listArchives(){
  assertAdmin();
@@ -836,6 +896,21 @@ async function listArchives(){
    restoreArchiveByMeta(archive,button).catch(error=>{console.error('[Ano Lectivo] Restauração:',error);window.toast?.(error.message||String(error),'error',10000);});
   });
  });
+ const runsResult=await rawClient().from('academic_year_restore_runs')
+  .select('id,archive_id,closure_id,school_year,backup_storage_path,backup_sha256,backup_file_size_bytes,backup_manifest,restore_status,started_at')
+  .eq('restore_status','completed').not('backup_manifest','is',null).order('started_at',{ascending:false});
+ if(runsResult.error)throw runsResult.error;
+ const recoverable=(runsResult.data||[]).filter(run=>run.backup_manifest?.kind==='pre_restore_snapshot');
+ if(recoverable.length){
+  const section=document.createElement('section');section.style.marginTop='18px';
+  section.innerHTML='<h4>Salvaguardas preventivas</h4><div class="muted" style="font-size:12px">Fotografias integrais criadas antes de restaurações anteriores. A recuperação cria primeiro uma nova salvaguarda de segurança.</div>'+
+   recoverable.map((run,index)=>'<div class="card" style="padding:12px;margin-top:8px"><strong>Salvaguarda · '+esc(run.school_year||'Ano não identificado')+'</strong><div class="muted" style="font-size:11px">'+esc(new Date(run.started_at).toLocaleString('pt-PT'))+' · '+esc(run.id)+'</div><button class="btn btn-p btn-sm" data-ayl-preventive-recover="'+index+'" style="margin-top:7px">Recuperar esta salvaguarda</button><div class="muted" data-ayl-preventive-status="'+index+'" style="font-size:11px;margin-top:5px"></div></div>').join('');
+  host.appendChild(section);
+  section.querySelectorAll('[data-ayl-preventive-recover]').forEach(button=>{
+   const run=recoverable[Number(button.dataset.aylPreventiveRecover)];
+   button.addEventListener('click',()=>recoverPreventiveBackup(run,button).catch(error=>window.toast?.(error.message||String(error),'error',10000)));
+  });
+ }
  return archives;
 }
 async function archiveCurrentClosure(){
@@ -897,8 +972,7 @@ async function archiveCurrentClosure(){
    fetchAllRows(client,'operational_year_roster_reconcile_batches',q=>q.eq('school_year',year),'batch_id'),
    fetchAllRows(client,'operational_year_roster_reconcile_pending_reviews',q=>q.eq('school_year',year),'review_id')
   ]);
-  const historyStudentIds=Array.from(new Set([
-   ...historyLinks.map(row=>row.academic_student_id),
+  const historyStudentIds=Array.from(new Set([   ...historyLinks.map(row=>row.academic_student_id),
    ...results.map(row=>row.academic_student_id)
   ].filter(Boolean).map(String)));
   const allHistoryLinks=await fetchRowsByIds(client,'academic_history_student_links','academic_student_id',historyStudentIds);
@@ -1197,8 +1271,7 @@ function install(){
    const button=$(id);
    if(button){button.style.display='';button.disabled=false;button.style.pointerEvents='';}
   });
- }
- installed=true;
+ } installed=true;
  return true;
 }
 function handleArchiveListClick(event){
