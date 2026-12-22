@@ -1,0 +1,88 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('gravação local de notas calcula os campos alterados antes de actualizar a IndexedDB', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  const start = app.indexOf('const dbPut = async (store, obj) =>');
+  const end = app.indexOf('\nconst dbDel = async', start);
+  assert.ok(start >= 0 && end > start);
+  const dbPut = app.slice(start, end);
+  assert.match(dbPut, /DB\.transaction\('notas', 'readonly'\)/);
+  assert.match(dbPut, /prepararGravacaoLocal\(store, obj, anterior\)/);
+  assert.match(sync, /const _NOTE_SYNC_FIELDS = \['mac1'.*?'rec'\]/);
+  assert.match(sync, /previous\._syncChangedFields/);
+  assert.match(sync, /prepared\._syncChangedFields = _NOTE_SYNC_FIELDS\.filter/);
+});
+
+test('todas as notas pendentes usam RPC por campos e nunca upsert JSONB integral', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function _sendLocalRecords(items, options)');
+  const end = sync.indexOf('function _agendarNovaTentativaNotasImportadas', start);
+  assert.ok(start >= 0 && end > start);
+  const sender = sync.slice(start, end);
+  const notesBranch = sender.indexOf("if (table === 'notas')");
+  const genericWrite = sender.indexOf('batch.set(');
+  assert.ok(notesBranch >= 0 && genericWrite > notesBranch);
+  assert.match(sender, /client\.rpc\('sge_sync_note_fields'/);
+  assert.match(sender, /_NOTE_SYNC_FIELDS\.includes\(field\)/);
+  assert.match(sender, /continue;\s*}\s*try\s*\{/);
+  assert.match(sender, /_syncChangedFields/);
+});
+
+test('o lançamento normal de notas não faz upsert integral e confirma pela fila RPC', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  const start = app.indexOf('async function _guardarNotaNoServidor(nota)');
+  const end = app.indexOf('\nfunction _sgeSincronizarNotasEmSegundoPlano', start);
+  assert.ok(start >= 0 && end > start);
+  const save = app.slice(start, end);
+  assert.match(save, /await dbPut\('notas', pendente\)/);
+  assert.match(save, /syncApi\.flushNotasPendentes\(\)/);
+  assert.doesNotMatch(save, /\.upsert\(/);
+  assert.match(sync, /async function flushNotasPendentes\(/);
+  assert.match(sync, /flushNotasPendentes,/);
+  assert.doesNotMatch(app, /fbWrite\('notas', n\.id, n\)/);
+});
+
+test('alterações pendentes antigas sem campos identificados não são enviadas integralmente', () => {
+  const sync = read('js/sge-sync.js');
+  assert.match(sync, /alterações pendentes antigas sem lista de campos alterados/);
+  assert.match(sync, /Volte a guardar as classificações pendentes/);
+});
+
+test('a RPC de notas funde apenas campos autorizados e mantém RLS como invoker', () => {
+  const migration = read('supabase/migrations/20261222181606_sge_note_field_level_sync_and_least_privilege.sql');
+  assert.match(migration, /SECURITY INVOKER/i);
+  assert.match(migration, /SET search_path = ''/i);
+  assert.match(migration, /auth\.uid\(\)/);
+  assert.match(migration, /n\.data \|\| v_fields/);
+  assert.match(migration, /'mac1'.*?'rec'/s);
+  assert.match(migration, /REVOKE EXECUTE[\s\S]*FROM PUBLIC, anon/i);
+  assert.match(migration, /GRANT EXECUTE[\s\S]*TO authenticated/i);
+  assert.match(migration, /REVOKE TRUNCATE, REFERENCES, TRIGGER[\s\S]*FROM authenticated/i);
+  assert.match(migration, /GRANT SELECT, INSERT, UPDATE, DELETE[\s\S]*TO authenticated/i);
+  assert.doesNotMatch(migration, /SECURITY DEFINER/i);
+});
+
+test('validação JSON da RPC evita iterar estruturas que não sejam arrays ou objectos', () => {
+  const migration = read('supabase/migrations/20261222181755_sge_note_sync_input_validation.sql');
+  assert.match(migration, /IF p_notes IS NULL OR jsonb_typeof\(p_notes\) IS DISTINCT FROM 'array' THEN/);
+  assert.match(migration, /IF jsonb_typeof\(v_fields\) IS DISTINCT FROM 'object' OR v_fields = '\{\}'::jsonb THEN/);
+  assert.match(migration, /jsonb_object_keys\(v_fields\)/);
+});
+
+test('verificação de cache remota completa só ocorre quando ainda não foi validada', () => {
+  const sync = read('js/sge-sync.js');
+  assert.match(sync, /_syncCacheVerificationKey\(cursorKey, anoActivo\)/);
+  assert.match(sync, /localStorage\.getItem\(cacheVerificationKey\) !== '1'/);
+  assert.match(sync, /localStorage\.setItem\(cacheVerificationKey, '1'\)/);
+  assert.match(sync, /localStorage\.removeItem\(cacheVerificationKey\)/);
+});
