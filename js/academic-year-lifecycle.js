@@ -662,6 +662,34 @@ async function downloadArchiveCopy(){
  if(!lastArchiveMeta)throw new Error('Metadados do arquivo não estão disponíveis.');
  return downloadArchiveByMeta(lastArchiveMeta,true);
 }
+async function inspectArchiveByMeta(meta){
+ assertAdmin();
+ if(!window.JSZip)throw new Error('A biblioteca de leitura ZIP não está disponível.');
+ if(!meta||!meta.storage_path)throw new Error('Metadados do arquivo não estão disponíveis.');
+ const downloaded=await rawClient().storage.from('academic-year-archives').download(meta.storage_path);
+ if(downloaded.error)throw downloaded.error;
+ const blob=downloaded.data;
+ if(blob.size!==Number(meta.file_size_bytes)||await sha256Hex(blob)!==meta.sha256)throw new Error('O ZIP não passou na verificação SHA-256 e dimensão.');
+ const zip=await window.JSZip.loadAsync(blob,{checkCRC32:true});
+ const manifestFile=zip.file('manifest.json');
+ if(!manifestFile)throw new Error('O ZIP não contém manifest.json.');
+ const manifest=JSON.parse(await manifestFile.async('string'));
+ if(manifest.schema_version!=='1.1.0'||manifest.closure_id!==meta.closure_id||!manifest.school_year||!Array.isArray(manifest.files))throw new Error('Manifesto incompatível ou não correspondente ao registo do arquivo.');
+ const verified=[];
+ for(const entry of manifest.files){
+  if(!entry||typeof entry.path!=='string'||!/^[0-9a-f]{64}$/.test(String(entry.sha256||'')))throw new Error('O manifesto contém uma entrada inválida.');
+  const file=zip.file(entry.path);
+  if(!file)throw new Error('Ficheiro em falta no ZIP: '+entry.path);
+  const bytes=await file.async('uint8array');
+  if(bytes.byteLength!==Number(entry.size_bytes)||await sha256Hex(new Blob([bytes]))!==entry.sha256)throw new Error('Falha de integridade no ficheiro: '+entry.path);
+  if(entry.path.endsWith('.json'))JSON.parse(new TextDecoder().decode(bytes));
+  verified.push({path:entry.path,records:Number(entry.records)||0});
+ }
+ const required=['operacional/alunos.json','operacional/notas.json','escola/definicoes-escola.json','escola/configuracoes-ano.json','docentes/quadro-docente.json','docentes/permissoes-docentes.json','historico/identidades.json','historico/matriculas-todas-as-classes-e-anos.json','encerramento/processo.json','encerramento/resultados.json','encerramento/transicoes.json'];
+ const missing=required.filter(path=>!verified.some(item=>item.path===path));
+ if(missing.length)throw new Error('Arquivo incompleto. Faltam: '+missing.join(', '));
+ return {manifest,verified,zip};
+}
 async function listArchives(){
  assertAdmin();
  const host=$('ayl-archive-list');
@@ -688,8 +716,25 @@ async function listArchives(){
   const closure=byId.get(archive.closure_id)||{};
   const year=esc(closure.school_year||'Ano não identificado');
   const date=esc(archive.verified_at?new Date(archive.verified_at).toLocaleString('pt-PT'):'—');
-  return '<div class="card" style="padding:12px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>📁 '+year+'</strong> · versão '+Number(closure.closure_version||0)+(archive.is_test_archive?' · TESTE':'')+'<div class="muted" style="font-size:11px;margin-top:4px">'+date+' · '+fmtSize(archive.file_size_bytes)+'</div><div class="muted" style="font-size:10px;overflow-wrap:anywhere">SHA-256: '+esc(archive.sha256)+'</div></div><button class="btn btn-s btn-sm" data-ayl-archive-download="'+index+'">Verificar e descarregar ZIP</button></div></div>';
+  return '<div class="card" style="padding:12px;margin-top:8px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>📁 '+year+'</strong> · versão '+Number(closure.closure_version||0)+(archive.is_test_archive?' · TESTE':'')+'<div class="muted" style="font-size:11px;margin-top:4px">'+date+' · '+fmtSize(archive.file_size_bytes)+'</div><div class="muted" style="font-size:10px;overflow-wrap:anywhere">SHA-256: '+esc(archive.sha256)+'</div><div class="muted" data-ayl-archive-validation="'+index+'" style="font-size:11px;margin-top:5px">Validação interna ainda não executada.</div></div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-start"><button class="btn btn-s btn-sm" data-ayl-archive-validate="'+index+'">Validar conteúdo</button><button class="btn btn-s btn-sm" data-ayl-archive-download="'+index+'">Descarregar ZIP</button></div></div></div>';
  }).join('');
+ host.querySelectorAll('[data-ayl-archive-validate]').forEach(button=>{
+  button.addEventListener('click',async()=>{
+   const index=Number(button.dataset.aylArchiveValidate),archive=archives[index];
+   const result=host.querySelector('[data-ayl-archive-validation="'+index+'"]');
+   button.disabled=true;button.textContent='A validar…';
+   if(result)result.textContent='A verificar manifesto, CRC, SHA-256 e ficheiros obrigatórios…';
+   try{
+    const inspected=await inspectArchiveByMeta(archive);
+    const total=inspected.verified.reduce((sum,item)=>sum+item.records,0);
+    if(result)result.textContent='Integridade confirmada · '+inspected.verified.length+' ficheiros · '+total+' registos declarados · Ano '+inspected.manifest.school_year+'.';
+    window.toast?.('Arquivo anual validado integralmente.','success',5000);
+   }catch(error){
+    if(result)result.textContent='Validação falhou: '+(error.message||String(error));
+    window.toast?.(error.message||String(error),'error',7000);
+   }finally{button.disabled=false;button.textContent='Validar conteúdo';}
+  });
+ });
  host.querySelectorAll('[data-ayl-archive-download]').forEach(button=>{
   button.addEventListener('click',()=>{
    const archive=archives[Number(button.dataset.aylArchiveDownload)];
