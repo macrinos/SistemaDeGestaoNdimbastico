@@ -189,7 +189,7 @@ test('Mini-Pauta não limpa uma edição concorrente feita no mesmo milissegundo
 });
 
 test('migração da Mini-Pauta permite campos parciais apenas no trimestre seleccionado', () => {
-  const migration = read('supabase/migrations/20261222190000_sge_minipauta_partial_field_sync.sql');
+  const migration = read('supabase/migrations/20261222183303_sge_minipauta_partial_field_sync.sql');
   assert.match(migration, /NOT \(v_fields \?\| v_keys\)/);
   assert.match(migration, /\(v_fields - v_keys\) <> '\{\}'::jsonb/);
   assert.doesNotMatch(migration, /NOT \(v_fields \?& v_keys\)/);
