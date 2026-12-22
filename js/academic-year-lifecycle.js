@@ -756,6 +756,8 @@ async function createPreventiveRestoreBackup(meta,report){
  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
  if(!blob.size||blob.size>104857600)throw new Error('A salvaguarda preventiva excede o limite de 100 MB. Nenhum dado foi alterado.');
  const digest=await sha256Hex(blob),file_name='salvaguarda-pre-restauro-'+String(meta.manifest?.school_year||'ano').replace(/[^A-Za-z0-9_-]+/g,'-')+'.zip';
+ report('A verificar CRC, SHA-256 e os 34 conjuntos da salvaguarda…');
+ await inspectPreventiveSnapshot({backup_manifest:manifest,backup_file_size_bytes:blob.size,backup_sha256:digest,closure_id:meta.closure_id},blob);
  downloadLocalZip(blob,file_name);
  report('Salvaguarda preventiva ZIP descarregada localmente e verificada por SHA-256.');
  return {blob,sha256:digest,size:blob.size,manifest,file_name};
