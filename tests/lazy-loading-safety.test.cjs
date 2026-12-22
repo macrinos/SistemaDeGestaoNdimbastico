@@ -30,8 +30,10 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   assert.match(loader, /#btn-imp-excel[\s\S]*#btn-exp-conf-docx/);
   assert.match(loader, /const libraries = withZip \? \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB\] : zipOnly \? JSZIP_LIB : XLSX_LIB/);
   assert.match(loader, /loadFeature\(feature, libraries\)/);
-  assert.match(loader, /#btn-mapa-credenciais-professores[\s\S]*#btn-exportar-certificado-docx[\s\S]*#ah-import-btn[\s\S]*#ah-generate-report/);
-  assert.match(loader, /zipOnly = button\.id === 'btn-mapa-credenciais-professores' \|\| button\.id === 'btn-exportar-certificado-docx'/);
+  assert.match(loader, /#ah-import-btn[\s\S]*#ah-generate-report/);
+  assert.match(loader, /#btn-certificados-zip[\s\S]*#btn-exportar-certificado-docx[\s\S]*#btn-mapa-credenciais-professores/);
+  assert.match(loader, /loadFeature\('zip-action', JSZIP_LIB\)/);
+  assert.doesNotMatch(loader.slice(loader.indexOf('Operações Excel'), loader.indexOf('Exportações DOCX\/ZIP')), /btn-mapa-credenciais|btn-exportar-certificado-docx/);
 });
 
 test('falha ou lentidão do CDN não bloqueia a abertura da secção Local-First', () => {
