@@ -500,12 +500,42 @@
     const relsPath = 'xl/_rels/workbook.xml.rels';
     const relsDoc = parser.parseFromString(await zip.file(relsPath).async('text'),'application/xml');
     const typesDoc = parser.parseFromString(await zip.file('[Content_Types].xml').async('text'),'application/xml');
+    if (workbookDoc.querySelector('parsererror') || relsDoc.querySelector('parsererror') || typesDoc.querySelector('parsererror')) {
+      throw new Error('O modelo Excel contém XML inválido nas relações do livro.');
+    }
+
     const sheets = workbookDoc.getElementsByTagName('sheets')[0];
-    while (sheets.firstChild) sheets.removeChild(sheets.firstChild);
-    const relationships = relsDoc.getElementsByTagName('Relationships')[0];
-    const overridesNode = typesDoc.getElementsByTagName('Types')[0];
-    const sheetRelType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet';
+    const relationships = relsDoc.documentElement;
+    const overridesNode = typesDoc.documentElement;
+    if (!sheets || !relationships || !overridesNode) {
+      throw new Error('O modelo Excel não contém a estrutura necessária para criar as folhas.');
+    }
+
+    const PACKAGE_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    const DOCUMENT_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const CONTENT_TYPES_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
+    const sheetRelType = DOCUMENT_REL_NS + '/worksheet';
     const sheetContentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml';
+
+    // Remover apenas as relações/declarações das folhas originais. Relações de
+    // estilos, tema, propriedades e outros componentes do modelo são preservadas.
+    for (const rel of Array.from(relationships.children)) {
+      if ((rel.getAttribute('Type') || '') === sheetRelType) relationships.removeChild(rel);
+    }
+    for (const override of Array.from(overridesNode.children)) {
+      if (/^\/xl\/worksheets\/sheet\d+\.xml$/i.test(override.getAttribute('PartName') || '')) {
+        overridesNode.removeChild(override);
+      }
+    }
+    while (sheets.firstChild) sheets.removeChild(sheets.firstChild);
+
+    // Os rId das folhas têm de ser únicos no workbook.xml.rels e não podem
+    // colidir com rId de styles.xml, theme, sharedStrings ou outros componentes.
+    let nextRelationshipNumber = Array.from(relationships.children).reduce((max, rel) => {
+      const match = /^rId(\d+)$/i.exec(rel.getAttribute('Id') || '');
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+
     let sheetIndex=0;
     const usedNames=new Set(),styleCache={fonts:new Map(),styles:new Map()};
     for(const group of groups){
@@ -517,6 +547,7 @@
       while(usedNames.has(sheetName)){const tail='_'+suffix++;sheetName=baseName.slice(0,31-tail.length)+tail;}
       usedNames.add(sheetName);
       const sheetDoc=parser.parseFromString(originalSheet,'application/xml'),sheetTemplate={...template,sheetDoc};
+      if(sheetDoc.querySelector('parsererror'))throw new Error('A folha original do modelo Excel contém XML inválido.');
       const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
       updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
       const negativeRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
@@ -524,18 +555,44 @@
       const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
       Object.entries(overrides).forEach(([ref,value])=>{const base=Number(getCell(ref)?.getAttribute('s')||0);setXlsxCell(sheetDoc,ref,value,sheetTemplate,negativeRefs.includes(ref)?redStyles.get(base):undefined);});
       zip.file('xl/worksheets/sheet'+sheetIndex+'.xml',new XMLSerializer().serializeToString(sheetDoc));
-      if(sheetIndex>1){
-        const rel=parser.parseFromString('<Relationship xmlns="http://schemas.openxmlformats.org/package/2006/relationships" Id="rId'+sheetIndex+'" Type="'+sheetRelType+'" Target="worksheets/sheet'+sheetIndex+'.xml"/>','application/xml').documentElement;
-        relationships.appendChild(rel);
-        const override=parser.parseFromString('<Override xmlns="http://schemas.openxmlformats.org/package/2006/content-types" PartName="/xl/worksheets/sheet'+sheetIndex+'.xml" ContentType="'+sheetContentType+'"/>','application/xml').documentElement;
-        overridesNode.appendChild(override);
-      }
-      const sheet=parser.parseFromString('<sheet xmlns="'+NS+'" name="'+esc(sheetName)+'" sheetId="'+sheetIndex+'" r:id="rId'+sheetIndex+'" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>','application/xml').documentElement;
+
+      const relationshipId='rId'+(++nextRelationshipNumber);
+      const relationship=relsDoc.createElementNS(PACKAGE_REL_NS,'Relationship');
+      relationship.setAttribute('Id',relationshipId);
+      relationship.setAttribute('Type',sheetRelType);
+      relationship.setAttribute('Target','worksheets/sheet'+sheetIndex+'.xml');
+      relationships.appendChild(relationship);
+
+      const override=typesDoc.createElementNS(CONTENT_TYPES_NS,'Override');
+      override.setAttribute('PartName','/xl/worksheets/sheet'+sheetIndex+'.xml');
+      override.setAttribute('ContentType',sheetContentType);
+      overridesNode.appendChild(override);
+
+      const sheet=workbookDoc.createElementNS(NS,'sheet');
+      sheet.setAttribute('name',sheetName);
+      sheet.setAttribute('sheetId',String(sheetIndex));
+      sheet.setAttributeNS(DOCUMENT_REL_NS,'r:id',relationshipId);
       sheets.appendChild(sheet);
+
       const templateRels=template.zip.file('xl/worksheets/_rels/sheet1.xml.rels');
       if(templateRels)zip.file('xl/worksheets/_rels/sheet'+sheetIndex+'.xml.rels',await templateRels.async('uint8array'));
     }
     if (!sheetIndex) throw new Error('Não existem pautas válidas para exportar.');
+
+    // Verificação estrutural antes de entregar o ficheiro ao utilizador.
+    const relationIds=new Set();
+    for(const rel of Array.from(relationships.children)){
+      const id=rel.getAttribute('Id');
+      if(!id||relationIds.has(id))throw new Error('O modelo Excel contém identificadores de relação duplicados: '+(id||'(vazio)')+'.');
+      relationIds.add(id);
+    }
+    const sheetNodes=Array.from(sheets.children);
+    if(sheetNodes.length!==sheetIndex)throw new Error('A validação do livro Excel detectou uma quantidade inesperada de folhas.');
+    for(const sheet of sheetNodes){
+      const id=sheet.getAttributeNS(DOCUMENT_REL_NS,'id');
+      if(!id||!relationIds.has(id))throw new Error('A folha '+sheet.getAttribute('name')+' não tem uma relação válida no livro Excel.');
+    }
+
     zip.file('xl/styles.xml',new XMLSerializer().serializeToString(template.stylesDoc));
     zip.file('xl/workbook.xml',new XMLSerializer().serializeToString(workbookDoc));
     zip.file(relsPath,new XMLSerializer().serializeToString(relsDoc));
