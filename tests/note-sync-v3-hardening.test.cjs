@@ -71,6 +71,18 @@ test('RPC Mini-Pauta valida trimestre, usa timestamp do servidor e exige baselin
   assert.doesNotMatch(mini, /v_item->>'updatedAt'/);
 });
 
+test('mudança nas atribuições do professor invalida a verificação de cache anterior', () => {
+  const app = read('js/app.js');
+  const start = app.indexOf('async function _sgeRestrictTeacherLocalCache()');
+  const end = app.indexOf('async function iniciarSessaoUI(user)', start);
+  const scope = app.slice(start, end);
+  assert.match(scope, /sge_teacher_cache_scope_v1_/);
+  assert.match(scope, /scopeSignature/);
+  assert.match(scope, /sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_/);
+  assert.match(scope, /_cache_verified_/);
+  assert.match(scope, /localStorage\.removeItem\(key\)/);
+});
+
 test('auditoria guarda apenas campos de classificação alterados, não o JSONB integral', () => {
   const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
   assert.match(sql, /changed_fields text\[\]/);
