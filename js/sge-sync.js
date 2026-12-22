@@ -2567,11 +2567,18 @@
     const previousChanged = Array.isArray(previous && previous._syncChangedFields) ? previous._syncChangedFields : [];
     const expected = previous && previous._syncExpectedFields && typeof previous._syncExpectedFields === 'object'
       ? { ...previous._syncExpectedFields } : {};
+    const remoteConflicts = previous && previous._syncRemoteConflicts && typeof previous._syncRemoteConflicts === 'object'
+      ? { ...previous._syncRemoteConflicts } : {};
     _NOTE_SYNC_FIELDS.forEach(field => {
       const before = previous ? (previous[field] === undefined ? null : previous[field]) : null;
       const after = note[field] === undefined ? null : note[field];
-      if (previous && !Object.is(before, after) && !previousChanged.includes(field) &&
-          !Object.prototype.hasOwnProperty.call(expected, field)) expected[field] = before;
+      if (previous && !Object.is(before, after) && Object.prototype.hasOwnProperty.call(remoteConflicts, field)) {
+        expected[field] = remoteConflicts[field] === undefined ? null : remoteConflicts[field];
+        delete remoteConflicts[field];
+      } else if (previous && !Object.is(before, after) && !previousChanged.includes(field) &&
+          !Object.prototype.hasOwnProperty.call(expected, field)) {
+        expected[field] = before;
+      }
     });
     const pending = {
       ...note,
@@ -2579,6 +2586,7 @@
       _sgeImportedNote: true,
       _syncChangedFields: _NOTE_SYNC_FIELDS.filter(field => changed.has(field)),
       _syncExpectedFields: expected,
+      ...(Object.keys(remoteConflicts).length ? { _syncRemoteConflicts: remoteConflicts } : {}),
       _syncMutationId: _newNoteMutationId(),
       _updatedAt: Number(note._updatedAt) > 0 ? Number(note._updatedAt) : Date.now()
     };
