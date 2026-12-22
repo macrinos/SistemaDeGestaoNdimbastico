@@ -1885,27 +1885,43 @@
               enviados++;
               const current = await _dbGet('notas', entry.item.id).catch(() => null);
               const sentFields = Object.keys(entry.payload.fields);
-              const sameFields = !!(current && sentFields.every(field =>
+              const confirmedFields = current ? sentFields.filter(field =>
                 Object.is(current[field] === undefined ? null : current[field],
                   entry.payload.fields[field] === undefined ? null : entry.payload.fields[field])
-              ));
-              const sameMutation = !!(current && sameFields && (
-                (entry.item.data._syncMutationId &&
-                 current._syncMutationId === entry.item.data._syncMutationId) ||
-                (!entry.item.data._syncMutationId &&
-                 Number(current._updatedAt || 0) === Number(entry.item.data._updatedAt || 0) &&
-                 JSON.stringify(current._syncChangedFields || []) === JSON.stringify(entry.item.data._syncChangedFields || []))
-              ));
-              if (sameMutation && sameFields) {
+              ) : [];
+              if (current && confirmedFields.length) {
+                const remaining = (Array.isArray(current._syncChangedFields) ? current._syncChangedFields : [])
+                  .filter(field => !confirmedFields.includes(field));
                 const clean = { ...result.data, id: String(entry.item.id) };
-                delete clean._syncPending;
-                delete clean._syncChangedFields;
-                delete clean._syncExpectedFields;
-                delete clean._syncMutationId;
-                delete clean._sgeImportedNote;
+                remaining.forEach(field => {
+                  clean[field] = current[field] === undefined ? null : current[field];
+                });
+                if (remaining.length) {
+                  clean._syncPending = true;
+                  clean._syncChangedFields = remaining;
+                  clean._syncExpectedFields = Object.fromEntries(remaining
+                    .filter(field => current._syncExpectedFields &&
+                      Object.prototype.hasOwnProperty.call(current._syncExpectedFields, field))
+                    .map(field => [field, current._syncExpectedFields[field] === undefined ? null : current._syncExpectedFields[field]]));
+                  clean._syncMutationId = current._syncMutationId || entry.item.data._syncMutationId;
+                  clean._updatedAt = current._updatedAt;
+                  if (current._sgeImportedNote) clean._sgeImportedNote = true;
+                } else {
+                  delete clean._syncPending;
+                  delete clean._syncChangedFields;
+                  delete clean._syncExpectedFields;
+                  delete clean._syncMutationId;
+                  delete clean._sgeImportedNote;
+                }
                 await _dbPut('notas', clean);
-                _localWriteQueue.delete('notas/' + entry.item.id);
-                await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                if (remaining.length) {
+                  const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: clean };
+                  _localWriteQueue.set('notas/' + entry.item.id, latest);
+                  await _persistQueueItem(latest);
+                } else {
+                  _localWriteQueue.delete('notas/' + entry.item.id);
+                  await _dbDel('sync_queue', 'notas/' + entry.item.id).catch(() => {});
+                }
               } else if (current && current._syncPending) {
                 const latest = { store: 'notas', table: 'notas', id: String(entry.item.id), data: current };
                 _localWriteQueue.set('notas/' + entry.item.id, latest);
@@ -2265,13 +2281,15 @@
               item.fields[campo] === undefined ? null : item.fields[campo]
             )
           );
-          const mesmaMutacao = !!(atual && mesmosValoresEnviados && (
-            (item.mutationId && atual._syncMutationId === item.mutationId) ||
-            (!item.mutationId && Number(atual._updatedAt || 0) === Number(item.updatedAt))
-          ));
-          if (mesmaMutacao) {
+          const camposConfirmados = atual ? enviadosFields.filter(campo =>
+            Object.is(
+              atual[campo] === undefined ? null : atual[campo],
+              item.fields[campo] === undefined ? null : item.fields[campo]
+            )
+          ) : [];
+          if (atual && camposConfirmados.length) {
             const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
-              .filter(campo => !enviadosFields.includes(campo));
+              .filter(campo => !camposConfirmados.includes(campo));
             const notaServidor = { ...resultado.data, id: item.id };
             restantes.forEach(campo => {
               notaServidor[campo] = atual[campo] === undefined ? null : atual[campo];
