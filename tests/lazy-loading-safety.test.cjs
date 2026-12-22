@@ -30,7 +30,7 @@ test('bibliotecas Excel e ZIP são carregadas apenas nos separadores e operaçõ
   assert.match(loader, /pautastrim: \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB/);
   assert.match(loader, /const YEAR_LIFECYCLE = \[\.\.\.JSZIP_LIB, 'js\/academic-year-lifecycle\.js/);
   assert.match(loader, /#btn-imp-excel[\s\S]*#btn-exp-conf-docx/);
-  assert.match(loader, /const libraries = withZip \? \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB\] : zipOnly \? JSZIP_LIB : XLSX_LIB/);
+  assert.match(loader, /const libraries = withZip \? \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB\] : XLSX_LIB/);
   assert.match(loader, /loadFeature\(feature, libraries\)/);
   assert.match(loader, /#ah-import-btn[\s\S]*#ah-generate-report/);
   assert.match(loader, /#btn-certificados-zip[\s\S]*#btn-exportar-certificado-docx[\s\S]*#btn-mapa-credenciais-professores/);
