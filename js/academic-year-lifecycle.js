@@ -421,7 +421,7 @@ function renderArchiveButton(){
   return;
  }
  if(lastClosureStatus==='rolled_back'){
-  host.innerHTML='<div class="alert a-in">A execução experimental foi revertida. Os dados operacionais e a configuração anterior foram restaurados; o ZIP do teste e a auditoria foram preservados.'+(lastArchiveMeta?' O arquivo está identificado como cópia experimental, não como arquivo final do ano.':'')+'</div>'+(lastArchiveMeta?'<button class="btn btn-s" id="ayl-download-archive">Descarregar ZIP experimental preservado</button>':'');
+  host.innerHTML='<div class="alert a-in">A execução experimental foi revertida. Os dados operacionais e a configuração anterior foram restaurados; o ZIP do teste e a auditoria foram preservados.'+(lastArchiveMeta?' O arquivo está identificado como cópia experimental, não como arquivo final do ano.':'')+'</div>'+(lastArchiveMeta&&(lastArchiveMeta.storage_path||lastArchiveBlob)?'<button class="btn btn-s" id="ayl-download-archive">Descarregar ZIP experimental preservado</button>':'<div class="muted" style="font-size:12px">O ZIP experimental permanece no dispositivo onde foi descarregado. Pode seleccioná-lo na lista de arquivos anuais.</div>');
   $('ayl-download-archive')?.addEventListener('click',()=>downloadArchiveCopy().catch(error=>window.toast?.(error.message||String(error),'error',7000)));
   return;
  }
