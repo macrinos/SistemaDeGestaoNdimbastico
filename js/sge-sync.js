@@ -2069,7 +2069,7 @@
     return _miniPautaFlush;
   }
 
-    async function _flushLocalWriteQueue(silent) {
+  async function _flushLocalWriteQueue(silent) {
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (!(await _ensureResetGeneration())) return { enviados: 0, falhas: [{ error: new Error('Geração de segurança não validada.') }] };
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
