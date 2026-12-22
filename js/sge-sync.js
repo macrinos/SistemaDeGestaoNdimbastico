@@ -2020,15 +2020,6 @@
 
     // Dados operacionais da sessão anterior; cfg e histórico escolar partilhado
     // permanecem intactos. A nova conta recebe os dados operacionais do servidor.
-    const stores = ['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue'];
-    for (const store of stores) await window.dbClearLocalOnly(store);
-
-    _pararTodosListeners();
-    _inicializado = false;
-    _prevCountPendentes = -1;
-    _localWriteQueue.clear();
-    _ultimaSyncCompleta = 0;
-    _ultimaVerificacaoComparativa = 0;
     try {
       for (let i = localStorage.length - 1; i >= 0; i--) {
         const key = localStorage.key(i);
@@ -2039,6 +2030,13 @@
     } catch (error) {
       throw new Error('Não foi possível reiniciar os marcadores locais de sincronização: ' + (error.message || error));
     }
+    _pararTodosListeners();
+    _inicializado = false;
+    _prevCountPendentes = -1;
+    _localWriteQueue.clear();
+    _ultimaSyncCompleta = 0;
+    _ultimaVerificacaoComparativa = 0;
+    await window.dbClearLocalOnly(['alunos', 'notas', 'users', 'sync_deletions', 'sync_queue']);
     _invalidarCache();
     return { ok: true };
   }
