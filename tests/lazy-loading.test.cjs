@@ -43,8 +43,8 @@ test('os motores pesados de importação só carregam quando o utilizador os sol
   assert.match(lazy, /#btn-imp-modelo/);
   assert.match(lazy, /#btn-gerar-pauta-xlsm/);
   assert.match(lazy, /#btn-concluir-ano, #btn-concluir-ano-def, #btn-consultar-arquivos-anuais/);
-  assert.match(lazy, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, 'js\/pauta-xlsm-engine\.js/);
-  assert.match(lazy, /loadFeature\('import-modelo', \['js\/sge-import-modelo\.js/);
+  assert.match(lazy, /loadFeature\('pauta-xlsm', \[\.\.\.HISTORY, \.\.\.JSZIP_LIB, 'js\/pauta-xlsm-engine\.js/);
+  assert.match(lazy, /loadFeature\('import-modelo', \[\.\.\.XLSX_LIB, \.\.\.JSZIP_LIB, 'js\/sge-import-modelo\.js/);
   assert.match(lazy, /\.al-history-btn, \.btn-consultar-historico/);
 });
 
@@ -69,5 +69,5 @@ test('certificados suporta inicialização depois de DOMContentLoaded', () => {
 
 test('Service Worker muda de versão para disponibilizar o novo carregador', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.32-lazy-history-cert-patch-20261222/);
+  assert.match(sw, /sge-v6\.33-lazy-loader-repair-20261222/);
 });
