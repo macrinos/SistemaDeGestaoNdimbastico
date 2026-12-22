@@ -81,5 +81,5 @@ test('Chart.js é carregado em segundo plano no Painel e antes da Estatística, 
 
 test('Service Worker renova a cache dos módulos e bibliotecas diferidos', () => {
   const sw = read('sw.js');
-  assert.match(sw, /sge-v6\.38-lazy-migration-patch-20261222/);
+  assert.match(sw, /sge-v6\.39-note-sync-v3-hardening-20261222/);
 });
