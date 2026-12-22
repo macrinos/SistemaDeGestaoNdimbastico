@@ -46,7 +46,13 @@ test('as alterações e eliminações continuam persistidas localmente para recu
 });
 
 test('o Service Worker publica uma nova versão para renovar a cache dos scripts', () => {
-  assert.match(sw, /sge-v6\.13-ordem-lista-excel-20261221/);
+  // A versão muda em cada publicação; o que importa é existir uma versão datada
+  // que dá nome às caches, para que os scripts novos substituam os antigos.
+  const version = sw.match(/const SW_VERSION = '(sge-v\d+\.\d+-[a-z0-9-]+-\d{8})'/);
+  assert.ok(version, 'SW_VERSION deve seguir o formato sge-vN.N-descricao-AAAAMMDD');
+  assert.match(sw, /const CACHE_STATIC = SW_VERSION \+ '-static'/);
+  assert.match(sw, /const CACHE_PAGES = SW_VERSION \+ '-pages'/);
+  assert.match(sw, /const CACHE_API = SW_VERSION \+ '-api'/);
 });
 
 test('a instalação principal aponta exclusivamente para a MCN', () => {
@@ -72,7 +78,11 @@ test('o módulo de professores não reutiliza nem publica o roster antigo', () =
   assert.doesNotMatch(teachers, /fffnlfuaivihjyychffy|sb-fffnlfuaivihjyychffy/);
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
   assert.doesNotMatch(teachers, /addEventListener\(['"]online['"]/);
-  assert.match(teachers, /Sessão administrativa previamente validada/);
+  // A confiança local só é gravada depois de validar a sessão e o perfil de administrador activo.
+  assert.match(teachers, /TRUST_KEY='sge_teachers_admin_session_rqmkhnzuovpcgrsbbcdm'/);
+  assert.match(teachers, /profile\.role!=='admin'\|\|profile\.status!=='active'/);
+  assert.ok(teachers.indexOf("profile.role!=='admin'") < teachers.indexOf('localStorage.setItem(TRUST_KEY'),
+    'o perfil de administrador deve ser validado antes de gravar a confiança local');
   assert.match(teachers, /'x-sge-generation':String\(remoteGeneration\)/);
   assert.match(teachers, /sb-rqmkhnzuovpcgrsbbcdm-auth-token/);
 });
@@ -105,8 +115,11 @@ test('alterações locais ficam guardadas e aguardam sincronização manual', ()
   assert.match(teachers, /LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm'/);
   assert.match(teachers, /localStorage\.setItem\(KEY,JSON\.stringify\(DB\)\)/);
   assert.match(teachers, /else if\(!c\)\{localStorage\.setItem\(LOCAL_DIRTY_KEY,'1'\)\}/);
-  assert.match(teachers, /Sincronização exclusivamente manual: save\(\) nunca agenda operações remotas/);
-  assert.match(teachers, /Nenhum dado foi enviado nem apagado/);
+  // save() nunca agenda operações remotas: o gancho de fila é uma função vazia.
+  assert.ok(teachers.includes('window.__SGE_TEACHERS_QUEUE_SYNC=function(){};'));
+  assert.match(teachers, /A sincronização automática está desligada; nada foi enviado\. Use ☁️ Sync para sincronizar manualmente\./);
+  assert.match(teachers, /Nenhum dado foi enviado\./);
+  assert.match(teachers, /Nenhum dado local foi enviado ou substituído\./);
 });
 
 test('mudança de geração arquiva dados locais antes de os isolar', () => {
@@ -118,10 +131,12 @@ test('mudança de geração arquiva dados locais antes de os isolar', () => {
 
 
 test('a geração anterior é comparada antes de actualizar o marcador local', () => {
-  const comparison = teachers.indexOf('if(remoteGeneration!==localGeneration)');
-  const marker = teachers.indexOf('localStorage.setItem(GENERATION_KEY,String(remoteGeneration))');
+  const comparison = teachers.indexOf('if(generation!==localGeneration)');
+  const archive = teachers.indexOf("archiveKey=KEY+'_archive_generation_'+localGeneration");
+  const marker = teachers.indexOf('localStorage.setItem(GENERATION_KEY,String(generation))');
   assert.ok(comparison >= 0 && marker > comparison, 'a comparação deve ocorrer antes da escrita da nova geração');
-  assert.equal(teachers.match(/localStorage\.setItem\(GENERATION_KEY,String\(remoteGeneration\)\)/g)?.length, 1);
+  assert.ok(archive > comparison && archive < marker, 'os dados locais devem ser arquivados antes de actualizar o marcador');
+  assert.equal(teachers.match(/localStorage\.setItem\(GENERATION_KEY,String\(generation\)\)/g)?.length, 1);
 });
 
 
@@ -154,8 +169,11 @@ test('as bibliotecas do módulo de professores usam URLs incluídas no pré-cach
 test('Força de Trabalho mantém a sincronização automática permanentemente desligada', () => {
   assert.ok(teachers.includes('function autoSyncEnabled(){return false;}'));
   assert.ok(teachers.includes('saveRemote({manual:true})'));
-  assert.ok(teachers.includes('await refreshRemote({manual:true})'));
-  assert.doesNotMatch(teachers, /addEventListener\(['"]online['"]/);
+  // A consulta remota só existe dentro do clique em ☁️ Sync (uma definição e uma chamada).
+  assert.equal(teachers.match(/refreshRemote\(/g)?.length, 2);
+  assert.ok(teachers.indexOf("syncButton.addEventListener('click'") < teachers.indexOf('await refreshRemote()'),
+    'refreshRemote só pode ser chamado pelo botão Sync');
+  assert.doesNotMatch(teachers, /addEventListener\(['"](online|offline|focus|visibilitychange|pageshow)['"]/);
   assert.doesNotMatch(teachers, /setInterval\s*\(/);
-  assert.match(teachers, /Não sincronizar ao regressar à janela\/separador nem quando a ligação regressa/);
+  assert.match(teachers, /Não foram feitas consultas ao Supabase\. A validação e sincronização remotas só acontecem quando carregar em ☁️ Sync\./);
 });
