@@ -1205,12 +1205,14 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
 
             <div class="card">
               <div class="card-title mb" style="margin-bottom:12px">💾 Backup e Restauração</div>
-              <div class="alert a-wa mb">Crie cópias locais em JSON e restaure uma cópia anterior quando necessário. O backup é uma protecção adicional à sincronização no Supabase.</div>
+              <div class="alert a-wa mb">Crie cópias locais em JSON e consulte os arquivos integrais dos anos lectivos encerrados. Os arquivos anuais são guardados no Supabase privado e verificados por SHA-256.</div>
               <div class="flex gap wrap">
                 <button class="btn btn-p" id="btn-bkp-now">💾 Criar Backup (JSON)</button>
                 <button class="btn btn-s" id="btn-restore">📂 Restaurar Backup</button>
+                <button class="btn btn-s" id="btn-consultar-arquivos-anuais">🗂️ Consultar Arquivos Anuais</button>
                 <input type="file" id="restore-input" accept=".json">
               </div>
+              <div id="ayl-archive-list" style="margin-top:12px"></div>
             </div>
 
             <div class="card">
