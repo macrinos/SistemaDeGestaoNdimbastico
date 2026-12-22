@@ -86,7 +86,7 @@
 
 <!-- Lógica principal -->
 <script defer src="js/app.js?v=aba-professores-20261221"></script>
-<script defer src="js/academic-year-lifecycle.js?v=20261223-restore-transaction"></script>
+<script defer src="js/academic-year-lifecycle.js?v=20261223-preventive-recovery"></script>
 <script defer src="js/pauta-xlsm-engine.js?v=ordem-lista-20261221"></script>
 
 <!-- Módulos de documentos e modelos (DEPOIS de app.js) -->
@@ -297,8 +297,7 @@
     <span class="mob-icon">📊</span>
     <span>Mini-Pautas</span>
   </button>
-  <button class="mob-nav-btn" data-mob-tab="more">
-    <span class="mob-icon">☰</span>
+  <button class="mob-nav-btn" data-mob-tab="more">    <span class="mob-icon">☰</span>
     <span>Mais</span>
     <span class="mob-badge" id="mbot-more"></span>
   </button>
@@ -597,8 +596,7 @@
       </div>
     </div>
 
-    <!-- DADOS ALUNO -->
-    <div class="tab-pane" id="tab-dados">
+    <!-- DADOS ALUNO -->    <div class="tab-pane" id="tab-dados">
       <div class="sh"><div class="sh-title">📋 Dados dos Alunos</div><div class="sh-actions"><button class="btn btn-s btn-sm" id="btn-exp-dados-excel">📊 Exportar Excel</button><button class="btn btn-p btn-sm" id="btn-print-dados">🖨️ Imprimir</button></div></div>
       <div class="fbar">
         <div class="fg" style="flex:2"><label class="fl">Pesquisar</label><input type="text" class="fc" id="da-search" placeholder="Nome ou Nº processo..."></div>
@@ -897,8 +895,7 @@
               <button class="itab" data-honra="2">T2</button>
               <button class="itab" data-honra="3">T3</button>
               <button class="itab" data-honra="">Todos</button>
-            </div>
-            <button class="btn btn-p btn-sm" id="btn-print-honra" title="Imprimir Quadro de Honra" style="background:linear-gradient(135deg,#f59e0b,#b45309);color:#fff;border:none">🖨️ Imprimir</button>
+            </div>            <button class="btn btn-p btn-sm" id="btn-print-honra" title="Imprimir Quadro de Honra" style="background:linear-gradient(135deg,#f59e0b,#b45309);color:#fff;border:none">🖨️ Imprimir</button>
           </div>
         </div>
         <div id="honra-container" class="g3" style="gap:8px"></div>
@@ -1197,8 +1194,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
               <div id="quota-backoff-section" style="display:none" class="def-quota-backoff">
                 <strong>🔴 Limite de utilização do servidor</strong>
                 <span id="quota-backoff-label">⏳ Backoff activo...</span>
-                <div class="def-quota-track danger"><div id="quota-backoff-bar"></div></div>
-                <small>A barra diminui conforme o tempo passa. O sistema volta ao normal automaticamente.</small>
+                <div class="def-quota-track danger"><div id="quota-backoff-bar"></div></div>                <small>A barra diminui conforme o tempo passa. O sistema volta ao normal automaticamente.</small>
               </div>
               <div id="quota-alert" style="display:none" class="def-quota-alert">⚠️ <strong>Quota próxima do limite.</strong> Aguarde a reposição da quota ou reduza operações não essenciais.</div>
             </div>
@@ -1497,8 +1493,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
       <div id="imp-preview-table"></div>
     </div>
     <div class="mo-ft">
-      <button class="btn btn-s" id="btn-imp-cancel-preview" type="button">Cancelar pré-visualização</button>
-      <button class="btn btn-s" data-close="mo-imp">Fechar</button>
+      <button class="btn btn-s" id="btn-imp-cancel-preview" type="button">Cancelar pré-visualização</button>      <button class="btn btn-s" data-close="mo-imp">Fechar</button>
       <button class="btn btn-p" id="btn-imp-go">📁 Seleccionar ficheiro</button>
       <button class="btn btn-g" id="btn-imp-confirm" type="button" style="display:none">✅ Confirmar importação</button>
     </div>
@@ -1797,8 +1792,7 @@ Para efeitos legais lhe é passado o presente CERTIFICADO, conforme consta do pr
       <div style="flex:1;overflow:auto;background:#888;display:flex;flex-direction:column;align-items:center;padding:16px;gap:12px" id="pdf-preview-scroll">
         <div style="color:#ddd;font-size:12px;margin-bottom:4px">🔍 Pré-visualização do documento</div>
         <div id="pdf-preview-pages" style="display:flex;flex-direction:column;align-items:center;gap:12px">
-          <div style="color:#ddd;font-size:12px;padding:40px">⏳ A carregar pré-visualização...</div>
-        </div>
+          <div style="color:#ddd;font-size:12px;padding:40px">⏳ A carregar pré-visualização...</div>        </div>
       </div>
     </div>
     <div class="mo-ft" style="flex-shrink:0">
