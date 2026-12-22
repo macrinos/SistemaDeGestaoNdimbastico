@@ -253,7 +253,8 @@
     if (!cached || !session || !session.user || cached.userId !== session.user.id) return false;
     let cacheOwner = null;
     try { cacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
-    if (!cacheOwner || cacheOwner !== String(session.user.id)) {
+    const expectedCacheOwner = String(session.user.id) + ':' + String((cached.profile && cached.profile.role) || 'teacher');
+    if (!cacheOwner || cacheOwner !== expectedCacheOwner) {
       showError('Este dispositivo contém dados de outra sessão ou não tem a identidade da cache validada. Ligue-se à Internet e inicie sessão para actualizar os dados.');
       return false;
     }
@@ -390,7 +391,8 @@
     let accountChanged = false;
     let previousCacheOwner = null;
     try { previousCacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
-    accountChanged = previousCacheOwner !== String(data.id);
+    const currentCacheOwner = String(data.id) + ':' + String(data.role || '');
+    accountChanged = previousCacheOwner !== currentCacheOwner;
     if (accountChanged) {
       const syncApi = window.SGESync;
       if (!syncApi || typeof syncApi.prepararNovaConta !== 'function') {
@@ -474,7 +476,7 @@
               ? 'A validação de segurança do servidor não foi concluída.'
               : 'O servidor não confirmou a actualização dos dados.');
           }
-          try { localStorage.setItem(CACHE_OWNER_KEY, String(data.id)); }
+          try { localStorage.setItem(CACHE_OWNER_KEY, currentCacheOwner); }
           catch (error) { throw new Error('Não foi possível identificar a cache desta conta: ' + error.message); }
           if (user.role === 'teacher' && typeof window._sgeRestrictTeacherLocalCache === 'function') {
             await window._sgeRestrictTeacherLocalCache();
@@ -492,7 +494,7 @@
           return false;
         }
       } else {
-        try { localStorage.setItem(CACHE_OWNER_KEY, String(data.id)); } catch (_) {}
+        try { localStorage.setItem(CACHE_OWNER_KEY, currentCacheOwner); } catch (_) {}
       }
     } else {
       showError('A interface principal não foi inicializada. Actualize a página.');
