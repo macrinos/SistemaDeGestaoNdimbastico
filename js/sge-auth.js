@@ -387,19 +387,6 @@
     // As operações privilegiadas continuam autorizadas exclusivamente pela Edge Function.
     data.isVip = data.role === 'admin' &&
       String(session.user.email || '').trim().toLowerCase() === 'macrinondimba@gmail.com';
-    if (data.role === 'admin') {
-      const legacyUser = {
-        id: data.id, nome: data.full_name || session.user.email, email: data.email || session.user.email,
-        cargo: cargoLabel(data.role), role: 'admin', status: 'approved', disciplinas: data.disciplinas || [],
-        createdAt: data.created_at || new Date().toISOString()
-      };
-      const mirrorWrite = await withTimeout(
-        client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' }),
-        5000, 'Tempo limite ao actualizar o espelho do perfil.'
-      ).catch(error => ({ error }));
-      if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
-    }
-
     let accountChanged = false;
     let previousCacheOwner = null;
     try { previousCacheOwner = localStorage.getItem(CACHE_OWNER_KEY); } catch (_) {}
@@ -425,6 +412,19 @@
           : 'Não foi possível preparar uma cache limpa para esta conta. Nenhum dado anterior foi apagado. ' + (isolation && isolation.error ? isolation.error.message : 'Tente novamente.'));
         return false;
       }
+    }
+
+    if (data.role === 'admin') {
+      const legacyUser = {
+        id: data.id, nome: data.full_name || session.user.email, email: data.email || session.user.email,
+        cargo: cargoLabel(data.role), role: 'admin', status: 'approved', disciplinas: data.disciplinas || [],
+        createdAt: data.created_at || new Date().toISOString()
+      };
+      const mirrorWrite = await withTimeout(
+        client.from('users').upsert({ id: data.id, data: legacyUser }, { onConflict: 'id' }),
+        5000, 'Tempo limite ao actualizar o espelho do perfil.'
+      ).catch(error => ({ error }));
+      if (mirrorWrite.error) console.warn('[SGE-AUTH] Não foi possível actualizar o espelho do perfil:', mirrorWrite.error.message);
     }
 
     let teacherExtra = {};
