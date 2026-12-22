@@ -1043,6 +1043,16 @@ function install(){
  installed=true;
  return true;
 }
+function handleArchiveListClick(event){
+ const button=event.target?.closest?.('#btn-consultar-arquivos-anuais');
+ if(!button)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ button.disabled=true;
+ button.textContent='A consultar…';
+ listArchives().catch(error=>window.toast?.(error.message||String(error),'error',7000))
+  .finally(()=>{button.disabled=false;button.textContent='🗂️ Consultar Arquivos Anuais';});
+}
 function handleEntryClick(event){
  const button=event.target?.closest?.('#btn-concluir-ano, #btn-concluir-ano-def');
  if(!button)return;
@@ -1060,6 +1070,7 @@ window.AcademicYearLifecycle={version:VERSION,analyze,open,persistResults,prepar
 // Listener delegado e em captura: continua funcional mesmo que outro módulo
 // reconstrua os botões ou registe listeners antigos nos elementos originais.
 document.addEventListener('click',handleEntryClick,true);
+document.addEventListener('click',handleArchiveListClick,true);
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});
 else install();
 window.addEventListener('sge-login-ok',()=>{installed=false;install();});
