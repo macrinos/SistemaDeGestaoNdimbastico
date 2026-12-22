@@ -52,6 +52,20 @@ test('o lançamento normal de notas não faz upsert integral e confirma pela fil
   assert.doesNotMatch(app, /fbWrite\('notas', n\.id, n\)/);
 });
 
+test('Mini-Pauta envia apenas os campos alterados e preserva os restantes do servidor', () => {
+  const sync = read('js/sge-sync.js');
+  const start = sync.indexOf('async function flushNotasMiniPauta(options = {})');
+  const end = sync.indexOf('async function _flushLocalWriteQueue', start);
+  assert.ok(start >= 0 && end > start);
+  const flush = sync.slice(start, end);
+  assert.match(flush, /nota\._syncChangedFields\.includes\(campo\)/);
+  assert.match(flush, /if \(!Object\.keys\(fields\)\.length\)/);
+  assert.match(flush, /const restantes = .*_syncChangedFields/);
+  assert.match(flush, /restantes\.forEach\(campo =>/);
+  assert.match(flush, /_localWriteQueue\.delete\(key\)/);
+  assert.match(flush, /alterações pendentes antigas sem identificação dos campos/);
+});
+
 test('alterações pendentes antigas sem campos identificados não são enviadas integralmente', () => {
   const sync = read('js/sge-sync.js');
   assert.match(sync, /alterações pendentes antigas sem lista de campos alterados/);
