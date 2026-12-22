@@ -82,6 +82,19 @@ test('a função SQL usa RLS, comparação optimista e fusão apenas dos campos 
 });
 
 
+test('a edição normal da Mini-Pauta guarda localmente e não faz um upsert por campo', () => {
+  const saveLocal = section(
+    app,
+    'async function salvarNotaLocal(',
+    '\nfunction calcSit('
+  );
+  assert.match(saveLocal, /await dbPut\('notas', n\)/);
+  assert.match(saveLocal, /n = await dbGet\('notas', id\)/);
+  assert.match(saveLocal, /n\._syncPending !== true/);
+  assert.match(saveLocal, /_sgeNotificarNotaActualizada\(n, 'local-pendente'\)/);
+  assert.doesNotMatch(saveLocal, /_guardarNotaNoServidor|auth\.getSession|\.upsert\(/);
+});
+
 test('as importações mantêm as notas pendentes para o botão de sincronização da Mini-Pauta', () => {
   assert.ok(app.includes('imported:true'));
   assert.equal(app.includes('_sgeSincronizarNotasEmSegundoPlano();'), false);
