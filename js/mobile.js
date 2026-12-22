@@ -383,14 +383,17 @@ function _initMobileNav() {
             throw new Error(reason);
           }
         }
-        const result = await service.sincronizarTudo({ silent: false, pendingOnly: true });
+        const result = await service.sincronizarTudo({ silent: true, pendingOnly: true });
         const pending = typeof service.flushPendentes === 'function'
           ? await service.flushPendentes(false) : null;
         const failedFull = Number(result && result.falhas || 0);
         const failedQueue = Number(pending && pending.alteracoes && pending.alteracoes.falhas
           ? pending.alteracoes.falhas.length : 0);
-        if (failedFull || failedQueue) {
-          throw new Error((failedFull + failedQueue) + ' operação(ões) continuam pendentes. Verifique a ligação e as permissões.');
+        if (!result || result.offline || result.blocked || result.error || failedFull || failedQueue) {
+          const failedCount = failedFull + failedQueue;
+          throw new Error(failedCount
+            ? failedCount + ' operação(ões) continuam pendentes. Verifique a ligação e as permissões.'
+            : 'O envio das alterações locais não foi confirmado. Os dados locais foram preservados.');
         }
         // A cache do roster é independente das tabelas escolares e também tem
         // de ser actualizada através do Sync explícito no telemóvel.
