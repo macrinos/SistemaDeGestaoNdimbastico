@@ -2305,7 +2305,9 @@ async function _syncToSupabaseManual(silent) {
           ? 'Já existe uma sincronização em curso.'
           : recebido && recebido.blocked
             ? 'A validação de segurança não foi concluída. Tente novamente.'
-            : 'A recepção dos dados remotos não foi concluída.';
+            : recebido && recebido.reason === 'change-log-backlog'
+              ? 'A recepção foi parcial para proteger o dispositivo. As alterações restantes não foram perdidas; pressione ☁️ Sync novamente para continuar.'
+              : 'A recepção dos dados remotos não foi concluída.';
       throw new Error(reason);
     }
     try { localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now())); } catch(_) {}
