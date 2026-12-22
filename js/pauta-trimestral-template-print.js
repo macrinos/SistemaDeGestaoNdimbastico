@@ -376,6 +376,22 @@
     for(const formula of Array.from(sheetDoc.getElementsByTagName('f')))formula.textContent=shiftRowReference(formula.textContent,78,extra);
     return extra;
   }
+  function updateWorkbookPrintArea(workbookDoc, sheetIndex, sheetName, lastRow) {
+    let definedNames=workbookDoc.getElementsByTagName('definedNames')[0];
+    if(!definedNames){
+      definedNames=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'definedNames');
+      const calcPr=Array.from(workbookDoc.documentElement.children).find(node=>node.localName==='calcPr');
+      workbookDoc.documentElement.insertBefore(definedNames,calcPr||null);
+    }
+    let area=Array.from(definedNames.children).find(node=>node.getAttribute('name')==='_xlnm.Print_Area'&&Number(node.getAttribute('localSheetId'))===sheetIndex);
+    if(!area){
+      area=workbookDoc.createElementNS(workbookDoc.documentElement.namespaceURI,'definedName');
+      area.setAttribute('name','_xlnm.Print_Area');
+      area.setAttribute('localSheetId',String(sheetIndex));
+      definedNames.appendChild(area);
+    }
+    area.textContent="'"+String(sheetName).replace(/'/g,"''")+"'!$A$1:$Q$"+lastRow;
+  }
   function addNegativeFontStyles(stylesDoc, baseStyleIds, cache) {
     const fonts=stylesDoc.getElementsByTagName('fonts')[0],xfs=stylesDoc.getElementsByTagName('cellXfs')[0];
     if(!fonts||!xfs)throw new Error('O modelo Excel não contém a estrutura de estilos esperada.');
@@ -443,7 +459,12 @@
     if (!group.disciplinas.length) throw new Error('A turma seleccionada não tem disciplinas configuradas.');
     if (group.disciplinas.length > 12) throw new Error('A turma seleccionada tem mais de 12 disciplinas; o modelo oficial só comporta 12.');
     const template = await loadTemplate();
-    expandWorksheetRows(template.sheetDoc,template,group.alunos.length);
+    const parser=new DOMParser();
+    const workbookDoc=parser.parseFromString(await template.zip.file('xl/workbook.xml').async('text'),'application/xml');
+    const sheetName=workbookDoc.getElementsByTagName('sheets')[0]?.getElementsByTagName('sheet')[0]?.getAttribute('name')||'Pauta';
+    const extraRows=expandWorksheetRows(template.sheetDoc,template,group.alunos.length);
+    updateWorkbookPrintArea(workbookDoc,0,sheetName,80+extraRows);
+    template.zip.file('xl/workbook.xml',new XMLSerializer().serializeToString(workbookDoc));
     const negativeRefs=[];
     const overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
     const styleCache={fonts:new Map(),styles:new Map()};
@@ -496,7 +517,8 @@
       while(usedNames.has(sheetName)){const tail='_'+suffix++;sheetName=baseName.slice(0,31-tail.length)+tail;}
       usedNames.add(sheetName);
       const sheetDoc=parser.parseFromString(originalSheet,'application/xml'),sheetTemplate={...template,sheetDoc};
-      expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
+      const extraRows=expandWorksheetRows(sheetDoc,sheetTemplate,group.alunos.length);
+      updateWorkbookPrintArea(workbookDoc,sheetIndex-1,sheetName,80+extraRows);
       const negativeRefs=[],overrides=groupOverridesExport(group,tri,notes,true,schoolInfo(),negativeRefs);
       const getCell=ref=>Array.from(Array.from(sheetDoc.getElementsByTagName('row')).find(row=>Number(row.getAttribute('r'))===cellParts(ref)?.row)?.children||[]).find(cell=>cell.localName==='c'&&cell.getAttribute('r')===ref);
       const redStyles=addNegativeFontStyles(template.stylesDoc,negativeRefs.map(ref=>Number(getCell(ref)?.getAttribute('s')||0)),styleCache);
