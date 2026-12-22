@@ -11915,7 +11915,7 @@ async function importarNotasExcel(file,config){
       (nameMismatch?' '+nameMismatch+' número(s) de processo com nome incompatível ignorado(s).':'')+
       (noTurma?' '+noTurma+' aluno(s) sem disciplina configurada para a turma.':'')+
       (invalid?' '+invalid+' registo(s) não gravado(s) por validação/permissão.':'')+
-      (fieldsSaved?' A sincronização com a base de dados prossegue em segundo plano.':'');
+      (fieldsSaved?' As notas ficaram guardadas localmente. Use ☁️ Sync para as enviar; o botão da Mini-Pauta envia apenas a turma, disciplina e trimestre seleccionados.':'');
     toast(msg,fieldsSaved?'success':'warning',8000);
     if(gv('mp-cls')===config.classe){
       _lastNotasSyncAt=0;
