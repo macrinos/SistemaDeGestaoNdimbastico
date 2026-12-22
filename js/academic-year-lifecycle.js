@@ -456,8 +456,8 @@ function renderArchiveButton(){
  if((lastClosureStatus==='archived'||lastClosureStatus==='opened')&&lastArchiveMeta){
   const summary=lastTransitionSummary||{};
   const summaryText='Matrículas históricas: '+Number(summary.current_year_enrollments||0)+' · Novas matrículas: '+Number(summary.next_year_students||0)+' · Finalistas sem nova matrícula: '+Number(summary.finalists_without_next_enrollment||0)+'.';
-  host.innerHTML='<div class="alert a-in">Arquivo integral final verificado e ZIP descarregado localmente · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
-   '<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>'+
+  host.innerHTML='<div class="alert a-in">Arquivo integral final ZIP local · SHA-256: <code>'+esc(lastArchiveMeta.sha256)+'</code></div>'+
+   (lastArchiveMeta.storage_path||lastArchiveBlob?'<button class="btn btn-s" id="ayl-download-archive">Descarregar cópia ZIP verificada</button>':'<div class="muted" style="font-size:12px;margin-top:7px">O ZIP permanece no dispositivo onde foi descarregado. Para o validar ou restaurar, seleccione-o na lista de arquivos anuais.</div>')+
    (lastClosureStatus==='archived'
     ? '<div class="alert a-ok" style="margin-top:12px">Transição e arquivo concluídos · '+summaryText+'</div><div style="margin-top:12px"><button class="btn btn-p" id="ayl-open-next-year">'+(lastClosurePreviousStatus==='opened'?'Concluir reconciliação de ':'Abrir Ano Lectivo ')+esc(nextYearFromArchive())+'</button><div id="ayl-open-year-status" class="muted" style="font-size:12px;margin-top:7px">'+(lastClosurePreviousStatus==='opened'?'A configuração do ano activo será preservada; apenas se concluirá a reconciliação auditada.':'A abertura altera apenas o ano activo nas definições, depois de validar as matrículas.')+'</div></div>'
     : '<div class="alert a-ok" style="margin-top:12px">Ano Lectivo '+esc(nextYearFromArchive())+' aberto · '+summaryText+'</div>')+
@@ -780,6 +780,7 @@ async function restoreArchiveByMeta(meta,button,file=null){
 async function inspectPreventiveSnapshot(run,file){
  assertAdmin();
  if(!window.JSZip||!run?.backup_manifest)throw new Error('Metadados da salvaguarda preventiva incompletos.');
+ if(!file&&run.backup_storage_path){const downloaded=await rawClient().storage.from('academic-year-archives').download(run.backup_storage_path);if(downloaded.error)throw downloaded.error;file=downloaded.data;}
  if(!file)throw new Error('Seleccione o ZIP local da salvaguarda preventiva.');
  if(Number(run.backup_file_size_bytes)!==file.size)throw new Error('O ficheiro não corresponde ao tamanho registado.');
  const digest=await sha256Hex(file);if(digest!==run.backup_sha256)throw new Error('A salvaguarda preventiva não passou na verificação SHA-256.');
