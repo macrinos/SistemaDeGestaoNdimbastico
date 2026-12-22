@@ -1502,5 +1502,7 @@ window.AcademicHistory={buildImportReportGroups,generateImportReport,
 document.addEventListener('DOMContentLoaded',install);
 window.addEventListener('sge-login-ok',install);
 window.addEventListener('supabase-ready',install);
+// Se Certificados for carregado depois, instalar também a integração de notas históricas.
+window.addEventListener('sge-certificados-ready',()=>{if(canManageHistory())patchCertificateCalc();});
 setTimeout(install,0);
 })();
