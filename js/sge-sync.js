@@ -181,13 +181,27 @@
   // IndexedDB esteja completa (por exemplo, depois de limpeza/reinstalação).
   async function _syncCacheNeedsBootstrap(client, ano) {
     for (const item of [{ table: 'alunos', store: 'alunos' }, { table: 'notas', store: 'notas' }]) {
-      let request = client.from(item.table).select('id', { count: 'exact', head: true });
-      if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
-      const { count, error } = await request;
-      if (error) throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
       const local = await _dbAll(item.store);
-      const localCount = (local || []).filter(row => row && (!ano || String(row.anoLectivo || '') === String(ano))).length;
-      if (localCount < Number(count || 0)) return true;
+      const localIds = new Set((local || [])
+        .filter(row => row && row.id && (!ano || String(row.anoLectivo || '') === String(ano)))
+        .map(row => String(row.id)));
+      let from = 0;
+      while (true) {
+        let request = client.from(item.table)
+          .select('id')
+          .order('id', { ascending: true });
+        if (ano) request = request.filter('data->>anoLectivo', 'eq', String(ano));
+        const { data, error } = await request.range(from, from + 499);
+        if (error) {
+          throw new Error('Não foi possível verificar a integridade da cache de ' + item.store + ': ' + error.message);
+        }
+        const page = data || [];
+        for (const row of page) {
+          if (!row || !row.id || !localIds.has(String(row.id))) return true;
+        }
+        if (page.length < 500) break;
+        from += page.length;
+      }
     }
     return false;
   }

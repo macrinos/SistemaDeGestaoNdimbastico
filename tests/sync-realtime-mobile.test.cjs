@@ -27,8 +27,9 @@ test('falha de leitura remota não é convertida em colecção vazia', () => {
 test('mobile disponibiliza sincronização manual através do serviço central', () => {
   const source = read('js/mobile.js');
   assert.match(source, /sge-mobile-sync-btn/);
-  assert.match(source, /service\.sincronizarTudo\(\{ silent: false, pendingOnly: true \}\)/);
+  assert.match(source, /service\.sincronizarTudo\(\{ silent: true, pendingOnly: true \}\)/);
   assert.match(source, /service\.flushPendentes\(false\)/);
+  assert.match(source, /result\.offline \|\| result\.blocked \|\| result\.error/);
 });
 
 test('módulo de professores não tenta publicar uma lista local vazia', () => {
@@ -148,11 +149,14 @@ test('notificações toast têm fecho manual e remoção automática', () => {
   assert.match(body, /removalTimer = setTimeout\(removeToast, dur\)/);
 });
 
-test('cursor incremental não mascara cache operacional incompleta e reconstrói bootstrap', () => {
+test('cursor incremental valida IDs remotos e reconstrói cache com registos em falta', () => {
   const source = read('js/sge-sync.js');
   assert.match(source, /async function _syncCacheNeedsBootstrap\(client, ano\)/);
-  assert.match(source, /select\('id', \{ count: 'exact', head: true \}\)/);
-  assert.match(source, /localCount < Number\(count \|\| 0\)/);
+  assert.match(source, /\.select\('id'\)/);
+  assert.match(source, /\.order\('id', \{ ascending: true \}\)/);
+  assert.match(source, /request\.range\(from, from \+ 499\)/);
+  assert.match(source, /!localIds\.has\(String\(row\.id\)\)/);
+  assert.doesNotMatch(source, /localCount < Number\(count \|\| 0\)/);
   assert.match(source, /if \(delta\.requiresBootstrap\)/);
   assert.match(source, /localStorage\.removeItem\(cursorKey\)/);
   assert.match(source, /A reconstruir os dados a partir da base de dados/);
