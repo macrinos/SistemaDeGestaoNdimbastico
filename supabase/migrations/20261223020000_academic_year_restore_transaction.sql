@@ -179,11 +179,15 @@ begin
      or jsonb_array_length(p_rows) > 500 then
     raise exception 'Bloco de restauro inválido (máximo de 500 registos por bloco).';
   end if;
-  select restore_status into v_status
-  from public.academic_year_restore_runs where id=p_restore_id and requested_by=auth.uid()
-  for update;
+  select r.restore_status into v_status
+  from public.academic_year_restore_runs r
+  join public.academic_year_archives a on a.id=r.archive_id
+  where r.id=p_restore_id and r.requested_by=auth.uid()
+    and exists(select 1 from jsonb_array_elements(a.manifest->'files') f
+      where f->>'path'=p_file_path)
+  for update of r;
   if not found or v_status <> 'staging' then
-    raise exception 'Processo de restauração inexistente ou já encerrado.';
+    raise exception 'Processo de restauração inexistente, encerrado ou ficheiro não declarado no manifesto.';
   end if;
   v_count:=jsonb_array_length(p_rows);
   insert into public.academic_year_restore_staging(restore_id,file_path,chunk_index,rows_data,row_count)
@@ -249,7 +253,20 @@ begin
       where restore_id=p_restore_id and file_path=v_path) then
       raise exception 'Ficheiro JSON sem bloco de preparação: %',v_path;
     end if;
+    if (select min(chunk_index) from public.academic_year_restore_staging where restore_id=p_restore_id and file_path=v_path) <> 0
+       or (select max(chunk_index)+1 from public.academic_year_restore_staging where restore_id=p_restore_id and file_path=v_path)
+          <> (select count(*) from public.academic_year_restore_staging where restore_id=p_restore_id and file_path=v_path) then
+      raise exception 'Sequência de blocos incompleta para o ficheiro: %',v_path;
+    end if;
   end loop;
+
+  -- Limpar apenas os filhos do processo arquivado; a linha do encerramento
+  -- permanece porque é referenciada pelo registo do arquivo.
+  delete from public.academic_year_identity_reviews where closure_id=v_run.closure_id;
+  delete from public.academic_year_results where closure_id=v_run.closure_id;
+  delete from public.academic_year_transitions where closure_id=v_run.closure_id;
+  delete from public.academic_year_test_snapshots where closure_id=v_run.closure_id;
+  delete from public.academic_year_audit_log where closure_id=v_run.closure_id;
 
   -- A ordem respeita as chaves estrangeiras do Histórico Escolar.
   -- A função auxiliar só aceita tabelas explicitamente autorizadas.
