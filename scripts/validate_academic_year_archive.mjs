@@ -38,6 +38,7 @@ assert.doesNotMatch(js, /fetchAllRows\(client,'cfg',q=>q\.filter\('data->>ano'/,
 assert.ok(js.includes('original_excel_files_included:false'), 'A limitação dos binários Excel originais deve ser declarada.');
 assert.ok(!js.includes("storage.from('academic-year-archives').upload"), 'Nenhum backup novo pode ser enviado para o Storage.');
 assert.ok(js.includes('downloadLocalZip(blob,fileName)'), 'O arquivo anual deve ser descarregado localmente.');
+assert.ok(js.includes('await inspectArchiveByMeta({closure_id:lastClosureId,sha256:archiveSha,file_size_bytes:blob.size,manifest},blob)'), 'O ZIP deve ser integralmente verificado antes de ser registado como arquivo final.');
 assert.ok(js.includes("rpc('register_academic_year_archive_local'"), 'O registo local deve guardar apenas metadados.');
 assert.ok(js.includes("rpc('begin_academic_year_restore_local'"), 'A restauração anual deve usar a RPC local.');
 assert.ok(js.includes("rpc('commit_academic_year_restore_local'"), 'A restauração anual deve concluir pela RPC local.');
