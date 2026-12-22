@@ -2931,6 +2931,27 @@ async function _sgeRestrictTeacherLocalCache(){
  if(!currentUser||currentUser.role!=='teacher')return;
  await ensureDB();
  const assignments=Array.isArray(currentUser.teacherAssignments)?currentUser.teacherAssignments:[];
+ // Se o âmbito de docência mudou, a marca de cache completa deixa de ser válida:
+ // a próxima sincronização verifica os novos alunos/notas visíveis por RLS.
+ try{
+  const uid=String(currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+  const scopeKey='sge_teacher_cache_scope_v1_'+uid;
+  const scopeSignature=assignments.map(x=>[
+   String(x.classe||''),
+   String(x.turma||'').toUpperCase(),
+   _sgeCanonicalDisc(x.disciplina)
+  ].join('_')).sort().join('|');
+  if(localStorage.getItem(scopeKey)!==scopeSignature){
+   const cursorPrefix='sge_sync_change_cursor_rqmkhnzuovpcgrsbbcdm_'+uid+'_';
+   for(let i=localStorage.length-1;i>=0;i--){
+    const key=localStorage.key(i);
+    if(key&&key.startsWith(cursorPrefix)&&key.includes('_cache_verified_'))localStorage.removeItem(key);
+   }
+   localStorage.setItem(scopeKey,scopeSignature);
+  }
+ }catch(error){
+  console.warn('[SGE] Não foi possível validar a assinatura da cache do professor:',error);
+ }
  const allowedPairs=new Set();
  const allowedDisciplinesByPair=new Map();
  assignments.forEach(x=>{
