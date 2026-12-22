@@ -4459,8 +4459,6 @@ async function _checkAlunoDesistido(aid, ano) {
   } catch(e) { return null; }
 }
 
-// Grava notas no Supabase antes de confirmar a operação ao utilizador.
-// O IndexedDB continua a ser a cache e a fila de recuperação quando não há rede.
 // Grava primeiro na IndexedDB e confirma a escrita através da fila de notas.
 // Todos os caminhos online/offline usam a RPC por campos; nunca fazem upsert
 // integral do JSONB da nota a partir do navegador.
