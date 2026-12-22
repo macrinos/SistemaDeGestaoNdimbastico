@@ -59,12 +59,11 @@
   const YEAR_LIFECYCLE = ['js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
-  const CERTIFICATES = [
-    ...XLSX_LIB,
-    ...JSZIP_LIB,
+  const CERTIFICATE_MODULES = [
     'js/certificados-docx.js?v=20261214-language-reviewfix2',
     'js/certificados.js?v=lazy-init-v2-20261222'
   ];
+  const CERTIFICATES = [...XLSX_LIB, ...JSZIP_LIB, ...CERTIFICATE_MODULES];
 
   const TAB_MODULES = {
     matricula: [...XLSX_LIB, ...JSZIP_LIB],
@@ -80,7 +79,7 @@
     historicoescolar: [...HISTORY],
     certificados: [...DOCS, ...CERTIFICATES, ...HISTORY],
     estatistica: [...XLSX_LIB, 'js/statistics-school-report.js', 'js/statistics-model-78.js'],
-    definicoes: [...DOCS, ...CERTIFICATES],
+    definicoes: [...DOCS, ...CERTIFICATE_MODULES],
     users: ['js/utils.js', 'js/sge-user-admin.js']
   };
 
