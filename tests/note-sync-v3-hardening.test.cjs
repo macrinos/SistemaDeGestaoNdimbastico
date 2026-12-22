@@ -120,15 +120,17 @@ test('filas antigas comparam cada campo e não enviam diferenças sem origem ide
 
 test('confirmação de INSERT vazio preserva alterações locais feitas durante o pedido', () => {
   const source = read('js/sge-sync.js');
-  assert.match(source, /const unchangedSinceInsert = sameIdentity &&\s*_syncRecordsEqual\(current, sentSnapshot\)/);
-  assert.match(source, /const changedAfterInsert = _NOTE_SYNC_FIELDS\.filter/);
-  assert.match(source, /_syncExpectedFields: Object\.fromEntries\(changedAfterInsert/);
-  assert.match(source, /_persistQueueItem\(latestItem\)/);
+  const app = read('js/app.js');
+  assert.match(source, /const unchangedSinceInsert = sameIdentity &&\\s*_syncRecordsEqual\\(current, sentSnapshot\\)/);
+  assert.match(source, /const changedAfterInsert = _NOTE_SYNC_FIELDS\\.filter/);
+  assert.match(source, /_syncExpectedFields: Object\\.fromEntries\\(changedAfterInsert/);
+  assert.match(source, /window\\.dbPutIfMutationMatches/);
+  assert.match(source, /_persistQueueItem\\(latestItem\\)/);
   assert.match(source, /A identidade da nota mudou durante a criação no servidor/);
-  assert.match(source, /const unresolvedRemote = \{ \.\.\.remoteConflicts \}/);
-  assert.match(source, /remaining\.length \|\| hasUnresolvedConflicts/);
+  assert.match(app, /const dbPutIfMutationMatches = async/);
+  assert.match(app, /String\\(current\\._syncMutationId \\|\\| ''\\) !== String\\(expectedMutationId\\)/);
+  assert.match(app, /objectStore\\.put\\(obj\\)/);
 });
-
 test('notas novas sem classificações enviam a identidade e só limpam a fila após INSERT confirmado', () => {
   const source = read('js/sge-sync.js');
   const sql = read('supabase/migrations/20261223070000_sge_note_sync_v3_hardening.sql');
