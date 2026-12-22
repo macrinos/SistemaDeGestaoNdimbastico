@@ -161,3 +161,16 @@ test('cursor incremental valida IDs remotos e reconstrói cache com registos em 
   assert.match(source, /localStorage\.removeItem\(cursorKey\)/);
   assert.match(source, /A reconstruir os dados a partir da base de dados/);
 });
+
+test('bootstrap mobile usa o ano lectivo remoto antes de filtrar alunos e notas', () => {
+  const source = read('js/sge-sync.js');
+  const start = source.indexOf('async function sincronizacaoInicial(options = {})');
+  const end = source.indexOf('// HELPERS DE PERMISSÕES', start);
+  const body = source.slice(start, end);
+  const remoteConfig = body.indexOf("const [cfgSnap, configSnap] = await Promise.all");
+  const remoteYear = body.indexOf("const ano = String(", remoteConfig);
+  const operationalFetch = body.indexOf("const [alunosSnap, notasSnap, usersSnap] = await Promise.all", remoteYear);
+  assert.ok(remoteConfig >= 0 && remoteYear > remoteConfig && operationalFetch > remoteYear,
+    'as configurações e o ano remoto devem ser lidos antes dos alunos e das notas');
+  assert.match(body, /mainCfg && mainCfg\.v && mainCfg\.v\.ano/);
+});
