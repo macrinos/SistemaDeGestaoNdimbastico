@@ -1973,8 +1973,20 @@
   async function flushNotasPendentes(options = {}) {
     if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
     if (_priorityNotesFlush) await _priorityNotesFlush.catch(() => {});
-    if (_notesWriteFlush) return _notesWriteFlush;
-    if (_localWriteFlush || _fullSyncPromise || _syncEmCurso || _miniPautaFlush) {
+    if (_notesWriteFlush) {
+      const running = _notesWriteFlush;
+      await running.catch(() => {});
+      return Array.isArray(options.noteIds) ? flushNotasPendentes(options) : running;
+    }
+    if (_localWriteFlush) {
+      await _localWriteFlush.catch(() => {});
+      return flushNotasPendentes(options);
+    }
+    if (_fullSyncPromise) {
+      await _fullSyncPromise.catch(() => {});
+      return flushNotasPendentes(options);
+    }
+    if (_syncEmCurso || _miniPautaFlush || _priorityNotesFlush) {
       return { enviados: 0, falhas: [], pendentes: 0, busy: true };
     }
     _notesWriteFlush = (async () => {
