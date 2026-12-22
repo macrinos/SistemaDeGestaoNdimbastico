@@ -5008,22 +5008,8 @@ function onLoad(n) {
   if (n === 'certificados' && !isAdmin) return;
   if (n === 'professores' && !isAdmin) return;
 
-  // Sync automático para tabs que precisam de notas actualizadas dos professores
-  const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
-  if (tabsComNotas.includes(n) && isOnline && SB) {
-    // Throttle: só sincronizar se passaram >30s desde o último sync desta tab
-    const _tabSyncKey = '_tabSyncAt_' + n;
-    const _lastSync = window[_tabSyncKey] || 0;
-    const _needSync = (Date.now() - _lastSync) > 30000;
-    if (_needSync) {
-      window[_tabSyncKey] = Date.now();
-      _lastNotasSyncAt = 0; // Forçar nova sincronização ao mudar de tab
-      sincronizarNotasDoSupabase().then(() => {
-        _carregarTab(n);
-      });
-      return;
-    }
-  }
+  // Local-First: abrir imediatamente com os dados já disponíveis na IndexedDB.
+  // A recepção de alterações remotas pertence exclusivamente ao Sync manual.
   _carregarTab(n);
 }
 
@@ -5376,17 +5362,22 @@ async function sincronizarDirectorAoSupabase(dt) {
 }
 
 // ========== DASHBOARD ==========
-async function loadDash(){
-  // OPT-1/2: índice + cache em memória
-  const alunos = await getAllAlunosAno();
-  const anoLocal = (S && S.ano) ? String(S.ano) : '';
-  let notas = [];
-  try {
-    notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
-  } catch (_) {
-    notas = await dbAll('notas');
+let _sgeDashboardRenderToken = 0;
+function _sgeScheduleIdle(task, timeout = 1800) {
+  const run = () => Promise.resolve().then(task).catch(error => {
+    console.warn('[SGE] Tarefa secundária do dashboard:', error && error.message || error);
+  });
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout });
+  } else {
+    setTimeout(run, 0);
   }
-  if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+}
+
+async function loadDash(){
+  // Primeiro apresentar os indicadores essenciais, usando apenas dados locais.
+  const token = ++_sgeDashboardRenderToken;
+  const alunos = await getAllAlunosAno();
   const masc = alunos.filter(a=>a.sexo==='M').length;
   const fem = alunos.filter(a=>a.sexo==='F').length;
   const clSet = new Set(alunos.map(a=>a.classe));
@@ -5396,41 +5387,59 @@ async function loadDash(){
   sv_inner('ds-cls',clSet.size);
   sv_inner('ds-trm',trSet.size);
   sv_inner('ds-bkp',S.bkpDate?'Backup: '+new Date(S.bkpDate).toLocaleDateString('pt-AO'):'Backup: --');
-  const _teacherStatsBox=document.getElementById('dash-professor-stats');
-  const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
-  const _showTeacherStats=!!(currentUser&&currentUser.role==='admin');
-  if(_teacherStatsBox)_teacherStatsBox.style.display=_showTeacherStats?'':'none';
-  if(_teacherBreakdown)_teacherBreakdown.style.display=_showTeacherStats?'':'none';
-  if(_showTeacherStats){
-    try{await _sgeLoadTeacherDashboardStats();}
-    catch(e){sv_inner('ds-prof-total','—');sv_inner('ds-prof-turmas','—');const box=document.getElementById('ds-prof-list');if(box)box.innerHTML='<div class="alert a-wa">Não foi possível carregar as estatísticas dos professores: '+escHTML(e.message||String(e))+'</div>';}
-  }
-  // ── Cache local do dashboard (modo offline) ──────────────────────────────
+
   const _dashSnap = { tot:alunos.length, masc, fem, cls:clSet.size, trm:trSet.size, ts:Date.now() };
   try { localStorage.setItem('sge_dash_cache', JSON.stringify(_dashSnap)); } catch(e) {}
-  renderDashCharts(alunos,notas);
-  // Alerta de prazo de notas (≤7 dias)
-  const _yearBanner = document.getElementById('year-banner-area');
-  if (_yearBanner) {
-    const _pz = _getPrazoInfo ? _getPrazoInfo() : null;
-    const _pzOld = _yearBanner.querySelector('.sge-prazo-alert');
-    if (_pzOld) _pzOld.remove();
-    if (_pz && _pz.diasRestantes <= 7) {
-      const _cor = _pz.expirado ? '#ef4444' : (_pz.diasRestantes <= 2 ? '#ef4444' : '#f59e0b');
-      const _msg = _pz.expirado
-        ? '⚠️ O prazo de lançamento de notas terminou!'
-        : `⏰ Faltam ${_pz.diasRestantes} dia(s) para o prazo de notas (${new Date(_pz.dataTs).toLocaleDateString('pt-AO')})`;
-      const _b = document.createElement('div');
-      _b.className = 'sge-prazo-alert';
-      _b.style.cssText = `background:${_cor}15;border:1px solid ${_cor}40;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${_cor};font-weight:600`;
-      _b.textContent = _msg;
-      _yearBanner.appendChild(_b);
+
+  // Gráficos, estatísticas de professores e histórico são complementares.
+  // Executá-los quando o navegador tiver oportunidade, sem bloquear a navegação.
+  _sgeScheduleIdle(async () => {
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+
+    const anoLocal = (S && S.ano) ? String(S.ano) : '';
+    let notas = [];
+    try {
+      notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
+    } catch (_) {
+      notas = await dbAll('notas');
     }
-  }
-  // Render notifications (admin only)
-  if (currentUser && currentUser.role === 'admin') {
-    renderDashNotifications();
-  }
+    if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+    renderDashCharts(alunos, notas);
+
+    const _teacherStatsBox=document.getElementById('dash-professor-stats');
+    const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
+    const _showTeacherStats=!!(currentUser&&currentUser.role==='admin');
+    if(_teacherStatsBox)_teacherStatsBox.style.display=_showTeacherStats?'':'none';
+    if(_teacherBreakdown)_teacherBreakdown.style.display=_showTeacherStats?'':'none';
+    if(_showTeacherStats){
+      try{await _sgeLoadTeacherDashboardStats();}
+      catch(e){sv_inner('ds-prof-total','—');sv_inner('ds-prof-turmas','—');const box=document.getElementById('ds-prof-list');if(box)box.innerHTML='<div class="alert a-wa">Não foi possível carregar as estatísticas dos professores: '+escHTML(e.message||String(e))+'</div>';}
+    }
+    if (token !== _sgeDashboardRenderToken ||
+        !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
+
+    const _yearBanner = document.getElementById('year-banner-area');
+    if (_yearBanner) {
+      const _pz = _getPrazoInfo ? _getPrazoInfo() : null;
+      const _pzOld = _yearBanner.querySelector('.sge-prazo-alert');
+      if (_pzOld) _pzOld.remove();
+      if (_pz && _pz.diasRestantes <= 7) {
+        const _cor = _pz.expirado ? '#ef4444' : (_pz.diasRestantes <= 2 ? '#ef4444' : '#f59e0b');
+        const _msg = _pz.expirado
+          ? '⚠️ O prazo de lançamento de notas terminou!'
+          : `⏰ Faltam ${_pz.diasRestantes} dia(s) para o prazo de notas (${new Date(_pz.dataTs).toLocaleDateString('pt-AO')})`;
+        const _b = document.createElement('div');
+        _b.className = 'sge-prazo-alert';
+        _b.style.cssText = `background:${_cor}15;border:1px solid ${_cor}40;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;color:${_cor};font-weight:600`;
+        _b.textContent = _msg;
+        _yearBanner.appendChild(_b);
+      }
+    }
+    if (currentUser && currentUser.role === 'admin') renderDashNotifications();
+  }, 1800);
 }
 
 function sv_inner(id,v){const e=$(id); if(e) e.textContent=v;}
@@ -17013,7 +17022,11 @@ iniciarSessaoUI = async function(user) {
   // Mostrar avatar
   if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
   // Carregar comparação de turmas no dashboard
-  setTimeout(loadDashboardComparacaoTurmas, 600);
+  _sgeScheduleIdle(() => {
+    if (document.getElementById('tab-dashboard')?.classList.contains('active')) {
+      return loadDashboardComparacaoTurmas();
+    }
+  }, 2500);
 };
 
 // Patch loadDash para incluir comparação
