@@ -2218,13 +2218,14 @@
           disciplina,
           anoLectivo,
           trimestre,
-          // null instrui a RPC a actualizar directamente, sem leitura prévia.
-          expected: null,
+          expected: Object.fromEntries(
+            Object.keys(fields).filter(campo =>
+              nota._syncExpectedFields &&
+              Object.prototype.hasOwnProperty.call(nota._syncExpectedFields, campo)
+            ).map(campo => [campo, nota._syncExpectedFields[campo] === undefined ? null : nota._syncExpectedFields[campo]])
+          ),
           fields,
-          updatedAt: Number(nota._updatedAt) > 0 ? Number(nota._updatedAt) : Date.now(),
-          updatedBy: String(nota._updatedBy || (_currentUser() && _currentUser().id) || ''),
-          updatedByName: String(nota._updatedByName || (_currentUser() && (_currentUser().nome || _currentUser().email)) || ''),
-          updatedByRole: String(nota._updatedByRole || (_currentUser() && _currentUser().role) || '')
+          mutationId: String(nota._syncMutationId || '')
         });
       }
 
@@ -2264,7 +2265,11 @@
               item.fields[campo] === undefined ? null : item.fields[campo]
             )
           );
-          if (atual && Number(atual._updatedAt || 0) === Number(item.updatedAt) && mesmosValoresEnviados) {
+          const mesmaMutacao = !!(atual && mesmosValoresEnviados && (
+            (item.mutationId && atual._syncMutationId === item.mutationId) ||
+            (!item.mutationId && Number(atual._updatedAt || 0) === Number(item.updatedAt))
+          ));
+          if (mesmaMutacao) {
             const restantes = (Array.isArray(atual._syncChangedFields) ? atual._syncChangedFields : [])
               .filter(campo => !enviadosFields.includes(campo));
             const notaServidor = { ...resultado.data, id: item.id };
@@ -2274,6 +2279,11 @@
             if (restantes.length) {
               notaServidor._syncPending = true;
               notaServidor._syncChangedFields = restantes;
+              notaServidor._syncExpectedFields = Object.fromEntries(restantes
+                .filter(campo => atual._syncExpectedFields &&
+                  Object.prototype.hasOwnProperty.call(atual._syncExpectedFields, campo))
+                .map(campo => [campo, atual._syncExpectedFields[campo] === undefined ? null : atual._syncExpectedFields[campo]]));
+              notaServidor._syncMutationId = atual._syncMutationId || item.mutationId;
               notaServidor._updatedAt = atual._updatedAt;
               notaServidor._updatedBy = atual._updatedBy;
               notaServidor._updatedByName = atual._updatedByName;
@@ -2282,6 +2292,8 @@
             } else {
               delete notaServidor._syncPending;
               delete notaServidor._syncChangedFields;
+              delete notaServidor._syncExpectedFields;
+              delete notaServidor._syncMutationId;
               delete notaServidor._sgeImportedNote;
               limpos++;
             }
