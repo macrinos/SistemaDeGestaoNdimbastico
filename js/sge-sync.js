@@ -1969,6 +1969,33 @@
     }, Math.max(1000, Number(delay) || 5000));
   }
 
+  let _notesWriteFlush = null;
+
+  async function flushNotasPendentes(options = {}) {
+    if (_miniPautaFlush) await _miniPautaFlush.catch(() => {});
+    if (_priorityNotesFlush) await _priorityNotesFlush.catch(() => {});
+    if (_notesWriteFlush) return _notesWriteFlush;
+    if (_localWriteFlush || _fullSyncPromise || _syncEmCurso || _miniPautaFlush) {
+      return { enviados: 0, falhas: [], pendentes: 0, busy: true };
+    }
+    _notesWriteFlush = (async () => {
+      await _loadPersistedWriteQueue();
+      const items = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._syncPending === true
+      );
+      if (!items.length) return { enviados: 0, falhas: [], pendentes: 0 };
+      if (!_currentUser() || !_SB() || !_isOnline()) {
+        return { enviados: 0, falhas: [], pendentes: items.length, offline: !_isOnline() };
+      }
+      const result = await _sendLocalRecords(items, { priorityNotes: true });
+      const pendentes = [..._localWriteQueue.values()].filter(item =>
+        item && item.store === 'notas' && item.data && item.data._syncPending === true
+      ).length;
+      return { ...result, pendentes };
+    })().finally(() => { _notesWriteFlush = null; });
+    return _notesWriteFlush;
+  }
+
   async function sincronizarNotasImportadas(options = {}) {
     if (_miniPautaFlush) {
       _agendarNovaTentativaNotasImportadas(1500);
@@ -2593,6 +2620,7 @@
     sincronizarNotasIncremental,
     sincronizarNotasImportadas,
     flushNotasMiniPauta,
+    flushNotasPendentes,
     temAlteracoesPendentes,
     prepararGravacaoLocal: _prepareLocalWrite,
     registarAlteracao: _registerLocalWrite,
