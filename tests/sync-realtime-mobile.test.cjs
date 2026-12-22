@@ -183,7 +183,7 @@ test('cache de professores pré-indexa disciplinas por classe e turma no arranqu
   const end = app.indexOf('async function iniciarSessaoUI(user)', start);
   assert.ok(start >= 0 && end > start, 'rotina de restrição da cache encontrada');
   const scope = app.slice(start, end);
-  assert.match(scope, /allowedDisciplinesByPair = new Map\(\)/);
+  assert.match(scope, /allowedDisciplinesByPair=new Map\(\)/);
   assert.match(scope, /allowedDisciplinesByPair\.get\(pair\)\.add\(_sgeCanonicalDisc\(x\.disciplina\)\)/);
   assert.doesNotMatch(scope, /assignments\.some\(/);
   const session = app.slice(end, app.indexOf('window._sgeStartSession', end));
