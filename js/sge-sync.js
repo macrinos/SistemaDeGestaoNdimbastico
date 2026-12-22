@@ -1048,8 +1048,9 @@
     if (_inicializado) return;
     if (!_SB()) { window.addEventListener('supabase-ready', _arrancar, { once: true }); return; }
     if (!_currentUser()) { window.addEventListener('sge-login-ok', _arrancar, { once: true }); return; }
-    // Arranque Local-First: o sistema usa primeiro o IndexedDB. Não validar,
-    // descarregar, subscrever Realtime nem enviar dados durante o arranque.
+    // Arranque Local-First: manter os dados operacionais em IndexedDB.
+    // Só activar a recepção Realtime das notas; não descarregar colecções
+    // nem iniciar a sincronização geral durante o arranque.
     _inicializado = true;
     _iniciarListenerNotasImportadas();
     console.log('[SGE-SYNC] Modo Local-First activo; recepção Realtime limitada às notas e sincronização geral aguardará acção explícita do utilizador.');
