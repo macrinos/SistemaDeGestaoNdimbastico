@@ -44,7 +44,7 @@ const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
 assert.ok(app.includes("zip.file('backup.json',payload)"), 'O backup local deve guardar os dados dentro de um ZIP.');
 assert.ok(app.includes("format:'SGE_BACKUP_ZIP'"), 'O backup ZIP deve identificar o seu formato.');
 assert.ok(app.includes("a.download = 'sge_backup'+suffix+'_'+new Date().toISOString().slice(0,10)+'.zip'"), 'O ficheiro exportado deve ter extensão ZIP.');
-assert.ok(app.includes("if(!/\\\\.zip$/i.test(file.name||''))"), 'A restauração local deve aceitar apenas ficheiros ZIP.');
+assert.ok(app.includes("if(!/\\.zip$/i.test(file.name||''))"), 'A restauração local deve aceitar apenas ficheiros ZIP.');
 assert.ok(app.includes("if(sha256!==manifest.sha256)"), 'A restauração deve validar SHA-256 antes de importar dados.');
 assert.ok(index.includes('Criar Backup ZIP') && index.includes('Importar Backup ZIP'), 'A interface deve apresentar exclusivamente operações ZIP.');
 assert.ok(index.includes('accept=".zip,application/zip"'), 'O selector de ficheiros deve aceitar apenas ZIP.');
