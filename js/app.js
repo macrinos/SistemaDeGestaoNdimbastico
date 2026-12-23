@@ -14357,7 +14357,7 @@ ${riscoHTML}
       if (typeof _setDoc !== 'function') throw new Error('O serviço de gravação do Supabase não está disponível.');
       const cfgObj = { k: cfgId, bloqueado: !!novoEstado, versao: Number(window._mpEdicaoGlobalVersao || 0) + 1, _updatedAt: Date.now(), updatedBy: String(currentUser.id || '') };
       await _setDoc(_doc(_col(_db, 'cfg'), cfgId), cfgObj);
-      await dbPut('cfg', cfgObj);
+      await dbPutRemote('cfg', cfgObj);
       return cfgObj.versao;
     }
     if (btn) btn.addEventListener('click', async () => {
@@ -14392,7 +14392,7 @@ ${riscoHTML}
               if (snap.exists()) cfgData = typeof snap.data === 'function' ? snap.data() : null;
             } else if (snap && typeof snap.data === 'function') cfgData = snap.data();
             serverStateReceived = true;
-            if (cfgData) await dbPut('cfg', { ...cfgData, k: cfgId }).catch(() => {});
+            if (cfgData) await dbPutRemote('cfg', { ...cfgData, k: cfgId }).catch(() => {});
             _aplicarEstado(!!(cfgData && cfgData.bloqueado), true, cfgData && cfgData.versao);
           } catch (error) { console.warn('[Mini-Pautas] Erro ao aplicar estado Realtime:', error); }
         }, error => {
