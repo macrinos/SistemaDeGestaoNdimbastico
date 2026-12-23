@@ -209,7 +209,7 @@ begin
     end if;
     if v_expected is not null and (
       jsonb_typeof(v_expected) is distinct from 'object'
-      or not (v_expected ?& v_keys)
+      or not (v_expected ?& array(select jsonb_object_keys(v_fields)))
       or (v_expected - v_keys) <> '{}'::jsonb
     ) then
       raise exception 'A versão de referência da nota não corresponde ao trimestre seleccionado.';
@@ -239,42 +239,28 @@ begin
 
     begin
       if v_expected is null then
-        update public.notas as n
-        set data = n.data || v_fields || jsonb_build_object(
-          '_updatedAt', v_updated_at,
-          '_updatedBy', v_updated_by,
-          '_updatedByName', v_updated_by_name,
-          '_updatedByRole', v_updated_by_role,
-          '_mpEditLockVersion', v_lock_version
-        )
-        where n.id = v_id
-          and n.data ->> 'alunoId' = v_aluno_id
-          and n.data ->> 'disciplina' = v_disciplina
-          and n.data ->> 'anoLectivo' = v_ano_lectivo
-        returning n.data into v_data;
-        if found then
-          v_status := 'updated';
-        else
-          insert into public.notas (id, data)
-          values (
-            v_id,
-            jsonb_build_object('alunoId',v_aluno_id,'disciplina',v_disciplina,'anoLectivo',v_ano_lectivo)
-            || v_fields || jsonb_build_object(
-              '_updatedAt',v_updated_at,
-              '_updatedBy',v_updated_by,
-              '_updatedByName',v_updated_by_name,
-              '_updatedByRole',v_updated_by_role,
-              '_mpEditLockVersion',v_lock_version
-            )
+        -- Sem valores anteriores, só é permitido criar uma nota nova.
+        -- Nunca actualizar um registo existente sem comparação optimista.
+        insert into public.notas (id, data)
+        values (
+          v_id,
+          jsonb_build_object('alunoId',v_aluno_id,'disciplina',v_disciplina,'anoLectivo',v_ano_lectivo)
+          || v_fields || jsonb_build_object(
+            '_updatedAt',v_updated_at,
+            '_updatedBy',v_updated_by,
+            '_updatedByName',v_updated_by_name,
+            '_updatedByRole',v_updated_by_role,
+            '_mpEditLockVersion',v_lock_version
           )
-          on conflict (id) do nothing
-          returning data into v_data;
-          if found then
-            v_status := 'inserted';
-          else
-            select n.data into v_data from public.notas as n where n.id = v_id;
-            v_status := 'conflict';
-          end if;
+        )
+        on conflict (id) do nothing
+        returning data into v_data;
+        if found then
+          v_status := 'inserted';
+        else
+          select n.data into v_data from public.notas as n where n.id = v_id;
+          v_status := 'conflict';
+          v_error := 'A nota já existe no servidor; é necessária reconciliação.';
         end if;
       else
         update public.notas as n
@@ -289,14 +275,19 @@ begin
           and n.data ->> 'alunoId' = v_aluno_id
           and n.data ->> 'disciplina' = v_disciplina
           and n.data ->> 'anoLectivo' = v_ano_lectivo
-          and coalesce(n.data -> v_keys[1], 'null'::jsonb) is not distinct from coalesce(v_expected -> v_keys[1], 'null'::jsonb)
-          and coalesce(n.data -> v_keys[2], 'null'::jsonb) is not distinct from coalesce(v_expected -> v_keys[2], 'null'::jsonb)
-          and coalesce(n.data -> v_keys[3], 'null'::jsonb) is not distinct from coalesce(v_expected -> v_keys[3], 'null'::jsonb)
+          and not exists (
+            select 1
+            from jsonb_object_keys(v_fields) as k(key)
+            where coalesce(n.data -> k.key, 'null'::jsonb)
+              is distinct from coalesce(v_expected -> k.key, 'null'::jsonb)
+          )
         returning n.data into v_data;
         if found then
           v_status := 'updated';
         else
           select n.data into v_data from public.notas as n where n.id = v_id;
+          v_status := 'conflict';
+          v_error := 'A classificação foi alterada noutro dispositivo ou a identidade da nota não corresponde; é necessária reconciliação.';
         end if;
       end if;
     exception when others then
