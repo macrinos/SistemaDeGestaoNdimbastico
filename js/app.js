@@ -521,7 +521,7 @@ async function dbByIdx(store, index, value) {
 // Autor: optimização de desempenho v10.1
 // ═══════════════════════════════════════════════════════════════════════════
 
-// ── Cache em memória com TTL de 10 s ─────────────────────────────────────
+// ── Cache em memória persistente durante a sessão ─────────────────────────
 const _memCache = {
   alunos: null,  _tsAlunos: 0,
   notas:  null,  _tsNotas:  0
@@ -857,7 +857,11 @@ async function _sgeGetTeacherRoster(force) {
     const local=JSON.parse(localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm')||'null');
     if(local&&Array.isArray(local.profs)&&local.dtm&&typeof local.dtm==='object'&&!Array.isArray(local.dtm))localRoster=local;
   } catch(_) {}
-  if(localRoster){_sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;}
+  if(localRoster){
+    const rosterRaw=JSON.stringify(localRoster);
+    if(rosterRaw!==_sgeTeacherDashboardStatsSourceRaw)_sgeTeacherDashboardStatsDirty=true;
+    _sgeTeacherRosterCache=localRoster;_sgeTeacherRosterCacheAt=Date.now();return localRoster;
+  }
   if(!force)return null;
   const client = window._SB && window._SB._client;
   if (!client || !client.functions) return null;
@@ -5646,14 +5650,7 @@ async function loadDash(){
     if (token !== _sgeDashboardRenderToken ||
         !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
 
-    const anoLocal = (S && S.ano) ? String(S.ano) : '';
-    let notas = [];
-    try {
-      notas = anoLocal ? await dbByIdx('notas', 'ano', anoLocal) : await dbAll('notas');
-    } catch (_) {
-      notas = await dbAll('notas');
-    }
-    if (anoLocal) notas = (notas || []).filter(n => String(n && n.anoLectivo || '') === anoLocal);
+    const notas = await getAllNotasAno();
     const loadCharts = window.SGELazy && window.SGELazy.loadCharts;
     if (typeof Chart !== 'function' && typeof loadCharts === 'function') {
       try { await loadCharts(); }
@@ -16466,8 +16463,7 @@ async function verificarNotificacoes() {
     if (isAdmin) {
       const historico = await _sgeGetAdminHistoryWindow();
       const ultimoLogin = (() => {
-        const h = historico.filter(x => x.utilizadorId === currentUser.id && x.tipo === 'login')
-                           .sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+        const h = historico.filter(x => x.utilizadorId === currentUser.id && x.tipo === 'login');
         return h.length > 1 ? h[1].timestamp : (agora - 24*60*60*1000);
       })();
 
