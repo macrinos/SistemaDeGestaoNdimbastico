@@ -619,7 +619,6 @@
       var remotos = await carregarAlunosRemotos(S.ano);
       var locais = await W.getAllAlunosAno();
       var existentes = combinarRegistosAlunos(remotos, locais);
-      var idsLocais = new Set((locais || []).filter(function (a) { return a && a.id; }).map(function (a) { return String(a.id); }));
       var porNome = {};
       existentes.forEach(function (a) { (porNome[norm(a.nome)] = porNome[norm(a.nome)] || []).push(a); });
       var usados = {}, ordemTurmas = [];
@@ -651,11 +650,10 @@
               t.actualizados++; rel.actualizados++;
             } else {
               // Garantir que um registo encontrado apenas no servidor também fica disponível localmente.
-              if (!idsLocais.has(String(ex.id)) && typeof W.dbPutRemote === 'function') {
+              if (!ex._syncPending && typeof W.dbPutRemote === 'function') {
                 await W.dbPutRemote('alunos', ex);
-                idsLocais.add(String(ex.id));
               }
-              registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++;
+              t.ignorados++; rel.ignorados++;
             }
             usados[ex.id] = 1;
             if (ex.classe === b.classe && ex.turma === b.turma) ot0.ids.push(ex.id);
