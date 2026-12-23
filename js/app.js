@@ -14302,7 +14302,7 @@ ${riscoHTML}
   (function _initBloqueioEdicaoMiniPautas() {
     if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
     window.__sgeBloqueioEdicaoMiniPautasBooted = true;
-    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false;
+    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false, serverStateReceived = false;
     const cfgId = 'minipautas_edicao_bloqueada';
     const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
 
@@ -14370,7 +14370,7 @@ ${riscoHTML}
       } finally { saving = false; _renderBtn(); }
     });
 
-    dbGet('cfg', cfgId).then(cfg => _aplicarEstado(!!(cfg && cfg.bloqueado), false))
+    dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false); })
       .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
 
     function _iniciarListener() {
@@ -14385,6 +14385,7 @@ ${riscoHTML}
             if (typeof snap.exists === 'function') {
               if (snap.exists()) cfgData = typeof snap.data === 'function' ? snap.data() : null;
             } else if (snap && typeof snap.data === 'function') cfgData = snap.data();
+            serverStateReceived = true;
             if (cfgData) await dbPut('cfg', { ...cfgData, k: cfgId }).catch(() => {});
             _aplicarEstado(!!(cfgData && cfgData.bloqueado), true);
           } catch (error) { console.warn('[Mini-Pautas] Erro ao aplicar estado Realtime:', error); }
