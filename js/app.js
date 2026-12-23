@@ -9215,13 +9215,9 @@ function imprimirActaConselho(){
 window._sgeMostrarNotasDesistidos = window._sgeMostrarNotasDesistidos === true;
 
 function _sgeAlunoDesistidoPorNotas(aluno, disciplinas, notas, ano, usarMapa) {
-  if (aluno && aluno._desistidoTri) return true;
-  let disciplinasComNotas = 0;
-  for (const disciplina of disciplinas) {
-    const n = usarMapa ? getN_map(notas, aluno.id, disciplina, ano) : getN(notas, aluno.id, disciplina, ano);
-    if (['mt1','mt2','mt3','ne','rec'].some(c => n[c] !== null && n[c] !== undefined && n[c] !== '')) disciplinasComNotas++;
-  }
-  return disciplinasComNotas <= 6;
+  // Só uma marcação explícita de desistência pode classificar o aluno como desistido.
+  // Ter notas em poucas disciplinas não significa que o aluno tenha desistido.
+  return !!(aluno && aluno._desistidoTri);
 }
 function _sgeLigarBotaoDesistidos(id, recarregar) {
   const btn = document.getElementById(id);
