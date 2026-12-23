@@ -61,3 +61,12 @@ test('servidor protege a configuração e bloqueia alterações directas às not
 test('service worker invalida a cache anterior', () => {
   assert.match(sw, /sge-v6\.42-minipautas-global-lock-20261223/);
 });
+
+test('botão global reapresenta-se quando a autenticação VIP termina', () => {
+  const start = app.indexOf('(function _initBloqueioEdicaoMiniPautas()');
+  const end = app.indexOf('// BLOQUEIO DE DESISTIDOS', start);
+  assert.ok(start >= 0 && end > start, 'módulo de bloqueio global encontrado');
+  const module = app.slice(start, end);
+  assert.match(module, /window\.addEventListener\('sge-login-ok', _renderBtn\)/);
+  assert.match(module, /_renderBtn\(\);\s*_iniciarListener\(\)/);
+});
