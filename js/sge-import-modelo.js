@@ -282,17 +282,25 @@
         return normalizarProcesso(a.processo) === processo;
       })[0];
       if (porProcesso) return porProcesso;
+
+      // Não confundir um homónimo com processo diferente com o aluno importado.
+      var semProcesso = mesmos.filter(function (a) { return !normalizarProcesso(a.processo); });
+      var livresSemProcesso = semProcesso.filter(function (a) { return !usados[a.id]; });
+      var daquiSemProcesso = livresSemProcesso.filter(function (a) {
+        return a.classe === bloco.classe && a.turma === bloco.turma;
+      })[0];
+      if (daquiSemProcesso) return daquiSemProcesso;
+      if (livresSemProcesso.length) return livresSemProcesso[0];
+      if (mesmos.length) return null;
     }
+
     var livres = mesmos.filter(function (a) { return !usados[a.id]; });
     var daqui = livres.filter(function (a) {
       return a.classe === bloco.classe && a.turma === bloco.turma;
     })[0];
     if (daqui) return daqui;
     if (livres.length) return livres[0];
-    if (mesmos.length && (!processo || mesmos.some(function (a) {
-      return normalizarProcesso(a.processo) === processo;
-    }))) return mesmos[0];
-    return null;
+    return mesmos.length ? mesmos[0] : null;
   }
 
   async function carregarAlunosRemotos(anoLectivo) {
