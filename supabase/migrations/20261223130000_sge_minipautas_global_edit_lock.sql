@@ -47,7 +47,7 @@ begin
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end;
-$;
+$$;
 
 revoke all on function private.enforce_minipauta_global_lock_cfg_vip() from public, anon, authenticated;
 drop trigger if exists cfg_minipauta_global_lock_vip on public.cfg;
