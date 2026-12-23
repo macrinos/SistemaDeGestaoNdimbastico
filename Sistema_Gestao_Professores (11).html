@@ -1238,14 +1238,14 @@ show();
   }
   return result.data||{};
  }
- async function applyRosterAdminAction(action){
+ async function applyRosterAdminAction(action,teacherId){
   if(!booted||!cloudRosterReady)throw new Error('Antes desta operação, carregue em «☁️ Sync» para validar a lista central.');
   if(navigator.onLine===false)throw new Error('É necessária ligação à Internet para esta operação.');
   if(!DB||!DB._cloudUpdatedAt)throw new Error('A versão da lista central não está disponível. Actualize a lista.');
   let pending=false,localDirty=false;
   try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de executar esta operação.');
-  const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(arguments[1])}:{})});
+  const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(teacherId)}:{})});
   if(!result.roster||!Array.isArray(result.roster.profs))throw new Error('O servidor não devolveu uma lista válida. Actualize o módulo antes de continuar.');
   DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
   try{
