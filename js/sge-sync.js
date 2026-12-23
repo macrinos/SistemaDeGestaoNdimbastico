@@ -2453,6 +2453,7 @@
           disciplina,
           anoLectivo,
           trimestre,
+          createOnly: nota._syncCreatePending === true,
           expected: Object.fromEntries(
             Object.keys(fields).filter(campo =>
               nota._syncExpectedFields &&
@@ -2460,7 +2461,8 @@
             ).map(campo => [campo, nota._syncExpectedFields[campo] === undefined ? null : nota._syncExpectedFields[campo]])
           ),
           fields,
-          mutationId: String(nota._syncMutationId || '')
+          mutationId: String(nota._syncMutationId || ''),
+          lockVersion: Number(nota._mpEditLockVersion || 0)
         });
       }
 

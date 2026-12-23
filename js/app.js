@@ -146,6 +146,9 @@ let _sgeTeacherDashboardStatsSourceRaw = null;
 window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin' && user.isVip === true); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin' && isVip) ? '' : 'none'; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
 window._mpDesistidosBloqueados = false;
+// Bloqueio global da edição de notas nas Mini-Pautas, controlado pelo Admin VIP.
+window._mpEdicaoGlobalBloqueada = false;
+window._mpEdicaoGlobalVersao = 0;
 // Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
 initChangePw();
 
@@ -4773,6 +4776,10 @@ async function _guardarNotaNoServidor(nota) {
 
 async function saveNota(aid, disc, ano, campo, val, options) {
   if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
+  if (window._mpEdicaoGlobalBloqueada && !isVip) {
+    toast('🔒 A edição das Mini-Pautas foi bloqueada pelo Admin VIP. As notas estão disponíveis apenas para consulta.', 'error', 6000);
+    return null;
+  }
   const _localFirst=!!(options&&options.localFirst);
   if(_localFirst&&typeof _getPrazoInfo==='function'&&currentUser&&currentUser.role!=='admin'){
     const _prazoLocal=_getPrazoInfo();
@@ -4881,6 +4888,7 @@ async function saveNota(aid, disc, ano, campo, val, options) {
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
+  n._mpEditLockVersion = Number(window._mpEdicaoGlobalVersao || 0);
   let _resultadoGravacao;
   if(_localFirst){
     await dbPut('notas',n);
@@ -4937,6 +4945,10 @@ function _sgeSincronizarNotasEmSegundoPlano(){
 // deixar o envio ao Supabase para o botão de sincronização por lote.
 async function salvarNotaLocal(aid, disc, ano, campo, val) {
   if (window.sgeProfessores && await window.sgeProfessores.recusarSeBloqueado()) return null;
+  if (window._mpEdicaoGlobalBloqueada && !isVip) {
+    toast('🔒 A edição das Mini-Pautas foi bloqueada pelo Admin VIP. As notas estão disponíveis apenas para consulta.', 'error', 6000);
+    return null;
+  }
   if (!aid || !disc || !ano || !campo) return null;
   // Bloquear se prazo de lançamento expirou (apenas professores)
   if (typeof _getPrazoInfo === 'function' && currentUser && currentUser.role !== 'admin') {
@@ -4974,6 +4986,7 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
+  n._mpEditLockVersion = Number(window._mpEdicaoGlobalVersao || 0);
   // dbPut aplica _syncPending e persiste a entrada na fila durável.
   // Não fazer getSession/upsert por cada campo: o botão envia as notas em lote.
   await dbPut('notas', n);
@@ -7757,6 +7770,8 @@ async function loadMP(){
   }else{
     try{professoresDaMiniPauta=await _sgeGetMiniPautaTeachers(c,t,d);}catch(e){console.warn('[SGE] Não foi possível obter o professor da mini-pauta:',e.message);}
   }
+  // O bloqueio global prevalece sobre as permissões normais; o Admin VIP mantém edição.
+  if (window._mpEdicaoGlobalBloqueada && !isVip) podeEditar = false;
   
   cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
   // Carregar dados em paralelo para mais velocidade
@@ -7837,7 +7852,7 @@ async function loadMP(){
     +botaoSalvar
     +botaoNE
     +'</div>'
-    +(isTeacher && !podeEditar ? '<div style="padding:7px 10px;background:#fef3c7;border:1px solid #fbbf24;border-radius:6px;font-size:12px;color:#92400e;margin-bottom:8px">👁️ Modo de visualização apenas (sem permissão de edição)</div>' : '')
+    +(window._mpEdicaoGlobalBloqueada && !isVip ? '<div style="padding:8px 10px;background:#fee2e2;border:1px solid #fca5a5;border-radius:6px;font-size:12px;color:#991b1b;margin-bottom:8px">🔒 Edição global das Mini-Pautas bloqueada pelo Admin VIP. Pode consultar as classificações, mas não pode alterá-las.</div>' : (isTeacher && !podeEditar ? '<div style="padding:7px 10px;background:#fef3c7;border:1px solid #fbbf24;border-radius:6px;font-size:12px;color:#92400e;margin-bottom:8px">👁️ Modo de visualização apenas (sem permissão de edição)</div>' : ''))
     +(podeNE ? '<div id="ne-panel-mp" style="display:none"></div>' : '')
     +'<div class="tbl-wrap"><table id="mp-main-table" style="font-size:'+(_tMP.fontSizeTable||'9px')+'"><thead><tr><th style="text-align:center">#</th><th>Nome do Aluno</th><th style="text-align:center">MAC</th><th style="text-align:center">NPT</th><th style="text-align:center">MT</th>'+(podeNE?'<th id="th-ne-col" style="text-align:center;display:none">NE</th>':'')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'
     +'</div></div>';
@@ -14284,6 +14299,118 @@ ${riscoHTML}
   });
 
   // ══════════════════════════════════════════════════════════════════════
+  // BLOQUEIO GLOBAL DA EDIÇÃO DAS MINI-PAUTAS — exclusivo do Admin VIP
+  // Estado persistente em public.cfg e propagado por Supabase Realtime.
+  // ══════════════════════════════════════════════════════════════════════
+  (function _initBloqueioEdicaoMiniPautas() {
+    if (window.__sgeBloqueioEdicaoMiniPautasBooted) return;
+    window.__sgeBloqueioEdicaoMiniPautasBooted = true;
+    let listenerStarted = false, listenerFailed = false, unsubscribe = null, saving = false, serverStateReceived = false;
+    const cfgId = 'minipautas_edicao_bloqueada';
+    const btn = document.getElementById('btn-bloquear-edicao-mini-pautas');
+
+    function _isVipAdmin() {
+      return !!(currentUser && currentUser.role === 'admin' && isVip === true);
+    }
+    function _renderBtn() {
+      if (btn) {
+        btn.style.display = _isVipAdmin() ? '' : 'none';
+        btn.disabled = saving || !isOnline || navigator.onLine === false || !!window.__SGE_OFFLINE_MODE;
+        btn.title = btn.disabled && !saving
+          ? 'É necessária uma ligação ao Supabase para alterar o bloqueio.'
+          : 'Apenas o Admin VIP pode bloquear ou desbloquear a edição global.';
+        if (window._mpEdicaoGlobalBloqueada) {
+          btn.textContent = '🔓 Desbloquear edição das Mini-Pautas';
+          btn.style.background = '#dc2626'; btn.style.color = '#fff';
+        } else {
+          btn.textContent = '🔒 Bloquear edição das Mini-Pautas';
+          btn.style.background = '#f59e0b'; btn.style.color = '#fff';
+        }
+      }
+      const bloqueadoParaMim = !!window._mpEdicaoGlobalBloqueada && !_isVipAdmin();
+      ['btn-imp-notas','btn-paste-notas','btn-pn-import','notas-input'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.disabled = bloqueadoParaMim;
+        if (bloqueadoParaMim) el.title = 'A edição das Mini-Pautas está bloqueada pelo Admin VIP.';
+        else if (el.title === 'A edição das Mini-Pautas está bloqueada pelo Admin VIP.') el.title = '';
+      });
+    }
+    function _aplicarEstado(bloqueado, rerender, versao) {
+      window._mpEdicaoGlobalBloqueada = !!bloqueado;
+      const versaoValida = Number(versao);
+      if (Number.isSafeInteger(versaoValida) && versaoValida >= 0) window._mpEdicaoGlobalVersao = versaoValida;
+      _renderBtn();
+      if (rerender) {
+        const activePane = document.querySelector('.tab-pane.active');
+        if (activePane && activePane.id === 'tab-minipautas' && typeof loadMP === 'function') {
+          loadMP().catch(error => console.warn('[Mini-Pautas] Falha ao aplicar bloqueio:', error));
+        }
+      }
+    }
+    async function _persistirNoServidor(novoEstado) {
+      if (!_isVipAdmin()) throw new Error('Só o Admin VIP pode alterar o bloqueio global das Mini-Pautas.');
+      if (!SB || !isOnline || navigator.onLine === false || window.__SGE_OFFLINE_MODE) {
+        throw new Error('É necessária uma ligação ao Supabase para alterar o bloqueio global.');
+      }
+      const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = SB;
+      if (typeof _setDoc !== 'function') throw new Error('O serviço de gravação do Supabase não está disponível.');
+      const cfgObj = { k: cfgId, bloqueado: !!novoEstado, versao: Number(window._mpEdicaoGlobalVersao || 0) + 1, _updatedAt: Date.now(), updatedBy: String(currentUser.id || '') };
+      await _setDoc(_doc(_col(_db, 'cfg'), cfgId), cfgObj);
+      await dbPutRemote('cfg', cfgObj);
+      return cfgObj.versao;
+    }
+    if (btn) btn.addEventListener('click', async () => {
+      if (saving || !_isVipAdmin()) return;
+      const novoEstado = !window._mpEdicaoGlobalBloqueada;
+      saving = true; _renderBtn();
+      try {
+        const novaVersao = await _persistirNoServidor(novoEstado);
+        _aplicarEstado(novoEstado, true, novaVersao);
+        toast(novoEstado
+          ? '🔒 Edição de todas as Mini-Pautas bloqueada para professores e administradores não VIP.'
+          : '🔓 Edição das Mini-Pautas desbloqueada. As permissões habituais foram repostas.',
+          novoEstado ? 'error' : 'success', 6000);
+      } catch (error) {
+        toast('Não foi possível alterar o bloqueio das Mini-Pautas: ' + (error.message || error), 'error', 7000);
+      } finally { saving = false; _renderBtn(); }
+    });
+
+    dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false, cfg && cfg.versao); })
+      .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
+
+    function _iniciarListener() {
+      if (listenerStarted || listenerFailed || navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
+      if (!SB || typeof SB.onSnapshot !== 'function') return;
+      listenerStarted = true;
+      try {
+        const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
+        unsubscribe = _onSnap(_doc(_col(_db, 'cfg'), cfgId), async snap => {
+          try {
+            let cfgData = null;
+            if (typeof snap.exists === 'function') {
+              if (snap.exists()) cfgData = typeof snap.data === 'function' ? snap.data() : null;
+            } else if (snap && typeof snap.data === 'function') cfgData = snap.data();
+            serverStateReceived = true;
+            if (cfgData) await dbPutRemote('cfg', { ...cfgData, k: cfgId }).catch(() => {});
+            _aplicarEstado(!!(cfgData && cfgData.bloqueado), true, cfgData && cfgData.versao);
+          } catch (error) { console.warn('[Mini-Pautas] Erro ao aplicar estado Realtime:', error); }
+        }, error => {
+          listenerFailed = true;
+          if (typeof unsubscribe === 'function') { try { unsubscribe(); } catch (_) {} }
+          console.warn('[Mini-Pautas] Listener do bloqueio global desactivado:', error && (error.message || error));
+        });
+      } catch (error) {
+        listenerFailed = true;
+        console.warn('[Mini-Pautas] Não foi possível iniciar listener do bloqueio global:', error);
+      }
+    }
+    window.addEventListener('supabase-ready', _iniciarListener);
+    window.addEventListener('online', _iniciarListener);
+    _iniciarListener();
+  })();
+
+  // ══════════════════════════════════════════════════════════════════════
   // BLOQUEIO DE DESISTIDOS — botão manual, tempo real, admin + professores
   // ══════════════════════════════════════════════════════════════════════
   (function _initBloqueioDesistidos() {
@@ -14416,6 +14543,8 @@ ${riscoHTML}
     }
 
     // Aguardar inicialização real do Supabase ou regresso da ligação, sem polling.
+    window.addEventListener('sge-login-ok', _renderBtn);
+    document.getElementById('logout-btn')?.addEventListener('click', _renderBtn);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
     _iniciarListener();
