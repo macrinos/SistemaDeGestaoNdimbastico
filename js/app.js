@@ -14292,6 +14292,7 @@ ${riscoHTML}
     if (window.__sgeBloqueioDesistidosBooted) return;
     window.__sgeBloqueioDesistidosBooted = true;
     let listenerStarted = false;
+    let listenerStarting = false;
     let listenerFailed = false;
     let unsubscribeBloqueioDesistidos = null;
     let authSubscription = null;
@@ -14372,7 +14373,7 @@ ${riscoHTML}
     // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
     // Aguarda até SB estar disponível (pode ser assíncrono)
     async function _iniciarListener() {
-      if (listenerFailed) return;
+      if (listenerFailed || listenerStarted || listenerStarting) return;
       // Sem rede: o estado local já foi carregado do IndexedDB; não criar
       // subscrições nem ciclos de espera/repetição em segundo plano.
       if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
@@ -14390,13 +14391,15 @@ ${riscoHTML}
             }
             unsubscribeBloqueioDesistidos = null;
             listenerStarted = false;
+            listenerStarting = false;
             return;
           }
-          if (!listenerStarted && !listenerFailed) setTimeout(_iniciarListener, 0);
+          if (!listenerStarted && !listenerStarting && !listenerFailed) setTimeout(_iniciarListener, 0);
         });
         authSubscription = authState && authState.data && authState.data.subscription;
       }
-      if (listenerStarted) return;
+      if (listenerStarted || listenerStarting) return;
+      listenerStarting = true;
 
       let session = null;
       try {
@@ -14404,12 +14407,17 @@ ${riscoHTML}
         if (result.error) throw result.error;
         session = result.data && result.data.session;
       } catch (error) {
+        listenerStarting = false;
         console.warn('[SGE] Não foi possível confirmar a sessão para o listener de desistidos:', error.message || error);
         return;
       }
-      if (!session) return;
+      if (!session) {
+        listenerStarting = false;
+        return;
+      }
 
       listenerStarted = true;
+      listenerStarting = false;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
         unsubscribeBloqueioDesistidos = _onSnap(_doc(_col(_db, 'cfg'), 'desistidos_bloqueio'), async (snap) => {
@@ -14443,6 +14451,8 @@ ${riscoHTML}
           }
         });
       } catch(e) {
+        listenerStarting = false;
+        listenerStarted = false;
         listenerFailed = true;
         console.warn('[SGE] _iniciarListener bloqueio desistidos:', e.message || e);
       }
