@@ -657,7 +657,6 @@ function _sgeActualizarCacheRegisto(store, record) {
   const memKey = store === 'alunos' ? 'alunos' : 'notas';
   const yearProp = store === 'alunos' ? '_anoAlunos' : '_anoNotas';
   const ano = String(record.anoLectivo || '');
-  const activeYear = String((typeof S === 'object' && S && S.ano) || (window.S && window.S.ano) || '');
   _sgeDadosRevision[store]++;
   const actualizarArray = (rows, incluir) => {
     if (!Array.isArray(rows)) return;
@@ -669,9 +668,11 @@ function _sgeActualizarCacheRegisto(store, record) {
       rows.splice(idx, 1);
     }
   };
-  // Só tocar na cache activa se ela representar o ano actualmente seleccionado.
-  if (Array.isArray(_memCache[memKey]) && _memCache[yearProp] === activeYear) {
-    actualizarArray(_memCache[memKey], !activeYear || ano === activeYear);
+  // Actualizar a cache pelo ano que ela própria representa, mesmo que
+  // o utilizador já tenha mudado de ano e ainda não tenha aberto essa vista.
+  if (Array.isArray(_memCache[memKey]) && _memCache[yearProp] !== null) {
+    const cachedYear = String(_memCache[yearProp] || '');
+    actualizarArray(_memCache[memKey], !cachedYear || ano === cachedYear);
   }
   // Um registo pode mudar de ano: removê-lo de qualquer cache antiga e
   // inseri-lo exclusivamente na cache correspondente ao novo ano.
