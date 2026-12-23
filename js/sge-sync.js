@@ -2453,6 +2453,7 @@
           disciplina,
           anoLectivo,
           trimestre,
+          createOnly: nota._syncCreatePending === true,
           expected: Object.fromEntries(
             Object.keys(fields).filter(campo =>
               nota._syncExpectedFields &&
