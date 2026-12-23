@@ -593,7 +593,6 @@
         }
       }
       if (!mudou) return;
-      _invalidarCache('alunos');
       const t = _activeTabId();
       _debounce('reload-alunos', () => {
         if (t === 'alunos' || t === 'dashboard') _recarregarTabAtiva([t]);
@@ -1488,7 +1487,6 @@
         for (const row of rows || []) {
           if (row && row.id) await _dbDel(store, row.id).catch(() => {});
         }
-        _invalidarCache(store);
       }
       for (const store of ['alunos','notas']) {
         for (const item of await _dbAll('sync_queue').catch(() => [])) {
@@ -2184,7 +2182,6 @@
                 await _dbPut(item.store, restored);
                 _localWriteQueue.delete(table + '/' + item.id);
                 await _dbDel('sync_queue', table + '/' + item.id).catch(() => {});
-                _invalidarCache(item.store);
                 console.warn('[SGE-SYNC] Conflito resolvido: prevaleceu a versão mais recente do servidor em ' + table + '/' + item.id);
                 continue;
               }
@@ -3004,7 +3001,6 @@
             const servidorMaisRecente = { ...remoto, id: String(id) };
             if (store === 'cfg') servidorMaisRecente.k = String(id);
             await _dbPut(store, servidorMaisRecente);
-            _invalidarCache(store);
             continue;
           }
           if (pendente || !remoto || localMaisRecente) aEnviar.push({ store, table, id: String(id), data: obj });
