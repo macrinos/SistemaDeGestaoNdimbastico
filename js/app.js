@@ -2547,7 +2547,11 @@ async function _syncToSupabaseManual(silent) {
               : 'A recepção dos dados remotos não foi concluída.';
       throw new Error(reason);
     }
-    try { localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now())); } catch(_) {}
+    try {
+      localStorage.setItem('sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm', String(Date.now()));
+      const historyUserId = String(currentUser && currentUser.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (historyUserId) localStorage.setItem('sge:academic-history:sync-generation:' + historyUserId, String(Date.now()));
+    } catch(_) {}
     const pendentes = typeof service.flushPendentes === 'function'
       ? await service.flushPendentes(true) : null;
     const falhasPendentes = Number(pendentes && pendentes.alteracoes &&
@@ -3932,7 +3936,8 @@ async function loadCart(){
     return;
   }
   
-  let alunos = await dbByIdx('alunos','ano',S.ano);
+  const alunosAno = await getAllAlunosAno();
+  let alunos = alunosAno;
   const s = gv('cart-search').toLowerCase(), c = gv('cart-cls'), t = gv('cart-trm');
   if(s) alunos = alunos.filter(a => a.nome.toLowerCase().includes(s) || (a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a => a.classe === c);
@@ -3942,7 +3947,7 @@ async function loadCart(){
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   // O nº do cartão é a posição na lista completa da turma (não muda com a pesquisa)
   const _cartNumero = new Map(), _cartContagem = new Map();
-  window.sgeOrdenarAlunosPorLista((await dbByIdx('alunos','ano',S.ano))).forEach(a => {
+  window.sgeOrdenarAlunosPorLista(alunosAno).forEach(a => {
     const k = String(a.classe||'') + '|' + String(a.turma||'');
     _cartContagem.set(k, (_cartContagem.get(k)||0) + 1);
     _cartNumero.set(String(a.id), _cartContagem.get(k));
@@ -9436,7 +9441,7 @@ async function loadBol(){
     }
   }
   
-  let alunos = await dbByIdx('alunos','ano',S.ano);
+  let alunos = await getAllAlunosAno();
   alunos = alunos.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
@@ -9517,7 +9522,7 @@ async function loadTermos(){
     return;
   }
   
-  let alunos = await dbByIdx('alunos','ano',S.ano);
+  let alunos = await getAllAlunosAno();
   const s=gv('ter-search').toLowerCase(), c=gv('ter-cls'), t=gv('ter-trm');
   if(s) alunos = alunos.filter(a=>a.nome.toLowerCase().includes(s)||(a.processo||'').includes(s));
   if(c) alunos = alunos.filter(a=>a.classe===c);
@@ -10049,7 +10054,7 @@ async function loadEst(){
     try { await loadCharts(); }
     catch (error) { console.warn('[SGE] Gráficos da Estatística indisponíveis:', error && error.message || error); }
   }
-  let alunos = await dbByIdx('alunos','ano',S.ano);
+  let alunos = await getAllAlunosAno();
   const c=gv('est-cls'), t=gv('est-trm'), tri=gv('est-tri');
   // Os indicadores gerais desta aba representam toda a escola.
   // O filtro classe/turma é aplicado exclusivamente ao modelo estatístico complementar.
