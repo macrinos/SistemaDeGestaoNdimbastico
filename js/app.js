@@ -7820,7 +7820,7 @@ async function loadMP(){
     const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
     rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
       +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
-      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+disabledAttr+'></td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+(Number(mac)===4&&npt!==null&&npt!==undefined&&npt!==''?'data-mac4-auto="true" ':'')+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
       +'</tr>';
@@ -7871,7 +7871,8 @@ async function loadMP(){
         const vNow = inp.value === '' ? null : parseFloat(inp.value);
 
         // Validação em tempo real para o MAC (apenas marca vermelho se fora de range)
-        if (isMac2 && vNow !== null && vNow < 7 && vNow > 0) {
+        const mac4Importado2 = vNow === 4 && inp.dataset.mac4Auto === 'true';
+        if (isMac2 && vNow !== null && vNow < 7 && vNow > 0 && !mac4Importado2) {
           inp.style.borderColor = '#ef4444';
         } else if (isMac2) {
           inp.style.borderColor = '';
@@ -7884,8 +7885,10 @@ async function loadMP(){
         const nptVal = nptInp && nptInp.value !== '' ? parseFloat(nptInp.value) : null;
 
         // Verificar se há erro de validação antes de calcular MT
-        const macError = macVal !== null && (macVal < 7 || macVal > 20);
-        const nptWithoutMac = nptVal !== null && nptVal > 0 && (macVal === null || macVal === 0);
+        const mac4Importado = !!(macInp && macInp.dataset.mac4Auto === 'true' && macVal === 4);
+        const macError = macVal !== null && ((macVal < 7 && !mac4Importado) || macVal > 20);
+        const nptWithoutMac = nptVal !== null && nptVal > 0
+          && (macVal === null || macVal === 0 || (macVal < 7 && !mac4Importado));
         
         const mtEl = $('mt-'+inp.dataset.aid+'-'+tri2);
         if (!macError && !nptWithoutMac) {
@@ -7911,7 +7914,8 @@ async function loadMP(){
         if (isMac) {
           // MAC: aceita vazio (se NPT tbm vazio) ou 7–20. Recusa 0 ou 1-6.
           if (v !== null) {
-            if (v < 7 || v > 20) {
+            const mac4Importado = v === 4 && inp.dataset.mac4Auto === 'true';
+            if ((v < 7 && !mac4Importado) || v > 20) {
               _mostrarErroNota(inp,
                 'MAC Inválido',
                 v === 0
@@ -7953,7 +7957,8 @@ async function loadMP(){
               if (mtEl2) mtEl2.value = '--';
               return;
             }
-            if (macValC < 7) {
+            const mac4Importado = macValC === 4 && macInpC.dataset.mac4Auto === 'true';
+            if (macValC < 7 && !mac4Importado) {
               _mostrarErroNota(inp,
                 'MAC Inválido para NPT',
                 'O MAC do aluno é <strong style="color:#ef4444">'+macValC+'</strong>, abaixo do mínimo de 7.<br><br><em style="color:#f97316">Aluno com NPT deve ter no mínimo MAC = 7.</em><br><br>Corrija o MAC antes de lançar o NPT.');
@@ -9276,17 +9281,23 @@ async function loadPT(){
 
     let disciplinasComNota = 0;
     let disciplinasNegativas = 0;
+    let negativaPortugues = false;
+    let negativaMatematica = false;
     
     const cells = dd.map(d=>{
       const n = getN_map(notasMap, a.id, d, S.ano);
       const mt = n['mt'+tri];
-      if (mt === null) {
+      const mtNegativa = mt === null || mt < 10;
+      if (mtNegativa) {
         disciplinasNegativas++;
+        if (_normDisc(d) === 'Língua Portuguesa') negativaPortugues = true;
+        if (_normDisc(d) === 'Matemática') negativaMatematica = true;
+      }
+      if (mt === null) {
         return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">--<\/td>';
       } else {
         disciplinasComNota++;
         if (mt < 10) {
-          disciplinasNegativas++;
           return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
         } else {
           return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#1d4ed8;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
@@ -9297,10 +9308,10 @@ async function loadPT(){
     let sit;
     if (isDesistido) {
       sit = 'Desistido/a';
-    } else if (disciplinasNegativas > 0) {
-      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Não Apto/a' : 'Não Transita';
+    } else if (disciplinasNegativas >= 3 || (negativaPortugues && negativaMatematica)) {
+      sit = 'Não Apto';
     } else {
-      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Apto/a' : 'Transita';
+      sit = 'Apto';
     }
     
     const sitC = sit.includes('Não') || sit === 'Desistido/a' ? '#dc2626' : '#16a34a';
@@ -11337,9 +11348,23 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         logP('📈 Pauta T'+tri+': '+cls_l+' T'+turma_l+'...');
         let ptRows = '';
         for (let i=0; i<g.alunos.length; i++) {
-          const a=g.alunos[i]; let neg=0,sem=0;
-          const cells=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mt=n['mt'+tri]; if(mt===null){sem++;return'<td style="text-align:center">--</td>';} if(mt<10)neg++; return`<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`; }).join('');
-          let sit; if(sem>=5)sit='Desistido/a'; else if(neg>0)sit=(g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'; else sit=(g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita';
+          const a=g.alunos[i];
+          let neg=0, negativaPortugues=false, negativaMatematica=false;
+          const isDesistido=_sgeAlunoDesistidoPorNotas(a,dd,todasNotas,anoSel,false);
+          const cells=dd.map(d=>{
+            const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel);
+            const mt=n['mt'+tri];
+            const negativa=mt===null||mt===undefined||mt<10;
+            if(negativa){
+              neg++;
+              if(_normDisc(d)==='Língua Portuguesa')negativaPortugues=true;
+              if(_normDisc(d)==='Matemática')negativaMatematica=true;
+            }
+            if(mt===null||mt===undefined)return '<td style="text-align:center">--</td>';
+            return `<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`;
+          }).join('');
+          const sit=isDesistido?'Desistido/a':
+            (neg>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
           ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
@@ -12167,6 +12192,7 @@ async function importarNotasExcel(file,config){
     const buffer=await file.arrayBuffer();
     const wb=XLSX.read(buffer,{type:'array',cellDates:false});
     const allRows=[];
+    let invalidInput=0;
     const triCols={'1':[3,4],'2':[6,7],'3':[9,10]};
     for(const sheetName of wb.SheetNames){
       const ws=wb.Sheets[sheetName];
@@ -12185,14 +12211,26 @@ async function importarNotasExcel(file,config){
         const nome=String(row[2]||'').trim();
         if(!Number.isFinite(ordinal)||ordinal<=0||!nome)continue;
         const cols=triCols[String(config.tri)];
-        const mac=_sgeImportReadScore(row[cols[0]]);
-        const npt=_sgeImportReadScore(row[cols[1]]);
-        if(mac===null&&npt===null)continue;
+        const macRaw=row[cols[0]],nptRaw=row[cols[1]];
+        const macBlank=macRaw===null||macRaw===undefined||String(macRaw).trim()==='';
+        const nptBlank=nptRaw===null||nptRaw===undefined||String(nptRaw).trim()==='';
+        const macOriginal=_sgeImportReadScore(macRaw);
+        const npt=_sgeImportReadScore(nptRaw);
+        // Um valor não vazio mas inválido não pode ser confundido com MAC/NPT em falta.
+        if((!macBlank&&macOriginal===null)||(!nptBlank&&npt===null)){
+          invalidInput++;
+          continue;
+        }
+        // NPT sem MAC recebe MAC=4; linhas sem ambas as notas são ignoradas.
+        const mac=macBlank&&npt!==null?4:macOriginal;
+        if(macBlank&&nptBlank)continue;
         allRows.push({sheet:sheetName,row:i+1,nome,processo:row[1],mac,npt});
       }
     }
     if(!allRows.length){
-      toast('O ficheiro foi lido, mas não contém notas MAC/NPT preenchidas no trimestre seleccionado. Nenhuma nota foi alterada.','warning',6500);
+      toast(invalidInput
+        ? 'Nenhuma linha válida para importar. '+invalidInput+' registo(s) continham notas MAC/NPT inválidas; nenhuma nota foi alterada.'
+        : 'O ficheiro foi lido, mas não contém notas MAC/NPT preenchidas no trimestre seleccionado. Nenhuma nota foi alterada.','warning',6500);
       return;
     }
     const alunos=(await dbByIdx('alunos','ano',config.ano)).filter(a=>_sgeNormalizeClass(a.classe)===_sgeNormalizeClass(config.classe));
@@ -12203,7 +12241,7 @@ async function importarNotasExcel(file,config){
       if(p){if(!byProcess.has(p))byProcess.set(p,[]);byProcess.get(p).push(a);}
       if(n){if(!byName.has(n))byName.set(n,[]);byName.get(n).push(a);}
     });
-    let matched=0,fieldsSaved=0,notFound=0,processNotFound=0,ambiguous=0,nameMismatch=0,noTurma=0,invalid=0;
+    let matched=0,fieldsSaved=0,notFound=0,processNotFound=0,ambiguous=0,nameMismatch=0,noTurma=0,invalid=invalidInput;
     const processed=new Set(),updatedStudents=new Set();
     for(const row of allRows){
       const match=_sgeMatchImportAluno(row,alunos,byProcess,byName);
@@ -12778,22 +12816,26 @@ async function exportarExcelPT(){
   aoa.push([]);
   // Cabeçalho das colunas
   aoa.push(['#','Nome do Aluno',...dd.map(d=>d+' (MT'+tri+')'),'Situação']);
-  // Linhas de alunos
+  // Linhas de alunos — mesma regra da pauta trimestral apresentada no ecrã.
   for(let i=0;i<alunos.length;i++){
     const a=alunos[i];
-    let negD=0, semN=0;
+    let negD=0, negativaPortugues=false, negativaMatematica=false;
+    const isDesistido=_sgeAlunoDesistidoPorNotas(a,dd,notas,S.ano,false);
     const cells=dd.map(d=>{
       const n=getN(notas,a.id,d,S.ano);
       const mt=n['mt'+tri];
-      if(mt===null){ semN++; return '--'; }
-      if(mt<10) negD++;
+      const negativa=mt===null||mt===undefined||mt<10;
+      if(negativa){
+        negD++;
+        if(_normDisc(d)==='Língua Portuguesa')negativaPortugues=true;
+        if(_normDisc(d)==='Matemática')negativaMatematica=true;
+      }
+      if(mt===null||mt===undefined)return '--';
       return parseFloat(mt).toFixed(2);
     });
-    let sit;
-    if(semN>=5) sit='Desistido/a';
-    else if(negD>0) sit=(a.classe==='9'||a.classe==='EJA2')?'Não Apto/a':'Não Transita';
-    else sit=(a.classe==='9'||a.classe==='EJA2')?'Apto/a':'Transita';
-    aoa.push([i+1, a.nome, ...cells, sit]);
+    const sit=isDesistido?'Desistido/a':
+      (negD>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
+    aoa.push([i+1,a.nome,...cells,sit]);
   }
   // Assinaturas
   aoa.push([]);
