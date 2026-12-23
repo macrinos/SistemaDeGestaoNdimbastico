@@ -7738,6 +7738,7 @@ async function loadMP(){
   cont.innerHTML='<div class="empty"><div class="empty-ico">⏳</div><h3>A carregar...</h3></div>';
   // Carregar dados em paralelo para mais velocidade
   const [alunosTodoMP, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  const notasMap = _buildNotasMap(notas);
   let alunos = alunosTodoMP.filter(a =>
     String(a.classe || '').trim() === String(c || '').trim() &&
     String(a.turma || '').trim() === String(t || '').trim()
@@ -7766,7 +7767,7 @@ async function loadMP(){
     return !!(a._desistidoTri && parseInt(a._desistidoTri) <= triAtual);
   }
   alunos.forEach((a,i)=>{
-    const n = getN(notas,a.id,d,S.ano);
+    const n = getN_map(notasMap,a.id,d,S.ano);
     const mac = n['mac'+tri], npt = n['npt'+tri], mt = n['mt'+tri];
     const isDesistido = _isDesistidoAntesTri(a, _triNum);
     // FIX3: usar _mpDesistidosBloqueados (bloqueio manual persistido na BD)
@@ -8033,7 +8034,7 @@ async function loadMP(){
           if (!a) { tr.insertAdjacentHTML('beforeend','<td></td>'); return; }
           // Aluno desistido: bloquear
           if (tr.textContent.includes('Desistido')) { tr.insertAdjacentHTML('beforeend','<td style="text-align:center;color:#ef4444;font-size:10px">🚫</td>'); return; }
-          const nCur = getN(notas, a.id, d, S.ano);
+          const nCur = getN_map(notasMap, a.id, d, S.ano);
           const ne_v = nCur.ne;
           const td = document.createElement('td');
           td.className = 'ne-inline-cell';
@@ -9201,6 +9202,7 @@ async function loadPT(){
   if(!c||!t){ cont.innerHTML='<div class="empty"><div class="empty-ico">📈</div><h3>Seleccione Classe e Turma</h3></div>'; return; }
   
   const [alunosTodoPT, notas] = await Promise.all([getAllAlunosAno(), getAllNotasAno()]);
+  const notasMap = _buildNotasMap(notas);
   let alunos = alunosTodoPT.filter(a=>a.classe===c && a.turma===t);
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   
@@ -9238,7 +9240,7 @@ async function loadPT(){
     let disciplinasNegativas = 0;
     
     const cells = dd.map(d=>{
-      const n = getN(notas, a.id, d, S.ano);
+      const n = getN_map(notasMap, a.id, d, S.ano);
       const mt = n['mt'+tri];
       if (mt === null) {
         disciplinasNegativas++;
@@ -9446,6 +9448,7 @@ async function loadBol(){
   alunos = window.sgeOrdenarAlunosPorLista(alunos);
   if(!alunos.length){ cont.innerHTML='<div class="empty"><div class="empty-ico">📄</div><h3>Nenhum aluno</h3></div>'; return; }
   const notas = await getAllNotasAno(); // OPT-5
+  const notasMap = _buildNotasMap(notas);
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
 
@@ -9471,7 +9474,7 @@ async function loadBol(){
         const dd = discs(a);
         let lns='';
         dd.forEach(d => {
-          const n = getN(notas,a.id,d,S.ano);
+          const n = getN_map(notasMap,a.id,d,S.ano);
           const mac=n['mac'+tri], npt=n['npt'+tri], mt=n['mt'+tri];
           const neg = mt!==null && mt<10;
           lns += '<tr style="border-bottom:1px solid #eee">'
