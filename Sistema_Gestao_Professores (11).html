@@ -170,7 +170,7 @@ const TABS=[
  const opts=[...DOC().map(x=>`<option value=${x.id}${x===o?' selected':''}>${esc(x.nome)}</option>`),...DB.hs.map((x,i)=>`<option value=s${i}${x===o?' selected':''}>⚠ Sem nome ${i+1}${x.nome?' ('+esc(x.nome)+')':''}</option>`)].join('');
  return{key:'hor',list:[h],name:o.nome||'Horário',lines:[...LH.slice(0,3),DB.cfg.col.replace(/ - Catumbela/i,'').toUpperCase(),'','HORÁRIO DO PROFESSOR','ANO LECTIVO '+DB.ano,'NOME DO PROFESSOR: '+(o.nome||''),'DISCIPLINA QUE LECCIONA: '+(h.ds||[]).filter(Boolean).join(', '),'DIRECTOR DA TURMA: '+(h.dt||'___________')+'    REDUÇÃO DE '+(h.dt?2:'_______')+' TEMPOS','COORDENADOR DE '+(h.cg||'______________')+' REDUÇÃO DE '+(h.cg?6:'_______')+' TEMPOS','CARGA HORÁRIA  '+h.tl+'  TEMPOS','AGUARDA REFORMA      SIM      NÃO'],
  cols:['HORAS','TEMPOS',...DIAS].map(h=>({h})),rows:o.hor.map((r,k)=>[ed('t',o.hrs[k]||'',v=>o.hrs[k]=v),(k+1)+'º',...r.map((c,j)=>ed('a',c,v=>o.hor[k][j]=v))]),foot:['O DIRECTOR DA ESCOLA','_________________________',DB.cfg.dir],
- ctrl:`<select onchange="hsel=this.value;show()">${opts}</select>${sem?`<span>Nome do professor: <input style="width:230px" value="${esc(o.nome)}" data-e=${E.push(v=>{o.nome=v;const p=matchP(v);if(p){p.hor=o.hor;p.hrs=o.hrs;DB.hs.splice(DB.hs.indexOf(o),1);hsel=p.id;alert('Horário associado a '+p.nome+' — todos os mapas foram actualizados.')}else alert('Professor não encontrado na Lista dos Professores. Verifique o nome.')})-1}></span><span>Associar manualmente: <select onchange="const p=byId(this.value),q=DB.hs[${DB.hs.indexOf(o)}];if(p&&q){p.hor=q.hor;p.hrs=q.hrs;DB.hs.splice(DB.hs.indexOf(q),1);hsel=p.id;save();show();alert('Horário associado a '+p.nome)}"><option value="">Seleccionar professor...</option>${DOC().map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select></span>`:''}<button onclick="newHor()">➕ Criar Horário</button><label class=btn>Carregar horários (Excel/Word)<input type=file accept=".xlsx,.docx" multiple hidden onchange="impH(this)"></label><button class=g onclick="xAll()">Excel: todos os horários</button>`}}],
+ ctrl:`<select onchange="hsel=this.value;show()">${opts}</select>${sem?`<span>Nome do professor: <input style="width:230px" value="${esc(o.nome)}" data-e=${E.push(v=>{o.nome=v;const p=matchP(v);if(p){p.hor=o.hor;p.hrs=o.hrs;DB.hs.splice(DB.hs.indexOf(o),1);hsel=p.id;alert('Horário associado a '+p.nome+' — todos os mapas foram actualizados.')}else alert('Professor não encontrado na Lista dos Professores. Verifique o nome.')})-1}></span><span>Associar manualmente: <select onchange="const p=byId(this.value),q=DB.hs[${DB.hs.indexOf(o)}];if(p&&q){p.hor=q.hor;p.hrs=q.hrs;DB.hs.splice(DB.hs.indexOf(q),1);hsel=p.id;save();show();alert('Horário associado a '+p.nome)}"><option value="">Seleccionar professor...</option>${DOC().map(p=>`<option value="${p.id}">${esc(p.nome)}</option>`).join('')}</select></span>`:''}<button onclick="newHor()">➕ Criar Horário</button><button class=r onclick="limparTodosHorarios()">Limpar todos os horários</button><label class=btn>Carregar horários (Excel/Word)<input type=file accept=".xlsx,.docx" multiple hidden onchange="impH(this)"></label><button class=g onclick="xAll()">Excel: todos os horários</button>`}}],
 ['Directores de Turma',()=>{const L=[[...Array(18)].map((_,i)=>'7ª '+String.fromCharCode(65+i)),[...[...Array(10)].map((_,i)=>'8ª '+String.fromCharCode(65+i)),...[...Array(8)].map((_,i)=>'9ª '+String.fromCharCode(65+i))],['1º','2º'].flatMap(a=>[...Array(6)].map((_,i)=>a+' Ano EJA '+String.fromCharCode(65+i)))];
  const used=t=>new Set(Object.entries(DB.dtm).filter(([k])=>k!==t).map(([,v])=>v)),get=(k,i)=>{const t=L[k][i];if(!t)return['',''];const p=byId(DB.dtm[t]);return[p?p.nome:'',t]};
  const rows=[...Array(18)].map((_,i)=>L.flatMap((l,k)=>{const t=l[i];if(!t)return['',''];const p=byId(DB.dtm[t]),u=used(t);return[ed('s',p?short(p.nome):'',v=>{const q=DOC().find(x=>short(x.nome)===v);if(q){Object.keys(DB.dtm).forEach(z=>{if(DB.dtm[z]==q.id)delete DB.dtm[z]});DB.dtm[t]=q.id}else delete DB.dtm[t]},DOC().filter(x=>!u.has(x.id)).map(x=>short(x.nome))),t]}));
@@ -395,6 +395,35 @@ function forcaRemover(){
  save();show();
  alert('Funcionário arquivado. Os dados históricos e o perfil operacional foram preservados localmente.');
 }
+async function forcaEliminarProfessor(){
+ const activos=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false&&['Professores frente ao aluno','Professores sem horários'].includes(r.grupo));
+ const chave=prompt('Eliminar professor e a respectiva conta de acesso (se existir).\\n\\nIndique o número de agente ou o nome exacto:');
+ if(chave===null||!chave.trim())return;
+ const q=forcaNorm(chave);
+ let encontrados=activos.filter(r=>String(r.agente||'').trim()===chave.trim());
+ if(!encontrados.length)encontrados=activos.filter(r=>forcaNorm(r.nome)===q);
+ if(encontrados.length!==1)return alert(encontrados.length?'Existem vários registos correspondentes. Utilize o número de agente.':'Não foi encontrado um professor activo com esses dados.');
+ const ft=encontrados[0],id=String(ft.operacionalProfessorId||''),p=(DB.profs||[]).find(x=>String(x.id)===id);
+ if(!id||!p||p.func&&p.func!=='Professor')return alert('O registo não tem uma ligação operacional única a um professor. Nada foi eliminado.');
+ if(!confirm('ELIMINAR DEFINITIVAMENTE O PROFESSOR?\\n\\n'+p.nome+'\\n\\nA conta de acesso ao SGE também será eliminada, caso esteja ligada. O horário será preservado e passará a constar como «Sem professor». A operação não pode ser anulada.'))return;
+ try{
+  const result=await window.__SGE_DELETE_TEACHER(id);
+  DB=result.roster;hsel=DB.profs[0]?DB.profs[0].id:1;
+  show();
+  alert('Professor eliminado. '+(result.accountDeleted?'A conta de acesso e o perfil também foram eliminados.':'Não existia conta de acesso ligada.')+' O horário foi preservado como «Sem professor».');
+ }catch(e){alert('Não foi possível eliminar o professor: '+(e&&e.message||e));}
+}
+async function limparTodosHorarios(){
+ const count=(DB.profs||[]).filter(p=>Array.isArray(p.hor)&&p.hor.some(r=>Array.isArray(r)&&r.some(c=>String(c||'').trim()))).length+(DB.hs||[]).length;
+ if(!count)return alert('Não existem horários preenchidos para limpar.');
+ if(!confirm('LIMPAR TODOS OS HORÁRIOS?\\n\\nSerão apagadas as atribuições de horário de todos os professores e os horários sem professor. Os professores, contas, disciplinas e turmas serão mantidos. Esta operação afecta também o sistema principal e não pode ser anulada.'))return;
+ try{
+  const result=await window.__SGE_CLEAR_TEACHER_SCHEDULES();
+  DB=result.roster;hsel=DB.profs[0]?DB.profs[0].id:1;
+  show();
+  alert('Horários limpos no módulo e no sistema principal. Professores mantidos: '+DB.profs.length+'.');
+ }catch(e){alert('Não foi possível limpar os horários: '+(e&&e.message||e));}
+}
 function forcaView(){
  const all=(DB.forcaTrabalho||[]).filter(r=>r.ativo!==false),q=forcaNorm(FTQ);
  const groups=[
@@ -432,7 +461,7 @@ function forcaView(){
    ]);
   });
  });
- const ctrl='<button onclick="forcaNovo()">＋ Adicionar funcionário</button> <button class=r onclick="forcaRemover()">Arquivar funcionário</button> <b>Pesquisar:</b> <input id="ftq" style="width:220px;padding:4px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as secções</option>'+groups.map(g=>'<option value="'+esc(g.key)+'"'+(FTF===g.key?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select> <label title="Seleccionar o mapa Excel guardado no computador" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:#1769aa;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;margin:5px 8px 5px 0;white-space:nowrap">📥 IMPORTAR MAPA EXCEL<input type=file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importarForca(this)"></label> <span>'+visible+' de '+all.length+' registos</span>';
+ const ctrl='<button onclick="forcaNovo()">＋ Adicionar funcionário</button> <button class=r onclick="forcaRemover()">Arquivar funcionário</button> <button class=r onclick="forcaEliminarProfessor()">Eliminar professor e conta</button> <b>Pesquisar:</b> <input id="ftq" style="width:220px;padding:4px" value="'+esc(FTQ)+'" placeholder="Nome, agente, categoria..." onkeydown="if(event.key===\'Enter\'){FTQ=this.value;show()}"><button onclick="FTQ=document.getElementById(\'ftq\').value;show()">Pesquisar</button> <select onchange="FTF=this.value;show()"><option value="TODOS">Todas as secções</option>'+groups.map(g=>'<option value="'+esc(g.key)+'"'+(FTF===g.key?' selected':'')+'>'+esc(g.label)+'</option>').join('')+'</select> <label title="Seleccionar o mapa Excel guardado no computador" style="display:inline-flex;align-items:center;gap:8px;padding:9px 15px;background:#1769aa;color:#fff;border-radius:6px;font-weight:700;cursor:pointer;margin:5px 8px 5px 0;white-space:nowrap">📥 IMPORTAR MAPA EXCEL<input type=file accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="importarForca(this)"></label> <span>'+visible+' de '+all.length+' registos</span>';
  const cols=['Nº de ordem','Nº de agente','Segurança Social','Nome','Categoria','Habilitações literárias (gerais)','Especialidade (geral)','Instituição de formação (geral)','Instituição de formação média','Habilitações — Médio','Especialidade — Médio','Instituição — Médio','Habilitações — Superior','Especialidade — Superior','Instituição — Superior','Habilitações — Mestrado','Especialidade — Mestrado','Instituição — Mestrado','Data de nascimento','Data de início de funções','Sexo','Observações'];cols.ftHeader=true;
  const meta=DB.forcaTrabalhoMeta||{};
  const foot=meta.importadoEm?['Importado em: '+meta.importadoEm,'Correspondências por agente: '+(meta.correspondenciasPorAgente||0)+' · por nome exacto: '+(meta.correspondenciasPorNome||0)+' · novos professores: '+(meta.novosProfessores||0),'Registos operacionais antigos preservados como legado: '+(meta.legadosPreservados||0)]:['Ainda não foi importado o ficheiro com os dados reais da Força de Trabalho.'];
@@ -1209,6 +1238,26 @@ show();
   }
   return result.data||{};
  }
+ async function applyRosterAdminAction(action){
+  if(!booted||!cloudRosterReady)throw new Error('Antes desta operação, carregue em «☁️ Sync» para validar a lista central.');
+  if(navigator.onLine===false)throw new Error('É necessária ligação à Internet para esta operação.');
+  if(!DB||!DB._cloudUpdatedAt)throw new Error('A versão da lista central não está disponível. Actualize a lista.');
+  let pending=false,localDirty=false;
+  try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
+  if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de executar esta operação.');
+  const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(arguments[1])}:{})});
+  if(!result.roster||!Array.isArray(result.roster.profs))throw new Error('O servidor não devolveu uma lista válida. Actualize o módulo antes de continuar.');
+  DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
+  try{
+   localStorage.setItem(KEY,JSON.stringify(DB));
+   localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
+   localStorage.removeItem(PENDING_KEY);localStorage.removeItem(LOCAL_DIRTY_KEY);
+  }catch(_){}
+  lastRemoteAt=Date.now();remoteRosterExists=true;cloudRosterReady=true;
+  return result;
+ }
+ window.__SGE_DELETE_TEACHER=async teacherId=>applyRosterAdminAction('delete_teacher',teacherId);
+ window.__SGE_CLEAR_TEACHER_SCHEDULES=async()=>applyRosterAdminAction('clear_teacher_schedules');
  async function saveRemote(options){
   if(!booted)throw new Error('A ligação ainda não foi autorizada.');
   if(navigator.onLine===false)throw new Error('Sem ligação à Internet. As alterações permanecem guardadas neste dispositivo e serão sincronizadas quando a ligação regressar.');
