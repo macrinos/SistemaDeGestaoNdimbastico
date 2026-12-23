@@ -1,6 +1,6 @@
 -- Preserva estatísticas do filtro JSONB por ano lectivo sem manter
 -- um índice que não é escolhido para o percurso ordenado por ID.
-CREATE STATISTICS IF NOT EXISTS public.notas_ano_lectivo_stats (mcv)
+CREATE STATISTICS IF NOT EXISTS public.notas_ano_lectivo_stats
   ON (data ->> 'anoLectivo')
   FROM public.notas;
 
