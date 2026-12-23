@@ -7820,7 +7820,7 @@ async function loadMP(){
     const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
     rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
       +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
-      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+(Number(mac)===4&&npt!==null?'data-mac4-auto="true" ':'')+disabledAttr+'></td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+(Number(mac)===4&&npt!==null&&npt!==undefined&&npt!==''?'data-mac4-auto="true" ':'')+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
       +'</tr>';
