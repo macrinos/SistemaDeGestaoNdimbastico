@@ -14294,6 +14294,7 @@ ${riscoHTML}
     let listenerStarted = false;
     let listenerFailed = false;
     let unsubscribeBloqueioDesistidos = null;
+    let authSubscription = null;
 
     const btn = document.getElementById('btn-editar-desistidos');
 
@@ -14370,12 +14371,44 @@ ${riscoHTML}
 
     // ── Listener em tempo real (Supabase Realtime / onSnapshot) ──
     // Aguarda até SB estar disponível (pode ser assíncrono)
-    function _iniciarListener() {
-      if (listenerStarted || listenerFailed) return;
+    async function _iniciarListener() {
+      if (listenerFailed) return;
       // Sem rede: o estado local já foi carregado do IndexedDB; não criar
       // subscrições nem ciclos de espera/repetição em segundo plano.
       if (navigator.onLine === false || window.__SGE_OFFLINE_MODE) return;
       if (!SB || typeof SB.onSnapshot !== 'function') return;
+      const client = SB.db && SB.db._supabaseClient;
+      if (!client || !client.auth || typeof client.auth.getSession !== 'function') return;
+
+      // O listener é registado antes do login em alguns arranques. Não fazer
+      // GET/Realtime como anon: aguardar uma sessão autenticada sem polling.
+      if (!authSubscription && typeof client.auth.onAuthStateChange === 'function') {
+        const authState = client.auth.onAuthStateChange((event, session) => {
+          if (!session) {
+            if (typeof unsubscribeBloqueioDesistidos === 'function') {
+              try { unsubscribeBloqueioDesistidos(); } catch (_) {}
+            }
+            unsubscribeBloqueioDesistidos = null;
+            listenerStarted = false;
+            return;
+          }
+          if (!listenerStarted && !listenerFailed) setTimeout(_iniciarListener, 0);
+        });
+        authSubscription = authState && authState.data && authState.data.subscription;
+      }
+      if (listenerStarted) return;
+
+      let session = null;
+      try {
+        const result = await client.auth.getSession();
+        if (result.error) throw result.error;
+        session = result.data && result.data.session;
+      } catch (error) {
+        console.warn('[SGE] Não foi possível confirmar a sessão para o listener de desistidos:', error.message || error);
+        return;
+      }
+      if (!session) return;
+
       listenerStarted = true;
       try {
         const { db: _db, doc: _doc, collection: _col, onSnapshot: _onSnap } = SB;
@@ -14539,12 +14572,13 @@ ${riscoHTML}
   // Users management
   const btnRefreshUsers = document.getElementById('btn-refresh-users');
   if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', async () => {
-    if (SB && isOnline) {
-      (window.toast||function(){})('A actualizar da nuvem...', 'info', 1500);
-      await syncFromSupabase();
+    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') {
+      (window.toast||function(){})('A actualizar utilizadores da nuvem...', 'info', 1500);
+      await window.SGEUserAdmin.loadUsers();
+      return;
     }
-    if (isVip && window.SGEUserAdmin && typeof window.SGEUserAdmin.loadUsers === 'function') window.SGEUserAdmin.loadUsers();
-    else loadUsers();
+    // Administradores não VIP mantêm apenas a vista local permitida.
+    loadUsers();
   });
 
   const btnSalvarControloReg = document.getElementById('btn-salvar-controlo-reg');
