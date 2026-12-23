@@ -48,7 +48,7 @@ test('a eliminação de professor exige VIP, versão actual e vínculo exacto da
   assert.match(source, /"delete_teacher","clear_teacher_schedules"/);
   assert.match(source, /if\(!isVip\)return response\(403,\{error:"Apenas o Administrador VIP pode eliminar professores\."/);
   assert.match(source, /String\(old\.updated_at\|\|"\)!==expectedUpdatedAt/);
-  assert.match(source, /profile\.role!=="teacher"\|\|String\(profile\.teacher_id\|\|" "\)!==teacherId/);
+  assert.ok(source.includes('profile.role!=="teacher"||String(profile.teacher_id||"")!==teacherId'));
   assert.match(source, /auth\.admin\.deleteUser\(authUserId\)/);
   assert.match(source, /restoreAccountSnapshots\(db,snapshots,authUserId\)/);
 });
