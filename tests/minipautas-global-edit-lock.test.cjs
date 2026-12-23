@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const html = read('index.html');
 const app = read('js/app.js');
+const sync = read('js/sge-sync.js');
 const migration = read('supabase/migrations/20261223130000_sge_minipautas_global_edit_lock.sql');
 const sw = read('sw.js');
 
@@ -29,6 +30,7 @@ test('bloqueio impede gravação local e gravação pela função comum', () => 
   assert.match(app, /async function salvarNotaLocal[\s\S]{0,500}window\._mpEdicaoGlobalBloqueada && !isVip/);
   assert.match(app, /if \(window\._mpEdicaoGlobalBloqueada && !isVip\) podeEditar = false/);
   assert.match(app, /n\._mpEditLockVersion = Number\(window\._mpEdicaoGlobalVersao \|\| 0\)/);
+  assert.match(sync, /lockVersion: Number\(nota\._mpEditLockVersion \|\| 0\)/);
 });
 
 test('servidor protege a configuração e bloqueia alterações directas às notas', () => {
