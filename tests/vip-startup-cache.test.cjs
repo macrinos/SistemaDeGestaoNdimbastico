@@ -166,10 +166,10 @@ test('cache de alunos e notas é isolada por ano lectivo', () => {
   const app = read('js/app.js');
   assert.match(app, /_anoAlunos: null/);
   assert.match(app, /_anoNotas: null/);
-  assert.match(app, /_memCache\\.\\_anoAlunos === _anoActivo/);
-  assert.match(app, /_memCache\\.\\_anoNotas === String\\(_anoActivo \\|\\| ''\\)/);
-  assert.match(app, /_memCache\\.\\_anoAlunos = _anoActivo/);
-  assert.match(app, /_memCache\\.\\_anoNotas = String\\(_anoActivo \\|\\| ''\\)/);
+  assert.match(app, /_memCache\._anoAlunos === _anoActivo/);
+  assert.match(app, /_memCache\._anoNotas === String\(_anoActivo \|\| ''\)/);
+  assert.match(app, /_memCache\._anoAlunos = _anoActivo/);
+  assert.match(app, /_memCache\._anoNotas = String\(_anoActivo \|\| ''\)/);
 });
 
 test('actualização de registo move-o entre caches de anos sem o manter no ano antigo', () => {
@@ -178,9 +178,9 @@ test('actualização de registo move-o entre caches de anos sem o manter no ano 
   const end = app.indexOf('window._sgeRemoverCacheRegisto = _sgeRemoverCacheRegisto;', start);
   const scope = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
-  assert.match(scope, /actualizarArray\\(cache\\.rows, cacheYear === ano\\)/);
-  assert.match(scope, /actualizarArray\\(_memCache\\[memKey\\], !activeYear \\|\\| ano === activeYear\\)/);
-  assert.match(scope, /for \\(const cache of _sgeAnoLectivoCache\\.values\\(\\)\\)/);
+  assert.match(scope, /actualizarArray\(cache\.rows, cacheYear === ano\)/);
+  assert.match(scope, /actualizarArray\(_memCache\[memKey\], !activeYear \|\| ano === activeYear\)/);
+  assert.match(scope, /for \(const cache of _sgeAnoLectivoCache\.values\(\)\)/);
 });
 
 test('histórico administrativo invalida a cache depois de persistir novos registos', () => {
@@ -191,7 +191,7 @@ test('histórico administrativo invalida a cache depois de persistir novos regis
   assert.ok(start >= 0 && end > start);
   assert.match(scope, /let persisted = false/);
   assert.match(scope, /persisted = true/);
-  assert.match(scope, /if \\(persisted && typeof window\\._sgeInvalidateAdminHistoryWindow/);
+  assert.match(scope, /if \(persisted && typeof window\._sgeInvalidateAdminHistoryWindow/);
 });
 
 test('alterações no Histórico Escolar invalidam apenas a geração da cache do utilizador', () => {
