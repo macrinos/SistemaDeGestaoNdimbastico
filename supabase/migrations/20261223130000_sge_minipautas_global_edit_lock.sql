@@ -142,6 +142,7 @@ declare
   v_fields jsonb;
   v_expected jsonb;
   v_lock_version bigint;
+  v_create_only boolean := false;
   v_current_lock_version bigint := 0;
   v_lock_blocked boolean := false;
   v_is_vip boolean := false;
@@ -194,6 +195,7 @@ begin
       raise exception 'A versão do bloqueio das Mini-Pautas é inválida.';
     end if;
     v_lock_version := coalesce(nullif(v_item ->> 'lockVersion', '')::bigint, 0);
+    v_create_only := coalesce((v_item ->> 'createOnly')::boolean, false);
 
     if v_id is null or v_aluno_id is null or v_disciplina is null or v_ano_lectivo is null then
       raise exception 'Uma nota da Mini-Pauta não identifica aluno, disciplina, ano lectivo e registo.';
@@ -207,8 +209,9 @@ begin
        or (v_fields - v_keys) <> '{}'::jsonb then
       raise exception 'A nota contém campos fora do trimestre seleccionado.';
     end if;
-    if v_expected is not null and (
-      jsonb_typeof(v_expected) is distinct from 'object'
+    if not v_create_only and (
+      v_expected is null
+      or jsonb_typeof(v_expected) is distinct from 'object'
       or not (v_expected ?& array(select jsonb_object_keys(v_fields)))
       or (v_expected - v_keys) <> '{}'::jsonb
     ) then
@@ -238,8 +241,8 @@ begin
     v_updated_by_role := nullif(v_item ->> 'updatedByRole', '');
 
     begin
-      if v_expected is null then
-        -- Sem valores anteriores, só é permitido criar uma nota nova.
+      if v_create_only then
+        -- A criação só é aceite se o identificador ainda não existir.
         -- Nunca actualizar um registo existente sem comparação optimista.
         insert into public.notas (id, data)
         values (
