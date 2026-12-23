@@ -148,6 +148,7 @@ window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!
 window._mpDesistidosBloqueados = false;
 // Bloqueio global da edição de notas nas Mini-Pautas, controlado pelo Admin VIP.
 window._mpEdicaoGlobalBloqueada = false;
+window._mpEdicaoGlobalVersao = 0;
 // Disponibilizar os handlers da palavra-passe desde o arranque do módulo.
 initChangePw();
 
@@ -4887,6 +4888,7 @@ async function saveNota(aid, disc, ano, campo, val, options) {
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   // Limpar 'rec' se 'ne' mudou (REC é override manual que o professor aplica depois)
   n._updatedAt = Date.now();
+  n._mpEditLockVersion = Number(window._mpEdicaoGlobalVersao || 0);
   let _resultadoGravacao;
   if(_localFirst){
     await dbPut('notas',n);
@@ -4984,6 +4986,7 @@ async function salvarNotaLocal(aid, disc, ano, campo, val) {
   n._updatedByName = currentUser ? (currentUser.nome || currentUser.email || 'Utilizador') : 'Sistema';
   n._updatedByRole = currentUser ? (currentUser.role || '') : 'system';
   n._updatedAt = Date.now();
+  n._mpEditLockVersion = Number(window._mpEdicaoGlobalVersao || 0);
   // dbPut aplica _syncPending e persiste a entrada na fila durável.
   // Não fazer getSession/upsert por cada campo: o botão envia as notas em lote.
   await dbPut('notas', n);
@@ -14333,8 +14336,10 @@ ${riscoHTML}
         else if (el.title === 'A edição das Mini-Pautas está bloqueada pelo Admin VIP.') el.title = '';
       });
     }
-    function _aplicarEstado(bloqueado, rerender) {
+    function _aplicarEstado(bloqueado, rerender, versao) {
       window._mpEdicaoGlobalBloqueada = !!bloqueado;
+      const versaoValida = Number(versao);
+      if (Number.isSafeInteger(versaoValida) && versaoValida >= 0) window._mpEdicaoGlobalVersao = versaoValida;
       _renderBtn();
       if (rerender) {
         const activePane = document.querySelector('.tab-pane.active');
@@ -14350,17 +14355,18 @@ ${riscoHTML}
       }
       const { db: _db, doc: _doc, collection: _col, setDoc: _setDoc } = SB;
       if (typeof _setDoc !== 'function') throw new Error('O serviço de gravação do Supabase não está disponível.');
-      const cfgObj = { k: cfgId, bloqueado: !!novoEstado, _updatedAt: Date.now(), updatedBy: String(currentUser.id || '') };
+      const cfgObj = { k: cfgId, bloqueado: !!novoEstado, versao: Number(window._mpEdicaoGlobalVersao || 0) + 1, _updatedAt: Date.now(), updatedBy: String(currentUser.id || '') };
       await _setDoc(_doc(_col(_db, 'cfg'), cfgId), cfgObj);
       await dbPut('cfg', cfgObj);
+      return cfgObj.versao;
     }
     if (btn) btn.addEventListener('click', async () => {
       if (saving || !_isVipAdmin()) return;
       const novoEstado = !window._mpEdicaoGlobalBloqueada;
       saving = true; _renderBtn();
       try {
-        await _persistirNoServidor(novoEstado);
-        _aplicarEstado(novoEstado, true);
+        const novaVersao = await _persistirNoServidor(novoEstado);
+        _aplicarEstado(novoEstado, true, novaVersao);
         toast(novoEstado
           ? '🔒 Edição de todas as Mini-Pautas bloqueada para professores e administradores não VIP.'
           : '🔓 Edição das Mini-Pautas desbloqueada. As permissões habituais foram repostas.',
@@ -14370,7 +14376,7 @@ ${riscoHTML}
       } finally { saving = false; _renderBtn(); }
     });
 
-    dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false); })
+    dbGet('cfg', cfgId).then(cfg => { if (!serverStateReceived) _aplicarEstado(!!(cfg && cfg.bloqueado), false, cfg && cfg.versao); })
       .catch(error => { console.warn('[Mini-Pautas] Não foi possível ler o bloqueio local:', error); _aplicarEstado(false, false); });
 
     function _iniciarListener() {
@@ -14387,7 +14393,7 @@ ${riscoHTML}
             } else if (snap && typeof snap.data === 'function') cfgData = snap.data();
             serverStateReceived = true;
             if (cfgData) await dbPut('cfg', { ...cfgData, k: cfgId }).catch(() => {});
-            _aplicarEstado(!!(cfgData && cfgData.bloqueado), true);
+            _aplicarEstado(!!(cfgData && cfgData.bloqueado), true, cfgData && cfgData.versao);
           } catch (error) { console.warn('[Mini-Pautas] Erro ao aplicar estado Realtime:', error); }
         }, error => {
           listenerFailed = true;
