@@ -9276,17 +9276,23 @@ async function loadPT(){
 
     let disciplinasComNota = 0;
     let disciplinasNegativas = 0;
+    let negativaPortugues = false;
+    let negativaMatematica = false;
     
     const cells = dd.map(d=>{
       const n = getN_map(notasMap, a.id, d, S.ano);
       const mt = n['mt'+tri];
-      if (mt === null) {
+      const mtNegativa = mt === null || mt < 10;
+      if (mtNegativa) {
         disciplinasNegativas++;
+        if (_normDisc(d) === 'Língua Portuguesa') negativaPortugues = true;
+        if (_normDisc(d) === 'Matemática') negativaMatematica = true;
+      }
+      if (mt === null) {
         return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">--<\/td>';
       } else {
         disciplinasComNota++;
         if (mt < 10) {
-          disciplinasNegativas++;
           return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#dc2626;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
         } else {
           return '<td style="text-align:center;vertical-align:middle;padding:4px 2px;color:#1d4ed8;font-weight:bold">'+mt.toFixed(2)+'<\/td>';
@@ -9297,10 +9303,10 @@ async function loadPT(){
     let sit;
     if (isDesistido) {
       sit = 'Desistido/a';
-    } else if (disciplinasNegativas > 0) {
-      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Não Apto/a' : 'Não Transita';
+    } else if (disciplinasNegativas >= 3 || (negativaPortugues && negativaMatematica)) {
+      sit = 'Não Apto';
     } else {
-      sit = (a.classe === '9' || a.classe === 'EJA2') ? 'Apto/a' : 'Transita';
+      sit = 'Apto';
     }
     
     const sitC = sit.includes('Não') || sit === 'Desistido/a' ? '#dc2626' : '#16a34a';
@@ -12185,8 +12191,10 @@ async function importarNotasExcel(file,config){
         const nome=String(row[2]||'').trim();
         if(!Number.isFinite(ordinal)||ordinal<=0||!nome)continue;
         const cols=triCols[String(config.tri)];
-        const mac=_sgeImportReadScore(row[cols[0]]);
+        const macOriginal=_sgeImportReadScore(row[cols[0]]);
         const npt=_sgeImportReadScore(row[cols[1]]);
+        // NPT sem MAC recebe MAC=4; linhas sem ambas as notas são ignoradas.
+        const mac=macOriginal===null&&npt!==null?4:macOriginal;
         if(mac===null&&npt===null)continue;
         allRows.push({sheet:sheetName,row:i+1,nome,processo:row[1],mac,npt});
       }
