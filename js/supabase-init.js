@@ -913,7 +913,7 @@ window.cleanSupabaseData = cleanSupabaseData;
     }
     const generationHeaders = { ..._supabaseClient.rest.headers };
     const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-    const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+    const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/(^|\s)sge-generation=\d+/g, '').trim();
     generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
     generationHeaders['x-sge-generation'] = String(generation);
     _supabaseClient.headers = generationHeaders;      _supabaseClient.rest.headers = generationHeaders;
@@ -921,6 +921,7 @@ window.cleanSupabaseData = cleanSupabaseData;
         _supabaseClient.functions.headers = { ...generationHeaders };
       }
     window._SGE_RESET_GENERATION = generation;
+    window._SGE_RESET_GENERATION_CHECKED_AT = Date.now();
     window._SGE_GENERATION_PENDING = false;
     console.log('[SGE-v6] Geração de segurança carregada:', generation);
   } catch (eGeneration) {
@@ -975,6 +976,11 @@ window.cleanSupabaseData = cleanSupabaseData;
   // 5. Verificar a BD em segundo plano. Não bloquear a inicialização do cliente.
   (async function _testarLigacaoSupabase() {
     try {
+      const { data: authState, error: authError } = await _supabaseClient.auth.getSession();
+      if (authError || !authState || !authState.session) {
+        console.info('[SGE-v6] Teste remoto de ligação adiado até existir uma sessão autenticada.');
+        return;
+      }
       const { error } = await _supabaseClient.from('cfg').select('id').limit(1);
       if (error) {
         if (error.code === '42P01') {
