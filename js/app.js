@@ -7871,7 +7871,8 @@ async function loadMP(){
         const vNow = inp.value === '' ? null : parseFloat(inp.value);
 
         // Validação em tempo real para o MAC (apenas marca vermelho se fora de range)
-        if (isMac2 && vNow !== null && vNow < 7 && vNow > 0) {
+        const mac4Importado2 = vNow === 4 && inp.dataset.mac4Auto === 'true';
+        if (isMac2 && vNow !== null && vNow < 7 && vNow > 0 && !mac4Importado2) {
           inp.style.borderColor = '#ef4444';
         } else if (isMac2) {
           inp.style.borderColor = '';
