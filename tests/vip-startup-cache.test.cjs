@@ -10,8 +10,8 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 test('alunos e notas permanecem em cache até uma alteração concreta', () => {
   const app = read('js/app.js');
-  assert.match(app, /if \(_memCache\.alunos\) \{/);
-  assert.match(app, /if \(_memCache\.notas\) \{/);
+  assert.match(app, /if \(_memCache\.alunos && _memCache\._anoAlunos === _anoActivo\)/);
+  assert.match(app, /if \(_memCache\.notas && _memCache\._anoNotas === String\(_anoActivo \|\| ''\)\)/);
   assert.doesNotMatch(app, /Date\.now\(\) - _memCache\._tsNotas\) < 1000/);
   assert.doesNotMatch(app, /Date\.now\(\) - _memCache\._tsAlunos\) < _CACHE_TTL/);
   assert.match(app, /_sgeActualizarCacheRegisto\(store, preparado\)/);
