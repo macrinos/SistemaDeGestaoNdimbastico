@@ -5,6 +5,8 @@
 var _notificacoes = [];
 var _notifLidas = new Set();
 var _notifCheckTimer = null;
+var _sgeAdminHistoryWindowPromise = null;
+var _sgeAdminHistoryWindowUserId = null;
 var _pendingNotasImportConfig = null;
 var _prazoCheckTimer = null;
 
@@ -138,6 +140,8 @@ let currentUser = null;
 let isVip = false;
 // Cache do roster declarado no topo para evitar Temporal Dead Zone durante o arranque.
 let _sgeTeacherRosterCache = null, _sgeTeacherRosterCacheAt = 0;
+let _sgeTeacherDashboardStatsDirty = true;
+let _sgeTeacherDashboardStatsSourceRaw = null;
 // Ponte segura para o módulo de autenticação Supabase, fora deste IIFE.
 window._sgeSetAuthUser = function(user) { currentUser = user || null; isVip = !!(user && user.role === 'admin' && user.isVip === true); window.currentUser = currentUser; const resetBtn = document.getElementById('btn-resetar-sistema'); if (resetBtn) resetBtn.style.display = (user && user.role === 'admin' && isVip) ? '' : 'none'; };
 // FIX3: Estado de bloqueio manual de notas dos desistidos (persistido na BD e sincronizado em tempo real)
@@ -435,7 +439,7 @@ const dbPutRemote = (store, obj) => dbPutInternal(store, obj, true);
 const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUpdatedAt, obj) => {
   await ensureDB();
   if (!DB.objectStoreNames.contains(store)) throw new Error('Store ' + store + ' não existe na IndexedDB.');
-  return new Promise((resolve, reject) => {
+  const matched = await new Promise((resolve, reject) => {
     let matched = false;
     let transaction;
     try {
@@ -459,6 +463,10 @@ const dbPutIfMutationMatches = async (store, key, expectedMutationId, expectedUp
       transaction.onabort = () => reject(transaction.error || new Error('A confirmação local da nota foi cancelada.'));
     } catch (error) { reject(error); }
   });
+  if (matched && (store === 'alunos' || store === 'notas') && typeof window._sgeActualizarCacheRegisto === 'function') {
+    window._sgeActualizarCacheRegisto(store, obj);
+  }
+  return matched;
 };
 window.dbPutIfMutationMatches = dbPutIfMutationMatches;
 const dbPut = (store, obj) => dbPutInternal(store, obj, false);
@@ -518,7 +526,8 @@ const _memCache = {
   alunos: null,  _tsAlunos: 0,
   notas:  null,  _tsNotas:  0
 };
-const _CACHE_TTL = 10000; // 10 segundos
+const _sgeDadosRevision = { alunos: 0, notas: 0 };
+// A cache só é reconstruída quando uma escrita/remoção concreta a altera.
 
 // Consulta explícita por ano lectivo. Não reutilizar os caches do ano activo
 // quando o fluxo precisa de comparar o ano anterior com o ano corrente.
@@ -528,7 +537,7 @@ async function _sgeGetRegistosAnoLectivo(store, anoLectivo) {
   if (!ano) throw new Error('Ano lectivo obrigatório para consultar dados históricos.');
   const cacheKey = store + '|' + ano;
   const cached = _sgeAnoLectivoCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < 5000) return cached.rows;
+  if (cached) return cached.rows;
 
   const cliente = window._SB && (
     window._SB._clientWrite || window._SB._client ||
@@ -584,7 +593,7 @@ window.getNotasAnoLectivo = getNotasAnoLectivo;
 
 // OPT-1+2: carregar alunos do ano activo via índice IDB (não dbAll)
 async function getAllAlunosAno() {
-  if (_memCache.alunos && (Date.now() - _memCache._tsAlunos) < _CACHE_TTL) {
+  if (_memCache.alunos) {
     return _memCache.alunos;
   }
   // Usar o ano activo de S (local) ou window.S; sem ano = devolver todos
@@ -615,7 +624,7 @@ async function getAllNotasAno() {
   // As pautas consomem exclusivamente a cache local. A recepção remota
   // é responsabilidade do motor incremental, evitando descarregar milhares
   // de notas sempre que se abre uma mini-pauta ou pauta.
-  if (_memCache.notas && (agora - _memCache._tsNotas) < 1000) {
+  if (_memCache.notas) {
     if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
     return _memCache.notas;
   }
@@ -640,8 +649,8 @@ async function getAllNotasAno() {
 
 // Invalidar cache quando dados mudam
 function _invalidarCache(store) {
-  if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; }
-  if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; }
+  if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; _sgeDadosRevision.alunos++; }
+  if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; _sgeDadosRevision.notas++; }
   if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
 window._invalidarCache = _invalidarCache;
@@ -650,6 +659,7 @@ function _sgeActualizarCacheRegisto(store, record) {
   if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
   const memKey = store === 'alunos' ? 'alunos' : 'notas';
   const ano = String(record.anoLectivo || '');
+  _sgeDadosRevision[store]++;
   const actualizarArray = rows => {
     if (!Array.isArray(rows)) return;
     const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
@@ -667,6 +677,7 @@ function _sgeActualizarCacheRegisto(store, record) {
 function _sgeRemoverCacheRegisto(store, record) {
   if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
   const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  _sgeDadosRevision[store]++;
   const actualizarArray = rows => {
     if (!Array.isArray(rows)) return;
     const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
@@ -828,8 +839,10 @@ async function gerarProcOpt() {
 
 // ── Carregar lista de professores na aba Definições ──
 window.addEventListener('focus',()=>{
-  _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
-  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active'))loadDefProfDiscs();
+  if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-professores.active')){
+    _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+    loadDefProfDiscs();
+  }
   if(currentUser&&currentUser.role==='admin'&&document.querySelector('#tab-users.active')){
     if(isVip&&window.SGEUserAdmin&&typeof window.SGEUserAdmin.loadUsers==='function')window.SGEUserAdmin.loadUsers();
     else loadUsers();
@@ -853,6 +866,8 @@ async function _sgeGetTeacherRoster(force) {
   if (data && data.error) throw new Error(data.error);
   const roster = data && data.roster && Array.isArray(data.roster.profs) ? data.roster : null;
   if (roster) {
+    const rosterRaw = JSON.stringify(roster);
+    if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) _sgeTeacherDashboardStatsDirty = true;
     _sgeTeacherRosterCache=roster; _sgeTeacherRosterCacheAt=Date.now();
     // Cache local partilhada com o módulo Gestão de Professores e disponível offline.
     try { localStorage.setItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm', JSON.stringify(roster)); }
@@ -1983,7 +1998,6 @@ async function _pollNotasTempoReal() {
       }
     }
     if (atualizadas > 0) {
-      _invalidarCache('notas');
       const tabsComNotas = ['minipautas', 'pautastrim', 'pautageral', 'conselho', 'boletim', 'estatistica', 'termos', 'certificados'];
       const activeTab = document.querySelector('.tab-pane.active');
       if (activeTab) {
@@ -2538,7 +2552,6 @@ async function _syncToSupabaseManual(silent) {
       throw new Error(falhasPendentes + ' operação(ões) continuam pendentes de envio.');
     }
 
-    _invalidarCache();
     if (ss) ss.textContent = '✅ Sincronização completa — ' +
       new Date().toLocaleTimeString('pt-AO');
     if (!silent) toast('✅ Sincronização concluída. Os dados locais e remotos foram reconciliados.', 'success', 5000);
@@ -3335,6 +3348,7 @@ function logAction(tipo, area, descricao, opcoes) {
     docId:    opcOpt.docId   || null,
   };
   _logQueue.push(entry);
+  if (typeof window._sgeInvalidateAdminHistoryWindow === 'function') window._sgeInvalidateAdminHistoryWindow();
   console.log('[historico]', tipo, '|', area, '|', descricao);
   _flushLogQueue();
 }
@@ -4692,7 +4706,6 @@ async function _guardarNotaNoServidor(nota) {
   const pendente = { ...nota, _syncPending: true };
   try {
     await dbPut('notas', pendente);
-    _invalidarCache('notas');
     if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
       window.DataManager.invalidar('notas');
     }
@@ -5649,6 +5662,8 @@ async function loadDash(){
     if (token !== _sgeDashboardRenderToken ||
         !document.getElementById('tab-dashboard')?.classList.contains('active')) return;
     renderDashCharts(alunos, notas);
+    try { await loadDashboardComparacaoTurmas(); }
+    catch (error) { console.warn('[SGE] Comparação de turmas indisponível:', error && error.message || error); }
 
     const _teacherStatsBox=document.getElementById('dash-professor-stats');
     const _teacherBreakdown=document.getElementById('dash-professor-breakdown');
@@ -5685,12 +5700,50 @@ async function loadDash(){
 
 function sv_inner(id,v){const e=$(id); if(e) e.textContent=v;}
 
+async function _sgeGetAdminHistoryWindow() {
+  const userId = String(currentUser && currentUser.id || '');
+  if (!userId) return [];
+  if (_sgeAdminHistoryWindowPromise && _sgeAdminHistoryWindowUserId === userId) return _sgeAdminHistoryWindowPromise;
+  _sgeAdminHistoryWindowUserId = userId;
+  _sgeAdminHistoryWindowPromise = (async () => {
+    await ensureDB();
+    const store = DB.transaction('historico', 'readonly').objectStore('historico');
+    if (!store.indexNames.contains('timestamp')) {
+      const all = await dbAll('historico');
+      return all.sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+    }
+    return new Promise((resolve, reject) => {
+      const rows = [];
+      let ownLogins = 0;
+      const request = store.index('timestamp').openCursor(null, 'prev');
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor || (ownLogins >= 2 && rows.length >= 30)) { resolve(rows); return; }
+        const item = cursor.value;
+        if (item) {
+          rows.push(item);
+          if (String(item.utilizadorId || '') === userId && item.tipo === 'login') ownLogins++;
+        }
+        cursor.continue();
+      };
+      request.onerror = () => reject(request.error || new Error('Não foi possível ler o histórico recente.'));
+    });
+  })().catch(error => {
+    _sgeAdminHistoryWindowPromise = null;
+    throw error;
+  });
+  return _sgeAdminHistoryWindowPromise;
+}
+window._sgeInvalidateAdminHistoryWindow = function() {
+  _sgeAdminHistoryWindowPromise = null;
+  _sgeAdminHistoryWindowUserId = null;
+};
+
 async function renderDashNotifications() {
   const cont = $('notif-list');
   if (!cont) return;
   try {
-    const hist = await dbAll('historico');
-    hist.sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
+    const hist = await _sgeGetAdminHistoryWindow();
     const recent = hist.slice(0, 30);
     if (!recent.length) {
       cont.innerHTML = '<div style="color:var(--tx3);padding:8px">Sem actividade recente.</div>';
@@ -7619,7 +7672,8 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  return found;
 }
 window._sgeGetMiniPautaTeachers = _sgeGetMiniPautaTeachers;
-async function _sgeLoadTeacherDashboardStats(){
+async function _sgeLoadTeacherDashboardStats(force){
+ if (!force && !_sgeTeacherDashboardStatsDirty) return;
  // O Menu Principal usa apenas a cópia local; nunca consulta manage-users ao abrir ou regressar ao painel.
  const roster=await _sgeLoadTeacherRoster(false, true);
  const profs=(roster&&Array.isArray(roster.profs)?roster.profs:[]).filter(p=>p&&(!p.func||p.func==='Professor'));
@@ -7633,15 +7687,21 @@ async function _sgeLoadTeacherDashboardStats(){
  sv_inner('ds-prof-turmas',total);
  const box=document.getElementById('ds-prof-list');
  if(box)box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
+ _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ _sgeTeacherDashboardStatsDirty = false;
 }
 
 window.addEventListener('focus',function(){
- _sgeTeacherRosterCache=null;_sgeTeacherRosterCacheAt=0;
+ const rosterRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
+ if (rosterRaw !== _sgeTeacherDashboardStatsSourceRaw) {
+  _sgeTeacherDashboardStatsDirty = true;
+  _sgeTeacherRosterCache = null; _sgeTeacherRosterCacheAt = 0;
+ }
  if(!currentUser)return;
- if(currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')){
+ if(currentUser.role==='admin'&&document.getElementById('tab-dashboard')?.classList.contains('active')&&_sgeTeacherDashboardStatsDirty){
   _sgeLoadTeacherDashboardStats().catch(e=>console.warn('[SGE] Estatísticas de professores:',e.message));
  }
- if(document.getElementById('tab-minipautas')?.classList.contains('active')){
+ if(currentUser.role==='teacher'&&document.getElementById('tab-minipautas')?.classList.contains('active')){
   window.__SGE_PAUTA_FORCE_PERMISSION_CHECK=true;
   loadMP().catch(e=>console.warn('[SGE] Validação da mini-pauta:',e.message));
  }
@@ -16393,12 +16453,7 @@ function renderNotifPanel() {
 // Verificar notificações
 async function verificarNotificacoes() {
   if (!currentUser) return;
-  // Não fazer fetch à BD se pausada ou offline — evita consumo de quota silencioso
-  if (_sbManualPaused || _isQuotaExcedida() || !isOnline) {
-    renderNotifPanel();
-    atualizarBadgeNotif();
-    return;
-  }
+  // O histórico é lido exclusivamente da cache IndexedDB; não depende da ligação.
   _carregarNotifLidas();
   const novas = [];
   const agora = Date.now();
@@ -16409,7 +16464,7 @@ async function verificarNotificacoes() {
     // ADMIN: Novas mensagens + novos acessos + edições de notas/dados
     // ════════════════════════════════════════════════════════════
     if (isAdmin) {
-      const historico = await dbAll('historico');
+      const historico = await _sgeGetAdminHistoryWindow();
       const ultimoLogin = (() => {
         const h = historico.filter(x => x.utilizadorId === currentUser.id && x.tipo === 'login')
                            .sort((a,b) => (b.timestamp||0) - (a.timestamp||0));
@@ -17274,12 +17329,16 @@ const _origLoadUsers = typeof loadUsers === 'function' ? loadUsers : null;
 // MÓDULO: DASHBOARD — COMPARAÇÃO ENTRE TURMAS
 // ═══════════════════════════════════════════════════════════════════════════
 
+let _sgeDashboardComparacaoCacheKey = null;
 async function loadDashboardComparacaoTurmas() {
   const container = document.getElementById('dash-comparacao-turmas');
   if (!container) return;
-  const alunos = await dbByIdx('alunos', 'ano', S.ano);
-  const notas = await getAllNotasAno(); // OPT-5
-  if (!alunos.length) { container.innerHTML = ''; return; }
+  const alunos = await getAllAlunosAno();
+  const notas = await getAllNotasAno();
+  const cacheKey = [String(S.ano || ''), _sgeDadosRevision.alunos, _sgeDadosRevision.notas].join('|');
+  if (_sgeDashboardComparacaoCacheKey === cacheKey) return;
+  const notasMap = _buildNotasMap(notas);
+  if (!alunos.length) { container.innerHTML = ''; _sgeDashboardComparacaoCacheKey = cacheKey; return; }
 
   // Agrupar por classe+turma
   const grupos = {};
@@ -17294,7 +17353,7 @@ async function loadDashboardComparacaoTurmas() {
     const medias = g.alunos.map(a => {
       const dd = discs(a);
       const mfds = dd.map(d => {
-        const n = getN(notas, a.id, d, S.ano);
+        const n = getN_map(notasMap, a.id, d, S.ano);
         const mfd=calcMFD(n.mt1,n.mt2,n.mt3);
         return _sgeNotaFinalOficial(a,d,n,S.ano,mfd,a.classe==='9'||a.classe==='EJA2');
       }).filter(v => v !== null);
@@ -17304,7 +17363,7 @@ async function loadDashboardComparacaoTurmas() {
     return { label: `${CLASSES_MAP[g.classe] || g.classe} – T.${g.turma}`, media: parseFloat(media.toFixed(2)), total: g.alunos.length };
   }).filter(s => s.media > 0).sort((a, b) => b.media - a.media).slice(0, 10);
 
-  if (!stats.length) { container.innerHTML = ''; return; }
+  if (!stats.length) { container.innerHTML = ''; _sgeDashboardComparacaoCacheKey = cacheKey; return; }
 
   const max = Math.max(...stats.map(s => s.media), 20);
   container.innerHTML = `
@@ -17330,6 +17389,7 @@ async function loadDashboardComparacaoTurmas() {
         }).join('')}
       </div>
     </div>`;
+  _sgeDashboardComparacaoCacheKey = cacheKey;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -17351,12 +17411,7 @@ iniciarSessaoUI = async function(user) {
   initProfilePersonalization();
   // Mostrar avatar
   if (user.fotoPerfil) _applySidebarAvatar(user.fotoPerfil);
-  // Carregar comparação de turmas no dashboard
-  _sgeScheduleIdle(() => {
-    if (document.getElementById('tab-dashboard')?.classList.contains('active')) {
-      return loadDashboardComparacaoTurmas();
-    }
-  }, 2500);
+  // A comparação é executada pelo mesmo ciclo idle do dashboard e reutiliza as caches locais.
 };
 
 // Patch loadDash para incluir comparação
