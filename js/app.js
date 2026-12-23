@@ -619,8 +619,6 @@ async function getAllAlunosAno() {
 async function getAllNotasAno() {
   const _anoActivo = (typeof S === 'object' && S && S.ano) ? S.ano
     : (window.S && window.S.ano) ? window.S.ano : '';
-  const agora = Date.now();
-
   // As pautas consomem exclusivamente a cache local. A recepção remota
   // é responsabilidade do motor incremental, evitando descarregar milhares
   // de notas sempre que se abre uma mini-pauta ou pauta.
