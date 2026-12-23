@@ -490,7 +490,6 @@
         localStorage.setItem(cursorKey, String(deltaInicial.cursor));
         localStorage.setItem(cacheVerificationKey, '1');
       } catch(_) {}
-      _invalidarCache();
       _setLastSyncAt(Date.now());
       _ultimaSyncCompleta = Date.now();
       _ultimaVerificacaoComparativa = Date.now();
@@ -664,7 +663,6 @@
       }
 
       if (!mudou) return;
-      _invalidarCache('notas');
 
       if (professoresQueAlteraram.size) {
         const nomes = [...professoresQueAlteraram].slice(0, 3).join(', ');
@@ -987,8 +985,8 @@
         try { window.applySettings(); } catch(e) {}
       }
       if (window.S && window.S.insignia) _aplicarInsignia(window.S.insignia);
-      _debounce('visibility-reload', () => _recarregarTabAtiva([_activeTabId()]), 200);
-      // Regressar à janela apenas reaplica a UI local; nunca inicia sincronização.
+      // Regressar à janela reaplica apenas a UI local. Os dados só são re-renderizados
+      // quando uma alteração pontual chega por Realtime ou quando o utilizador executa Sync.
     });
   }
 
@@ -1019,7 +1017,6 @@
           if (local && (!ano || String(local.anoLectivo || '') === ano)) {
             if (local._syncPending) return;
             await _dbDel('notas', id).catch(() => {});
-            _invalidarCache('notas');
             _debounce('reload-notas-live', () => _recarregarTabAtiva(['minipautas','pautastrim','pautageral','estatistica','boletim','dashboard']), 120);
           }
           return;
@@ -1065,7 +1062,6 @@
         await _dbPut('notas', { ...data, _syncPending: !!(local && local._syncPending) }).catch(error => {
           console.warn('[SGE-SYNC] Não foi possível aplicar nota recebida em tempo real:', id, error);
         });
-        _invalidarCache('notas');
         if (typeof window._sgeNotificarNotaActualizada === 'function') {
           window._sgeNotificarNotaActualizada(data, 'realtime');
         } else if (window.DataManager && typeof window.DataManager.onSupabaseChange === 'function') {
@@ -1547,8 +1543,6 @@
           await _dbDel('sync_deletions', item.id).catch(() => {});
         }
       }
-      _invalidarCache('alunos');
-      _invalidarCache('notas');
     }
 
     const grouped = new Map();
@@ -1664,7 +1658,9 @@
     if (cursorMax > Number(cursor || 0)) {
       try { localStorage.setItem(_syncChangeCursorKey(), String(cursorMax)); } catch(_) {}
     }
-    for (const store of alteradas) _invalidarCache(store);
+    if (alteradas.has('historico') && typeof window._sgeInvalidateAdminHistoryWindow === 'function') {
+      window._sgeInvalidateAdminHistoryWindow();
+    }
     if (alteradas.size) _recarregarTabAtiva([_activeTabId()]);
     return { ok: true, recebidos: total, aplicados, cursor: cursorMax, hasMore };
   }
@@ -2575,7 +2571,6 @@
       }
 
       if (enviados || limpos) {
-        _invalidarCache('notas');
         if (window.DataManager && typeof window.DataManager.invalidar === 'function') {
           window.DataManager.invalidar('notas');
         }
