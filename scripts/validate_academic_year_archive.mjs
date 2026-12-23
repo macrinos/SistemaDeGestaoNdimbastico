@@ -68,6 +68,7 @@ assert.ok(app.includes('ensureBackupZipLibrary') && app.includes("loadFeature('b
 assert.ok(app.includes('JSZipLib.loadAsync(file,{checkCRC32:true})'), 'A importação deve validar o CRC do ZIP.');
 assert.ok(index.includes('Criar Backup ZIP') && index.includes('Importar Backup ZIP') && index.includes('accept=".zip,application/zip"'), 'A interface deve aceitar e identificar ZIP.');
 assert.ok(index.includes('js/app.js?v=local-backup-zip-20261223'), 'A cache do módulo principal deve ser invalidada.');
+assert.ok(index.includes('js/sge-lazy-loader.js?v=tab-modules-v6-local-zip-20261223'), 'A cache do carregador lazy deve ser invalidada.');
 assert.ok(lazy.includes('js/academic-year-lifecycle.js?v=local-zip-20261223-v2'), 'A cache do módulo anual deve ser invalidada.');
 assert.ok(index.includes('js/sge-sync.js?v=vip-startup-cache-v2-20261223') && index.includes('js/mobile.js?v=20261222-partial-sync-notices'), 'As referências actuais dos módulos sync/mobile devem ser preservadas.');
 assert.equal((localMigration.match(/create or replace function public\./g)||[]).length,5, 'A migração deve definir as cinco RPCs locais.');
