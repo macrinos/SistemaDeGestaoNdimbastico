@@ -22,11 +22,17 @@ function canManageHistory(){
  const u=window.currentUser||{},roles=[u.profileRole,u.role].map(role=>String(role||'').toLowerCase());
  return roles.some(role=>role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
 }
+function invalidateStudentHistoryCacheForCurrentUser(){
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ try{localStorage.setItem('sge:academic-history:sync-generation:'+userId,String(Date.now()));}catch(_){}
+ studentHistoryMemoryCache.clear();
+}
 async function rpc(name,args){
  const client=sb();
  if(!client) throw new Error('A ligação autenticada ao Supabase ainda não está pronta.');
  const {data,error}=await client.rpc(name,args||{});
  if(error) throw new Error(error.message||('Falha em '+name));
+ if(name==='commit_academic_history_import_ready_rows'||name==='save_manual_academic_history_term')invalidateStudentHistoryCacheForCurrentUser();
  return data;
 }
 function currentYear(){return (window.S&&window.S.ano)||'';}
