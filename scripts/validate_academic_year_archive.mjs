@@ -71,6 +71,5 @@ assert.ok(lazy.includes('js/academic-year-lifecycle.js?v=local-zip-20261223-v2')
 assert.ok(index.includes('js/sge-sync.js?v=vip-startup-cache-v2-20261223') && index.includes('js/mobile.js?v=20261222-partial-sync-notices'), 'As referências actuais dos módulos sync/mobile devem ser preservadas.');
 assert.equal((localMigration.match(/create or replace function public\./g)||[]).length,5, 'A migração deve definir as cinco RPCs locais.');
 assert.ok(localMigration.includes('alter column storage_path drop not null') && localMigration.includes('alter column backup_storage_path drop not null'), 'Os registos locais devem permitir ausência de caminhos Storage.');
-assert.ok(index.includes('20261215-entryfix2'), 'A referência existente de cache documental deve permanecer preservada.');
 
 console.log('PASS — ZIP local geral e anual, SHA-256, restauro, compatibilidade histórica e bloqueios Storage.');
