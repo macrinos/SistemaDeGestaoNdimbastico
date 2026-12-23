@@ -178,7 +178,7 @@
     if (!button || loadedFeatures.has('import-modelo')) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    loadFeature('import-modelo', [...XLSX_LIB, ...JSZIP_LIB, 'js/sge-import-modelo.js?v=ordem-lista-20261221'])
+    loadFeature('import-modelo', [...XLSX_LIB, ...JSZIP_LIB, 'js/sge-import-modelo.js?v=import-idempotent-20261223'])
       .then(() => { if (button.isConnected) button.click(); })
       .catch(showLoadError);
   }, true);
