@@ -332,8 +332,21 @@ Deno.serve(async(req:Request)=>{
    if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de eliminar o professor."});
    const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||t.func==="Professor"));
    if(matches.length!==1)return response(404,{error:matches.length?"O identificador do professor não é único.":"Professor não encontrado na lista central."});
-   const teacher=matches[0],authUserId=str(teacher.authUserId,80);
+   const teacher=matches[0];
+   let authUserId=str(teacher.authUserId,80);
    let snapshots:any[]=[];
+   if(!authUserId){
+    // Recupera o vínculo apenas pelo identificador operacional exacto e único.
+    // Não usa nome/e-mail como aproximação e não altera o roster antes de validar Auth.
+    const {data:linked,error:linkedError}=await db.from("profiles").select("id,role,teacher_id").eq("teacher_id",teacherId).maybeSingle();
+    if(linkedError)throw linkedError;
+    if(linked){
+     const linkedId=str(linked.id,80);
+     if(!linkedId||String(linked.id)!==linkedId||linked.role!=="teacher"||String(linked.teacher_id||"")!==teacherId)
+      throw new Error("O perfil encontrado não confirma um vínculo inequívoco com este professor. Nada foi eliminado.");
+     authUserId=linkedId;
+    }
+   }
    if(authUserId){
     const {data:profile,error:profileError}=await db.from("profiles").select("id,role,teacher_id").eq("id",authUserId).maybeSingle();if(profileError)throw profileError;
     if(!profile||String(profile.id)!==authUserId||profile.role!=="teacher"||String(profile.teacher_id||"")!==teacherId)
@@ -343,9 +356,6 @@ Deno.serve(async(req:Request)=>{
     snapshots=await readAccountSnapshots(db,authUserId);
     if(!snapshots[0]?.row||String(snapshots[0].row.id)!==authUserId||snapshots[0].row.role!=="teacher"||String(snapshots[0].row.teacher_id||"")!==teacherId)
      throw new Error("O perfil de acesso não confirma o vínculo com este professor. Nada foi eliminado.");
-   }else{
-    const {data:linked,error:linkedError}=await db.from("profiles").select("id,role,teacher_id").eq("teacher_id",teacherId).maybeSingle();if(linkedError)throw linkedError;
-    if(linked)throw new Error("Existe uma conta ligada ao professor, mas o roster não contém o identificador dessa conta. Corrija o vínculo antes de eliminar.");
    }
    const next=JSON.parse(JSON.stringify(old.data));
    const nextTeacher=next.profs.find((t:any)=>t&&String(t.id)===teacherId);
