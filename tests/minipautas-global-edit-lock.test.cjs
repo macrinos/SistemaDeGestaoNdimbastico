@@ -31,6 +31,9 @@ test('bloqueio impede gravação local e gravação pela função comum', () => 
   assert.match(app, /if \(window\._mpEdicaoGlobalBloqueada && !isVip\) podeEditar = false/);
   assert.match(app, /n\._mpEditLockVersion = Number\(window\._mpEdicaoGlobalVersao \|\| 0\)/);
   assert.match(sync, /lockVersion: Number\(nota\._mpEditLockVersion \|\| 0\)/);
+  assert.match(sync, /createOnly: nota\._syncCreatePending === true/);
+  assert.match(app, /addEventListener\('sge-login-ok', _renderBtn\)/);
+  assert.match(app, /dbPutRemote\('cfg', \{ \.\.\.cfgData, k: cfgId \}\)/);
 });
 
 test('servidor protege a configuração e bloqueia alterações directas às notas', () => {
