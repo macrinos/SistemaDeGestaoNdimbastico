@@ -262,13 +262,12 @@
   // O servidor é a fonte de verdade; manter também alterações locais ainda pendentes.
   function combinarRegistosAlunos(remotos, locais) {
     var porId = new Map();
-    (locais || []).forEach(function (a) {
+    (remotos || []).forEach(function (a) {
       if (a && a.id) porId.set(String(a.id), a);
     });
-    (remotos || []).forEach(function (a) {
-      if (!a || !a.id) return;
-      var id = String(a.id), local = porId.get(id);
-      if (!local || !local._syncPending) porId.set(id, a);
+    (locais || []).forEach(function (a) {
+      if (!a || !a.id || !a._syncPending) return;
+      porId.set(String(a.id), a);
     });
     return Array.from(porId.values());
   }
