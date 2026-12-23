@@ -8,6 +8,7 @@ const labels:Record<string,string>={admin:"Administrador",director:"Director",su
 const url=Deno.env.get("SUPABASE_URL")!, anon=Deno.env.get("SUPABASE_ANON_KEY")!, service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const dbRead=createClient(url,service,{auth:{persistSession:false,autoRefreshToken:false}});
 const str=(v:unknown,n=160)=>String(v??"").trim().slice(0,n);
+function sameTimestamp(a:unknown,b:unknown){const left=Date.parse(String(a??"")),right=Date.parse(String(b??""));return Number.isFinite(left)&&Number.isFinite(right)&&left===right;}
 const arr=(v:unknown)=>Array.isArray(v)?[...new Set(v.map(x=>str(x,100)).filter(Boolean))].slice(0,100):[];
 // A conta VIP é uma identidade fixa do sistema; nunca depende de ser o perfil
 // mais antigo, pois datas de criação podem mudar durante recuperações/migrações.
@@ -328,7 +329,7 @@ Deno.serve(async(req:Request)=>{
    if(!teacherId||!expectedUpdatedAt)return response(400,{error:"Identificador do professor ou versão do roster em falta."});
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
-   if(String(old.updated_at||"")!==expectedUpdatedAt)return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de eliminar o professor."});
+   if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de eliminar o professor."});
    const matches=old.data.profs.filter((t:any)=>t&&String(t.id)===teacherId&&(!t.func||t.func==="Professor"));
    if(matches.length!==1)return response(404,{error:matches.length?"O identificador do professor não é único.":"Professor não encontrado na lista central."});
    const teacher=matches[0],authUserId=str(teacher.authUserId,80);
@@ -396,7 +397,7 @@ Deno.serve(async(req:Request)=>{
    if(!expectedUpdatedAt)return response(400,{error:"Versão do roster em falta."});
    const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
    if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
-   if(String(old.updated_at||"")!==expectedUpdatedAt)return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de limpar os horários."});
+   if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de limpar os horários."});
    const next=JSON.parse(JSON.stringify(old.data));
    let cleared=0;
    for(const teacher of next.profs){
