@@ -44,6 +44,7 @@ assert.ok(js.includes('await inspectArchiveByMeta({closure_id:lastClosureId,sha2
 assert.ok(js.includes("rpc('register_academic_year_archive_local'"), 'O registo final deve guardar apenas metadados no Supabase.');
 assert.ok(js.includes('downloadArchiveCopy'), 'O arquivo deve continuar descarregável depois de recarregar a página.');
 assert.ok(js.includes('new Set(actualPaths).size!==actualPaths.length'), 'A validação deve rejeitar ficheiros duplicados no ZIP.');
+assert.ok(js.includes('Este arquivo ZIP é descarregado localmente e não é enviado para o Supabase Storage.'), 'O LEIA-ME deve identificar o arquivo como local.');
 assert.ok(js.includes('parsed.length!==Number(entry.records)'), 'A validação deve confirmar as contagens dos JSON.');
 assert.ok(js.includes("rpc('begin_academic_year_restore_local'") && js.includes("rpc('commit_academic_year_restore_local'"), 'O restauro anual deve usar as RPCs locais.');
 assert.ok(js.includes("rpc('begin_academic_year_preventive_recovery_local'") && js.includes("rpc('commit_academic_year_preventive_recovery_local'"), 'A recuperação preventiva deve usar as RPCs locais.');
