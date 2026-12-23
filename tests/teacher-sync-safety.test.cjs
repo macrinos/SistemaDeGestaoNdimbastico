@@ -42,3 +42,40 @@ test('refreshRemote comunica falha e impede o envio subsequente', () => {
   assert.match(fn, /return true;/);
   assert.match(fn, /return false;/);
 });
+
+test('a eliminação de professor exige VIP, versão actual e vínculo exacto da conta', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  assert.match(source, /"delete_teacher","clear_teacher_schedules"/);
+  assert.ok(source.includes('if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."}'));
+  assert.match(source, /String\(old\.updated_at\|\|""\)!==expectedUpdatedAt/);
+  assert.ok(source.includes('profile.role!=="teacher"||String(profile.teacher_id||"")!==teacherId'));
+  assert.match(source, /auth\.admin\.deleteUser\(authUserId\)/);
+  assert.match(source, /restoreAccountSnapshots\(db,snapshots,authUserId\)/);
+});
+
+test('a eliminação preserva o horário como Sem professor e remove referências operacionais', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  assert.match(source, /nome:"Sem professor"/);
+  assert.match(source, /next\.profs=next\.profs\.filter/);
+  assert.match(source, /next\.forcaTrabalho=.*operacionalProfessorId/);
+  assert.match(source, /delete next\.dtm\[key\]/);
+});
+
+test('a limpeza global remove horários atribuídos e horários sem professor sem eliminar docentes', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
+  const at = source.indexOf('if(action==="clear_teacher_schedules")');
+  const end = source.indexOf('if(action==="save_teacher_roster")', at);
+  assert.ok(at >= 0 && end > at, 'Acção de limpeza global não encontrada.');
+  const action = source.slice(at, end);
+  assert.match(action, /teacher\.hor=Array\.from\(\{length:6\}/);
+  assert.match(action, /next\.hs=\[\]/);
+  assert.doesNotMatch(action, /next\.profs=next\.profs\.filter|deleteUser/);
+});
+
+test('os dois botões estão disponíveis nas abas correctas e exigem operação remota explícita', () => {
+  assert.match(html, /Eliminar professor e conta/);
+  assert.match(html, /Limpar todos os horários/);
+  assert.match(html, /window\.__SGE_DELETE_TEACHER/);
+  assert.match(html, /window\.__SGE_CLEAR_TEACHER_SCHEDULES/);
+  assert.match(html, /Existem alterações locais por sincronizar/);
+});
