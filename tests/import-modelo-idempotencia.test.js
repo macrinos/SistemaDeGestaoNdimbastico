@@ -48,6 +48,18 @@ test('alunos homónimos com processos diferentes continuam a ser distinguidos', 
   assert.equal(resultado.id, 'aluno-2');
 });
 
+test('um processo diferente não faz corresponder um homónimo já registado', () => {
+  const aluno = { id: 'aluno-existente', nome: 'Ana Silva', processo: '100/6', classe: '8', turma: 'A' };
+  const resultado = importar.encontrarAlunoExistente(
+    [aluno],
+    { nome: 'Ana Silva', processo: '999/6' },
+    { classe: '8', turma: 'A' },
+    {}
+  );
+
+  assert.equal(resultado, null);
+});
+
 test('o mesmo nome sem processo, na mesma turma, reutiliza o registo existente', () => {
   const aluno = { id: 'aluno-existente', nome: 'Ana Silva', processo: '', classe: '8', turma: 'A' };
   const resultado = importar.encontrarAlunoExistente(
