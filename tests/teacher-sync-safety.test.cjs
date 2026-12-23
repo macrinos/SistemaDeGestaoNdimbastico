@@ -62,8 +62,8 @@ test('as operações administrativas aceitam timestamps equivalentes e rejeitam 
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:17.353+00:00'), true);
   assert.equal(sameTimestamp('2026-12-23T21:41:17.353Z', '2026-12-23T21:41:18.353+00:00'), false);
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
-  assert.match(source, /function sameTimestamp\\(a:unknown,b:unknown\\)/);
-  assert.equal((source.match(/if\\(!sameTimestamp\\(old\\.updated_at,expectedUpdatedAt\\)\\)/g) || []).length, 2);
+  assert.match(source, /function sameTimestamp\(a:unknown,b:unknown\)/);
+  assert.equal((source.match(/if\(!sameTimestamp\(old\.updated_at,expectedUpdatedAt\)\)/g) || []).length, 2);
 });
 
 test('a eliminação preserva o horário como Sem professor e remove referências operacionais', () => {
