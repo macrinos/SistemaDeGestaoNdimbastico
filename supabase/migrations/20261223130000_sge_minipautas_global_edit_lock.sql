@@ -1,6 +1,12 @@
 -- Bloqueio global de edição das Mini-Pautas, exclusivo do Admin VIP.
 -- O estado fica em public.cfg e é propagado pelo mecanismo Realtime existente.
 
+insert into public.cfg (id, data)
+values ('minipautas_edicao_bloqueada', jsonb_build_object(
+  'k', 'minipautas_edicao_bloqueada', 'bloqueado', false, 'versao', 0
+))
+on conflict (id) do nothing;
+
 create or replace function private.enforce_minipauta_global_lock_cfg_vip()
 returns trigger
 language plpgsql
@@ -75,7 +81,8 @@ begin
          coalesce((c.data ->> 'versao')::bigint, 0)
     into v_bloqueado, v_versao_actual
   from public.cfg c
-  where c.id = 'minipautas_edicao_bloqueada';
+  where c.id = 'minipautas_edicao_bloqueada'
+  for share;
   if not coalesce(v_bloqueado, false) and coalesce(new.data ->> '_mpEditLockVersion', '0')::bigint = coalesce(v_versao_actual, 0) then
     return new;
   end if;
