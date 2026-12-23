@@ -14405,8 +14405,12 @@ ${riscoHTML}
         console.warn('[Mini-Pautas] Não foi possível iniciar listener do bloqueio global:', error);
       }
     }
+    // A identidade do utilizador é definida durante o login, depois da inicialização
+    // deste módulo. Reavaliar a visibilidade quando a sessão fica disponível.
+    window.addEventListener('sge-login-ok', _renderBtn);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
+    _renderBtn();
     _iniciarListener();
   })();
 
