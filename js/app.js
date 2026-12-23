@@ -523,8 +523,8 @@ async function dbByIdx(store, index, value) {
 
 // ── Cache em memória persistente durante a sessão ─────────────────────────
 const _memCache = {
-  alunos: null,  _tsAlunos: 0,
-  notas:  null,  _tsNotas:  0
+  alunos: null,  _tsAlunos: 0, _anoAlunos: null,
+  notas:  null,  _tsNotas:  0, _anoNotas: null
 };
 const _sgeDadosRevision = { alunos: 0, notas: 0 };
 // A cache só é reconstruída quando uma escrita/remoção concreta a altera.
@@ -593,12 +593,10 @@ window.getNotasAnoLectivo = getNotasAnoLectivo;
 
 // OPT-1+2: carregar alunos do ano activo via índice IDB (não dbAll)
 async function getAllAlunosAno() {
-  if (_memCache.alunos) {
-    return _memCache.alunos;
-  }
-  // Usar o ano activo de S (local) ou window.S; sem ano = devolver todos
-  const _anoActivo = (typeof S === 'object' && S && S.ano) ? S.ano
-    : (window.S && window.S.ano) ? window.S.ano : '';
+  // A cache é específica do ano lectivo; mudar o ano exige hidratar a respectiva lista.
+  const _anoActivo = String((typeof S === 'object' && S && S.ano)
+    ? S.ano : (window.S && window.S.ano) ? window.S.ano : '');
+  if (_memCache.alunos && _memCache._anoAlunos === _anoActivo) return _memCache.alunos;
   let res;
   try {
     if (_anoActivo) {
@@ -611,6 +609,7 @@ async function getAllAlunosAno() {
     if (_anoActivo) res = res.filter(a => a.anoLectivo === _anoActivo);
   }
   _memCache.alunos = Array.isArray(res) ? res : [];
+  _memCache._anoAlunos = _anoActivo;
   _memCache._tsAlunos = Date.now();
   return _memCache.alunos;
 }
@@ -622,7 +621,7 @@ async function getAllNotasAno() {
   // As pautas consomem exclusivamente a cache local. A recepção remota
   // é responsabilidade do motor incremental, evitando descarregar milhares
   // de notas sempre que se abre uma mini-pauta ou pauta.
-  if (_memCache.notas) {
+  if (_memCache.notas && _memCache._anoNotas === String(_anoActivo || '')) {
     if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
     return _memCache.notas;
   }
@@ -640,6 +639,7 @@ async function getAllNotasAno() {
     locais = locais.filter(n => String(n && n.anoLectivo || '') === String(_anoActivo));
   }
   _memCache.notas = Array.isArray(locais) ? locais : [];
+  _memCache._anoNotas = String(_anoActivo || '');
   _memCache._tsNotas = Date.now();
   if (_anoActivo) await _sgeCarregarDecisoesConselho(_anoActivo);
   return _memCache.notas;
@@ -647,48 +647,53 @@ async function getAllNotasAno() {
 
 // Invalidar cache quando dados mudam
 function _invalidarCache(store) {
-  if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._tsAlunos = 0; _sgeDadosRevision.alunos++; }
-  if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._tsNotas  = 0; _sgeDadosRevision.notas++; }
+  if (!store || store === 'alunos') { _memCache.alunos = null; _memCache._anoAlunos = null; _memCache._tsAlunos = 0; _sgeDadosRevision.alunos++; }
+  if (!store || store === 'notas')  { _memCache.notas  = null; _memCache._anoNotas = null; _memCache._tsNotas  = 0; _sgeDadosRevision.notas++; }
   if (!store || store === 'alunos' || store === 'notas') _sgeAnoLectivoCache.clear();
 }
-window._invalidarCache = _invalidarCache;
 
 function _sgeActualizarCacheRegisto(store, record) {
   if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
   const memKey = store === 'alunos' ? 'alunos' : 'notas';
+  const yearProp = store === 'alunos' ? '_anoAlunos' : '_anoNotas';
   const ano = String(record.anoLectivo || '');
+  const activeYear = String((typeof S === 'object' && S && S.ano) || (window.S && window.S.ano) || '');
   _sgeDadosRevision[store]++;
-  const actualizarArray = rows => {
+  const actualizarArray = (rows, incluir) => {
     if (!Array.isArray(rows)) return;
     const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
-    if (idx >= 0) rows[idx] = record;
-    else if (ano && String(S.ano || '') === ano) rows.push(record);
+    if (incluir) {
+      if (idx >= 0) rows[idx] = record;
+      else rows.push(record);
+    } else if (idx >= 0) {
+      rows.splice(idx, 1);
+    }
   };
-  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
-  if (ano) {
-    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
-    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
-  } else {
-    _invalidarCache(store);
+  // Só tocar na cache activa se ela representar o ano actualmente seleccionado.
+  if (Array.isArray(_memCache[memKey]) && _memCache[yearProp] === activeYear) {
+    actualizarArray(_memCache[memKey], !activeYear || ano === activeYear);
   }
+  // Um registo pode mudar de ano: removê-lo de qualquer cache antiga e
+  // inseri-lo exclusivamente na cache correspondente ao novo ano.
+  for (const [cacheKey, cache] of _sgeAnoLectivoCache) {
+    if (!cacheKey.startsWith(store + '|') || !cache || !Array.isArray(cache.rows)) continue;
+    const cacheYear = cacheKey.slice(store.length + 1);
+    actualizarArray(cache.rows, cacheYear === ano);
+  }
+  if (!ano) _invalidarCache(store);
 }
 function _sgeRemoverCacheRegisto(store, record) {
   if ((store !== 'alunos' && store !== 'notas') || !record || !record.id) return;
   const memKey = store === 'alunos' ? 'alunos' : 'notas';
   _sgeDadosRevision[store]++;
-  const actualizarArray = rows => {
+  const remover = rows => {
     if (!Array.isArray(rows)) return;
     const idx = rows.findIndex(x => x && String(x.id) === String(record.id));
     if (idx >= 0) rows.splice(idx, 1);
   };
-  if (Array.isArray(_memCache[memKey])) actualizarArray(_memCache[memKey]);
-  const ano = String(record.anoLectivo || '');
-  if (ano) {
-    const cache = _sgeAnoLectivoCache.get(store + '|' + ano);
-    if (cache && Array.isArray(cache.rows)) actualizarArray(cache.rows);
-  } else {
-    _invalidarCache(store);
-  }
+  if (Array.isArray(_memCache[memKey])) remover(_memCache[memKey]);
+  for (const cache of _sgeAnoLectivoCache.values()) if (cache && Array.isArray(cache.rows)) remover(cache.rows);
+  if (!record.anoLectivo) _invalidarCache(store);
 }
 window._sgeActualizarCacheRegisto = _sgeActualizarCacheRegisto;
 window._sgeRemoverCacheRegisto = _sgeRemoverCacheRegisto;
