@@ -22,11 +22,17 @@ function canManageHistory(){
  const u=window.currentUser||{},roles=[u.profileRole,u.role].map(role=>String(role||'').toLowerCase());
  return roles.some(role=>role==='admin'||['chefe_secretaria','secretario_administrativo','secretario_pedagogico'].includes(role));
 }
+function invalidateStudentHistoryCacheForCurrentUser(){
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ try{localStorage.setItem('sge:academic-history:sync-generation:'+userId,String(Date.now()));}catch(_){}
+ studentHistoryMemoryCache.clear();
+}
 async function rpc(name,args){
  const client=sb();
  if(!client) throw new Error('A ligação autenticada ao Supabase ainda não está pronta.');
  const {data,error}=await client.rpc(name,args||{});
  if(error) throw new Error(error.message||('Falha em '+name));
+ if(name==='commit_academic_history_import_ready_rows'||name==='save_manual_academic_history_term')invalidateStudentHistoryCacheForCurrentUser();
  return data;
 }
 function currentYear(){return (window.S&&window.S.ano)||'';}
@@ -1074,9 +1080,39 @@ async function restorePendingImports(options={}){
   if(target&&restoreToken===pendingRestoreSequence) await openImport(target.id);
  }catch(error){if(restoreToken!==pendingRestoreSequence)return;host.innerHTML='<strong>Importações por concluir</strong><p class="muted">Não foi possível recuperar a lista: '+esc(error.message)+'</p>';}
 }
-async function getStudentHistory(currentStudentId){
+const studentHistoryMemoryCache=new Map();
+function studentHistoryCacheContext(studentId){
+ const userId=String(window.currentUser&&window.currentUser.id||'anonymous').replace(/[^a-zA-Z0-9_-]/g,'_');
+ const studentKey=String(studentId||'').replace(/[^a-zA-Z0-9_-]/g,'_');
+ let generation='0';
+ try{generation=localStorage.getItem('sge:academic-history:sync-generation:'+userId)||'0';}catch(_){}
+ return {key:'__ah_student_history_'+userId+'_'+studentKey,generation};
+}
+async function getStudentHistory(currentStudentId,options){
+ const force=!!(options&&options.force),context=studentHistoryCacheContext(currentStudentId);
+ if(!force){
+  const memory=studentHistoryMemoryCache.get(context.key);
+  if(memory){
+   if(memory.generation===context.generation)return memory.records;
+  }
+  try{
+   const local=window.dbGet?await window.dbGet('cfg',context.key):null;
+   if(local&&Array.isArray(local.records)){
+    if(String(local.syncGeneration||'0')===context.generation||navigator.onLine===false){
+     studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
+     return local.records;
+    }
+   }
+  }catch(error){console.warn('[Histórico Escolar] Não foi possível ler a cache local do aluno:',error);}
+ }
  const data=await rpc('get_student_academic_history',{p_current_student_id:String(currentStudentId)});
- return Array.isArray(data)?data:[];
+ const records=Array.isArray(data)?data:[];
+ studentHistoryMemoryCache.set(context.key,{generation:context.generation,records});
+ if(window.dbPutRemote){
+  try{await window.dbPutRemote('cfg',{k:context.key,id:context.key,records,syncGeneration:context.generation,cachedAt:Date.now()});}
+  catch(error){console.warn('[Histórico Escolar] Não foi possível persistir a cache do aluno:',error);}
+ }
+ return records;
 }
 async function saveManualTermData(payload){
  if(!canManageHistory())throw new Error('Apenas a Administração ou a Secretaria podem editar o Histórico Escolar.');
@@ -1300,7 +1336,7 @@ async function renderStudentHistory(studentId,target){
  if(!host)return;
  host.innerHTML='<div class="card">A consultar o histórico escolar…</div>';
  try{
-  const records=await getStudentHistory(studentId);
+  const records=await getStudentHistory(studentId,{force:true});
   if(!records.length){host.innerHTML='<div class="card"><strong>Histórico Escolar</strong><p class="muted">Ainda não existe um histórico associado a este aluno. Reveja uma importação e associe a identidade ao aluno actual.</p></div>';return;}
   host.innerHTML='<div class="card"><div class="card-title">📚 Consultar Histórico Escolar</div>'+
    records.map(item=>{
@@ -1361,7 +1397,7 @@ function patchCertificateCalc(){
 
   // A consulta central é obrigatória quando o Certificado depende de classes
   // anteriores. Não emitir um documento aparentemente completo com cache vazia.
-  const history=await getStudentHistory(student.id);
+  const history=await getStudentHistory(student.id,{force:true});
   const currentYear=String(student.anoLectivo||'');
   const currentEnrollment=history.find(item=>
    String(item.enrollment?.school_year||'')===currentYear &&

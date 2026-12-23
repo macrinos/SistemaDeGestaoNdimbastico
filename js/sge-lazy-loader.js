@@ -53,7 +53,7 @@
     ...XLSX_LIB,
     'js/academic-history-matching.js?v=20261222-primeiro-nome-exacto',
     'js/academic-history-xlsm.js',
-    'js/academic-history.js?v=20261222-lazy-cert-patch-v2'
+    'js/academic-history.js?v=vip-history-cache-v2-20261223'
   ];
   const DOCS = ['js/documents-models.js'];
   const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
