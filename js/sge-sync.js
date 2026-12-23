@@ -1199,16 +1199,28 @@
         throw error;
       }
       let generationTimeout = null;
-      const generationResult = await Promise.race([
-        client.rpc('sge_get_reset_generation'),
-        new Promise((_, reject) => {
-          generationTimeout = setTimeout(() => {
-            const error = new Error('Tempo limite ao validar a geração de segurança.');
-            error.sgeTransient = true;
-            reject(error);
-          }, 5000);
-        })
-      ]).finally(() => clearTimeout(generationTimeout));
+      const initializedGeneration = Number(window._SGE_RESET_GENERATION);
+      const initializedAt = Number(window._SGE_RESET_GENERATION_CHECKED_AT || 0);
+      const hasFreshInitializationCheck =
+        window._SGE_GENERATION_PENDING === false &&
+        Number.isSafeInteger(initializedGeneration) &&
+        initializedGeneration >= 0 &&
+        Number.isFinite(initializedAt) &&
+        initializedAt > 0 &&
+        Date.now() >= initializedAt &&
+        Date.now() - initializedAt < _RESET_GENERATION_RECHECK_MS;
+      const generationResult = hasFreshInitializationCheck
+        ? { data: initializedGeneration, error: null }
+        : await Promise.race([
+            client.rpc('sge_get_reset_generation'),
+            new Promise((_, reject) => {
+              generationTimeout = setTimeout(() => {
+                const error = new Error('Tempo limite ao validar a geração de segurança.');
+                error.sgeTransient = true;
+                reject(error);
+              }, 5000);
+            })
+          ]).finally(() => clearTimeout(generationTimeout));
       const { data: serverGeneration, error: generationError } = generationResult;
       if (generationError) throw generationError;
       if (
@@ -1229,7 +1241,7 @@
       }
       const generationHeaders = { ...client.rest.headers };
       const clientInfoKey = Object.keys(generationHeaders).find(key => key.toLowerCase() === 'x-client-info') || 'X-Client-Info';
-      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/\s+sge-generation=\d+/g, '').trim();
+      const clientInfoBase = String(generationHeaders[clientInfoKey] || '').replace(/(^|\s)sge-generation=\d+/g, '').trim();
       generationHeaders[clientInfoKey] = (clientInfoBase + ' sge-generation=' + generation).trim();
       generationHeaders['x-sge-generation'] = String(generation);
       client.headers = generationHeaders;      client.rest.headers = generationHeaders;
