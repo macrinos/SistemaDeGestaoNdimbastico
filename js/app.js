@@ -277,6 +277,10 @@ function _applyUpgrades(db, e) {
     h.createIndex('utilizadorId','utilizadorId');
     h.createIndex('timestamp','timestamp');
     h.createIndex('area','area');
+  } else {
+    // Bases antigas já podem ter o store sem o índice usado pela leitura recente.
+    const h = e.target.transaction.objectStore('historico');
+    if (!h.indexNames.contains('timestamp')) h.createIndex('timestamp','timestamp');
   }
   // Remover os stores locais legados da funcionalidade descontinuada.
   ['comunicados_store','conversas_store','chat_store','conv_msgs_store'].forEach(name => {
@@ -302,7 +306,12 @@ const _SGE_REQUIRED_STORES = [
 ];
 
 function _dbHasRequiredStores(db) {
-  return !!db && _SGE_REQUIRED_STORES.every(name => db.objectStoreNames.contains(name));
+  if (!db || !_SGE_REQUIRED_STORES.every(name => db.objectStoreNames.contains(name))) return false;
+  try {
+    return db.transaction('historico', 'readonly').objectStore('historico').indexNames.contains('timestamp');
+  } catch (_) {
+    return false;
+  }
 }
 
 function _openDB(version) {
@@ -330,6 +339,8 @@ async function initDB() {
         const result = {
           version: db.version,
           missing: _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name)),
+          hasTimestampIndex: db.objectStoreNames.contains('historico')
+            && db.transaction('historico', 'readonly').objectStore('historico').indexNames.contains('timestamp'),
           hasLegacyCommunicationStores: legacyCommunicationStores.some(name => db.objectStoreNames.contains(name))
         };
         db.close();
@@ -339,9 +350,9 @@ async function initDB() {
       probe.onblocked = () => reject(new Error('A base de dados está bloqueada por outro separador.'));
     });
 
-    // Forçar upgrade se faltar algum store ou se ainda existirem stores legados de Comunicados.
-    const needsUpgrade = info.missing.length > 0 || info.hasLegacyCommunicationStores;
-    const targetVersion = Math.max(10, info.version + (needsUpgrade ? 1 : 0));
+    // Forçar upgrade se faltar algum store/índice ou se ainda existirem stores legados.
+    const needsUpgrade = info.missing.length > 0 || !info.hasTimestampIndex || info.hasLegacyCommunicationStores;
+    const targetVersion = Math.max(11, info.version + (needsUpgrade ? 1 : 0));
     const db = await _openDB(targetVersion);
     const missing = _SGE_REQUIRED_STORES.filter(name => !db.objectStoreNames.contains(name));
     if (missing.length) {
@@ -5731,7 +5742,8 @@ async function _sgeGetAdminHistoryWindow() {
       const request = store.index('timestamp').openCursor(null, 'prev');
       request.onsuccess = () => {
         const cursor = request.result;
-        if (!cursor || (ownLogins >= 2 && rows.length >= 30)) { resolve(rows); return; }
+        // Limite superior protege contas com poucos logins contra uma varredura ilimitada.
+        if (!cursor || (ownLogins >= 2 && rows.length >= 30) || rows.length >= 2000) { resolve(rows); return; }
         const item = cursor.value;
         if (item) {
           rows.push(item);
