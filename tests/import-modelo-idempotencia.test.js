@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const importar = require('../js/sge-import-modelo.js');
+
+test('a lista remota completa inclui alunos que ainda não existem na cache local', () => {
+  const remotos = [
+    { id: 'srv-1', nome: 'Ana Silva', processo: '100/6' },
+    { id: 'srv-2', nome: 'Bruno Pedro', processo: '101/6' }
+  ];
+  const locais = [{ id: 'srv-1', nome: 'Ana Silva antiga', processo: '100/6' }];
+  const combinados = importar.combinarRegistosAlunos(remotos, locais);
+
+  assert.deepEqual(combinados.map(a => a.id).sort(), ['srv-1', 'srv-2']);
+  assert.equal(combinados.find(a => a.id === 'srv-1').nome, 'Ana Silva');
+});
+
+test('uma alteração local ainda pendente prevalece sobre a cópia remota', () => {
+  const remotos = [{ id: 'srv-1', nome: 'Nome remoto', _updatedAt: 20 }];
+  const locais = [{ id: 'srv-1', nome: 'Nome local pendente', _syncPending: true, _updatedAt: 30 }];
+  const combinados = importar.combinarRegistosAlunos(remotos, locais);
+
+  assert.equal(combinados.length, 1);
+  assert.equal(combinados[0].nome, 'Nome local pendente');
+});
+
+test('a reimportação reutiliza o mesmo aluno pelo número de processo, mesmo já usado no lote', () => {
+  const aluno = { id: 'aluno-existente', nome: 'Ana Silva', processo: '100/6', classe: '8', turma: 'A' };
+  const resultado = importar.encontrarAlunoExistente(
+    [aluno],
+    { nome: 'Ana Silva', processo: '100 / 6' },
+    { classe: '8', turma: 'A' },
+    { 'aluno-existente': true }
+  );
+
+  assert.equal(resultado.id, 'aluno-existente');
+});
+
+test('alunos homónimos com processos diferentes continuam a ser distinguidos', () => {
+  const primeiro = { id: 'aluno-1', nome: 'Ana Silva', processo: '100/6', classe: '8', turma: 'A' };
+  const segundo = { id: 'aluno-2', nome: 'Ana Silva', processo: '200/6', classe: '8', turma: 'A' };
+  const resultado = importar.encontrarAlunoExistente(
+    [primeiro, segundo],
+    { nome: 'Ana Silva', processo: '200/6' },
+    { classe: '8', turma: 'A' },
+    { 'aluno-1': true }
+  );
+
+  assert.equal(resultado.id, 'aluno-2');
+});
+
+test('o mesmo nome sem processo, na mesma turma, reutiliza o registo existente', () => {
+  const aluno = { id: 'aluno-existente', nome: 'Ana Silva', processo: '', classe: '8', turma: 'A' };
+  const resultado = importar.encontrarAlunoExistente(
+    [aluno],
+    { nome: 'Ana Silva', processo: '' },
+    { classe: '8', turma: 'A' },
+    { 'aluno-existente': true }
+  );
+
+  assert.equal(resultado.id, 'aluno-existente');
+});
