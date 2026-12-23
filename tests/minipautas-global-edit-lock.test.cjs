@@ -44,6 +44,8 @@ test('servidor protege a configuração e bloqueia alterações directas às not
   assert.match(migration, /v_expected \?& array\(select jsonb_object_keys\(v_fields\)\)/i);
   assert.match(migration, /and not exists \([\s\S]*jsonb_object_keys\(v_fields\)/i);
   assert.match(migration, /on conflict \(id\) do nothing/i);
+  assert.match(migration, /v_create_only boolean := false/);
+  assert.match(migration, /if v_create_only then/);
   assert.doesNotMatch(migration, /coalesce\(n\.data -> v_keys\[1\]/i);
   assert.equal((migration.match(/for share;/gi) || []).length, 2);
   assert.equal((migration.match(/\$\$/g) || []).length, 4);
