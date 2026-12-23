@@ -175,7 +175,8 @@ begin
          coalesce((c.data ->> 'bloqueado')::boolean, false)
     into v_current_lock_version, v_lock_blocked
   from public.cfg c
-  where c.id = 'minipautas_edicao_bloqueada';
+  where c.id = 'minipautas_edicao_bloqueada'
+  for share;
   v_current_lock_version := coalesce(v_current_lock_version, 0);
   v_lock_blocked := coalesce(v_lock_blocked, false);
   v_is_vip := v_email = 'macrinondimba@gmail.com' and coalesce(private.is_admin(), false);
