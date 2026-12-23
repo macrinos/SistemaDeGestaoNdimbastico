@@ -41,6 +41,10 @@ test('servidor protege a configuração e bloqueia alterações directas às not
   assert.match(migration, /macrinondimba@gmail\.com/);
   assert.match(migration, /before insert or update on public\.notas/i);
   assert.match(migration, /v_lock_version <> v_current_lock_version/);
+  assert.match(migration, /v_expected \?& array\(select jsonb_object_keys\(v_fields\)\)/i);
+  assert.match(migration, /and not exists \([\s\S]*jsonb_object_keys\(v_fields\)/i);
+  assert.match(migration, /on conflict \(id\) do nothing/i);
+  assert.doesNotMatch(migration, /coalesce\(n\.data -> v_keys\[1\]/i);
   assert.equal((migration.match(/for share;/gi) || []).length, 2);
   assert.equal((migration.match(/\$\$/g) || []).length, 4);
   assert.equal((migration.match(/create or replace function/gi) || []).length, 3);
