@@ -194,6 +194,21 @@ test('histórico administrativo invalida a cache depois de persistir novos regis
   assert.match(scope, /if \(persisted && typeof window\._sgeInvalidateAdminHistoryWindow/);
 });
 
+
+test('bases IndexedDB existentes recebem o índice timestamp sem recriar o histórico', () => {
+  const app = read('js/app.js');
+  assert.match(app, /if \(!h\.indexNames\.contains\('timestamp'\)\) h\.createIndex\('timestamp','timestamp'\)/);
+  assert.match(app, /hasTimestampIndex:/);
+  assert.match(app, /!info\.hasTimestampIndex/);
+  assert.match(app, /Math\.max\(11, info\.version/);
+  assert.match(app, /indexNames\.contains\('timestamp'\)/);
+});
+
+test('cursor do histórico tem limite máximo quando não encontra dois logins', () => {
+  const app = read('js/app.js');
+  assert.match(app, /rows\.length >= 2000/);
+});
+
 test('alterações no Histórico Escolar invalidam apenas a geração da cache do utilizador', () => {
   const history = read('js/academic-history.js');
   assert.match(history, /function invalidateStudentHistoryCacheForCurrentUser\(\)/);
