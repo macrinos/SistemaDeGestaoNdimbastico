@@ -150,3 +150,21 @@ test('Histórico Escolar guarda histórico por utilizador/aluno e só o invalida
   assert.match(history, /getStudentHistory\(studentId,\{force:true\}\)/);
   assert.match(app, /sge:academic-history:sync-generation:/);
 });
+
+test('alterações locais e remotas actualizam a cache sem a reconstruir integralmente', () => {
+  const app = read('js/app.js');
+  const sync = read('js/sge-sync.js');
+  assert.match(app, /_sgeDadosRevision\[store\]\+\+/);
+  assert.match(app, /window\._sgeActualizarCacheRegisto\(store, obj\)/);
+  assert.match(sync, /_dbPut\('notas'/);
+  assert.doesNotMatch(sync, /for \(const store of alteradas\) _invalidarCache/);
+  assert.doesNotMatch(sync, /_invalidarCache\('notas'\)/);
+});
+
+test('alterações no Histórico Escolar invalidam apenas a geração da cache do utilizador', () => {
+  const history = read('js/academic-history.js');
+  assert.match(history, /function invalidateStudentHistoryCacheForCurrentUser\(\)/);
+  assert.match(history, /name==='commit_academic_history_import_ready_rows'/);
+  assert.match(history, /name==='save_manual_academic_history_term'/);
+  assert.match(history, /studentHistoryMemoryCache\.clear\(\)/);
+});
