@@ -7820,7 +7820,7 @@ async function loadMP(){
     const labelDes = isDesistido ? '<span style="font-size:9px;color:#f59e0b;margin-left:4px">[Desistido — edição desbloqueada pelo admin]</span>' : '';
     rows+='<tr style="'+rowStyle+'"><td style="text-align:center;padding:4px 2px">'+(i+1)+'</td>'
       +'<td style="padding:4px 4px">'+a.nome+labelDes+'</td>'
-      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+disabledAttr+'></td>'
+      +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(mac!==null?mac:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="mac'+tri+'" '+(Number(mac)===4&&npt!==null?'data-mac4-auto="true" ':'')+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="number" class="'+niClass+'" min="0" max="20" step="0.1" value="'+(npt!==null?npt:'')+'" placeholder="--" data-aid="'+a.id+'" data-campo="npt'+tri+'" '+disabledAttr+'></td>'
       +'<td style="text-align:center;padding:4px 2px"><input type="text" class="ni calc" value="'+(mt!=null?parseFloat(mt).toFixed(2):'--')+'" readonly id="mt-'+a.id+'-'+tri+'"></td>'
       +'</tr>';
@@ -7884,8 +7884,10 @@ async function loadMP(){
         const nptVal = nptInp && nptInp.value !== '' ? parseFloat(nptInp.value) : null;
 
         // Verificar se há erro de validação antes de calcular MT
-        const macError = macVal !== null && (macVal < 7 || macVal > 20);
-        const nptWithoutMac = nptVal !== null && nptVal > 0 && (macVal === null || macVal === 0);
+        const mac4Importado = !!(macInp && macInp.dataset.mac4Auto === 'true' && macVal === 4);
+        const macError = macVal !== null && ((macVal < 7 && !mac4Importado) || macVal > 20);
+        const nptWithoutMac = nptVal !== null && nptVal > 0
+          && (macVal === null || macVal === 0 || (macVal < 7 && !mac4Importado));
         
         const mtEl = $('mt-'+inp.dataset.aid+'-'+tri2);
         if (!macError && !nptWithoutMac) {
@@ -7911,7 +7913,8 @@ async function loadMP(){
         if (isMac) {
           // MAC: aceita vazio (se NPT tbm vazio) ou 7–20. Recusa 0 ou 1-6.
           if (v !== null) {
-            if (v < 7 || v > 20) {
+            const mac4Importado = v === 4 && inp.dataset.mac4Auto === 'true';
+            if ((v < 7 && !mac4Importado) || v > 20) {
               _mostrarErroNota(inp,
                 'MAC Inválido',
                 v === 0
@@ -7953,7 +7956,8 @@ async function loadMP(){
               if (mtEl2) mtEl2.value = '--';
               return;
             }
-            if (macValC < 7) {
+            const mac4Importado = macValC === 4 && macInpC.dataset.mac4Auto === 'true';
+            if (macValC < 7 && !mac4Importado) {
               _mostrarErroNota(inp,
                 'MAC Inválido para NPT',
                 'O MAC do aluno é <strong style="color:#ef4444">'+macValC+'</strong>, abaixo do mínimo de 7.<br><br><em style="color:#f97316">Aluno com NPT deve ter no mínimo MAC = 7.</em><br><br>Corrija o MAC antes de lançar o NPT.');
