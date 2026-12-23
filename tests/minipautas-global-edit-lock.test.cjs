@@ -28,6 +28,7 @@ test('bloqueio impede gravação local e gravação pela função comum', () => 
   assert.match(app, /async function saveNota[\s\S]{0,500}window\._mpEdicaoGlobalBloqueada && !isVip/);
   assert.match(app, /async function salvarNotaLocal[\s\S]{0,500}window\._mpEdicaoGlobalBloqueada && !isVip/);
   assert.match(app, /if \(window\._mpEdicaoGlobalBloqueada && !isVip\) podeEditar = false/);
+  assert.match(app, /n\._mpEditLockVersion = Number\(window\._mpEdicaoGlobalVersao \|\| 0\)/);
 });
 
 test('servidor protege a configuração e bloqueia alterações directas às notas', () => {
@@ -37,6 +38,8 @@ test('servidor protege a configuração e bloqueia alterações directas às not
   assert.match(migration, /auth\.jwt\(\) ->> 'email'/);
   assert.match(migration, /macrinondimba@gmail\.com/);
   assert.match(migration, /before insert or update on public\.notas/i);
+  assert.match(migration, /v_lock_version <> v_current_lock_version/);
+  assert.match(migration, /versao.*old\.data/s);
   assert.match(migration, /before insert or update or delete on public\.cfg/i);
 });
 
