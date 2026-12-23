@@ -14543,6 +14543,8 @@ ${riscoHTML}
     }
 
     // Aguardar inicialização real do Supabase ou regresso da ligação, sem polling.
+    window.addEventListener('sge-login-ok', _renderBtn);
+    document.getElementById('logout-btn')?.addEventListener('click', _renderBtn);
     window.addEventListener('supabase-ready', _iniciarListener);
     window.addEventListener('online', _iniciarListener);
     _iniciarListener();
