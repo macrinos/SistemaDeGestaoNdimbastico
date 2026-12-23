@@ -79,7 +79,7 @@
 <script defer src="js/angola-locations.js"></script>
 
 <!-- Lógica principal -->
-<script defer src="js/app.js?v=vip-startup-cache-v2-20261223"></script>
+<script defer src="js/app.js?v=minipautas-global-edit-lock-20261223"></script>
 <!-- Gestão do Ano Lectivo carregada apenas ao solicitar encerramento ou consulta de arquivos. -->
 <!-- Módulos de documentos e modelos carregados sob-demanda. -->
 <!-- Patch de migração Excel → Supabase (garante escrita directa ao servidor) -->
@@ -600,6 +600,7 @@
           <details class="mais-accoes">
             <summary aria-label="Abrir acções secundárias">Mais acções</summary>
             <div class="mais-accoes-menu">
+              <button class="btn btn-sm" id="btn-bloquear-edicao-mini-pautas" style="background:#f59e0b;color:#fff;display:none" title="Apenas o Admin VIP">🔒 Bloquear edição das Mini-Pautas</button>
               <button class="btn btn-sm admin-only" id="btn-editar-desistidos" style="background:#f59e0b;color:#fff;display:none" title="Apenas administradores">🔒 Bloquear edição dos Desistidos</button>
             </div>
           </details>
