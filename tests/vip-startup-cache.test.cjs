@@ -101,3 +101,52 @@ test('Realtime aplica apenas a nota alterada e mantém o merge de campos pendent
   assert.match(scope, /_dbPut\('notas'/);
   assert.doesNotMatch(scope, /select\('\*'\)/);
 });
+
+test('Mini-Pauta, Pauta Trimestral e Boletim reutilizam dados em cache e mapa de notas', () => {
+  const app = read('js/app.js');
+  for (const [name, startMarker] of [
+    ['Mini-Pauta', 'async function loadMP()'],
+    ['Pauta Trimestral', 'async function loadPT()'],
+    ['Boletim', 'async function loadBol(){']
+  ]) {
+    const start = app.indexOf(startMarker);
+    const candidates = [app.indexOf('\nasync function ', start + startMarker.length), app.indexOf('\nfunction ', start + startMarker.length)].filter(x => x >= 0);
+    const end = candidates.length ? Math.min(...candidates) : app.length;
+    const scope = app.slice(start, end);
+    assert.ok(start >= 0 && end > start, name + ' encontrada');
+    assert.match(scope, /getAllNotasAno\(\)/, name + ' usa cache de notas');
+    assert.match(scope, /_buildNotasMap\(notas\)/, name + ' cria mapa de notas');
+    assert.match(scope, /getN_map\(notasMap/, name + ' usa lookup indexado');
+  }
+});
+
+test('Cartões, Boletins, Termos e Estatística reutilizam a cache de alunos', () => {
+  const app = read('js/app.js');
+  for (const [name, startMarker] of [
+    ['Cartões', 'async function loadCart(){'],
+    ['Boletim', 'async function loadBol(){'],
+    ['Termos', 'async function loadTermos(){'],
+    ['Estatística', 'async function loadEst(){']
+  ]) {
+    const start = app.indexOf(startMarker);
+    const candidates = [app.indexOf('\nasync function ', start + startMarker.length), app.indexOf('\nfunction ', start + startMarker.length)].filter(x => x >= 0);
+    const end = candidates.length ? Math.min(...candidates) : app.length;
+    const scope = app.slice(start, end);
+    assert.ok(start >= 0 && end > start, name + ' encontrada');
+    assert.match(scope, /getAllAlunosAno\(\)/, name + ' usa cache de alunos');
+    assert.doesNotMatch(scope, /dbByIdx\('alunos','ano',S\.ano\)/, name + ' não relê directamente a IndexedDB');
+  }
+});
+
+test('Histórico Escolar guarda histórico por utilizador/aluno e só o invalida após Sync', () => {
+  const history = read('js/academic-history.js');
+  const app = read('js/app.js');
+  assert.match(history, /studentHistoryMemoryCache=new Map\(\)/);
+  assert.match(history, /window\.dbGet\('cfg',context\.key\)/);
+  assert.match(history, /window\.dbPutRemote\('cfg'/);
+  assert.match(history, /syncGeneration:context\.generation/);
+  assert.match(history, /navigator\.onLine===false/);
+  assert.match(history, /getStudentHistory\(student\.id,\{force:true\}\)/);
+  assert.match(history, /getStudentHistory\(studentId,\{force:true\}\)/);
+  assert.match(app, /sge:academic-history:sync-generation:/);
+});
