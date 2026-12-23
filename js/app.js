@@ -3315,6 +3315,7 @@ let _logFlushing = false;
 async function _flushLogQueue() {
   if (_logFlushing || !_logQueue.length) return;
   _logFlushing = true;
+  let persisted = false;
   while (_logQueue.length > 0) {
     const entry = _logQueue[0];
     try {
@@ -3322,6 +3323,7 @@ async function _flushLogQueue() {
         // Persistir primeiro no IndexedDB; o envio remoto fica reservado ao Sync.
         await dbPut('historico', entry);
         _logQueue.shift();
+        persisted = true;
       } else {
         break; // DB ainda não está pronta; preservar a entrada em memória.
       }
@@ -3333,6 +3335,11 @@ async function _flushLogQueue() {
     }
   }
   _logFlushing = false;
+  // Invalidar depois da persistência: logAction pode ter invalidado antes
+  // de a nova entrada estar disponível para o cursor descendente.
+  if (persisted && typeof window._sgeInvalidateAdminHistoryWindow === 'function') {
+    window._sgeInvalidateAdminHistoryWindow();
+  }
   // Não repetir automaticamente: as entradas ficam pendentes para o próximo Sync.
   if (_logQueue.length > 0) console.warn('[historico] Entradas aguardam persistência local/Sync explícito.');
 }
