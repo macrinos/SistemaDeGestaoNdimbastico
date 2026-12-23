@@ -48,7 +48,7 @@ const ALL_BTNS = [
   {id:'btn-concluir-ano',   label:'Concluir Ano Lectivo'},
   {id:'btn-gerir-professores', label:'Gerir Professores'},
   {id:'btn-anos-ant',       label:'Consultar Anos Anteriores'},
-  {id:'btn-backup',         label:'Fazer Backup'},
+  {id:'btn-backup',         label:'Fazer Backup ZIP'},
   {id:'btn-sync-cloud',     label:'Sincronizar com Supabase'},
   {id:'btn-lancar-ne',      label:'Lançar Nota do Exame (NE) — 9ª/EJA2'},
   {id:'btn-print-cert',     label:'Imprimir Certificados'},
@@ -12951,38 +12951,62 @@ async function exportarExcelTermo(){
 }
 
 // ========== BACKUP ==========
+async function ensureBackupZipLibrary(){
+ if(window.JSZip)return window.JSZip;
+ if(window.SGELazy&&typeof window.SGELazy.loadFeature==='function'){
+  await window.SGELazy.loadFeature('backup-zip',['https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js']);
+ }
+ if(!window.JSZip)throw new Error('A biblioteca ZIP não está disponível. Verifique a ligação e tente novamente.');
+ return window.JSZip;
+}
 async function backup(auto){
+  const JSZipLib=await ensureBackupZipLibrary();
   const alunos = await dbAll('alunos'), notas = await dbAll('notas'), users = await dbAll('users');
   const data = { v:4, ts:new Date().toISOString(), ano:S.ano, settings:S, alunos, notas, users };
-  const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'});
+  const payload=JSON.stringify(data,null,2);
+  const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
+  const sha256=Array.from(new Uint8Array(digestBytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const zip=new JSZipLib();
+  zip.file('backup.json',payload);
+  zip.file('manifest.json',JSON.stringify({format:'SGE_BACKUP_ZIP',schema_version:'1.0.0',created_at:data.ts,school_year:data.ano,payload:'backup.json',sha256,records:{alunos:alunos.length,notas:notas.length,users:users.length}},null,2));
+  const blob=await zip.generateAsync({type:'blob',compression:'DEFLATE',compressionOptions:{level:6}});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   const suffix = auto?'_auto_anoletivo':'';
-  a.download = 'sge_backup'+suffix+'_'+new Date().toISOString().slice(0,10)+'.json';
-  a.click(); URL.revokeObjectURL(url);
+  a.download = 'sge_backup'+suffix+'_'+new Date().toISOString().slice(0,10)+'.zip';
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
   S.bkpDate = new Date().toISOString(); await saveCfg();
-  if(!auto) { logAction('backup','sistema','Backup local realizado'); (window.toast||function(){})('Backup realizado!','success'); }
+  if(!auto) { logAction('backup','sistema','Backup ZIP local realizado'); (window.toast||function(){})('Backup ZIP realizado!','success'); }
   return true;
 }
 
 async function restaurar(file){
   if(!file) return;
-  if(!confirm('⚠️ Restaurar irá adicionar os dados do backup. Continua?')) return;
-  const r=new FileReader();
-  r.onload=async e=>{
-    try{
-      const data = JSON.parse(e.target.result);
-      for(const a of (data.alunos||[])) await dbPut('alunos', a);
-      for(const n of (data.notas||[])) await dbPut('notas', n);
-      for(const u of (data.users||[])) await dbPut('users', u);
-      if(data.settings){ S={...S,...data.settings}; await saveCfg(); applySettings(); }
-      scheduleAutoSync();
-      (window.toast||function(){})('Backup restaurado com sucesso!','success',5000);
-      loadDash();
-    }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
-  };
-  r.readAsText(file);
+  try{
+    const JSZipLib=await ensureBackupZipLibrary();
+    if(!/\.zip$/i.test(file.name||''))throw new Error('Seleccione um ficheiro ZIP de backup do SGE.');
+    const zip=await JSZipLib.loadAsync(file,{checkCRC32:true});
+    const manifestFile=zip.file('manifest.json'),payloadFile=zip.file('backup.json');
+    if(!manifestFile||!payloadFile)throw new Error('O ZIP não contém o manifesto e os dados do backup.');
+    const manifest=JSON.parse(await manifestFile.async('string'));
+    if(manifest.format!=='SGE_BACKUP_ZIP'||manifest.schema_version!=='1.0.0'||manifest.payload!=='backup.json'||!/^[0-9a-f]{64}$/.test(String(manifest.sha256||'')))throw new Error('Formato ou manifesto do backup incompatível.');
+    const payload=await payloadFile.async('string');
+    const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payload));
+    const sha256=Array.from(new Uint8Array(digestBytes),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(sha256!==manifest.sha256)throw new Error('A integridade SHA-256 do backup não foi confirmada.');
+    const data=JSON.parse(payload);
+    if(!data||data.v!==4||!Array.isArray(data.alunos)||!Array.isArray(data.notas)||!Array.isArray(data.users))throw new Error('O conteúdo do backup não corresponde ao formato SGE esperado.');
+    if(!confirm('⚠️ Restaurar irá adicionar os dados do backup ZIP ao sistema. Continua?'))return;
+    for(const a of data.alunos) await dbPut('alunos', a);
+    for(const n of data.notas) await dbPut('notas', n);
+    for(const u of data.users) await dbPut('users', u);
+    if(data.settings){ S={...S,...data.settings}; await saveCfg(); applySettings(); }
+    scheduleAutoSync();
+    (window.toast||function(){})('Backup ZIP restaurado com sucesso!','success',5000);
+    loadDash();
+  }catch(err){ (window.toast||function(){})('Erro: '+err.message,'error'); }
 }
 
 // ========== CABEÇALHO E ASSINATURAS ==========

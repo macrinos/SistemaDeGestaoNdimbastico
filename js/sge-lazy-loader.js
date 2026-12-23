@@ -56,7 +56,7 @@
     'js/academic-history.js?v=vip-history-cache-v2-20261223'
   ];
   const DOCS = ['js/documents-models.js'];
-  const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=lazy-year-lifecycle-v1-20261222'];
+  const YEAR_LIFECYCLE = [...JSZIP_LIB, 'js/academic-year-lifecycle.js?v=local-zip-20261223-v2'];
   const CHARTS = ['https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'];
   const MIGRATION_PATCH = ['js/sge-migration-patch.js?v=lazy-migration-patch-v1-20261222'];
   const PRINT = ['js/print-templates-78.js?v=ordem-lista-20261221'];
