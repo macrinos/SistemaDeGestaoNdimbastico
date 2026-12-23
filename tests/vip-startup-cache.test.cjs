@@ -179,7 +179,7 @@ test('actualização de registo move-o entre caches de anos sem o manter no ano 
   const scope = app.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.match(scope, /actualizarArray\(cache\.rows, cacheYear === ano\)/);
-  assert.match(scope, /actualizarArray\(_memCache\[memKey\], !activeYear \|\| ano === activeYear\)/);
+  assert.match(scope, /actualizarArray\(_memCache\[memKey\], !cachedYear \|\| ano === cachedYear\)/);
   assert.match(scope, /for \(const cache of _sgeAnoLectivoCache\.values\(\)\)/);
 });
 
