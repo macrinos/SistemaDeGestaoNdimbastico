@@ -41,7 +41,7 @@ test('servidor protege a configuração e bloqueia alterações directas às not
   assert.match(migration, /macrinondimba@gmail\.com/);
   assert.match(migration, /before insert or update on public\.notas/i);
   assert.match(migration, /v_lock_version <> v_current_lock_version/);
-  assert.match(migration, /for share;/i);
+  assert.equal((migration.match(/for share;/gi) || []).length, 2);
   assert.match(migration, /on conflict \(id\) do nothing/i);
   assert.match(migration, /versao.*old\.data/s);
   assert.match(migration, /before insert or update or delete on public\.cfg/i);
