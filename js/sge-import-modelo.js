@@ -255,6 +255,81 @@
     });
   }
 
+  function normalizarProcesso(v) {
+    return txt(v).toLowerCase().replace(/\\s+/g, '');
+  }
+
+  // O servidor é a fonte de verdade; manter também alterações locais ainda pendentes.
+  function combinarRegistosAlunos(remotos, locais) {
+    var porId = new Map();
+    (locais || []).forEach(function (a) {
+      if (a && a.id) porId.set(String(a.id), a);
+    });
+    (remotos || []).forEach(function (a) {
+      if (!a || !a.id) return;
+      var id = String(a.id), local = porId.get(id);
+      if (!local || !local._syncPending) porId.set(id, a);
+    });
+    return Array.from(porId.values());
+  }
+
+  // Correspondência determinística: processo exacto primeiro, depois turma/classe.
+  // Uma linha repetida da mesma pessoa reutiliza o mesmo ID, em vez de criar outro aluno.
+  function encontrarAlunoExistente(mesmos, f, bloco, usados) {
+    var processo = normalizarProcesso(f.processo);
+    if (processo) {
+      var porProcesso = mesmos.filter(function (a) {
+        return normalizarProcesso(a.processo) === processo;
+      })[0];
+      if (porProcesso) return porProcesso;
+    }
+    var livres = mesmos.filter(function (a) { return !usados[a.id]; });
+    var daqui = livres.filter(function (a) {
+      return a.classe === bloco.classe && a.turma === bloco.turma;
+    })[0];
+    if (daqui) return daqui;
+    if (livres.length) return livres[0];
+    if (mesmos.length && (!processo || mesmos.some(function (a) {
+      return normalizarProcesso(a.processo) === processo;
+    }))) return mesmos[0];
+    return null;
+  }
+
+  async function carregarAlunosRemotos(anoLectivo) {
+    var cloud = W._SB || {};
+    var cliente = cloud._clientWrite || cloud._client ||
+      (cloud.db && (cloud.db._supabaseClientWrite || cloud.db._supabaseClient));
+    if (!cliente || typeof cliente.from !== 'function') {
+      throw new Error('Não foi possível confirmar os alunos existentes no servidor. Verifique a ligação ao Supabase e tente novamente.');
+    }
+    if (W.navigator && W.navigator.onLine === false || W.__SGE_OFFLINE_MODE) {
+      throw new Error('A importação exige ligação ao servidor para impedir duplicações. Ligue a Internet e tente novamente.');
+    }
+
+    var rows = [], ids = new Set(), from = 0, pageSize = 1000, maxRows = 50000;
+    while (true) {
+      var resposta = await cliente.from('alunos').select('id,data')
+        .filter('data->>anoLectivo', 'eq', String(anoLectivo))
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (resposta.error) {
+        throw new Error('Não foi possível confirmar os alunos existentes no servidor: ' + (resposta.error.message || resposta.error));
+      }
+      var pagina = Array.isArray(resposta.data) ? resposta.data : [];
+      pagina.forEach(function (row) {
+        if (!row || !row.id || !row.data || ids.has(String(row.id))) return;
+        ids.add(String(row.id));
+        rows.push(Object.assign({}, row.data, { id: String(row.id) }));
+      });
+      if (pagina.length < pageSize) break;
+      from += pagina.length;
+      if (rows.length >= maxRows) {
+        throw new Error('A lista de alunos excede o limite de segurança da importação. Não foram feitas alterações.');
+      }
+    }
+    return rows;
+  }
+
   /** Estatísticas e avisos por bloco. */
   function resumirBloco(b) {
     var r = { total: b.alunos.length, M: 0, F: 0, vez: {}, lingua: {}, semProcesso: 0, semVez: 0, semGenero: 0, semLingua: 0 };
@@ -284,7 +359,8 @@
 
   var API = {
     norm: norm, mapClasse: mapClasse, mapTurno: mapTurno, mapLingua: mapLingua, mapVez: mapVez,
-    extrairCaixas: extrairCaixas, ordenarComoNoExcel: ordenarComoNoExcel, numerarTurma: numerarTurma, lerModelo: lerModelo, resumirBloco: resumirBloco, processosRepetidos: processosRepetidos
+    extrairCaixas: extrairCaixas, ordenarComoNoExcel: ordenarComoNoExcel, numerarTurma: numerarTurma, lerModelo: lerModelo, resumirBloco: resumirBloco, processosRepetidos: processosRepetidos,
+    normalizarProcesso: normalizarProcesso, combinarRegistosAlunos: combinarRegistosAlunos, encontrarAlunoExistente: encontrarAlunoExistente
   };
 
   if (typeof module === 'object' && module.exports) { module.exports = API; }
@@ -538,7 +614,12 @@
       if (typeof W.ensureDB !== 'function') throw new Error('A inicialização da base de dados não está disponível. Actualize a página.');
       await W.ensureDB();
       if (W._invalidarCache) W._invalidarCache('alunos');
-      var existentes = await W.getAllAlunosAno();
+      // Não confiar apenas na IndexedDB: pode estar desactualizada ou incompleta.
+      // Consultar primeiro a lista remota e conciliá-la com alterações locais pendentes.
+      var remotos = await carregarAlunosRemotos(S.ano);
+      var locais = await W.getAllAlunosAno();
+      var existentes = combinarRegistosAlunos(remotos, locais);
+      var idsLocais = new Set((locais || []).filter(function (a) { return a && a.id; }).map(function (a) { return String(a.id); }));
       var porNome = {};
       existentes.forEach(function (a) { (porNome[norm(a.nome)] = porNome[norm(a.nome)] || []).push(a); });
       var usados = {}, ordemTurmas = [];
@@ -552,13 +633,9 @@
         ordemTurmas.push(ot0);
         for (var ai = 0; ai < b.alunos.length; ai++) {
           var f = b.alunos[ai], nk = norm(f.nome);
-          // Homónimos: cada registo existente só corresponde a uma linha do ficheiro.
+          // O mesmo aluno pode já existir no servidor mesmo que ainda não esteja na cache local.
           var mesmos = porNome[nk] || [];
-          var livres = mesmos.filter(function (a) { return !usados[a.id]; });
-          var daqui = livres.filter(function (a) { return a.classe === b.classe && a.turma === b.turma; });
-          var ex = (f.processo && livres.filter(function (a) { return a.processo === f.processo; })[0]) || daqui[0] || livres[0];
-          // Mesma linha repetida no ficheiro (sem nº de processo diferente) → não duplicar.
-          if (!ex && mesmos.length && (!f.processo || mesmos.some(function (a) { return a.processo === f.processo; }))) ex = mesmos[0];
+          var ex = encontrarAlunoExistente(mesmos, f, b, usados);
           var homonimo = !ex && mesmos.length > 0;
           var vez = f.vez || '1ª', repetente = vez !== '1ª';
           var processo = f.processo;
@@ -572,7 +649,14 @@
               ex._updatedAt = Date.now();
               await W.dbPut('alunos', ex); registosParaSupabase.push(ex);
               t.actualizados++; rel.actualizados++;
-            } else { registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++; }
+            } else {
+              // Garantir que um registo encontrado apenas no servidor também fica disponível localmente.
+              if (!idsLocais.has(String(ex.id)) && typeof W.dbPutRemote === 'function') {
+                await W.dbPutRemote('alunos', ex);
+                idsLocais.add(String(ex.id));
+              }
+              registosParaSupabase.push(ex); t.ignorados++; rel.ignorados++;
+            }
             usados[ex.id] = 1;
             if (ex.classe === b.classe && ex.turma === b.turma) ot0.ids.push(ex.id);
             else rel.noutraTurma++;
@@ -591,6 +675,7 @@
             };
             await W.dbPut('alunos', obj); registosParaSupabase.push(obj);
             (porNome[nk] = porNome[nk] || []).push(obj);
+            existentes.push(obj);
             usados[obj.id] = 1; ot0.ids.push(obj.id);
             t.criados++; rel.criados++;
           }
@@ -605,7 +690,8 @@
       }
       // Gravar a ordem do Excel: é esta numeração que todas as listas e mapas seguem.
       if (W._invalidarCache) W._invalidarCache('alunos');
-      var actuais = await W.getAllAlunosAno();
+      // A ordenação usa a lista completa confirmada no servidor, mais os novos/pêndentes locais.
+      var actuais = existentes;
       for (var oi = 0; oi < ordemTurmas.length; oi++) {
         var ot = ordemTurmas[oi];
         var daTurma = actuais.filter(function (a) { return a.classe === ot.classe && a.turma === ot.turma && a.anoLectivo === S.ano; });
