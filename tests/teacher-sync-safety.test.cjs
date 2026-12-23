@@ -46,7 +46,7 @@ test('refreshRemote comunica falha e impede o envio subsequente', () => {
 test('a eliminação de professor exige VIP, versão actual e vínculo exacto da conta', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(source, /"delete_teacher","clear_teacher_schedules"/);
-  assert.match(source, /if\(!isVip\)return response\(403,\{error:"Apenas o Administrador VIP pode eliminar professores\."/);
+  assert.ok(source.includes('if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."}'));
   assert.match(source, /String\(old\.updated_at\|\|"\)!==expectedUpdatedAt/);
   assert.ok(source.includes('profile.role!=="teacher"||String(profile.teacher_id||"")!==teacherId'));
   assert.match(source, /auth\.admin\.deleteUser\(authUserId\)/);
