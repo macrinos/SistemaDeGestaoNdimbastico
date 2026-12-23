@@ -1084,17 +1084,14 @@ function studentHistoryCacheContext(studentId){
 }
 async function getStudentHistory(currentStudentId,options){
  const force=!!(options&&options.force),context=studentHistoryCacheContext(currentStudentId);
- let staleCache=null;
  if(!force){
   const memory=studentHistoryMemoryCache.get(context.key);
   if(memory){
-   staleCache=memory.records;
    if(memory.generation===context.generation)return memory.records;
   }
   try{
    const local=window.dbGet?await window.dbGet('cfg',context.key):null;
    if(local&&Array.isArray(local.records)){
-    staleCache=local.records;
     if(String(local.syncGeneration||'0')===context.generation||navigator.onLine===false){
      studentHistoryMemoryCache.set(context.key,{generation:String(local.syncGeneration||'0'),records:local.records});
      return local.records;
