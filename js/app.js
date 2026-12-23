@@ -11348,9 +11348,23 @@ async function _gerarPacoteInterno(anoSel, chkLista, chkPT, chkPG, chkMP, chkTer
         logP('📈 Pauta T'+tri+': '+cls_l+' T'+turma_l+'...');
         let ptRows = '';
         for (let i=0; i<g.alunos.length; i++) {
-          const a=g.alunos[i]; let neg=0,sem=0;
-          const cells=dd.map(d=>{ const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel); const mt=n['mt'+tri]; if(mt===null){sem++;return'<td style="text-align:center">--</td>';} if(mt<10)neg++; return`<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`; }).join('');
-          let sit; if(sem>=5)sit='Desistido/a'; else if(neg>0)sit=(g.classe==='9'||g.classe==='EJA2')?'Não Apto/a':'Não Transita'; else sit=(g.classe==='9'||g.classe==='EJA2')?'Apto/a':'Transita';
+          const a=g.alunos[i];
+          let neg=0, negativaPortugues=false, negativaMatematica=false;
+          const isDesistido=_sgeAlunoDesistidoPorNotas(a,dd,todasNotas,anoSel,false);
+          const cells=dd.map(d=>{
+            const n=(window.getN||function(){return {mt1:null,mt2:null,mt3:null}})(todasNotas,a.id,d,anoSel);
+            const mt=n['mt'+tri];
+            const negativa=mt===null||mt===undefined||mt<10;
+            if(negativa){
+              neg++;
+              if(_normDisc(d)==='Língua Portuguesa')negativaPortugues=true;
+              if(_normDisc(d)==='Matemática')negativaMatematica=true;
+            }
+            if(mt===null||mt===undefined)return '<td style="text-align:center">--</td>';
+            return `<td style="text-align:center;color:${mt<10?'#dc2626':'#111'}">${parseFloat(mt).toFixed(2)}</td>`;
+          }).join('');
+          const sit=isDesistido?'Desistido/a':
+            (neg>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
           const sitC=(sit.includes('Não')||sit==='Desistido/a')?'#dc2626':'#15803d';
           ptRows+=`<tr><td style="text-align:center">${i+1}</td><td>${(a.nome||'').replace(/</g,'&lt;')}</td>${cells}<td style="text-align:center;font-weight:700;color:${sitC};font-size:8px">${sit}</td></tr>`;
         }
@@ -12214,7 +12228,9 @@ async function importarNotasExcel(file,config){
       }
     }
     if(!allRows.length){
-      toast('O ficheiro foi lido, mas não contém notas MAC/NPT preenchidas no trimestre seleccionado. Nenhuma nota foi alterada.','warning',6500);
+      toast(invalidInput
+        ? 'Nenhuma linha válida para importar. '+invalidInput+' registo(s) continham notas MAC/NPT inválidas; nenhuma nota foi alterada.'
+        : 'O ficheiro foi lido, mas não contém notas MAC/NPT preenchidas no trimestre seleccionado. Nenhuma nota foi alterada.','warning',6500);
       return;
     }
     const alunos=(await dbByIdx('alunos','ano',config.ano)).filter(a=>_sgeNormalizeClass(a.classe)===_sgeNormalizeClass(config.classe));
@@ -12800,22 +12816,26 @@ async function exportarExcelPT(){
   aoa.push([]);
   // Cabeçalho das colunas
   aoa.push(['#','Nome do Aluno',...dd.map(d=>d+' (MT'+tri+')'),'Situação']);
-  // Linhas de alunos
+  // Linhas de alunos — mesma regra da pauta trimestral apresentada no ecrã.
   for(let i=0;i<alunos.length;i++){
     const a=alunos[i];
-    let negD=0, semN=0;
+    let negD=0, negativaPortugues=false, negativaMatematica=false;
+    const isDesistido=_sgeAlunoDesistidoPorNotas(a,dd,notas,S.ano,false);
     const cells=dd.map(d=>{
       const n=getN(notas,a.id,d,S.ano);
       const mt=n['mt'+tri];
-      if(mt===null){ semN++; return '--'; }
-      if(mt<10) negD++;
+      const negativa=mt===null||mt===undefined||mt<10;
+      if(negativa){
+        negD++;
+        if(_normDisc(d)==='Língua Portuguesa')negativaPortugues=true;
+        if(_normDisc(d)==='Matemática')negativaMatematica=true;
+      }
+      if(mt===null||mt===undefined)return '--';
       return parseFloat(mt).toFixed(2);
     });
-    let sit;
-    if(semN>=5) sit='Desistido/a';
-    else if(negD>0) sit=(a.classe==='9'||a.classe==='EJA2')?'Não Apto/a':'Não Transita';
-    else sit=(a.classe==='9'||a.classe==='EJA2')?'Apto/a':'Transita';
-    aoa.push([i+1, a.nome, ...cells, sit]);
+    const sit=isDesistido?'Desistido/a':
+      (negD>=3||(negativaPortugues&&negativaMatematica))?'Não Apto':'Apto';
+    aoa.push([i+1,a.nome,...cells,sit]);
   }
   // Assinaturas
   aoa.push([]);
