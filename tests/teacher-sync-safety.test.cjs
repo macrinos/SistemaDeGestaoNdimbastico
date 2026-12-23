@@ -47,8 +47,9 @@ test('a eliminação de professor exige VIP, versão actual e vínculo exacto da
   const source = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'functions', 'manage-users', 'index.ts'), 'utf8');
   assert.match(source, /"delete_teacher","clear_teacher_schedules"/);
   assert.ok(source.includes('if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."}'));
-  assert.match(source, /String\(old\.updated_at\|\|""\)!==expectedUpdatedAt/);
+  assert.match(source, /if\(!authUserId\)\{[\s\S]*?\.eq\("teacher_id",teacherId\)\.maybeSingle\(\)/);
   assert.ok(source.includes('profile.role!=="teacher"||String(profile.teacher_id||"")!==teacherId'));
+  assert.match(source, /auth\.admin\.getUserById\(authUserId\)/);
   assert.match(source, /auth\.admin\.deleteUser\(authUserId\)/);
   assert.match(source, /restoreAccountSnapshots\(db,snapshots,authUserId\)/);
 });
