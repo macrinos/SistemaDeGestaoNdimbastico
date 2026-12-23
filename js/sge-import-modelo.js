@@ -256,7 +256,7 @@
   }
 
   function normalizarProcesso(v) {
-    return txt(v).toLowerCase().replace(/\\s+/g, '');
+    return txt(v).toLowerCase().replace(/\s+/g, '');
   }
 
   // O servidor é a fonte de verdade; manter também alterações locais ainda pendentes.
