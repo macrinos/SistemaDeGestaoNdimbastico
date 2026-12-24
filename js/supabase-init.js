@@ -137,7 +137,9 @@ const _MCN_DEFAULT_CFG = {
   supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co',
   supabaseAnonKey: 'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo',
   label: 'SGE Escolar',
-  projectId: _MCN_PROJECT_ID
+  projectId: _MCN_PROJECT_ID,
+  status: 'ready',
+  checkedAt: Date.now()
 };
 
 function _normalizarProjectConfig(raw) {
@@ -174,7 +176,9 @@ function _normalizarProjectConfig(raw) {
     supabaseUrl: parsed.origin,
     supabaseAnonKey,
     supabaseServiceRoleKey: '',
-    label: label || projectId
+    label: label || projectId,
+    status: raw.status === 'ready' ? 'ready' : 'unknown',
+    checkedAt: Number.isFinite(Number(raw.checkedAt)) ? Number(raw.checkedAt) : 0
   };
 }
 
@@ -198,7 +202,9 @@ function _writeProjectRegistry(items) {
     projectId: item.projectId,
     supabaseUrl: item.supabaseUrl,
     supabaseAnonKey: item.supabaseAnonKey,
-    label: item.label
+    label: item.label,
+    status: item.status === 'ready' ? 'ready' : 'unknown',
+    checkedAt: Number(item.checkedAt) || 0
   }));
   localStorage.setItem(_PROJECTS_KEY, JSON.stringify(safe));
 }
@@ -211,7 +217,7 @@ function _singleSchoolBoot() {
     projects.unshift(_normalizarProjectConfig(_MCN_DEFAULT_CFG));
   }
   const requestedId = String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
-  const active = projects.find(item => item.projectId === requestedId) || projects.find(item => item.projectId === _MCN_PROJECT_ID);
+  const active = projects.find(item => item.projectId === requestedId && item.status === 'ready') || projects.find(item => item.projectId === _MCN_PROJECT_ID);
   if (!active) throw new Error('Não existe uma configuração Supabase válida para iniciar o SGE.');
   _writeProjectRegistry(projects);
   localStorage.setItem(_ACTIVE_PROJECT_KEY, active.projectId);
@@ -274,10 +280,10 @@ window._writeCfgAllLayers = function(cfgObj) {
 };
 
 window.SGEProjectRegistry = {
-  list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl })),
+  list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl, status: item.status, checkedAt: item.checkedAt })),
   getActive: () => {
     const cfg = window._readStoredCfg();
-    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl } : null;
+    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, checkedAt: cfg.checkedAt } : null;
   },
   register: input => {
     const cfg = _normalizarProjectConfig(input);
@@ -288,11 +294,45 @@ window.SGEProjectRegistry = {
     next.push(cfg);
     _writeProjectRegistry(next);
     window._SGE_PROJECTS = next;
-    return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl };
+    return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl, status: cfg.status, checkedAt: cfg.checkedAt };
+  },
+  validate: async projectId => {
+    const projects = _readProjectRegistry();
+    const cfg = projects.find(item => item.projectId === String(projectId));
+    if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
+    if (!window.supabase || typeof window.supabase.createClient !== 'function') throw new Error('O SDK Supabase ainda não está disponível.');
+    const probe = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: { headers: { 'x-client-info': 'sge-database-manager/1' } }
+    });
+    try {
+      const generation = await probe.rpc('sge_get_reset_generation');
+      if (generation.error) throw new Error('RPC de geração SGE indisponível: ' + generation.error.message);
+      const value = generation.data;
+      if ((typeof value !== 'number' && typeof value !== 'string') || !/^\\d+$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
+        throw new Error('O projecto não devolveu uma geração de segurança válida.');
+      }
+      const cfgProbe = await probe.from('cfg').select('id').limit(1);
+      if (cfgProbe.error) throw new Error('A tabela de configuração SGE não está acessível: ' + cfgProbe.error.message);
+      cfg.status = 'ready';
+      cfg.checkedAt = Date.now();
+      _writeProjectRegistry(projects);
+      window._SGE_PROJECTS = projects;
+      return { projectId: cfg.projectId, label: cfg.label, status: cfg.status, generation: Number(value) };
+    } catch (error) {
+      cfg.status = 'unknown';
+      cfg.checkedAt = Date.now();
+      _writeProjectRegistry(projects);
+      window._SGE_PROJECTS = projects;
+      throw error;
+    } finally {
+      try { probe.removeAllChannels(); } catch (_) {}
+    }
   },
   activate: projectId => {
     const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
     if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
+    if (cfg.status !== 'ready') throw new Error('Valida primeiro a ligação e a estrutura SGE deste projecto.');
     localStorage.setItem(_ACTIVE_PROJECT_KEY, cfg.projectId);
     localStorage.setItem(_SCHOOL_KEY, cfg.projectId);
     return { projectId: cfg.projectId, label: cfg.label };
