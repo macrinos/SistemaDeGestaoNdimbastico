@@ -268,18 +268,13 @@ async function handleOAuthCallback(req: Request) {
   if (claimError || !claimed) return new Response("O pedido OAuth já foi utilizado.", { status: 409 });
 
   const returnOrigin = safeReturnOrigin(pending.return_url);
-  if (url.searchParams.get("error")) {
-    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
-    return redirectResult(returnOrigin, "cancelled");
-  }
+  try {
+    if (url.searchParams.get("error")) return redirectResult(returnOrigin, "cancelled");
 
-  const code = clean(url.searchParams.get("code"), 2000);
-  if (!code) {
-    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
-    return redirectResult(returnOrigin, "failed");
-  }
+    const code = clean(url.searchParams.get("code"), 2000);
+    if (!code) return redirectResult(returnOrigin, "failed");
 
-  const config = await requireConfigured();
+    const config = await requireConfigured();
   const clientSecret = await readSecret(config.oauth_client_secret_id);
   const verifier = await readSecret(pending.code_verifier_secret_id);
   const tokenResponse = await fetch("https://api.supabase.com/v1/oauth/token", {
@@ -299,7 +294,6 @@ async function handleOAuthCallback(req: Request) {
 
   const tokenData = await tokenResponse.json().catch(() => ({}));
   if (!tokenResponse.ok || !tokenData.access_token || !tokenData.refresh_token) {
-    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
     return redirectResult(returnOrigin, "failed");
   }
 
@@ -332,7 +326,6 @@ async function handleOAuthCallback(req: Request) {
     throw connectionError || new Error("Não foi possível guardar a ligação OAuth.");
   }
 
-  try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
   await admin.from("sge_database_audit_log").insert({
     owner_user_id: pending.owner_user_id,
     action: "oauth_connected",
@@ -341,7 +334,10 @@ async function handleOAuthCallback(req: Request) {
     metadata: { scopes: tokenData.scope || "", project_refs_limited: Array.isArray(tokenData.project_refs) }
   });
 
-  return redirectResult(returnOrigin, "connected", connection.id);
+    return redirectResult(returnOrigin, "connected", connection.id);
+  } finally {
+    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
+  }
 }
 
 function scopesOf(connection: Json) {
