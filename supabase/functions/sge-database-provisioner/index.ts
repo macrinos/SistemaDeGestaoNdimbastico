@@ -593,7 +593,12 @@ async function createProject(connection: Json, userId: string, body: Json) {
 
   const dbPassword = makeDatabasePassword();
   const dbPasswordSecretId = await storeSecret(dbPassword, "sge-managed-db-password-" + crypto.randomUUID());
-  const payload: Json = { name, organization_slug: organizationSlug, db_pass: dbPassword, region };
+  const payload: Json = {
+    name,
+    organization_slug: organizationSlug,
+    db_pass: dbPassword,
+    region_selection: { code: region, type: "specific" }
+  };
   if (size) payload.desired_instance_size = size;
 
   let created: Json;
