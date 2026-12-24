@@ -238,8 +238,8 @@ self.addEventListener('push', function(event) {
   const title = data.title || 'SGE Escolar';
   const options = {
     body: data.body || 'Nova notificação do sistema escolar.',
-    icon: data.icon || '/icons/icon-192.png',
-    badge: data.badge || '/icons/icon-96.png',
+    icon: data.icon || '/icons/icon-512x512.svg',
+    badge: data.badge || '/icons/icon-512x512.svg',
     tag: data.tag || 'sge-notification',
     renotify: true,
     requireInteraction: data.requireInteraction || false,
