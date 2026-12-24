@@ -164,3 +164,19 @@ test('sincronização antiga não reintroduz professores eliminados nem perde os
   assert.match(fn, /old\?\.data\?\.hs/);
   assert.match(fn, /roster\.hs=incoming/);
 });
+
+test('o painel não apresenta como sem professor uma atribuição que continua activa', () => {
+  assert.match(app, /const assignedScheduleKeys=new Set/);
+  assert.match(app, /!assignedScheduleKeys\.has\(assignmentKey\)/);
+  assert.match(app, /Array\.isArray\(roster&&roster\.hs\)/);
+});
+
+test('os tombstones de professores são definidos apenas a partir do estado guardado no servidor', () => {
+  const at = edge.indexOf('if(action==="save_teacher_roster")');
+  const end = edge.indexOf('if(action==="sync_teachers")', at);
+  const fn = edge.slice(at, end);
+  assert.match(fn, /const removedTeacherIds=new Set\(\(Array\.isArray\(old\?\.data\?\.removedTeacherIds\)/);
+  assert.match(fn, /roster\.removedTeacherIds=\[\.\.\.removedTeacherIds\]/);
+  assert.match(fn, /roster\.removedTeacherAccountIds=\[\.\.\.removedAccountIds\]/);
+  assert.doesNotMatch(fn, /Array\.isArray\(roster\.removedTeacherIds\)/);
+});
