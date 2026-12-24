@@ -1092,8 +1092,7 @@ async function loadDefProfDiscs() {
     const match=accountUsers.find(u=>_sgeNormTeacherName(u.nome)===_sgeNormTeacherName(p.nome))||accountUsers.find(u=>String(u.ag||u.agente||u.numeroAgente||u.nAgente||'').trim()&&String(u.ag||u.agente||u.numeroAgente||u.nAgente).trim()===String(p.ag||'').trim());
     return {...p,_assignments:assignments,_uid:match&&match.id,_account:match,disciplinas:disciplines.length?disciplines:(p.ds||[]),classes:classes.length?classes:(match?.classes||[]),turmas:turmas.length?turmas:(match?.turmas||[])};
   });
-  if(!profs.length)profs=accountUsers.map(u=>({...u,_assignments:[],_uid:u.id,_account:u}));
-  const filters=_sgeTeacherFilterAndSort(profs,'discprof');
+  if(!roster)profs=accountUsers.map(u=>({...u,_assignments:[],_uid:u.id,_account:u}));
   const cmp=(x,y)=>String(x||'').localeCompare(String(y||''),'pt',{numeric:true,sensitivity:'base'});
   const select=(id,label,opts)=>'<select class="fc" id="discprof-'+id+'" style="max-width:170px;padding:6px;font-size:11px"><option value="">'+label+'</option>'+opts.map(o=>'<option value="'+escAttr(o.v)+'">'+escHTML(o.t)+'</option>').join('')+'</select>';
   const classes=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.classe)))].sort(cmp);
@@ -1101,22 +1100,27 @@ async function loadDefProfDiscs() {
   let controls=document.getElementById('discprof-controls');
   if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
   controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
-  ['filter','sort','class','classroom','gender','launch'].forEach(k=>{const c=document.getElementById('discprof-'+k);if(c){const old=window._sgeDiscProfFilters&&window._sgeDiscProfFilters[k];if(old!==undefined)c.value=old;c.onchange=c.oninput=()=>{window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};window._sgeDiscProfFilters[k]=c.value;loadDefProfDiscs();};}});
-  const visible=filters.filter(p=>{
-    const f=window._sgeDiscProfFilters||{};
-    return (!f.filter||[p.nome,...p.disciplinas].join(' ').toLowerCase().includes(f.filter.toLowerCase()))
-      &&(!f.class||(p._assignments||[]).some(x=>x.classe===f.class))
-      &&(!f.classroom||(p._assignments||[]).some(x=>x.turma===f.classroom))
-      &&(!f.gender||p.sexo===f.gender);
+  const filterState=window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};
+  const renderVisible=async()=>{
+    const visible=_sgeTeacherFilterAndSort(profs,'discprof');
+    el.innerHTML=visible.map(p=>{
+      const discs=(p.disciplinas||[]).join(', ')||'—',classes=(p.classes||[]).map(c=>CLASSES_MAP[c]||c).join(', ')||'—',turmas=(p.turmas||[]).join(', ')||'—';
+      const edit=p._uid?'<button class="btn btn-s btn-xs btn-def-edit-discs" data-uid="'+escAttr(p._uid)+'" data-nome="'+escAttr(p.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(p._account?.disciplinas||p.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(p._account?.classes||p.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(p._account?.turmas||p.turmas||[]))+'">✏️ Editar</button>':'<span style="font-size:10px;color:var(--tx3)">Dados do cadastro central</span>';
+      return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border-radius:6px;margin-bottom:6px;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:0"><button type="button" class="btn-link btn-open-teacher" data-teacher="'+escAttr(String(p.id||p.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(p.nome)+'</button><div style="font-size:11px;color:var(--ac2);margin-top:2px">📚 '+escHTML(discs)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🏫 '+escHTML(classes)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🚪 Turmas: '+escHTML(turmas)+'</div></div>'+edit+'</div>';
+    }).join('')||'<div style="color:var(--tx3);font-size:13px">Nenhum professor corresponde aos filtros.</div>';
+    el.querySelectorAll('.btn-def-edit-discs').forEach(btn=>btn.addEventListener('click',()=>abrirModalDisciplinas(btn.dataset.uid,btn.dataset.nome,JSON.parse(decodeURIComponent(btn.dataset.discs)),JSON.parse(decodeURIComponent(btn.dataset.classes)),JSON.parse(decodeURIComponent(btn.dataset.turmas)))));
+    el.querySelectorAll('.btn-open-teacher').forEach(btn=>btn.addEventListener('click',()=>{const p=profs.find(x=>String(x.id||x.nome)===btn.dataset.teacher);if(p)_sgeOpenTeacherDetail(p);}));
+    if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
+  };
+  ['filter','sort','class','classroom','gender','launch'].forEach(k=>{
+    const c=document.getElementById('discprof-'+k);
+    if(!c)return;
+    if(filterState[k]!==undefined)c.value=filterState[k];
+    const update=()=>{filterState[k]=c.value;renderVisible().catch(error=>console.warn('[SGE] Filtro de professores:',error));};
+    if(k==='filter')c.oninput=update;
+    else c.onchange=update;
   });
-  el.innerHTML=visible.map(p=>{
-    const discs=(p.disciplinas||[]).join(', ')||'—',classes=(p.classes||[]).map(c=>CLASSES_MAP[c]||c).join(', ')||'—',turmas=(p.turmas||[]).join(', ')||'—';
-    const edit=p._uid?'<button class="btn btn-s btn-xs btn-def-edit-discs" data-uid="'+escAttr(p._uid)+'" data-nome="'+escAttr(p.nome)+'" data-discs="'+encodeURIComponent(JSON.stringify(p._account?.disciplinas||p.disciplinas||[]))+'" data-classes="'+encodeURIComponent(JSON.stringify(p._account?.classes||p.classes||[]))+'" data-turmas="'+encodeURIComponent(JSON.stringify(p._account?.turmas||p.turmas||[]))+'">✏️ Editar</button>':'<span style="font-size:10px;color:var(--tx3)">Dados do cadastro central</span>';
-    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--bg2);border-radius:6px;margin-bottom:6px;gap:10px;flex-wrap:wrap"><div style="flex:1;min-width:0"><button type="button" class="btn-link btn-open-teacher" data-teacher="'+escAttr(String(p.id||p.nome))+'" style="border:0;background:none;color:var(--tx);font-weight:700;cursor:pointer;padding:0">'+escHTML(p.nome)+'</button><div style="font-size:11px;color:var(--ac2);margin-top:2px">📚 '+escHTML(discs)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🏫 '+escHTML(classes)+'</div><div style="font-size:11px;color:var(--tx3);margin-top:1px">🚪 Turmas: '+escHTML(turmas)+'</div></div>'+edit+'</div>';
-  }).join('')||'<div style="color:var(--tx3);font-size:13px">Nenhum professor corresponde aos filtros.</div>';
-  el.querySelectorAll('.btn-def-edit-discs').forEach(btn=>btn.addEventListener('click',()=>abrirModalDisciplinas(btn.dataset.uid,btn.dataset.nome,JSON.parse(decodeURIComponent(btn.dataset.discs)),JSON.parse(decodeURIComponent(btn.dataset.classes)),JSON.parse(decodeURIComponent(btn.dataset.turmas)))));
-  el.querySelectorAll('.btn-open-teacher').forEach(btn=>btn.addEventListener('click',()=>{const p=profs.find(x=>String(x.id||x.nome)===btn.dataset.teacher);if(p)_sgeOpenTeacherDetail(p);}));
-  if(window.sgeProfessores) await window.sgeProfessores.decorar(el,profs);
+  await renderVisible();
 }
 
 /**
@@ -1164,7 +1168,7 @@ async function exportarEstadoLancamentosProfessores() {
         return { ...prof, _assignments: assignments, _uid: match && match.id };
       });
 
-    if (!professores.length) {
+    if (!professores.length && !roster) {
       professores = accountUsers.map(user => ({
         ...user,
         _assignments: _sgeTeacherAssignments(user),
@@ -5573,7 +5577,7 @@ async function renderDT(){
   catch(error){ console.warn('[SGE] Não foi possível actualizar Directores de Turma a partir do módulo de professores:',error.message); }
   const rosterTeachers=(roster&&Array.isArray(roster.profs)?roster.profs:[])
     .filter(p=>p&&(!p.func||/professor/i.test(p.func)));
-  const professores=rosterTeachers.length?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):
+  const professores=roster?rosterTeachers.map(p=>({id:p.id,nome:p.nome,role:'teacher',status:'approved'})):
     users.filter(u=>(u.status==='approved'||u.status==='active')&&u.role==='teacher');
   // O mapa DB.dtm do módulo Gestão de Professores é a fonte de verdade.
   // As chaves têm o formato "9ª G", "7ª A" ou "1º Ano EJA A" e os valores são IDs de professores.
@@ -5590,9 +5594,8 @@ async function renderDT(){
       }
       if(!classe||!turma)return;
       const prof=rosterTeachers.find(p=>String(p.id)===String(profId));
-      if(!prof)return;
       const anterior=anteriores.get(classe+'|'+turma)||{};
-      automaticos.push({...anterior,classe,turma,nome:prof.nome,professorId:prof.id,origem:'gestao-professores'});
+      automaticos.push({...anterior,classe,turma,nome:prof?prof.nome:'Sem professor',professorId:prof?prof.id:null,origem:'gestao-professores'});
     });
     const antes=JSON.stringify(S.directores);
     S.directores=automaticos;
@@ -5609,7 +5612,7 @@ async function renderDT(){
   }
   let h='';
   S.directores.forEach((dt,i)=>{
-    const profOpts=professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
+    const profOpts='<option value="Sem professor" '+(dt.nome==='Sem professor'?'selected':'')+'>Sem professor</option>'+professores.map(p=>'<option value="'+escAttr(p.nome)+'" '+(dt.nome===p.nome?'selected':'')+'>'+escHTML(p.nome)+'</option>').join('');
     h+='<div class="flex gap aic mb wrap" style="gap:6px;background:var(--bg2);padding:8px;border-radius:8px">'
       +'<select class="fc" style="max-width:110px" '+(dt.origem==='gestao-professores'?'disabled':'')+' data-dti="'+i+'" data-dtf="classe">'
       +CLASSES_LIST.map(c=>'<option value="'+c+'" '+(dt.classe===c?'selected':'')+'>'+cls(c)+'</option>').join('')
@@ -7703,9 +7706,21 @@ async function _sgeGetMiniPautaTeachers(classe,turma,disciplina){
  }
  const roster=await _sgeLoadTeacherRoster(false);
  if(!roster)return [];
+ const matches=x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina);
  const found=[];
  (roster.profs||[]).filter(p=>p&&(!p.func||p.func==='Professor')).forEach(p=>{
-  _sgeAssignmentsForTeacher(p).filter(x=>_sgeNormalizeClass(x.classe)===_sgeNormalizeClass(classe)&&String(x.turma).trim().toUpperCase()===String(turma).trim().toUpperCase()&&_sgeCanonicalDisc(x.disciplina)===_sgeCanonicalDisc(disciplina)).forEach(x=>found.push({nome:p.nome,classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+  _sgeAssignmentsForTeacher(p).filter(matches).forEach(x=>found.push({nome:p.nome||'Sem professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina}));
+ });
+ const assigned=new Set(found.map(x=>[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|')));
+ const orphanKeys=new Set();
+ (Array.isArray(roster.hs)?roster.hs:[]).forEach(schedule=>{
+  _sgeAssignmentsForTeacher(schedule).filter(matches).forEach(x=>{
+   const key=[_sgeNormalizeClass(x.classe),String(x.turma).trim().toUpperCase(),_sgeCanonicalDisc(x.disciplina)].join('|');
+   if(!assigned.has(key)&&!orphanKeys.has(key)){
+    orphanKeys.add(key);
+    found.push({nome:'Sem professor',classe:x.classe,turma:x.turma,disciplina:x.disciplina});
+   }
+  });
  });
  return found;
 }
@@ -7718,13 +7733,22 @@ async function _sgeLoadTeacherDashboardStats(force){
  const rows=profs.map(p=>{
   const assignments=_sgeAssignmentsForTeacher(p),groups=[];
   assignments.forEach(x=>{const key=x.classe+'_'+x.turma;if(!groups.some(g=>g.key===key))groups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});});
-  return {nome:p.nome||'Professor sem nome',groups};
+  return {nome:p.nome||'Sem professor',groups};
  }).sort((a,b)=>a.nome.localeCompare(b.nome,'pt'));
- const total=rows.reduce((n,x)=>n+x.groups.length,0);
+ const orphanGroups=[];
+ (Array.isArray(roster.hs)?roster.hs:[]).forEach(schedule=>{
+  _sgeAssignmentsForTeacher(schedule).forEach(x=>{
+   const key=x.classe+'_'+x.turma;
+   if(!orphanGroups.some(g=>g.key===key))orphanGroups.push({key,label:(CLASSES_MAP[x.classe]||x.classe)+' · '+x.turma});
+  });
+ });
+ const displayRows=rows.slice();
+ if(orphanGroups.length)displayRows.push({nome:'Sem professor',groups:orphanGroups});
+ const total=rows.reduce((n,x)=>n+x.groups.length,0)+orphanGroups.length;
  sv_inner('ds-prof-total',rows.length);
  sv_inner('ds-prof-turmas',total);
  const box=document.getElementById('ds-prof-list');
- if(box)box.innerHTML=rows.length?rows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
+ if(box)box.innerHTML=displayRows.length?displayRows.map(x=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-bottom:1px solid var(--br)"><b>'+escHTML(x.nome)+'</b><span style="text-align:right;color:var(--tx2)">'+x.groups.length+' turma(s)'+(x.groups.length?' · '+x.groups.map(g=>escHTML(g.label)).join(', '):' · Sem turma no horário')+'</span></div>').join(''):'<div class="empty">Ainda não existe uma lista de professores sincronizada.</div>';
  _sgeTeacherDashboardStatsSourceRaw = localStorage.getItem('rh_prof_v2_rqmkhnzuovpcgrsbbcdm') || null;
  _sgeTeacherDashboardStatsDirty = false;
 }
@@ -7828,7 +7852,7 @@ async function loadMP(){
   const dt=(S.directores||[]).find(x=>x.classe===c && x.turma===t);
   const dtN=dt?dt.nome:'';
   const professorNomes=[...new Set((professoresDaMiniPauta||[]).map(x=>x.nome).filter(Boolean))];
-  const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor não identificado no horário';
+  const professorLabel=professorNomes.length?' · Professor: '+professorNomes.map(escHTML).join(', '):' · Professor: Sem professor';
   
   // Botão "Salvar Notas" (apenas para quem pode editar)
   const botaoSalvar = podeEditar
