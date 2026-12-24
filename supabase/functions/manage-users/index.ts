@@ -367,7 +367,7 @@ Deno.serve(async(req:Request)=>{
    const hasSchedule=schedule.some((row:any)=>Array.isArray(row)&&row.some((cell:any)=>String(cell||"").trim()));
    if(hasSchedule){
     if(!Array.isArray(next.hs))next.hs=[];
-    next.hs.push({nome:"Sem professor",disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
+    next.hs.push({nome:"Sem professor",disc:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean).join(", "):"",ds:Array.isArray(nextTeacher.ds)?nextTeacher.ds.filter(Boolean):[],hor:schedule,hrs:Array.isArray(nextTeacher.hrs)?nextTeacher.hrs:[]});
    }
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
