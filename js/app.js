@@ -869,14 +869,14 @@ window.addEventListener('focus',()=>{
 function _sgeMergeAuthoritativeTeacherRemovals(localRoster,remoteRoster){
   const local=localRoster&&typeof localRoster==='object'?JSON.parse(JSON.stringify(localRoster)):null;
   if(!local||!Array.isArray(local.profs))return remoteRoster;
-  const removedTeacherIds=new Set([
-    ...(Array.isArray(local.removedTeacherIds)?local.removedTeacherIds:[]),
-    ...(Array.isArray(remoteRoster.removedTeacherIds)?remoteRoster.removedTeacherIds:[])
-  ].filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String));
-  const removedAccountIds=new Set([
-    ...(Array.isArray(local.removedTeacherAccountIds)?local.removedTeacherAccountIds:[]),
-    ...(Array.isArray(remoteRoster.removedTeacherAccountIds)?remoteRoster.removedTeacherAccountIds:[])
-  ].filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String));
+  const removedTeacherIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherIds)?remoteRoster.removedTeacherIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
+  const removedAccountIds=new Set(
+    (Array.isArray(remoteRoster.removedTeacherAccountIds)?remoteRoster.removedTeacherAccountIds:[])
+      .filter(id=>id!==null&&id!==undefined&&String(id).trim()!=='').map(String)
+  );
   local.removedTeacherIds=[...removedTeacherIds];
   local.removedTeacherAccountIds=[...removedAccountIds];
   local.profs=local.profs.filter(p=>p&&!removedTeacherIds.has(String(p.id))&&!removedAccountIds.has(String(p.authUserId||'')));
