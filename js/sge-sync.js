@@ -2853,8 +2853,12 @@
       if (!client || typeof client.rpc !== 'function') {
         permissionError = new Error('Verificação de permissões de eliminações indisponível.');
       } else {
-        const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
-        permissionError = result && result.error;
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
       }
       if (permissionError) {
         tables.forEach(table => blockedTables.add(table));
