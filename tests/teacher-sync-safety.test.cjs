@@ -76,7 +76,11 @@ test('a eliminação preserva o horário como Sem professor e remove referência
   assert.match(source, /next\.forcaTrabalho=.*operacionalProfessorId/);
   assert.match(source, /next\.dtm\[key\]=null/);
   assert.match(source, /next\.removedTeacherAccountIds=\[\.\.\.new Set/);
+  assert.match(source, /next\.removedTeacherIds=\[\.\.\.new Set/);
+  assert.match(source, /removedTeacherIds\.has\(String\(t\.id\)\)/);
+  assert.match(source, /h\.removedTeacherId/);
   assert.match(source, /old\?\.data\?\.removedTeacherAccountIds/);
+  assert.match(source, /old\?\.data\?\.removedTeacherIds/);
 });
 
 test('a limpeza global remove horários atribuídos e horários sem professor sem eliminar docentes', () => {
@@ -139,9 +143,24 @@ test('o sistema principal não recupera professores eliminados a partir de conta
   assert.match(app, /const professores=roster\?rosterTeachers\.map/);
   assert.match(app, /if\(!roster\)return false/);
   assert.match(app, /removedTeacherAccountIds/);
+  assert.match(app, /removedTeacherIds/);
+  assert.match(app, /function _sgeActiveTeacherRoster\(roster\)/);
+  assert.match(app, /_sgeActiveTeacherRoster\(roster\)/);
   assert.match(app, /matches\.length===1&&\(!matches\[0\]\.authUserId\|\|String\(matches\[0\]\.authUserId\)===String\(u\.id\)\)/);
   assert.match(app, /Array\.isArray\(roster\.hs\)/);
   assert.match(app, /nome:'Sem professor'/);
   assert.match(app, /Professor: Sem professor/);
   assert.match(app, /prof\?prof\.nome:'Sem professor'/);
+});
+
+test('sincronização antiga não reintroduz professores eliminados nem perde os horários preservados', () => {
+  const at = edge.indexOf('if(action==="save_teacher_roster")');
+  const end = edge.indexOf('if(action==="sync_teachers")', at);
+  assert.ok(at >= 0 && end > at, 'save_teacher_roster não encontrada.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /removedTeacherIds\.has\(String\(t\.id\)\)/);
+  assert.match(fn, /roster\.forcaTrabalho=roster\.forcaTrabalho\.filter/);
+  assert.match(fn, /roster\.dtm\[key\]=null/);
+  assert.match(fn, /old\?\.data\?\.hs/);
+  assert.match(fn, /roster\.hs=incoming/);
 });
