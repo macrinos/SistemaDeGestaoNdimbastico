@@ -175,14 +175,7 @@ async function configureOAuth(req: Request, body: Json, userId: string) {
   const returnUrl = safeReturnOrigin(origin);
   const redirectUri = functionCallbackUrl();
   const current = await getConfig();
-  let secretId: string;
-
-  if (current?.oauth_client_secret_id) {
-    secretId = String(current.oauth_client_secret_id);
-    await updateSecret(secretId, clientSecret);
-  } else {
-    secretId = await storeSecret(clientSecret, "sge-supabase-oauth-client-secret");
-  }
+  const secretId = await storeSecret(clientSecret, "sge-supabase-oauth-client-secret");
 
   const { error } = await admin.from("sge_database_manager_config").upsert({
     id: true,
@@ -193,10 +186,11 @@ async function configureOAuth(req: Request, body: Json, userId: string) {
     updated_at: new Date().toISOString()
   }, { onConflict: "id" });
   if (error) {
-    if (!current?.oauth_client_secret_id) {
-      try { await deleteSecret(secretId); } catch (_) {}
-    }
+    try { await deleteSecret(secretId); } catch (_) {}
     throw error;
+  }
+  if (current?.oauth_client_secret_id) {
+    try { await deleteSecret(String(current.oauth_client_secret_id)); } catch (_) {}
   }
 
   await admin.from("sge_database_audit_log").insert({
@@ -274,10 +268,16 @@ async function handleOAuthCallback(req: Request) {
   if (claimError || !claimed) return new Response("O pedido OAuth já foi utilizado.", { status: 409 });
 
   const returnOrigin = safeReturnOrigin(pending.return_url);
-  if (url.searchParams.get("error")) return redirectResult(returnOrigin, "cancelled");
+  if (url.searchParams.get("error")) {
+    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
+    return redirectResult(returnOrigin, "cancelled");
+  }
 
   const code = clean(url.searchParams.get("code"), 2000);
-  if (!code) return redirectResult(returnOrigin, "failed");
+  if (!code) {
+    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
+    return redirectResult(returnOrigin, "failed");
+  }
 
   const config = await requireConfigured();
   const clientSecret = await readSecret(config.oauth_client_secret_id);
@@ -299,6 +299,7 @@ async function handleOAuthCallback(req: Request) {
 
   const tokenData = await tokenResponse.json().catch(() => ({}));
   if (!tokenResponse.ok || !tokenData.access_token || !tokenData.refresh_token) {
+    try { await deleteSecret(pending.code_verifier_secret_id); } catch (_) {}
     return redirectResult(returnOrigin, "failed");
   }
 
@@ -395,8 +396,10 @@ async function accessToken(connection: Json) {
     fail("A autorização Supabase expirou ou foi revogada. Volta a ligar a conta.", 401);
   }
 
-  await updateSecret(connection.access_token_secret_id, data.access_token);
+  // Guardar primeiro o refresh token rotativo: se a escrita do access token
+  // falhar, a próxima chamada ainda consegue renovar a sessão.
   await updateSecret(connection.refresh_token_secret_id, data.refresh_token);
+  await updateSecret(connection.access_token_secret_id, data.access_token);
   await admin.from("sge_database_connections").update({
     token_expires_at: new Date(Date.now() + Math.max(60, Number(data.expires_in) || 3600) * 1000).toISOString(),
     granted_scopes: String(data.scope || "").split(/\s+/).filter(Boolean),
