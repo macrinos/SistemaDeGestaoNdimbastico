@@ -41,9 +41,34 @@ O arquivo é histórico e **não deve ser aplicado**. Apenas os 76 ficheiros SQL
 - Não executar `supabase db reset` para preparar uma base de dados com dados.
 - A sequência SQL não transfere dados escolares nem substitui a configuração de Auth, Storage, Edge Functions, secrets ou serviços Realtime; esses elementos exigem provisionamento próprio.
 - A migração de hardening deve ser executada com o papel Supabase `postgres`, que tem capacidade Supabase para criar event triggers. Não tenta alterar os privilégios por omissão de `supabase_admin`.
-- O SQL das migrações foi recuperado do histórico remoto; não foi executado novamente nesta operação.
+- O SQL foi recuperado do histórico remoto e validado por instalação num projecto de teste isolado (ver secção de validação abaixo).
 - Não foi criada nem aplicada qualquer migração na MCN.
-- A validação integral por instalação num projecto descartável continua pendente.
+- A validação SQL em projecto descartável foi concluída; a validação de invocação real das Edge Functions e a equivalência integral das definições de Auth continuam pendentes.
+
+## Correcções confirmadas durante a validação experimental
+
+A instalação revelou três dependências que não estavam completamente representadas nas migrações iniciais:
+
+1. `private.can_read_note(text, text)` existia na MCN, mas não na sequência recuperada. Foi acrescentada a `20261220001102_mcn_functions_private_07.sql` com a definição observada na MCN (`SECURITY DEFINER`, `STABLE`, `search_path=''`) e ACL limitada a `authenticated`; `anon` não recebe `EXECUTE`.
+2. A migração `20261222192932_school_insignia_storage_policies.sql` criava políticas para `school-assets`, mas não criava o bucket. Foi acrescentada a criação/reconciliação idempotente do bucket com a configuração observada na MCN: público, limite de 5 MiB e MIME types PNG/JPEG/WebP/GIF/SVG.
+3. A migração `20261223130000_sge_minipautas_global_edit_lock.sql` inseria a configuração inicial em `public.cfg`, mas o trigger `sge_enforce_reset_generation()` bloqueava a inserção sem geração de cliente. A inserção foi envolvida num bloco transaccional que activa `sge.allow_reset` apenas durante essa operação e o desactiva imediatamente.
+
+## Validação experimental em projecto Supabase isolado
+
+- Projecto: `SGE-Migration-Validation-20261224` (`usddnemqmjnfpmmekiym`), organização `macrinos's Org`, região `eu-west-1`, PostgreSQL `17.12`, estado `ACTIVE_HEALTHY`.
+- O destino estava inicialmente vazio: zero migrações registadas e zero tabelas de aplicação em `public`.
+- As 76 migrações distintas foram aplicadas. O histórico ficou com 85 registos porque 9 migrações de definição de funções foram repetidas durante uma recuperação de execução em lotes. As 9 são ficheiros `mcn_functions_*`; não contêm DDL de tabelas nem criação de triggers. O conteúdo de função é `CREATE OR REPLACE` e foi reaplicado sem erro. A contagem de nomes únicos coincide com os 76 ficheiros activos; nenhum ficheiro ficou por aplicar.
+- 44 tabelas públicas; 44 com RLS activo; zero sem RLS. A única tabela adicional da MCN é `sge_backup_notas_mac4_20261223`, um backup operacional que não faz parte da estrutura de migrações e não foi copiado.
+- O event trigger `ensure_rls` está activo, é propriedade de `postgres` e usa `ddl_command_end`. Testes reais de `CREATE TABLE`, `CREATE TABLE AS` e `SELECT INTO` confirmaram que as três formas criam tabelas públicas com RLS activo.
+- Privilégios: em tabelas existentes e numa tabela de teste criada após as migrações, `anon` e `authenticated` não têm `TRUNCATE`, `REFERENCES`, `TRIGGER` nem `MAINTAIN`. `service_role` manteve `SELECT/INSERT/UPDATE/DELETE` nas 44 tabelas.
+- Realtime: as cinco tabelas publicadas coincidem exactamente com a MCN (`alunos`, `cfg`, `config`, `notas` e `users`).
+- Storage: os dois buckets e as cinco políticas em `storage.objects` coincidem com a MCN: `academic-year-archives` (privado, ZIP, 100 MiB) e `school-assets` (público, 5 MiB, imagens PNG/JPEG/WebP/GIF/SVG).
+- Extensões instaladas coincidem com a MCN: `pg_stat_statements`, `pg_trgm`, `pgcrypto`, `plpgsql`, `supabase_vault` e `uuid-ossp`.
+- Edge Functions `manage-users` e `reset-system` foram implantadas a partir da branch; ambas estão `ACTIVE` e com `verify_jwt=true`. O código só referencia variáveis Supabase injectadas (`SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY`); não foi identificada dependência de secrets personalizados.
+- Auth: o projecto de teste tem zero utilizadores e zero identidades, como esperado. As definições de fornecedor, confirmação de email e restantes opções de Auth ao nível da plataforma não puderam ser comparadas com a MCN através das ferramentas disponíveis. As Edge Functions foram implantadas, mas não invocadas por não existir uma conta de teste autenticada.
+- O relatório Supabase Issues mantém avisos sobre funções `SECURITY DEFINER` executáveis por clientes: 2 para `anon` e 23 para `authenticated`. Os avisos de `sge_enforce_reset_generation` e `sge_get_reset_generation` também existem na MCN; `rls_auto_enable` ficou mais restrita no teste, sem execução para `anon` ou `authenticated`. Há ainda 1 aviso de plano RLS, 32 FKs sem índice e 31 índices sem utilização observada (a base de teste não tem carga real). Estes avisos foram registados, não alterados fora do âmbito das migrações.
+- Não foram criados utilizadores, alunos, professores nem dados escolares no projecto de teste.
+- Não foi aplicada qualquer alteração na MCN, nem feita qualquer alteração na `main`, merge ou deploy de produção.
 
 ## Contagens esperadas
 
