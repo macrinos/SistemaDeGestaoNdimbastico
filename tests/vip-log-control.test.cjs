@@ -1,0 +1,56 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('painel VIP só é carregado dentro do Controlo de Acessos', () => {
+  const html = read('index.html');
+  const app = read('js/app.js');
+  const moduleSource = read('js/sge-log-controls.js');
+  const tab = html.indexOf('<div class="tab-pane" id="tab-controlo">');
+  const panel = html.indexOf('id="sge-log-control-panel"');
+  assert.ok(tab >= 0 && panel > tab, 'painel dentro da aba protegida');
+  assert.match(html, /js\/sge-log-controls\.js\?v=/);
+  assert.match(app, /n === 'controlo'.*?SGELogControls\.load/s);
+  assert.match(moduleSource, /macrinondimba@gmail\.com/);
+});
+
+test('o painel usa RPCs e não escreve directamente nas tabelas de controlo', () => {
+  const source = read('js/sge-log-controls.js');
+  assert.match(source, /rpc\('sge_get_log_controls'\)/);
+  assert.match(source, /rpc\('sge_set_log_control'/);
+  assert.doesNotMatch(source, /from\(['"]sge_log_control_(rules|audit)['"]\)/);
+  assert.match(source, /operation === '\*' \? OPERATIONS\.map/);
+});
+
+test('a migração mantém regras privadas e defaults permissivos', () => {
+  const sql = read('supabase/migrations/20261224180000_sge_vip_log_consumption_control.sql');
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(sql, /REVOKE ALL ON public\.sge_log_control_rules FROM anon, authenticated, PUBLIC/);
+  assert.match(sql, /IF NOT FOUND THEN RETURN true/);
+  assert.match(sql, /blocked_until IS NOT NULL AND v_rule\.blocked_until <= now\(\)/);
+  assert.match(sql, /macrinondimba@gmail\.com/);
+});
+
+test('as notas e a sincronização incremental têm enforcement no PostgreSQL', () => {
+  const sql = read('supabase/migrations/20261224180000_sge_vip_log_consumption_control.sql');
+  assert.match(sql, /CREATE TRIGGER sge_notes_log_control_guard/);
+  assert.match(sql, /sge_assert_log_operation\('notes_write'\)/);
+  assert.match(sql, /CREATE POLICY sge_sync_changes_log_control[\s\S]*AS RESTRICTIVE[\s\S]*sge_log_operation_allowed\('sync_incremental'\)/);
+  assert.match(sql, /sge_sync_change_watermark\(\)[\s\S]*sge_log_operation_allowed\('sync_incremental'\)/);
+});
+
+test('as operações da Força de Trabalho são verificadas no servidor Edge', () => {
+  const source = read('supabase/functions/manage-users/index.ts');
+  assert.match(source, /controlledOperation/);
+  assert.match(source, /sge_log_control_rules/);
+  assert.match(source, /if\(controlledOperation && !isVip\)/);
+  assert.match(source, /teacher_roster_read/);
+  assert.match(source, /teacher_roster_write/);
+  assert.match(source, /teacher_sync/);
+});
