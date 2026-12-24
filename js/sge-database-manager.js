@@ -361,7 +361,7 @@
         const orgSelect = document.createElement('select');
         orgSelect.appendChild(new Option('Seleccionar organização…', ''));
         organizations.forEach(org => orgSelect.appendChild(new Option(
-          org.name + ' · Plano ' + org.plan,
+          org.name,
           org.slug
         )));
         orgSelect.value = selectedOrganization;
