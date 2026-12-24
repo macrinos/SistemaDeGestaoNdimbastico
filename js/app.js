@@ -8487,11 +8487,11 @@ async function _sgeCarregarDecisoesConselho(ano, forcar) {
       const mapaLocal=new Map();
       listaLocal.forEach(d=>{if(d&&d.alunoId&&d.disciplina)mapaLocal.set(_sgeChaveDecisaoConselho(anoKey,d.alunoId,d.disciplina),d);});
       _sgeConselhoDecisoesPorAno.set(anoKey,mapaLocal);
-      _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+      _sgeConselhoDecisoesTs.set(anoKey,Date.now()-45000);
       return mapaLocal;
     }
     if(!_sgeConselhoDecisoesPorAno.has(anoKey))_sgeConselhoDecisoesPorAno.set(anoKey,new Map());
-    _sgeConselhoDecisoesTs.set(anoKey,Date.now());
+    _sgeConselhoDecisoesTs.set(anoKey,Date.now()-45000);
     if(!window._sgeConselhoAvisoOffline&&typeof toast==='function'){
       window._sgeConselhoAvisoOffline=true;
       toast('Aviso: não foi possível actualizar decisões do Conselho; será usada a última cópia local disponível.','warning',7000);
