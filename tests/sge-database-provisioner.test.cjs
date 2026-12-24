@@ -117,7 +117,7 @@ test('final provisioning verifies both required Storage buckets and the Realtime
   assert.match(functionSource, /school-assets/);
   assert.match(functionSource, /_enable_sge_realtime_publication\.sql/);
   assert.match(functionSource, /storage_status = "verified"/);
-  assert.match(functionSource, /realtime_status = "configured_by_migration"/);
+  assert.match(functionSource, /health\.realtime_status = Array\.isArray[\s\S]*"configured_by_migration"/);
 });
 
 test('OAuth scopes are configured on the published app, not requested through the deprecated scope parameter', () => {
