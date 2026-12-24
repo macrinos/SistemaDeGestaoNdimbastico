@@ -274,8 +274,12 @@ test('o sistema principal actualiza os mapas locais quando o módulo sincroniza 
   assert.match(refresh, /_sgeApplyLocalTeacherRosterDirectors\\(\\)/);
   assert.match(refresh, /loadDefProfDiscs\\(false\\)/);
   assert.match(refresh, /Promise\\.resolve\\(renderDT\\(\\)\\)/);
+  assert.match(refresh, /controlo-juris-lista/);
   assert.match(refresh, /loadJurisConselho\\(\\)/);
+  assert.match(refresh, /loadUsers\\(\\{refreshFromServer:false\\}\\)/);
   assert.match(refresh, /_sgeLoadTeacherDashboardStats\\(\\)/);
+  assert.match(app, /options\\.refreshFromServer !== false/);
+  assert.match(app, /String\\(p\\.authUserId\\|\\|''\\)===String\\(u\\.id\\)/);
   assert.doesNotMatch(refresh, /functions\\.invoke|\\.from\\(/,
     'A propagação entre janelas não deve iniciar consultas Supabase.');
 });
