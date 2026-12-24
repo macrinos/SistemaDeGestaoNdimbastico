@@ -746,7 +746,12 @@ function _muxGetOrCreate(col) {
           }
           continue;
         }
-        await _applyRealtimeEvent(listener, eventType, newRow, oldRow);
+        listener.eventQueue = listener.eventQueue
+          .then(() => _applyRealtimeEvent(listener, eventType, newRow, oldRow))
+          .catch(e => {
+            console.warn('[SGE-v6] Erro ao notificar listener:', e);
+          });
+        await listener.eventQueue;
       } catch(e) {
         console.warn('[SGE-v6] Erro ao notificar listener:', e);
       }
@@ -825,7 +830,10 @@ function onSnapshot(queryOrDocRef, callback, errorCallback) {
     rows: new Map(),
     ready: false,
     pendingEvents: [],
-    needsRefresh: false
+    needsRefresh: false,
+    // Serializar eventos por listener: refreshes de queries ordenadas/limitadas
+    // não podem terminar fora de ordem e substituir uma cache mais recente.
+    eventQueue: Promise.resolve()
   };
 
   // Registar antes da leitura inicial para não perder eventos recebidos durante o fetch.
