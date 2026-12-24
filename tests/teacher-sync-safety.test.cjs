@@ -221,6 +221,7 @@ test('a regularização de referências antigas exige VIP, versão actual e aus�
   assert.ok(at >= 0 && end > at, 'Acção de regularização não encontrada.');
   const fn = edge.slice(at, end);
   assert.match(fn, /if\(!isVip\)/);
+  assert.match(edge, /"reconcile_deleted_teacher"/);
   assert.match(fn, /sameTimestamp\(old\.updated_at,expectedUpdatedAt\)/);
   assert.match(fn, /old\.data\.profs\.some/);
   assert.match(fn, /from\("profiles"\).*eq\("teacher_id",teacherId\)/);
