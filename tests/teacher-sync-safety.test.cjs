@@ -180,3 +180,42 @@ test('os tombstones de professores são definidos apenas a partir do estado guar
   assert.match(fn, /roster\.removedTeacherAccountIds=\[\.\.\.removedAccountIds\]/);
   assert.doesNotMatch(fn, /Array\.isArray\(roster\.removedTeacherIds\)/);
 });
+
+
+test('a reconciliação repõe os perfis quando a gravação do roster falha', () => {
+  const at = edge.indexOf('if(action==="reconcile_generated_accounts")');
+  const end = edge.indexOf('if(action==="generate_teacher_accounts")', at);
+  assert.ok(at >= 0 && end > at, 'Acção de reconciliação não encontrada.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /const accountChanges:any\[\]=\[\]/);
+  assert.match(fn, /readAccountSnapshots\(db,accountId\)/);
+  assert.match(fn, /accountChanges\.push\(\{id:accountId,snapshots,createdAuth:false\}\)/);
+  assert.match(fn, /rollbackGeneratedAccountChanges\(db,accountChanges,db\.auth\.admin\)/);
+  assert.match(fn, /Os perfis foram repostos/);
+});
+
+test('a geração de contas reverte perfis e elimina apenas contas Auth recém-criadas quando o roster falha', () => {
+  const at = edge.indexOf('if(action==="generate_teacher_accounts")');
+  const end = edge.indexOf('if(action==="list")', at);
+  assert.ok(at >= 0 && end > at, 'Acção de geração de contas não encontrada.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /accountChanges:any\[\]=\[\]/);
+  assert.match(fn, /createdAuth:false/);
+  assert.match(fn, /createdAuth:true/);
+  assert.match(fn, /rollbackGeneratedAccountChanges\(db,accountChanges,db\.auth\.admin\)/);
+  assert.match(fn, /credentials:\[\]/);
+  assert.doesNotMatch(fn, /As contas criadas foram preservadas/);
+});
+
+test('o rollback continua a compensação dos restantes registos se uma compensação individual falhar', () => {
+  const at = edge.indexOf('async function rollbackGeneratedAccountChanges(');
+  const end = edge.indexOf('\nfunction authUserIsBanned', at);
+  assert.ok(at >= 0 && end > at, 'Helper de rollback não encontrado.');
+  const fn = edge.slice(at, end);
+  assert.match(fn, /\[\.\.\.changes\]\.reverse\(\)/);
+  assert.match(fn, /restoreAccountSnapshots/);
+  assert.match(fn, /if\(change\.createdAuth\)/);
+  assert.match(fn, /authAdmin\.deleteUser\(change\.id\)/);
+  assert.match(fn, /catch\(error\)/);
+  assert.match(fn, /return failures/);
+});
