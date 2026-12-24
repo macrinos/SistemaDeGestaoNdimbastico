@@ -323,6 +323,34 @@ Deno.serve(async(req:Request)=>{
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
   }
+  if(action==="reconcile_deleted_teacher"){
+   if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode regularizar referências de professores eliminados."});
+   const teacherId=str(b.teacherId,100),expectedUpdatedAt=str(b.expectedUpdatedAt,80);
+   if(!teacherId||!expectedUpdatedAt)return response(400,{error:"Identificador do professor ou versão do roster em falta."});
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
+   if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de regularizar a referência."});
+   if(old.data.profs.some((t:any)=>t&&String(t.id)===teacherId))return response(409,{error:"O identificador ainda pertence a um professor activo. Nada foi alterado."});
+   const {data:linked,error:linkedError}=await db.from("profiles").select("id,role,teacher_id").eq("teacher_id",teacherId).maybeSingle();
+   if(linkedError)throw linkedError;
+   if(linked)return response(409,{error:"Ainda existe uma conta/perfil associado a este identificador. Nada foi alterado."});
+   const next=JSON.parse(JSON.stringify(old.data));
+   const removed=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
+   let planificationReferences=0;
+   if(Array.isArray(next.planificacaoDocente)){
+    next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>{
+     if(!item||String(item.professorId)!==teacherId)return item;
+     planificationReferences++;
+     return {...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"};
+    });
+   }
+   if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
+   if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
+   const updatedAt=new Date().toISOString();
+   const {error:saveError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(saveError)throw saveError;
+   return response(200,{roster:next,updated_at:updatedAt,reconciledTeacherId:teacherId,planificationReferences});
+  }
   if(action==="delete_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."});
    const teacherId=str(b.teacherId,100),expectedUpdatedAt=str(b.expectedUpdatedAt,80);
@@ -374,6 +402,9 @@ Deno.serve(async(req:Request)=>{
    next.profs=next.profs.filter((t:any)=>!t||String(t.id)!==teacherId);
    next.forcaTrabalho=(Array.isArray(next.forcaTrabalho)?next.forcaTrabalho:[]).filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
    if(next.dtm&&typeof next.dtm==="object")for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
+   if(Array.isArray(next.planificacaoDocente))next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>
+    item&&String(item.professorId)===teacherId?{...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"}:item
+   );
    const updatedAt=new Date().toISOString();
    const {error:rosterError}=await db.from("teachers").upsert({id:"main",data:next,updated_at:updatedAt},{onConflict:"id"});if(rosterError)throw rosterError;
    if(authUserId){
@@ -449,6 +480,9 @@ Deno.serve(async(req:Request)=>{
     roster.profs=roster.profs.filter((t:any)=>!removedTeacherIds.has(String(t.id))&&!removedAccountIds.has(String(t.authUserId||"")));
     if(Array.isArray(roster.forcaTrabalho))roster.forcaTrabalho=roster.forcaTrabalho.filter((r:any)=>!removedTeacherIds.has(String(r.operacionalProfessorId||"")));
     if(roster.dtm&&typeof roster.dtm==="object"&&!Array.isArray(roster.dtm))for(const key of Object.keys(roster.dtm))if(removedTeacherIds.has(String(roster.dtm[key])))roster.dtm[key]=null;
+    if(Array.isArray(roster.planificacaoDocente))roster.planificacaoDocente=roster.planificacaoDocente.map((item:any)=>
+     item&&removedTeacherIds.has(String(item.professorId))?{...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"}:item
+    );
     const preserved=(Array.isArray(old?.data?.hs)?old.data.hs:[]).filter((h:any)=>h&&removedTeacherIds.has(String(h.removedTeacherId||"")));
     if(preserved.length){
      const incoming=Array.isArray(roster.hs)?roster.hs:[];
