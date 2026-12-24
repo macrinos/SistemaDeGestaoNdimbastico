@@ -1114,7 +1114,12 @@ async function loadDefProfDiscs(forceServer=false) {
   const turmas=[...new Set(profs.flatMap(p=>(p._assignments||[]).map(x=>x.turma)))].sort(cmp);
   let controls=document.getElementById('discprof-controls');
   if(!controls){controls=document.createElement('div');controls.id='discprof-controls';controls.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:8px 0';el.parentNode.insertBefore(controls,el);}
+  const previousFilter=document.getElementById('discprof-filter');
+  const previousFilterFocused=!!previousFilter&&document.activeElement===previousFilter;
+  const previousFilterSelection=previousFilterFocused?{start:previousFilter.selectionStart,end:previousFilter.selectionEnd}:null;
   controls.innerHTML='<input class="fc" id="discprof-filter" placeholder="Pesquisar professor..." style="max-width:190px;padding:6px;font-size:11px">'+select('sort','Ordenar: A–Z',[{v:'alpha',t:'Alfabética'},{v:'class',t:'Classe'},{v:'turma',t:'Turma'},{v:'gender',t:'Género'}])+select('class','Todas as classes',classes.map(x=>({v:x,t:CLASSES_MAP[x]||x})))+select('classroom','Todas as turmas',turmas.map(x=>({v:x,t:x})))+select('gender','Todos os géneros',[{v:'M',t:'Masculino'},{v:'F',t:'Feminino'}])+select('launch','Todos os estados de lançamento',[{v:'lancou',t:'Já lançaram'},{v:'nao-lancou',t:'Ainda não lançaram'}]);
+  const newFilter=controls.querySelector('#discprof-filter');
+  if(previousFilter&&newFilter&&previousFilter!==newFilter)newFilter.replaceWith(previousFilter);
   const filterState=window._sgeDiscProfFilters=window._sgeDiscProfFilters||{};
   const renderVisible=async()=>{
     const visible=_sgeTeacherFilterAndSort(profs,'discprof');
@@ -1135,6 +1140,10 @@ async function loadDefProfDiscs(forceServer=false) {
     if(k==='filter')c.oninput=update;
     else c.onchange=update;
   });
+  if(previousFilterFocused){
+    const filter=document.getElementById('discprof-filter');
+    if(filter){filter.focus();if(previousFilterSelection&&typeof filter.setSelectionRange==='function')filter.setSelectionRange(previousFilterSelection.start,previousFilterSelection.end);}
+  }
   await renderVisible();
 }
 
