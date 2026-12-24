@@ -146,7 +146,7 @@ A revisão do fluxo com chave `service_role` identificou que a acção `sync_tea
 
 - `sync_teachers` passou a ser uma acção exclusiva do Administrador VIP.
 - Em `save_teacher_roster`, administradores não VIP continuam a poder guardar alterações não privilegiadas do roster, mas não executam a sincronização de perfis/permissões com `service_role`.
-- Para professores com conta ligada, a comparação do roster impede alterações às atribuições efectivas de turma/disciplina por administradores não VIP.
+- A comparação do roster impede alterações às atribuições efectivas de turma/disciplina de todos os professores operacionais por administradores não VIP, independentemente de já terem ou não uma conta Auth ligada. Também compara as disciplinas planeadas (`ds`) para impedir alterações quando ainda não existem horários atribuídos.
 - A verificação mantém as protecções existentes contra adição, remoção e alteração de vínculos de contas.
 
 A alteração foi revista estaticamente; falta executar testes HTTP autenticados com contas VIP e não VIP, que não existem no projecto experimental.
