@@ -386,7 +386,7 @@
         const freePlan = /free/i.test(String(org && org.plan));
         const size = document.createElement('select');
         const sizes = freePlan
-          ? [['nano', 'Nano (Free)']]
+          ? [['', 'Automático (Nano/escala zero quando elegível)']]
           : [['micro', 'Micro'], ['small', 'Small'], ['medium', 'Medium'], ['large', 'Large'], ['xlarge', 'XLarge'], ['2xlarge', '2XLarge']];
         sizes.forEach(item => size.appendChild(new Option(item[1], item[0])));
         projectForm.appendChild(field('Computação (instância)', 'sge-new-project-size', size));
