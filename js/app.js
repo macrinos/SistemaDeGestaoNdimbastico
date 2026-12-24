@@ -2469,15 +2469,44 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
       return;
     }
 
-    if (ss) ss.textContent = '🔄 A sincronizar ' + changed.length + ' doc(s)...';
+    // Autorizar cada grupo antes de qualquer GET remoto. Os registos
+    // bloqueados continuam na IndexedDB/_syncQueue para retoma posterior.
+    const blockedCollections = new Set();
+    const preflight = async (operation, collections) => {
+      if (!collections.length) return;
+      const client = SB.db && SB.db._supabaseClient;
+      let permissionError = null;
+      if (!client || typeof client.rpc !== 'function') {
+        permissionError = new Error('Verificação de permissões de sincronização indisponível.');
+      } else {
+        try {
+          const result = await client.rpc('sge_check_log_operation', { p_operation: operation });
+          permissionError = result && result.error;
+        } catch (error) {
+          permissionError = error;
+        }
+      }
+      if (permissionError) collections.forEach(collection => blockedCollections.add(collection));
+    };
+    await preflight('notes_write', changed.some(item => item.col === 'notas') ? ['notas'] : []);
+    await preflight('data_sync_write', [...new Set(changed.filter(item => item.col !== 'notas').map(item => item.col))]);
+    const changedAllowed = changed.filter(item => !blockedCollections.has(item.col));
+    const blockedCount = changed.length - changedAllowed.length;
+    if (!changedAllowed.length) {
+      if (ss) ss.textContent = '⛔ Sincronização bloqueada pelo Admin VIP. Os registos continuam guardados localmente.';
+      updateSBStatus('online');
+      return;
+    }
+
+    if (ss) ss.textContent = '🔄 A sincronizar ' + changedAllowed.length + ' doc(s)...';
     updateSBStatus('syncing');
 
     let total = 0;
-    for (let i = 0; i < changed.length; i++) {
+    for (let i = 0; i < changedAllowed.length; i++) {
       if (_isQuotaExcedida()) break;
-      const item = changed[i];
+      const item = changedAllowed[i];
       try {
-        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changed.length + '...';
+        if (ss && i % 20 === 0) ss.textContent = '🔄 A reconciliar ' + (i+1) + '/' + changedAllowed.length + '...';
         // Verificar se já existe no servidor antes de enviar (dedup silencioso)
         let jaExisteNoBD = false;
         try {
@@ -2507,8 +2536,9 @@ async function _syncAllUnsyncedDocs(silent, incluirHistorico) {
     }
     const falhas = 0;
     setLastSyncAt(now);
-    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + ') – ' + new Date().toLocaleTimeString('pt-AO');
-    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + '!', 'success');
+    const bloqueadosLabel = blockedCount ? ', ' + blockedCount + ' pendente(s) bloqueado(s) pelo Admin VIP' : '';
+    if (ss) ss.textContent = '✅ Sincronizado (' + total + ' docs' + (falhas ? ', ' + falhas + ' falhas' : '') + bloqueadosLabel + ') – ' + new Date().toLocaleTimeString('pt-AO');
+    if (!silent) toast('✅ ' + total + ' documento(s) sincronizados' + (falhas ? ' (' + falhas + ' falharam)' : '') + bloqueadosLabel + '!', 'success');
   } catch(e) {
     if (e && (e.code === 'resource-exhausted' || (e.message && e.message.includes('Quota')))) {
       _marcarQuotaExcedida('_syncAllUnsyncedDocs');
