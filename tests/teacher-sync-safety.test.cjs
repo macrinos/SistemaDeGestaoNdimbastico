@@ -104,12 +104,17 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
 
 test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
   const at = app.indexOf('async function loadDefProfDiscs()');
-  const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
+  const end = app.indexOf('/**\\n * Exporta o estado dos lançamentos por professor', at);
   assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
   const fn = app.slice(at, end);
   assert.match(fn, /const renderVisible=async\(\)=>/);
   assert.match(fn, /if\(k==='filter'\)c\.oninput=update/);
   assert.match(fn, /filterState\[k\]=c\.value;renderVisible\(\)/);
+  assert.match(fn, /if\(!controls\)\{/);
+  assert.match(fn, /const searchInput=controls\.querySelector\('#discprof-filter'\)/);
+  assert.match(fn, /refreshOptions\('class'/);
+  assert.match(fn, /refreshOptions\('classroom'/);
+  assert.doesNotMatch(fn, /controls\.innerHTML=/g);
   assert.doesNotMatch(fn, /c\.onchange=c\.oninput=.*loadDefProfDiscs\(\)/);
 });
 
