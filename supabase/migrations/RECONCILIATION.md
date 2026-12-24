@@ -122,7 +122,7 @@ Uma segunda revisão do caminho `save_teacher_roster` identificou que a Edge Fun
 
 A revisão confirmou que as restantes acções mutáveis de gestão de contas, criação, eliminação, reconciliação e limpeza de horários estão na lista VIP ou têm verificação explícita de VIP. As acções de leitura do roster e verificação da identidade VIP permanecem acessíveis a administradores activos conforme o desenho existente.
 
-A Edge Function `manage-users` foi novamente implantada no projecto experimental como versão 8, `ACTIVE`, com `verify_jwt=true`; o conteúdo de `index.ts` implantado coincide byte a byte com a branch (SHA-256 `56d03b59f9d8dda9f58fbc44e8d07284c4562707ba5c78c9ee5e40eeaa680007`). A `reset-system` mantém-se activa, versão 1, com `verify_jwt=true`, sem ter sido invocada.
+A Edge Function `manage-users` foi novamente implantada no projecto experimental como versão 9, `ACTIVE`, com `verify_jwt=true`; o conteúdo de `index.ts` implantado coincide byte a byte com a branch (SHA-256 `6a6bba1be35fde6152e7d57ed7babac53de558ad9b8748c0f10890e31e6f642a`). A `reset-system` mantém-se activa, versão 1, com `verify_jwt=true`, sem ter sido invocada.
 
 Verificações estáticas finais confirmaram a presença de todas as guardas acima. O deploy foi aceite pelo Supabase e a função ficou activa. Não foram executados testes HTTP autenticados nem testes dinâmicos com perfis VIP/não VIP: o projecto experimental continua com zero utilizadores Auth, perfis, registos de professores e permissões de professores. A certificação dinâmica permanece pendente; não foram criadas contas de teste nem dados escolares.
 
