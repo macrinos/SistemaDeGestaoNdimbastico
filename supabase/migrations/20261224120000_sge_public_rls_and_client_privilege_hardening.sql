@@ -225,6 +225,6 @@ BEGIN
     RAISE EXCEPTION 'Default ACL grants MAINTAIN to PUBLIC/anon/authenticated or inherited roles';
   END IF;
 END;
-$;
+$$;
 
 COMMIT;
