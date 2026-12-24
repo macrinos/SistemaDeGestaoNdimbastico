@@ -130,50 +130,182 @@ function _schoolStorageKey(projectId) {
  *   3. Config guardada para a escola activa (sge_school_id → sge_cfg_school_{id})
  *   4. Config genérica sge_supabase_config (retrocompatibilidade)
  */
-async function _singleSchoolBoot() {
-  // Instalação dedicada a uma única escola: sem parâmetros de activação,
-  // cookies de escolas, Supabase ou chaves privilegiadas no navegador.
-  const cfg = {
-    supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co',
-    supabaseAnonKey: 'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo',
+const _PROJECTS_KEY = 'sge_database_projects_v1';
+const _ACTIVE_PROJECT_KEY = 'sge_active_database_project_id';
+const _MCN_PROJECT_ID = 'rqmkhnzuovpcgrsbbcdm';
+const _MCN_DEFAULT_CFG = {
+  supabaseUrl: 'https://rqmkhnzuovpcgrsbbcdm.supabase.co',
+  supabaseAnonKey: 'sb_publishable_aXz9XD6Q-1yOeqgmMhKR4w_Q4jRiAGo',
+  label: 'SGE Escolar',
+  projectId: _MCN_PROJECT_ID
+};
+
+function _normalizarProjectConfig(raw) {
+  if (!raw || typeof raw !== 'object') throw new Error('Configuração de projecto inválida.');
+  const supabaseUrl = String(raw.supabaseUrl || raw.url || '').trim().replace(/\/$/, '');
+  const supabaseAnonKey = String(raw.supabaseAnonKey || raw.anonKey || raw.publishableKey || '').trim();
+  const label = String(raw.label || raw.name || '').trim().slice(0, 80);
+  if (!supabaseUrl || !supabaseAnonKey) throw new Error('Indica o URL e a chave pública (publishable/anon) do projecto.');
+  let parsed;
+  try { parsed = new URL(supabaseUrl); } catch (_) { throw new Error('O URL Supabase não é válido.'); }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') {
+    throw new Error('O URL do projecto deve ser HTTPS e não pode conter credenciais, caminho, parâmetros ou fragmentos.');
+  }
+  const hostParts = parsed.hostname.toLowerCase().split('.');
+  if (hostParts.length < 3 || hostParts.slice(-2).join('.') !== 'supabase.co' || !/^[a-z0-9-]{8,}$/i.test(hostParts[0])) {
+    throw new Error('Usa o URL padrão https://<project-ref>.supabase.co. Domínios personalizados ainda não são suportados.');
+  }
+  const projectId = String(raw.projectId || hostParts[0]).trim();
+  if (projectId !== hostParts[0]) throw new Error('O identificador do projecto não corresponde ao URL indicado.');
+  if (/^sb_secret_/i.test(supabaseAnonKey)) throw new Error('Não uses uma chave secret/service_role no navegador. Usa a chave publishable ou anon.');
+  if (supabaseAnonKey.split('.').length === 3) {
+    try {
+      const payload = supabaseAnonKey.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      const claims = JSON.parse(atob(payload + '='.repeat((4 - payload.length % 4) % 4)));
+      if (String(claims.role || '').toLowerCase() === 'service_role') {
+        throw new Error('A chave service_role nunca pode ser guardada no navegador. Usa a chave publishable ou anon.');
+      }
+    } catch (error) {
+      if (error && /service_role/.test(error.message || '')) throw error;
+    }
+  }
+  return {
+    projectId,
+    supabaseUrl: parsed.origin,
+    supabaseAnonKey,
     supabaseServiceRoleKey: '',
-    label: 'SGE Escolar',
-    projectId: 'rqmkhnzuovpcgrsbbcdm'
+    label: label || projectId
   };
-  [
-    'sge_active_fb_config','sge_firebase_config','sge_supabase_config','sge_lic_state',
-    'sge_firebase_active_label','sge_firebase_saved_dbs','sge_supabase_active_label','sge_supabase_saved_dbs','sge_last_project_id',
-    'sge_adm_session_id','sge_c_param','sge_lic_param'
-  ].forEach(k => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch(e) {} });
-  try { document.cookie = 'sge_c_param=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'; } catch(e) {}
-  window._SGE_NOT_ACTIVATED = false;
-  window._SGE_ACTIVE_CFG = cfg;
-  _writeAllLayers(_CFG_KEY, cfg);
 }
+
+function _readProjectRegistry() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(_PROJECTS_KEY) || '[]');
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    return raw.map(item => {
+      try { return _normalizarProjectConfig(item); } catch (_) { return null; }
+    }).filter(item => {
+      if (!item || seen.has(item.projectId)) return false;
+      seen.add(item.projectId);
+      return true;
+    });
+  } catch (_) { return []; }
+}
+
+function _writeProjectRegistry(items) {
+  const safe = (items || []).map(item => ({
+    projectId: item.projectId,
+    supabaseUrl: item.supabaseUrl,
+    supabaseAnonKey: item.supabaseAnonKey,
+    label: item.label
+  }));
+  localStorage.setItem(_PROJECTS_KEY, JSON.stringify(safe));
+}
+
+function _singleSchoolBoot() {
+  // A configuração activa é escolhida por projecto. O registo guarda apenas
+  // URL e chave pública; nunca guarda service_role, tokens de gestão ou passwords.
+  const projects = _readProjectRegistry();
+  if (!projects.some(item => item.projectId === _MCN_PROJECT_ID)) {
+    projects.unshift(_normalizarProjectConfig(_MCN_DEFAULT_CFG));
+  }
+  const requestedId = String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
+  const active = projects.find(item => item.projectId === requestedId) || projects.find(item => item.projectId === _MCN_PROJECT_ID);
+  if (!active) throw new Error('Não existe uma configuração Supabase válida para iniciar o SGE.');
+  _writeProjectRegistry(projects);
+  localStorage.setItem(_ACTIVE_PROJECT_KEY, active.projectId);
+  localStorage.setItem(_SCHOOL_KEY, active.projectId);
+  window._SGE_NOT_ACTIVATED = false;
+  window._SGE_PROJECTS = projects;
+  window._SGE_ACTIVE_CFG = active;
+  _writeAllLayers(_CFG_KEY, active);
+}
+
+window._sgeProjectStorageKey = function(baseKey) {
+  const projectId = String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || _MCN_PROJECT_ID);
+  const legacy = {
+    sge_adm_lastSyncAt: 'sge_adm_lastSyncAt_rqmkhnzuovpcgrsbbcdm',
+    rh_prof_v2: 'rh_prof_v2_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_secondary_check: 'sge_sync_secondary_check_rqmkhnzuovpcgrsbbcdm',
+    sge_adm_permissoes_tabs_acesso: 'sge_adm_permissoes_tabs_acesso_rqmkhnzuovpcgrsbbcdm',
+    sge_adm_permissoes_tabs_edicao: 'sge_adm_permissoes_tabs_edicao_rqmkhnzuovpcgrsbbcdm',
+    sge_adm_permissoes_btns: 'sge_adm_permissoes_btns_rqmkhnzuovpcgrsbbcdm',
+    sge_sync_cursor_notas: 'sge_sync_cursor_notas_rqmkhnzuovpcgrsbbcdm'
+  };
+  if (projectId === _MCN_PROJECT_ID) return legacy[baseKey] || baseKey;
+  return String(baseKey) + '_' + projectId;
+};
+
+window._sgeIndexedDbName = function() {
+  const projectId = String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || _MCN_PROJECT_ID);
+  return projectId === _MCN_PROJECT_ID ? 'SGEv4_MCN_' + _MCN_PROJECT_ID : 'SGEv4_' + projectId;
+};
+
+window._sgeIsCurrentProjectStorageKey = function(key) {
+  const value = String(key || '');
+  const projectId = String((window._SGE_ACTIVE_CFG && window._SGE_ACTIVE_CFG.projectId) || _MCN_PROJECT_ID);
+  if (projectId !== _MCN_PROJECT_ID) return value.endsWith('_' + projectId) || value.includes('_' + projectId + '_');
+  return value.endsWith('_' + _MCN_PROJECT_ID) || [
+    'sge_offline_credential_v1','sge_offline_credentials_v1','sge_offline_profiles_v1',
+    'sge_offline_profile','sge_adm_session_id','sge_sb_manual_paused','sge_reset_generation',
+    'sge_dash_cache','sge_settings','sge_notif_lidas','sge_licence_revoked'
+  ].includes(value);
+};
+
 // API pública para leitura/escrita de config (usada por módulos externos)
 window._readStoredCfg = function() {
-  // Prioridade: config activa em memória → storage por escola → storage genérico
-  if (window._SGE_ACTIVE_CFG && _cfgValida(window._SGE_ACTIVE_CFG)) {
-    return window._SGE_ACTIVE_CFG;
-  }
-  try {
-    const sid = localStorage.getItem(_SCHOOL_KEY);
-    if (sid) {
-      const cfg = _readLayer(_schoolStorageKey(sid));
-      if (_cfgValida(cfg)) return cfg;
-    }
-  } catch(e) {}
-  return _readLayer(_CFG_KEY) || null;
+  if (window._SGE_ACTIVE_CFG && _cfgValida(window._SGE_ACTIVE_CFG)) return window._SGE_ACTIVE_CFG;
+  const projects = _readProjectRegistry();
+  const activeId = String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || localStorage.getItem(_SCHOOL_KEY) || _MCN_PROJECT_ID);
+  return projects.find(item => item.projectId === activeId) || _normalizarProjectConfig(_MCN_DEFAULT_CFG);
 };
 
 window._writeCfgAllLayers = function(cfgObj) {
-  if (!cfgObj) return;
-  _writeAllLayers(_CFG_KEY, cfgObj);
-  if (cfgObj.projectId) {
-    _writeAllLayers(_schoolStorageKey(cfgObj.projectId), cfgObj);
-    try { localStorage.setItem(_SCHOOL_KEY, cfgObj.projectId); } catch(e) {}
+  const safe = _normalizarProjectConfig(cfgObj);
+  const projects = _readProjectRegistry().filter(item => item.projectId !== safe.projectId);
+  projects.push(safe);
+  _writeProjectRegistry(projects);
+  localStorage.setItem(_ACTIVE_PROJECT_KEY, safe.projectId);
+  localStorage.setItem(_SCHOOL_KEY, safe.projectId);
+  _writeAllLayers(_CFG_KEY, safe);
+  window._SGE_PROJECTS = projects;
+  window._SGE_ACTIVE_CFG = safe;
+};
+
+window.SGEProjectRegistry = {
+  list: () => _readProjectRegistry().map(item => ({ projectId: item.projectId, label: item.label, supabaseUrl: item.supabaseUrl })),
+  getActive: () => {
+    const cfg = window._readStoredCfg();
+    return cfg ? { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl } : null;
+  },
+  register: input => {
+    const cfg = _normalizarProjectConfig(input);
+    const projects = _readProjectRegistry();
+    const existing = projects.find(item => item.projectId === cfg.projectId);
+    if (existing && existing.supabaseUrl !== cfg.supabaseUrl) throw new Error('Já existe um projecto registado com este identificador e outro URL.');
+    const next = projects.filter(item => item.projectId !== cfg.projectId);
+    next.push(cfg);
+    _writeProjectRegistry(next);
+    window._SGE_PROJECTS = next;
+    return { projectId: cfg.projectId, label: cfg.label, supabaseUrl: cfg.supabaseUrl };
+  },
+  activate: projectId => {
+    const cfg = _readProjectRegistry().find(item => item.projectId === String(projectId));
+    if (!cfg) throw new Error('O projecto seleccionado não está registado neste dispositivo.');
+    localStorage.setItem(_ACTIVE_PROJECT_KEY, cfg.projectId);
+    localStorage.setItem(_SCHOOL_KEY, cfg.projectId);
+    return { projectId: cfg.projectId, label: cfg.label };
+  },
+  remove: projectId => {
+    const id = String(projectId);
+    if (id === _MCN_PROJECT_ID) throw new Error('A ligação principal SGE Escolar não pode ser removida.');
+    if (id === String(localStorage.getItem(_ACTIVE_PROJECT_KEY) || _MCN_PROJECT_ID)) throw new Error('Não podes remover o projecto que está activo.');
+    const next = _readProjectRegistry().filter(item => item.projectId !== id);
+    _writeProjectRegistry(next);
+    window._SGE_PROJECTS = next;
+    return true;
   }
-  window._SGE_ACTIVE_CFG = cfgObj;
 };
 
 // ══════════════════════════════════════════════════════════════════
@@ -994,7 +1126,7 @@ window.cleanSupabaseData = cleanSupabaseData;
       supabaseConfig.supabaseUrl,
       supabaseConfig.supabaseAnonKey,
       {
-        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sb-rqmkhnzuovpcgrsbbcdm-auth-token' },
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sb-' + supabaseConfig.projectId + '-auth-token' },
         realtime: {
           params: {
             eventsPerSecond:    40,
