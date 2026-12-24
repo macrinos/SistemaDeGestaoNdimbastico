@@ -22,7 +22,7 @@ function isActiveVipProfile(profile:any, callerId:string, callerEmail:unknown){
 }
 function assertAdminActionAccess(profile:any,isVip:boolean,action:string){
  if(!profile||profile.role!=="admin"||profile.status!=="active")throw new Error("Apenas um Administrador activo pode executar esta operação.");
- const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","restore_first_access","generate_teacher_accounts"]);
+ const vipOnlyActions=new Set(["list","invite","create_user","reconcile_generated_accounts","update","delete","delete_teacher","clear_teacher_schedules","reconcile_deleted_teacher","restore_first_access","generate_teacher_accounts"]);
  if(vipOnlyActions.has(action)&&!isVip)throw new Error("Apenas o Administrador VIP pode aceder à Gestão de Utilizadores e às operações administrativas.");
  return true;
 }
@@ -338,6 +338,37 @@ Deno.serve(async(req:Request)=>{
   if(action==="get_teacher_roster"){
    const {data:row,error}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(error)throw error;
    return response(200,{roster:row?.data||null,updated_at:row?.updated_at||null});
+  }
+  if(action==="reconcile_deleted_teacher"){
+   if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode regularizar referências de professores eliminados."});
+   const teacherId=str(b.teacherId,100),expectedUpdatedAt=str(b.expectedUpdatedAt,80);
+   if(!teacherId||!expectedUpdatedAt)return response(400,{error:"Identificador do professor ou versão do roster em falta."});
+   const {data:old,error:oldError}=await db.from("teachers").select("data,updated_at").eq("id","main").maybeSingle();if(oldError)throw oldError;
+   if(!old?.data||!Array.isArray(old.data.profs))throw new Error("A lista central de professores não está disponível.");
+   if(!sameTimestamp(old.updated_at,expectedUpdatedAt))return response(409,{error:"A lista central foi alterada noutro dispositivo. Actualize a lista antes de regularizar a referência."});
+   if(old.data.profs.some((t:any)=>t&&String(t.id)===teacherId))return response(409,{error:"O identificador ainda pertence a um professor activo. Nada foi alterado."});
+   const {data:linked,error:linkedError}=await db.from("profiles").select("id,role,teacher_id").eq("teacher_id",teacherId).maybeSingle();
+   if(linkedError)throw linkedError;
+   if(linked)return response(409,{error:"Ainda existe uma conta/perfil associado a este identificador. Nada foi alterado."});
+   const next=JSON.parse(JSON.stringify(old.data));
+   let planificationReferences=0;
+   if(Array.isArray(next.planificacaoDocente)){
+    next.planificacaoDocente=next.planificacaoDocente.map((item:any)=>{
+     if(!item||String(item.professorId)!==teacherId)return item;
+     planificationReferences++;
+     return {...item,professorId:null,professorNome:"Sem professor",nomeExcel:"Sem professor"};
+    });
+   }
+   if(planificationReferences===0)return response(404,{error:"Não foi encontrada qualquer referência histórica deste professor. Nada foi alterado."});
+   const removed=Array.isArray(next.removedTeacherIds)?next.removedTeacherIds:[];
+   next.removedTeacherIds=[...new Set([...removed.map((id:any)=>str(id,100)).filter(Boolean),teacherId])];
+   if(Array.isArray(next.forcaTrabalho))next.forcaTrabalho=next.forcaTrabalho.filter((r:any)=>!r||String(r.operacionalProfessorId||"")!==teacherId);
+   if(next.dtm&&typeof next.dtm==="object"&&!Array.isArray(next.dtm))for(const key of Object.keys(next.dtm))if(String(next.dtm[key])===teacherId)next.dtm[key]=null;
+   const updatedAt=new Date().toISOString();
+   const {data:saved,error:saveError}=await db.from("teachers").update({data:next,updated_at:updatedAt}).eq("id","main").eq("updated_at",old.updated_at).select("updated_at").maybeSingle();
+   if(saveError)throw saveError;
+   if(!saved)return response(409,{error:"A lista central foi alterada durante a regularização. Actualize a lista e tente novamente. Nada foi alterado."});
+   return response(200,{roster:next,updated_at:saved.updated_at||updatedAt,reconciledTeacherId:teacherId,planificationReferences});
   }
   if(action==="delete_teacher"){
    if(!isVip)return response(403,{error:"Apenas o Administrador VIP pode eliminar professores."});
