@@ -248,7 +248,7 @@ Foi acrescentada a Edge Function `sge-database-provisioner`:
 
 A interface cobre o registo e alternância entre projectos SGE existentes e a transferência selectiva das categorias indicadas. A transferência não inclui contas Auth, perfis, utilizadores, professores, permissões, comunicações, arquivos/ficheiros Storage, tabelas de arquivo de ano lectivo, logs de identidade nem filas de sincronização; essas áreas exigem procedimentos próprios e mapeamento adicional.
 
-O provisionamento OAuth e a criação remota de projectos já têm uma primeira implementação no servidor e na interface. Continuam por implementar a instalação automática das 83 migrações, Edge Functions, configuração Auth, Storage e Realtime, a criação/validação da conta VIP e os testes reais. A OAuth App tem de ser publicada manualmente na organização Supabase antes de ser possível ligar a conta.
+O provisionamento OAuth e a criação remota de projectos estão implementados no servidor e na interface. A instalação das 83 migrações também está implementada em lotes retomáveis, mas ainda não foi executada contra um projecto novo com OAuth real. Continuam por implementar a instalação automática das Edge Functions `manage-users`/`reset-system`, configuração Auth, criação/validação da conta VIP, configuração Storage e Realtime e os testes reais de ponta a ponta. A OAuth App tem de ser publicada manualmente na organização Supabase antes de ser possível ligar a conta. A instalação via Management API atribui timestamps de migração próprios; não executar `supabase db push` directamente num projecto criado por este fluxo sem reconciliação do histórico.
 
 ### Testes desta etapa
 
