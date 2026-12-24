@@ -1204,7 +1204,7 @@ show();
  const client=window.supabase.createClient(URL,KEY,{
   auth:{storageKey:'sb-rqmkhnzuovpcgrsbbcdm-auth-token',persistSession:true,autoRefreshToken:false,detectSessionInUrl:false}
  });
- let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false;
+ let timer=null,booted=false,loading=false,syncing=false,lastRemoteAt=0,remoteGeneration=0,activeUserId='',remoteRosterExists=false,remoteRosterKnown=false,remoteUpdatedAt=null;
  const ROSTER_STATE_KEY='rh_prof_v2_ready_rqmkhnzuovpcgrsbbcdm';
  const LOCAL_DIRTY_KEY='rh_prof_v2_local_dirty_rqmkhnzuovpcgrsbbcdm';
  const btn=()=>document.getElementById('btn-cloud-sync');
@@ -1247,7 +1247,7 @@ show();
   if(pending||localDirty)throw new Error('Existem alterações locais por sincronizar. Sincronize-as antes de executar esta operação.');
   const result=await invoke(action,{expectedUpdatedAt:DB._cloudUpdatedAt,...(action==='delete_teacher'?{teacherId:String(teacherId)}:{})});
   if(!result.roster||!Array.isArray(result.roster.profs))throw new Error('O servidor não devolveu uma lista válida. Actualize o módulo antes de continuar.');
-  DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;
+  DB=result.roster;DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();DB._localUpdatedAt=DB._cloudUpdatedAt;remoteUpdatedAt=DB._cloudUpdatedAt;
   try{
    localStorage.setItem(KEY,JSON.stringify(DB));
    localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
@@ -1277,9 +1277,10 @@ show();
   const b=btn();if(b){b.disabled=true;b.textContent='⏳ A sincronizar…';}
   status('A enviar a lista de professores para o Supabase…');
   try{
-   const result=await invoke('save_teacher_roster',{roster:DB});
+   const expectedUpdatedAt=cloudRosterReady?DB._cloudUpdatedAt:remoteUpdatedAt;
+   const result=await invoke('save_teacher_roster',{roster:DB,expectedUpdatedAt:expectedUpdatedAt||null});
    cloudRosterReady=true;
-   DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();
+   DB._cloudUpdatedAt=result.updated_at||new Date().toISOString();remoteUpdatedAt=DB._cloudUpdatedAt;
    try{
     localStorage.setItem(KEY,JSON.stringify(DB));
     localStorage.setItem(ROSTER_STATE_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,updatedAt:DB._cloudUpdatedAt}));
@@ -1306,7 +1307,7 @@ show();
    status('A consultar a lista central…');
    const result=await invoke('get_teacher_roster');
    const remote=result.roster;
-   remoteRosterKnown=true;
+   remoteRosterKnown=true;remoteUpdatedAt=result.updated_at||null;
    let pending=false,localDirty=false;
    try{pending=localStorage.getItem(PENDING_KEY)==='1';localDirty=localStorage.getItem(LOCAL_DIRTY_KEY)==='1';}catch(_){}
    if(remote&&Array.isArray(remote.profs)){
@@ -1341,6 +1342,7 @@ show();
     }
    }else if(remote===null||remote===undefined){
     remoteRosterExists=false;
+    remoteUpdatedAt=null;
     cloudRosterReady=false;
     try{localStorage.removeItem(ROSTER_STATE_KEY);}catch(_){}
     show();
@@ -1393,7 +1395,7 @@ show();
   try{localStorage.setItem(TRUST_KEY,JSON.stringify({userId:activeUserId,generation:remoteGeneration,verifiedAt:new Date().toISOString()}));}catch(_){}
   let rosterState=null;try{rosterState=JSON.parse(localStorage.getItem(ROSTER_STATE_KEY)||'null');}catch(_){}
   cloudRosterReady=!!(rosterState&&rosterState.userId===activeUserId&&Number(rosterState.generation)===remoteGeneration);
-  remoteRosterKnown=false;remoteRosterExists=false;booted=true;
+  remoteRosterKnown=false;remoteRosterExists=false;remoteUpdatedAt=null;booted=true;
  }
  async function start(){
   if(!window.supabase||!window.supabase.createClient){gate('A biblioteca Supabase não carregou. Actualize o módulo e tente novamente.');return;}
