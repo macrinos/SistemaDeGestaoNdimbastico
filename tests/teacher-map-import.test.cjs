@@ -305,7 +305,7 @@ test('a reconciliação operacional bloqueia agente e nome que apontam para perf
 
 test('editar dados na Força de Trabalho actualiza o perfil e os campos equivalentes da Planificação Docente', () => {
   const start = html.indexOf('function forcaSet(');
-  const end = html.indexOf('\\nfunction forcaNovo(', start);
+  const end = html.indexOf('\nfunction forcaNovo(', start);
   assert.ok(start >= 0 && end > start, 'Função forcaSet não encontrada.');
   const plan = {
     professorId: 7, professorNome: 'Nome Antigo', nomeExcel: 'Nome Antigo',
@@ -318,7 +318,7 @@ test('editar dados na Força de Trabalho actualiza o perfil e os campos equivale
     formacaoGarantir() {}, formacaoFTGarantir(row) { row.formacao = row.formacao || {}; row.formacao.medio = row.formacao.medio || {}; return row.formacao; },
     save() {}
   };
-  vm.runInNewContext(html.slice(start, end) + '\\nthis.setForca=forcaSet;', sandbox);
+  vm.runInNewContext(html.slice(start, end) + '\nthis.setForca=forcaSet;', sandbox);
   const row = { operacionalProfessorId: 7 };
   sandbox.setForca(row, 'nome', 'Nome Actualizado');
   sandbox.setForca(row, 'habilitacoes', 'Licenciatura');
