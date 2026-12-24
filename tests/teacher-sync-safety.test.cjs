@@ -103,7 +103,7 @@ test('os dois botões estão disponíveis nas abas correctas e exigem operação
 });
 
 test('a pesquisa de professores filtra sem recarregar nem recriar o campo a cada letra', () => {
-  const at = app.indexOf('async function loadDefProfDiscs()');
+  const at = app.indexOf('async function loadDefProfDiscs(forceServer=true)');
   const end = app.indexOf('/**\n * Exporta o estado dos lançamentos por professor', at);
   assert.ok(at >= 0 && end > at, 'loadDefProfDiscs() não encontrada.');
   const fn = app.slice(at, end);
