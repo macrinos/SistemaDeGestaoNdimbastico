@@ -299,7 +299,7 @@ function professorSet(p,key,value){
 }
 function fichaSincronizarFontes(p){
  const r=fichaRegistoForca(p);if(!r)return p;
- const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',sexo:'sexo',categoria:'cat',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',nascimento:'nascimento',inicioFuncoes:'inicio',observacoes:'obs'};
+ const fields={nome:'nome',agente:'ag',segurançaSocial:'ss',sexo:'sexo',habilitacoes:'hab',especialidade:'esp',instituicao:'inst',nascimento:'nascimento',inicioFuncoes:'inicio',observacoes:'obs'};
  Object.entries(fields).forEach(([source,target])=>{const value=r[source];if(value!==null&&value!==undefined&&String(value).trim()!=='')p[target]=value;});
  if(r.instituicaoMedia!==null&&r.instituicaoMedia!==undefined&&String(r.instituicaoMedia).trim()!==''){formacaoGarantir(p);p.fm[2]=r.instituicaoMedia;}
  formacaoAplicarFT(r,p);
